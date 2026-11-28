@@ -19,6 +19,10 @@ public_check(strpos($home, 'Illustrations show example balances') === false, 're
 public_check(strpos($home, 'Open-source Currency API') !== false && strpos($home, 'mz-refresh') !== false, 'reference source and refresh available');
 public_check(strpos($home, 'data-public-navigation') !== false && strpos($home, 'aria-controls="public-menu-links"') !== false, 'homepage has a scoped accessible navigation control');
 public_check(strpos($home, '/asset/bc-public-navigation.css?v=1') !== false && strpos($home, '/jsfile/bc-public-navigation.js?v=1') !== false, 'homepage loads scoped navigation assets');
+public_check(strpos($home, 'id="t1GlobeCanvas"') !== false && strpos($home, 'Money moving now') !== false && strpos($home, 'Drag to spin the globe') !== false, 'global coverage renders interactive globe canvas and moving-now indicator');
+public_check(strpos($home, 'id="t1RegionPills"') !== false && strpos($home, 'data-region="africa"') !== false && strpos($home, 'data-region="europe"') !== false && strpos($home, 'data-region="americas"') !== false && strpos($home, 'data-region="asia"') !== false, 'global coverage renders interactive continent filter tabs');
+public_check(substr_count($home, 'class="t1-corridor-row"') === 44, 'global coverage renders all 44 countries across continents');
+public_check(strpos($home, '44+') !== false, 'global coverage shows accurate 44+ countries badge');
 $ctx = bc_landing_context();
 $rendered = array('home' => $home);
 foreach (bc_public_catalog() as $key => $p) {
@@ -49,5 +53,6 @@ foreach (array('DGV7.0-SAAS','DGV7.0-NON-SAAS') as $ed) {
     foreach (array('index-freelancers-template.php','index-bc-style-template-2.php','index-bc-style-template-3.php','index-bc-style-template-6.php','func/bc-landing-pages.php') as $p) public_check(strpos(file_get_contents($r.'/'.$p), 'bc_public_directory_html()') !== false, "$ed $p includes old and new links");
 }
 public_check(file_get_contents($root.'/DGV7.0-SAAS/index-bc-style-template-home.php') === file_get_contents($root.'/DGV7.0-NON-SAAS/index-bc-style-template-home.php'), 'home edition parity');
+public_check(file_get_contents($root.'/DGV7.0-SAAS/cssfile/template/bc-style-template-1.css') === file_get_contents($root.'/DGV7.0-NON-SAAS/cssfile/template/bc-style-template-1.css'), 'template 1 css edition parity');
 public_check(file_get_contents($root.'/DGV7.0-SAAS/func/bc-public-pages.php') === file_get_contents($root.'/DGV7.0-NON-SAAS/func/bc-public-pages.php'), 'catalogue edition parity');
 echo "$n public home/page checks passed\n";
