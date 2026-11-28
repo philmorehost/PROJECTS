@@ -38,6 +38,7 @@ t2_check(strpos($html, 'backdrop-filter: blur(24px)') !== false, 'uses modern gl
 t2_check(strpos($html, 'Warning:') === false && strpos($html, 'Undefined array key') === false && strpos($html, 'foreach() argument') === false, 'renders cleanly with zero PHP warnings');
 t2_check(strpos($html, 'id="pswitch"') !== false && strpos($html, 'data-w="personal"') !== false && strpos($html, 'data-w="business"') !== false, 'includes Meridian-1 Personal/Business switcher');
 t2_check(strpos($html, 'is a leading VTU and digital finance platform in Nigeria, offering the cheapest data bundles and instant airtime top-ups online. Whether you are looking to buy cheap MTN SME data, affordable Airtel and Glo gifting plans, or pay everyday bills, our automated platform delivers 24/7. Every personal service displayed on this page automatically reflects your live Service Control Center settings.') !== false, 'hero lede renders dynamic site title with updated platform copy');
+t2_check(strpos($html, '<h1>Digital wallets, virtual cards, cheap data, and everyday bills—all in one place.</h1>') !== false, 'hero heading renders updated headline');
 t2_check(strpos(file_get_contents($root . '/DGV7.0-SAAS/index-bc-style-template-2.php'), 'DataGifting') === false, 'does not hardcode DataGifting in template 2');
 
 // Meridian-1 menu items
