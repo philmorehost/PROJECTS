@@ -142,8 +142,14 @@ if (isset($_GET['doc'], $_GET['uid'])) {
 }
 
 $status_filter = isset($_GET['status']) ? max(0, min(3, (int)$_GET['status'])) : 1;
+$partial_only  = isset($_GET['partial']) && (string)$_GET['partial'] === '1';
+if ($partial_only) {
+    $status_filter = 0;
+}
 $search        = trim(strip_tags($_GET['q'] ?? ''));
 
+$partial_sql = "(COALESCE(u.govt_id_card,'')<>'' OR COALESCE(u.kyc_face_image,'')<>'' OR COALESCE(u.proof_of_address,'')<>'' OR COALESCE(u.liveliness_video,'')<>'' OR COALESCE(u.bvn,'')<>'' OR COALESCE(u.nin,'')<>'')";
+$partial_where = $partial_only ? " AND $partial_sql" : '';
 $search_sql = '';
 if ($search !== '') {
     $s_esc = mysqli_real_escape_string($connection_server, $search);
@@ -151,14 +157,18 @@ if ($search !== '') {
                         OR u.email LIKE '%$s_esc%' OR u.phone_number LIKE '%$s_esc%')";
 }
 
+$sp_order = ($status_filter === 0 && !$partial_only)
+    ? "(CASE WHEN $partial_sql THEN 0 ELSE 1 END) ASC, u.kyc_submitted_at IS NULL, u.kyc_submitted_at DESC, u.reg_date DESC"
+    : "u.kyc_submitted_at IS NULL, u.kyc_submitted_at DESC, u.reg_date DESC";
+
 // NOTE: sas_vendors has no company_name column and sas_users has no date column - the previous query
 // selected/ordered by both, so it failed and this queue was always empty.
 $q_list = mysqli_query($connection_server, "
     SELECT u.*, COALESCE(NULLIF(v.website_url, ''), v.email) AS vendor_label, v.id AS vendor_ref
     FROM sas_users u
     LEFT JOIN sas_vendors v ON u.vendor_id = v.id
-    WHERE u.kyc_status='" . (int)$status_filter . "' $search_sql
-    ORDER BY u.kyc_submitted_at IS NULL, u.kyc_submitted_at DESC, u.reg_date DESC
+    WHERE u.kyc_status='" . (int)$status_filter . "' $partial_where $search_sql
+    ORDER BY $sp_order
     LIMIT 300");
 
 $counts = [0 => 0, 1 => 0, 2 => 0, 3 => 0];
@@ -166,6 +176,9 @@ $q_counts = mysqli_query($connection_server, "SELECT kyc_status, COUNT(*) AS c F
 while ($q_counts && $r = mysqli_fetch_assoc($q_counts)) {
     $counts[(int)$r['kyc_status']] = (int)$r['c'];
 }
+$partial_count = 0;
+$q_partial = mysqli_query($connection_server, "SELECT COUNT(*) AS c FROM sas_users u WHERE u.kyc_status=0 AND $partial_sql");
+if ($q_partial && ($r_p = mysqli_fetch_assoc($q_partial))) $partial_count = (int)$r_p['c'];
 
 $review_user = null;
 if (isset($_GET['view'])) {
@@ -326,16 +339,32 @@ bc_adm_head("Global KYC Management | Super Admin", array("area" => "spadmin"));
                     <ul class="nav nav-pills gap-2 mb-3">
                         <?php foreach ([1, 2, 3, 0] as $st): ?>
                             <li class="nav-item">
-                                <a class="nav-link rounded-pill <?php echo $status_filter === $st ? 'active' : 'text-dark'; ?>"
+                                <a class="nav-link rounded-pill <?php echo (!$partial_only && $status_filter === $st) ? 'active' : 'text-dark'; ?>"
                                    href="KYCManagement.php?status=<?php echo $st; ?><?php echo $search !== '' ? '&q=' . urlencode($search) : ''; ?>">
                                     <?php echo $kyc_status_labels[$st]; ?>
-                                    <span class="badge bg-<?php echo $status_filter === $st ? 'light text-dark' : $kyc_status_badges[$st]; ?> ms-1"><?php echo $counts[$st]; ?></span>
+                                    <span class="badge bg-<?php echo (!$partial_only && $status_filter === $st) ? 'light text-dark' : $kyc_status_badges[$st]; ?> ms-1"><?php echo $counts[$st]; ?></span>
                                 </a>
                             </li>
+                            <?php if ($st === 1): ?>
+                            <li class="nav-item">
+                                <a class="nav-link rounded-pill <?php echo $partial_only ? 'active' : 'text-dark'; ?>"
+                                   href="KYCManagement.php?status=0&partial=1<?php echo $search !== '' ? '&q=' . urlencode($search) : ''; ?>">
+                                    Partial / Evidence Saved
+                                    <span class="badge bg-<?php echo $partial_only ? 'light text-dark' : 'info text-dark'; ?> ms-1"><?php echo $partial_count; ?></span>
+                                </a>
+                            </li>
+                            <?php endif; ?>
                         <?php endforeach; ?>
                     </ul>
+                    <?php if ($status_filter === 1 && !$partial_only && $partial_count > 0): ?>
+                    <div class="alert alert-info py-2 px-3 small rounded-3 d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <span><strong><?php echo number_format($partial_count); ?></strong> user<?php echo $partial_count === 1 ? ' has' : 's have'; ?> uploaded partial KYC evidence or an ID number while awaiting remaining checks.</span>
+                        <a href="KYCManagement.php?status=0&partial=1" class="btn btn-sm btn-outline-primary rounded-pill">View Partial Submissions</a>
+                    </div>
+                    <?php endif; ?>
                     <form method="get" action="KYCManagement.php" class="row g-2">
                         <input type="hidden" name="status" value="<?php echo $status_filter; ?>">
+                        <?php if ($partial_only): ?><input type="hidden" name="partial" value="1"><?php endif; ?>
                         <div class="col-md-5">
                             <input type="text" name="q" class="form-control rounded-pill" placeholder="Search name, username, email or phone"
                                    value="<?php echo htmlspecialchars($search); ?>">

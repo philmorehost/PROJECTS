@@ -28,7 +28,8 @@ $js_config = array(
 <link rel="stylesheet" href="/asset/meridian-1/meridian-theme.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap"></noscript>
 <?php if (!empty($ctx['logo_url'])): ?>
 <link rel="icon" href="<?php echo bc_meridian_e($ctx['logo_url']); ?>">
 <?php else: ?>
@@ -353,6 +354,6 @@ if (is_file(__DIR__ . '/func/bc-seo-head.php') && !empty($ctx['vendor_id']) && (
   </span>
 </button>
 </div>
-<script src="/asset/meridian-1/meridian-1.js"></script>
+<script src="/asset/meridian-1/meridian-1.js" defer></script>
 </body>
 </html>

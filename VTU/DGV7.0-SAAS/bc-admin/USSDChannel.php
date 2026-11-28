@@ -130,7 +130,6 @@ bc_adm_head("USSD Channel | Vendor Admin", array("area" => "admin"));
     </section>
 
 
-<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <script>
 document.getElementById('btn-pay-ussd')?.addEventListener('click', function() {
     Swal.fire({

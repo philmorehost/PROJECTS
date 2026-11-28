@@ -447,7 +447,7 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
     <?php bc_app_foot(); ?>
 
     <meta name="feature-action-csrf" content="<?php echo htmlspecialchars(bc_generate_csrf_token(),ENT_QUOTES,'UTF-8'); ?>">
-<script src="../asset/bc-feature-action.js"></script>
+<script src="../asset/bc-feature-action.js" defer></script>
 <script>
     const VENDOR_FEE = <?php echo (float)($vendor_fee_percent ?? 0); ?>;
     let currentRate = 1.0;

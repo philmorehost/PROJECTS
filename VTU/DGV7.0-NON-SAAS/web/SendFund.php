@@ -506,7 +506,7 @@ if ($sf_result !== null) unset($_SESSION["transfer_result"]);
 
     <?php if ($sf_result !== null) { ?>
     <meta name="feature-action-csrf" content="<?php echo htmlspecialchars(bc_generate_csrf_token(),ENT_QUOTES,'UTF-8'); ?>">
-<script src="../asset/bc-feature-action.js"></script>
+<script src="../asset/bc-feature-action.js" defer></script>
 <script>
         document.addEventListener('DOMContentLoaded', function() {
             if (typeof Swal === 'undefined') {

@@ -384,7 +384,8 @@ if (!function_exists('bc_landing_head')) {
 <link rel="stylesheet" href="/asset/meridian-1/meridian-theme.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet"></noscript>
 <script>window.MERIDIAN_CONFIG = <?php echo json_encode($js_config, JSON_UNESCAPED_SLASHES); ?>;</script>
 </head>
 <body>
@@ -406,7 +407,7 @@ if (!function_exists('bc_landing_head')) {
         bc_public_directory_html();
         $directory_html = ob_get_clean();
         echo bc_meridian_footer($ctx, $directory_html);
-        echo '<script src="/asset/meridian-1/meridian-1.js"></script></body></html>';
+        echo '<script src="/asset/meridian-1/meridian-1.js" defer></script></body></html>';
     }
 }
 

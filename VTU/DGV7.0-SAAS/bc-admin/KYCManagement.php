@@ -260,9 +260,17 @@ if (isset($_GET['doc'], $_GET['uid'])) {
 
 // ── Listing ──────────────────────────────────────────────────────────────────────────────────────
 $status_filter = isset($_GET['status']) ? max(0, min(3, (int)$_GET['status'])) : 1;
+$partial_only  = isset($_GET['partial']) && (string)$_GET['partial'] === '1';
+if ($partial_only) {
+    $status_filter = 0;
+}
 $search        = trim(strip_tags($_GET['q'] ?? ''));
 
+$partial_sql = "(COALESCE(govt_id_card,'')<>'' OR COALESCE(kyc_face_image,'')<>'' OR COALESCE(proof_of_address,'')<>'' OR COALESCE(liveliness_video,'')<>'' OR COALESCE(bvn,'')<>'' OR COALESCE(nin,'')<>'')";
 $where = "vendor_id='$vid' AND kyc_status='" . (int)$status_filter . "'";
+if ($partial_only) {
+    $where .= " AND $partial_sql";
+}
 if ($search !== '') {
     $s_esc = mysqli_real_escape_string($connection_server, $search);
     $where .= " AND (firstname LIKE '%$s_esc%' OR lastname LIKE '%$s_esc%' OR username LIKE '%$s_esc%'
@@ -278,6 +286,9 @@ if ($q_col && mysqli_num_rows($q_col) > 0) {
     // NULLs sort last in a DESC order, so the old "kyc_submitted_at IS NULL" first key was doing
     // nothing except forcing MySQL to filesort every matching row before it could apply the LIMIT.
     $order = "kyc_submitted_at DESC, reg_date DESC";
+}
+if ($status_filter === 0 && !$partial_only) {
+    $order = "(CASE WHEN $partial_sql THEN 0 ELSE 1 END) ASC, " . $order;
 }
 
 // ── Paging ────────────────────────────────────────────────────────────────────────────────────────
@@ -307,11 +318,15 @@ $q_counts = mysqli_query($connection_server, "SELECT kyc_status, COUNT(*) AS c F
 while ($q_counts && $r = mysqli_fetch_assoc($q_counts)) {
     $counts[(int)$r['kyc_status']] = (int)$r['c'];
 }
+$partial_count = 0;
+$q_partial = mysqli_query($connection_server, "SELECT COUNT(*) AS c FROM sas_users WHERE vendor_id='$vid' AND kyc_status=0 AND $partial_sql");
+if ($q_partial && ($r_p = mysqli_fetch_assoc($q_partial))) $partial_count = (int)$r_p['c'];
 
 // Keeps the current filter, search and page size on every link this page builds, so paging or
 // opening a user never silently loses the filter you are working in.
-$kyc_link = function (array $over = array()) use ($status_filter, $search, $per_page) {
+$kyc_link = function (array $over = array()) use ($status_filter, $partial_only, $search, $per_page) {
     $qs = array_merge(array('status' => $status_filter, 'per_page' => $per_page), $over);
+    if ($partial_only && !array_key_exists('partial', $over)) $qs['partial'] = '1';
     if ($search !== '') $qs['q'] = $search;
     foreach ($qs as $k => $v) { if ($v === null || $v === '') unset($qs[$k]); }
     return 'KYCManagement.php?' . http_build_query($qs);
@@ -722,16 +737,32 @@ bc_adm_head("KYC Management | " . ($get_all_super_admin_site_details["site_title
                     <ul class="nav nav-pills gap-2 mb-3">
                         <?php foreach ([1, 2, 3, 0] as $st): ?>
                             <li class="nav-item">
-                                <a class="nav-link rounded-pill <?php echo $status_filter === $st ? 'active' : 'text-dark'; ?>"
-                                   href="<?php echo htmlspecialchars($kyc_link(array('status' => $st, 'page' => null))); ?>">
+                                <a class="nav-link rounded-pill <?php echo (!$partial_only && $status_filter === $st) ? 'active' : 'text-dark'; ?>"
+                                   href="<?php echo htmlspecialchars($kyc_link(array('status' => $st, 'partial' => null, 'page' => null))); ?>">
                                     <?php echo $kyc_status_labels[$st]; ?>
-                                    <span class="badge bg-<?php echo $status_filter === $st ? 'light text-dark' : $kyc_status_badges[$st]; ?> ms-1"><?php echo $counts[$st]; ?></span>
+                                    <span class="badge bg-<?php echo (!$partial_only && $status_filter === $st) ? 'light text-dark' : $kyc_status_badges[$st]; ?> ms-1"><?php echo $counts[$st]; ?></span>
                                 </a>
                             </li>
+                            <?php if ($st === 1): ?>
+                            <li class="nav-item">
+                                <a class="nav-link rounded-pill <?php echo $partial_only ? 'active' : 'text-dark'; ?>"
+                                   href="<?php echo htmlspecialchars($kyc_link(array('status' => 0, 'partial' => '1', 'page' => null))); ?>">
+                                    Partial / Evidence Saved
+                                    <span class="badge bg-<?php echo $partial_only ? 'light text-dark' : 'info text-dark'; ?> ms-1"><?php echo $partial_count; ?></span>
+                                </a>
+                            </li>
+                            <?php endif; ?>
                         <?php endforeach; ?>
                     </ul>
+                    <?php if ($status_filter === 1 && !$partial_only && $partial_count > 0): ?>
+                    <div class="alert alert-info py-2 px-3 small rounded-3 d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <span><strong><?php echo number_format($partial_count); ?></strong> user<?php echo $partial_count === 1 ? ' has' : 's have'; ?> uploaded partial KYC evidence or an ID number while awaiting remaining checks.</span>
+                        <a href="<?php echo htmlspecialchars($kyc_link(array('status' => 0, 'partial' => '1', 'page' => null))); ?>" class="btn btn-sm btn-outline-primary rounded-pill">View Partial Submissions</a>
+                    </div>
+                    <?php endif; ?>
                     <form method="get" action="KYCManagement.php" class="row g-2 align-items-center">
                         <input type="hidden" name="status" value="<?php echo (int)$status_filter; ?>">
+                        <?php if ($partial_only): ?><input type="hidden" name="partial" value="1"><?php endif; ?>
                         <input type="hidden" name="per_page" value="<?php echo (int)$per_page; ?>">
                         <div class="col-md-5">
                             <input type="text" name="q" class="form-control rounded-pill" placeholder="Search name, username, email or phone"

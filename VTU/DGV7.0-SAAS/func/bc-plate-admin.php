@@ -504,8 +504,9 @@ if (!function_exists('bc_adm_head')) {
     <title><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"></noscript>
+    <link rel="stylesheet" href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.min.css">
     <?php foreach ($extra as $href): ?>
     <link rel="stylesheet" href="<?php echo htmlspecialchars((string)$href, ENT_QUOTES, 'UTF-8'); ?>">
     <?php endforeach; ?>
@@ -869,7 +870,7 @@ if (!function_exists('bc_adm_flash')) {
         $status  = isset($_SESSION['product_purchase_status']) ? (string)$_SESSION['product_purchase_status'] : '';
         $ref     = isset($_SESSION['last_transaction_ref']) ? (string)$_SESSION['last_transaction_ref'] : '';
         $lower   = strtolower($message);
-        $fail    = array('fail', 'error', 'invalid', 'insufficient', 'not found', 'unable', 'could not', 'unavailable', 'rejected', 'declined');
+        $fail    = array('fail', 'error', 'invalid', 'insufficient', 'not found', 'unable', 'could not', 'unavailable', 'rejected', 'declined', 'restricted', 'blocked');
         $ok      = array('success', 'successful', 'completed', 'done', 'approved', 'confirmed', 'received', 'updated', 'saved');
         $is_fail = false;
         foreach ($fail as $word) { if (strpos($lower, $word) !== false) { $is_fail = true; break; } }
@@ -1574,7 +1575,7 @@ if (!function_exists('bc_adm_assets')) {
         $editor = array('AccountSettings.php', 'SiteSettings.php', 'Announcement.php', 'StatusMessage.php', 'EmailTemplates.php');
         $tables = array('Transactions.php', 'UserManagement.php', 'PaymentOrders.php', 'GiftCard.php', 'Users.php', 'BatchTransactions.php', 'Withdrawals.php', 'FundTransferRequests.php', 'MarketPlace.php', 'APIRequests.php', 'KnowledgeBase.php');
 
-        echo '<script src="https://code.jquery.com/jquery-3.3.1.min.js"></script>' . "\n";
+        echo '<script src="https://code.jquery.com/jquery-3.3.1.min.js" defer></script>' . "\n";
         if (in_array($page, $charts, true)) {
             echo '<script src="' . $vendor . 'apexcharts/apexcharts.min.js" defer></script>' . "\n";
             echo '<script src="' . $vendor . 'chart.js/chart.umd.js" defer></script>' . "\n";
@@ -1587,11 +1588,11 @@ if (!function_exists('bc_adm_assets')) {
         if (in_array($page, $tables, true)) {
             echo '<script src="' . $vendor . 'simple-datatables/simple-datatables.js" defer></script>' . "\n";
         }
-        echo '<script src="' . htmlspecialchars($root, ENT_QUOTES, 'UTF-8') . '/jsfile/bc-custom-all.js"></script>' . "\n";
+        echo '<script src="' . htmlspecialchars($root, ENT_QUOTES, 'UTF-8') . '/jsfile/bc-custom-all.js" defer></script>' . "\n";
         // Content version prevents a stale footer helper from replacing repaired page handlers.
         $helper_file = __DIR__ . '/../jsfile/bc-custom-' . $area_prefix . '.js';
         $helper_version = is_file($helper_file) ? substr(hash_file('sha256', $helper_file), 0, 12) : '1';
-        echo '<script src="' . htmlspecialchars($root, ENT_QUOTES, 'UTF-8') . '/jsfile/bc-custom-' . $area_prefix . '.js?v=' . $helper_version . '"></script>' . "\n";
+        echo '<script src="' . htmlspecialchars($root, ENT_QUOTES, 'UTF-8') . '/jsfile/bc-custom-' . $area_prefix . '.js?v=' . $helper_version . '" defer></script>' . "\n";
         if (!empty($opts['assets']) && is_array($opts['assets'])) {
             foreach ($opts['assets'] as $src) {
                 echo '<script src="' . htmlspecialchars((string)$src, ENT_QUOTES, 'UTF-8') . '"></script>' . "\n";

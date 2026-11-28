@@ -494,7 +494,7 @@ bc_app_head("Account Settings | " . ($get_all_site_details["site_title"]));
             </div>
         </div>
     </div>
-    <script src="/asset/biometric-handler.js"></script>
+    <script src="/asset/biometric-handler.js" defer></script>
     <script>
     (function(){
         var statusEl = document.getElementById('biometric-status-text');

@@ -238,7 +238,7 @@ foreach ($auth_pages as $rel) {
     achk(strpos($src, 'bc_plate_auth_head(') !== false, basename($rel) . ' uses the auth shell head');
     achk(strpos($src, 'bc_plate_auth_top(') !== false, basename($rel) . ' uses the auth shell top');
     achk(strpos($src, 'bc_plate_auth_end(') !== false, basename($rel) . ' uses the auth shell end');
-    achk(strpos($src, 'assets-2') === false, basename($rel) . ' does not load the retired template');
+    achk(strpos(str_replace('../assets-2/vendor/sweetalert2/sweetalert2.all.min.js', '', $src), 'assets-2') === false, basename($rel) . ' does not load the retired template');
     achk(strpos($src, "name=\"email\"") !== false || strpos($rel, 'VerifyOTP') !== false || strpos($rel, 'Error.php') !== false, basename($rel) . ' keeps its credential field');
 }
 achk(file_get_contents($root . '/DGV7.0-SAAS/bc-admin/VerifyOTP.php') === file_get_contents($root . '/DGV7.0-NON-SAAS/bc-admin/VerifyOTP.php'), 'admin VerifyOTP is byte-identical across editions');

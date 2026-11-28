@@ -475,7 +475,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
 			}).catch(err => { console.error('Failed to copy: ', err); });
 		}
 	</script>
-	<script src="/asset/biometric-handler.js"></script>
+	<script src="/asset/biometric-handler.js" defer></script>
 	<script>
 		// Async Virtual Account Sync with throttling (Added in Branch DG6.7)
 		fetch('ajax-sync-accounts.php?source=dashboard')

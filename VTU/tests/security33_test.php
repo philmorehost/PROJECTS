@@ -98,6 +98,7 @@ foreach ($editions as $ed) {
     $kycPage = src($root, $ed, 'web/KYCVerification.php');
     chk33("$ed web KYC: complete-before-review", strpos($kycPage, 'Still needed before your submission can be reviewed') !== false);
     chk33("$ed web KYC: AI is advisory only", strpos($kycPage, "\$auto_apply = false; // §33") !== false);
+    chk33("$ed web KYC: sendToAiKyc defined and incremental steps marked", strpos($kycPage, 'window.sendToAiKyc') !== false && strpos($kycPage, 'data-step-done') !== false);
     $kycApi = src($root, $ed, 'web/api/kyc.php');
     chk33("$ed app KYC: complete-before-review", strpos($kycApi, 'in_review') !== false);
     chk33("$ed app KYC: AI is advisory only", strpos($kycApi, "\$auto_apply = false; // §33") !== false);
@@ -105,6 +106,7 @@ foreach ($editions as $ed) {
     // ── Item 8/10: gated decisions, no GET actions ───────────────────────
     $kycMgmt = src($root, $ed, 'bc-admin/KYCManagement.php');
     chk33("$ed user KYC decisions are step-up gated", strpos($kycMgmt, "bc_stepup_admin_verify") !== false && strpos($kycMgmt, "'kyc_decision'") !== false);
+    chk33("$ed admin KYC exposes partial-evidence filter", strpos($kycMgmt, 'Partial / Evidence Saved') !== false && strpos($kycMgmt, '$partial_only') !== false);
     $apiReq = src($root, $ed, 'bc-admin/APIRequests.php');
     chk33("$ed API access decisions are step-up gated", strpos($apiReq, 'sec33_action') !== false && strpos($apiReq, 'href="?approve=') === false);
     $users = src($root, $ed, 'bc-admin/Users.php');

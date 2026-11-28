@@ -583,6 +583,7 @@ if ($connection_server) {
 						$fields = [];
 						if($needs_bvn) $fields[] = "BVN";
 						if($needs_nin) $fields[] = "NIN";
+						$_SESSION["product_purchase_status"] = "warning";
 						$_SESSION["product_purchase_response"] = "Dear " . ucwords($get_logged_user_details["firstname"]) . ", please provide your " . implode(" and ", $fields) . " securely to comply with regulations.";
 						if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/web/AccountSettings.php", "/web/Fund.php", "/web/SubmitPayment.php", "/web/PaymentOrders.php", "/web/KYCVerification.php", "/web/AISuite.php", "/web/SecurityQuest.php")) && !(explode("?", trim($_SERVER["REQUEST_URI"]))[0] === "/web/Hub.php" && ($_GET["g"] ?? "") === "settings-help")) {
 							header("Location: /web/AccountSettings.php");
@@ -606,6 +607,7 @@ if ($connection_server) {
 						// For VirtualBanks.php, we show a friendly "Start KYC" button inside the page
 						// For others, we redirect to force verification
 						if ($current_p != "/web/VirtualBanks.php") {
+							$_SESSION["product_purchase_status"] = "restricted";
 							$_SESSION["product_purchase_response"] = "Action Restricted: You must complete your KYC Verification to perform high-security transactions.";
 							header("Location: /web/KYCVerification.php");
 							exit();
@@ -621,6 +623,7 @@ if ($connection_server) {
 							"/web/GiftCard.php", "/web/CoinConversion.php"
 						);
 						if (in_array($current_p, $kyc_enforced_pages)) {
+							$_SESSION["product_purchase_status"] = "restricted";
 							$_SESSION["product_purchase_response"] = "Action Restricted: You must complete your KYC Verification (Video/Picture/ID) to perform transactions.";
 							header("Location: /web/KYCVerification.php");
 							exit();
@@ -637,6 +640,7 @@ if ($connection_server) {
 						$sec33_uri = explode("?", trim($_SERVER["REQUEST_URI"] ?? ""))[0];
 						$sec33_allowed = array("/web/KYCVerification.php", "/web/AccountSettings.php", "/web/SecurityQuest.php", "/logout.php");
 						if (!in_array($sec33_uri, $sec33_allowed, true)) {
+							$_SESSION["product_purchase_status"] = "restricted";
 							$_SESSION["product_purchase_response"] = "Action Restricted: please complete your identity verification (KYC) to unlock the console. Access returns after an admin approves your submission.";
 							header("Location: /web/KYCVerification.php");
 							exit();
