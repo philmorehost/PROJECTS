@@ -54,7 +54,7 @@ function ensure_critical_tables() {
     if (!isInstalled()) return;
 
     // Quick version check to avoid redundant DB calls on every request
-    $version = '1.2.3';
+    $version = '1.2.4';
     if (getConfig('sys_db_version') === $version) return;
 
     try {
@@ -76,7 +76,7 @@ function ensure_critical_tables() {
             'blog_posts' => "CREATE TABLE IF NOT EXISTS blog_posts (id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(255), content TEXT, author VARCHAR(100), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
             'webhook_logs' => "CREATE TABLE IF NOT EXISTS webhook_logs (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, event_type VARCHAR(100), payload TEXT, response_code INT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
             'staff_roles' => "CREATE TABLE IF NOT EXISTS staff_roles (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, role VARCHAR(50), permissions TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
-            'otp_codes' => "CREATE TABLE IF NOT EXISTS otp_codes (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(255) NOT NULL, otp_code VARCHAR(6) NOT NULL, purpose ENUM('registration','login') NOT NULL, expires_at DATETIME NOT NULL, used TINYINT DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_email_purpose (email, purpose)) ENGINE=InnoDB"
+            'otp_codes' => "CREATE TABLE IF NOT EXISTS otp_codes (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(255) NOT NULL, otp_code VARCHAR(6) NOT NULL, purpose VARCHAR(64) NOT NULL, expires_at DATETIME NOT NULL, used TINYINT DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_email_purpose (email, purpose)) ENGINE=InnoDB"
         ];
         foreach ($essential_tables as $sql) { $db->exec($sql); }
 
@@ -198,6 +198,18 @@ function ensure_critical_tables() {
             }
         } catch (\Throwable $e) {
             error_log('[PayHub] Ticket status schema migration failed: ' . $e->getMessage());
+        }
+
+        // Widen otp_codes.purpose from ENUM('registration','login') to VARCHAR(64)
+        // so scoped verification purposes such as manual payout approval OTPs can be stored.
+        try {
+            $otpPurpose = $db->query("SHOW COLUMNS FROM `otp_codes` LIKE 'purpose'")->fetch();
+            $otpPurposeType = strtolower((string)($otpPurpose['Type'] ?? ''));
+            if (strpos($otpPurposeType, 'enum(') !== false) {
+                $db->exec("ALTER TABLE `otp_codes` MODIFY COLUMN `purpose` VARCHAR(64) NOT NULL");
+            }
+        } catch (\Throwable $e) {
+            error_log('[PayHub] OTP purpose schema migration failed: ' . $e->getMessage());
         }
 
         // Ensure support system columns and fix foreign key constraints
@@ -2022,10 +2034,68 @@ function resize_and_optimize_image($source_path, $target_path, $max_width = 1000
 }
 
 /**
+ * Ensure otp_codes exists and supports scoped purposes (e.g. payout_approval_<id>).
+ */
+function ensure_otp_schema(): void {
+    static $ready = false;
+    if ($ready) return;
+    try {
+        $db = Database::connect();
+        $driver = strtolower((string)$db->getAttribute(PDO::ATTR_DRIVER_NAME));
+        if ($driver === 'sqlite') {
+            $db->exec("CREATE TABLE IF NOT EXISTS otp_codes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL,
+                otp_code TEXT NOT NULL,
+                purpose TEXT NOT NULL,
+                expires_at DATETIME NOT NULL,
+                used INTEGER DEFAULT 0,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )");
+        } elseif (!$db->inTransaction()) {
+            $db->exec("CREATE TABLE IF NOT EXISTS otp_codes (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                email VARCHAR(255) NOT NULL,
+                otp_code VARCHAR(6) NOT NULL,
+                purpose VARCHAR(64) NOT NULL,
+                expires_at DATETIME NOT NULL,
+                used TINYINT DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_email_purpose (email, purpose)
+            ) ENGINE=InnoDB");
+            $otpPurpose = $db->query("SHOW COLUMNS FROM `otp_codes` LIKE 'purpose'")->fetch();
+            $otpPurposeType = strtolower((string)($otpPurpose['Type'] ?? ''));
+            if (strpos($otpPurposeType, 'enum(') !== false) {
+                $db->exec("ALTER TABLE `otp_codes` MODIFY COLUMN `purpose` VARCHAR(64) NOT NULL");
+            }
+        }
+        $ready = true;
+    } catch (\Throwable $e) {
+        error_log("OTP Schema Ensure Error: " . $e->getMessage());
+    }
+}
+
+/**
+ * Mask an email address for UI feedback (e.g. a***n@example.com).
+ */
+function mask_email_address(string $email): string {
+    $email = trim($email);
+    if (strpos($email, '@') === false) return '***';
+    [$local, $domain] = explode('@', $email, 2);
+    if (strlen($local) <= 2) {
+        $maskedLocal = substr($local, 0, 1) . '***';
+    } else {
+        $maskedLocal = substr($local, 0, 1) . str_repeat('*', min(4, strlen($local) - 2)) . substr($local, -1);
+    }
+    return $maskedLocal . '@' . $domain;
+}
+
+/**
  * Generates a 6-digit OTP, stores it in the database, and sends it via email.
  * Returns true on success, false on failure.
  */
-function generate_and_send_otp($email, $purpose) {
+function generate_and_send_otp($email, $purpose, array $context = []) {
+    ensure_otp_schema();
     try {
         $db = Database::connect();
         // Invalidate any previous unused OTPs for this email/purpose
@@ -2033,18 +2103,44 @@ function generate_and_send_otp($email, $purpose) {
            ->execute([$email, $purpose]);
 
         $otp = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $expiresAt = date('Y-m-d H:i:s', time() + 600);
 
-        $stmt = $db->prepare("INSERT INTO otp_codes (email, otp_code, purpose, expires_at) VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 10 MINUTE))");
-        $stmt->execute([$email, $otp, $purpose]);
+        $stmt = $db->prepare("INSERT INTO otp_codes (email, otp_code, purpose, expires_at) VALUES (?, ?, ?, ?)");
+        $stmt->execute([$email, $otp, $purpose, $expiresAt]);
 
         $site_name = getConfig('site_name', 'Payhub');
-        $subject = "Your {$site_name} verification code";
-        $label   = $purpose === 'registration' ? 'complete your registration' : 'log in to your account';
-        $body    = "
-            <h2 style='color:#1e293b;margin:0 0 12px'>Your verification code</h2>
-            <p style='color:#475569;margin:0 0 24px'>Use the code below to {$label}. It expires in 10 minutes.</p>
-            <div style='font-size:36px;font-weight:700;letter-spacing:10px;color:#4f46e5;background:#eef2ff;padding:20px 30px;border-radius:12px;text-align:center;margin:0 0 24px'>{$otp}</div>
-            <p style='color:#94a3b8;font-size:13px;margin:0'>If you did not request this code, you can safely ignore this email.</p>";
+        if (strpos((string)$purpose, 'payout_approval') === 0) {
+            $payoutId = isset($context['payout_id']) ? (int)$context['payout_id'] : 0;
+            $amountFormatted = htmlspecialchars((string)($context['amount_formatted'] ?? ''), ENT_QUOTES, 'UTF-8');
+            $merchantName = htmlspecialchars((string)($context['merchant_name'] ?? ''), ENT_QUOTES, 'UTF-8');
+            $bankSummary = htmlspecialchars((string)($context['bank_summary'] ?? ''), ENT_QUOTES, 'UTF-8');
+
+            $subject = ($payoutId > 0 ? "Payout #{$payoutId} approval code" : "Manual payout approval code") . " - {$site_name}";
+            $detailsHtml = '';
+            if ($payoutId > 0 || $amountFormatted !== '' || $merchantName !== '') {
+                $detailsHtml = "<div style='margin:0 0 20px;padding:14px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;font-size:13px;color:#334155'>"
+                    . ($payoutId > 0 ? "<div style='margin-bottom:4px'><strong>Request:</strong> #{$payoutId}</div>" : "")
+                    . ($merchantName !== '' ? "<div style='margin-bottom:4px'><strong>Merchant:</strong> {$merchantName}</div>" : "")
+                    . ($amountFormatted !== '' ? "<div style='margin-bottom:4px'><strong>Net Payout:</strong> {$amountFormatted}</div>" : "")
+                    . ($bankSummary !== '' ? "<div><strong>Destination:</strong> {$bankSummary}</div>" : "")
+                    . "</div>";
+            }
+
+            $body = "
+                <h2 style='color:#1e293b;margin:0 0 12px'>Manual Payout Approval Verification</h2>
+                <p style='color:#475569;margin:0 0 16px'>Enter this 6-digit verification code together with your 4-digit Security PIN to authorize the manual payout below. It expires in 10 minutes.</p>
+                {$detailsHtml}
+                <div style='font-size:36px;font-weight:700;letter-spacing:10px;color:#4f46e5;background:#eef2ff;padding:20px 30px;border-radius:12px;text-align:center;margin:0 0 24px'>{$otp}</div>
+                <p style='color:#94a3b8;font-size:13px;margin:0'>Never share this code. If you did not initiate this manual payout approval, update your admin password and Security PIN immediately.</p>";
+        } else {
+            $subject = "Your {$site_name} verification code";
+            $label   = $purpose === 'registration' ? 'complete your registration' : 'log in to your account';
+            $body    = "
+                <h2 style='color:#1e293b;margin:0 0 12px'>Your verification code</h2>
+                <p style='color:#475569;margin:0 0 24px'>Use the code below to {$label}. It expires in 10 minutes.</p>
+                <div style='font-size:36px;font-weight:700;letter-spacing:10px;color:#4f46e5;background:#eef2ff;padding:20px 30px;border-radius:12px;text-align:center;margin:0 0 24px'>{$otp}</div>
+                <p style='color:#94a3b8;font-size:13px;margin:0'>If you did not request this code, you can safely ignore this email.</p>";
+        }
 
         return sendEmail($email, $subject, $body);
     } catch (\Throwable $e) {
@@ -2058,22 +2154,101 @@ function generate_and_send_otp($email, $purpose) {
  * Returns true if valid, false otherwise. Marks OTP as used on success.
  */
 function verify_otp($email, $otp, $purpose) {
+    ensure_otp_schema();
+    $otp = preg_replace('/\s+/', '', (string)$otp);
+    if (!preg_match('/^\d{6}$/', $otp)) {
+        return false;
+    }
     try {
         $db = Database::connect();
+        $now = date('Y-m-d H:i:s');
         $stmt = $db->prepare(
             "SELECT id FROM otp_codes
-             WHERE email = ? AND otp_code = ? AND purpose = ? AND used = 0 AND expires_at > NOW()
+             WHERE email = ? AND otp_code = ? AND purpose = ? AND used = 0 AND expires_at > ?
              ORDER BY id DESC LIMIT 1"
         );
-        $stmt->execute([$email, $otp, $purpose]);
+        $stmt->execute([$email, $otp, $purpose, $now]);
         $row = $stmt->fetch();
         if ($row) {
-            $db->prepare("UPDATE otp_codes SET used = 1 WHERE id = ?")->execute([$row['id']]);
-            return true;
+            $upd = $db->prepare("UPDATE otp_codes SET used = 1 WHERE id = ? AND used = 0");
+            $upd->execute([$row['id']]);
+            return $upd->rowCount() > 0;
         }
         return false;
     } catch (\Throwable $e) {
         return false;
+    }
+}
+
+/**
+ * Guard manual payout security PIN / 2FA verification against brute-force attempts.
+ */
+function ensure_security_guard_table(): void {
+    static $ready = false;
+    if ($ready) return;
+    try {
+        $db = Database::connect();
+        $driver = strtolower((string)$db->getAttribute(PDO::ATTR_DRIVER_NAME));
+        if ($driver === 'sqlite') {
+            $db->exec("CREATE TABLE IF NOT EXISTS email_guard_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL,
+                ip_address TEXT NOT NULL,
+                purpose TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )");
+        } elseif (!$db->inTransaction()) {
+            $db->exec("CREATE TABLE IF NOT EXISTS email_guard_log (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                email VARCHAR(255) NOT NULL,
+                ip_address VARCHAR(64) NOT NULL,
+                purpose VARCHAR(50) NOT NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_email_window (email, created_at),
+                INDEX idx_ip_window (ip_address, created_at)
+            ) ENGINE=InnoDB");
+        }
+        $ready = true;
+    } catch (\Throwable $e) {
+        error_log("Security Guard Table Error: " . $e->getMessage());
+    }
+}
+
+function payout_approval_locked_out(string $email, int $maxFailures = 5, int $windowSeconds = 900): bool {
+    ensure_security_guard_table();
+    try {
+        $db = Database::connect();
+        $cutoff = date('Y-m-d H:i:s', time() - $windowSeconds);
+        $stmt = $db->prepare("SELECT COUNT(*) FROM email_guard_log WHERE email = ? AND purpose = 'payout_auth_fail' AND created_at > ?");
+        $stmt->execute([strtolower(trim($email)), $cutoff]);
+        return (int)$stmt->fetchColumn() >= $maxFailures;
+    } catch (\Throwable $e) {
+        error_log("Payout Lockout Check Error: " . $e->getMessage());
+        return false;
+    }
+}
+
+function record_payout_approval_failure(string $email): void {
+    ensure_security_guard_table();
+    try {
+        $db = Database::connect();
+        $ip = substr((string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'), 0, 64);
+        $now = date('Y-m-d H:i:s');
+        $stmt = $db->prepare("INSERT INTO email_guard_log (email, ip_address, purpose, created_at) VALUES (?, ?, 'payout_auth_fail', ?)");
+        $stmt->execute([strtolower(trim($email)), $ip, $now]);
+    } catch (\Throwable $e) {
+        error_log("Payout Failure Record Error: " . $e->getMessage());
+    }
+}
+
+function clear_payout_approval_failures(string $email): void {
+    ensure_security_guard_table();
+    try {
+        $db = Database::connect();
+        $stmt = $db->prepare("DELETE FROM email_guard_log WHERE email = ? AND purpose = 'payout_auth_fail'");
+        $stmt->execute([strtolower(trim($email))]);
+    } catch (\Throwable $e) {
+        error_log("Payout Failure Clear Error: " . $e->getMessage());
     }
 }
 

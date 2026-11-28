@@ -107,7 +107,7 @@ include '../includes/dashboard-head.php';
                             </div>
                             <h3 class="font-bold text-slate-900">Security PIN</h3>
                         </div>
-                        <p class="text-sm text-slate-500 mb-6">Set a 4-digit PIN required for sensitive actions like KYC approvals.</p>
+                        <p class="text-sm text-slate-500 mb-6">Set a 4-digit PIN required for sensitive actions like manual payout and KYC approvals.</p>
 
                         <form method="POST" class="space-y-4">
                             <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
