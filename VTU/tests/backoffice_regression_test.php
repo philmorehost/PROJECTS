@@ -308,7 +308,7 @@ foreach (array($saas, $nons) as $ed) {
 foreach (array('/func/bc-plate-admin.php', '/func/bc-plate-app.php', '/func/bc-installer-shell.php') as $shell) {
     foreach (array($saas, $nons) as $ed) {
         $shellSource = rsrc($ed . $shell);
-        if ($shell === '/func/bc-plate-app.php') {
+        if ($shell === '/func/bc-plate-app.php' || $shell === '/func/bc-plate-admin.php') {
             rchk(strpos($shellSource, '/assets-2/vendor/bootstrap-icons/bootstrap-icons.min.css') !== false,
                 basename($ed) . $shell . ' loads vendored Bootstrap Icons');
             $icons = rsrc($ed . '/assets-2/vendor/bootstrap-icons/bootstrap-icons.min.css');
