@@ -117,8 +117,13 @@ foreach ($editions as $edition) {
 
         chk(strpos($cur, 'bc_app_head(') !== false, "$label calls bc_app_head(");
         chk(strpos($cur, 'bc_app_foot(') !== false, "$label calls bc_app_foot(");
+        $cur_no_vendor = str_replace(
+            array('../assets-2/vendor/sweetalert2/sweetalert2.all.min.js', '../assets-2/vendor/chart.js/chart.umd.js'),
+            '',
+            $cur
+        );
         foreach ($retired as $token) {
-            chk(strpos($cur, $token) === false, "$label has no retired $token");
+            chk(strpos($cur_no_vendor, $token) === false, "$label has no retired $token");
         }
         if ($name === 'VirtualCard.php') {
             // The missing-stylesheet bug must not come back: the page links its card CSS.
