@@ -278,7 +278,7 @@ section{scroll-margin-top:20px}
 .mz-fade{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 12%,#000 88%,transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 12%,#000 88%,transparent 100%)}
 @media (prefers-reduced-motion:reduce){.mz-up,.mz-down,.mz-slide-l,.mz-slide-r,.mz-tilt-a,.mz-tilt-b,.mz-spin3d,.mz-ticker,.mz-feed,.mz-orbit,.mz-upright,.mz-flash,.mz-blink,.mz-ring,.mz-glow1,.mz-glow2,.mz-glow3,.mz-glow4{animation:none}}
 </style>
-<link rel="stylesheet" href="/cssfile/template/bc-style-template-1.css?v=tenant-cards-2">
+<link rel="stylesheet" href="/cssfile/template/bc-style-template-1.css?v=globe-coverage-1">
 <link rel="stylesheet" href="/asset/bc-public-navigation.css?v=1">
 </head>
 <body>
@@ -599,6 +599,55 @@ section{scroll-margin-top:20px}
 </section>
 
 <!-- Global Coverage -->
+<?php
+$coverage_countries = array(
+    array('Nigeria', 'NG', 'NGN', 'africa'),
+    array('Ghana', 'GH', 'GHS', 'africa'),
+    array('Kenya', 'KE', 'KES', 'africa'),
+    array('South Africa', 'ZA', 'ZAR', 'africa'),
+    array('Uganda', 'UG', 'UGX', 'africa'),
+    array('Tanzania', 'TZ', 'TZS', 'africa'),
+    array('Rwanda', 'RW', 'RWF', 'africa'),
+    array('Cameroon', 'CM', 'XAF', 'africa'),
+    array('Senegal', 'SN', 'XOF', 'africa'),
+    array("Côte d'Ivoire", 'CI', 'XOF', 'africa'),
+    array('Benin', 'BJ', 'XOF', 'africa'),
+    array('Egypt', 'EG', 'EGP', 'africa'),
+    array('Morocco', 'MA', 'MAD', 'africa'),
+    array('Zambia', 'ZM', 'ZMW', 'africa'),
+    array('Ethiopia', 'ET', 'ETB', 'africa'),
+    array('United Kingdom', 'GB', 'GBP', 'europe'),
+    array('Germany', 'DE', 'EUR', 'europe'),
+    array('France', 'FR', 'EUR', 'europe'),
+    array('Ireland', 'IE', 'EUR', 'europe'),
+    array('Italy', 'IT', 'EUR', 'europe'),
+    array('Spain', 'ES', 'EUR', 'europe'),
+    array('Netherlands', 'NL', 'EUR', 'europe'),
+    array('Belgium', 'BE', 'EUR', 'europe'),
+    array('Sweden', 'SE', 'SEK', 'europe'),
+    array('Poland', 'PL', 'PLN', 'europe'),
+    array('Switzerland', 'CH', 'CHF', 'europe'),
+    array('United States', 'US', 'USD', 'americas'),
+    array('Canada', 'CA', 'CAD', 'americas'),
+    array('Mexico', 'MX', 'MXN', 'americas'),
+    array('Brazil', 'BR', 'BRL', 'americas'),
+    array('Argentina', 'AR', 'ARS', 'americas'),
+    array('Colombia', 'CO', 'COP', 'americas'),
+    array('Chile', 'CL', 'CLP', 'americas'),
+    array('China', 'CN', 'CNY', 'asia'),
+    array('India', 'IN', 'INR', 'asia'),
+    array('United Arab Emirates', 'AE', 'AED', 'asia'),
+    array('Saudi Arabia', 'SA', 'SAR', 'asia'),
+    array('Singapore', 'SG', 'SGD', 'asia'),
+    array('Japan', 'JP', 'JPY', 'asia'),
+    array('Philippines', 'PH', 'PHP', 'asia'),
+    array('Malaysia', 'MY', 'MYR', 'asia'),
+    array('Pakistan', 'PK', 'PKR', 'asia'),
+    array('Australia', 'AU', 'AUD', 'asia'),
+    array('New Zealand', 'NZ', 'NZD', 'asia'),
+);
+$coverage_chip_classes = array('t1-corridor-code--brand', '', 't1-corridor-code--muted', 't1-corridor-code--deep');
+?>
 <section id="coverage" class="t1-coverage-sec">
   <div class="t1-wrap">
     <div class="t1-sec-head t1-sec-head--center">
@@ -608,71 +657,35 @@ section{scroll-margin-top:20px}
     </div>
 
     <div class="t1-globe-box">
-      <svg viewBox="0 0 800 360" role="img" aria-label="Illustration of global connections" style="width:100%;max-height:420px;display:block;">
-        <defs><radialGradient id="globe"><stop stop-color="#fff"/><stop offset="1" stop-color="#E2E8F0"/></radialGradient></defs>
-        <circle cx="400" cy="180" r="155" fill="url(#globe)" stroke="var(--home-ink)" stroke-width="2"></circle>
-        <g fill="none" stroke="var(--home-ink)" opacity=".35">
-          <ellipse cx="400" cy="180" rx="72" ry="155"></ellipse>
-          <ellipse cx="400" cy="180" rx="122" ry="155"></ellipse>
-          <ellipse cx="400" cy="180" rx="155" ry="54"></ellipse>
-          <ellipse cx="400" cy="180" rx="155" ry="110"></ellipse>
-          <path d="M245 180h310M400 25v310M280 95Q400 300 525 110M270 220Q410 45 535 235"></path>
-        </g>
-        <g fill="var(--home-ink)">
-          <circle cx="310" cy="140" r="7"></circle>
-          <circle cx="420" cy="225" r="7"></circle>
-          <circle cx="505" cy="130" r="7"></circle>
-        </g>
-      </svg>
+      <canvas id="t1GlobeCanvas" class="t1-globe-canvas" tabindex="0" role="img" aria-label="Rotating globe showing money transfer routes between countries on the <?php echo bc_landing_e($home_name); ?> network"></canvas>
       <div class="t1-globe-pill-left">
-        <span class="mz-blink" style="width:8px;height:8px;border-radius:999px;background:var(--home-brand);"></span>
+        <span class="mz-blink t1-globe-live-dot"></span>
         <span>Money moving now</span>
       </div>
       <div class="t1-globe-pill-right">
-        <div class="t1-display" style="font-size:21px;font-weight:700;">Available+</div>
-        <div style="font-size:11.5px;color:#CBD5E1;">countries</div>
+        <div class="t1-display" style="font-size:24px;font-weight:700;line-height:1.1;"><?php echo count($coverage_countries); ?>+</div>
+        <div style="font-size:12px;color:#CFCFD6;">countries</div>
       </div>
+      <span class="t1-globe-hint">Drag to spin the globe</span>
     </div>
 
-    <div class="t1-region-pills">
+    <div id="t1RegionPills" class="t1-region-pills" role="group" aria-label="Filter countries by region">
       <span class="t1-region-label">Region</span>
-      <a class="t1-region-pill t1-region-pill--active" href="/services/international-transfer.php">Global</a>
-      <a class="t1-region-pill" href="/services/international-transfer.php">Africa</a>
-      <a class="t1-region-pill" href="/services/international-transfer.php">Europe</a>
-      <a class="t1-region-pill" href="/services/international-transfer.php">Americas</a>
-      <a class="t1-region-pill" href="/services/international-transfer.php">Asia &amp; Pacific</a>
+      <button type="button" class="t1-region-pill t1-region-pill--active" data-region="all" aria-pressed="true">Global</button>
+      <button type="button" class="t1-region-pill" data-region="africa" aria-pressed="false">Africa</button>
+      <button type="button" class="t1-region-pill" data-region="europe" aria-pressed="false">Europe</button>
+      <button type="button" class="t1-region-pill" data-region="americas" aria-pressed="false">Americas</button>
+      <button type="button" class="t1-region-pill" data-region="asia" aria-pressed="false">Asia &amp; Pacific</button>
     </div>
 
-    <div class="t1-corridors-grid">
-      <?php
-      $corridors = array(
-          array('NG', 'Nigeria', 'NGN', true),
-          array('GH', 'Ghana', 'GHS', false),
-          array('KE', 'Kenya', 'KES', false),
-          array('ZA', 'South Africa', 'ZAR', true),
-          array('UG', 'Uganda', 'UGX', false),
-          array('TZ', 'Tanzania', 'TZS', false),
-          array('RW', 'Rwanda', 'RWF', false),
-          array('CM', 'Cameroon', 'XAF', true),
-          array('SN', 'Senegal', 'XOF', false),
-          array('CI', "Côte d'Ivoire", 'XOF', false),
-          array('GB', 'United Kingdom', 'GBP', true),
-          array('DE', 'Germany', 'EUR', false),
-          array('FR', 'France', 'EUR', false),
-          array('US', 'United States', 'USD', true),
-          array('CA', 'Canada', 'CAD', false),
-          array('CN', 'China', 'CNY', true),
-          array('AE', 'United Arab Emirates', 'AED', false),
-          array('SG', 'Singapore', 'SGD', false),
-          array('IN', 'India', 'INR', false),
-          array('AU', 'Australia', 'AUD', false),
-      );
-      foreach ($corridors as $cor):
+    <div id="t1CorridorsGrid" class="t1-corridors-grid">
+      <?php foreach ($coverage_countries as $idx => $cor):
+        $chip_cls = $coverage_chip_classes[$idx % 4];
       ?>
-        <div class="t1-corridor-row">
-          <span class="t1-corridor-code <?php echo $cor[3] ? 't1-corridor-code--brand' : ''; ?>"><?php echo bc_landing_e($cor[0]); ?></span>
-          <span style="flex:1 1 0;font-size:15px;font-weight:600;color:#0F172A;"><?php echo bc_landing_e($cor[1]); ?></span>
-          <span style="font-size:13.5px;font-weight:700;color:#475569;"><?php echo bc_landing_e($cor[2]); ?></span>
+        <div class="t1-corridor-row" data-region="<?php echo bc_landing_e($cor[3]); ?>">
+          <span class="t1-corridor-code <?php echo bc_landing_e($chip_cls); ?>"><?php echo bc_landing_e($cor[1]); ?></span>
+          <span style="flex:1 1 0;font-size:16px;font-weight:600;color:#0B0B0D;"><?php echo bc_landing_e($cor[0]); ?></span>
+          <span style="font-size:14px;font-weight:600;color:#55555F;"><?php echo bc_landing_e($cor[2]); ?></span>
         </div>
       <?php endforeach; ?>
     </div>
@@ -1187,6 +1200,261 @@ section{scroll-margin-top:20px}
       cards[j].classList.toggle('is-hidden', !show);
     }
   });
+}());
+</script>
+<script>
+(function(){
+  var canvas = document.getElementById('t1GlobeCanvas');
+  var regionBar = document.getElementById('t1RegionPills');
+  var corridorsGrid = document.getElementById('t1CorridorsGrid');
+  var brandHex = <?php echo json_encode($home_brand_hex); ?>;
+  var brandRgb = <?php echo json_encode($home_brand_rgb); ?>;
+
+  var MZ_LAND = (function () {
+    var s = atob('AAAAAAAAA4AAAAAAAAAAAAAAAAAAAf4D//+AAAAAAAAAAAAAAAAAP//P//+AAAAAAAfwAAAAAAAAf/+Af/8AAAAAAP//8AAAAAAAf/+Af/8AAAAAD/////AAAf/////gf/8AAfgP////////A//////8f/wAB///////////B//////+P+HAD///////////A///////P4AAHj/////////wA/D/////AAAAPg////////8AAIA/////gAACHH///////wAAAAAP////gAAHE////////gAAAAAH////wAAPv////////wAAAAAD////gAAA/////////wAAAAAD///+AAAD/////////gAAAAAD///8AAAB//D//////gAAAAAD///wAAAPh+B/////+AAAAAAD///gAAAPAv//////8AAAAAAB///AAAAOAAf/////EAAAAAAA///AAAAD8AP/////gwAAAAAAP/8AAAAH+AP/////iAAAAAAAH/8AAAAP//v/////AAAAAAAAD8EAAAAf////////AAAAAAAAD4AAAAA////+f//+AAAAAAAAB4EAAAA///3+D//8AAAAAAAAA8AAAAB///7+B8fgAAAAAAAAAPgAAAB///78B4fggAAAAAAAADgAAAB///9wAwHggAAAAAAAAAwAAAA///+AAwHwwAAAAAAAAAI/AAA////wAgHAwAAAAAAAAAD/wAAf///gAIGAQAAAAAAAAAB/4AAOH//AAACCAAAAAAAAAAB/+AAAD//AAAEOAAAAAAAAAAD//gAAD/+AAAEOAAAAAAAAAAD//wAAD/8AAACOBgAAAAAAAAD//8AAD/8AAABAAYAAAAAAAAD//8AAB/8AAAAcAOAAAAAAAAB//8AAB/8AAAAAAAAAAAAAAAB//4AAB/8QAAAADIAAAAAAAAA//wAAB/8wAAAAP8AAAAAAAAAP/wAAB/4wAAAAf8AAAAAAAAAP/wAAB/4gAAAB/+AAAAAAAAAP/gAAB/wgAAAD//AAAAAAAAAP+AAAA/wAAAAD//gAAAAAAAAf8AAAA/gAAAAD//gAAAAAAAAf8AAAAfAAAAAD//gAAAAAAAAf4AAAAeAAAAADz/gAAAAAAAAfwAAAAAAAAAAAA/AAAAAAAAAfgAAAAAAAAAAAAOAGAAAAAAAeAAAAAAAAAAAAAAAEAAAAAAAeAAAAAAAAAAAAAAAIAAAAAAA8AAAAAAAAAAAAAAAQAAAAAAA8AAAAAAAAAAAAAAAAAAAAAAA4AAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+    var out = [];
+    for (var r = 0; r < 57; r++) {
+      var lat = 82.5 - 2.5 * r;
+      var skip = Math.max(1, Math.round(1 / Math.cos(lat * Math.PI / 180)));
+      for (var c = 0; c < 144; c++) {
+        if (c % skip) continue;
+        var k = r * 144 + c;
+        if ((s.charCodeAt(k >> 3) >> (7 - (k & 7))) & 1) out.push([-178.75 + 2.5 * c, lat]);
+      }
+    }
+    return out;
+  })();
+
+  var MZ_HUBS = [
+    { name: 'Nigeria', lon: 3.4, lat: 6.5, label: true },
+    { name: 'United Kingdom', lon: -0.1, lat: 51.5, label: true },
+    { name: 'USA', lon: -74, lat: 40.7, label: true },
+    { name: 'Canada', lon: -79.4, lat: 43.7, label: true },
+    { name: 'UAE', lon: 55.3, lat: 25.2, label: true },
+    { name: 'Kenya', lon: 36.8, lat: -1.3, label: true },
+    { name: 'Ghana', lon: -0.2, lat: 5.6, label: false },
+    { name: 'South Africa', lon: 28, lat: -26.2, label: true },
+    { name: 'China', lon: 113.3, lat: 23.1, label: true },
+    { name: 'India', lon: 72.9, lat: 19.1, label: true },
+    { name: 'France', lon: 2.35, lat: 48.9, label: false },
+    { name: 'Brazil', lon: -46.6, lat: -23.5, label: true },
+    { name: 'Australia', lon: 151.2, lat: -33.9, label: true },
+    { name: 'Singapore', lon: 103.8, lat: 1.35, label: true },
+    { name: 'Mexico', lon: -99.1, lat: 19.4, label: true },
+    { name: 'Germany', lon: 13.4, lat: 52.5, label: false }
+  ];
+
+  var MZ_ROUTES = [[0,1],[0,2],[0,8],[0,4],[1,5],[1,3],[6,1],[7,1],[5,4],[1,9],[2,11],[10,0],[13,12],[14,2],[0,7],[15,6],[8,5],[9,4],[2,1],[13,9]];
+  var REGION_ROT = { all: null, africa: -18, europe: -10, americas: 80, asia: -105 };
+
+  var g = {
+    el: canvas,
+    rot: -20,
+    targetRot: null,
+    raf: 0,
+    drag: null,
+    t0: Date.now(),
+    reduce: !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  };
+
+  function drawGlobe() {
+    var c = g.el;
+    if (!c || !c.getContext) return;
+    var w = c.clientWidth, h = c.clientHeight;
+    if (!w || !h) return;
+    var ctx = c.getContext('2d');
+    if (!ctx) return;
+    var dpr = window.devicePixelRatio || 1;
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+      c.width = Math.round(w * dpr);
+      c.height = Math.round(h * dpr);
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    var t = (Date.now() - g.t0) / 1000;
+    if (g.targetRot !== null && !g.drag) {
+      var diff = ((g.targetRot - g.rot + 540) % 360) - 180;
+      if (Math.abs(diff) < 0.6 || g.reduce) {
+        g.rot = g.targetRot;
+        g.targetRot = null;
+      } else {
+        g.rot += diff * 0.12;
+      }
+    } else if (!g.drag && !g.reduce) {
+      g.rot += 0.09;
+    }
+
+    var R = Math.min(w * 0.42, h * 0.43), cx = w / 2, cy = h / 2 + 4;
+    var tilt = 0.32, ct = Math.cos(tilt), st = Math.sin(tilt), rot = g.rot * Math.PI / 180, D = Math.PI / 180;
+    var vec = function (lon, lat) {
+      var la = lat * D, lo = lon * D + rot;
+      return [Math.cos(la) * Math.sin(lo), Math.sin(la), Math.cos(la) * Math.cos(lo)];
+    };
+    var proj = function (v) {
+      var y2 = v[1] * ct - v[2] * st, z2 = v[2] * ct + v[1] * st;
+      return { x: cx + R * v[0], y: cy - R * y2, z: z2, out: (v[0] * v[0] + y2 * y2) > 1 };
+    };
+
+    var grad = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R);
+    grad.addColorStop(0, '#FFFFFF');
+    grad.addColorStop(1, '#F1EEEF');
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(11,11,13,0.08)';
+    ctx.stroke();
+
+    for (var i = 0; i < MZ_LAND.length; i++) {
+      var p = proj(vec(MZ_LAND[i][0], MZ_LAND[i][1]));
+      if (p.z <= 0) continue;
+      ctx.fillStyle = 'rgba(85,85,95,' + (0.18 + 0.55 * p.z).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 1.1 + 0.9 * p.z, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    var N = 48;
+    for (var r = 0; r < MZ_ROUTES.length; r++) {
+      var a = MZ_HUBS[MZ_ROUTES[r][0]], b = MZ_HUBS[MZ_ROUTES[r][1]];
+      var A = [Math.cos(a.lat * D) * Math.sin(a.lon * D), Math.sin(a.lat * D), Math.cos(a.lat * D) * Math.cos(a.lon * D)];
+      var B = [Math.cos(b.lat * D) * Math.sin(b.lon * D), Math.sin(b.lat * D), Math.cos(b.lat * D) * Math.cos(b.lon * D)];
+      var dot = Math.max(-1, Math.min(1, A[0] * B[0] + A[1] * B[1] + A[2] * B[2]));
+      var om = Math.acos(dot), so = Math.sin(om) || 1e-6;
+      var lift = 0.12 + 0.22 * (om / Math.PI);
+      var pts = [];
+      for (var k = 0; k <= N; k++) {
+        var s = k / N, f1 = Math.sin((1 - s) * om) / so, f2 = Math.sin(s * om) / so, hgt = 1 + lift * Math.sin(Math.PI * s);
+        var px = (f1 * A[0] + f2 * B[0]) * hgt, py = (f1 * A[1] + f2 * B[1]) * hgt, pz = (f1 * A[2] + f2 * B[2]) * hgt;
+        var lo = Math.atan2(px, pz) + rot, rr = Math.sqrt(px * px + pz * pz);
+        var q = proj([rr * Math.sin(lo), py, rr * Math.cos(lo)]);
+        q.vis = q.z > 0 || q.out;
+        pts.push(q);
+      }
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = 'rgba(' + brandRgb + ',0.30)';
+      ctx.beginPath();
+      var pen = false;
+      for (var k2 = 0; k2 < pts.length; k2++) {
+        var q2 = pts[k2];
+        if (q2.vis) { if (pen) ctx.lineTo(q2.x, q2.y); else ctx.moveTo(q2.x, q2.y); pen = true; }
+        else pen = false;
+      }
+      ctx.stroke();
+      if (!g.reduce) {
+        var phase = (t * 0.32 + r * 0.137) % 1, head = Math.floor(phase * N);
+        for (var j = 0; j < 9; j++) {
+          var idx = head - j;
+          if (idx < 0) break;
+          var q3 = pts[idx];
+          if (!q3.vis) continue;
+          ctx.fillStyle = 'rgba(' + brandRgb + ',' + (0.9 * (1 - j / 9)).toFixed(3) + ')';
+          ctx.beginPath();
+          ctx.arc(q3.x, q3.y, j === 0 ? 3 : 2.2 * (1 - j / 12), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    ctx.font = '600 12px Inter, system-ui, sans-serif';
+    for (var hI = 0; hI < MZ_HUBS.length; hI++) {
+      var hb = MZ_HUBS[hI], hp = proj(vec(hb.lon, hb.lat));
+      if (hp.z <= 0.05) continue;
+      var pulse = (t * 0.6 + hI * 0.21) % 1;
+      if (!g.reduce) {
+        ctx.strokeStyle = 'rgba(' + brandRgb + ',' + (0.5 * (1 - pulse)).toFixed(3) + ')';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(hp.x, hp.y, 4 + pulse * 12, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = brandHex;
+      ctx.beginPath();
+      ctx.arc(hp.x, hp.y, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      if (hb.label && hp.z > 0.25) {
+        var tw = ctx.measureText(hb.name).width;
+        ctx.fillStyle = 'rgba(255,255,255,' + Math.min(1, hp.z * 1.4).toFixed(2) + ')';
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(hp.x + 9, hp.y - 10, tw + 12, 20, 10);
+        else ctx.rect(hp.x + 9, hp.y - 10, tw + 12, 20);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(11,11,13,' + Math.min(1, hp.z * 1.4).toFixed(2) + ')';
+        ctx.fillText(hb.name, hp.x + 15, hp.y + 4);
+      }
+    }
+  }
+
+  if (canvas) {
+    canvas.addEventListener('pointerdown', function (e) {
+      g.drag = { x: e.clientX };
+      g.targetRot = null;
+      canvas.classList.add('is-dragging');
+      if (canvas.setPointerCapture) {
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+    });
+    canvas.addEventListener('pointermove', function (e) {
+      if (!g.drag) return;
+      g.rot += (e.clientX - g.drag.x) * 0.35;
+      g.drag.x = e.clientX;
+      if (g.reduce) drawGlobe();
+    });
+    var endDrag = function () {
+      if (!g.drag) return;
+      g.drag = null;
+      canvas.classList.remove('is-dragging');
+    };
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointerleave', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
+    canvas.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); g.targetRot = null; g.rot -= 18; if (g.reduce) drawGlobe(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); g.targetRot = null; g.rot += 18; if (g.reduce) drawGlobe(); }
+    });
+    window.addEventListener('resize', drawGlobe);
+
+    var loop = function () {
+      drawGlobe();
+      g.raf = window.requestAnimationFrame(loop);
+    };
+    if (g.reduce) {
+      setTimeout(drawGlobe, 60);
+    } else if (window.requestAnimationFrame) {
+      loop();
+    } else {
+      drawGlobe();
+    }
+  }
+
+  if (regionBar && corridorsGrid) {
+    var rButtons = regionBar.querySelectorAll('.t1-region-pill');
+    var cRows = corridorsGrid.querySelectorAll('.t1-corridor-row');
+    regionBar.addEventListener('click', function (e) {
+      var btn = e.target.closest('.t1-region-pill');
+      if (!btn) return;
+      var region = btn.getAttribute('data-region') || 'all';
+      for (var i = 0; i < rButtons.length; i++) {
+        var on = rButtons[i] === btn;
+        rButtons[i].classList.toggle('t1-region-pill--active', on);
+        rButtons[i].setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+      for (var j = 0; j < cRows.length; j++) {
+        var match = region === 'all' || cRows[j].getAttribute('data-region') === region;
+        cRows[j].classList.toggle('is-hidden', !match);
+      }
+      corridorsGrid.scrollTop = 0;
+      if (Object.prototype.hasOwnProperty.call(REGION_ROT, region)) {
+        g.targetRot = REGION_ROT[region];
+        if (g.reduce && g.targetRot !== null) drawGlobe();
+      }
+    });
+  }
 }());
 </script>
 <script src="/jsfile/bc-public-navigation.js?v=1" defer></script>
