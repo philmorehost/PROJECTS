@@ -264,10 +264,53 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
     padding: .95rem 1.05rem;
 }
 .pk-app__wrap .ch-addr-box {
-    background: color-mix(in srgb, var(--brand) 6%, var(--surface));
-    border: 1px dashed color-mix(in srgb, var(--brand) 45%, var(--line));
+    background: color-mix(in srgb, var(--brand) 10%, var(--surface));
+    border: 2px solid var(--brand);
+    border-radius: 16px;
+    padding: 1.15rem 1.25rem;
+    box-shadow: 0 14px 30px -18px color-mix(in srgb, var(--brand) 55%, #000);
+}
+.pk-app__wrap .ch-addr-box.is-unconfigured {
+    background: #fffbeb;
+    border-color: #d97706;
+    box-shadow: 0 14px 30px -18px rgba(217, 119, 6, .45);
+}
+.pk-app__wrap .ch-addr-box__title {
+    font-size: .95rem;
+    font-weight: 800;
+    color: var(--ink);
+    letter-spacing: .01em;
+}
+.pk-app__wrap .ch-addr-box__input {
+    font-size: 1rem;
+    font-weight: 800;
+    letter-spacing: .015em;
+    color: #0b1220;
+    background: #ffffff;
+    border: 2px solid color-mix(in srgb, var(--brand) 45%, var(--line));
+    border-radius: 12px;
+    padding: .75rem 1rem;
+}
+.pk-app__wrap .ch-addr-box.is-unconfigured .ch-addr-box__input {
+    color: #92400e;
+    border-color: #f59e0b;
+    background: #ffffff;
+}
+.pk-app__wrap .ch-source-block {
+    background: color-mix(in srgb, var(--brand) 5%, var(--wash));
+    border: 2px solid color-mix(in srgb, var(--brand) 30%, var(--line));
     border-radius: 14px;
-    padding: 1rem;
+    padding: .75rem .9rem;
+}
+.pk-app__wrap .ch-source-block .form-label {
+    font-weight: 800;
+    letter-spacing: .03em;
+    text-transform: uppercase;
+    color: var(--ink);
+}
+.pk-app__wrap .ch-source-block .form-select {
+    font-weight: 700;
+    border: 1.5px solid color-mix(in srgb, var(--brand) 35%, var(--line));
 }
 .pk-app__wrap .ch-quick-chips {
     display: flex;
@@ -557,35 +600,43 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
 
                         <div class="row g-3">
                             <div class="col-md-6">
-                                <label class="form-label small fw-bold">Cryptocurrency &amp; Network</label>
-                                <select name="asset" id="sellAsset" class="form-select" required onchange="recalcSell()">
-                                    <?php foreach ($enabledQuotes as $code => $q): if (!$q['sell_enabled']) continue; ?>
-                                    <option value="<?php echo htmlspecialchars($code, ENT_QUOTES, 'UTF-8'); ?>">
-                                        <?php echo htmlspecialchars($q['name'], ENT_QUOTES, 'UTF-8'); ?> — ₦<?php echo number_format((float)$q['sell_rate_ngn'], 2); ?>
-                                    </option>
-                                    <?php endforeach; ?>
-                                </select>
+                                <div class="ch-source-block h-100">
+                                    <label class="form-label small mb-1">Cryptocurrency &amp; Network</label>
+                                    <select name="asset" id="sellAsset" class="form-select" required onchange="recalcSell()">
+                                        <?php foreach ($enabledQuotes as $code => $q): if (!$q['sell_enabled']) continue; ?>
+                                        <option value="<?php echo htmlspecialchars($code, ENT_QUOTES, 'UTF-8'); ?>">
+                                            <?php echo htmlspecialchars($q['name'], ENT_QUOTES, 'UTF-8'); ?> — ₦<?php echo number_format((float)$q['sell_rate_ngn'], 2); ?>
+                                        </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                </div>
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label small fw-bold">Source of Funds</label>
-                                <select name="sell_source" id="sellSource" class="form-select" onchange="toggleSellSource()">
-                                    <option value="external">External Wallet (Send to Admin Address)</option>
-                                    <option value="internal">My CryptoHub Wallet Balance</option>
-                                </select>
+                                <div class="ch-source-block h-100">
+                                    <label class="form-label small mb-1">Source of Funds</label>
+                                    <select name="sell_source" id="sellSource" class="form-select" onchange="toggleSellSource()">
+                                        <option value="external">External Wallet (Send to Admin Address)</option>
+                                        <option value="internal">My CryptoHub Wallet Balance</option>
+                                    </select>
+                                </div>
                             </div>
 
                             <div class="col-12" id="sellExternalWrap">
-                                <div class="ch-addr-box">
+                                <div class="ch-addr-box" id="sellAddrBox">
                                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-                                        <span class="small fw-bold text-primary"><i class="bi bi-wallet2 me-1"></i> Admin Receiving Address (<span id="sellNetBadge">—</span>)</span>
-                                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="copySellAdminAddr()">
-                                            <i class="bi bi-clipboard me-1"></i> Copy Address
+                                        <span class="ch-addr-box__title d-inline-flex align-items-center flex-wrap gap-2">
+                                            <i class="bi bi-wallet2 text-primary"></i>
+                                            <span>Admin Receiving Address</span>
+                                            <span class="badge bg-primary rounded-pill px-2 py-1" id="sellNetBadge">—</span>
+                                        </span>
+                                        <button type="button" id="sellCopyBtn" class="btn btn-sm btn-primary rounded-pill px-3 fw-bold" onclick="copySellAdminAddr()">
+                                            <i class="bi bi-clipboard-check me-1"></i> Copy Address
                                         </button>
                                     </div>
                                     <div class="input-group mb-2">
-                                        <input type="text" id="sellAdminAddr" class="form-control font-monospace bg-white" readonly value="">
+                                        <input type="text" id="sellAdminAddr" class="form-control font-monospace ch-addr-box__input" readonly value="">
                                     </div>
-                                    <div class="small text-muted" id="sellAdminNote"></div>
+                                    <div class="small fw-bold d-flex align-items-center gap-1" style="color: var(--ink);" id="sellAdminNote"></div>
                                 </div>
                             </div>
 
@@ -1009,8 +1060,13 @@ function recalcSell() {
     const code = document.getElementById('sellAsset')?.value;
     const q = CH_QUOTES[code];
     if (!q) return;
+    const hasAddr = Boolean((q.deposit_address || '').trim());
     document.getElementById('sellNetBadge').textContent = q.network_label;
-    document.getElementById('sellAdminAddr').value = q.deposit_address || 'Not configured by admin yet';
+    document.getElementById('sellAdminAddr').value = hasAddr ? q.deposit_address : 'Not configured by admin yet';
+    const addrBox = document.getElementById('sellAddrBox');
+    if (addrBox) addrBox.classList.toggle('is-unconfigured', !hasAddr);
+    const copyBtn = document.getElementById('sellCopyBtn');
+    if (copyBtn) copyBtn.disabled = !hasAddr;
     document.getElementById('sellAdminNote').textContent = q.network_note || ('Send only ' + q.name + ' on ' + q.network_label + '.');
     const wBal = parseFloat(CH_WALLETS[code] || '0') || 0;
     const src = document.getElementById('sellSource')?.value || 'external';

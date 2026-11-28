@@ -49,6 +49,7 @@ a2p_chk(strpos($webSrc, 'data-ch-tab="buy"') !== false && strpos($webSrc, 'data-
 a2p_chk(strpos($webSrc, 'SendFund.php') !== false && strpos($webSrc, 'IntlTransfer.php') !== false, 'web CryptoHub links to SendFund.php and IntlTransfer.php');
 a2p_chk(strpos($webSrc, 'bc_validate_csrf') !== false && strpos($webSrc, 'bc_verify_pin_secure') !== false, 'web CryptoHub validates CSRF and transaction PIN');
 a2p_chk(strpos($webSrc, 'bc_crypto_a2p_submit_buy') !== false && strpos($webSrc, 'bc_crypto_a2p_submit_sell') !== false && strpos($webSrc, 'bc_crypto_a2p_execute_swap') !== false, 'web CryptoHub wires Buy, Sell, and Swap handlers');
+a2p_chk(strpos($webSrc, 'ch-source-block') !== false && strpos($webSrc, 'id="sellAddrBox"') !== false && strpos($webSrc, 'is-unconfigured') !== false, 'web CryptoHub renders bold Source of Funds & Admin Receiving Address block');
 a2p_chk(strpos($webSrc, 'Markup: +') === false && strpos($webSrc, 'Spread: -') === false && strpos($webSrc, 'Admin spread:') === false, 'web CryptoHub keeps admin markup/spread hidden from users');
 
 $admSrc = file_get_contents($root . '/DGV7.0-SAAS/bc-admin/CryptoHub.php');
