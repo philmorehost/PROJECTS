@@ -75,6 +75,9 @@ if ($stage === 2 && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 liveliness_path VARCHAR(255),
                 payout_method ENUM('manual', 'automated') DEFAULT 'manual',
                 settlement_currency ENUM('NGN', 'USD') DEFAULT 'NGN',
+                two_factor_secret VARCHAR(255) DEFAULT NULL,
+                two_factor_enabled TINYINT DEFAULT 0,
+                security_pin VARCHAR(255) DEFAULT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             ) ENGINE=InnoDB;
 
@@ -310,7 +313,7 @@ if ($stage === 2 && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 id INT AUTO_INCREMENT PRIMARY KEY,
                 email VARCHAR(255) NOT NULL,
                 otp_code VARCHAR(6) NOT NULL,
-                purpose ENUM('registration','login') NOT NULL,
+                purpose VARCHAR(64) NOT NULL,
                 expires_at DATETIME NOT NULL,
                 used TINYINT DEFAULT 0,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
