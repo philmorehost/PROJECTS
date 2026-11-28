@@ -1224,7 +1224,7 @@ $js_config = array(
                 <div>
                     <span class="t2-eyebrow"><i></i><?php echo $site_e; ?> · Frosted Glass Personal Platform</span>
                     <h1>Modern digital finance &amp; everyday bills in one clear glass workspace.</h1>
-                    <p class="t2-hero-lede"><?php echo bc_meridian_e($ctx['site_desc']); ?> Every personal service displayed on this page automatically reflects your live Service Control Center settings.</p>
+                    <p class="t2-hero-lede"><?php echo $site_e; ?> is a leading VTU and digital finance platform in Nigeria, offering the cheapest data bundles and instant airtime top-ups online. Whether you are looking to buy cheap MTN SME data, affordable Airtel and Glo gifting plans, or pay everyday bills, our automated platform delivers 24/7. Every personal service displayed on this page automatically reflects your live Service Control Center settings.</p>
                     <div class="t2-ctas">
                         <?php if ($t2_dash !== ''): ?>
                             <a class="btn primary" href="<?php echo bc_meridian_e($t2_dash); ?>">Open Dashboard</a>
