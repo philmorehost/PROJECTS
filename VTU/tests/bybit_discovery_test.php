@@ -36,6 +36,9 @@ foreach(['SAAS','NON-SAAS'] as $ed){$root=dirname(__DIR__).'/DGV7.0-'.$ed;
  }
  $cards=file_get_contents($root.'/func/bc-gateway-api-settings.php');bybit_check(stripos($cards,'bybit')===false,'no retired configuration card or credential path');
  $catalogue=file_get_contents($root.'/func/bc-fintech-api-access.php');bybit_check(strpos($catalogue,"'bybit'")===false,'not sold or granted');
- bybit_check(strpos(file_get_contents($root.'/bc-admin/CryptoHub.php'),'href="CryptoBybit.php"')===false,'no discovery link');
+ bybit_check(strpos(file_get_contents($root.'/bc-admin/CryptoHub.php'),'href="CryptoBybit.php"')===false,'no discovery link in CryptoHub');
+ bybit_check(strpos(file_get_contents($root.'/func/bc-crypto-dashboard-page.php'),'CryptoBybit.php')===false,'no Bybit button in CryptoOverview');
+ bybit_check(stripos(file_get_contents($root.'/func/bc-crypto-governance-page.php'),'bybit')===false&&strpos(file_get_contents($root.'/func/bc-crypto-governance-page.php'),'CryptoBybit.php')===false,'no Bybit link or text in CryptoPolicies');
+ bybit_check(stripos(file_get_contents($root.'/bc-admin/PaymentGateway.php'),'bybit')===false,'no Bybit paid context in PaymentGateway');
 }
 echo "$n retired provider boundary checks passed; no external requests\n";

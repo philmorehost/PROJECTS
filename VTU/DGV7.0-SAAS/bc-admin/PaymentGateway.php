@@ -9,7 +9,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     require_once __DIR__.'/../func/bc-paid-security.php';
     require_once __DIR__.'/../func/bc-gateway-api-settings.php';
     require_once __DIR__.'/../func/bc-payment-gateway-settlement.php';
-    $paid_contexts=['paid_gateway_klasha','paid_gateway_bybit'];
+    $paid_contexts=['paid_gateway_klasha'];
     foreach(array_keys(bc_fintech_api_providers()) as $slug)$paid_contexts[]='paid_module_'.$slug;
     bc_paid_otp_dispatch($get_logged_admin_details,'admin',$paid_contexts);
     if(isset($_POST['buy-fintech-api']) || isset($_POST['save-paid-gateway'])){
