@@ -587,11 +587,11 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
         if (!($db instanceof mysqli) || $vid <= 0) return [];
         $out = [];
         $labels = [
-            'paystack' => 'Aggregator (Provider) — Card / Bank / USSD',
-            'payhub' => 'Aggregator (Provider) — Instant Checkout',
-            'monnify' => 'Aggregator (Provider) — Card / Transfer / USSD',
-            'flutterwave' => 'Aggregator (Provider) — Card / Bank',
-            'beewave' => 'Aggregator (Provider) — Express Checkout',
+            'paystack' => 'Paystack — Card / Bank / USSD',
+            'payhub' => 'PayHub — Instant Checkout',
+            'monnify' => 'Monnify — Card / Transfer / USSD',
+            'flutterwave' => 'Flutterwave — Card / Bank',
+            'beewave' => 'BeeWave — Express Checkout',
         ];
         $pricing = bc_pg_default_gateway_pricing($db);
         foreach (bc_pg_supported_checkout_gateways() as $gw) {

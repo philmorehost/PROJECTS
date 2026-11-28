@@ -16,6 +16,9 @@ ob_start();bc_fund_render(['available'=>true,'csrf'=>'x" autofocus onfocus="aler
 fcheck(strpos($html,'<script>')===false && strpos($html,'<img')===false,'escape rendered errors/input/bank data');
 fcheck(strpos($html,'&quot;')!==false && strpos($html,'name="_csrf_token"')!==false,'escaped explicit CSRF field');
 fcheck(strpos($html,'type="submit"')!==false && strpos($html,'name="amount"')!==false && strpos($html,'name="gateway"')!==false,'native POST form works without JavaScript');
+fcheck(strpos($html,'PayHub bank transfer')!==false && strpos($html,'Aggregator (Provider)')===false,'fallback bank transfer shows real gateway name');
+ob_start();bc_fund_render(['available'=>true,'csrf'=>'tok','gateways'=>['paystack'=>['gateway_name'=>'paystack','label'=>'Paystack — Card / Bank / USSD','percentage'=>0.5,'gateway_fee_label'=>'1.5% + ₦100'],'payhub'=>['gateway_name'=>'payhub','label'=>'PayHub — Instant Checkout','percentage'=>0.5,'gateway_fee_label'=>'~1.53%'],'flutterwave'=>['gateway_name'=>'flutterwave','label'=>'Flutterwave — Card / Bank','percentage'=>0.5,'gateway_fee_label'=>'1.4%']]]);$gwHtml=ob_get_clean();
+fcheck(strpos($gwHtml,'Paystack — Card / Bank / USSD')!==false && strpos($gwHtml,'PayHub — Instant Checkout')!==false && strpos($gwHtml,'Flutterwave — Card / Bank')!==false && strpos($gwHtml,'Aggregator (Provider)')===false,'gateway radio labels show real gateway names on web/Fund.php');
 foreach(['DGV7.0-SAAS','DGV7.0-NON-SAAS'] as $ed){
  $root=__DIR__.'/../'.$ed;
  $page=file_get_contents($root.'/web/Fund.php');fcheck(strpos($page,'bc_fund_validate_post(')!==false && strpos($page,'bc_fund_actor_allowed(')!==false,'server controller guards');
