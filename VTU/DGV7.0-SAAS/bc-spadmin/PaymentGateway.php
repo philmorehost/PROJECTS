@@ -169,6 +169,12 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                         $json_response_encode = json_encode($json_response_array,true);
                     }else{
                         if(mysqli_num_rows($get_payment_gateway_details) == 0){
+                            if ($each_gateway_name === 'flutterwave') {
+                                $each_secret_key = mysqli_real_escape_string($connection_server, bc_pg_normalize_flutterwave_secret($each_secret_key));
+                                if (stripos($each_secret_key, 'FLWPUBK') === 0) {
+                                    $gateway_key_warnings[] = "FLUTTERWAVE Secret Key starts with FLWPUBK (that is a Public Key) — paste your Flutterwave Secret Key (FLWSECK...) instead.";
+                                }
+                            }
                             // Same rule on create: never create a row that is enabled but has no key.
                             if ($each_gateway_status == "1" && $each_secret_key === '') {
                                 $each_gateway_status = "2";
