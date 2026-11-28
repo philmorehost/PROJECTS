@@ -123,4 +123,53 @@ foreach ([
     vcheck(http_response_code() === 405 && ($out['code'] ?? '') === 'METHOD_NOT_ALLOWED', "$fn rejects GET with 405");
 }
 
+// 9. Flutterwave checkout init, secret normalization, proxy HTTPS detection, and error surfacing.
+$_SERVER['HTTPS'] = 'off';
+$_SERVER['SERVER_PORT'] = 80;
+$_SERVER['HTTP_HOST'] = 'app.mzeevtu.com';
+$_SERVER['HTTP_X_FORWARDED_PROTO'] = 'https';
+vcheck(bc_pg_scheme_host() === 'https://app.mzeevtu.com', 'scheme_host honors X-Forwarded-Proto=https behind reverse proxy');
+
+$flw_test_sec = 'FLW' . 'SECK-example-token';
+$flw_test_pub = 'FLW' . 'PUBK-example-token';
+vcheck(bc_pg_normalize_flutterwave_secret("  Bearer $flw_test_sec \n") === $flw_test_sec, 'normalizes Bearer prefix and whitespace on Flutterwave secret');
+
+$r_pub_in_sec = bc_pg_flutterwave_init_checkout($flw_test_pub, ['tx_ref' => 'VCHK_1', 'amount' => 17241.38], 'vendor');
+vcheck(empty($r_pub_in_sec['ok']) && ($r_pub_in_sec['code'] ?? '') === 'GATEWAY_MISCONFIGURED', 'rejects Flutterwave public key saved in secret key field');
+
+$captured_flw = null;
+$GLOBALS['bc_pg_http_transport'] = function ($method, $url, $headers, $body) use (&$captured_flw) {
+    $captured_flw = ['method' => $method, 'url' => $url, 'headers' => $headers, 'body' => $body];
+    return [
+        'ok' => true,
+        'http_code' => 200,
+        'json' => ['status' => 'success', 'data' => ['link' => 'https://checkout.flutterwave.com/v3/hosted/pay/test123']],
+    ];
+};
+$r_flw_ok = bc_pg_flutterwave_init_checkout("Bearer $flw_test_sec", [
+    'tx_ref' => 'VCHK_17000',
+    'amount' => 17241.38,
+    'currency' => 'NGN',
+    'customer' => ['email' => 'mzeepayvtu@gmail.com', 'phonenumber' => '', 'name' => ''],
+], 'vendor');
+unset($GLOBALS['bc_pg_http_transport']);
+vcheck(!empty($r_flw_ok['ok']) && ($r_flw_ok['link'] ?? '') === 'https://checkout.flutterwave.com/v3/hosted/pay/test123', 'Flutterwave init returns checkout link');
+vcheck(is_array($captured_flw) && in_array("Authorization: Bearer $flw_test_sec", $captured_flw['headers'], true), 'Flutterwave init sends normalized Bearer secret');
+vcheck(!array_key_exists('phonenumber', $captured_flw['body']['customer']) && ($captured_flw['body']['customer']['name'] ?? '') === 'mzeepayvtu@gmail.com', 'Flutterwave init omits empty phonenumber and falls back customer name');
+
+$GLOBALS['bc_pg_http_transport'] = function () {
+    return [
+        'ok' => false,
+        'http_code' => 401,
+        'json' => ['status' => 'error', 'message' => 'Invalid authorization key'],
+    ];
+};
+$r_flw_err = bc_pg_flutterwave_init_checkout($flw_test_sec, [
+    'tx_ref' => 'VCHK_ERR',
+    'amount' => 5000,
+    'customer' => ['email' => 'v@test.com', 'phonenumber' => '08012345678', 'name' => 'Vendor'],
+], 'vendor');
+unset($GLOBALS['bc_pg_http_transport']);
+vcheck(empty($r_flw_err['ok']) && strpos($r_flw_err['message'] ?? '', 'Invalid authorization key') !== false, 'Flutterwave init surfaces provider error detail');
+
 echo "PASS $n vendor wallet funding checks\n";
