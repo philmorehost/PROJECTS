@@ -271,6 +271,20 @@ bc_app_foot();
 $html6 = ob_get_clean();
 chk(strpos($html6, 'Failed') !== false, 'a failure message is classified as an error');
 
+$_SESSION['product_purchase_response'] = 'Action Restricted: please complete your identity verification (KYC) to unlock the console.';
+unset($_SESSION['product_purchase_status'], $_SESSION['last_transaction_ref']);
+ob_start();
+bc_app_foot();
+$html7 = ob_get_clean();
+chk(strpos($html7, 'Action Restricted') !== false && strpos($html7, 'Successful!') === false, 'action restricted flash is never titled Successful!');
+
+$_SESSION['product_purchase_response'] = 'Documents saved. Still needed before your submission can be reviewed: Live photo.';
+unset($_SESSION['product_purchase_status'], $_SESSION['last_transaction_ref']);
+ob_start();
+bc_app_foot();
+$html8 = ob_get_clean();
+chk(strpos($html8, 'Action Required') !== false && strpos($html8, 'Successful!') === false, 'incomplete KYC flash is titled Action Required, not Successful!');
+
 // ---------------------------------------------------------------- visual pass
 // The 2026-11 visual pass lives in the shell CSS so every console page picks it up
 // without a markup change (the migration body contract stays intact).

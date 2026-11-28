@@ -65,21 +65,25 @@ bc_app_head("AI Smart Budgeting");
         <canvas id="budgetChart" height="100"></canvas>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="../assets-2/vendor/chart.js/chart.umd.js" defer></script>
     <script>
-        const ctx = document.getElementById('budgetChart').getContext('2d');
-        new Chart(ctx, {
-            type: 'line',
-            data: {
-                labels: ['Week 1', 'Week 2', 'Week 3', 'Week 4'],
-                datasets: [{
-                    label: 'Projected Spending',
-                    data: [<?php echo $total_spent/4; ?>, <?php echo $total_spent/3.5; ?>, <?php echo $total_spent/4.2; ?>, <?php echo $total_spent/3.8; ?>],
-                    borderColor: <?php echo json_encode(bc_app_colour()); ?>,
-                    tension: 0.4
-                }]
-            },
-            options: { plugins: { legend: { display: false } }, scales: { y: { display: false } } }
+        window.addEventListener('DOMContentLoaded', function () {
+            var canvas = document.getElementById('budgetChart');
+            if (!canvas || typeof Chart === 'undefined') return;
+            const ctx = canvas.getContext('2d');
+            new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: ['Week 1', 'Week 2', 'Week 3', 'Week 4'],
+                    datasets: [{
+                        label: 'Projected Spending',
+                        data: [<?php echo $total_spent/4; ?>, <?php echo $total_spent/3.5; ?>, <?php echo $total_spent/4.2; ?>, <?php echo $total_spent/3.8; ?>],
+                        borderColor: <?php echo json_encode(bc_app_colour()); ?>,
+                        tension: 0.4
+                    }]
+                },
+                options: { plugins: { legend: { display: false } }, scales: { y: { display: false } } }
+            });
         });
     </script>
 <?php bc_app_foot(); ?>

@@ -1466,6 +1466,7 @@ if (!function_exists('bc_app_flash')) {
         $ref   = isset($_SESSION['last_transaction_ref']) ? $_SESSION['last_transaction_ref'] : null;
 
         $type = 'success';
+        $custom_title = null;
         if ($state === 'failed' || $state === 'error' || stripos($msg, 'Error') !== false || stripos($msg, 'reached the maximum') !== false
             || stripos($msg, 'Limit Reached') !== false || stripos($msg, 'failed') !== false
             || stripos($msg, 'Insufficient') !== false || stripos($msg, 'suspension') !== false
@@ -1473,9 +1474,21 @@ if (!function_exists('bc_app_flash')) {
             || stripos($msg, 'unable') !== false || stripos($msg, 'invalid') !== false
             || stripos($msg, 'exceeded') !== false || stripos($msg, 'exceeds') !== false
             || stripos($msg, 'not accepted') !== false || stripos($msg, 'rejected') !== false
-            || stripos($msg, 'declined') !== false || stripos($msg, 'not saved') !== false) {
+            || stripos($msg, 'declined') !== false || stripos($msg, 'not saved') !== false
+            || stripos($msg, 'blocked') !== false) {
             $type = 'error';
-        } elseif ($state === 'pending' || stripos($msg, 'pending') !== false || stripos($msg, 'processed') !== false || stripos($msg, 'Notice:') !== false) {
+        } elseif ($state === 'restricted' || stripos($msg, 'Action Restricted') !== false || stripos($msg, 'restricted') !== false) {
+            $type = 'warning';
+            $custom_title = 'Action Restricted';
+        } elseif (stripos($msg, 'Still needed') !== false || stripos($msg, 'cannot be reviewed') !== false
+            || stripos($msg, 'please provide') !== false || stripos($msg, 'please complete') !== false
+            || stripos($msg, 'comply') !== false || stripos($msg, 'required') !== false) {
+            $type = 'warning';
+            $custom_title = 'Action Required';
+        } elseif ($state === 'warning' || stripos($msg, 'Notice:') !== false) {
+            $type = 'warning';
+            $custom_title = 'Notice';
+        } elseif ($state === 'pending' || stripos($msg, 'pending') !== false || stripos($msg, 'processed') !== false) {
             $type = 'warning';
         }
 
@@ -1488,8 +1501,9 @@ if (!function_exists('bc_app_flash')) {
     var msg = <?php echo json_encode($msg); ?>;
     var type = <?php echo json_encode($type); ?>;
     var ref = <?php echo json_encode($ref !== null && $ref !== '' ? (string)$ref : null); ?>;
+    var customTitle = <?php echo json_encode($custom_title); ?>;
     var icon = type === 'success' ? 'success' : (type === 'warning' ? 'warning' : 'error');
-    var title = type === 'success' ? 'Successful!' : (type === 'warning' ? 'Pending' : 'Failed');
+    var title = customTitle || (type === 'success' ? 'Successful!' : (type === 'warning' ? 'Pending' : 'Failed'));
     function presentFlash() {
     if (typeof Swal !== 'undefined') {
         Swal.fire({

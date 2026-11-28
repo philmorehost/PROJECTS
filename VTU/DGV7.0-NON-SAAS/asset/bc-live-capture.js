@@ -341,19 +341,6 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
     box.closest('form')?.addEventListener('submit', e => {
         if (busy) { e.preventDefault(); status.textContent = 'Finish or cancel the camera capture before submitting.'; return; }
         const form = box.closest('form');
-        const requiredInputs = form ? Array.from(form.querySelectorAll('input[type="file"][data-kyc-required="1"]')) : [];
-        if (requiredInputs.length) {
-            const missing = requiredInputs.filter(inp => !inp.files || !inp.files.length);
-            if (missing.length) {
-                e.preventDefault();
-                if (missing.includes(input)) {
-                    status.textContent = moving ? 'Record your live video before submitting. All activated checks are compulsory.' : 'Take your live photo before submitting. All activated checks are compulsory.';
-                } else {
-                    status.textContent = 'Please complete all required checks (documents, live selfie, and live video where activated) before submitting.';
-                }
-                return;
-            }
-        }
         const inputs = form ? Array.from(form.querySelectorAll('input[type="file"]')) : [];
         if (inputs.length && inputs.every(inp => !inp.files || !inp.files.length)) {
             e.preventDefault();

@@ -70,7 +70,6 @@ bc_adm_head("Transaction Limits Monitor | " . ($get_all_super_admin_site_details
 .pk-app__wrap .nav-pills .nav-link{border-radius:999px;font-weight:700}
 .pk-app__wrap .modal-content{border-radius:20px;overflow:hidden}
 </style>
-<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <?php bc_adm_sidebar(array("area" => "admin")); ?>
 <?php bc_adm_topbar(array("area" => "admin", "title" => "Abuse & Limits Monitor", "crumb" => "Home / System Function / Transaction Limits")); ?>
 

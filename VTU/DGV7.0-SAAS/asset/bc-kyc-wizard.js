@@ -10,6 +10,7 @@
         if (!steps.length) return;
 
         var mode = form.dataset.kycWizard || 'kyc';
+        form.noValidate = true;
         var submitBtn = form.querySelector('button[type="submit"], button[name="submit_media"], button[name="submit_business_kyb"], button[name="upload-vendor-kyc-doc"]');
         var guided = false;
         var showAll = false;
@@ -57,11 +58,14 @@
         var isStepComplete = function (step) {
             var fileInp = step.querySelector('input[type="file"]');
             if (fileInp) {
-                if (!fileInp.files || !fileInp.files.length) return false;
-                var sel = step.querySelector('select[required]');
-                if (sel && !sel.value) return false;
-                return true;
+                if (fileInp.files && fileInp.files.length) {
+                    var sel = step.querySelector('select[required]');
+                    if (sel && !sel.value) return false;
+                    return true;
+                }
+                return step.dataset.stepDone === '1';
             }
+            if (step.dataset.stepDone === '1') return true;
             var reqFields = Array.from(step.querySelectorAll('input[required], select[required], textarea[required]'));
             if (!reqFields.length) return false;
             return reqFields.every(function (el) { return String(el.value || '').trim() !== ''; });

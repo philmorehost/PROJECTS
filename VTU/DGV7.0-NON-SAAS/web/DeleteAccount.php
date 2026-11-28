@@ -160,6 +160,6 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
   });
   setTimeout(() => { fetch('/func/unset-product-response.php').then(r => r.text()); }, 1000);
 </script>
-<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11.0.16/dist/sweetalert2.all.min.js"></script>
+<script src="../assets-2/vendor/sweetalert2/sweetalert2.all.min.js" defer></script>
 <?php } ?>
 <?php bc_plate_auth_end(array('links' => array(array('href' => 'Login.php', 'label' => 'Back to sign in'), array('href' => '../Privacy.php', 'label' => 'Privacy Policy')))); ?>

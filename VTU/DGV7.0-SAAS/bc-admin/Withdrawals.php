@@ -480,7 +480,6 @@ bc_adm_head("Withdrawal Approvals | " . ($get_all_super_admin_site_details["site
 
     
 
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script>
         function openReasonModal(type, ref) {
             document.getElementById('modalRef').value = ref;

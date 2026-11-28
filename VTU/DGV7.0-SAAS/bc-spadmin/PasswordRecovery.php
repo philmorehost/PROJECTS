@@ -309,18 +309,19 @@ bc_plate_auth_top(array(
                     </form>
 <?php if(isset($_SESSION["product_purchase_response"])){ ?>
 
-  <script src="https://code.jquery.com/jquery-3.3.1.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11.0.16/dist/sweetalert2.all.min.js"></script>
+  <script src="../assets-2/vendor/sweetalert2/sweetalert2.all.min.js" defer></script>
 
 <script>
-  Swal.fire ('System Alert', '<?php echo $_SESSION["product_purchase_response"]; ?>', 'warning') ;
+  window.addEventListener('DOMContentLoaded', function () {
+    if (window.Swal) Swal.fire('System Alert', <?php echo json_encode((string)$_SESSION["product_purchase_response"], JSON_HEX_QUOT|JSON_HEX_APOS|JSON_HEX_AMP|JSON_HEX_TAG); ?>, 'warning');
+  });
           setTimeout(() => {
                 fetch('/func/unset-product-response.php')
                     .then(response => response.text());
             }, 1000);
 </script>
 <?php } ?>
-<script src="/jsfile/bc-custom-all.js"></script>
+<script src="/jsfile/bc-custom-all.js" defer></script>
 <script>
 function togglePasswordVisibility(fieldId, toggleElement) {
     const field = document.getElementById(fieldId);

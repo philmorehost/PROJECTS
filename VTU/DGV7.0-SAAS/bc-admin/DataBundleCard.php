@@ -278,7 +278,6 @@ bc_adm_head(($current_title) . " Card EPIN | " . ($get_all_super_admin_site_deta
                             <i class="bi bi-credit-card me-2"></i> Pay & Activate USSD
                         </button>
                     </div>
-                    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
                     <script>
                     document.getElementById('btn-pay-ussd-tab')?.addEventListener('click', function() {
                         Swal.fire({
