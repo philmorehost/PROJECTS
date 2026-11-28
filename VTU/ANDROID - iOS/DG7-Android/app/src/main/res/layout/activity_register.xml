@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/background">
+    android:background="@color/background" android:tag="brand:bg=background">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -24,7 +24,7 @@
                 android:layout_height="40dp"
                 android:src="@drawable/ic_home"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Back" />
+                android:contentDescription="Back"  android:tag="brand:icon=primary_text" />
 
             <TextView
                 android:layout_width="0dp"
@@ -34,7 +34,7 @@
                 android:textSize="20sp"
                 android:textStyle="bold"
                 android:textColor="@color/text_primary"
-                android:layout_marginStart="8dp" />
+                android:layout_marginStart="8dp"  android:tag="brand:text=on_surface" />
         </LinearLayout>
 
         <com.google.android.material.textfield.TextInputLayout
@@ -126,10 +126,24 @@
                 android:inputType="textEmailAddress" />
         </com.google.android.material.textfield.TextInputLayout>
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Country"
+            android:textSize="12sp"
+            android:textColor="@color/text_secondary"
+            android:layout_marginBottom="4dp" />
+
+        <Spinner
+            android:id="@+id/sp_country"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginBottom="12dp" />
+
         <com.google.android.material.textfield.TextInputLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Phone Number (11 digits)"
+            android:hint="Phone Number (e.g. 08012345678 or +447911123456)"
             style="@style/InputFieldStyle"
             android:layout_marginBottom="12dp">
             <com.google.android.material.textfield.TextInputEditText
@@ -137,7 +151,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:inputType="phone"
-                android:maxLength="11" />
+                android:maxLength="20" />
         </com.google.android.material.textfield.TextInputLayout>
 
         <com.google.android.material.textfield.TextInputLayout
@@ -183,7 +197,7 @@
             android:textSize="16sp"
             android:textStyle="bold"
             android:backgroundTint="@color/primary"
-            style="@style/Widget.Material3.Button" />
+            style="@style/Widget.Material3.Button"  android:tag="brand:bg=primary;button=fill" />
 
         <TextView
             android:id="@+id/tv_login"
@@ -194,7 +208,7 @@
             android:textSize="14sp"
             android:layout_gravity="center"
             android:layout_marginTop="16dp"
-            android:padding="8dp" />
+            android:padding="8dp"  android:tag="brand:text=primary_text" />
 
     </LinearLayout>
 </ScrollView>

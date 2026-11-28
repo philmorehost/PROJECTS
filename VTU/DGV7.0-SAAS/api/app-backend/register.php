@@ -16,47 +16,82 @@ if (json_last_error() === JSON_ERROR_NONE) {
         $lastname = mysqli_real_escape_string($connection_server, trim(strip_tags($fullname_exp[1] ?? "")));
         $othername = mysqli_real_escape_string($connection_server, trim(strip_tags($fullname_exp[2] ?? "")));
         $username = mysqli_real_escape_string($connection_server, trim(strip_tags($decode_post_request["username"])));
-        $phone = mysqli_real_escape_string($connection_server, trim(strip_tags($decode_post_request["phone"])));
+        $country_raw = trim(strip_tags((string)($decode_post_request["country"] ?? '')));
+        $country_info = ($country_raw !== '' && function_exists('bc_world_country_lookup')) ? bc_world_country_lookup($country_raw) : null;
+        $country = mysqli_real_escape_string($connection_server, $country_info ? $country_info['name'] : '');
+        $phone_raw = trim(strip_tags((string)($decode_post_request["phone"] ?? '')));
+        $phone_norm = function_exists('bc_normalize_world_phone')
+            ? bc_normalize_world_phone($phone_raw, $country_info ? $country_info['code'] : $country_raw)
+            : (is_numeric($phone_raw) && strlen($phone_raw) == 11 ? $phone_raw : '');
+        $phone = mysqli_real_escape_string($connection_server, $phone_norm);
         $email = mysqli_real_escape_string($connection_server, trim(strip_tags($decode_post_request["email"])));
         $address = mysqli_real_escape_string($connection_server, trim(strip_tags($decode_post_request["address"])));
         $password = mysqli_real_escape_string($connection_server, trim(strip_tags($decode_post_request["encoded-passkey"])));
-        $referral = mysqli_real_escape_string($connection_server, trim(strip_tags($decode_post_request["referral"])));
+        $referral_raw = trim((string)($decode_post_request["referral"] ?? ''));
+        $referral = mysqli_real_escape_string($connection_server, trim(strip_tags($referral_raw)));
 
         $status_update = "failed";
         $status_msg = "Unknown Error";
+
+        if (function_exists('bc_registration_enabled') && !bc_registration_enabled($select_vendor_table["id"])) {
+            echo json_encode(array(
+                "json-status" => "success",
+                "status" => "failed",
+                "status-msg" => "Registration is currently disabled."
+            ));
+            exit;
+        }
 
         if (
             !empty($firstname) &&
             !empty($lastname) &&
             !empty($othername) &&
             !empty($username) &&
-            !empty($phone) &&
-            is_numeric($phone) &&
-            (strlen($phone) == 11) &&
+            !empty($phone_raw) &&
+            $phone !== '' &&
+            ($country_raw === '' || $country_info !== null) &&
             !empty($email) &&
             filter_var($email, FILTER_VALIDATE_EMAIL) &&
             !empty($address) &&
-            !empty($password)
+            !empty($password) &&
+            preg_match('/^[a-f0-9]{32}$/i', $password)
         ) {
+            // Legacy endpoint: these old clients have no way to submit an emailed code, so when
+            // email verification is on the only safe answer is to refuse and point at the update.
+            if (($select_vendor_table["reg_otp_enabled"] ?? 1) == 1) {
+                echo json_encode(array(
+                    "json-status" => "success",
+                    "status" => "failed",
+                    "status-msg" => "Please update your app to the latest version to create an account. Email verification is now required."
+                ));
+                exit;
+            }
             $account_type = '1';
-            $token = substr(str_shuffle("abdcefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ12345678901234567890"), 0, 50);
+            $token = bin2hex(random_bytes(25));
             $status = '1';
             $balance = "0";
             $checkuser = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id = '" . $select_vendor_table["id"] . "' AND (username = '" . $username . "' OR email='" . $email . "')");
             if (mysqli_num_rows($checkuser) == 0) {
                 $proceed_register = false;
                 $refined_referral = "";
-                if (!empty($referral)) {
-                    $check_referral_user = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE  vendor_id = '" . $select_vendor_table["id"] . "' AND username = '" . base64_decode($referral) . "'");
-                    if (mysqli_num_rows($check_referral_user) == 1) {
-                        $proceed_register = true;
-                        $get_referral_details = mysqli_fetch_array($check_referral_user);
-                            
-                        $refined_referral = $get_referral_details["id"];
-                    } elseif (mysqli_num_rows($check_referral_user) == 0) {
+                if (!empty($referral_raw)) {
+                    $decoded_ref = base64_decode($referral_raw, true);
+                    $clean_ref = ($decoded_ref !== false) ? trim(strip_tags($decoded_ref)) : '';
+                    if ($clean_ref === '') {
                         $status_msg = "Invalid Referral Code";
-                    } elseif (mysqli_num_rows($check_referral_user) > 1) {
-                        $status_msg = "Multiple Referral Records, Contact Admin";
+                    } else {
+                        $ref_esc = mysqli_real_escape_string($connection_server, $clean_ref);
+                        $check_referral_user = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id = '" . $select_vendor_table["id"] . "' AND username = '" . $ref_esc . "'");
+                        if ($check_referral_user && mysqli_num_rows($check_referral_user) == 1) {
+                            $proceed_register = true;
+                            $get_referral_details = mysqli_fetch_array($check_referral_user);
+
+                            $refined_referral = $get_referral_details["id"];
+                        } elseif (!$check_referral_user || mysqli_num_rows($check_referral_user) == 0) {
+                            $status_msg = "Invalid Referral Code";
+                        } elseif (mysqli_num_rows($check_referral_user) > 1) {
+                            $status_msg = "Multiple Referral Records, Contact Admin";
+                        }
                     }
                 } else {
                     $proceed_register = true;
@@ -64,9 +99,12 @@ if (json_last_error() === JSON_ERROR_NONE) {
 
                 if ($proceed_register == true) {
                     $last_login = date('Y-m-d H:i:s.u');
+                    $has_country_col = function_exists('bc_ensure_user_country_column') && bc_ensure_user_country_column($connection_server);
+                    $country_col_sql = $has_country_col ? ", `country`" : "";
+                    $country_val_sql = $has_country_col ? ", '$country'" : "";
                     mysqli_query($connection_server, "INSERT INTO sas_users 
-                (vendor_id, username, `password`, phone_number, email, balance, firstname, lastname, othername, account_level, api_key, last_login, api_status,`status`, `home_address`, `referral_id`)
-                VALUES ('" . $select_vendor_table["id"] . "', '$username', '$password', '$phone', '$email', '$balance', '$firstname', '$lastname', '$othername', '$account_type', '$token', '$last_login', '2', '$status' , '$address', '$refined_referral') ");
+                (vendor_id, username, `password`, phone_number, email, balance, firstname, lastname, othername, account_level, api_key, last_login, api_status,`status`, `home_address`{$country_col_sql}, `referral_id`)
+                VALUES ('" . $select_vendor_table["id"] . "', '$username', '$password', '$phone', '$email', '$balance', '$firstname', '$lastname', '$othername', '$account_type', '$token', '$last_login', '2', '$status' , '$address'{$country_val_sql}, '$refined_referral') ");
 
                     // Email Beginning
                     $registration_template_encoded_text_array = array("{firstname}" => $firstname, "{lastname}" => $lastname, "{username}" => $username, "{email}" => $email, "{phone}" => $phone, "{address}" => $address);
@@ -93,12 +131,12 @@ if (json_last_error() === JSON_ERROR_NONE) {
                 $status_msg = "Empty Lastname";
             } elseif (empty($username)) {
                 $status_msg = "Empty Username";
-            } elseif (empty($phone)) {
+            } elseif (empty($phone_raw)) {
                 $status_msg = "Empty Phone number";
-            } elseif (!is_numeric($phone)) {
-                $status_msg = "Phone number must be a number";
-            } elseif (strlen($phone) < 11 || strlen($phone) > 11) {
-                $status_msg = "Phone number must be 11 digit";
+            } elseif ($country_raw !== '' && $country_info === null) {
+                $status_msg = "Invalid Country";
+            } elseif ($phone === '') {
+                $status_msg = "Invalid phone number. Enter a valid local or international number";
             } elseif (empty($email)) {
                 $status_msg = "Empty Email";
             } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {

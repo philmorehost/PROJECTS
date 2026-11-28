@@ -239,3 +239,86 @@ withdraws it again. PHP lint, CSS parse and the email/dock suites all pass.
 
 Verification: PHP lint, the SMTP fixture (send, auth, silent, non-SMTP, diagnosis), the HTTP
 smoke suite, and the email/dock/CSS suites.
+
+### Build 0.11.0: registration under control
+
+- **Investigation.** Only three code paths create members (public sign-up, Google
+  sign-in, the administrator form); none of them loops. A registration every 30
+  seconds is a client repeatedly submitting `/register`. Two real defects made it
+  cheap: the member row was written before any proof of email ownership, and
+  every submission for the same unverified address minted a new token and sent a
+  new message. The audit fingerprint also used `REMOTE_ADDR`, which collapses to
+  one value behind a CDN.
+- **Email codes.** `Otp` stores a keyed hash only, expires in 10 minutes, allows
+  six guesses and three re-sends (60-second cooldown), and consumes the code
+  atomically. `Registration` keeps the pending sign-up — with the password
+  sealed, not hashed for every bot — in `one_time_codes`; the member row is
+  created only after the code is confirmed, so a form filler creates nothing.
+  An existing address never reveals itself and is told once an hour by email.
+- **Sign-in codes.** Optional, off by default. A correct password opens a
+  challenge instead of a session; the code completes it and can trust the device
+  for 30 days with an HMAC-signed cookie bound to `session_version`.
+- **reCAPTCHA.** `Captcha` verifies v2/v3 tokens server-side, compares the
+  hostname and action, fails closed when Google is unreachable, and relaxes the
+  Content-Security-Policy for Google's script and frame hosts only while enabled.
+- **Barriers in front of all of it:** a hidden trap field, a sealed timing check,
+  a per-address pending-sign-up limit, a per-visitor limit and a site-wide hourly
+  cap that pauses sign-up during a flood rather than filling the database.
+- **Visibility and clean-up:** Admin → Members shows sign-ups in the last 24
+  hours and seven days, outstanding codes, and the five busiest source
+  fingerprints, with a one-click purge of unverified accounts older than a day.
+- **Proxy-aware identity:** `Security::clientIp()` honours forwarded addresses
+  only from a configured `trusted_proxy` (or a local preview), so rate limits and
+  audit fingerprints are per visitor again.
+- **Schema upgrades:** `Migrator` applies `database/migrations/*.sql` to an
+  existing installation on the next page load; `schema_migrations` is now at 2.
+
+Verification: PHP lint, `tests/auth_views.php` (honeypot, seal, reCAPTCHA on/off,
+both code screens), `tests/run.php` (code hashing, single use, expiry, no row
+before confirmation, existing-address behaviour, reCAPTCHA decisions, settings
+validation, schema version), and the HTTP smoke suite (trap field, no row before
+the code, wrong code, confirmation, sign-in code with a trusted device) in CI.
+
+### Build 0.12.0: one assessment, revisable answers, 50 questions in 20 minutes
+
+- **One attempt per member.** The `one_attempt` toggle is gone: `Quiz::start()`
+  refuses a second attempt for anyone who already submitted (the check and the
+  insert share one transaction and a `FOR UPDATE` lock). **Leaving the page also
+  ends the paper**: a confirmation warns first, then `POST api/quiz action=leave`
+  (or a `keepalive` beacon when the tab is closed) submits it with the answers
+  saved so far, so the attempt cannot be restarted. The quiz route sends a
+  finished attempt straight to its result, the dashboard and the mobile dock show
+  *Assessment completed* instead of a start button, and a direct POST to
+  `/quiz/start` is refused with an explanation.
+- **Answers can be changed.** A saved answer is no longer final while the attempt
+  is running: picking another option updates the row in place, the last choice is
+  what gets scored, and a repeated identical request is still idempotent. The rule
+  honours `allow_back` (now on by default), stops at the deadline, and stops
+  completely once the paper is submitted.
+- **A real answer sheet.** The question strip is a menu: *Answer sheet 23/50*
+  expands the numbered grid, every answered question is marked, and any question
+  can be revisited. *Previous* always works while the attempt runs; *Next* needs
+  an answer for the question on screen; the final button becomes *Submit
+  assessment* and warns when questions are still blank.
+- **50 questions, 20 minutes.** `questions_per_attempt` = 50 and a new
+  `duration_minutes` = 20 define a single total budget fixed when the paper
+  starts. `seconds_per_question` survives only as the fallback pace when no total
+  is set, so an old snapshot keeps the deadline it was created with.
+- **The bank can fill the paper.** The starter bank grows from 41 to 80 questions
+  across Matthew, Mark, Luke, John, Acts, Genesis, Exodus, Psalms, Proverbs,
+  Isaiah, Jonah, Romans, Hebrews, 1 Corinthians and Ephesians, and loading it is
+  idempotent. The question page warns when fewer than 50 questions are active and
+  offers *Load starter questions*. The random sampler now scales its attempts with
+  the requested count and de-duplicates before fetching bodies.
+- **Upgrade path.** Schema version 3 applies the new defaults (50 questions, 20
+  minutes, revisable answers) once to an existing installation and removes the
+  obsolete `one_attempt` row; later administrator changes survive. Attempts that
+  were already open keep their frozen snapshot.
+
+Verification: PHP lint, `tests/quiz_screen.php` (screen copy, the 50/20 budget, and
+the change-answer rules against a stubbed database), `tests/run.php` (no change
+after submission, one attempt per member, skip/answer transitions, the starter bank,
+a 50-question paper with no repeats, the schema level), the HTTP smoke suite (change
+an answer, submit, old link redirects, second start refused, dock and dashboard
+states), plus the dock, email and CSS suites.
+

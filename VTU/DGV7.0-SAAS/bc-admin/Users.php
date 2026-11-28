@@ -1,4 +1,8 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
+header('Cache-Control: no-store, private');
+require_once __DIR__ . '/../func/bc-user-action-confirm.php';
     include("../func/bc-admin-config.php");
 
     /**
@@ -63,6 +67,10 @@
             return false;
         }
 
+        if ($column === 'api_status') {
+            require_once __DIR__ . '/../func/bc-user-api-status.php';
+            return bc_user_api_status_save($connection_server,$vendor_id,$user_id,'',$value,$error);
+        }
         $value = (int) $value;
         $update = mysqli_query($connection_server, "UPDATE sas_users SET $column='$value' WHERE vendor_id='$vendor_id' && id='$user_id'");
         if (!$update) {
@@ -175,7 +183,73 @@
         fclose($output);
         exit();
     }
-    
+
+    // §33/§10: user account actions (activate / block / delete, API status,
+    // permanent delete, "login as user") are POST + CSRF + step-up only.
+    // Activations, API enablement, deletes and impersonation need Security
+    // PIN + authenticator/email code for every action, including API disable.
+    $sec33_gate_ok = false;
+    if (isset($_POST['sec33_user_action']) || isset($_POST['sec33_send_code'])) {
+        $mode = (string)($_POST['sec33_user_action'] ?? '');
+        $status = (string)($_POST['sec33_status'] ?? '');
+        if (!in_array($mode, ['status', 'api', 'log', 'permanent'], true)
+            || ($mode === 'status' && !in_array($status, ['1', '2', '3'], true))
+            || ($mode === 'api' && !in_array($status, ['1', '2'], true))) {
+            http_response_code(400); exit('Invalid user action.');
+        }
+    }
+    if (isset($_POST['sec33_send_code'])) {
+        if (!function_exists('bc_validate_csrf')) { http_response_code(503); exit('Verification is unavailable.'); }
+        bc_validate_csrf();
+        try{$channels=bc_action_channels('sas_vendors',$get_logged_admin_details);}catch(Throwable $e){$channels=['email'=>false];}
+        $sec33_send_err = !empty($channels['email']) && function_exists('bc_stepup_send_email_otp')
+            ? bc_stepup_send_email_otp((int)$get_logged_admin_details['id'], (string)$get_logged_admin_details['email'], (string)$get_logged_admin_details['email'], 'user_account_action', 'User Account Action')
+            : 'Verification is unavailable.';
+        bc_user_action_otp_ajax($sec33_send_err);
+        $_SESSION["product_purchase_response"] = $sec33_send_err === '' ? "Verification code sent to your email." : "Error: $sec33_send_err";
+        header("Location: " . bc_user_action_confirmation_url($_POST));
+        exit();
+    }
+    if (isset($_POST['sec33_user_action'])) {
+        if (!function_exists('bc_validate_csrf')) { http_response_code(503); exit('Verification is unavailable.'); }
+        bc_validate_csrf();
+        $sec33_mode = (string)$_POST['sec33_user_action'];
+        $sec33_status = (string)($_POST['sec33_status'] ?? '');
+        $sec33_factor = (string)($_POST['sec_factor'] ?? '');
+        $sec33_input = ['pin' => (string)($_POST['sec_pin'] ?? ''), 'otp_code' => $sec33_factor, 'totp_code' => $sec33_factor, 'factor_method'=>(string)($_POST['factor_method']??'auto')];
+        $sec33_err = function_exists('bc_stepup_admin_verify')
+            ? bc_stepup_admin_verify($get_logged_admin_details, $sec33_input, 'user_account_action')
+            : 'Verification is unavailable.';
+        if ($sec33_err !== '') {
+            $_SESSION["product_purchase_response"] = "Error: " . $sec33_err;
+            header("Location: " . bc_user_action_confirmation_url($_POST));
+            exit();
+        }
+        unset($_GET['account-status'], $_GET['account-api-status'], $_GET['account-log'], $_GET['login-as']);
+        unset($_POST['permanent-delete-user']); // Only the verified permanent mode may set this.
+        $sec33_gate_ok = true;
+        $GLOBALS['sec33_verified'] = true;
+        if (function_exists('bc_sec_audit')) bc_sec_audit((int)$get_logged_admin_details['id'], 'admin', (string)$get_logged_admin_details['email'], 'user_' . $sec33_mode . '_action', 'user#' . (int)($_POST['account-user-id'] ?? 0), $sec33_mode . ' ' . $sec33_status);
+        if ($sec33_mode === 'status') {
+            $_GET['account-status'] = $sec33_status;
+            $_GET['account-user-id'] = $_POST['account-user-id'] ?? '';
+            $_GET['account-username'] = $_POST['account-username'] ?? '';
+        } elseif ($sec33_mode === 'api') {
+            $_GET['account-api-status'] = $sec33_status;
+            $_GET['account-user-id'] = $_POST['account-user-id'] ?? '';
+            $_GET['account-username'] = $_POST['account-username'] ?? '';
+        } elseif ($sec33_mode === 'log') {
+            $_GET['account-log'] = $_POST['account-user-id'] ?? '';
+        } elseif ($sec33_mode === 'permanent') {
+            $_POST['permanent-delete-user'] = '1';
+        }
+    }
+    if (!$sec33_gate_ok && (isset($_GET["account-status"]) || isset($_GET["account-api-status"]) || isset($_GET["account-log"]))) {
+        $_SESSION["product_purchase_response"] = "Error: that action now needs the secure confirmation form (PIN + authenticator code).";
+        header("Location: /bc-admin/Users.php");
+        exit();
+    }
+
     if(isset($_GET["account-status"])){
         $status = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["account-status"])));
         $account_user = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["account-username"] ?? "")));
@@ -228,7 +302,54 @@
         exit;
     }
 
+    // §29: force one user to change password at next sign-in (CSRF-protected;
+    // the module also revokes their app sessions and writes the audit event).
+    if(isset($_POST["force-user-password-change"])){
+        if (!function_exists('bc_validate_csrf')) { http_response_code(503); exit('Verification is unavailable.'); }
+        bc_validate_csrf();
+        $force_uid = isset($_POST["account-user-id"]) ? (int) $_POST["account-user-id"] : 0;
+        $get_user_details = bc_admin_find_user($force_uid, $_POST["account-username"] ?? "");
+        if ($get_user_details && function_exists('bc_force_password_change') && bc_force_password_change((int)$get_logged_admin_details["id"], (int)$get_user_details["id"])) {
+            $_SESSION["product_purchase_response"] = ucwords($get_user_details["username"]." must change their password at next sign-in; their app sessions were revoked.");
+        } else {
+            $_SESSION["product_purchase_response"] = "Error: Could not force a password change for that account.";
+        }
+        header("Location: /bc-admin/Users.php");
+        exit();
+    }
+
+    // §29: force EVERY user of this vendor to change password — high-impact,
+    // so it needs CSRF + admin PIN + authenticator/email step-up.
+    if(isset($_POST["force-all-password-change"])){
+        if (!function_exists('bc_validate_csrf')) { http_response_code(503); exit('Verification is unavailable.'); }
+        bc_validate_csrf();
+        $sec29_err = function_exists('bc_stepup_admin_verify') ? bc_stepup_admin_verify($get_logged_admin_details, $_POST, 'force_password_change_all') : 'Verification is unavailable.';
+        if ($sec29_err === '' && function_exists('bc_force_password_change') && bc_force_password_change((int)$get_logged_admin_details["id"], 0)) {
+            $_SESSION["product_purchase_response"] = "All users must now change their password at next sign-in; app sessions were revoked.";
+        } else {
+            $_SESSION["product_purchase_response"] = "Error: " . ($sec29_err !== '' ? $sec29_err : "Could not force password changes.");
+        }
+        header("Location: /bc-admin/Users.php");
+        exit();
+    }
+
+    // §29: emailed step-up code for the force-all action.
+    if(isset($_POST["send_stepup_code"])){
+        if (!function_exists('bc_validate_csrf')) { http_response_code(503); exit('Verification is unavailable.'); }
+        bc_validate_csrf();
+        $send_err = function_exists('bc_stepup_send_email_otp') ? bc_stepup_send_email_otp((int)$get_logged_admin_details['id'], (string)$get_logged_admin_details['email'], (string)$get_logged_admin_details['email'], 'force_password_change_all', 'Force Password Change') : 'Verification is unavailable.';
+        $_SESSION["product_purchase_response"] = $send_err === '' ? "Verification code sent to your email." : "Error: $send_err";
+        header("Location: /bc-admin/Users.php");
+        exit();
+    }
+
     if(isset($_POST["permanent-delete-user"])){
+        // §33: permanent deletion only via the step-up gate above.
+        if (empty($GLOBALS['sec33_verified'])) {
+            $_SESSION["product_purchase_response"] = "Error: permanent deletion needs the secure confirmation form (PIN + authenticator code).";
+            header("Location: /bc-admin/Users.php");
+            exit();
+        }
         $account_user_id = isset($_POST["account-user-id"]) ? (int) $_POST["account-user-id"] : 0;
         $account_user = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["account-username"] ?? "")));
         $get_user_details = bc_admin_find_user($account_user_id, $_POST["account-username"] ?? "");
@@ -253,11 +374,14 @@
     if(isset($_POST["bulk-user-action"])){
         $bulk_action = isset($_POST["bulk-user-action"]) ? trim(strip_tags($_POST["bulk-user-action"])) : "";
         // Closed set of actions; the request never names a column or a value directly.
+        if (!function_exists('bc_validate_csrf')) { http_response_code(503); exit('Verification is unavailable.'); }
+        bc_validate_csrf();
         $bulk_actions = array(
             "activate"         => array("column" => "status", "value" => 1, "label" => "activated"),
             "block"            => array("column" => "status", "value" => 2, "label" => "blocked"),
             "delete"           => array("column" => "status", "value" => 3, "label" => "deleted"),
             "permanent-delete" => array("column" => "", "value" => "", "label" => "permanently deleted"),
+            "force-password-change" => array("column" => "", "value" => "", "label" => "flagged for a forced password change"),
         );
 
         // Only ids, deduplicated, and only this vendor's rows are ever touched.
@@ -290,6 +414,15 @@
             if ($bulk_selection) {
                 while ($bulk_row = mysqli_fetch_assoc($bulk_selection)) {
                     $bulk_row_id = (int) $bulk_row["id"];
+                    if ($bulk_action === "force-password-change") {
+                        // §29: flag + app-token revocation + audit per account.
+                        if (function_exists('bc_force_password_change') && bc_force_password_change($bulk_vendor_id, $bulk_row_id)) {
+                            $bulk_applied++;
+                        } else {
+                            $bulk_failed++;
+                        }
+                        continue;
+                    }
                     if ($bulk_action === "permanent-delete") {
                         // Same two-step rule as the single-row button: only an account already in
                         // the Deleted state can be removed for good.
@@ -348,9 +481,9 @@
                     $account_update_error = "";
                     if(bc_admin_set_user_column($get_user_details["id"], "api_status", $status, $account_update_error)){
                         $send_mail_to_user = true;
-                        $json_response_array = array("desc" => ucwords($account_user." account status ".strtolower($statusArrayValue[$status])." successfully"));
+                        $json_response_array = array("desc" => ucwords($account_user." API access ".strtolower($statusArrayValue[$status])." and confirmed saved. Existing KYC, tenant service and API-key expiry policies still apply."));
                     }else{
-                        $json_response_array = array("desc" => ucwords($account_user." account status cannot be ".strtolower($statusArrayValue[$status])).($account_update_error !== "" ? " - ".$account_update_error : ""));
+                        $json_response_array = array("desc" => ucwords($account_user." API access cannot be ".strtolower($statusArrayValue[$status])).($account_update_error !== "" ? " - ".$account_update_error : ""));
                     }
 
                     if($send_mail_to_user == true){
@@ -387,6 +520,7 @@
                 if(mysqli_num_rows($get_logged_user_query) == 1){
                     $get_user_info = mysqli_fetch_array($get_logged_user_query);
                     $_SESSION["user_session"] = $get_user_info["username"];
+                    session_regenerate_id(true);bc_browser_binding_stamp('user',$get_user_info);bc_auth_epoch_stamp();
                     $_SESSION["admin_to_user_redirect"] = true;
                     $json_response_array = array("desc" => "Redirecting to user dashboard...");
                     $json_response_encode = json_encode($json_response_array, true);
@@ -416,50 +550,33 @@
         header("Location: /bc-admin/Users.php");
         exit;
     }
-    
+
 ?>
-<!DOCTYPE html>
-<head>
-    <title>Users | <?php echo $get_all_super_admin_site_details["site_title"] ?? 'DGV7 Platform'; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="<?php echo substr($get_all_super_admin_site_details["site_desc"] ?? 'The ultimate VTU and automated platform.', 0, 160); ?>" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-    
-            <!-- Vendor CSS Files -->
-  <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-  <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Users | " . ($get_all_super_admin_site_details["site_title"] ?? 'DGV7 Platform'), array("area" => "admin"));
+?>
+<style data-pkx="page-redesign">
+/* Modern fintech redesign layer (2026-11) */
+.pk-app__wrap .card{border-radius:20px}
+.pk-app__wrap .card-header{background:linear-gradient(135deg,color-mix(in srgb,var(--brand) 10%,var(--surface)),var(--surface));font-weight:800}
+.pk-app__wrap .table thead th{letter-spacing:.04em;text-transform:uppercase;font-size:.72rem}
+.pk-app__wrap .form-control,.pk-app__wrap .form-select{border-radius:12px}
+.pk-app__wrap .form-label{letter-spacing:.05em}
+.pk-app__wrap .btn{border-radius:12px;font-weight:700}
+.pk-app__wrap .badge{border-radius:999px}
+.pk-app__wrap .nav-pills .nav-link{border-radius:999px;font-weight:700}
+.pk-app__wrap .modal-content{border-radius:20px;overflow:hidden}
 
-  <!-- Template Main CSS File -->
-  <link href="../assets-2/css/style.css" rel="stylesheet">
-
-    <?php
+.pk-app__wrap .avatar,.pk-app__wrap .user-avatar{box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+</style>
+<?php
     	//Redirect To User Page
     	if(isset($_SESSION["admin_to_user_redirect"]) && ($_SESSION["admin_to_user_redirect"] == true)){
     		echo '<script>	window.onload = function(){	window.open("'.$web_http_host.'/web/Dashboard.php","_blank");	}	</script>';
     	}
     ?>
-</head>
-<body>
-    <?php include("../func/bc-admin-header.php"); ?>
-    
-    
-    	<div class="pagetitle">
-      <h1>USERS</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="#">Home</a></li>
-          <li class="breadcrumb-item active">Users</li>
-        </ol>
-      </nav>
-    </div><!-- End Page Title -->
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => "USERS", "crumb" => "Home / Users")); ?><!-- End Page Title -->
 
     <section class="section dashboard">
       <div class="row">
@@ -637,10 +754,23 @@
                         <option value="block">Block accounts</option>
                         <option value="delete">Delete accounts</option>
                         <option value="permanent-delete">Permanently delete</option>
+                        <option value="force-password-change">Force password change</option>
                     </select>
                     <button type="button" class="btn btn-sm btn-danger" onclick="applyBulkAction()">Apply to selected</button>
                     <button type="button" class="btn btn-sm btn-outline-secondary" onclick="clearUserSelection()">Clear</button>
                 </div>
+            </div>
+                        <div class="px-4 py-2 border-bottom bg-warning bg-opacity-10">
+                <form method="post" class="d-flex align-items-center gap-2 flex-wrap m-0">
+                    <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
+                    <span class="small fw-bold text-dark"><i class="bi bi-shield-lock me-1"></i>Security:</span>
+                    <span class="small text-muted">Force every user to change password (kills app sessions):</span>
+                    <input type="password" name="pin" maxlength="4" inputmode="numeric" placeholder="PIN" class="form-control form-control-sm" style="width:80px;">
+                    <input type="text" name="otp_code" maxlength="6" inputmode="numeric" placeholder="2FA code" class="form-control form-control-sm" style="width:110px;">
+                    <input type="hidden" name="totp_code" value="">
+                    <button type="submit" name="send_stepup_code" value="1" formnovalidate class="btn btn-sm btn-outline-primary">Email me a code</button>
+                    <button type="submit" name="force-all-password-change" value="1" class="btn btn-sm btn-warning" onclick="return confirm('Force ALL users to change their password at next sign-in?')">Force for all users</button>
+                </form>
             </div>
             <div class="card-body p-0">
                 <div class="table-responsive">
@@ -662,12 +792,12 @@
                 <div id="pagination-bottom" class="d-flex justify-content-center gap-2"></div>
             </div>
         </div>
-            
+
         </div>
       </div>
     </section>
 
-    <?php include("../func/bc-admin-footer.php"); ?>
+
 
     <script>
     // Accounts ticked for a bulk action. Kept across pages of the same filter so a larger batch
@@ -773,9 +903,11 @@
                                  <button class="btn btn-sm btn-light border text-danger" onclick="permanentlyDeleteUser('${jsStr(u.username)}','${jsStr(u.id)}')" title="Permanently Delete"><i class="bi bi-trash-fill"></i></button>`;
             }
 
+            statusActions += ` <button class="btn btn-sm btn-light border text-warning" onclick="forceUserPasswordChange('${jsStr(u.username)}','${jsStr(u.id)}')" title="Force Password Change"><i class="bi bi-key-fill"></i></button>`;
+
             const apiBadge = (u.api_status == '1')
-                ? `<span class="badge bg-success bg-opacity-10 text-success rounded-pill px-2 py-1" style="cursor:pointer" onclick="updateUserAccountAPIStatus('2','${jsStr(u.username)}','${jsStr(u.id)}')">API Enabled <i class="bi bi-toggle-on ms-1"></i></span>`
-                : `<span class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill px-2 py-1" style="cursor:pointer" onclick="updateUserAccountAPIStatus('1','${jsStr(u.username)}','${jsStr(u.id)}')">API Disabled <i class="bi bi-toggle-off ms-1"></i></span>`;
+                ? `<button type="button" class="badge border-0 bg-success bg-opacity-10 text-success rounded-pill px-2 py-1" onclick="updateUserAccountAPIStatus('2','${jsStr(u.username)}','${jsStr(u.id)}')">API Enabled <i class="bi bi-toggle-on ms-1"></i></button>`
+                : `<button type="button" class="badge border-0 bg-secondary bg-opacity-10 text-secondary rounded-pill px-2 py-1" onclick="updateUserAccountAPIStatus('1','${jsStr(u.username)}','${jsStr(u.id)}')">API Disabled <i class="bi bi-toggle-off ms-1"></i></button>`;
 
             html += `
                 <tr>
@@ -923,7 +1055,8 @@
             "activate": "Activate",
             "block": "Block",
             "delete": "Delete",
-            "permanent-delete": "Permanently delete"
+            "permanent-delete": "Permanently delete",
+            "force-password-change": "Force password change"
         };
         const isDestructive = (action === "permanent-delete");
 
@@ -943,6 +1076,12 @@
             const form = document.createElement("form");
             form.method = "POST";
             form.action = "Users.php";
+
+            const csrfInput = document.createElement("input");
+            csrfInput.type = "hidden";
+            csrfInput.name = "_csrf_token";
+            csrfInput.value = BC_CSRF_TOKEN;
+            form.appendChild(csrfInput);
 
             const actionInput = document.createElement("input");
             actionInput.type = "hidden";
@@ -977,92 +1116,65 @@
     }
 
     function updateUserAccountStatus(status, username, id) {
-        let action = '';
-        if(status == 1) action = 'Activate';
-        else if(status == 2) action = 'Block';
-        else if(status == 3) action = 'Delete';
-
-        Swal.fire({
-            title: action + ' Account?',
-            text: `Are you sure you want to ${action.toLowerCase()} account for @${username}?`,
-            icon: 'question',
-            showCancelButton: true,
-            confirmButtonText: 'Yes, proceed'
-        }).then((result) => {
-            if (result.isConfirmed) {
-                window.location.href = `Users.php?account-status=${encodeURIComponent(status)}&account-user-id=${encodeURIComponent(id)}&account-username=${encodeURIComponent(username)}`;
-            }
-        });
+        const action = ({1: 'Activate', 2: 'Block', 3: 'Archive'})[status] || 'Update';
+        sec33OpenUserModal('status', status, id, username, action + ' Account?', `Are you sure you want to ${action.toLowerCase()} account for @${username}? Security PIN + verification code required. Audited.`, 'Yes, proceed');
     }
 
     function updateUserAccountAPIStatus(status, username, id) {
-        let action = (status == 1) ? 'Enable' : 'Disable';
-        Swal.fire({
-            title: action + ' API?',
-            text: `Are you sure you want to ${action.toLowerCase()} API access for @${username}?`,
-            icon: 'question',
-            showCancelButton: true,
-            confirmButtonText: 'Yes, proceed'
-        }).then((result) => {
-            if (result.isConfirmed) {
-                window.location.href = `Users.php?account-api-status=${encodeURIComponent(status)}&account-user-id=${encodeURIComponent(id)}&account-username=${encodeURIComponent(username)}`;
-            }
-        });
+        const action = status == 1 ? 'Enable' : 'Disable';
+        sec33OpenUserModal('api', status, id, username, action + ' API?', `Are you sure you want to ${action.toLowerCase()} API access for @${username}? Security PIN + verification code required. Audited.`, 'Yes, proceed');
     }
 
     function loginUserAccount(id, username) {
+        sec33OpenUserModal('log', '', id, username, 'Login as User?', `You are about to login to @${username}'s account. Security PIN + verification code required. Audited.`, 'Yes, login');
+    }
+
+    const BC_CSRF_TOKEN = '<?php echo function_exists("bc_generate_csrf_token") ? htmlspecialchars(bc_generate_csrf_token(), ENT_QUOTES, "UTF-8") : ""; ?>';
+    function forceUserPasswordChange(username, id) {
         Swal.fire({
-            title: 'Login as User?',
-            text: `You are about to login to @${username}'s account. Continue?`,
-            icon: 'info',
+            title: 'Force password change?',
+            text: "@" + username + " must set a new password at next sign-in and will be signed out of the app.",
+            icon: 'question',
             showCancelButton: true,
-            confirmButtonText: 'Yes, login'
+            confirmButtonText: 'Yes, force it'
         }).then((result) => {
-            if (result.isConfirmed) {
-                window.location.href = `Users.php?account-log=${encodeURIComponent(id)}`;
-            }
+            if (!result.isConfirmed) return;
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = 'Users.php';
+            const fields = { '_csrf_token': BC_CSRF_TOKEN, 'force-user-password-change': '1', 'account-user-id': id, 'account-username': username };
+            Object.keys(fields).forEach(function (k) {
+                const i = document.createElement('input');
+                i.type = 'hidden'; i.name = k; i.value = fields[k];
+                form.appendChild(i);
+            });
+            document.body.appendChild(form);
+            form.submit();
         });
     }
 
     function permanentlyDeleteUser(username, id) {
-        Swal.fire({
-            title: 'Are you sure?',
-            text: "This will permanently delete the account for @" + username + ". This action cannot be undone!",
-            icon: 'warning',
-            showCancelButton: true,
-            confirmButtonColor: '#d33',
-            cancelButtonColor: '#3085d6',
-            confirmButtonText: 'Yes, delete it permanently!'
-        }).then((result) => {
-            if (result.isConfirmed) {
-                const form = document.createElement('form');
-                form.method = 'POST';
-                form.action = 'Users.php';
-
-                const hiddenInput = document.createElement('input');
-                hiddenInput.type = 'hidden';
-                hiddenInput.name = 'permanent-delete-user';
-                hiddenInput.value = '1';
-
-                const userIdInput = document.createElement('input');
-                userIdInput.type = 'hidden';
-                userIdInput.name = 'account-user-id';
-                userIdInput.value = id;
-
-                const usernameInput = document.createElement('input');
-                usernameInput.type = 'hidden';
-                usernameInput.name = 'account-username';
-                usernameInput.value = username;
-
-                form.appendChild(hiddenInput);
-                form.appendChild(userIdInput);
-                form.appendChild(usernameInput);
-                document.body.appendChild(form);
-                form.submit();
-            }
-        })
+        sec33OpenUserModal('permanent', '', id, username, 'Permanently delete?', "This will permanently delete the account for @" + username + ". This cannot be undone! Security PIN + verification code required. Audited.", 'Delete permanently');
     }
     </script>
-    
-</body>
-</html>
+
+
+
+
+    <script>
+    function sec33OpenUserModal(mode, status, id, username, title, text, btn) {
+        // A full document avoids modal clipping, unsupported dialog APIs and stale shell CSS.
+        const query = new URLSearchParams({ mode: mode, status: status || '', id: id || '', username: username || '' });
+        window.location.assign('UserAction.php?' + query.toString());
+    }
+
+    <?php $sec33_draft = $_SESSION['sec33_user_draft'] ?? null; unset($_SESSION['sec33_user_draft']); ?>
+    const sec33Draft = <?php echo json_encode($sec33_draft, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+    if (sec33Draft) {
+        sec33OpenUserModal(sec33Draft.sec33_user_action, sec33Draft.sec33_status,
+            sec33Draft['account-user-id'], sec33Draft['account-username'],
+            'Verify user action', 'Confirm ' + sec33Draft.sec33_user_action + ' for @' + sec33Draft['account-username'] + '. Enter your Security PIN and verification code.', 'Confirm');
+    }
+    </script>
+
+<?php bc_adm_foot(array("area" => "admin")); ?>

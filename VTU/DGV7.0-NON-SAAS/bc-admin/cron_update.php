@@ -23,6 +23,40 @@ define('TEMP_DIR', ROOT_DIR . '/tmp_update');
 define('ZIP_FILE', TEMP_DIR . '/update.zip');
 define('STAGING_DIR', TEMP_DIR . '/staging');
 
+// Edition guard: refuse a package built for the other edition BEFORE any file is
+// deleted or overwritten. The check-update request now carries this installation's
+// edition, but a mis-mapped license record on the manager can still hand back the
+// wrong zip; applying it would overwrite this edition's files with the other's.
+function bc_update_edition_of($declared) {
+    $d = strtolower((string)$declared);
+    if ($d === '') return '';
+    if (strpos($d, 'non') !== false || strpos($d, 'standalone') !== false || strpos($d, 'standard') !== false) return 'NON-SAAS';
+    if (strpos($d, 'saas') !== false) return 'SAAS';
+    return '';
+}
+function bc_assert_update_edition($manifest, $staging_dir_actual, $expected) {
+    $declared = '';
+    foreach (array('edition', 'tier', 'product', 'project', 'channel', 'package') as $key) {
+        if (!empty($manifest[$key]) && is_string($manifest[$key])) { $declared = $manifest[$key]; break; }
+    }
+    $declared_edition = bc_update_edition_of($declared);
+    if ($declared_edition !== '' && $declared_edition !== $expected) {
+        throw new Exception("Wrong update package: this is a $expected installation but the package is for $declared_edition. No files were changed. Ask the provider to map your license to the $expected package.");
+    }
+    $files_dir = $staging_dir_actual . '/files';
+    if (is_dir($files_dir . '/func')) {
+        $saas_marker = file_exists($files_dir . '/func/bc-levelup.php') || file_exists($files_dir . '/func/bc-spadmin-config.php');
+        $nonsaas_marker = file_exists($files_dir . '/func/bc-integrity.php');
+        if ($expected === 'SAAS' && $nonsaas_marker && !$saas_marker) {
+            throw new Exception("Wrong update package: the package contains NON-SAAS files (func/bc-integrity.php) but this is a SAAS installation. No files were changed.");
+        }
+        if ($expected === 'NON-SAAS' && $saas_marker && !$nonsaas_marker) {
+            throw new Exception("Wrong update package: the package contains SAAS files (func/bc-levelup.php) but this is a NON-SAAS installation. No files were changed.");
+        }
+    }
+}
+
+
 $timestamp = date('Y-m-d_H-i-s');
 $log = [];
 
@@ -140,10 +174,13 @@ curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 curl_setopt($ch, CURLOPT_POST, true);
 curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query([
     'license_key' => $license_key,
+    'edition' => 'NON-SAAS',
+    'expected_tier' => 'NON-SAAS',
+    'product' => 'DGV7',
     'domain' => $license_domain
 ]));
 curl_setopt($ch, CURLOPT_TIMEOUT, 15);
-curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
 $response = curl_exec($ch);
 $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 curl_close($ch);
@@ -189,7 +226,7 @@ try {
     curl_setopt($ch, CURLOPT_TIMEOUT, 60);
     curl_setopt($ch, CURLOPT_FILE, $fp);
     curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
     curl_exec($ch);
     curl_close($ch);
     fclose($fp);
@@ -207,9 +244,15 @@ try {
 
     // B. SNAPSHOT BACKUP
     write_log("Step 2/4: Generating safety backups...");
+    require_once ROOT_DIR . '/func/bc-backup-prune.php';
     if (!is_dir(BACKUP_DIR)) {
         mkdir(BACKUP_DIR, 0755, true);
         file_put_contents(BACKUP_DIR . '/.htaccess', "Order allow,deny\nDeny from all");
+    } else {
+        $pruned_pre = bc_prune_old_backups(BACKUP_DIR, 1, 14);
+        if ($pruned_pre > 0) {
+            write_log("Pruned {$pruned_pre} old backup file(s) before creating snapshot.");
+        }
     }
 
     // Database Dump
@@ -265,11 +308,7 @@ try {
                 $norm_rel = str_replace('\\', '/', $relative_path);
                 $norm_rel_lower = strtolower($norm_rel);
 
-                $exclude_prefixes = [
-                    'backups/', 'tmp_update/', 'dg7-android/', 'dg7-ios/', 'dg6-android/', 'dg6-ios/',
-                    'mzeevtu/', 'mzeevtu-android/', 'mzeevtu-ios/', 'payhub-android/', 'payhub-ios/',
-                    'uploaded-image/', 'downloads/', 'logs/', 'scratch/', 'tests/', '.git/', '.github/'
-                ];
+                $exclude_prefixes = bc_backup_excluded_prefixes();
                 
                 $should_exclude = false;
                 foreach ($exclude_prefixes as $prefix) {
@@ -329,6 +368,10 @@ try {
         throw new Exception("Corrupted or invalid manifest.json file.");
     }
 
+    bc_assert_update_edition($manifest, $staging_dir_actual, 'NON-SAAS');
+    require_once __DIR__ . '/../func/bc-update-manifest-guard.php';
+    bc_update_validate_manifest_staging($manifest, $staging_dir_actual);
+
     // Process file deletions
     if (!empty($manifest['files_to_delete'])) {
         foreach ($manifest['files_to_delete'] as $file_to_del) {
@@ -369,12 +412,29 @@ try {
         }
     }
 
+    if ($connection_server) {
+        require_once ROOT_DIR . '/func/bc-schema-autoheal.php';
+        $autoheal = bc_schema_autoheal($connection_server);
+        if (empty($autoheal['ok'])) {
+            throw new Exception('Automated schema migration failed: ' . ($autoheal['error'] ?? ($autoheal['code'] ?? 'unknown')));
+        }
+        bc_update_verify_required_innodb($connection_server, $manifest, ROOT_DIR);
+    }
     // Save version in database settings
     $new_version = trim($manifest['version']);
-    mysqli_query($connection_server, "INSERT INTO sas_settings (vendor_id, setting_name, setting_value) VALUES (1, 'system_version', '{$new_version}') ON DUPLICATE KEY UPDATE setting_value='{$new_version}'");
+    $vStmt = mysqli_prepare($connection_server, "INSERT INTO sas_settings (vendor_id, setting_name, setting_value) VALUES (1, 'system_version', ?) ON DUPLICATE KEY UPDATE setting_value = ?");
+    if ($vStmt) {
+        mysqli_stmt_bind_param($vStmt, 'ss', $new_version, $new_version);
+        mysqli_stmt_execute($vStmt);
+        mysqli_stmt_close($vStmt);
+    }
 
-    // Clean temp files
+    // Clean temp files & enforce backup retention (max 2 recent backup sets)
     remove_directory(TEMP_DIR);
+    $pruned_post = bc_prune_old_backups(BACKUP_DIR, 2, 14, array_filter([(string)$backup_zip, (string)$backup_sql]));
+    if ($pruned_post > 0) {
+        write_log("Pruned {$pruned_post} old backup file(s) after update.");
+    }
     write_log("Update successfully completed! System is now running v{$new_version}.");
 
     // Send Success Email Notification

@@ -1,4 +1,6 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
     include("../func/bc-admin-config.php");
 
     $services_list = [
@@ -11,47 +13,37 @@
         "Buy CableTv Sub(s)" => "Cable.php",
         "Buy Electric Token" => "Electric.php",
         "Fund Betting" => "Betting.php",
-        "Card Printing" => "Card.php",
+        "Card Printing" => "DataBundleCard.php",
         "Send SMS" => "BulkSMS.php",
         "Buy Exam Pin(s)" => "Exam.php",
         "Gift Card" => "GiftCard.php",
     ];
 
     if(isset($_POST["save-float-icons"])){
-        mysqli_query($connection_server, "DELETE FROM sas_float_services WHERE vendor_id='".$get_logged_admin_details["id"]."'");
-        if(isset($_POST["enabled_services"]) && is_array($_POST["enabled_services"])){
-            foreach($_POST["enabled_services"] as $service_name){
-                $service_name = mysqli_real_escape_string($connection_server, $service_name);
-                mysqli_query($connection_server, "INSERT INTO sas_float_services (vendor_id, service_name, status) VALUES ('".$get_logged_admin_details["id"]."', '$service_name', 1)");
+        bc_validate_csrf();
+        $vid=(int)$get_logged_admin_details['id'];
+        $selection=$_POST['enabled_services']??[];
+        $ok=is_array($selection);
+        if($ok)foreach($selection as $name)if(!is_string($name) || !isset($services_list[$name])){$ok=false;break;}
+        if($ok && mysqli_begin_transaction($connection_server)) {
+            $ok=(bool)mysqli_query($connection_server,"DELETE FROM sas_float_services WHERE vendor_id='$vid'");
+            foreach(array_unique($selection) as $name) {
+                $name=mysqli_real_escape_string($connection_server,$name);
+                if(!mysqli_query($connection_server,"INSERT INTO sas_float_services (vendor_id,service_name,status) VALUES ('$vid','$name',1)"))$ok=false;
             }
-        }
-        $_SESSION["product_purchase_response"] = "Floating icons configuration saved.";
+            if($ok)$ok=mysqli_commit($connection_server);
+            if(!$ok)mysqli_rollback($connection_server);
+        } else $ok=false;
+        $_SESSION['product_purchase_response']=$ok?'Floating icons configuration saved.':'Could not save floating icons. Please retry.';
         header("Location: FloatServiceIcons.php");
         exit();
     }
 ?>
-<!DOCTYPE html>
-<head>
-    <title>Float Service Icons | <?php echo $get_all_super_admin_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-</head>
-<body>
-    <?php include("../func/bc-admin-header.php"); ?>
-    <div class="pagetitle">
-      <h1>Float Service Icons</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="Dashboard.php">Home</a></li>
-          <li class="breadcrumb-item active">Float Service Icons</li>
-        </ol>
-      </nav>
-    </div>
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Float Service Icons | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin"));
+?>
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => "Float Service Icons", "crumb" => "Home / Float Service Icons")); ?>
 
     <section class="section dashboard">
       <div class="row justify-content-center">
@@ -62,7 +54,7 @@
                 <p class="small text-muted mb-0">Choose which services appear in the floating quick-action menu</p>
             </div>
             <div class="card-body p-4 p-md-5">
-                <form method="post">
+                <form method="post"><?php echo bc_csrf_field(); ?>
                     <div class="row g-3">
                         <?php
                             $enabled_services = [];
@@ -97,6 +89,8 @@
       </div>
     </section>
 
-    <?php include("../func/bc-admin-footer.php"); ?>
-</body>
-</html>
+    
+
+
+
+<?php bc_adm_foot(array("area" => "admin")); ?>

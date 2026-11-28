@@ -33,25 +33,50 @@ if (!is_array($whitelisted_ips)) {
     }
 }
 
+// Optional project/tier scoping parameters (omitted by legacy DGV7.0 clients; sent by multi-project clients like SMSP)
+$expected_tier = strtoupper(trim($_REQUEST['expected_tier'] ?? ''));
+$project_family = strtoupper(trim($_REQUEST['project_family'] ?? ''));
+
+// Edition declared by the client itself. DGV7.0 clients send `edition` (SAAS /
+// NON-SAAS) with every check: the running code knows which edition it is, and a
+// SAAS install must never be handed the NON-SAAS package because its license
+// record was created without a tier. Feeding it into $expected_tier makes the
+// existing mismatch guard (and the whitelist tier pick) honour it.
+if (!function_exists('lm_check_edition_tier')) {
+    function lm_check_edition_tier($raw) {
+        $e = strtoupper(trim((string) $raw));
+        if ($e === '') return '';
+        $e = str_replace(array('_', ' '), '-', $e);
+        if (strpos($e, 'NON') !== false || strpos($e, 'STANDALONE') !== false || strpos($e, 'STANDARD') !== false) return 'NON-SAAS';
+        if (strpos($e, 'SAAS') !== false) return 'SAAS';
+        return '';
+    }
+}
+$client_edition = lm_check_edition_tier($_REQUEST['edition'] ?? '');
+if ($expected_tier === '' && $client_edition !== '') {
+    $expected_tier = $client_edition;
+}
+
 // Check if IP is in the whitelist
 if (in_array($requester_ip, $whitelisted_ips)) {
-    check_update_log("Bypassing validation: request from whitelisted internal IP: {$requester_ip}");
+    $whitelist_tier = !empty($expected_tier) ? $expected_tier : (!empty($project_family) ? ($project_family . '-SAAS') : 'SAAS');
+    check_update_log("Bypassing validation: request from whitelisted internal IP: {$requester_ip} (target tier: {$whitelist_tier})");
     
-    // Serve the SAAS unlicensed update payload directly
+    // Serve the target tier's unlicensed update payload directly (defaults to SAAS for DGV7.0 backward compatibility)
     try {
         $force_version = trim($_REQUEST['force_version'] ?? '');
         if (!empty($force_version)) {
-            // Filter by SAAS tier to prevent cross-tier contamination
-            $stmt = $pdo->prepare("SELECT u.* FROM script_updates u JOIN script_tiers t ON u.tier_id = t.id WHERE u.version_number = ? AND t.tier_code = 'SAAS' LIMIT 1");
-            $stmt->execute([$force_version]);
+            // Filter by target tier to prevent cross-tier contamination
+            $stmt = $pdo->prepare("SELECT u.*, t.tier_code FROM script_updates u JOIN script_tiers t ON u.tier_id = t.id WHERE u.version_number = ? AND UPPER(t.tier_code) = ? LIMIT 1");
+            $stmt->execute([$force_version, $whitelist_tier]);
         } else {
-            $stmt = $pdo->prepare("SELECT u.* FROM script_updates u JOIN script_tiers t ON u.tier_id = t.id WHERE t.tier_code = 'SAAS' AND u.is_released = 1 ORDER BY u.release_date DESC, u.id DESC LIMIT 1");
-            $stmt->execute();
+            $stmt = $pdo->prepare("SELECT u.*, t.tier_code FROM script_updates u JOIN script_tiers t ON u.tier_id = t.id WHERE UPPER(t.tier_code) = ? AND u.is_released = 1 ORDER BY u.release_date DESC, u.id DESC LIMIT 1");
+            $stmt->execute([$whitelist_tier]);
         }
         $latest_update = $stmt->fetch(PDO::FETCH_ASSOC);
 
         if (!$latest_update) {
-            echo json_encode(['status' => 'error', 'message' => 'No matching update found.']);
+            echo json_encode(['status' => 'success', 'message' => "No updates released yet for tier {$whitelist_tier}.", 'latest_version' => '0.00', 'tier_detected' => $whitelist_tier]);
             exit;
         }
 
@@ -64,15 +89,24 @@ if (in_array($requester_ip, $whitelisted_ips)) {
 
         // Build the download url
         $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://';
-        $download_url = $protocol . $_SERVER['HTTP_HOST'] . dirname($_SERVER['SCRIPT_NAME']) . '/download.php?token=' . $token;
+        $base_dir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/');
+        $download_url = $protocol . $_SERVER['HTTP_HOST'] . $base_dir . '/download.php?token=' . $token;
+
+        $client_ver = trim($_REQUEST['current_version'] ?? '');
+        $is_newer = ($client_ver !== '' && $latest_update['version_number'] !== '0.00')
+            ? version_compare(ltrim($latest_update['version_number'], 'vV'), ltrim($client_ver, 'vV'), '>')
+            : true;
 
         echo json_encode([
             'status' => 'success',
+            'update_available' => $is_newer,
             'latest_version' => $latest_update['version_number'],
+            'release_date' => $latest_update['release_date'] ?? '',
             'changelog' => $latest_update['changelog'],
             'download_url' => $download_url,
             'checksum' => $latest_update['checksum'],
-            'tier_detected' => 'SAAS (Whitelisted Bypass)'
+            'tier_detected' => $latest_update['tier_code'],
+            'edition' => $latest_update['tier_code']
         ]);
         exit;
     } catch (PDOException $e) {
@@ -98,7 +132,7 @@ if (empty($license_key) || empty($requesting_domain)) {
 $requesting_domain = preg_replace('#^https?://#', '', $requesting_domain);
 $requesting_domain = rtrim($requesting_domain, '/');
 
-check_update_log("Licensing Request: Key: {$license_key}, Domain: {$requesting_domain}");
+check_update_log("Licensing Request: Key: {$license_key}, Domain: {$requesting_domain}" . ($client_edition !== '' ? ", Edition: {$client_edition}" : ''));
 
 try {
     // Query license details with tier
@@ -124,17 +158,72 @@ try {
     $tier_code = $license['tier_code'];
     $tier_id = $license['tier_id'];
     if (empty($tier_code)) {
-        // Fallback mapping
-        if ($license['license_type'] === 'extended') {
-            $tier_code = 'SAAS';
-            $tier_id = 1;
-        } else {
-            $tier_code = 'NON-SAAS';
-            $tier_id = 2;
+        // Fallback mapping for legacy DGV7.0 licenses with NULL tier_id. The
+        // edition the client declares wins over the license_type guess, tier ids
+        // are resolved by tier_code (never assumed to be 1/2), and the record is
+        // healed so later checks resolve the tier straight from the database.
+        // license_type is the pre-tier edition record ('extended' = SAAS,
+        // 'standard' = NON-SAAS), so it wins on conflict - a standard license
+        // must not pull SAAS packages just because the client asks. The
+        // client-declared edition decides only when license_type carries no
+        // edition (the usual NULL-tier case).
+        $type_edition = ($license['license_type'] === 'extended') ? 'SAAS'
+            : (($license['license_type'] === 'standard') ? 'NON-SAAS' : '');
+        if ($client_edition !== '' && $type_edition !== '' && $client_edition !== $type_edition) {
+            check_update_log("WARNING: License '{$license_key}' declares edition '{$client_edition}' but license_type '{$license['license_type']}' maps to '{$type_edition}'. Serving '{$type_edition}'; fix the license tier if the client is right.");
         }
-        check_update_log("WARNING: License '{$license_key}' has no tier_id set. Fell back to tier '{$tier_code}' (tier_id={$tier_id}) based on license_type='{$license['license_type']}'.");
+        $tier_code = ($type_edition !== '') ? $type_edition
+            : ($client_edition !== '' ? $client_edition : 'NON-SAAS');
+        $tier_id = ($tier_code === 'SAAS') ? 1 : 2;
+        try {
+            $tier_stmt = $pdo->prepare("SELECT id FROM script_tiers WHERE UPPER(tier_code) = ? LIMIT 1");
+            $tier_stmt->execute([$tier_code]);
+            $found_tier_id = $tier_stmt->fetchColumn();
+            if ($found_tier_id) {
+                $tier_id = (int) $found_tier_id;
+                // Heal the record ONLY when the guess does not contradict the
+                // edition the client declares. The pre-§40 code healed even on
+                // conflict, cementing a guessed NON-SAAS pin onto SAAS installs
+                // (every licence was born tier-less - see db.php) and locking
+                // them out of updates permanently. On conflict the record
+                // stays unpinned so it can be corrected (Fix License Tiers)
+                // and re-evaluated on the next check.
+                if ($client_edition === '' || $client_edition === $tier_code) {
+                    $pdo->prepare("UPDATE licenses SET tier_id = ? WHERE id = ? AND tier_id IS NULL")
+                        ->execute([$tier_id, $license['id']]);
+                } else {
+                    check_update_log("WARNING: not healing tier for license '{$license_key}': guessed '{$tier_code}' conflicts with client-declared '{$client_edition}'. Pin the correct tier (Fix License Tiers).");
+                }
+            }
+        } catch (PDOException $e) {
+            check_update_log("WARNING: could not resolve/heal tier for license '{$license_key}': " . $e->getMessage());
+        }
+        check_update_log("WARNING: License '{$license_key}' has no tier_id set. Fell back to tier '{$tier_code}' (tier_id={$tier_id}) based on " . ($type_edition !== '' ? "license_type='{$license['license_type']}'" : 'client-declared edition') . ".");
     } else {
         check_update_log("INFO: License '{$license_key}' resolved to tier '{$tier_code}' (tier_id={$tier_id}) from DB.");
+    }
+
+    // Cross-project contamination guard (only enforced when client specifies project_family or expected_tier)
+    $resolved_upper = strtoupper((string)$tier_code);
+    if (!empty($project_family)) {
+        $matches_family = ($resolved_upper === $project_family || str_starts_with($resolved_upper, $project_family . '-') || str_starts_with($resolved_upper, $project_family . '_'));
+        if (!$matches_family) {
+            check_update_log("REJECTED: License '{$license_key}' belongs to tier '{$tier_code}', but client requested project_family '{$project_family}'.");
+            http_response_code(403);
+            echo json_encode([
+                'status' => 'error',
+                'message' => "License project mismatch: this license belongs to '{$tier_code}' and cannot pull updates for '{$project_family}'."
+            ]);
+            exit;
+        }
+    } elseif (!empty($expected_tier) && $resolved_upper !== $expected_tier) {
+        check_update_log("REJECTED: License '{$license_key}' belongs to tier '{$tier_code}', but client expected '{$expected_tier}'.");
+        http_response_code(403);
+        echo json_encode([
+            'status' => 'error',
+            'message' => "License tier mismatch: this license is assigned to '{$tier_code}', not '{$expected_tier}'."
+        ]);
+        exit;
     }
 
     // Check if domain is registered
@@ -192,17 +281,26 @@ try {
 
     // Build secure download URL
     $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://';
-    $download_url = $protocol . $_SERVER['HTTP_HOST'] . dirname($_SERVER['SCRIPT_NAME']) . '/download.php?token=' . $token;
+    $base_dir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/');
+    $download_url = $protocol . $_SERVER['HTTP_HOST'] . $base_dir . '/download.php?token=' . $token;
 
     check_update_log("Issued update info for domain '{$requesting_domain}' (Version: {$latest_update['version_number']})");
 
+    $client_ver = trim($_REQUEST['current_version'] ?? '');
+    $is_newer = ($client_ver !== '' && $latest_update['version_number'] !== '0.00')
+        ? version_compare(ltrim($latest_update['version_number'], 'vV'), ltrim($client_ver, 'vV'), '>')
+        : true;
+
     echo json_encode([
         'status' => 'success',
+        'update_available' => $is_newer,
         'latest_version' => $latest_update['version_number'],
+        'release_date' => $latest_update['release_date'] ?? '',
         'checksum' => $latest_update['checksum'],
         'changelog' => $latest_update['changelog'],
         'download_url' => $download_url,
-        'tier_detected' => $tier_code
+        'tier_detected' => $tier_code,
+        'edition' => $tier_code
     ]);
     exit;
 

@@ -1,4 +1,27 @@
 <?php
+    require_once __DIR__ . "/bc-retired-vtu-providers.php";
+    bc_retired_vtu_block_http_route();
+    if (PHP_SAPI !== 'cli' && preg_match('~/(?:tests|scratch)/|/(?:test[^/]*|mtn)\.php$~i', (string)($_SERVER['SCRIPT_NAME'] ?? ''))) {
+        http_response_code(403); exit('Development tools are not web endpoints.');
+    }
+
+    // ─── JSON purity for API / app clients ───────────────────────────────────────
+    $bc_connect_is_api_client = (
+        stripos($_SERVER['REQUEST_URI'] ?? '', '/web/api/') !== false ||
+        stripos($_SERVER['SCRIPT_NAME'] ?? '', '/web/api/') !== false ||
+        isset($_SERVER['HTTP_X_APP_SOURCE'])
+    );
+    $bc_connect_is_json_request = (
+        $bc_connect_is_api_client ||
+        strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest' ||
+        stripos((string)($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json') !== false
+    );
+    if ($bc_connect_is_json_request) {
+        @ini_set('display_errors', '0');
+        @ini_set('html_errors', '0');
+        @ini_set('log_errors', '1');
+    }
+
     // ─── PHP 8.1+ Compatibility Fix ──────────────────────────────────────────────
     // PHP 8.1+ enables STRICT exception mode for MySQLi by default.
     // DGV6.90 legacy code expects mysqli_query to return false on failure instead of crashing.
@@ -17,6 +40,20 @@
             exit;
         }
     }
+
+	// Installer check: func/db-json.php is written by install.php and holds this
+	// installation's own database credentials. It is deliberately NOT shipped with
+	// the code (a committed copy carrying another account's credentials made every
+	// page fail its database connect and land on bc-admin/Error.php). When it is
+	// absent the site has not been installed yet: send the visitor to the wizard,
+	// exactly as the SAAS edition does, instead of a dead-end error page.
+	if (!file_exists(__DIR__ . "/db-json.php")) {
+	    $current_uri = $_SERVER['REQUEST_URI'] ?? '';
+	    if (PHP_SAPI !== 'cli' && strpos($current_uri, '/install') === false) {
+	        header("Location: /install.php");
+	        exit();
+	    }
+	}
 
 	include_once(__DIR__ . "/db-dtl.php");
 	include_once(__DIR__ . "/bc-mailer.php");
@@ -41,11 +78,33 @@
 
     // Now include functions that may depend on $connection_server
     include_once(__DIR__ . "/bc-func.php");
+    // Security utilities (CSRF, rate limiting, OTP, PIN throttling) — /web/api/* only
+    // includes bc-connect.php, so the helpers must live here (mirrors the SAAS edition).
+    include_once(__DIR__ . "/bc-security.php");
     include_once(__DIR__ . "/bc-gateway.php");
     include_once(__DIR__ . "/bc-bulk-queue.php");
     include_once(__DIR__ . "/bc-mail-queue.php");
     include_once(__DIR__ . "/bc-demo-mode.php");
+    // §35: abuse guard (malicious-vendor / probe detection + automatic blocking).
+    include_once(__DIR__ . "/bc-abuse-guard.php");
     include_once(__DIR__ . "/voveid-client.php");
+    // DGV7 fintech access policy (identical to the SAAS edition; see bc-fintech-policy.php).
+    include_once(__DIR__ . "/bc-fintech-policy.php");
+    include_once(__DIR__ . "/bc-fintech-schema.php");
+    include_once(__DIR__ . "/bc-app-token.php");
+    include_once(__DIR__ . "/bc-fintech-gate.php");
+    // §29: step-up auth (TOTP + email OTP + PIN), API-key lifecycle, audit log.
+    include_once(__DIR__ . "/bc-stepup.php");
+    include_once(__DIR__ . "/bc-gateway-policy.php");
+    include_once(__DIR__ . "/bc-fintech-accounts.php");
+    // DGV7 phase 3 provider adapters. All are side-effect free: they define the
+    // registry, the ledger primitive and the webhook idempotency layer, and refuse
+    // to call anything while the provider specification is unconfigured.
+    include_once(__DIR__ . "/bc-fintech-providers.php");
+    include_once(__DIR__ . "/bc-fintech-ledger.php");
+    include_once(__DIR__ . "/bc-fintech-webhook.php");
+    include_once(__DIR__ . "/bc-fintech-klasha.php");
+    include_once(__DIR__ . "/bc-fintech-flutterwave.php");
 
     // Connect Platform Validation & Integrity Engine
     include_once(__DIR__ . "/bc-integrity.php");
@@ -95,3 +154,7 @@
 		header("Location: " . $protocol . $non_www . $_SERVER["REQUEST_URI"]);
         exit();
 	}
+
+require_once __DIR__ . '/bc-onboarding.php';
+require_once __DIR__ . '/bc-enrollment-policy.php';
+if ($connection_server instanceof mysqli) bc_enrollment_session_guard();

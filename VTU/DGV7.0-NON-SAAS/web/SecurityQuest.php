@@ -1,5 +1,9 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
     include("../func/bc-config.php");
+    if(!bc_security_question_policy((int)$get_logged_user_details["vendor_id"])["web"]){header("Location: Dashboard.php");exit;}
+    if($_SERVER["REQUEST_METHOD"]==="POST")bc_validate_csrf();
         
     if(isset($_POST["set-answer"])){
         $quest = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["quest"])));
@@ -39,12 +43,10 @@
                 if($answer == $get_logged_user_details["security_answer"]){
                     setcookie("security_answer", $answer, time() + (6 * 60 * 60));
                     $_SESSION["product_purchase_response"] = "Hurray!!! Security Verification Successful";
-                    // Redirect to PIN setup for users who haven't set a PIN yet
-                    if (empty($get_logged_user_details["security_pin"]) && empty($get_logged_user_details["transaction_pin"])) {
-                        header("Location: SecurityPIN.php");
-                    } else {
-                        header("Location: Dashboard.php");
-                    }
+                    $next_url = function_exists('bc_web_next_onboarding_url')
+                        ? bc_web_next_onboarding_url($connection_server, $get_logged_user_details, (int)$get_logged_user_details["vendor_id"])
+                        : '/web/Dashboard.php';
+                    header("Location: " . $next_url);
                     exit();
                 }else{
                     //Invalid Security Answer, Try Again
@@ -111,45 +113,13 @@
         header("Location: ".$_SERVER["REQUEST_URI"]);
     }
 ?>
-<!DOCTYPE html>
-<head>
-    <title>Security Question | <?php echo $get_all_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="<?php echo substr($get_all_site_details["site_desc"], 0, 160); ?>" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-    <!-- Google Fonts -->
-  <link href="https://fonts.gstatic.com" rel="preconnect">
-  <link
-    href="https://fonts.googleapis.com/css?family=Open+Sans:300,300i,400,400i,600,600i,700,700i|Nunito:300,300i,400,400i,600,600i,700,700i|Poppins:300,300i,400,400i,500,500i,600,600i,700,700i"
-    rel="stylesheet">
-
-  <!-- Vendor CSS Files -->
-  <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-  <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-
-  <!-- Template Main CSS File -->
-  <link href="../assets-2/css/style.css" rel="stylesheet">
-</head>
-<body>
-	<?php include("../func/bc-header.php"); ?>	
-	
-  <div class="pagetitle">
-      <h1>SECURITY QUESTION</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="#">Home</a></li>
-          <li class="breadcrumb-item active">SecurityQuest</li>
-        </ol>
-      </nav>
-    </div><!-- End Page Title -->
+<?php
+// Plate app shell: one shared chrome for the signed-in console.
+include_once(__DIR__ . "/../func/bc-plate-app.php");
+bc_app_head("Security Question | " . ($get_all_site_details["site_title"]));
+?>
+<?php bc_app_sidebar(); ?>
+<?php bc_app_topbar(array("title" => "SECURITY QUESTION", "crumb" => "Home / SecurityQuest")); ?><!-- End Page Title -->
 
     <section class="section dashboard">
       <div class="row justify-content-center">
@@ -166,7 +136,7 @@
                 <?php if(!isset($_COOKIE["security_answer"]) || ($_COOKIE["security_answer"] !== $get_logged_user_details["security_answer"])){ ?>
                     <?php if(!isset($_SESSION["reset-security-detail"])){ ?>
                         <?php if(empty(trim($get_logged_user_details["security_quest"])) || empty(trim($get_logged_user_details["security_answer"])) || (strlen($get_logged_user_details["security_answer"]) < 3) || (strlen($get_logged_user_details["security_answer"]) > 20)){ ?>
-                        <form method="post" action="">
+                        <form method="post" action=""><?php echo bc_csrf_field(); ?>
                             <div class="mb-3">
                                 <label class="form-label small fw-bold text-uppercase text-muted">Set Security Question</label>
                                 <select name="quest" class="form-select form-control-lg" required>
@@ -197,7 +167,7 @@
                             <div class="fs-5 text-dark"><?php echo $get_security_quest["quest"]; ?></div>
                         </div>
 
-                        <form method="post" action="">
+                        <form method="post" action=""><?php echo bc_csrf_field(); ?>
                             <div class="mb-4">
                                 <label class="form-label small fw-bold text-uppercase text-muted text-center d-block">Enter Your Answer</label>
                                 <input name="answer" type="text" class="form-control form-control-lg text-center" placeholder="Answer here" pattern="[0-9a-zA-Z ]{3,20}" required/>
@@ -206,7 +176,7 @@
                                 Verify & Proceed
                             </button>
                         </form>
-                        <form method="post" action="">
+                        <form method="post" action=""><?php echo bc_csrf_field(); ?>
                             <button name="reset-detail" type="submit" class="btn btn-outline-warning w-100 border-0 btn-sm text-decoration-none">
                                 Reset Security Detail?
                             </button>
@@ -214,7 +184,7 @@
                         <?php } ?>
                     <?php }else{ ?>
                         <h5 class="fw-bold mb-4 text-center">Reset Security Details</h5>
-                        <form method="post" action="">
+                        <form method="post" action=""><?php echo bc_csrf_field(); ?>
                             <div class="mb-3">
                                 <label class="form-label small fw-bold text-uppercase text-muted">New Security Question</label>
                                 <select name="quest" class="form-select" required>
@@ -239,7 +209,7 @@
                                 CONFIRM RESET
                             </button>
                         </form>
-                        <form method="post" action="">
+                        <form method="post" action=""><?php echo bc_csrf_field(); ?>
                             <button name="cancel-reset" type="submit" class="btn btn-link w-100 text-danger text-decoration-none small">
                                 Cancel
                             </button>
@@ -254,7 +224,5 @@
         </div>
       </div>
     </section>
-	<?php include("../func/bc-footer.php"); ?>
 	
-</body>
-</html>
+	<?php bc_app_foot(); ?>

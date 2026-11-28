@@ -1,5 +1,41 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
     include("../func/bc-spadmin-config.php");
+require_once __DIR__.'/../func/bc-totp-setup.php';
+bc_totp_setup_handle('sas_super_admin', $get_logged_spadmin_details);
+
+require_once __DIR__.'/../func/bc-action-policy-settings.php';
+bc_action_policy_handle(true,$get_logged_spadmin_details);
+bc_enrollment_policy_save(true, $get_logged_spadmin_details);
+
+if (isset($_POST['set-spadmin-initial-pin'])) {
+    bc_validate_csrf();
+    $sp_id = (int)($get_logged_spadmin_details['id'] ?? 0);
+    $fresh_sp = $sp_id > 0 ? bc_q_row("SELECT id, email, password, status, security_pin FROM sas_super_admin WHERE id=? LIMIT 1", [$sp_id]) : null;
+    $cur_pw = (string)($_POST['current_password'] ?? '');
+    $new_pin = (string)($_POST['initial_pin'] ?? '');
+    $con_pin = (string)($_POST['initial_pin_con'] ?? '');
+    if (!$fresh_sp || (int)($fresh_sp['status'] ?? 0) !== 1) {
+        $_SESSION['product_purchase_response'] = 'Error: Super Admin account could not be verified.';
+    } elseif ($fresh_sp['security_pin'] !== null && $fresh_sp['security_pin'] !== '') {
+        $_SESSION['product_purchase_response'] = 'A Security PIN is already set. Unlock settings to change it.';
+    } elseif (!bc_verify_password($cur_pw, (string)$fresh_sp['password'])) {
+        $_SESSION['product_purchase_response'] = 'Error: Current password is incorrect.';
+    } elseif (!preg_match('/\A[0-9]{4}\z/D', $new_pin)) {
+        $_SESSION['product_purchase_response'] = 'Error: Security PIN must be exactly 4 digits.';
+    } elseif (!hash_equals($new_pin, $con_pin)) {
+        $_SESSION['product_purchase_response'] = 'Error: Security PIN and confirmation do not match.';
+    } else {
+        $affected = null;
+        $ok = bc_q("UPDATE sas_super_admin SET security_pin=? WHERE id=? AND (security_pin IS NULL OR security_pin='')", [password_hash($new_pin, PASSWORD_DEFAULT), $sp_id], $affected);
+        $_SESSION['product_purchase_response'] = ($ok === true && $affected === 1)
+            ? 'Super Admin Security PIN saved. You can now unlock settings with Security PIN + Email OTP or Google Authenticator.'
+            : 'Error: Could not save Security PIN. Please retry.';
+    }
+    header('Location: AccountSettings.php#tab-security');
+    exit();
+}
 
     // Demo-mode blocked feature notice
     if (isset($_GET['demo_blocked']) && bc_is_demo_mode($connection_server)) {
@@ -10,6 +46,10 @@
                 Contact your administrator to enable this feature.
               </div>';
     }
+
+    // §44: saving settings on this page requires a Google Authenticator unlock
+    // (10-minute window — see bc_gauth_settings_gate in func/bc-stepup.php).
+    if (function_exists('bc_gauth_settings_gate')) bc_gauth_settings_gate('spadmin_settings', 'sas_super_admin', $get_logged_spadmin_details, array('save-enrollment-policy', 'set-spadmin-initial-pin', 'totp-begin', 'totp-confirm', 'totp-disable', 'change-password', 'gauth-unlock', 'gauth-lock'));
 
     if (isset($_GET['refresh_license'])) {
         header('Content-Type: application/json');
@@ -27,7 +67,7 @@
             'domain' => $license_domain
         ]));
         curl_setopt($ch, CURLOPT_TIMEOUT, 5);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         $response = curl_exec($ch);
         $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
@@ -82,6 +122,9 @@
         $status_str = $is_valid ? 'valid' : 'invalid';
         bc_store_license_option($connection_server, 'license_status', $status_str);
         bc_store_license_option($connection_server, 'license_last_check', date('Y-m-d H:i:s'));
+        // The banner on this page reads through the session-cached
+        // getSuperAdminOption(); drop the cache so it shows this fresh status.
+        unset($_SESSION['super_admin_options_cache']);
 
         if ($is_valid) {
             mysqli_query($connection_server, "DELETE FROM sas_super_admin_options WHERE option_name='license_invalid_since'");
@@ -435,6 +478,15 @@
         $force_login_otp = isset($_POST["force_bcadmin_login_otp"]) ? '1' : '0';
         mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('force_bcadmin_login_otp', '$force_login_otp') ON DUPLICATE KEY UPDATE option_value='$force_login_otp'");
 
+        // Platform-wide minimum for END USER login OTP (website + mobile apps).
+        $force_user_login_otp = isset($_POST["force_user_login_otp"]) ? '1' : '0';
+        $user_otp_saved = setSuperAdminOption('force_user_login_otp', $force_user_login_otp);
+
+        // Section 38: platform Google Client ID powering Super Admin Google sign-in
+        // and Google-verified password reset (bc-spadmin/Login.php, PasswordRecovery.php).
+        $spadmin_google_client_id = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["spadmin_google_client_id"] ?? '')));
+        setSuperAdminOption('spadmin_google_client_id', $spadmin_google_client_id);
+
         // Daily password-reset limit (per account, default 1)
         $reset_daily_limit = max(1, (int)($_POST["password_reset_daily_limit"] ?? 1));
         mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('password_reset_daily_limit', '$reset_daily_limit') ON DUPLICATE KEY UPDATE option_value='$reset_daily_limit'");
@@ -459,7 +511,21 @@
         } else {
             $_SESSION["product_purchase_response"] = "Global security policy updated successfully";
         }
+        if (!$user_otp_saved) $_SESSION["product_purchase_response"] = "Could not save the user login OTP policy. Please check database permissions and try again.";
         header("Location: ".$_SERVER["REQUEST_URI"]);
+        exit();
+    }
+
+    // §30: super-admin Google Authenticator (TOTP) enrolment. Required, with
+    // the PIN, for platform funding and payment-order approvals; when it is
+    // not enrolled the second factor falls back to an emailed code.
+    if (isset($_POST["totp-disable"])) {
+        if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+        $pin_ok = function_exists('verifyUserPIN') && verifyUserPIN((string)($_POST["pin"] ?? ''), $get_logged_spadmin_details);
+        $ok = $pin_ok && function_exists('bc_totp_disable') && bc_totp_disable('sas_super_admin', (int)$get_logged_spadmin_details["id"]);
+        if ($ok && function_exists('bc_log_security_event')) bc_log_security_event('SPADMIN_TOTP_DISABLED', 'account', (string)$get_logged_spadmin_details["email"], 'Authenticator disabled');
+        $_SESSION["product_purchase_response"] = $ok ? "Authenticator app disabled. Funding will require emailed codes until you enrol again." : "Error: Enter your current Security PIN to disable the authenticator.";
+        header("Location: AccountSettings.php");
         exit();
     }
 
@@ -538,98 +604,65 @@
         header("Location: ".$_SERVER["REQUEST_URI"]);
     }
 
-    if(isset($_POST["update-bank-details"])){
-        $fullname = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["name"])));
-        $bank_name = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["bank"])));
-        $account_number = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/","",trim(strip_tags($_POST["number"]))));
-        $phone_number = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/","",strip_tags($_POST["phone"])));
-        $amount_charged = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/","",trim(strip_tags($_POST["charges"]))));
+    if (isset($_POST["update-bank-details"])) {
+    $fullname = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["name"] ?? '')));
+    $bank_name = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["bank"] ?? '')));
+    $account_number = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/", "", trim(strip_tags($_POST["number"] ?? ''))));
+    $phone_number = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/", "", trim(strip_tags($_POST["phone"] ?? ''))));
+    $amount_charged = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($_POST["charges"] ?? ''))));
 
-        if(!empty($fullname) && !empty($bank_name) && !empty($account_number) && is_numeric($account_number) && !empty($phone_number) && is_numeric($phone_number) && !empty($amount_charged) && is_numeric($amount_charged) && ($amount_charged > 0)){
-            $get_admin_payment_details = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payments LIMIT 1");
-	
-            if(mysqli_num_rows($get_admin_payment_details) == 1){
-                mysqli_query($connection_server, "UPDATE sas_super_admin_payments SET bank_name='$bank_name', account_name='$fullname', account_number='$account_number', phone_number='$phone_number', amount_charged='$amount_charged'");
-                //Bank Information Updated Successfully
-                $json_response_array = array("desc" => "Bank Information Updated Successfully");
-                $json_response_encode = json_encode($json_response_array,true);
-            }else{
-                if(mysqli_num_rows($get_admin_payment_details) == 0){
-		            mysqli_query($connection_server, "INSERT INTO sas_super_admin_payments (bank_name, account_name, account_number, phone_number, amount_charged) VALUES ('$bank_name', '$fullname', '$account_number', '$phone_number', '$amount_charged')");
-                    //Admin Bank Info Exists
-                    $json_response_array = array("desc" => "Bank Information Created Successfully");
-                    $json_response_encode = json_encode($json_response_array,true);
-                }else{
-                    if(mysqli_num_rows($get_admin_payment_details) > 1){
-                        //Duplicated Details, Contact Admin
-                        $json_response_array = array("desc" => "Duplicated Details, Contact Admin");
-                        $json_response_encode = json_encode($json_response_array,true);
-                    }
-                }
-            }
-        }else{
-            if(empty($fullname)){
-                //Fullname Field Empty
-                $json_response_array = array("desc" => "Fullname Field Empty");
-                $json_response_encode = json_encode($json_response_array,true);
-            }else{
-                if(empty($bank_name)){
-                    //Bank Name Field Empty
-                    $json_response_array = array("desc" => "Bank Name Field Empty");
-                    $json_response_encode = json_encode($json_response_array,true);
-                }else{
-                    if(empty($account_number)){
-                        //Account Number Field Empty
-                        $json_response_array = array("desc" => "Account Number Field Empty");
-                        $json_response_encode = json_encode($json_response_array,true);
-                    }else{
-                        if(!is_numeric($account_number)){
-                            //Non-numeric Account Number
-                            $json_response_array = array("desc" => "Non-numeric Account Number");
-                            $json_response_encode = json_encode($json_response_array,true);
-                        }else{
-                            if(empty($phone_number)){
-                                //Phone Number Field Empty
-                                $json_response_array = array("desc" => "Phone Number Field Empty");
-                                $json_response_encode = json_encode($json_response_array,true);
-                            }else{
-                                if(!is_numeric($phone_number)){
-                                    //Non-numeric Phone Number
-                                    $json_response_array = array("desc" => "Non-numeric Account Number");
-                                    $json_response_encode = json_encode($json_response_array,true);
-                                }else{
-                                    if(empty($amount_charged)){
-                                        //Amount Field Empty
-                                        $json_response_array = array("desc" => "Amount Number Field Empty");
-                                        $json_response_encode = json_encode($json_response_array,true);
-                                    }else{
-                                        if(!is_numeric($amount_charged)){
-                                            //Non-numeric Amount
-                                            $json_response_array = array("desc" => "Non-numeric Account");
-                                            $json_response_encode = json_encode($json_response_array,true);
-                                        }else{
-                                            if($amount_charged > 0){
-                                                //Amount Must Be Greater Than 0
-                                                $json_response_array = array("desc" => "Amount Must Be Greater Than 0");
-                                                $json_response_encode = json_encode($json_response_array,true);
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+    // A charge of 0 is valid: it means "do not add a manual-funding fee". The old condition used
+    // empty($amount_charged), and empty("0") is true in PHP, so a legitimate 0 was rejected as an
+    // empty field. The amount error branch was also inverted, so the handler fell through without
+    // writing anything and without setting a message - a completely silent failure.
+    $amount_ok = ($amount_charged !== '' && is_numeric($amount_charged) && (float)$amount_charged >= 0);
+
+    if (!empty($fullname) && !empty($bank_name) && !empty($account_number) && is_numeric($account_number)
+        && !empty($phone_number) && is_numeric($phone_number) && $amount_ok) {
+        $get_admin_payment_details = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payments LIMIT 1");
+
+        if (mysqli_num_rows($get_admin_payment_details) == 1) {
+            mysqli_query($connection_server, "UPDATE sas_super_admin_payments SET bank_name='$bank_name', account_name='$fullname', account_number='$account_number', phone_number='$phone_number', amount_charged='$amount_charged'");
+            $bank_save_message = "Bank Information Updated Successfully";
+        } elseif (mysqli_num_rows($get_admin_payment_details) == 0) {
+            mysqli_query($connection_server, "INSERT INTO sas_super_admin_payments (bank_name, account_name, account_number, phone_number, amount_charged) VALUES ('$bank_name', '$fullname', '$account_number', '$phone_number', '$amount_charged')");
+            $bank_save_message = "Bank Information Created Successfully";
+        } else {
+            $bank_save_message = "Duplicated Details, Contact Admin";
         }
-
-        $json_response_decode = json_decode($json_response_encode,true);
-        $_SESSION["product_purchase_response"] = $json_response_decode["desc"];
-        header("Location: ".$_SERVER["REQUEST_URI"]);
+    } else {
+        // Always produce a message. A silent fall-through here is what made the old bug invisible.
+        if (empty($fullname)) {
+            $bank_save_message = "Fullname Field Empty";
+        } elseif (empty($bank_name)) {
+            $bank_save_message = "Bank Name Field Empty";
+        } elseif (empty($account_number)) {
+            $bank_save_message = "Account Number Field Empty";
+        } elseif (!is_numeric($account_number)) {
+            $bank_save_message = "Non-numeric Account Number";
+        } elseif (empty($phone_number)) {
+            $bank_save_message = "Phone Number Field Empty";
+        } elseif (!is_numeric($phone_number)) {
+            $bank_save_message = "Non-numeric Phone Number";
+        } elseif ($amount_charged === '') {
+            $bank_save_message = "Amount Field Empty";
+        } elseif (!is_numeric($amount_charged)) {
+            $bank_save_message = "Non-numeric Amount";
+        } elseif ((float)$amount_charged < 0) {
+            $bank_save_message = "Amount Must Be Zero Or Greater";
+        } else {
+            $bank_save_message = "Please check the bank details and try again.";
+        }
     }
 
+    $_SESSION["product_purchase_response"] = $bank_save_message;
+    // exit was missing here (bc-admin has it): without it the redirect is only a header call and
+    // the rest of the page keeps executing, so the save could be undermined or the message lost.
+    header("Location: " . $_SERVER["REQUEST_URI"]);
+    exit;
+}
 
-    if(isset($_POST["update-global-withdrawal-settings"])){
+if(isset($_POST["update-global-withdrawal-settings"])){
         $def_min = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/","",trim(strip_tags($_POST["def_min"]))));
         $def_max = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/","",trim(strip_tags($_POST["def_max"]))));
         $def_limit = (int)$_POST["def_limit"];
@@ -779,11 +812,27 @@
         // Use the existence-checked upsert so the value actually sticks on both schema
         // variants of sas_super_admin_options (plain INSERT ... ON DUPLICATE KEY UPDATE
         // silently appends duplicates on the older non-unique-key layout).
-        bc_store_license_option($connection_server, 'license_key', $license_key);
+        $license_key_saved = bc_store_license_option($connection_server, 'license_key', $license_key);
         bc_store_license_option($connection_server, 'license_domain', $license_domain);
 
-        // Persist to activation file as well
-        bc_write_activation($license_key);
+        // Persist to activation file as well. The activation file outranks the
+        // database in bc_verify_integrity(), and bc_license_db_backfill() stamps
+        // the file's key back over the database copy — so when this write fails
+        // (func/ not writable by PHP, common after an update changes file
+        // ownership) the OLD key silently comes back on the next request: this
+        // page looks like it never saves, and the updater keeps sending the old
+        // key (which the License Manager may report as the other edition's).
+        // Drop the stale file instead so the database copy saved above becomes
+        // the source of truth, and report the failure honestly below.
+        $activation_file_saved = bc_write_activation($license_key);
+        if (!$activation_file_saved) {
+            bc_clear_activation();
+        }
+
+        // getSuperAdminOption() caches values in the session; without this the
+        // re-rendered form (and the license refresh endpoint) keep showing the
+        // pre-save key, which reads exactly like "the settings did not save".
+        unset($_SESSION['super_admin_options_cache']);
         // Clear integrity cache file to force fresh check on next load
         $cache_file = __DIR__ . '/../func/cache/bc-core.cache';
         if (file_exists($cache_file)) {
@@ -801,7 +850,7 @@
             'domain' => $license_domain
         ]));
         curl_setopt($ch, CURLOPT_TIMEOUT, 5);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         $response = curl_exec($ch);
         $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
@@ -839,16 +888,23 @@
         bc_store_license_option($connection_server, 'license_status', $status_str);
         bc_store_license_option($connection_server, 'license_last_check', date('Y-m-d H:i:s'));
         
+        $activation_note = "";
+        if (!$license_key_saved) {
+            $activation_note = " ERROR: the key could not be written to the database (sas_super_admin_options) — check the database connection and table.";
+        } elseif (!$activation_file_saved) {
+            $activation_note = " Note: func/bc-activation.php could not be written (check that PHP can write to the func/ folder); the key was saved to the database and is used from there.";
+        }
+
         if ($is_valid) {
             mysqli_query($connection_server, "DELETE FROM sas_super_admin_options WHERE option_name='license_invalid_since'");
-            $_SESSION["product_purchase_response"] = "✅ License key saved and verified successfully!";
+            $_SESSION["product_purchase_response"] = "✅ License key saved and verified successfully!" . $activation_note;
         } else {
             // Only set if not already set, to prevent reset on subsequent checks
             $invalid_check = mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='license_invalid_since' LIMIT 1");
             if ($invalid_check && mysqli_num_rows($invalid_check) == 0) {
                 bc_store_license_option($connection_server, 'license_invalid_since', time());
             }
-            $_SESSION["product_purchase_response"] = "⚠️ License saved, but status is INVALID. Please verify key/domain.";
+            $_SESSION["product_purchase_response"] = "⚠️ License saved, but status is INVALID. Please verify key/domain." . $activation_note;
         }
 
         header("Location: ".$_SERVER["REQUEST_URI"]);
@@ -906,60 +962,31 @@
     
 
 ?>
-<!DOCTYPE html>
-<head>
-    <title></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-        
-      <!-- Vendor CSS Files -->
-  <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-  <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/quill/quill.snow.css" rel="stylesheet">
-  <link href="../assets-2/vendor/quill/quill.bubble.css" rel="stylesheet">
-  <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-  <link href="../assets-2/vendor/simple-datatables/style.css" rel="stylesheet">
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head('', array("area" => "spadmin"));
+?>
+<link href="../assets-2/vendor/quill/quill.snow.css" rel="stylesheet">
+<link href="../assets-2/vendor/quill/quill.bubble.css" rel="stylesheet">
+<?php bc_adm_sidebar(array("area" => "spadmin")); ?>
+<?php bc_adm_topbar(array("area" => "spadmin", "title" => "ADMIN ACCOUNT SETTINGS", "crumb" => "Home / Account Settings")); ?>
+<?php echo function_exists('bc_gauth_settings_banner') ? bc_gauth_settings_banner('spadmin_settings', $get_logged_spadmin_details) : ''; ?><!-- End Page Title -->
 
-  <!-- Template Main CSS File -->
-  <link href="../assets-2/css/style.css" rel="stylesheet">
-
-</head>
-<body>
-    <?php include("../func/bc-spadmin-header.php"); ?>    
-    <div class="pagetitle">
-      <h1>ADMIN ACCOUNT SETTINGS</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="#">Home</a></li>
-          <li class="breadcrumb-item active">Account Settings</li>
-        </ol>
-      </nav>
-    </div><!-- End Page Title -->
-
-    <section class="section dashboard">
+    <section class="section dashboard pk-settings">
       <div class="row g-4">
         <!-- Sidebar Navigation for Settings -->
         <div class="col-lg-3">
             <div class="card shadow-sm border-0 rounded-4 sticky-top" style="top: 100px; z-index: 10;">
                 <div class="card-body p-3">
-                    <div class="nav flex-column nav-pills" id="v-pills-tab" role="tablist" aria-orientation="vertical">
-                        <button class="nav-link active text-start mb-2 rounded-3 py-3" data-bs-toggle="pill" data-bs-target="#tab-branding"><i class="bi bi-palette me-2"></i> Branding</button>
-                        <button class="nav-link text-start mb-2 rounded-3 py-3" data-bs-toggle="pill" data-bs-target="#tab-profile"><i class="bi bi-person-badge me-2"></i> Profile Info</button>
-                        <button class="nav-link text-start mb-2 rounded-3 py-3" data-bs-toggle="pill" data-bs-target="#tab-finance"><i class="bi bi-bank me-2"></i> Bank & Payments</button>
-                        <button class="nav-link text-start mb-2 rounded-3 py-3" data-bs-toggle="pill" data-bs-target="#tab-security"><i class="bi bi-shield-lock me-2"></i> Security</button>
-                        <button class="nav-link text-start mb-2 rounded-3 py-3" data-bs-toggle="pill" data-bs-target="#tab-site"><i class="bi bi-globe me-2"></i> Site Details</button>
-                        <button class="nav-link text-start rounded-3 py-3" data-bs-toggle="pill" data-bs-target="#tab-system"><i class="bi bi-cpu me-2"></i> System Tools</button>
-                        <button class="nav-link text-start rounded-3 py-3" data-bs-toggle="pill" data-bs-target="#tab-cpanel"><i class="bi bi-hdd-network me-2"></i> cPanel API</button>
-                        <button class="nav-link text-start rounded-3 py-3" data-bs-toggle="pill" data-bs-target="#tab-printhub"><i class="bi bi-printer me-2"></i> Print Hub / API</button>
-                        <button class="nav-link text-start rounded-3 py-3" data-bs-toggle="pill" data-bs-target="#tab-license"><i class="bi bi-key-fill me-2"></i> License Info</button>
+                    <div class="nav nav-pills pk-settings-nav" id="v-pills-tab" role="tablist" aria-orientation="vertical">
+                        <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#tab-branding"><i class="bi bi-palette me-2"></i> Branding</button>
+                        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-profile"><i class="bi bi-person-badge me-2"></i> Profile Info</button>
+                        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-finance"><i class="bi bi-bank me-2"></i> Bank & Payments</button>
+                        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-security"><i class="bi bi-shield-lock me-2"></i> Security</button>
+                        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-site"><i class="bi bi-globe me-2"></i> Site Details</button>
+                        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-system"><i class="bi bi-cpu me-2"></i> System Tools</button>
+                        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-cpanel"><i class="bi bi-hdd-network me-2"></i> cPanel API</button>
+                        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-printhub"><i class="bi bi-printer me-2"></i> Print Hub / API</button>
+                        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-license"><i class="bi bi-key-fill me-2"></i> License Info</button>
                     </div>
                 </div>
             </div>
@@ -974,7 +1001,7 @@
                     <div class="card shadow-sm border-0 rounded-4 mb-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Website Branding</h5></div>
                         <div class="card-body p-4 text-center">
-                            <form method="post" enctype="multipart/form-data">
+                            <form method="post" enctype="multipart/form-data"><?php echo bc_csrf_field(); ?>
                                 <div class="mb-4">
                                     <?php if(file_exists("../uploaded-image/sp-logo.png")): ?>
                                         <img src="<?php echo $web_http_host; ?>/uploaded-image/sp-logo.png" class="img-fluid rounded border p-2 bg-light mb-3" style="max-height: 100px;"/>
@@ -994,7 +1021,7 @@
                                 </div>
                             </form>
                             <hr class="my-4 opacity-50">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="row g-4">
                                     <div class="col-md-8">
                                         <label class="form-label small fw-bold text-muted text-uppercase">Landing Page Template</label>
@@ -1023,7 +1050,7 @@
                     <div class="card shadow-sm border-0 rounded-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Global Withdrawal Defaults (For Vendors)</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <?php
                                     $q_min = mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='default_min_withdrawal'");
                                     $def_min = mysqli_fetch_assoc($q_min)['option_value'] ?? '1000';
@@ -1061,7 +1088,7 @@
                     <div class="card shadow-sm border-0 rounded-4 mb-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Personal Information</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="row g-3">
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold text-muted">FIRST NAME</label>
@@ -1096,7 +1123,7 @@
                     <div class="card shadow-sm border-0 rounded-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Change Account Password</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="row g-3">
                                     <div class="col-md-12">
                                         <label class="form-label small fw-bold text-muted">OLD PASSWORD</label>
@@ -1122,27 +1149,27 @@
                     <div class="card shadow-sm border-0 rounded-4 mb-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Super Admin Bank Details</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="row g-3">
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold text-muted">ACCOUNT NAME</label>
-                                        <input name="name" type="text" value="<?php echo $get_admin_payment_details['account_name'] ?? ''; ?>" class="form-control rounded-3" required />
+                                        <input name="name" type="text" value="<?php echo htmlspecialchars($get_admin_payment_details['account_name'] ?? '', ENT_QUOTES); ?>" class="form-control rounded-3" required />
                                     </div>
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold text-muted">BANK NAME</label>
-                                        <input name="bank" type="text" value="<?php echo $get_admin_payment_details['bank_name'] ?? ''; ?>" class="form-control rounded-3" required />
+                                        <input name="bank" type="text" value="<?php echo htmlspecialchars($get_admin_payment_details['bank_name'] ?? '', ENT_QUOTES); ?>" class="form-control rounded-3" required />
                                     </div>
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold text-muted">ACCOUNT NUMBER</label>
-                                        <input name="number" type="text" value="<?php echo $get_admin_payment_details['account_number'] ?? ''; ?>" class="form-control rounded-3" required />
+                                        <input name="number" type="text" value="<?php echo htmlspecialchars($get_admin_payment_details['account_number'] ?? '', ENT_QUOTES); ?>" class="form-control rounded-3" required />
                                     </div>
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold text-muted">SUPPORT PHONE</label>
-                                        <input name="phone" type="text" value="<?php echo $get_admin_payment_details['phone_number'] ?? ''; ?>" class="form-control rounded-3" required />
+                                        <input name="phone" type="text" value="<?php echo htmlspecialchars($get_admin_payment_details['phone_number'] ?? '', ENT_QUOTES); ?>" class="form-control rounded-3" required />
                                     </div>
                                     <div class="col-md-12">
                                         <label class="form-label small fw-bold text-muted">MANUAL FUNDING CHARGES (₦)</label>
-                                        <input name="charges" type="text" value="<?php echo $get_admin_payment_details['amount_charged'] ?? '0'; ?>" class="form-control rounded-3" required />
+                                        <input name="charges" type="text" value="<?php echo htmlspecialchars($get_admin_payment_details['amount_charged'] ?? '', ENT_QUOTES); ?>" class="form-control rounded-3" required />
                                     </div>
                                 </div>
                                 <button name="update-bank-details" class="btn btn-primary mt-4 px-5 rounded-pill fw-bold">Save Bank Info</button>
@@ -1153,7 +1180,7 @@
                     <div class="card shadow-sm border-0 rounded-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Payment Order Limits</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="row g-3">
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold text-muted">MINIMUM ORDER (₦)</label>
@@ -1172,10 +1199,40 @@
 
                 <!-- Security Tab -->
                 <div class="tab-pane fade" id="tab-security">
+                    <p><a class="btn btn-outline-primary" href="CryptoCustody.php">Crypto custody accounts and protected evidence</a></p>
+                    <p><a class="btn btn-outline-primary" href="CryptoPolicies.php">Crypto platform asset ceilings and emergency stop</a></p>
+                    <?php if (empty($get_logged_spadmin_details['security_pin'])): ?>
+                    <div class="card border border-warning rounded-4 shadow-sm mb-4">
+                        <div class="card-body p-4">
+                            <h5 class="fw-bold mb-2"><i class="bi bi-shield-lock-fill me-2 text-warning"></i>Set Your Initial Super Admin Security PIN</h5>
+                            <p class="text-muted small">Set a 4-digit Security PIN first so you can unlock Account Settings and manage security policies using <strong>Security PIN + Email OTP</strong> or <strong>Security PIN + Google Authenticator</strong>.</p>
+                            <form method="post" class="row g-3"><?php echo bc_csrf_field(); ?>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">CURRENT PASSWORD</label>
+                                    <input type="password" name="current_password" class="form-control" autocomplete="current-password" required>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">NEW 4-DIGIT PIN</label>
+                                    <input type="password" name="initial_pin" class="form-control" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" autocomplete="off" required>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold">CONFIRM 4-DIGIT PIN</label>
+                                    <input type="password" name="initial_pin_con" class="form-control" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" autocomplete="off" required>
+                                </div>
+                                <div class="col-12">
+                                    <button type="submit" name="set-spadmin-initial-pin" value="1" class="btn btn-warning fw-bold px-4 rounded-pill">Save Initial Security PIN</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                    <?php endif; ?>
+                    <?php bc_enrollment_policy_form(true, 0); ?>
+                    <?php bc_action_policy_form(true,$get_logged_spadmin_details); ?>
+                    <script src="../asset/bc-admin-wallet.js"></script>
                     <div class="card shadow-sm border-0 rounded-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Global Security Policy</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <?php
                                 $opt_q = mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='force_vendor_pin'");
                                 $force_vendor_pin = mysqli_fetch_assoc($opt_q)['option_value'] ?? '0';
@@ -1185,6 +1242,9 @@
 
                                 $opt_login_otp = mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='force_bcadmin_login_otp'");
                                 $force_bcadmin_login_otp = mysqli_fetch_assoc($opt_login_otp)['option_value'] ?? '0';
+
+                                $opt_user_login_otp = mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='force_user_login_otp'");
+                                $force_user_login_otp = mysqli_fetch_assoc($opt_user_login_otp)['option_value'] ?? '0';
                                 ?>
                                 <div class="bg-primary bg-opacity-10 p-4 rounded-4 border border-primary border-opacity-25 mb-4">
                                     <div class="form-check form-switch d-flex align-items-center justify-content-between ps-0 mb-3">
@@ -1207,6 +1267,18 @@
                                             <p class="text-dark-primary small mb-0" style="opacity: 0.8;">When enabled, every vendor admin must enter a one-time code emailed to their address each time they sign in to bc-admin. A vendor can switch it off for their own account only; that does not affect other vendors.</p>
                                         </div>
                                         <input type="checkbox" name="force_bcadmin_login_otp" class="form-check-input ms-0" id="forceLoginOtp" style="width: 3.5rem; height: 1.75rem;" <?php echo ($force_bcadmin_login_otp == '1') ? 'checked' : ''; ?>>
+                                    </div>
+                                    <div class="form-check form-switch d-flex align-items-center justify-content-between ps-0 mt-3">
+                                        <div>
+                                            <label class="form-check-label fw-bold h6 mb-1 text-dark-primary" for="forceUserLoginOtp">Require Login OTP for Users (Website &amp; Apps)</label>
+                                            <p class="text-dark-primary small mb-0" style="opacity: 0.8;">When enabled, every customer must enter a one-time code emailed to them at sign-in on the website and mobile apps. Vendors cannot disable this platform requirement.</p>
+                                        </div>
+                                        <input type="checkbox" name="force_user_login_otp" class="form-check-input ms-0" id="forceUserLoginOtp" style="width: 3.5rem; height: 1.75rem;" <?php echo ($force_user_login_otp == '1') ? 'checked' : ''; ?>>
+                                    </div>
+                                    <div class="mt-3">
+                                        <label class="form-check-label fw-bold h6 mb-1 text-dark-primary" for="spadminGoogleClientId">Super Admin Google Client ID</label>
+                                        <p class="text-dark-primary small mb-2" style="opacity: 0.8;">Powers &ldquo;Sign in with Google&rdquo; and Google-verified password reset on the Super Admin login. Create an OAuth <b>Web</b> client in Google Cloud Console, add this site as an authorised JavaScript origin, and paste its Client ID here. Leave empty to hide the Google options.</p>
+                                        <input type="text" name="spadmin_google_client_id" id="spadminGoogleClientId" class="form-control" value="<?php echo htmlspecialchars(getSuperAdminOption('spadmin_google_client_id', ''), ENT_QUOTES, 'UTF-8'); ?>" placeholder="e.g. 12345678-abc.apps.googleusercontent.com" autocomplete="off">
                                     </div>
                                 </div>
 
@@ -1280,6 +1352,31 @@
                                 <button name="update-security" class="btn btn-primary px-5 rounded-pill fw-bold py-2 shadow-sm">Apply Security Policy</button>
                             </form>
 
+                            <!-- Authenticator App card deliberately lives OUTSIDE the security policy form element above:
+                                 both bc_totp_setup_widget() and the disable action own their own <form> elements, and a
+                                 nested form element would be dropped by browsers (breaking setup buttons) and orphan the
+                                 Apply Security Policy button. -->
+                            <div class="card border border-primary border-opacity-25 rounded-4 shadow-none mb-4 mt-4">
+                                <div class="card-body p-4">
+                                    <h6 class="fw-bold mb-3"><i class="bi bi-phone-lock me-2 text-primary"></i>My Super Admin Authenticator App (2FA)</h6>
+                                    <p class="text-muted small">Funding a vendor or user wallet, and approving vendor payment orders, require your Security PIN <strong>plus</strong> this authenticator code. If you never enrol, a 6-digit code is emailed to you each time instead — enrol here for the stronger option.</p>
+                                    <?php
+                                    $sec30_q = mysqli_query($connection_server, "SELECT two_factor_type, totp_secret FROM sas_super_admin WHERE id='" . (int)$get_logged_spadmin_details["id"] . "' LIMIT 1");
+                                    $sec30_row = $sec30_q ? mysqli_fetch_assoc($sec30_q) : array('two_factor_type' => 'none', 'totp_secret' => '');
+                                    $sec30_state = (string)($sec30_row['two_factor_type'] ?? 'none');
+                                    ?>
+                                    <?php if ($sec30_state === 'totp'): ?>
+                                        <p class="small text-success fw-bold mb-2">Enabled — funding and approvals require this code with your PIN.</p>
+                                        <form method="post" class="row g-2 align-items-end"><?php echo bc_csrf_field(); ?>
+                                            <div class="col-md-4"><input name="pin" type="password" maxlength="4" pattern="[0-9]{4}" class="form-control" placeholder="Security PIN" inputmode="numeric" required /></div>
+                                            <div class="col-md-4"><button name="totp-disable" type="submit" class="btn btn-outline-danger rounded-pill fw-bold" onclick="return confirm('Disable authenticator protection?')">Disable authenticator</button></div>
+                                        </form>
+                                    <?php else: ?>
+<?php bc_totp_setup_widget(); ?>
+<?php endif; ?>
+                                </div>
+                            </div>
+
                             <!-- Demo Mode card deliberately lives OUTSIDE the security policy form element above:
                                  it owns its own forms, and a nested form element's closing tag would close
                                  the outer form early and orphan the Apply Security Policy button. -->
@@ -1290,13 +1387,13 @@
                                     <p class="text-muted small">Demo mode snapshots the locked site settings, APIs, service controls, vendor settings and templates. Testers may change them temporarily; switching back to Production restores the snapshot.</p>
                                     <?php if (!bc_demo_has_lock_key($connection_server)): ?>
                                         <div class="alert alert-warning small">Set the security lock key before changing Demo/Production mode. This key is separate from your login password and is required to restore Production.</div>
-                                        <form method="post" class="row g-2">
+                                        <form method="post" class="row g-2"><?php echo bc_csrf_field(); ?>
                                             <div class="col-md-5"><input type="password" name="demo_lock_key" class="form-control" minlength="10" placeholder="New security lock key" required></div>
                                             <div class="col-md-5"><input type="password" name="demo_lock_key_confirm" class="form-control" minlength="10" placeholder="Confirm lock key" required></div>
                                             <div class="col-md-2"><button name="set-demo-lock-key" class="btn btn-warning w-100 fw-bold">Save Key</button></div>
                                         </form>
                                     <?php else: ?>
-                                        <form method="post" class="row g-2 align-items-end">
+                                        <form method="post" class="row g-2 align-items-end"><?php echo bc_csrf_field(); ?>
                                             <div class="col-md-3"><label class="form-label small fw-bold">CURRENT MODE</label><div class="form-control bg-light fw-bold text-uppercase"><?php echo htmlspecialchars($demo_state['mode']); ?></div></div>
                                             <div class="col-md-3"><label class="form-label small fw-bold">CHANGE TO</label><select name="demo_mode" class="form-select"><option value="demo" <?php echo $demo_state['mode'] === 'demo' ? 'selected' : ''; ?>>Demo</option><option value="production" <?php echo $demo_state['mode'] === 'production' ? 'selected' : ''; ?>>Production</option></select></div>
                                             <div class="col-md-4"><label class="form-label small fw-bold">SECURITY LOCK KEY</label><input type="password" name="demo_lock_key" class="form-control" placeholder="Enter lock key" required></div>
@@ -1314,7 +1411,7 @@
                     <div class="card shadow-sm border-0 rounded-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Global Site Settings</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="mb-3">
                                     <label class="form-label small fw-bold text-muted text-uppercase">Site Title</label>
                                     <input name="site-title" type="text" value="<?php echo $get_site_details['site_title'] ?? ''; ?>" class="form-control rounded-3" required />
@@ -1337,7 +1434,7 @@
                             <div class="alert alert-info border-0 rounded-4 p-3 mb-4 small">
                                 <i class="bi bi-info-circle-fill me-2"></i> This integration allows automatic Addon Domain creation when a vendor's website domain is approved or changed. Ensure your cPanel API token has the necessary privileges.
                             </div>
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <?php
                                 $cp_host = getSuperAdminOption('cpanel_host');
                                 $cp_user = getSuperAdminOption('cpanel_username');
@@ -1381,7 +1478,7 @@
                                         <button class="btn btn-outline-primary" type="button" onclick="copyText('Webhook URL Copied', document.getElementById('webhookUrl').value)"><i class="bi bi-clipboard"></i></button>
                                     </div>
                                 </div>
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="mb-4">
                                     <label class="small fw-bold text-muted text-uppercase mb-1">Print Hub Secret Token</label>
                                     <div class="input-group">
@@ -1420,7 +1517,7 @@
                     <div class="card shadow-sm border-0 rounded-4 mb-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Temporary Vendor Access</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="mb-3">
                                     <label class="form-label small fw-bold text-muted">TEMPORARY VENDOR DOMAIN</label>
                                     <input name="temporary_vendor_domain" type="text" value="<?php echo htmlspecialchars(getSuperAdminOption('temporary_vendor_domain', ''), ENT_QUOTES, 'UTF-8'); ?>" class="form-control rounded-3" placeholder="temporary.example.com" />
@@ -1439,7 +1536,7 @@
                     <div class="card shadow-sm border-0 rounded-4 mb-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">App Service Pricing (Optional Add-ons)</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="row g-3 mb-4">
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold text-muted">ANDROID APK PRICE (₦)</label>
@@ -1488,6 +1585,7 @@
                                 </div>
                                 <p class="small text-muted mb-4">Safely optimize SAAS database tables, clean update staging files, delete redundant log files, and remove old zip backups.</p>
 
+                                <a href="RetiredProviderRepair.php" class="btn btn-outline-danger btn-sm">Retired Provider Database Repair</a>
                                 <a href="cleanup_platform.php" target="_blank" class="btn btn-outline-danger btn-sm rounded-pill fw-bold px-4 py-2">
                                     <i class="bi bi-trash-fill me-1"></i> Launch Platform Cleanup Utility
                                 </a>
@@ -1525,7 +1623,7 @@
                                 </button>
                             </div>
 
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="row g-3 mb-4">
                                     <div class="col-md-12">
                                         <label class="form-label small fw-bold text-muted text-uppercase mb-1">License Activation Key</label>
@@ -1590,7 +1688,9 @@
       </div>
     </section>
         
-    <?php include("../func/bc-spadmin-footer.php"); ?>
     
-</body>
-</html>
+    
+
+
+
+<?php bc_adm_foot(array("area" => "spadmin")); ?>

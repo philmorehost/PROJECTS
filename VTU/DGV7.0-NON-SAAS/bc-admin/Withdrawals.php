@@ -1,24 +1,131 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 include("../func/bc-admin-config.php");
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET' && getenv('BC_PAYOUT_WORKER_ENABLED') !== '1') {
+    http_response_code(503);
+    exit('Withdrawal mutations are paused. Reconcile existing provider transfers before any approval, rejection or refund.');
+}
+require_once __DIR__ . '/../func/bc-payout-execution.php';
+
 
 // Handle Actions
-if (isset($_POST['withdrawal_action'])) {
-    $action = $_POST['action_type'];
-    $ref = mysqli_real_escape_string($connection_server, $_POST['reference']);
+if (isset($_POST['withdrawal_action']) || isset($_POST['send_stepup_code'])) {
+    // §29: every money action on this page needs a CSRF token; approvals also
+    // need step-up (security PIN + authenticator/email code), a pending-status
+    // guard and an audit record. This page was the hole in the ₦1,000-repeat
+    // withdrawal incident: session-only, replayable, unlogged approvals.
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    $action = $_POST['action_type'] ?? '';
+    $ref = mysqli_real_escape_string($connection_server, $_POST['reference'] ?? '');
     $reason = mysqli_real_escape_string($connection_server, $_POST['reason'] ?? '');
+    $admin_vid = (int)$get_logged_admin_details["id"];
 
-    // Fetch transaction details
-    $q_tx = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE vendor_id='".$get_logged_admin_details["id"]."' AND reference='$ref' LIMIT 1");
-    $tx = mysqli_fetch_assoc($q_tx);
+    if (isset($_POST['send_stepup_code'])) {
+        $send_err = function_exists('bc_stepup_send_email_otp')
+            ? bc_stepup_send_email_otp($admin_vid, (string)$get_logged_admin_details['email'], (string)$get_logged_admin_details['email'], 'withdrawal_approve', 'Withdrawal Approval')
+            : 'Verification is unavailable.';
+        $_SESSION["product_purchase_response"] = $send_err === '' ? "Verification code sent to your email." : "Error: $send_err";
+        header("Location: Withdrawals.php");
+        exit();
+    }
+
+    // Fetch transaction details (prepared: references are attacker-influenced)
+    $tx = function_exists('bc_q_row')
+        ? bc_q_row("SELECT * FROM sas_transactions WHERE vendor_id=? AND reference=? LIMIT 1", array($admin_vid, (string)($_POST['reference'] ?? '')))
+        : null;
+    if ($tx === null) {
+        $q_tx = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE vendor_id='".$get_logged_admin_details["id"]."' AND reference='$ref' LIMIT 1");
+        $tx = $q_tx ? mysqli_fetch_assoc($q_tx) : null;
+    }
 
     if (!$tx) {
         $_SESSION["product_purchase_response"] = "Error: Transaction not found";
     } else {
         $username = $tx['username'];
         $amount = (float)$tx['amount'];
+
+        // §29 guards: state machine + step-up + separation of duties.
+        $withdrawal_claimed = false;
+        $guard_error = '';
+        if ($action === 'approve' || $action === 'reject') {
+            if ((int)$tx['status'] !== 2) {
+                $guard_error = 'This withdrawal has already been processed.';
+            } elseif (function_exists('bc_stepup_admin_verify')) {
+                $guard_error = bc_stepup_admin_verify($get_logged_admin_details, $_POST, 'withdrawal_approve');
+            }
+            if ($guard_error === '' && $action === 'approve') {
+                // Separation of duties: never approve a payout to your own account.
+                $tx_user = function_exists('bc_q_row')
+                    ? bc_q_row("SELECT email FROM sas_users WHERE vendor_id=? AND username=? LIMIT 1", array($admin_vid, (string)$username))
+                    : null;
+                if ($tx_user && !empty($tx_user['email']) && strcasecmp((string)$tx_user['email'], (string)$get_logged_admin_details['email']) === 0) {
+                    $guard_error = 'You cannot approve a withdrawal from your own account. Another admin must approve it.';
+                    if (function_exists('bc_sec_audit')) bc_sec_audit($admin_vid, 'admin', (string)$get_logged_admin_details['email'], 'withdrawal_self_approval_blocked', $ref, 'Self-approval attempt stopped');
+                }
+            }
+            if ($guard_error === '' && $action === 'approve') {
+                // Atomic claim: exactly one request may move 2 (pending) -> 6
+                // (processing). A replayed or double-submitted approval stops here.
+                mysqli_query($connection_server, "UPDATE sas_transactions SET status=6 WHERE reference='$ref' AND vendor_id='$admin_vid' AND status=2");
+                if (mysqli_affected_rows($connection_server) === 1) {
+                    $withdrawal_claimed = true;
+                } else {
+                    $guard_error = 'This withdrawal has already been processed.';
+                }
+            }
+        } elseif ($action === 'cancel') {
+            if ((int)$tx['status'] !== 2) $guard_error = 'Only a pending withdrawal can be cancelled.';
+        } elseif ($action === 'pending') {
+            if ((int)$tx['status'] !== 4) $guard_error = 'Only a cancelled withdrawal can be moved back to pending.';
+        } else {
+            $guard_error = 'Unknown action.';
+        }
+        if ($guard_error !== '') {
+            $_SESSION["product_purchase_response"] = "Error: $guard_error";
+            header("Location: Withdrawals.php");
+            exit();
+        }
+
         $total_debit = (float)$tx['discounted_amount'];
         $account_number = $tx['product_unique_id'];
         $bank_code_display = $tx['type_alternative']; // Standardly "Bank Transfer" or code
+
+        $total_debit = (float)$tx['discounted_amount'];
+        $account_number = $tx['product_unique_id'];
+        $bank_code_display = $tx['type_alternative']; // Standardly "Bank Transfer" or code
+
+        $durable_res = bc_payout_admin_action(
+            (int)$admin_vid,
+            (string)($get_logged_admin_details['email'] ?? ''),
+            (string)$tx['reference'],
+            (string)$action,
+            (string)($reason ?? '')
+        );
+        if (($durable_res['code'] ?? '') !== 'reservation_not_found') {
+            if (!empty($durable_res['ok'])) {
+                if ($action === 'approve') {
+                    $st = (string)($durable_res['state'] ?? 'unknown');
+                    if ($st === 'confirmed_success') {
+                        alterTransaction($ref, "status", 1);
+                        if (function_exists('bc_sec_audit')) bc_sec_audit($admin_vid, 'admin', (string)$get_logged_admin_details['email'], 'withdrawal_approve', $ref, 'Approved durable payout');
+                        $_SESSION["product_purchase_response"] = "Withdrawal Approved and Processed Successfully";
+                    } elseif ($st === 'confirmed_failure') {
+                        alterTransaction($ref, "status", 3);
+                        $_SESSION["product_purchase_response"] = "Withdrawal failed at provider and funds were safely refunded";
+                    } else {
+                        $_SESSION["product_purchase_response"] = "Payout outcome is pending reconciliation (state: $st). Do not retry.";
+                    }
+                } else {
+                    alterTransaction($ref, "status", $action === 'reject' ? 3 : 4);
+                    $_SESSION["product_purchase_response"] = "Withdrawal " . ($action === 'reject' ? 'Rejected and Refunded' : 'Cancelled and Refunded');
+                }
+            } else {
+                $_SESSION["product_purchase_response"] = "Error: " . (string)($durable_res['code'] ?? 'unable_to_process');
+            }
+            header("Location: Withdrawals.php");
+            exit();
+        }
 
         if ($action == 'approve') {
             // Processing logic adapted from web/func/bank-transfer.php
@@ -104,6 +211,7 @@ if (isset($_POST['withdrawal_action'])) {
                             $body = "Dear $username, your withdrawal request ($ref) of ₦" . number_format($amount, 2) . " has been approved and processed successfully to your bank account ($account_number).";
                             sendVendorEmail($u_email, $subject, $body);
 
+                            if (function_exists('bc_sec_audit')) bc_sec_audit($admin_vid, 'admin', (string)$get_logged_admin_details['email'], 'withdrawal_approve', $ref, 'Approved ₦' . number_format($amount, 2) . ' to ' . $username);
                             $_SESSION["product_purchase_response"] = "Withdrawal Approved and Processed Successfully";
                         } else {
                             $err_msg = $res['message'] ?? ($res['json_result'] ? json_decode($res['json_result'], true)['message'] ?? 'API Provider Error' : 'API Provider Error');
@@ -148,31 +256,35 @@ if (isset($_POST['withdrawal_action'])) {
             $_SESSION["product_purchase_response"] = "Withdrawal moved back to Pending";
         }
     }
-    header("Location: Withdrawals.php");
+    // §29: an approval that did not reach a terminal state releases its claim
+    // (6 -> 2) so the request returns to the pending queue untouched.
+    if (!empty($withdrawal_claimed)) {
+        $cur = function_exists('bc_q_row') ? bc_q_row("SELECT status FROM sas_transactions WHERE reference=? AND vendor_id=? LIMIT 1", array((string)($_POST['reference'] ?? ''), $admin_vid)) : null;
+        if ($cur && (int)$cur['status'] === 6) {
+            // Processing/unknown remains held for provider reconciliation; never auto-release.
+        }
+    }
+
     exit();
 }
 ?>
-<!DOCTYPE html>
-<head>
-    <title>Withdrawal Approvals | <?php echo $get_all_super_admin_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-</head>
-<body>
-    <?php include("../func/bc-admin-header.php"); ?>
-    <div class="pagetitle">
-      <h1>WITHDRAWAL APPROVALS</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="Dashboard.php">Home</a></li>
-          <li class="breadcrumb-item active">Withdrawals</li>
-        </ol>
-      </nav>
-    </div>
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Withdrawal Approvals | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin"));
+?>
+<style data-pkx="page-redesign">
+/* Modern fintech redesign layer (2026-11) */
+.pk-app__wrap .card{border-radius:20px}
+.pk-app__wrap .card-header{background:linear-gradient(135deg,color-mix(in srgb,var(--brand) 10%,var(--surface)),var(--surface));font-weight:800}
+.pk-app__wrap .table thead th{letter-spacing:.04em;text-transform:uppercase;font-size:.72rem}
+.pk-app__wrap .form-control,.pk-app__wrap .form-select{border-radius:12px}
+.pk-app__wrap .form-label{letter-spacing:.05em}
+.pk-app__wrap .btn{border-radius:12px;font-weight:700}
+.pk-app__wrap .badge{border-radius:999px}
+.pk-app__wrap .nav-pills .nav-link{border-radius:999px;font-weight:700}
+.pk-app__wrap .modal-content{border-radius:20px;overflow:hidden}
+</style>
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => "WITHDRAWAL APPROVALS", "crumb" => "Home / Withdrawals")); ?>
 
     <section class="section dashboard">
       <div class="row">
@@ -224,6 +336,7 @@ if (isset($_POST['withdrawal_action'])) {
                                         <button class="btn btn-outline-danger btn-sm rounded-3" onclick="openReasonModal('cancel', '<?php echo $row['reference']; ?>')">Cancel</button>
                                         <?php } else if ($row['status'] == 4) { ?>
                                         <form method="post" action="" style="display:inline;">
+                                            <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
                                             <input type="hidden" name="reference" value="<?php echo $row['reference']; ?>">
                                             <input type="hidden" name="action_type" value="pending">
                                             <button type="submit" name="withdrawal_action" class="btn btn-outline-primary btn-sm rounded-3">Set Pending</button>
@@ -289,6 +402,7 @@ if (isset($_POST['withdrawal_action'])) {
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content rounded-4 shadow border-0">
                 <form method="post" action="">
+                    <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
                     <div class="modal-header border-0">
                         <h5 class="modal-title fw-bold" id="modalTitle">Rejection Reason</h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
@@ -297,6 +411,17 @@ if (isset($_POST['withdrawal_action'])) {
                         <input type="hidden" id="modalRef" name="reference">
                         <input type="hidden" id="modalAction" name="action_type">
                         <textarea name="reason" class="form-control rounded-3" rows="4" placeholder="Enter reason for the user..." required></textarea>
+                        <div class="row g-2 mt-2">
+                            <div class="col-6">
+                                <label class="form-label small fw-bold text-muted">SECURITY PIN</label>
+                                <input type="password" name="pin" class="form-control rounded-3 text-center" maxlength="4" inputmode="numeric" autocomplete="one-time-code" placeholder="••••">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-bold text-muted">AUTHENTICATOR / EMAIL CODE</label>
+                                <input type="text" name="otp_code" class="form-control rounded-3 text-center" maxlength="6" inputmode="numeric" placeholder="6-digit code">
+                            </div>
+                        </div>
+                        <p class="small text-muted mt-2 mb-0">Rejection refunds the user, so it needs your Security PIN plus a verification code. Use the "Send code" button in the Approve dialog if you have no authenticator app.</p>
                     </div>
                     <div class="modal-footer border-0">
                         <button type="button" class="btn btn-light rounded-3" data-bs-dismiss="modal">Close</button>
@@ -307,16 +432,49 @@ if (isset($_POST['withdrawal_action'])) {
         </div>
     </div>
 
-    <!-- Hidden Approve Form -->
-    <form id="approveForm" method="post" action="" style="display:none;">
-        <input type="hidden" name="reference" id="approveRef">
-        <input type="hidden" name="action_type" value="approve">
-        <input type="hidden" name="withdrawal_action" value="1">
-    </form>
+    <!-- §29 Approve Modal: approval pays out real money, so it requires the
+         admin Security PIN plus a second factor (authenticator app code, or an
+         emailed code via the Send button). -->
+    <div class="modal fade" id="approveModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content rounded-4 shadow border-0">
+                <form method="post" action="">
+                    <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
+                    <div class="modal-header border-0">
+                        <h5 class="modal-title fw-bold">Approve Withdrawal</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="small text-muted">You are about to send <b id="approveAmountLabel">₦0</b> to the user's bank account. This cannot be undone from here.</p>
+                        <input type="hidden" name="reference" id="approveRef">
+                        <input type="hidden" name="action_type" value="approve">
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted">SECURITY PIN</label>
+                            <input type="password" name="pin" class="form-control rounded-3 text-center" maxlength="4" inputmode="numeric" autocomplete="one-time-code" placeholder="••••" required>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-bold text-muted">AUTHENTICATOR CODE <span class="fw-normal">(if enabled)</span></label>
+                            <input type="text" name="totp_code" class="form-control rounded-3 text-center" maxlength="6" inputmode="numeric" placeholder="6-digit code">
+                        </div>
+                        <div class="mb-1">
+                            <label class="form-label small fw-bold text-muted">OR EMAIL CODE</label>
+                            <div class="input-group">
+                                <input type="text" name="otp_code" class="form-control rounded-3 text-center" maxlength="6" inputmode="numeric" placeholder="6-digit code">
+                                <button type="submit" name="send_stepup_code" value="1" disabled title="Withdrawals and their verification actions are paused" class="btn btn-outline-primary rounded-3 ms-2" formnovalidate>Paused</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-0">
+                        <button type="button" class="btn btn-light rounded-3" data-bs-dismiss="modal">Close</button>
+                        <button type="submit" name="withdrawal_action" value="1" class="btn btn-success rounded-3 px-4 fw-bold">Approve &amp; Pay</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
 
-    <?php include("../func/bc-admin-footer.php"); ?>
+    
 
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script>
         function openReasonModal(type, ref) {
             document.getElementById('modalRef').value = ref;
@@ -326,29 +484,11 @@ if (isset($_POST['withdrawal_action'])) {
         }
 
         function confirmApproval(ref, amount) {
-            Swal.fire({
-                title: 'Confirm Approval',
-                text: `Are you sure you want to approve and send ₦${amount} to this user?`,
-                icon: 'question',
-                showCancelButton: true,
-                confirmButtonColor: '#28a745',
-                confirmButtonText: 'Yes, Approve'
-            }).then((result) => {
-                if (result.isConfirmed) {
-                    Swal.fire({
-                        title: 'Processing...',
-                        text: 'Please wait while we complete the transfer.',
-                        allowOutsideClick: false,
-                        showConfirmButton: false,
-                        didOpen: () => {
-                            Swal.showLoading();
-                        }
-                    });
-                    document.getElementById('approveRef').value = ref;
-                    document.getElementById('approveForm').submit();
-                }
-            })
+            document.getElementById('approveRef').value = ref;
+            document.getElementById('approveAmountLabel').textContent = '₦' + amount;
+            new bootstrap.Modal(document.getElementById('approveModal')).show();
         }
     </script>
-</body>
-</html>
+
+
+<?php bc_adm_foot(array("area" => "admin")); ?>

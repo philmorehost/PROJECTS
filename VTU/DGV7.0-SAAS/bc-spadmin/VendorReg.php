@@ -1,4 +1,6 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
     // Use basic configs to allow optional login
     include("../func/bc-connect.php");
     include("../func/bc-tables.php");
@@ -12,6 +14,62 @@
     // Same pattern as web/api/kyc.php and api/app-backend/ai-handler.php. Without this, placing an
     // order died with "Call to undefined function bc_hash_password()" on line ~86.
     include_once("../func/bc-security.php");
+
+
+    require_once __DIR__.'/../func/bc-vendor-registration.php';
+    require_once __DIR__.'/../func/bc-vendor-registration-commerce.php';
+    $vreg_device=bc_vreg_device();
+    if(empty($_SESSION['vreg_domain_token']))$_SESSION['vreg_domain_token']=bin2hex(random_bytes(32));
+    header('Cache-Control: no-store, private');header('Referrer-Policy: no-referrer');header('X-Content-Type-Options: nosniff');
+    try{
+        $vreg_policy=bc_vreg_policy();
+        if(!$vreg_policy['enabled']){http_response_code(503);exit('Vendor registration is currently closed. Please contact platform support.');}
+        if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
+            if(!is_string($_POST['_csrf_token']??null))throw new RuntimeException('Invalid form token. Reload and try again.');
+            bc_validate_csrf();
+            bc_vreg_limit('request_ip',(string)($_SERVER['REMOTE_ADDR']??'unknown'),30,900);
+            $policy_lock=bc_q_row("SELECT GET_LOCK('bc_vendor_registration_settings',2) AS acquired");
+            if((int)($policy_lock['acquired']??0)!==1)throw new RuntimeException('Registration is busy. Please try later.');
+            register_shutdown_function(function(){bc_q_row("SELECT RELEASE_LOCK('bc_vendor_registration_settings') AS released");});
+            $vreg_policy=bc_vreg_policy();
+            if(!$vreg_policy['enabled'])throw new RuntimeException('Vendor registration is currently closed.');
+            $vreg_email=bc_vreg_email($_POST['email']??null,$vreg_policy);
+            if($vreg_email==='')throw new RuntimeException('Use a valid, mail-capable email address. Temporary or blocked domains are not accepted.');
+            if(isset($_POST['send-vendor-code'])){
+                bc_vreg_send($vreg_email,$vreg_policy);
+                $_SESSION['product_purchase_response']='A verification code has been sent. Use it with the same email address in the registration form within 10 minutes.';
+                header('Location: VendorReg.php');exit;
+            }
+            if(isset($_POST['verify-vendor-code'])){
+                if(!bc_vreg_consume($vreg_email,$_POST['vendor_email_code']??null,$vreg_policy))throw new RuntimeException('Email code is invalid, expired or locked.');
+                header('Location: VendorReg.php');exit;
+            }
+            $mailbox=bc_vreg_verified_mailbox($vreg_policy);
+            if(!$mailbox||!hash_equals($mailbox['email'],$vreg_email))throw new RuntimeException('Verify your email before accessing registration.');
+            bc_vreg_limit('application_email',$vreg_email,10,86400);
+            bc_vreg_limit('application_device',$vreg_device,10,86400);
+            if(($_POST['payment_method']??'')==='bank_deposit'){
+                if($vreg_policy['payment_mode']!=='both')throw new RuntimeException('Manual registration deposits are disabled.');
+                $bank=bc_q_row('SELECT bank_name,account_name,account_number FROM sas_super_admin_payments LIMIT 1');
+                if(!$bank||empty($bank['bank_name'])||empty($bank['account_name'])||!preg_match('/\A[0-9]{10}\z/D',(string)$bank['account_number']))throw new RuntimeException('Platform bank instructions are unavailable. Do not make a manual transfer.');
+            }
+            if(!isset($_POST['create-profile']))throw new RuntimeException('Invalid registration action.');
+            $input_error=bc_vreg_input($_POST);if($input_error!=='')throw new RuntimeException($input_error);
+            if(!empty($_POST['company_fax']))throw new RuntimeException('Registration could not be completed.');
+            if($vreg_policy['kyb']&&(strlen(trim($_POST['business_name']??''))<2||strlen(trim($_POST['business_registration_no']??''))<3))throw new RuntimeException('Enter your registered business name and registration number for KYB review.');
+            $normalized_phone=bc_vreg_phone($_POST['phone']??null);if($normalized_phone==='')throw new RuntimeException('Enter a valid mobile number: Nigerian local format or international +country code.');
+            $_POST['phone']=$normalized_phone;
+            $_POST['email']=$vreg_email;
+        }
+    }catch(Throwable $e){
+        if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
+            $_SESSION['product_purchase_response']=$e instanceof mysqli_sql_exception?'Registration is temporarily unavailable. Please contact support.':$e->getMessage();
+            header('Location: VendorReg.php');exit;
+        }
+        http_response_code(503);exit('Registration is temporarily unavailable. Please contact support.');
+    }
+
+    $vreg_mailbox=bc_vreg_verified_mailbox($vreg_policy);
 
     // Fetch domain settings
     $nameservers = '';
@@ -51,6 +109,17 @@
     $valid_exts = array_column($domain_extension_options, 'extension');
 
     if(isset($_POST["create-profile"])){
+        // §35: this public registration form is the attacker's front door —
+        // a code payload in a name/website field is scored by IP and refused.
+        foreach (array("first", "last", "address", "website-url") as $bc_reg_field) {
+            if (function_exists('bc_content_code_scan') && bc_content_code_scan((string)($_POST[$bc_reg_field] ?? ''))) {
+                if (function_exists('bc_abuse_signal')) bc_abuse_signal(0, 'ip', (string)($_SERVER['REMOTE_ADDR'] ?? ''), 'code_injection_attempt', 'vendor registration field ' . $bc_reg_field);
+                $_SESSION["product_purchase_response"] = "Registration could not be completed. Please use plain text (no code or scripts) in the form.";
+                header("Location: " . $_SERVER["REQUEST_URI"]);
+                exit;
+            }
+        }
+        unset($bc_reg_field);
         $first = mysqli_real_escape_string($connection_server, trim(strip_tags(ucwords($_POST["first"]))));
         $last = mysqli_real_escape_string($connection_server, trim(strip_tags(ucwords($_POST["last"]))));
         $address = mysqli_real_escape_string($connection_server, trim(strip_tags(ucwords($_POST["address"]))));
@@ -61,6 +130,13 @@
         $payment_method = mysqli_real_escape_string($connection_server, $_POST['payment_method']);
         
         $app_base_url_raw = trim(strip_tags((string)($_POST['app_base_url'] ?? '')));
+        // "Use existing domain" posts its value as existing_url; the page's script also copies
+        // it into the hidden app_base_url field. Read it directly so a blocked script, autofill
+        // or a paste that never fires oninput cannot silently drop the domain.
+        $existing_url_raw = trim(strip_tags((string)($_POST['existing_url'] ?? '')));
+        if ($app_base_url_raw === '' && $existing_url_raw !== '') {
+            $app_base_url_raw = $existing_url_raw;
+        }
         $app_base_url = mysqli_real_escape_string($connection_server, bc_normalize_vendor_host($app_base_url_raw));
         $order_apk = isset($_POST['order_apk']) ? 1 : 0;
         $order_ios = isset($_POST['order_ios']) ? 1 : 0;
@@ -70,9 +146,10 @@
         // Dynamic Addons
         $selected_addons_ids = $_POST['addons'] ?? [];
         $selected_addons_str = mysqli_real_escape_string($connection_server, implode(',', $selected_addons_ids));
-        $domain_fee = (float)($_POST['domain_fee'] ?? 0);
-        $total_amount = (float)($_POST['total_amount'] ?? 0);
+        $domain_fee = 0; // Never trust browser prices.
+        $total_amount = '0.00'; // Assigned only from the server invoice below.
         $domain_option = $_POST['domain_option'] ?? 'register';
+        if(!in_array($domain_option,['register','existing'],true)){http_response_code(400);exit('Invalid domain option.');}
 
         $unrefined_website_url = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["website-url"]))));
         $refined_website_url = trim(str_replace(["https","http",":/","/","www."," "],"",$unrefined_website_url));
@@ -153,6 +230,14 @@
             }
         }
 
+        try{
+            if($domain_option==='existing'&&!bc_vreg_existing_domain($website_url))throw new RuntimeException('Existing-domain ownership is unverified. Publish the displayed DNS TXT value and retry.');
+            $invoice=bc_vreg_quote($_POST,number_format((float)$domain_fee,2,'.',''));
+            $total_amount=bc_vreg_decimal($invoice['total']);
+            $selected_addons_str=mysqli_real_escape_string($connection_server,$invoice['addons']);
+            $price_snapshot=mysqli_real_escape_string($connection_server,json_encode($invoice,JSON_THROW_ON_ERROR));
+        }catch(Throwable $e){$_SESSION['product_purchase_response']=$e->getMessage();header('Location: VendorReg.php');exit;}
+
         if(!empty($first) && !empty($last) && !empty($address) && !empty($email) && !empty($pass) && !empty($phone) && !empty($website_url) && !empty($billing_package_id) && !empty($payment_method)){
             if(filter_var($email, FILTER_VALIDATE_EMAIL)){
                 $check_vendor_details_with_email = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE email='$email'");
@@ -161,15 +246,17 @@
                     $check_vendor_details_with_url = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE website_url='$website_url'");
                     $check_pending_vendor_details_with_url = mysqli_query($connection_server, "SELECT * FROM sas_pending_vendors WHERE website_url='$website_url'");
                     if(mysqli_num_rows($check_vendor_details_with_url) == 0 && mysqli_num_rows($check_pending_vendor_details_with_url) == 0){
-                        $md5_pass = bc_hash_password($pass); // stored as password_hash(); the login path also accepts legacy md5
+                        $md5_pass = bc_hash_password($_POST['pass']); // stored as password_hash(); the login path also accepts legacy md5
                         
                         $def_min = getSuperAdminOption('default_min_withdrawal', '1000');
                         $def_max = getSuperAdminOption('default_max_withdrawal', '50000');
                         $def_limit = getSuperAdminOption('default_daily_payout_limit', '10');
 
-                        $sql = "INSERT INTO sas_pending_vendors (website_url, email, password, firstname, lastname, phone_number, home_address, billing_package_id, payment_method, status, min_withdrawal_amount, max_withdrawal_amount, daily_payout_limit, app_base_url, order_apk, order_ios, order_playstore, order_sms_bridge, selected_addons, domain_registration_fee, total_amount) VALUES ('$website_url', '$email', '$md5_pass', '$first', '$last', '$phone', '$address', '$billing_package_id', '$payment_method', '0', '$def_min', '$def_max', '$def_limit', '$app_base_url', '$order_apk', '$order_ios', '$order_playstore', '$order_sms_bridge', '$selected_addons_str', '$domain_fee', '$total_amount')";
-                        if(mysqli_query($connection_server, $sql)) {
-                            $pending_id = mysqli_insert_id($connection_server);
+                        $business_name=mysqli_real_escape_string($connection_server,trim($_POST['business_name']??''));
+                        $business_registration_no=mysqli_real_escape_string($connection_server,trim($_POST['business_registration_no']??''));
+                        $sql = "INSERT INTO sas_pending_vendors (price_snapshot,email_verified_at,business_name,business_registration_no,website_url, email, password, firstname, lastname, phone_number, home_address, billing_package_id, payment_method, status, min_withdrawal_amount, max_withdrawal_amount, daily_payout_limit, app_base_url, order_apk, order_ios, order_playstore, order_sms_bridge, selected_addons, domain_registration_fee, total_amount) VALUES ('$price_snapshot',NOW(),'$business_name','$business_registration_no','$website_url', '$email', '$md5_pass', '$first', '$last', '$phone', '$address', '$billing_package_id', '$payment_method', '0', '$def_min', '$def_max', '$def_limit', '$app_base_url', '$order_apk', '$order_ios', '$order_playstore', '$order_sms_bridge', '$selected_addons_str', '$domain_fee', '$total_amount')";
+                        if($pending_id=bc_vreg_insert_application($sql,$vreg_email,$normalized_phone,$vreg_device,$vreg_policy)) {
+                            $_SESSION['vreg_application']=['id'=>(int)$pending_id,'email_hash'=>hash('sha256',$vreg_email),'until'=>time()+86400];
 
                             // Send admin notification email
                             $get_super_admin = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_super_admin LIMIT 1"));
@@ -191,33 +278,7 @@
                             }
 
                             if ($payment_method == 'paystack') {
-                                // Server-side Total Verification
-                                $v_package_id = mysqli_real_escape_string($connection_server, $billing_package_id);
-                                $v_pkg_res = mysqli_query($connection_server, "SELECT price FROM sas_billing_packages WHERE id='$v_package_id'");
-                                $v_pkg = mysqli_fetch_assoc($v_pkg_res);
-
-                                $calculated_total = (float)($v_pkg['price'] ?? 0);
-                                
-                                // Dynamic Addon Price Verification
-                                if(!empty($selected_addons_ids)) {
-                                    $addon_ids_clean = array_map(function($id) use ($connection_server) { return mysqli_real_escape_string($connection_server, $id); }, $selected_addons_ids);
-                                    $addon_ids_str = implode(',', $addon_ids_clean);
-                                    $addon_price_res = mysqli_query($connection_server, "SELECT SUM(price) as total_addon_price FROM sas_billing_addons WHERE id IN ($addon_ids_str)");
-                                    $addon_price_row = mysqli_fetch_assoc($addon_price_res);
-                                    $calculated_total += (float)($addon_price_row['total_addon_price'] ?? 0);
-                                }
-
-                                if ($domain_option === 'register') {
-                                    // The domain quote was verified server-side from WHMP above and
-                                    // converted using the super-admin's configured USD-to-NGN rate.
-                                    $calculated_total += $domain_fee;
-                                }
-
-                                $amount_in_kobo = $calculated_total * 100;
-
-                                if(abs($calculated_total - $total_amount) > 0.01) {
-                                    mysqli_query($connection_server, "UPDATE sas_pending_vendors SET total_amount='$calculated_total' WHERE id='$pending_id'");
-                                }
+                                $amount_in_kobo = $invoice['total']; // Integer server invoice, including every selected option.
 
                                 $gateway_res = mysqli_query($connection_server, "SELECT secret_key FROM sas_super_admin_payment_gateways WHERE gateway_name='paystack'");
                                 $gateway = mysqli_fetch_assoc($gateway_res);
@@ -225,7 +286,8 @@
 
                                 if ($secret_key) {
                                     $callback_url = $web_http_host . '/web/paystack_callback.php';
-                                    $reference = 'vendor_reg_' . $pending_id . '_' . time();
+                                    $reference = 'vendor_reg_' . $pending_id . '_' . bin2hex(random_bytes(16));
+                                    if(bc_q('UPDATE sas_pending_vendors SET paystack_reference=? WHERE id=?',[$reference,(int)$pending_id])!==true){http_response_code(503);exit('Payment initialization unavailable. Contact support.');}
 
                                     $post_data = [
                                         'email' => $email,
@@ -253,10 +315,10 @@ curl_setopt($curl, CURLOPT_TIMEOUT, 30);
                                     curl_close($curl);
 
                                     if ($err) {
-                                        $_SESSION["product_purchase_response"] = "Payment gateway error. Please try again or contact support.";
+                                        $_SESSION["product_purchase_response"] = "Your application is saved, but payment initialization is unconfirmed. Contact support before retrying.";
                                     } else {
                                         $result = json_decode($response, true);
-                                        if ($result['status'] == true) {
+                                        if (($result['status']??false) === true && is_string($result['data']['authorization_url']??null) && strpos($result['data']['authorization_url'],'https://checkout.paystack.com/')===0) {
                                             mysqli_query($connection_server, "UPDATE sas_pending_vendors SET paystack_reference='$reference' WHERE id='$pending_id'");
                                             header('Location: ' . $result['data']['authorization_url']);
                                             exit();
@@ -272,7 +334,17 @@ curl_setopt($curl, CURLOPT_TIMEOUT, 30);
                                 exit();
                             }
                         } else {
-                            $_SESSION["product_purchase_response"] = "Could not save your registration. Please try again.";
+                            // The old handler discarded mysqli_error(), so a failure here was
+                            // completely unexplained. Log the real cause and say what it was.
+                            $register_error = mysqli_error($connection_server);
+                            error_log('[VendorReg] Could not save vendor registration: ' . $register_error);
+                            if (strpos((string)$register_error, 'Duplicate entry') !== false) {
+                                $_SESSION["product_purchase_response"] = "Could not save this vendor: that email or domain is already registered. Delete the pending registration first.";
+                            } elseif ((string)$register_error !== '') {
+                                $_SESSION["product_purchase_response"] = "Could not save your registration. Please contact support.";
+                            } else {
+                                $_SESSION["product_purchase_response"] = "Could not save your registration. Please try again.";
+                            }
                         }
                         header("Location: ".$_SERVER["REQUEST_URI"]);
                         exit();
@@ -295,18 +367,10 @@ curl_setopt($curl, CURLOPT_TIMEOUT, 30);
     $is_admin_session = isset($_SESSION["spadmin_session"]);
     $css_style_template_location = "/cssfile/template/bc-style-template-1.css";
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title>Vendor Onboarding | Platform Registration</title>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-    <style>
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Vendor Onboarding | Platform Registration", array("area" => "spadmin"));
+?>
+<style>
         :root {
             --bs-primary: #0d6efd;
             --bs-primary-rgb: 13, 110, 253;
@@ -531,24 +595,21 @@ curl_setopt($curl, CURLOPT_TIMEOUT, 30);
             white-space: pre-wrap !important;
         }
     </style>
-</head>
-<body>
-    <?php if($is_admin_session) include("../func/bc-spadmin-header.php"); ?>
+<?php if($is_admin_session) { bc_adm_sidebar(array("area" => "spadmin")); bc_adm_topbar(array("area" => "spadmin", "title" => "Onboard New Vendor", "crumb" => "Home / Add Vendor")); } else { echo '<body><main class="pk-app__wrap">'; } ?>
 
     <div class="container py-4 py-lg-5">
-        <?php if($is_admin_session): ?>
-        <div class="pagetitle mb-4">
-            <h1 class="h3 fw-900 text-dark">Onboard New Vendor</h1>
-            <nav>
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="Dashboard.php">Home</a></li>
-                    <li class="breadcrumb-item active">Add Vendor</li>
-                </ol>
-            </nav>
-        </div>
-        <?php endif; ?>
 
+        <div class="alert alert-info">Mailbox verification is mandatory. <?php echo $vreg_policy['kyc']?'Platform KYC review is required before approval. ':'';echo $vreg_policy['kyb']?'Business KYB review is required before approval.':''; ?>Payment alone does not approve your registration.</div>
+        <form method="post" class="card p-3 mb-3"><?php echo bc_csrf_field(); ?><label class="form-label" for="verify-vendor-email">Verify your email first</label><input id="verify-vendor-email" type="email" name="email" class="form-control" maxlength="225" required autocomplete="email"><button class="btn btn-outline-primary mt-2" name="send-vendor-code" value="1">Send verification code</button></form>
+        <form method="post" class="card p-3 mb-3"><?php echo bc_csrf_field(); ?><label>Email used for the code<input class="form-control" name="email" type="email" required></label><label>Email code<input class="form-control" name="vendor_email_code" pattern="[0-9]{6}" required inputmode="numeric" autocomplete="one-time-code"></label><button class="btn btn-primary" name="verify-vendor-code" value="1">Verify email and unlock registration</button></form>
+        <?php if($vreg_mailbox): ?>
         <form method="post" action="" id="reg-form">
+            <?php echo bc_csrf_field(); ?>
+            <div class="card p-3 mb-3"><p>Email verified. Submit within 10 minutes of code issuance.</p>
+            <p>Using an existing domain? First publish a DNS TXT record at <code>_vendor-verification.yourdomain.com</code> with value <code><?php echo 'vendor-verify='.$_SESSION['vreg_domain_token']; ?></code>. New domains are checked and priced through the configured registrar.</p>
+            <label>Registered business name<input class="form-control" name="business_name" maxlength="190" <?php echo $vreg_policy['kyb']?'required':''; ?>></label><label>Business registration number<input class="form-control" name="business_registration_no" maxlength="100" <?php echo $vreg_policy['kyb']?'required':''; ?>></label></div>
+            <div hidden aria-hidden="true"><label>Leave blank<input name="company_fax" tabindex="-1" autocomplete="off"></label></div>
+
             <div class="row g-4">
                 <div class="col-lg-8">
                     <!-- Basic Info -->
@@ -568,11 +629,11 @@ curl_setopt($curl, CURLOPT_TIMEOUT, 30);
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label text-uppercase small fw-bold">Email Address</label>
-                                    <input type="email" name="email" class="form-control" placeholder="vendor@example.com" required>
+                                    <input type="email" name="email" class="form-control" value="<?php echo htmlspecialchars($vreg_mailbox['email'],ENT_QUOTES,'UTF-8'); ?>" readonly required>
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label text-uppercase small fw-bold">Phone Number</label>
-                                    <input type="text" name="phone" class="form-control" placeholder="081XXXXXXXX" pattern="[0-9]{11}" required>
+                                    <input type="tel" name="phone" class="form-control" placeholder="e.g. 081XXXXXXXX or +447911123456" required>
                                 </div>
                                 <div class="col-12">
                                     <label class="form-label text-uppercase small fw-bold">Address</label>
@@ -793,7 +854,7 @@ curl_setopt($curl, CURLOPT_TIMEOUT, 30);
                                     <label class="btn btn-outline-primary w-100 fw-bold py-2 shadow-sm" for="paystack">ONLINE</label>
                                 </div>
                                 <div class="col-6">
-                                    <input type="radio" class="btn-check" name="payment_method" id="bank_deposit" value="bank_deposit">
+                                    <input type="radio" class="btn-check" name="payment_method" id="bank_deposit" value="bank_deposit" <?php echo $vreg_policy['payment_mode']!=='both'?'disabled':''; ?>>
                                     <label class="btn btn-outline-primary w-100 fw-bold py-2 shadow-sm" for="bank_deposit">MANUAL</label>
                                 </div>
                             </div>
@@ -801,7 +862,7 @@ curl_setopt($curl, CURLOPT_TIMEOUT, 30);
 
                         <div class="mb-4">
                             <label class="form-label text-uppercase small fw-bold">Account Password</label>
-                            <input type="password" name="pass" class="form-control bg-light border-0 py-3" placeholder="Set password" required>
+                            <input type="password" name="pass" minlength="12" maxlength="72" class="form-control bg-light border-0 py-3" placeholder="Set password" required>
                         </div>
 
                         <input type="hidden" name="total_amount" id="total_amount_input" value="0">
@@ -818,10 +879,11 @@ curl_setopt($curl, CURLOPT_TIMEOUT, 30);
                 </div>
             </div>
         </form>
+        <?php else: ?><p class="alert alert-warning">Verify mailbox ownership above before entering registration details.</p><?php endif; ?>
     </div>
 
-    <?php if($is_admin_session) include("../func/bc-spadmin-footer.php"); ?>
 
+    <?php if($vreg_mailbox): ?>
     <script src="../assets-2/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
     <script>
     let domainFee = 0;
@@ -1072,5 +1134,5 @@ curl_setopt($curl, CURLOPT_TIMEOUT, 30);
     }));
     updateDomainExtensionCatalog();
     </script>
-</body>
-</html>
+    <?php endif; ?>
+<?php if($is_admin_session) { bc_adm_foot(array("area" => "spadmin")); } else { echo '</main></body></html>'; } ?>

@@ -1,49 +1,24 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 include("../func/bc-config.php");
 ?>
-<!DOCTYPE html>
+<?php
+// Plate app shell: one shared chrome for the signed-in console.
+include_once(__DIR__ . "/../func/bc-plate-app.php");
+bc_app_head("Transactions Calculator | " . ($get_all_site_details["site_title"]));
+?>
+<style data-pkx="page-redesign">
+/* TransactionCalculator — modern fintech redesign layer (2026-11) */
+.pk-app__wrap .p-3.border.rounded-4.bg-light{border-radius:20px!important;background:linear-gradient(145deg,#16213a,#0b1220 65%)!important;color:#e2e8f0;border-color:rgba(148,163,184,.2)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 16px 30px -16px rgba(2,6,23,.6)}
+.pk-app__wrap .p-3.border.rounded-4.bg-light .text-muted{color:#94a3b8!important}
+.pk-app__wrap .form-control{border-radius:14px;padding:.75rem 1rem;font-weight:600}
+.pk-app__wrap .form-label.text-uppercase{letter-spacing:.07em;font-size:.72rem}
+.pk-app__wrap .btn{border-radius:14px;font-weight:800}
+</style>
 
-<head>
-    <title>Transactions Calculator | <?php echo $get_all_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="<?php echo substr($get_all_site_details["site_desc"], 0, 160); ?>" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-    
-                  <!-- Google Fonts -->
-  <link href="https://fonts.gstatic.com" rel="preconnect">
-  <link
-    href="https://fonts.googleapis.com/css?family=Open+Sans:300,300i,400,400i,600,600i,700,700i|Nunito:300,300i,400,400i,600,600i,700,700i|Poppins:300,300i,400,400i,500,500i,600,600i,700,700i"
-    rel="stylesheet">
-
-  <!-- Vendor CSS Files -->
-  <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-  <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-
-  <!-- Template Main CSS File -->
-  <link href="../assets-2/css/style.css" rel="stylesheet">
-
-</head>
-
-<body>
-    <?php include("../func/bc-header.php"); ?>
-    
-  <div class="pagetitle">
-      <h1>TRANSACTION CALCULATOR</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="#">Home</a></li>
-          <li class="breadcrumb-item active">Transaction Calculator</li>
-        </ol>
-      </nav>
-    </div><!-- End Page Title -->
+<?php bc_app_sidebar(); ?>
+<?php bc_app_topbar(array("title" => "TRANSACTION CALCULATOR", "crumb" => "Home / Transaction Calculator")); ?><!-- End Page Title -->
 
     <section class="section dashboard">
       <div class="row">
@@ -163,8 +138,5 @@ include("../func/bc-config.php");
             ending_date.value = end_date;
         }
     </script>
-    <?php include("../func/bc-footer.php"); ?>
-
-</body>
-
-</html>
+    
+	<?php bc_app_foot(); ?>

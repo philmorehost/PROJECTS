@@ -1,4 +1,6 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 include("../func/bc-config.php");
 
 header('Content-Type: text/csv; charset=utf-8');
@@ -51,13 +53,18 @@ while ($row = mysqli_fetch_assoc($result)) {
 
     $status = tranStatus($row['status']);
 
+    $csv_desc = strip_tags($row['description']);
+    if (function_exists('bc_mask_provider_names')) {
+        $csv_desc = bc_mask_provider_names($csv_desc);
+    }
+
     fputcsv($output, array(
         $row['date'],
         $row['reference'],
         $type,
         $row['discounted_amount'] ?? $row['amount'],
         $status,
-        strip_tags($row['description'])
+        $csv_desc
     ));
 }
 

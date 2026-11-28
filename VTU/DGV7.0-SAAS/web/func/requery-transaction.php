@@ -1,10 +1,11 @@
 <?php
+require_once __DIR__ . '/../../func/bc-vtu-runtime.php';
 $purchase_method = strtoupper($purchase_method);
 $purchase_method_array = array("API", "WEB", "CRON_JOB", "APP");
 if (in_array($purchase_method, $purchase_method_array)) {
     if ($purchase_method === "WEB") {
         $action_function = 2;
-        $requery_reference = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($_GET["requery"]))));
+        $requery_reference = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($_POST["requery"] ?? $_GET["requery"] ?? ""))));
     }
 
     if (in_array($purchase_method, array("API", "APP"))) {
@@ -23,7 +24,10 @@ if (in_array($purchase_method, $purchase_method_array)) {
     //Requery Transaction
     if ($action_function == 2) {
         if (!empty($requery_reference)) {
-            $transaction_query = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE reference='$requery_reference' LIMIT 1");
+            $requery_vendor = (int)($get_logged_user_details['vendor_id'] ?? 0);
+            $requery_user = mysqli_real_escape_string($connection_server, (string)($get_logged_user_details['username'] ?? ''));
+            $requery_scope = "vendor_id='$requery_vendor' AND username='$requery_user'";
+            $transaction_query = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE $requery_scope AND reference='$requery_reference' LIMIT 1");
             if (!$transaction_query) {
                 if ($purchase_method === "CRON_JOB" && function_exists('bc_requery_queue_log')) {
                     bc_requery_queue_log('requery_transaction_lookup_failed', array(
@@ -36,7 +40,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                 $get_transaction_data = mysqli_fetch_assoc($transaction_query);
             }
             if ($get_transaction_data) {
-                if ($get_transaction_data["status"] != "3" || (isset($is_admin_requery) && $is_admin_requery)) {
+                if ($get_transaction_data["status"] != "3") {
                     $get_api_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_transaction_data["vendor_id"] . "' && id='" . $get_transaction_data["api_id"] . "'");
 
                     if (!$get_api_lists) {
@@ -51,8 +55,13 @@ if (in_array($purchase_method, $purchase_method_array)) {
                         }
                     } elseif (mysqli_num_rows($get_api_lists) > 0) {
                         while ($api_detail = mysqli_fetch_array($get_api_lists)) {
+                            // Never route retired providers to the generic localserver fallback.
+                            if (bc_retired_vtu_provider($api_detail['api_base_url'] ?? '')) {
+                                $json_response_encode = json_encode(array('status'=>'failed', 'desc'=>'This service provider has been removed. Contact support to select another provider.'));
+                                return;
+                            }
                             if (!empty($api_detail["api_key"])) {
-                                $api_gateway_name_file_exists = $api_detail["api_type"] . "-" . str_replace(".", "-", $api_detail["api_base_url"]) . ".php";
+                                $api_gateway_name_file_exists = bc_vtu_gateway_candidate($api_detail["api_type"], $api_detail["api_base_url"]);
                                 $gateway_path = dirname(__DIR__, 2) . "/func/api-gateway/requery/";
 
                                 if (file_exists($gateway_path . $api_gateway_name_file_exists)) {
@@ -103,13 +112,9 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                 // charged our wallet, so refunding loses that money. Downgrading to pending leaves
                                 // the transaction for the next requery, which is what tells the truth.
                                 if (function_exists('bc_gateway_refund_is_safe') && !bc_gateway_refund_is_safe($api_response, $api_response_text) && $api_response == "failed") { $api_response = "pending"; $api_response_text = ""; $api_response_description = "Transaction Pending | awaiting confirmation from the upstream provider"; $api_response_status = 2; }
-                                
-                                if (($api_response == "successful" || $api_response == "pending") && $get_transaction_data["status"] == "3") {
-                                    $amount_to_charge = $get_transaction_data["discounted_amount"];
-                                    $t_username = $get_transaction_data["username"];
-                                    $reference_2 = substr(str_shuffle("12345678901234567890"), 0, 15);
-                                    chargeOtherUser($t_username, "debit", $get_transaction_data["product_unique_id"], "Charge", $reference_2, "", $get_transaction_data["amount"], $amount_to_charge, "Charge for automatically updated Ref:<i>'$requery_reference'</i>", $get_transaction_data["mode"], $_SERVER["HTTP_HOST"] ?? "WEB", "1");
-                                }
+
+                                // Reconciliation never creates a replacement debit for a refunded
+                                // purchase. Any such discrepancy requires separate financial review.
 
                                 if ($api_response == "successful") {
                                     // GFTAL: a definitive success ends the consecutive-failure streak. Recorded
@@ -117,7 +122,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                     bc_tx_failure_record($get_transaction_data["vendor_id"], $get_transaction_data["username"], 'success', $get_transaction_data["type_alternative"] ?? '', '', (!empty($get_transaction_data["batch_number"]) ? 'bulk' : 'service'));
                                     alterTransaction($requery_reference, "status", $api_response_status);
                                     alterTransaction($requery_reference, "description", $api_response_description);
-                                    $json_response_array = array("ref" => $requery_reference, "status" => "success", "desc" => "Transaction Successful", "response_desc" => $api_response_description);
+                                    $json_response_array = array("ref" => $requery_reference, "status" => "success", "desc" => "Transaction Successful", "response_desc" => (function_exists('bc_mask_provider_names') ? bc_mask_provider_names((string)$api_response_description) : $api_response_description));
                                     $json_response_encode = json_encode($json_response_array, true);
                                 }
 
@@ -126,12 +131,12 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                         // Never downgrade a delivered purchase: a requery that only reports
                                         // "pending" must not turn an already-successful order back into pending.
                                         // A later definitive "failed" reply still reverses it (failure branch).
-                                        $json_response_array = array("ref" => $requery_reference, "status" => "success", "desc" => "Transaction Successful", "response_desc" => $get_transaction_data["description"]);
+                                        $json_response_array = array("ref" => $requery_reference, "status" => "success", "desc" => "Transaction Successful", "response_desc" => (function_exists('bc_mask_provider_names') ? bc_mask_provider_names((string)$get_transaction_data["description"]) : $get_transaction_data["description"]));
                                         $json_response_encode = json_encode($json_response_array, true);
                                     } else {
                                         alterTransaction($requery_reference, "status", $api_response_status);
                                         alterTransaction($requery_reference, "description", $api_response_description);
-                                        $json_response_array = array("ref" => $requery_reference, "status" => "pending", "desc" => "Transaction Pending", "response_desc" => $api_response_description);
+                                        $json_response_array = array("ref" => $requery_reference, "status" => "pending", "desc" => "Transaction Pending", "response_desc" => (function_exists('bc_mask_provider_names') ? bc_mask_provider_names((string)$api_response_description) : $api_response_description));
                                         $json_response_encode = json_encode($json_response_array, true);
                                     }
                                 }
@@ -144,7 +149,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                     // provider failed the transaction late). A duplicate or concurrent requery
                                     // run sees 0 affected rows and skips the credit - previously a
                                     // transaction that stayed pending was refunded again on every run.
-                                    $claim_result = mysqli_query($connection_server, "UPDATE sas_transactions SET status='3' WHERE reference='$requery_reference' AND status IN ('2','1')");
+                                    $claim_result = mysqli_query($connection_server, "UPDATE sas_transactions SET status='3' WHERE $requery_scope AND reference='$requery_reference' AND status IN ('2','1')");
 
                                     // GFTAL: this point is reached only for a DEFINITIVE provider failure (the
                                     // bc_gateway_refund_is_safe() gate above downgrades anything unclassifiable to
@@ -158,7 +163,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                     // it (status 3 normally means "refunded"), so it would stay stuck for
                                     // ever. Claim it - the guard makes that happen exactly once.
                                     if (!$claimed && !bc_refund_already_credited($get_transaction_data["vendor_id"], $get_transaction_data["username"], "Refund", "Refund for Ref:'$requery_reference'")) {
-                                        $stuck_q = mysqli_query($connection_server, "SELECT status FROM sas_transactions WHERE reference='$requery_reference' LIMIT 1");
+                                        $stuck_q = mysqli_query($connection_server, "SELECT status FROM sas_transactions WHERE $requery_scope AND reference='$requery_reference' LIMIT 1");
                                         $stuck_r = $stuck_q ? mysqli_fetch_assoc($stuck_q) : null;
                                         if ($stuck_r && (string)$stuck_r["status"] === '3') {
                                             $claimed = true;

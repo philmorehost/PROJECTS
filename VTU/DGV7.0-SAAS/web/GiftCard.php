@@ -1,8 +1,14 @@
 <?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+
 ob_start();
-session_start();
+bc_secure_session_start();
 include("../func/bc-config.php");
+require_once __DIR__.'/../func/bc-feature-email-otp.php';
+require_once __DIR__.'/../func/bc-feature-action-security.php';
+bc_feature_action_post_guard('giftcard');
 include("../func/bc-giftcard-func.php");
+require_once __DIR__ . '/../func/bc-giftcard-execution.php';
 
 if (!isset($_SESSION["user_session"]) || !isset($get_logged_user_details)) {
     header("Location: Login.php");
@@ -21,6 +27,7 @@ if(!isServiceEnabled('gift_card')){
 // Handle AJAX Actions
 if (isset($_POST['action'])) {
     $action = $_POST['action'];
+    if(bc_giftcard_action_held($action))bc_giftcard_safety_reply();
     $response = ['status' => 'error', 'message' => 'Unknown action'];
 
     if ($action == 'purchase_card') {
@@ -29,67 +36,31 @@ if (isset($_POST['action'])) {
         $pin = $_POST['pin'] ?? '';
         $otp = $_POST['otp'] ?? '';
 
-        if (!verifyUserPIN($pin, $get_logged_user_details)) {
+        if($product_id<1 || !is_finite($amount) || $amount<=0){
+            $response=['status'=>'error','message'=>'Invalid product or positive purchase amount required.'];
+        } elseif (!bc_verify_pin_secure($pin, $get_logged_user_details)) {
             $response = ['status' => 'error', 'message' => 'Invalid Transaction PIN'];
-        } elseif (empty($_SESSION["giftcard_otp"]) || $otp !== $_SESSION["giftcard_otp"]) {
-            $response = ['status' => 'error', 'message' => 'Invalid Email OTP'];
-        } elseif (time() - $_SESSION["giftcard_otp_time"] > 600) {
-            $response = ['status' => 'error', 'message' => 'OTP has expired'];
+        } elseif (($email_error=bc_feature_action_code_check($get_logged_user_details,'giftcard',$otp))!=='') {
+            $response=['status'=>'error','message'=>$email_error];
         } else {
-            $q_p = mysqli_query($connection_server, "SELECT * FROM `sas_vendor_giftcard_products` WHERE vendor_id='$vid' AND reloadly_product_id='$product_id' AND status=1 LIMIT 1");
-            $product = mysqli_fetch_assoc($q_p);
-
-            if (!$product) {
-                $response = ['status' => 'error', 'message' => 'Product not found or inactive.'];
+            bc_feature_action_code_consume('giftcard');
+            $gcRes = bc_gc_execute_purchase((int)$vid, $get_logged_user_details, $product_id, $amount, (string)($_POST['request_key'] ?? ''));
+            if (!empty($gcRes['ok'])) {
+                unset($_SESSION["giftcard_otp"]);
+                $response = ['status' => 'success', 'message' => 'Gift card order queued (' . $gcRes['reference'] . '). Check "My Cards" once fulfilled.', 'reference' => $gcRes['reference']];
             } else {
-                $rate = getLiveExchangeRate($product['currency_code'] ?: 'USD', 'NGN', $vid, 'gift-card');
-                $qv = mysqli_query($connection_server, "SELECT giftcard_fee_percent FROM sas_vendors WHERE id='$vid' LIMIT 1");
-                $vendor_fee_percent = (float)(mysqli_fetch_assoc($qv)['giftcard_fee_percent'] ?? 0);
-
-                $cost_ngn = $amount * $rate;
-                $total_markup_percent = (float)$product['vendor_markup'] + $vendor_fee_percent;
-                $final_price_ngn = $cost_ngn + ($cost_ngn * ($total_markup_percent / 100));
-
-                if ($get_logged_user_details['balance'] < $final_price_ngn) {
-                    $response = ['status' => 'error', 'message' => 'Insufficient wallet balance.'];
-                } else {
-                    $token = getReloadlyAccessToken($vid);
-                    $order = placeReloadlyOrder($token, $product_id, $amount, 1, $get_logged_user_details['email']);
-
-                    if ($order && isset($order['status']) && $order['status'] == 'SUCCESSFUL') {
-                        $tx_id = mysqli_real_escape_string($connection_server, $order['transactionId']);
-                        $p_name = mysqli_real_escape_string($connection_server, $product['product_name']);
-                        $reference = "GC_" . time() . "_" . rand(100, 999);
-
-                        chargeUser("debit", "giftcard_".$product_id, "Gift Card Purchase", $reference, $tx_id, $final_price_ngn, $final_price_ngn, "Gift Card Purchase: " . $p_name, "WEB", $_SERVER["HTTP_HOST"], 1);
-
-                        $raw_code = $order['product']['code'] ?? 'CODE-' . rand(1000, 9999);
-                        $card_pin = mysqli_real_escape_string($connection_server, $order['product']['pin'] ?? '');
-                        $card_code = mysqli_real_escape_string($connection_server, encryptGiftCode($raw_code, $vid));
-
-                        mysqli_query($connection_server, "INSERT INTO `sas_giftcard_inventory`
-                            (vendor_id, reloadly_tx_id, reloadly_product_id, product_name, card_code, card_pin, face_value, currency_code, current_owner_id, source)
-                            VALUES ('$vid', '$tx_id', '$product_id', '$p_name', '$card_code', '$card_pin', '$amount', '".$product['currency_code']."', '$user_id', 'api')");
-
-                        unset($_SESSION["giftcard_otp"]);
-                        $response = ['status' => 'success', 'message' => 'Purchase successful! Check "My Cards" for your code.'];
-                    } else {
-                        $response = ['status' => 'error', 'message' => $order['message'] ?? 'API Error. Please try again later.'];
-                    }
-                }
+                $code = (string)($gcRes['code'] ?? 'unavailable');
+                $response = ['status' => 'error', 'code' => strtoupper($code), 'message' => 'Gift card purchase refused (' . $code . ').'];
             }
         }
     } elseif ($action == 'send_otp') {
-        $otp = generateOTP();
-        $_SESSION["giftcard_otp"] = $otp;
-        $_SESSION["giftcard_otp_time"] = time();
-        $subject = "Gift Card Purchase OTP";
-        $body = "Your verification code for gift card purchase is: <b>$otp</b>. Expires in 10 minutes.";
-        sendVendorEmail($get_logged_user_details["email"], $subject, $body);
-        $response = ['status' => 'success', 'message' => 'OTP sent to your email'];
+        require_once __DIR__.'/../func/bc-feature-email-otp.php';
+        header('Content-Type: application/json; charset=UTF-8');header('Cache-Control: no-store');
+        echo json_encode(bc_feature_email_otp($get_logged_user_details,'giftcard'));exit;
     } elseif ($action == 'list_for_sale') {
         $card_id = (int)$_POST['card_id'];
         $price = (float)$_POST['price'];
+        if($card_id<1 || !is_finite($price) || $price<=0){header('Content-Type: application/json');echo json_encode(['status'=>'error','message'=>'A positive sale price is required.']);exit;}
         mysqli_query($connection_server, "UPDATE `sas_giftcard_inventory` SET is_for_sale=1, sale_price_ngn='$price' WHERE id='$card_id' AND current_owner_id='$user_id' AND vendor_id='$vid'");
         $response = ['status' => 'success', 'message' => 'Card listed on marketplace.'];
     } elseif ($action == 'cancel_listing') {
@@ -101,7 +72,7 @@ if (isset($_POST['action'])) {
         $recipient_user = mysqli_real_escape_string($connection_server, $_POST['recipient']);
         $pin = $_POST['pin'] ?? '';
 
-        if (!verifyUserPIN($pin, $get_logged_user_details)) {
+        if (!bc_verify_pin_secure($pin, $get_logged_user_details)) {
             $response = ['status' => 'error', 'message' => 'Invalid Transaction PIN'];
         } else {
             $q_r = mysqli_query($connection_server, "SELECT id FROM sas_users WHERE (username='$recipient_user' OR email='$recipient_user') AND vendor_id='$vid' LIMIT 1");
@@ -120,30 +91,15 @@ if (isset($_POST['action'])) {
         $card_id = (int)$_POST['card_id'];
         $pin = $_POST['pin'] ?? '';
 
-        if (!verifyUserPIN($pin, $get_logged_user_details)) {
+        if (!bc_verify_pin_secure($pin, $get_logged_user_details)) {
             $response = ['status' => 'error', 'message' => 'Invalid Transaction PIN'];
         } else {
-            $q_c = mysqli_query($connection_server, "SELECT * FROM `sas_giftcard_inventory` WHERE id='$card_id' AND is_for_sale=1 AND vendor_id='$vid' LIMIT 1");
-            $card = mysqli_fetch_assoc($q_c);
-
-            if (!$card || $card['current_owner_id'] == $user_id) {
-                $response = ['status' => 'error', 'message' => 'Invalid trade.'];
+            $p2pRes = bc_gc_execute_p2p_buy((int)$vid, $get_logged_user_details, $card_id, (string)($_POST['request_key'] ?? ''));
+            if (!empty($p2pRes['ok'])) {
+                $response = ['status' => 'success', 'message' => 'P2P Trade completed! The card is now in your wallet.', 'reference' => $p2pRes['reference'] ?? ''];
             } else {
-                $qv = mysqli_query($connection_server, "SELECT giftcard_fee_percent FROM sas_vendors WHERE id='$vid' LIMIT 1");
-                $vendor_fee_percent = (float)(mysqli_fetch_assoc($qv)['giftcard_fee_percent'] ?? 0);
-                $total_buyer_cost_ngn = (float)$card['sale_price_ngn'] * (1 + ($vendor_fee_percent / 100));
-
-                if (holdP2PFunds($username, $total_buyer_cost_ngn)) {
-                    mysqli_query($connection_server, "INSERT INTO `sas_p2p_trades` (vendor_id, seller_id, buyer_id, card_id, amount_ngn, fee_ngn, status)
-                        VALUES ('$vid', '".$card['current_owner_id']."', '$user_id', '$card_id', '".$card['sale_price_ngn']."', '".($total_buyer_cost_ngn - $card['sale_price_ngn'])."', 'funded')");
-                    if (releaseP2PFunds(mysqli_insert_id($connection_server))) {
-                        $response = ['status' => 'success', 'message' => 'P2P Trade completed!'];
-                    } else {
-                        $response = ['status' => 'error', 'message' => 'Funds held but release failed.'];
-                    }
-                } else {
-                    $response = ['status' => 'error', 'message' => 'Insufficient balance.'];
-                }
+                $code = (string)($p2pRes['code'] ?? 'unavailable');
+                $response = ['status' => 'error', 'code' => strtoupper($code), 'message' => 'P2P trade failed (' . $code . ').'];
             }
         }
     }
@@ -176,15 +132,12 @@ $installed_products = mysqli_query($connection_server, $sql_products);
 $my_cards = mysqli_query($connection_server, "SELECT * FROM `sas_giftcard_inventory` WHERE vendor_id='$vid' AND current_owner_id='$user_id' ORDER BY id DESC");
 $p2p_listings = mysqli_query($connection_server, "SELECT i.*, u.username as seller_name FROM `sas_giftcard_inventory` i JOIN sas_users u ON i.current_owner_id = u.id WHERE i.vendor_id='$vid' AND i.is_for_sale=1 AND i.current_owner_id != '$user_id'");
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title>Gift Card Hub | <?php echo $get_all_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
+?>
+<?php
+// Plate app shell: one shared chrome for the signed-in console.
+include_once(__DIR__ . "/../func/bc-plate-app.php");
+bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
+?>
     <style>
         :root { --primary: <?php echo $vendor_primary_color; ?>; --primary-soft: <?php echo $vendor_primary_color; ?>15; }
         body { background-color: #f4f7f6; font-family: 'Inter', sans-serif; }
@@ -200,7 +153,7 @@ $p2p_listings = mysqli_query($connection_server, "SELECT i.*, u.username as sell
         }
         .balance-hero::after {
             content: ''; position: absolute; bottom: -20%; left: -10%; width: 300px; height: 300px;
-            background: radial-gradient(circle, #6366f1 0%, transparent 70%); opacity: 0.1; filter: blur(50px);
+            background: radial-gradient(circle, var(--brand) 0%, transparent 70%); opacity: 0.1; filter: blur(50px);
         }
         .glass-pill {
             background: rgba(255,255,255,0.05); backdrop-filter: blur(10px);
@@ -211,7 +164,7 @@ $p2p_listings = mysqli_query($connection_server, "SELECT i.*, u.username as sell
         .nav-pills-modern .nav-link {
             border-radius: 1rem; padding: 0.6rem 1.5rem; font-weight: 600; color: #64748b; transition: 0.3s;
         }
-        .nav-pills-modern .nav-link.active { background: var(--primary); color: #fff; box-shadow: 0 4px 12px var(--primary-soft); }
+        .nav-pills-modern .nav-link.active { background: var(--brand); color: var(--brand-fg); box-shadow: 0 4px 12px var(--primary-soft); }
 
         .card-modern { border: none; border-radius: 1.5rem; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); background: #fff; }
         .card-modern:hover { transform: translateY(-5px); box-shadow: 0 15px 35px rgba(0,0,0,0.1); }
@@ -238,9 +191,9 @@ $p2p_listings = mysqli_query($connection_server, "SELECT i.*, u.username as sell
 
         @media (max-width: 768px) { .balance-hero { padding: 2rem 1.5rem; } }
     </style>
-</head>
-<body>
-    <?php include("../func/bc-header.php"); ?>
+<div class="alert alert-warning m-3" role="status">Gift-card purchases and P2P settlement are temporarily paused for safety. Existing cards and history remain available. Do not retry or manually refund existing trades.</div>
+<?php bc_app_sidebar(); ?>
+<?php bc_app_topbar(array("title" => "GIFT CARD HUB", "crumb" => "Home / Gift Card")); ?>
 
     <div class="container-fluid py-4">
         <div class="balance-hero mb-5 shadow-lg">
@@ -309,7 +262,7 @@ $p2p_listings = mysqli_query($connection_server, "SELECT i.*, u.username as sell
                          data-name="<?php echo htmlspecialchars(strtolower($p['product_name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"
                          data-country="<?php echo htmlspecialchars(strtolower($c_name), ENT_QUOTES, 'UTF-8'); ?>"
                          data-currency="<?php echo htmlspecialchars(strtolower($p['currency_code'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
-                        <div class="card card-modern h-100 shadow-sm border-0 p-3" onclick='openPurchaseModal(<?php echo htmlspecialchars(json_encode($p, JSON_INVALID_UTF8_SUBSTITUTE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP), ENT_QUOTES, "UTF-8"); ?>)'>
+                        <div class="card card-modern h-100 shadow-sm border-0 p-3" title="Purchases are paused">
                             <div class="text-center mb-3">
                                 <img src="func/giftcard-image.php?id=<?php echo $p['reloadly_product_id']; ?>"
                                      class="img-fluid rounded-4" style="height: 140px; object-fit: contain;"
@@ -321,7 +274,7 @@ $p2p_listings = mysqli_query($connection_server, "SELECT i.*, u.username as sell
                                     <span class="badge bg-light text-dark border"><?php echo $p['currency_code'] ?: 'USD'; ?></span>
                                     <small class="text-muted fw-bold">Fee: <?php echo (float)$p['vendor_markup']; ?>%</small>
                                 </div>
-                                <button class="btn btn-primary btn-modern w-100 rounded-pill" data-no-lock>Buy Now</button>
+                                <button class="btn btn-primary btn-modern w-100 rounded-pill" data-no-lock disabled>Purchases paused</button>
                             </div>
                         </div>
                     </div>
@@ -408,7 +361,11 @@ $p2p_listings = mysqli_query($connection_server, "SELECT i.*, u.username as sell
                                     <td class="text-center fw-bold"><?php echo $l['currency_code'] . ' ' . (float)$l['face_value']; ?></td>
                                     <td class="text-end fw-bold text-success">₦<?php echo number_format($l['sale_price_ngn'], 2); ?></td>
                                     <td class="px-4 text-end">
-                                        <button class="btn btn-primary btn-sm rounded-pill px-4 fw-bold" data-no-lock onclick='buyP2P(<?php echo (int)$l["id"]; ?>, <?php echo (float)$l["sale_price_ngn"]; ?>, <?php echo htmlspecialchars(json_encode($l["product_name"], JSON_HEX_APOS), ENT_QUOTES); ?>)'>Buy Now</button>
+                                        <?php if (bc_giftcard_execution_enabled()): ?>
+                                        <button class="btn btn-primary btn-sm rounded-pill px-4 fw-bold" onclick="buyP2PCard(<?php echo (int)$l['id']; ?>, <?php echo (float)$l['sale_price_ngn']; ?>)">Buy Now</button>
+                                        <?php else: ?>
+                                        <button class="btn btn-primary btn-sm rounded-pill px-4 fw-bold" data-no-lock disabled title="P2P settlement is paused">P2P paused</button>
+                                        <?php endif; ?>
                                     </td>
                                 </tr>
                                 <?php endwhile; else: ?>
@@ -431,7 +388,7 @@ $p2p_listings = mysqli_query($connection_server, "SELECT i.*, u.username as sell
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body p-4">
-                    <form id="purchaseForm">
+                    <form id="purchaseForm"><?php echo bc_csrf_field(); ?>
                         <input type="hidden" id="p_id" name="product_id">
                         <div class="mb-4">
                             <label class="form-label small fw-bold text-muted text-uppercase">Select Denomination</label>
@@ -446,12 +403,16 @@ $p2p_listings = mysqli_query($connection_server, "SELECT i.*, u.username as sell
                                 <label class="form-label small fw-bold text-muted text-uppercase">Email OTP</label>
                                 <div class="input-group">
                                     <input type="text" name="otp" class="form-control form-control-lg rounded-start-4 border-2 text-center" placeholder="6-digit" required>
-                                    <button type="button" class="btn btn-outline-primary rounded-end-4 border-2" onclick="sendGCOTP(this)">Get</button>
+                                    <button type="button" class="btn btn-outline-primary rounded-end-4 border-2" <?php echo bc_giftcard_execution_enabled() ? '' : 'disabled title="Gift-card purchases are paused"'; ?> data-feature-otp="giftcard" data-otp-endpoint="GiftCard.php" data-csrf="<?php echo htmlspecialchars(bc_generate_csrf_token(),ENT_QUOTES,'UTF-8'); ?>">Get</button>
                                 </div>
                             </div>
                         </div>
                         <div id="calcDisplay"></div>
-                        <button type="submit" class="btn btn-primary w-100 btn-modern py-3 shadow-sm mt-4" data-no-lock>Process Purchase</button>
+                        <?php if (bc_giftcard_execution_enabled()): ?>
+                        <button type="submit" class="btn btn-primary w-100 btn-modern py-3 shadow-sm mt-4">Complete Purchase</button>
+                        <?php else: ?>
+                        <button type="submit" class="btn btn-primary w-100 btn-modern py-3 shadow-sm mt-4" data-no-lock disabled>Purchase paused</button>
+                        <?php endif; ?>
                     </form>
                 </div>
             </div>
@@ -466,7 +427,7 @@ $p2p_listings = mysqli_query($connection_server, "SELECT i.*, u.username as sell
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body p-4">
-                    <form id="transferForm">
+                    <form id="transferForm"><?php echo bc_csrf_field(); ?>
                         <input type="hidden" id="t_card_id" name="card_id">
                         <div class="mb-3">
                             <label class="form-label small fw-bold text-muted">Recipient (Username or Email)</label>
@@ -483,9 +444,11 @@ $p2p_listings = mysqli_query($connection_server, "SELECT i.*, u.username as sell
         </div>
     </div>
 
-    <?php include("../func/bc-footer.php"); ?>
+    <?php bc_app_foot(); ?>
 
-    <script>
+    <meta name="feature-action-csrf" content="<?php echo htmlspecialchars(bc_generate_csrf_token(),ENT_QUOTES,'UTF-8'); ?>">
+<script src="../asset/bc-feature-action.js" defer></script>
+<script>
     const VENDOR_FEE = <?php echo (float)($vendor_fee_percent ?? 0); ?>;
     let currentRate = 1.0;
     let currentCurrency = 'USD';
@@ -585,28 +548,17 @@ $p2p_listings = mysqli_query($connection_server, "SELECT i.*, u.username as sell
         `;
     }
 
-    function sendGCOTP(btn) {
-        btn.disabled = true; btn.innerText = '...';
-        fetch('GiftCard.php', { method: 'POST', body: 'action=send_otp', headers: {'Content-Type': 'application/x-www-form-urlencoded'} })
-        .then(r => r.json()).then(res => {
-            alert(res.message);
-            if(res.status === 'success') {
-                let c = 60; const t = setInterval(() => { btn.innerText = c+'s'; c--; if(c<0){clearInterval(t); btn.innerText='Get'; btn.disabled=false;} }, 1000);
-            } else btn.disabled = false;
-        });
-    }
-
     function listCard(id, defPrice) {
         const price = prompt("Enter Selling Price (NGN):", defPrice);
         if(price) {
-            const fd = new FormData(); fd.append('action', 'list_for_sale'); fd.append('card_id', id); fd.append('price', price);
+            const fd = bcFeatureActionBody(); fd.append('action', 'list_for_sale'); fd.append('card_id', id); fd.append('price', price);
             fetch('GiftCard.php', { method: 'POST', body: fd }).then(r => r.json()).then(res => { alert(res.message); if(res.status=='success') location.reload(); });
         }
     }
 
     function cancelListing(id) {
         if(!confirm('Delist this card?')) return;
-        const fd = new FormData(); fd.append('action', 'cancel_listing'); fd.append('card_id', id);
+        const fd = bcFeatureActionBody(); fd.append('action', 'cancel_listing'); fd.append('card_id', id);
         fetch('GiftCard.php', { method: 'POST', body: fd }).then(r => r.json()).then(res => { alert(res.message); if(res.status=='success') location.reload(); });
     }
 
@@ -614,7 +566,7 @@ $p2p_listings = mysqli_query($connection_server, "SELECT i.*, u.username as sell
         if(!confirm(`Confirm P2P Purchase of ${name} for ₦${price.toLocaleString()}?`)) return;
         const pin = prompt("Enter Transaction PIN:");
         if(pin) {
-            const fd = new FormData(); fd.append('action', 'buy_p2p'); fd.append('card_id', id); fd.append('pin', pin);
+            const fd = bcFeatureActionBody(); fd.append('action', 'buy_p2p'); fd.append('card_id', id); fd.append('pin', pin);
             fetch('GiftCard.php', { method: 'POST', body: fd }).then(r => r.json()).then(res => { alert(res.message); if(res.status=='success') location.reload(); });
         }
     }
@@ -644,3 +596,5 @@ $p2p_listings = mysqli_query($connection_server, "SELECT i.*, u.username as sell
     </script>
 </body>
 </html>
+
+<script src="../asset/bc-feature-email-otp.js" defer></script>

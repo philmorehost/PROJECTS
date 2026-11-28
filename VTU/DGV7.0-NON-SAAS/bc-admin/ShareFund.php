@@ -1,110 +1,28 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
     include("../func/bc-admin-config.php");
         
-    if(isset($_POST["share-fund"])){
-        $pin = mysqli_real_escape_string($connection_server, $_POST['security_pin']);
-        if (empty($get_logged_admin_details['security_pin'])) {
-             $_SESSION['product_purchase_response'] = "Error: Please set your Security PIN in Account Settings first.";
-             header("Location: AccountSettings.php");
-             exit();
-        }
-
-        if (!verifyUserPIN($pin, $get_logged_admin_details)) {
-             $_SESSION['product_purchase_response'] = "Error: Invalid Security PIN.";
-             header("Location: ShareFund.php");
-             exit();
-        }
-
-        $purchase_method = "web";
-        $purchase_method = strtoupper($purchase_method);
-    	$purchase_method_array = array("WEB");
-    	if(in_array($purchase_method, $purchase_method_array)){
-        if($purchase_method === "WEB"){
-            $user = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["user"]))));
-            $type = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["type"]))));
-            $amount = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/","",trim(strip_tags($_POST["amount"]))));
-        }
-
-        $discounted_amount = $amount;
-        $type_alternative = ucwords("wallet ".$type);
-        $reference = substr(str_shuffle("12345678901234567890"), 0, 15);
-        $description = ucwords("account ".$type."ed by admin");
-        if(in_array($type, array("debit"))){
-        	$transType = "debit";
-        }
-        
-        if(in_array($type, array("credit","refund"))){
-        	$transType = "credit";
-        }
-        $get_logged_user_query = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='".$get_logged_admin_details["id"]."' && username='$user' LIMIT 1");
-		if(in_array($type, array("debit","credit","refund"))){
-			if(mysqli_num_rows($get_logged_user_query) == 1){
-				$credit_other_user = chargeOtherUser($user, $transType, $user, ucwords("wallet ".$type), $reference, "", $amount, $discounted_amount, $description, $purchase_method, $_SERVER["HTTP_HOST"], "1");
-				if(in_array($credit_other_user, array("success"))){
-					$json_response_array = array("reference" => $reference, "status" => "success", "desc" => ucwords($user." ".$type."ed with N".$amount." successfully"));
-                	$json_response_encode = json_encode($json_response_array,true);
-				}
-                                                    
-            	if($credit_other_user == "failed"){
-					$json_response_array = array("desc" => "Transaction Failed");
-                	$json_response_encode = json_encode($json_response_array,true);
-             	}		
-			}else{
-				//User not exists
-				$json_response_array = array("desc" => "User not exists");
-				$json_response_encode = json_encode($json_response_array,true);
-			}
-		}else{
-			//Invalid Transaction Type
-			$json_response_array = array("desc" => "Invalid Transaction Type");
-			$json_response_encode = json_encode($json_response_array,true);
-		}
-    }else{
-        //Purchase Method Not specified
-        $json_response_array = array("desc" => "Purchase Method Not specified");
-        $json_response_encode = json_encode($json_response_array,true);
-    }
-        $json_response_decode = json_decode($json_response_encode,true);
-        $_SESSION["product_purchase_response"] = $json_response_decode["desc"];
-        header("Location: ".$_SERVER["REQUEST_URI"]);
-        exit;
-    }
+    require_once __DIR__.'/../func/bc-admin-wallet-adjustment.php';
+    bc_admin_wallet_handle('admin',$get_logged_admin_details);
 ?>
-<!DOCTYPE html>
-<head>
-    <title>Share Fund | <?php echo $get_all_super_admin_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="<?php echo substr($get_all_super_admin_site_details["site_desc"], 0, 160); ?>" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-    
-  <!-- Vendor CSS Files -->
-  <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-  <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-
-  <!-- Template Main CSS File -->
-  <link href="../assets-2/css/style.css" rel="stylesheet">
-
-</head>
-<body>
-	<?php include("../func/bc-admin-header.php"); ?>	
-	 
-  <div class="pagetitle">
-      <h1>SHARE FUND</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="#">Home</a></li>
-          <li class="breadcrumb-item active">Share Fund</li>
-        </ol>
-      </nav>
-    </div><!-- End Page Title -->
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Share Fund | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin"));
+?>
+<style data-pkx="page-redesign">
+/* Modern fintech redesign layer (2026-11) */
+.pk-app__wrap .card{border-radius:20px}
+.pk-app__wrap .card-header{background:linear-gradient(135deg,color-mix(in srgb,var(--brand) 10%,var(--surface)),var(--surface));font-weight:800}
+.pk-app__wrap .table thead th{letter-spacing:.04em;text-transform:uppercase;font-size:.72rem}
+.pk-app__wrap .form-control,.pk-app__wrap .form-select{border-radius:12px}
+.pk-app__wrap .form-label{letter-spacing:.05em}
+.pk-app__wrap .btn{border-radius:12px;font-weight:700}
+.pk-app__wrap .badge{border-radius:999px}
+.pk-app__wrap .nav-pills .nav-link{border-radius:999px;font-weight:700}
+.pk-app__wrap .modal-content{border-radius:20px;overflow:hidden}
+</style>
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => "SHARE FUND", "crumb" => "Home / Share Fund")); ?><!-- End Page Title -->
 
     <section class="section dashboard">
       <div class="row justify-content-center">
@@ -122,7 +40,9 @@
                     </div>
                 </div>
                 <div class="card-body p-4 p-md-5">
-                    <form method="post" action="">
+                    <form method="post" action="" data-admin-wallet>
+                        <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
+                        <?php bc_admin_wallet_fields(); ?>
                         <div class="mb-4">
                             <label class="form-label small fw-bold text-muted text-uppercase mb-2">Recipient Username</label>
                             <div class="input-group input-group-lg">
@@ -185,6 +105,16 @@
                             <div class="form-text text-center mt-2 small">Verify your identity to authorize this transfer.</div>
                         </div>
 
+                        <div class="mb-4">
+                            <label class="form-label small fw-bold text-danger text-uppercase mb-2"><i class="bi bi-phone-lock me-1"></i>Authenticator / Email Code</label>
+                            <div class="input-group input-group-lg">
+                                <input name="otp_code" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="6-digit code" class="form-control text-center fw-bold bg-light border-0" style="letter-spacing: 6px;"/>
+                                <input type="hidden" name="totp_code" value=""/>
+                                <button type="button" data-security-send="send_stepup_code" class="btn btn-outline-danger fw-bold">Email me a code</button>
+                            </div>
+                            <div class="form-text text-center mt-2 small">Enter your authenticator code, or request an email code. Required with your PIN for every credit, debit and refund.</div>
+                        </div>
+
                         <button id="proceedBtn" name="share-fund" type="submit" class="btn btn-primary btn-lg w-100 rounded-4 py-3 fw-bold shadow-sm mb-3" style="pointer-events: none; opacity:0.6;">
                             <i class="bi bi-check2-circle me-2"></i>CONFIRM & PROCESS
                         </button>
@@ -196,7 +126,10 @@
         </div>
       </div>
 
-	<?php include("../func/bc-admin-footer.php"); ?>
 	
-</body>
-</html>
+	
+
+
+
+<script src="../asset/bc-admin-wallet.js"></script>
+<?php bc_adm_foot(array("area" => "admin")); ?>

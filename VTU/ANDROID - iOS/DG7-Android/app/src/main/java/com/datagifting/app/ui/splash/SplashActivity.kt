@@ -13,6 +13,8 @@ import com.datagifting.app.databinding.ActivitySplashBinding
 import com.datagifting.app.ui.MainActivity
 import com.datagifting.app.ui.auth.LoginActivity
 import com.datagifting.app.util.PreferenceManager
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -33,6 +35,7 @@ class SplashActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivitySplashBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        com.datagifting.app.util.BrandTheme.applyNow(this)
 
         // Read the version from the build rather than hardcoding it — the old literal
         // "v1.0.0" never changed when versionName was bumped, so it was 3 releases stale.
@@ -46,6 +49,12 @@ class SplashActivity : AppCompatActivity() {
         }
 
         lifecycleScope.launch {
+            // In parallel with public branding; bounded so offline launch cannot hang on this check.
+            val policyCheck = async {
+                if (prefs.isLoggedIn()) {
+                    try { withTimeoutOrNull(5000) { RetrofitClient.getService().getProfile(mapOf("api_key" to prefs.getApiKey())) } } catch (_: Exception) { }
+                }
+            }
             // Fetch site info to get dynamic branding
             try {
                 val resp = RetrofitClient.getService().getSiteInfo()
@@ -53,6 +62,7 @@ class SplashActivity : AppCompatActivity() {
                     @Suppress("UNCHECKED_CAST")
                     val data = resp.body()?.get("data") as? Map<String, Any>
                     data?.let {
+                        (it["theme"] as? Map<*, *>)?.let { palette -> com.datagifting.app.util.BrandTheme.acceptSiteTheme(org.json.JSONObject(palette)) }
                         // Show the server's brand on the splash so it can be changed from the
                         // admin panel without shipping a new APK. @string/app_name — the brand
                         // compiled into this APK — is the fallback when the server sends none.
@@ -63,27 +73,47 @@ class SplashActivity : AppCompatActivity() {
                         )
                         if (siteTitle != null) binding.tvAppName.text = siteTitle
                         prefs.saveString(com.datagifting.app.util.Constants.KEY_LOGO_URL, it["logo_url"] as? String ?: "")
-                        prefs.saveString(com.datagifting.app.util.Constants.KEY_PRIMARY_COLOR, it["primary_color"] as? String ?: "#0d6efd")
                         val support = it["support"] as? Map<*, *>
                         prefs.saveString(com.datagifting.app.util.Constants.KEY_SUPPORT_EMAIL, support?.get("email") as? String ?: "")
                         prefs.saveString(com.datagifting.app.util.Constants.KEY_SUPPORT_WHATSAPP, support?.get("whatsapp") as? String ?: "")
+                        val services = it["services"] as? Map<*, *>
+                        if (services != null) {
+                            val regFlag = services["registration"]
+                            val regOn = (regFlag as? Number)?.toInt() != 0 && regFlag != false && regFlag?.toString() != "0"
+                            prefs.saveBoolean(com.datagifting.app.util.Constants.KEY_REGISTRATION_ENABLED, regOn)
+                            val resetFlag = services["password_reset"]
+                            val resetOn = (resetFlag as? Number)?.toInt() != 0 && resetFlag != false && resetFlag?.toString() != "0"
+                            prefs.saveBoolean(com.datagifting.app.util.Constants.KEY_PASSWORD_RESET_ENABLED, resetOn)
+                        }
                     }
                 }
             } catch (_: Exception) {}
 
             delay(1000) // Ensure spin animation completes
-            navigateNext()
+            // Revalidate returning sessions before opening cached dashboard UI.
+            val profileResp = policyCheck.await()
+            if (profileResp is retrofit2.Response<*> && profileResp.isSuccessful) {
+                @Suppress("UNCHECKED_CAST")
+                val data = (profileResp.body() as? Map<String, Any>)?.get("data") as? Map<String, Any>
+                if (data != null) com.datagifting.app.util.OnboardingCoordinator.syncFlags(prefs, data)
+            }
+            if (!com.datagifting.app.util.RequiredSetup.route(this@SplashActivity)) navigateNext()
         }
     }
 
     private fun navigateNext() {
-        val target = when {
-            !prefs.isLoggedIn() -> LoginActivity::class.java
+        val intent = when {
+            !prefs.isLoggedIn() -> Intent(this, LoginActivity::class.java)
             // When biometric is enabled, route through LoginActivity so the prompt is shown
-            prefs.getBoolean(com.datagifting.app.util.Constants.KEY_BIOMETRIC_ENABLED, false) -> LoginActivity::class.java
-            else -> MainActivity::class.java
+            prefs.getBoolean(com.datagifting.app.util.Constants.KEY_BIOMETRIC_ENABLED, false) -> {
+                if (prefs.getString(com.datagifting.app.util.Constants.KEY_BIOMETRIC_SESSION_TOKEN).isBlank() && prefs.getApiKey().isNotBlank()) {
+                    prefs.saveString(com.datagifting.app.util.Constants.KEY_BIOMETRIC_SESSION_TOKEN, prefs.getApiKey())
+                }
+                Intent(this, LoginActivity::class.java)
+            }
+            else -> com.datagifting.app.util.OnboardingCoordinator.nextActivityIntent(this, prefs)
         }
-        startActivity(Intent(this, target))
+        startActivity(intent)
         finish()
     }
 }

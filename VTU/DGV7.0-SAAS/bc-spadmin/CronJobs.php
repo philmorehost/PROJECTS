@@ -1,4 +1,6 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 include("../func/bc-spadmin-config.php");
 
 $current_page = "CronJobs.php";
@@ -6,7 +8,7 @@ $current_page = "CronJobs.php";
 // Resolve helper values once for the command snippets below.
 $php_bin = '/usr/bin/php';
 $logs_dir = dirname(__FILE__) . '/../logs';
-$root = dirname(__FILE__) . '/..';
+$root = dirname(__DIR__);
 // A missing redirect target makes the shell abort before it starts PHP. Create the
 // folder when this page is opened, and report failures so generated cron lines do
 // not silently appear to work while their output path is unavailable.
@@ -16,16 +18,10 @@ if ($logs_dir_ready && !file_exists($logs_dir . '/.htaccess')) {
 }
 $logs_dir_writable = $logs_dir_ready && is_writable($logs_dir);
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title>Platform Cron Jobs | Super Admin</title>
-    <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <style>
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Platform Cron Jobs | Super Admin", array("area" => "spadmin"));
+?>
+<style>
         .cron-header { background: linear-gradient(135deg, #0f172a, #1e293b); color: white; border-radius: 1.5rem; padding: 3rem 2rem; position: relative; overflow: hidden; }
         .cron-header::after { content: '⏱️'; position: absolute; right: 5%; top: 50%; transform: translateY(-50%); font-size: 5rem; opacity: 0.1; }
         .code-block { background: #1e293b; color: #f8fafc; border-radius: 0.75rem; padding: 1.1rem 1.25rem; font-family: 'Courier New', Courier, monospace; position: relative; font-size: 0.82rem; border: 1px solid #334155; word-break: break-all; }
@@ -33,10 +29,8 @@ $logs_dir_writable = $logs_dir_ready && is_writable($logs_dir);
         .copy-btn:hover { background: rgba(255,255,255,0.2); }
         .schedule-badge { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.02em; }
     </style>
-</head>
-<body>
-<?php include("../func/bc-spadmin-header.php"); ?>
-<div class="pagetitle"><h1>PLATFORM CRON JOBS</h1></div>
+<?php bc_adm_sidebar(array("area" => "spadmin")); ?>
+<?php bc_adm_topbar(array("area" => "spadmin", "title" => "PLATFORM CRON JOBS", "crumb" => "")); ?>
 
 <section class="section">
     <div class="cron-header mb-4 shadow">
@@ -73,10 +67,11 @@ $logs_dir_writable = $logs_dir_ready && is_writable($logs_dir);
 
                     <!-- Requery -->
                     <div class="mb-4">
-                        <h6 class="fw-bold small text-uppercase d-flex align-items-center gap-2">Cron Requery Processor <span class="badge bg-primary bg-opacity-10 text-primary schedule-badge">Every 1 minute</span></h6>
-                        <p class="text-muted small mb-2">Re-checks pending transactions for every vendor. Detailed run and provider diagnostics are written to <code>logs/requery_queue_report.log</code>; standard output and PHP errors are also appended to <code>logs/requery_queue.log</code>. The report redacts API credentials, email addresses, and long number sequences.</p>
+                        <h6 class="fw-bold small text-uppercase d-flex align-items-center gap-2">Automated Requery — Confirmed Working Launcher <span class="badge bg-primary bg-opacity-10 text-primary schedule-badge">Every 1 minute</span></h6>
+                        <p class="text-muted small mb-2">Confirmed working on the reported installation. Re-checks pending transactions for every vendor. Use the local installation path generated below. Detailed run and provider diagnostics are written to <code>logs/requery_queue_report.log</code>; standard output and PHP errors are also appended to <code>logs/requery_queue.log</code>. The report redacts API credentials, email addresses, and long number sequences. This launcher selects verified PHP CLI (not PHP-CGI) and handles its own output log.</p>
+                        <p class="small">Before scheduling, run <code>/bin/sh <?php echo htmlspecialchars(escapeshellarg($root . '/cron/run_requery_queue.sh'), ENT_QUOTES, 'UTF-8'); ?> --check</code> in Terminal. It must report <code>"ready":true</code>. This checks runtime/log access only; no database or provider calls. Replace the old requery cron entry rather than adding a duplicate.</p>
                         <div class="code-block"><button class="copy-btn" onclick="copyCode(this)">COPY</button>
-                            <code>* * * * * <?php echo $php_bin; ?> <?php echo realpath($root . '/cron/process_requery_queue.php'); ?> &gt;&gt; <?php echo $logs_dir; ?>/requery_queue.log 2&gt;&amp;1</code>
+                            <code>* * * * * /bin/sh <?php echo htmlspecialchars(escapeshellarg($root . '/cron/run_requery_queue.sh'), ENT_QUOTES, 'UTF-8'); ?></code>
                         </div>
                     </div>
 
@@ -140,6 +135,15 @@ $logs_dir_writable = $logs_dir_ready && is_writable($logs_dir);
                         <p class="text-muted small mb-2">Automates vendor subscription status updates and renewals.</p>
                         <div class="code-block"><button class="copy-btn" onclick="copyCode(this)">COPY</button>
                             <code>0 0 * * * <?php echo $php_bin; ?> <?php echo realpath($root . '/cron/check_expirations.php'); ?> &gt;&gt; <?php echo $logs_dir; ?>/subscriptions.log 2&gt;&amp;1</code>
+                        </div>
+                    </div>
+
+                    <!-- API key rotation (§29) -->
+                    <div class="mb-4">
+                        <h6 class="fw-bold small text-uppercase d-flex align-items-center gap-2">API Key Rotation &amp; App Token Cleanup <span class="badge bg-success bg-opacity-10 text-success schedule-badge">Daily at 02:00</span></h6>
+                        <p class="text-muted small mb-2">Regenerates Business developer API keys whose 60-day window has closed (owners are emailed to copy the new key — the key itself is never emailed), stamps a first window on unscheduled legacy keys, rotates Personal app keys daily, and prunes dead app sessions. Without this job, key expiry is not enforced on schedule.</p>
+                        <div class="code-block"><button class="copy-btn" onclick="copyCode(this)">COPY</button>
+                            <code>0 2 * * * <?php echo $php_bin; ?> <?php echo realpath($root . '/func/api-key-rotation-cron.php'); ?> &gt;&gt; <?php echo $logs_dir; ?>/api_keys.log 2&gt;&amp;1</code>
                         </div>
                     </div>
 
@@ -231,6 +235,8 @@ function copyCode(btn) {
 }
 </script>
 
-<?php include("../func/bc-spadmin-footer.php"); ?>
-</body>
-</html>
+
+
+
+
+<?php bc_adm_foot(array("area" => "spadmin")); ?>

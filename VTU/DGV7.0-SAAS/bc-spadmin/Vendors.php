@@ -1,6 +1,62 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
     include("../func/bc-spadmin-config.php");
     
+    // §33/§9+§10: vendor account actions (activate / suspend / delete) and
+    // vendor impersonation ("login as vendor") are POST + CSRF + step-up
+    // only. Approvals and deletes need Security PIN + authenticator/email
+    // code; suspending needs the PIN. A bare GET link can no longer do any
+    // of this.
+    $sec33_gate_ok = false;
+    if (isset($_POST['sec33_send_code'])) {
+        if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+        try{$channels=bc_action_channels('sas_super_admin',$get_logged_spadmin_details);}catch(Throwable $e){$channels=['email'=>false];}
+        $sec33_send_err = !empty($channels['email']) && function_exists('bc_stepup_send_email_otp')
+            ? bc_stepup_send_email_otp(0, (string)$get_logged_spadmin_details['email'], (string)$get_logged_spadmin_details['email'], 'vendor_account_action', 'Vendor Account Action')
+            : 'Verification is unavailable.';
+        if(strtolower($_SERVER['HTTP_X_REQUESTED_WITH']??'')==='xmlhttprequest'){
+            header('Content-Type: application/json; charset=UTF-8');echo json_encode(['status'=>$sec33_send_err===''?'success':'error','message'=>$sec33_send_err===''?'SENT':$sec33_send_err]);exit;
+        }
+        $_SESSION["product_purchase_response"] = $sec33_send_err === '' ? "Verification code sent to your email." : "Error: $sec33_send_err";
+        header("Location: /bc-spadmin/Vendors.php");
+        exit();
+    }
+    if (isset($_POST['sec33_vendor_action'])) {
+        if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+        $sec33_mode = (string)$_POST['sec33_vendor_action'];
+        $sec33_factor = (string)($_POST['sec_factor'] ?? '');
+        $sec33_status = (string)($_POST['account-status'] ?? '');
+        if ($sec33_mode === 'status' && $sec33_status === '2') {
+            $sec33_input = ['pin' => (string)($_POST['sec_pin'] ?? ''), 'otp_code' => (string)($_POST['sec_factor'] ?? ''), 'totp_code' => (string)($_POST['sec_factor'] ?? '')];
+        } else {
+            $sec33_input = ['pin' => (string)($_POST['sec_pin'] ?? ''), 'otp_code' => $sec33_factor, 'totp_code' => $sec33_factor, 'factor_method'=>(string)($_POST['factor_method']??'auto')];
+        }
+        $sec33_err = function_exists('bc_stepup_spadmin_verify')
+            ? bc_stepup_spadmin_verify($get_logged_spadmin_details, $sec33_input, 'vendor_account_action')
+            : 'Verification is unavailable.';
+        if ($sec33_err !== '') {
+            $_SESSION["product_purchase_response"] = "Error: " . $sec33_err;
+            header("Location: /bc-spadmin/Vendors.php");
+            exit();
+        }
+        $sec33_gate_ok = true;
+        if (function_exists('bc_sec_audit')) bc_sec_audit(0, 'spadmin', (string)$get_logged_spadmin_details['email'], 'vendor_' . $sec33_mode . '_action', 'vendor#' . (int)($_POST['account-id'] ?? $_POST['account-log'] ?? 0), $sec33_mode === 'status' ? ('status ' . $sec33_status) : 'impersonation login');
+        if ($sec33_mode === 'status') {
+            $_GET['account-status'] = $_POST['account-status'] ?? '';
+            $_GET['account-id'] = $_POST['account-id'] ?? '';
+            $_GET['account-username'] = $_POST['account-username'] ?? '';
+        } else {
+            $_GET['account-log'] = $_POST['account-log'] ?? '';
+            $_GET['type'] = $_POST['type'] ?? '';
+        }
+    }
+    if (!$sec33_gate_ok && (isset($_GET["account-status"]) || isset($_GET["account-log"]))) {
+        $_SESSION["product_purchase_response"] = "Error: that action now needs the secure confirmation form (PIN + authenticator code).";
+        header("Location: /bc-spadmin/Vendors.php");
+        exit();
+    }
+
     if(isset($_GET["account-status"])){
         $status = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["account-status"])));
         $account_user = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["account-username"])));
@@ -85,7 +141,6 @@
                 if(mysqli_num_rows($get_logged_user_query) == 1){
                     $get_user_info = mysqli_fetch_array($get_logged_user_query);
                     $_SESSION["vendor_email"] = $get_user_info["email"];
-                    $_SESSION["vendor_pass"] = $get_user_info["password"];
                     $_SESSION["admin_to_vendor_redirect_hostname"] = $get_user_info["website_url"];
                 }else{
                     if(mysqli_num_rows($get_logged_user_query) < 1){
@@ -112,9 +167,16 @@
         $_SESSION["product_purchase_response"] = $json_response_decode["desc"];
         if(isset($_SESSION["admin_to_vendor_redirect_hostname"]) && ($_SESSION["admin_to_vendor_redirect_hostname"] == true)){
             $vendors_auth_email = $_SESSION["vendor_email"];
-            $vendors_auth_pass = base64_encode($_SESSION["vendor_pass"]);
             $vendors_url = $_SESSION["admin_to_vendor_redirect_hostname"];
-            $vendors_auth_text = base64_encode($vendors_auth_email.":".$vendors_auth_pass);
+            // One-time, random, 2-minute token instead of base64(email:base64(password)): the old
+            // value was the vendor's real password sitting in a URL (browser history, access logs,
+            // proxies). Only a SHA-256 of this token is stored, and it is burned on first use.
+            $vendor_row_q = mysqli_query($connection_server, "SELECT id FROM sas_vendors WHERE email='" . mysqli_real_escape_string($connection_server, $vendors_auth_email) . "' LIMIT 1");
+            $vendor_row = ($vendor_row_q && mysqli_num_rows($vendor_row_q) === 1) ? mysqli_fetch_assoc($vendor_row_q) : null;
+            $vendors_auth_text = '';
+            if ($vendor_row) {
+                $vendors_auth_text = bc_create_vendor_login_token((int)$vendor_row['id'], (string)($get_logged_spadmin_details['email'] ?? 'superadmin'));
+            }
             //Unset Vendor Session
             unset($_SESSION["vendor_email"]);
             unset($_SESSION["vendor_pass"]);
@@ -123,7 +185,12 @@
             if($type == "manageapi"){
                 $type_manage_api = "&&redirect=MarketPlace.php";
             }
-            header("Location: /bc-spadmin/Vendors.php?vendorUrl=".$vendors_url."&&vendorLogAuth=".$vendors_auth_text.$type_manage_api);
+            if ($vendors_auth_text === '') {
+                $_SESSION["product_purchase_response"] = "Could not create a secure vendor login link. Please try again.";
+                header("Location: /bc-spadmin/Vendors.php");
+                exit();
+            }
+            header("Location: /bc-spadmin/Vendors.php?vendorUrl=".$vendors_url."&&vendorLogToken=".$vendors_auth_text.$type_manage_api);
         }else{
             header("Location: /bc-spadmin/Vendors.php");
         }
@@ -177,38 +244,16 @@
 
     
 ?>
-<!DOCTYPE html>
-<head>
-    <title></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-    
-  <!-- Vendor CSS Files -->
-  <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-  <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/quill/quill.snow.css" rel="stylesheet">
-  <link href="../assets-2/vendor/quill/quill.bubble.css" rel="stylesheet">
-  <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-  <link href="../assets-2/vendor/simple-datatables/style.css" rel="stylesheet">
-
-  <!-- Template Main CSS File -->
-  <link href="../assets-2/css/style.css" rel="stylesheet">
-
-    <?php
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head('', array("area" => "spadmin"));
+?>
+<?php
     	//Redirect To Vendor Page
         $getVendorUrl = isset($_GET["vendorUrl"]) ? mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["vendorUrl"]))) : "";
-    	$getVendorLogAuth = isset($_GET["vendorLogAuth"]) ? mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["vendorLogAuth"]))) : "";
+    	$getVendorLogToken = isset($_GET["vendorLogToken"]) ? (string)$_GET["vendorLogToken"] : "";
         $getRedirectUrl = isset($_GET["redirect"]) ? mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["redirect"]))) : "";
     	
-    	if(isset($_GET["vendorUrl"]) && !empty($getVendorUrl) && isset($_GET["vendorLogAuth"]) && !empty($getVendorLogAuth)){
+    	if(isset($_GET["vendorUrl"]) && !empty($getVendorUrl) && !empty($getVendorLogToken)){
             // Always open the vendor's admin over HTTPS.
             //  * This used to be a hard-coded "http://", so impersonating a vendor from the super admin
             //    dropped the whole vendor session onto plain http - mixed content on a site served over
@@ -222,7 +267,7 @@
             // Nothing usable left (empty or garbage host): open nothing rather than "https:///bc-admin/...",
             // which the browser would resolve against the current host.
             if ($vendor_host !== '') {
-                $vendor_admin_url = 'https://' . $vendor_host . '/bc-admin/Dashboard.php?logVendorAdmin=' . rawurlencode($getVendorLogAuth);
+                $vendor_admin_url = 'https://' . $vendor_host . '/bc-admin/Dashboard.php?logVendorToken=' . rawurlencode($getVendorLogToken);
                 if(isset($_GET["redirect"]) && !empty($getRedirectUrl)){
                     $vendor_admin_url .= '&redirectAdminTo=' . rawurlencode($getRedirectUrl);
                 }
@@ -234,18 +279,10 @@
             }
     	}
     ?>
-</head>
-<body>
-    <?php include("../func/bc-spadmin-header.php"); ?>
-    <div class="pagetitle">
-      <h1>VIEW  VENDORS</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="#">Home</a></li>
-          <li class="breadcrumb-item active">Vendors</li>
-        </ol>
-      </nav>
-    </div><!-- End Page Title -->
+<link href="../assets-2/vendor/quill/quill.snow.css" rel="stylesheet">
+<link href="../assets-2/vendor/quill/quill.bubble.css" rel="stylesheet">
+<?php bc_adm_sidebar(array("area" => "spadmin")); ?>
+<?php bc_adm_topbar(array("area" => "spadmin", "title" => "VIEW  VENDORS", "crumb" => "Home / Vendors")); ?><!-- End Page Title -->
 
     <section class="section dashboard">
       <div class="row">
@@ -300,16 +337,16 @@
                                     <tr>
                                         <td class="ps-3">
                                             <div class="d-flex align-items-center">
-                                                <div class="bg-primary bg-opacity-10 text-dark-primary rounded-circle p-2 me-3 fw-bold small"><?php echo strtoupper(substr($user['firstname'],0,1).substr($user['lastname'],0,1)); ?></div>
+                                                <div class="bg-primary bg-opacity-10 text-dark-primary rounded-circle p-2 me-3 fw-bold small"><?php echo htmlspecialchars((string)strtoupper(substr((string)$user['firstname'],0,1).substr((string)$user['lastname'],0,1)), ENT_QUOTES, 'UTF-8'); ?></div>
                                                 <div>
-                                                    <div class="fw-bold text-dark mb-0"><?php echo $user['firstname'].' '.$user['lastname']; ?></div>
-                                                    <div class="small text-muted"><?php echo $user['email']; ?></div>
+                                                    <div class="fw-bold text-dark mb-0"><?php echo htmlspecialchars((string)($user['firstname'].' '.$user['lastname']), ENT_QUOTES, 'UTF-8'); ?></div>
+                                                    <div class="small text-muted"><?php echo htmlspecialchars((string)$user['email'], ENT_QUOTES, 'UTF-8'); ?></div>
                                                 </div>
                                             </div>
                                         </td>
                                         <td>
                                             <div class="d-flex flex-column">
-                                                <a href="//<?php echo $user['website_url']; ?>" target="_blank" class="small text-decoration-none"><i class="bi bi-link-45deg me-1"></i>Site: <?php echo $user['website_url']; ?></a>
+                                                <a href="//<?php echo htmlspecialchars((string)(function_exists('bc_clean_vendor_domain') ? bc_clean_vendor_domain((string)$user['website_url']) : $user['website_url']), ENT_QUOTES, 'UTF-8'); ?>" target="_blank" class="small text-decoration-none"><i class="bi bi-link-45deg me-1"></i>Site: <?php echo htmlspecialchars((string)$user['website_url'], ENT_QUOTES, 'UTF-8'); ?></a>
                                                 <?php if(!empty($user['access_hash'])): ?>
                                                     <?php $vendor_portal_url = bc_temporary_vendor_portal_url($user['access_hash']); ?>
                                                     <?php if($vendor_portal_url !== ''): ?>
@@ -320,7 +357,7 @@
                                         </td>
                                         <td>
                                             <div class="fw-bold">₦<?php echo number_format($user['balance'],2); ?></div>
-                                            <div class="small text-muted"><?php echo $user['phone_number']; ?></div>
+                                            <div class="small text-muted"><?php echo htmlspecialchars((string)$user['phone_number'], ENT_QUOTES, 'UTF-8'); ?></div>
                                         </td>
                                         <td>
                                             <?php if(!empty($user['bvn'])): ?>
@@ -342,15 +379,15 @@
                                             if($expired): ?>
                                                 <span class="badge bg-danger rounded-pill mt-1" style="font-size: 10px;">EXPIRED</span>
                                             <?php else: ?>
-                                                <span class="badge bg-light text-dark border rounded-pill mt-1" style="font-size: 10px;">Expires: <?php echo $user['expiry_date'] ?? 'N/A'; ?></span>
+                                                <span class="badge bg-light text-dark border rounded-pill mt-1" style="font-size: 10px;">Expires: <?php echo htmlspecialchars((string)($user['expiry_date'] ?? 'N/A'), ENT_QUOTES, 'UTF-8'); ?></span>
                                             <?php endif; ?>
                                         </td>
                                         <td class="text-end pe-3">
                                             <div class="btn-group btn-group-sm">
-                                                <a href="VendorEdit.php?vendorID=<?php echo $user['id']; ?>" class="btn btn-outline-primary" title="Edit"><i class="bi bi-pencil"></i></a>
-                                                <button onclick="loginVendorAccount('<?php echo $user['id']; ?>', '<?php echo $user['email']; ?>')" class="btn btn-outline-warning" title="Login"><i class="bi bi-box-arrow-in-right"></i></button>
-                                                <a href="ManageVendorSubscription.php?id=<?php echo $user['id']; ?>" class="btn btn-outline-info" title="Billing"><i class="bi bi-credit-card"></i></a>
-                                                <button onclick="updateVendorAccountStatus('2','<?php echo $user['id']; ?>','<?php echo $user['email']; ?>')" class="btn btn-outline-danger" title="Suspend"><i class="bi bi-slash-circle"></i></button>
+                                                <a href="VendorEdit.php?vendorID=<?php echo (int)$user['id']; ?>" class="btn btn-outline-primary" title="Edit"><i class="bi bi-pencil"></i></a>
+                                                <button onclick="loginVendorAccount('<?php echo (int)$user['id']; ?>', '<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-warning" title="Login"><i class="bi bi-box-arrow-in-right"></i></button>
+                                                <a href="ManageVendorSubscription.php?id=<?php echo (int)$user['id']; ?>" class="btn btn-outline-info" title="Billing"><i class="bi bi-credit-card"></i></a>
+                                                <button onclick="updateVendorAccountStatus('2','<?php echo (int)$user['id']; ?>','<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-danger" title="Suspend"><i class="bi bi-slash-circle"></i></button>
                                             </div>
                                         </td>
                                     </tr>
@@ -374,12 +411,12 @@
                                     <?php while($user = mysqli_fetch_assoc($get_inactive_user_details)): ?>
                                     <tr>
                                         <td class="ps-3">
-                                            <div class="fw-bold text-dark mb-0"><?php echo $user['firstname'].' '.$user['lastname']; ?></div>
-                                            <div class="small text-muted"><?php echo $user['email']; ?></div>
+                                            <div class="fw-bold text-dark mb-0"><?php echo htmlspecialchars((string)($user['firstname'].' '.$user['lastname']), ENT_QUOTES, 'UTF-8'); ?></div>
+                                            <div class="small text-muted"><?php echo htmlspecialchars((string)$user['email'], ENT_QUOTES, 'UTF-8'); ?></div>
                                         </td>
                                         <td>
                                             <div class="d-flex flex-column">
-                                                <div class="small fw-bold"><?php echo $user['website_url']; ?></div>
+                                                <div class="small fw-bold"><?php echo htmlspecialchars((string)$user['website_url'], ENT_QUOTES, 'UTF-8'); ?></div>
                                                 <?php if(!empty($user['access_hash'])): ?>
                                                     <?php $vendor_portal_url = bc_temporary_vendor_portal_url($user['access_hash']); ?>
                                                     <?php if($vendor_portal_url !== ''): ?>
@@ -395,11 +432,11 @@
                                                 <span class="badge bg-warning bg-opacity-10 text-warning border">Suspended</span>
                                             <?php endif; ?>
                                         </td>
-                                        <td class="small"><?php echo $user['expiry_date'] ?? 'N/A'; ?></td>
+                                        <td class="small"><?php echo htmlspecialchars((string)($user['expiry_date'] ?? 'N/A'), ENT_QUOTES, 'UTF-8'); ?></td>
                                         <td class="text-end pe-3">
                                             <div class="btn-group btn-group-sm">
-                                                <a href="VendorEdit.php?vendorID=<?php echo $user['id']; ?>" class="btn btn-outline-primary" title="Edit/Renew"><i class="bi bi-pencil"></i></a>
-                                                <button onclick="updateVendorAccountStatus('1','<?php echo $user['id']; ?>','<?php echo $user['email']; ?>')" class="btn btn-outline-success" title="Activate"><i class="bi bi-check-circle"></i></button>
+                                                <a href="VendorEdit.php?vendorID=<?php echo (int)$user['id']; ?>" class="btn btn-outline-primary" title="Edit/Renew"><i class="bi bi-pencil"></i></a>
+                                                <button onclick="updateVendorAccountStatus('1','<?php echo (int)$user['id']; ?>','<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-success" title="Activate"><i class="bi bi-check-circle"></i></button>
                                             </div>
                                         </td>
                                     </tr>
@@ -426,12 +463,12 @@
                                     <?php while($user = mysqli_fetch_assoc($get_deleted_user_details)): ?>
                                     <tr>
                                         <td class="ps-3">
-                                            <div class="fw-bold text-dark mb-0"><?php echo $user['firstname'].' '.$user['lastname']; ?></div>
-                                            <div class="small text-muted"><?php echo $user['email']; ?></div>
+                                            <div class="fw-bold text-dark mb-0"><?php echo htmlspecialchars((string)($user['firstname'].' '.$user['lastname']), ENT_QUOTES, 'UTF-8'); ?></div>
+                                            <div class="small text-muted"><?php echo htmlspecialchars((string)$user['email'], ENT_QUOTES, 'UTF-8'); ?></div>
                                         </td>
                                         <td>
                                             <div class="d-flex flex-column">
-                                                <div class="small fw-bold"><?php echo $user['website_url']; ?></div>
+                                                <div class="small fw-bold"><?php echo htmlspecialchars((string)$user['website_url'], ENT_QUOTES, 'UTF-8'); ?></div>
                                                 <?php if(!empty($user['access_hash'])): ?>
                                                     <?php $vendor_portal_url = bc_temporary_vendor_portal_url($user['access_hash']); ?>
                                                     <?php if($vendor_portal_url !== ''): ?>
@@ -440,9 +477,9 @@
                                                 <?php endif; ?>
                                             </div>
                                         </td>
-                                        <td class="small text-muted"><?php echo $user['reg_date']; ?></td>
+                                        <td class="small text-muted"><?php echo htmlspecialchars((string)$user['reg_date'], ENT_QUOTES, 'UTF-8'); ?></td>
                                         <td class="text-end pe-3">
-                                            <button onclick="updateVendorAccountStatus('1','<?php echo $user['id']; ?>','<?php echo $user['email']; ?>')" class="btn btn-outline-success btn-sm px-3 rounded-pill">Restore</button>
+                                            <button onclick="updateVendorAccountStatus('1','<?php echo (int)$user['id']; ?>','<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-success btn-sm px-3 rounded-pill">Restore</button>
                                         </td>
                                     </tr>
                                     <?php endwhile; ?>
@@ -467,8 +504,46 @@
       </div>
     </section>
 
-    <?php include("../func/bc-spadmin-footer.php"); ?>
     
+    
+
+    <!-- §33: step-up confirmation for vendor account actions -->
+    <div class="modal fade" id="sec33VendorModal" tabindex="-1" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <form method="post" class="modal-content rounded-4 border-0">
+          <div class="modal-header border-0"><h5 class="modal-title fw-bold" id="sec33VendorModalTitle">Confirm action</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+          <div class="modal-body">
+            <?php echo function_exists('bc_csrf_field') ? bc_csrf_field() : ''; ?>
+            <input type="hidden" name="sec33_vendor_action" id="sec33Mode" value="status">
+            <input type="hidden" name="account-status" id="sec33Status" value="">
+            <input type="hidden" name="account-id" id="sec33Id" value="">
+            <input type="hidden" name="account-username" id="sec33User" value="">
+            <input type="hidden" name="account-log" id="sec33Log" value="">
+            <input type="hidden" name="type" id="sec33Type" value="">
+            <p class="text-muted small" id="sec33VendorModalText"></p>
+            <div class="mb-3"><label class="form-label small fw-bold text-muted">SECURITY PIN</label><input type="password" name="sec_pin" class="form-control rounded-3" required autocomplete="off"></div>
+            <div class="mb-1"><label class="form-label small fw-bold text-muted">AUTHENTICATOR / EMAIL CODE <span class="fw-normal">(not needed to suspend)</span></label><input name="sec_factor" class="form-control rounded-3" placeholder="6-digit code"></div>
+            <select name="factor_method" class="form-select"><option value="auto">Policy default</option><option value="email">Email OTP</option><option value="google">Google Authenticator</option></select><button type="button" data-security-send="sec33_send_code" class="btn btn-link btn-sm p-0">Send code</button><p data-wallet-status role="status" aria-live="polite"></p>
+          </div>
+          <div class="modal-footer border-0"><button type="button" class="btn btn-outline-secondary rounded-pill" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-danger rounded-pill px-4 fw-bold" id="sec33VendorModalBtn">Confirm</button></div>
+        </form>
+      </div>
+    </div>
+    <script>
+    function sec33OpenVendorModal(mode, status, id, email, title, text, btn, type) {
+        document.getElementById('sec33Mode').value = mode;
+        document.getElementById('sec33Status').value = status || '';
+        document.getElementById('sec33Id').value = id || '';
+        document.getElementById('sec33User').value = email || '';
+        document.getElementById('sec33Log').value = mode === 'log' ? (id || '') : '';
+        document.getElementById('sec33Type').value = type || '';
+        document.getElementById('sec33VendorModalTitle').textContent = title;
+        document.getElementById('sec33VendorModalText').textContent = text;
+        document.getElementById('sec33VendorModalBtn').textContent = btn;
+        new bootstrap.Modal(document.getElementById('sec33VendorModal')).show();
+    }
+    </script>
+
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script>
     function loginVendorAccount(id, email) {
@@ -482,7 +557,7 @@
             cancelButtonColor: '#6c757d'
         }).then((result) => {
             if (result.isConfirmed) {
-                window.location.href = `Vendors.php?account-log=${id}`;
+                sec33OpenVendorModal('log', '', id, email, 'Login as vendor?', `You will be logged into ${email}'s dashboard. This needs your PIN + authenticator code and is audited.`, 'Login as vendor');
             }
         });
     }
@@ -505,10 +580,12 @@
             cancelButtonColor: '#6c757d'
         }).then((result) => {
             if (result.isConfirmed) {
-                window.location.href = `Vendors.php?account-status=${status}&account-id=${id}&account-username=${email}`;
+                sec33OpenVendorModal('status', status, id, email, config.title, config.text + ' This needs your Security PIN (plus an authenticator code to activate or delete) and is audited.', config.btn);
             }
         });
     }
     </script>
-</body>
-</html>
+
+
+<script src="../asset/bc-admin-wallet.js"></script>
+<?php bc_adm_foot(array("area" => "spadmin")); ?>

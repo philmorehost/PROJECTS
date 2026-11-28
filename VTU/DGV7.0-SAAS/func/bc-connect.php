@@ -1,4 +1,11 @@
 <?php
+    require_once __DIR__ . "/bc-retired-vtu-providers.php";
+    bc_retired_vtu_block_http_route();
+    if (PHP_SAPI !== 'cli' && preg_match('~/(?:tests|scratch)/|/(?:test[^/]*|mtn)\.php$~i', (string)($_SERVER['SCRIPT_NAME'] ?? ''))) {
+        http_response_code(403); exit('Development tools are not web endpoints.');
+    }
+
+
     // ─── JSON purity for API / app clients ───────────────────────────────────────
     // The mobile apps parse every /web/api/* response as JSON. Every other API surface in
     // this codebase already guards against stray output: web/guest-api/guest-bootstrap.php
@@ -13,7 +20,12 @@
         stripos($_SERVER['SCRIPT_NAME'] ?? '', '/web/api/') !== false ||
         isset($_SERVER['HTTP_X_APP_SOURCE'])
     );
-    if ($bc_connect_is_api_client) {
+    $bc_connect_is_json_request = (
+        $bc_connect_is_api_client ||
+        strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest' ||
+        stripos((string)($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json') !== false
+    );
+    if ($bc_connect_is_json_request) {
         // Errors are still raised and logged; only the on-screen output is suppressed.
         @ini_set('display_errors', '0');
         @ini_set('html_errors', '0');
@@ -121,11 +133,36 @@
 
     // Now include functions that may depend on $connection_server
     include_once(__DIR__ . "/bc-func.php");
+    // Security utilities (CSRF, rate limiting, OTP, one-time login tokens, PIN throttling).
+    // /web/api/* only includes bc-connect.php, so the helpers must live here rather than only
+    // in bc-config.php; otherwise the money-moving endpoints could not rate-limit or issue OTPs.
+    include_once(__DIR__ . "/bc-security.php");
+    // §29: step-up auth (TOTP + email OTP + PIN), API-key lifecycle, audit log.
+    include_once(__DIR__ . "/bc-stepup.php");
     include_once(__DIR__ . "/bc-gateway.php");
     include_once(__DIR__ . "/bc-remote-vendor.php");
     include_once(__DIR__ . "/bc-bulk-queue.php");
     include_once(__DIR__ . "/bc-mail-queue.php");
     include_once(__DIR__ . "/bc-demo-mode.php");
+    // §35: abuse guard (malicious-vendor / probe detection + automatic blocking).
+    include_once(__DIR__ . "/bc-abuse-guard.php");
+    // DGV7 fintech access policy. The policy file is side-effect free; the gate adds the
+    // schema, app-token and route-decision helpers. Loading them here means /web/api/* (which
+    // includes only bc-connect.php) has the same helpers as web pages.
+    include_once(__DIR__ . "/bc-fintech-policy.php");
+    include_once(__DIR__ . "/bc-fintech-schema.php");
+    include_once(__DIR__ . "/bc-app-token.php");
+    include_once(__DIR__ . "/bc-fintech-gate.php");
+    include_once(__DIR__ . "/bc-gateway-policy.php");
+    include_once(__DIR__ . "/bc-fintech-accounts.php");
+    // DGV7 phase 3 provider adapters. All are side-effect free: they define the
+    // registry, the ledger primitive and the webhook idempotency layer, and refuse
+    // to call anything while the provider specification is unconfigured.
+    include_once(__DIR__ . "/bc-fintech-providers.php");
+    include_once(__DIR__ . "/bc-fintech-ledger.php");
+    include_once(__DIR__ . "/bc-fintech-webhook.php");
+    include_once(__DIR__ . "/bc-fintech-klasha.php");
+    include_once(__DIR__ . "/bc-fintech-flutterwave.php");
 
     // License Verification & Grace Period Logic
     if ($connection_server) {
@@ -225,3 +262,9 @@
 		header("Location: " . $protocol . $non_www . $_SERVER["REQUEST_URI"]);
         exit();
 	}
+require_once __DIR__ . '/bc-onboarding.php';
+require_once __DIR__ . '/bc-enrollment-policy.php';
+if ($connection_server instanceof mysqli) bc_enrollment_session_guard();
+// Enforce SaaS subscription expiry on landing pages, web pages and APIs alike.
+require_once __DIR__ . "/bc-vendor-expiry.php";
+bc_enforce_vendor_expiry($connection_server);

@@ -1,5 +1,15 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../../func/bc-vtu-runtime.php';
+bc_vtu_guard_hop();
+require_once __DIR__ . '/../../func/bc-secure-session.php';
+ bc_secure_session_start();
 //header("Content-Type", "application/json");
+if ((!isset($api_post_info_from_app) || !is_array($api_post_info_from_app)) && ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+	header("Content-Type: application/json");
+	http_response_code(405);
+	echo json_encode(["status" => "failed", "desc" => "Method not allowed"]);
+	exit;
+}
 include_once("../../func/bc-connect.php");
 
 //Select Vendor Table
@@ -11,16 +21,18 @@ if ($select_vendor_table) {
 		$purchase_method = "app";
 		$get_api_post_info = $api_post_info_from_app;
 	} else {
-		$purchase_method = (($_SERVER['HTTP_X_APP_SOURCE'] ?? '') === 'dgv6-android') ? "app" : "api";
+		$purchase_method = "api";
 		$get_api_post_info = json_decode(file_get_contents('php://input'), true);
+		if (!is_array($get_api_post_info)) $get_api_post_info = $_POST;
 	}
 
 	$get_vendor_details = $select_vendor_table;
-	$api_key_sanitized = mysqli_real_escape_string($connection_server, trim(strip_tags($get_api_post_info["api_key"] ?? "")));
+	$api_key_sanitized = mysqli_real_escape_string($connection_server, bc_fintech_api_credential(trim(strip_tags($get_api_post_info["api_key"] ?? "")), $vendor_id));
+$purchase_method = bc_api_is_app_session(isset($api_post_info_from_app) && is_array($api_post_info_from_app)) ? "app" : "api";
 	$get_user_detail_via_apikey = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='" . $get_vendor_details["id"] . "' && api_key='" . $api_key_sanitized . "' LIMIT 1");
 	$get_logged_user_details = mysqli_fetch_array($get_user_detail_via_apikey);
 	if (mysqli_num_rows($get_user_detail_via_apikey) == 1) {
-		if (($get_logged_user_details["api_status"] == 1 || $purchase_method == "app") && $get_logged_user_details["status"] == 1) {
+		if (($get_logged_user_details["api_status"] == 1 || $purchase_method == "app") && (int)$get_logged_user_details["status"] === 1 && empty($get_logged_user_details["is_blocked"])) {
 
 			$_SESSION["user_session"] = $get_logged_user_details["username"];
 			include_once("../func/exam.php");

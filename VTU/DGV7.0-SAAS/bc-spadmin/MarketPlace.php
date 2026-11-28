@@ -1,9 +1,16 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
     include("../func/bc-spadmin-config.php");
     
+    require_once __DIR__ . '/../func/bc-marketplace-catalog.php';
+    $catalog_synced = bc_marketplace_sync_bundled($connection_server);
+
     // Handle Delete Action
-    if (isset($_GET['deleteID']) && is_numeric($_GET['deleteID'])) {
-        $did = (int)$_GET['deleteID'];
+    if (isset($_POST['deleteID']) && is_numeric($_POST['deleteID'])) {
+        if (!function_exists('bc_validate_csrf')) { http_response_code(503); exit('Verification unavailable.'); }
+        bc_validate_csrf();
+        $did = (int)$_POST['deleteID'];
         if (mysqli_query($connection_server, "DELETE FROM sas_api_marketplace_listings WHERE id='$did'")) {
             $_SESSION['product_purchase_response'] = "Marketplace listing removed successfully.";
         } else {
@@ -13,43 +20,13 @@
         exit();
     }
 ?>
-<!DOCTYPE html>
-<head>
-    <title></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-    
-       <!-- Vendor CSS Files -->
-  <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-  <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/quill/quill.snow.css" rel="stylesheet">
-  <link href="../assets-2/vendor/quill/quill.bubble.css" rel="stylesheet">
-  <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-  <link href="../assets-2/vendor/simple-datatables/style.css" rel="stylesheet">
-
-  <!-- Template Main CSS File -->
-  <link href="../assets-2/css/style.css" rel="stylesheet">
-
-</head>
-<body>
-    <?php include("../func/bc-spadmin-header.php"); ?>
-    <div class="pagetitle">
-      <h1>MARKETPLACE</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="#">Home</a></li>
-          <li class="breadcrumb-item active">MarketPlace</li>
-        </ol>
-      </nav>
-    </div><!-- End Page Title -->
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head('', array("area" => "spadmin"));
+?>
+<link href="../assets-2/vendor/quill/quill.snow.css" rel="stylesheet">
+<link href="../assets-2/vendor/quill/quill.bubble.css" rel="stylesheet">
+<?php bc_adm_sidebar(array("area" => "spadmin")); ?>
+<?php bc_adm_topbar(array("area" => "spadmin", "title" => "MARKETPLACE", "crumb" => "Home / MarketPlace")); ?><!-- End Page Title -->
 
     <section class="section dashboard">
         <div class="row g-4">
@@ -74,7 +51,7 @@
                 <style>
                     .product-card { transition: all 0.3s cubic-bezier(.25,.8,.25,1); border: 1px solid #edf2f7; position: relative; }
                     .product-card:hover { transform: translateY(-5px); box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1), 0 8px 10px -6px rgba(0,0,0,0.1) !important; }
-                    .module-icon { width: 60px; height: 60px; background: rgba(13, 110, 253, 0.1); color: #0d6efd; display: flex; align-items: center; justify-content: center; border-radius: 15px; margin-bottom: 20px; }
+                    .module-icon { width: 60px; height: 60px; background: color-mix(in srgb, var(--brand, #0f766e) 12%, transparent); color: var(--brand-ink, var(--brand, #0f766e)); display: flex; align-items: center; justify-content: center; border-radius: 15px; margin-bottom: 20px; }
                     .price-tag { font-size: 1.25rem; font-weight: 800; color: #1a202c; }
                     .status-badge { position: absolute; top: 20px; right: 20px; }
                 </style>
@@ -84,6 +61,8 @@
                         <div class="row align-items-center g-3">
                             <div class="col-md-4">
                                 <h5 class="fw-bold mb-0 text-primary">Marketplace Management</h5>
+                                <p class="small">Bundled API adapters are automatically discovered by category, Private by default. Set Public and a price (0 = free) to offer one. This never activates vendor services.</p>
+                                <?php if (!$catalog_synced) { ?><p role="alert" class="text-danger">Catalogue sync unavailable. Existing listings remain unchanged; retry or check database access.</p><?php } ?>
                                 <p class="text-muted small mb-0">Overview of all service modules for vendors</p>
                             </div>
                             <div class="col-md-5">
@@ -127,7 +106,10 @@
                                         <a href="/bc-spadmin/ApiEdit.php?apiID=<?php echo $listing['id']; ?>" class="btn btn-primary flex-grow-1 rounded-pill fw-bold small"><i class="bi bi-pencil me-1"></i>EDIT</a>
                                         <a href="/bc-spadmin/ApiUpload.php?apiID=<?php echo $listing['id']; ?>" class="btn btn-outline-info flex-grow-1 rounded-pill fw-bold small"><i class="bi bi-upload me-1"></i>FILES</a>
                                     </div>
-                                    <button class="btn btn-outline-danger w-100 rounded-pill fw-bold small" onclick="if(confirm('Are you sure you want to delete this listing?')) window.location.href='MarketPlace.php?deleteID=<?php echo $listing['id']; ?>'"><i class="bi bi-trash me-1"></i>DELETE</button>
+                                    <form method="post" action="MarketPlace.php" onsubmit="return confirm('Remove listing? Bundled adapters are rediscovered automatically; use Private to keep them inactive.');">
+                                        <?php echo bc_csrf_field(); ?>
+                                        <button name="deleteID" value="<?php echo (int)$listing['id']; ?>" class="btn btn-outline-danger w-100 rounded-pill fw-bold small">DELETE</button>
+                                    </form>
                                 </div>
                             </div>
                         </div>
@@ -153,7 +135,8 @@
         </div>
     </section>
 
-    <?php include("../func/bc-spadmin-footer.php"); ?>
     
-</body>
-</html>
+    
+
+
+<?php bc_adm_foot(array("area" => "spadmin")); ?>

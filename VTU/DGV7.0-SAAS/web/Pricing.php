@@ -1,6 +1,8 @@
 <?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+
 if (session_status() === PHP_SESSION_NONE) {
-    session_start();
+    bc_secure_session_start();
 }
 require_once("../func/bc-config.php");
 
@@ -12,66 +14,28 @@ $vendor_id = resolveVendorID();
 
 $is_logged_in = isset($_SESSION["user_session"]) && isset($get_logged_user_details);
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title>Service Pricing | <?php echo $get_all_site_details["site_title"] ?? 'Platform'; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <meta name="description" content="View our competitive pricing and discounts for all VTU services." />
+<?php
+// Plate app shell: one shared chrome for the signed-in console.
+include_once(__DIR__ . "/../func/bc-plate-app.php");
+bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Platform'));
+?>
+<style data-pkx="page-redesign">
+/* Pricing — modern fintech redesign layer (2026-11) */
+.pk-app__wrap .card{border-radius:20px!important}
+.pk-app__wrap .table td,.pk-app__wrap .table th{vertical-align:middle}
+.pk-app__wrap .badge{padding:.4rem .7rem}
+.pk-app__wrap .text-primary{color:var(--brand)!important}
+.pk-app__wrap .d-inline-flex.align-items-center.gap-1{font-weight:700}
+</style>
 
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-
-    <!-- Google Fonts -->
-    <link href="https://fonts.gstatic.com" rel="preconnect">
-    <link href="https://fonts.googleapis.com/css?family=Open+Sans:300,400,600,700|Nunito:300,400,600,700|Poppins:300,400,500,600,700" rel="stylesheet">
-
-    <!-- Vendor CSS Files -->
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-
-    <style>
-        body { background-color: #f8fafc; }
-        .pricing-container { max-width: 1100px; margin: 0 auto; padding: 20px; }
-        .card { border-radius: 1rem; border: none; box-shadow: 0 4px 20px rgba(0,0,0,0.05); }
-        .accordion-item { border: none; margin-bottom: 1rem; border-radius: 1rem !important; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,0.03); }
-        .accordion-button { font-weight: 700; border-radius: 1rem !important; padding: 1.25rem; }
-        .accordion-button:not(.collapsed) { background-color: #f1f5ff; color: var(--primary-color); }
-        .table thead th { background-color: #f8fafc; text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.05em; color: #64748b; border-top: none; }
-        .network-badge { padding: 5px 12px; border-radius: 50px; font-weight: 700; font-size: 0.7rem; }
-        .empty-state { padding: 40px; text-align: center; color: #64748b; }
-        .empty-state i { font-size: 3rem; margin-bottom: 15px; opacity: 0.3; }
-
-        @media (max-width: 768px) {
-            .table-responsive { font-size: 0.85rem; }
-            .pagetitle h1 { font-size: 1.5rem; }
-        }
-    </style>
-</head>
-
-<body>
-    <?php include("../func/bc-header.php"); ?>
-
-    <div class="pricing-container">
-        <div class="pagetitle mb-4">
-            <h1><i class="bi bi-tags-fill me-2 text-primary"></i>Service Pricing & Discounts</h1>
-            <nav>
-                <ol class="breadcrumb">
-                    <li class="breadcrumb-item"><a href="/">Home</a></li>
-                    <li class="breadcrumb-item active">Pricing</li>
-                </ol>
-            </nav>
-        </div>
+<?php bc_app_sidebar(); ?>
+<?php bc_app_topbar(array("title" => "<i class=\"bi bi-tags-fill me-2 text-primary\"></i>Service Pricing & Discounts", "crumb" => "Home / Pricing")); ?>
 
         <div class="alert alert-info border-0 rounded-4 shadow-sm mb-4 d-flex align-items-center">
             <i class="bi bi-info-circle-fill fs-4 me-3"></i>
             <div>
                 <small class="fw-bold d-block">Pricing Transparency</small>
-                <span class="small">Our prices are tiered based on your account level. Smart Users get standard discounts, while Agents and API Vendors enjoy higher profit margins.</span>
+                <span class="small">Our prices are tiered by account type. Personal accounts get standard discounts, while Business accounts enjoy higher profit margins and Developer API access.</span>
             </div>
         </div>
 
@@ -90,11 +54,14 @@ $is_logged_in = isset($_SESSION["user_session"]) && isset($get_logged_user_detai
                             <table class="table table-hover align-middle mb-0">
                                 <thead>
                                     <tr>
-                                        <th>Network</th><th>Smart (%)</th><th>Agent (%)</th><th>API (%)</th>
+                                        <th>Network</th><th>Personal (%)</th><th>Business (%)</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <?php
+                                    // §25 two-tier pricing: Personal keeps the viewer's legacy discount table
+                                    // (Agent/Reseller rates retained), Business uses the API table.
+                                    $pricing_personal_is_agent = (int)($get_logged_user_details["account_level"] ?? 1) === 2;
                                     $has_data = false;
                                     $product_names = array("mtn", "airtel", "9mobile", "glo");
                                     foreach($product_names as $pname) {
@@ -112,15 +79,14 @@ $is_logged_in = isset($_SESSION["user_session"]) && isset($get_logged_user_detai
                                                     $has_data = true;
                                                     echo '<tr>
                                                         <td><span class="badge network-badge bg-dark">'.strtoupper($pname).'</span></td>
-                                                        <td class="fw-bold text-primary">'.toDecimal($d1["val_1"], 2).'%</td>
-                                                        <td class="fw-bold text-success">'.toDecimal($d2["val_1"], 2).'%</td>
+                                                        <td class="fw-bold text-primary">'.toDecimal(($pricing_personal_is_agent ? $d2 : $d1)["val_1"], 2).'%</td>
                                                         <td class="fw-bold text-indigo">'.toDecimal($d3["val_1"], 2).'%</td>
                                                     </tr>';
                                                 }
                                             }
                                         }
                                     }
-                                    if(!$has_data) echo '<tr><td colspan="4" class="empty-state"><i class="bi bi-exclamation-circle"></i><br>Airtime pricing not yet configured. Please contact admin.</td></tr>';
+                                    if(!$has_data) echo '<tr><td colspan="3" class="empty-state"><i class="bi bi-exclamation-circle"></i><br>Airtime pricing not yet configured. Please contact admin.</td></tr>';
                                     ?>
                                 </tbody>
                             </table>
@@ -142,7 +108,7 @@ $is_logged_in = isset($_SESSION["user_session"]) && isset($get_logged_user_detai
                             <table class="table table-hover align-middle mb-0">
                                 <thead>
                                     <tr>
-                                        <th>Network</th><th>Plan</th><th>Type</th><th>Smart</th><th>Agent</th><th>API</th>
+                                        <th>Network</th><th>Plan</th><th>Type</th><th>Personal</th><th>Business</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -179,13 +145,12 @@ $is_logged_in = isset($_SESSION["user_session"]) && isset($get_logged_user_detai
                                                 <td><small class="fw-bold">'.strtoupper($pname).'</small></td>
                                                 <td>'.$name.'</td>
                                                 <td><span class="badge bg-light text-dark border">'.strtoupper(str_replace('-data','',$row['api_type'])).'</span></td>
-                                                <td class="fw-bold">₦'.number_format($row['p1']).'</td>
-                                                <td class="fw-bold">₦'.number_format($row['p2']).'</td>
+                                                <td class="fw-bold">₦'.number_format($pricing_personal_is_agent ? $row['p2'] : $row['p1']).'</td>
                                                 <td class="fw-bold">₦'.number_format($row['p3']).'</td>
                                             </tr>';
                                         }
                                     }
-                                    if(!$has_data) echo '<tr><td colspan="6" class="empty-state"><i class="bi bi-exclamation-circle"></i><br>Data pricing not yet configured. Please contact admin.</td></tr>';
+                                    if(!$has_data) echo '<tr><td colspan="5" class="empty-state"><i class="bi bi-exclamation-circle"></i><br>Data pricing not yet configured. Please contact admin.</td></tr>';
                                     ?>
                                 </tbody>
                             </table>
@@ -207,7 +172,7 @@ $is_logged_in = isset($_SESSION["user_session"]) && isset($get_logged_user_detai
                             <table class="table table-hover align-middle mb-0">
                                 <thead>
                                     <tr>
-                                        <th>Provider</th><th>Package</th><th>Smart</th><th>Agent</th><th>API</th>
+                                        <th>Provider</th><th>Package</th><th>Personal</th><th>Business</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -233,15 +198,14 @@ $is_logged_in = isset($_SESSION["user_session"]) && isset($get_logged_user_detai
                                                     echo '<tr>
                                                         <td><small class="fw-bold">'.strtoupper($pname).'</small></td>
                                                         <td>'.$name.'</td>
-                                                        <td class="fw-bold">₦'.number_format($row['p1']).'</td>
-                                                        <td class="fw-bold">₦'.number_format($row['p2']).'</td>
+                                                        <td class="fw-bold">₦'.number_format($pricing_personal_is_agent ? $row['p2'] : $row['p1']).'</td>
                                                         <td class="fw-bold">₦'.number_format($row['p3']).'</td>
                                                     </tr>';
                                                 }
                                             }
                                         }
                                     }
-                                    if(!$has_data) echo '<tr><td colspan="5" class="empty-state"><i class="bi bi-exclamation-circle"></i><br>Cable TV pricing not yet configured. Please contact admin.</td></tr>';
+                                    if(!$has_data) echo '<tr><td colspan="4" class="empty-state"><i class="bi bi-exclamation-circle"></i><br>Cable TV pricing not yet configured. Please contact admin.</td></tr>';
                                     ?>
                                 </tbody>
                             </table>
@@ -263,7 +227,7 @@ $is_logged_in = isset($_SESSION["user_session"]) && isset($get_logged_user_detai
                             <table class="table table-hover align-middle mb-0">
                                 <thead>
                                     <tr>
-                                        <th>Provider</th><th>Smart (%)</th><th>Agent (%)</th><th>API (%)</th>
+                                        <th>Provider</th><th>Personal (%)</th><th>Business (%)</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -285,15 +249,14 @@ $is_logged_in = isset($_SESSION["user_session"]) && isset($get_logged_user_detai
                                                     $has_data = true;
                                                     echo '<tr>
                                                         <td><small class="fw-bold">'.strtoupper($pname).'</small></td>
-                                                        <td class="text-primary fw-bold">'.toDecimal($d1["val_1"], 2).'%</td>
-                                                        <td class="text-success fw-bold">'.toDecimal($d2["val_1"], 2).'%</td>
+                                                        <td class="text-primary fw-bold">'.toDecimal(($pricing_personal_is_agent ? $d2 : $d1)["val_1"], 2).'%</td>
                                                         <td class="text-indigo fw-bold">'.toDecimal($d3["val_1"], 2).'%</td>
                                                     </tr>';
                                                 }
                                             }
                                         }
                                     }
-                                    if(!$has_data) echo '<tr><td colspan="4" class="empty-state"><i class="bi bi-exclamation-circle"></i><br>Utility pricing not yet configured. Please contact admin.</td></tr>';
+                                    if(!$has_data) echo '<tr><td colspan="3" class="empty-state"><i class="bi bi-exclamation-circle"></i><br>Utility pricing not yet configured. Please contact admin.</td></tr>';
                                     ?>
                                 </tbody>
                             </table>
@@ -317,14 +280,12 @@ $is_logged_in = isset($_SESSION["user_session"]) && isset($get_logged_user_detai
                     <?php if($is_logged_in): ?>
                         <a href="Dashboard.php" class="btn btn-primary btn-lg rounded-pill px-5 fw-bold shadow">Go to Dashboard</a>
                     <?php else: ?>
-                        <a href="Register.php" class="btn btn-primary btn-lg rounded-pill px-5 fw-bold shadow">Create Free Account</a>
+                        <?php if (!function_exists('bc_registration_enabled') || bc_registration_enabled((int)($select_vendor_table["id"] ?? 0))): ?><a href="Register.php" class="btn btn-primary btn-lg rounded-pill px-5 fw-bold shadow">Create Free Account</a><?php endif; ?>
                     <?php endif; ?>
                 </div>
             </div>
         </div>
     </div>
-
-    <?php include("../func/bc-footer.php"); ?>
 
     <script>
         document.addEventListener('DOMContentLoaded', function() {
@@ -362,5 +323,4 @@ $is_logged_in = isset($_SESSION["user_session"]) && isset($get_logged_user_detai
             });
         });
     </script>
-</body>
-</html>
+	<?php bc_app_foot(); ?>

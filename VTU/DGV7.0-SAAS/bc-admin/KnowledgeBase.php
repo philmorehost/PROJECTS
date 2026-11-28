@@ -1,43 +1,15 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
     include("../func/bc-admin-config.php");
 ?>
-<!DOCTYPE html>
-<head>
-    <title>Knowledge Base | <?php echo $get_all_super_admin_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="<?php echo substr($get_all_super_admin_site_details["site_desc"], 0, 160); ?>" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-
-  <!-- Vendor CSS Files -->
-  <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-  <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/quill/quill.snow.css" rel="stylesheet">
-  <link href="../assets-2/vendor/quill/quill.bubble.css" rel="stylesheet">
-  <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-  <link href="../assets-2/vendor/simple-datatables/style.css" rel="stylesheet">
-
-  <!-- Template Main CSS File -->
-  <link href="../assets-2/css/style.css" rel="stylesheet">
-</head>
-<body>
-    <?php include("../func/bc-admin-header.php"); ?>
-
-    <div class="pagetitle">
-      <h1>Knowledge Base</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="Dashboard.php">Home</a></li>
-          <li class="breadcrumb-item active">Knowledge Base</li>
-        </ol>
-      </nav>
-    </div><!-- End Page Title -->
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Knowledge Base | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin"));
+?>
+<link href="../assets-2/vendor/quill/quill.snow.css" rel="stylesheet">
+<link href="../assets-2/vendor/quill/quill.bubble.css" rel="stylesheet">
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => "Knowledge Base", "crumb" => "Home / Knowledge Base")); ?><!-- End Page Title -->
 
     <section class="section dashboard">
       <div class="row g-4">
@@ -50,6 +22,48 @@
             <div class="card-body p-4">
 
               <div class="accordion accordion-flush" id="knowledgeBaseAccordion">
+
+                <!-- Which API is for which service -->
+                <div class="accordion-item">
+                  <h2 class="accordion-header" id="headingApiMap">
+                    <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#collapseApiMap" aria-expanded="true" aria-controls="collapseApiMap">
+                      Which API is for Which Service (Complete API &amp; Linked Page Directory)
+                    </button>
+                  </h2>
+                  <div id="collapseApiMap" class="accordion-collapse collapse show" aria-labelledby="headingApiMap" data-bs-parent="#knowledgeBaseAccordion">
+                    <div class="accordion-body">
+                      <p class="small text-muted mb-3">Use this directory to see which API powers each service, its purpose, where to configure it in <code>bc-admin</code>, and which user page(s) it links to. You can also view the full interactive <a href="SiteMap.php#api-service-directory">Admin Platform Guide &amp; Site Map</a>.</p>
+                      <div class="table-responsive">
+                        <table class="table table-sm table-bordered table-hover align-middle small mb-0">
+                          <thead class="table-light">
+                            <tr>
+                              <th>API / Integration</th>
+                              <th>Service Powered</th>
+                              <th>Purpose</th>
+                              <th>Admin API Page</th>
+                              <th>Linked Page(s)</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <?php foreach (bc_adm_api_directory() as $api_entry): ?>
+                            <tr>
+                              <td class="fw-bold"><?php echo htmlspecialchars($api_entry['api_name'], ENT_QUOTES, 'UTF-8'); ?></td>
+                              <td class="text-primary fw-semibold"><?php echo htmlspecialchars($api_entry['service'], ENT_QUOTES, 'UTF-8'); ?></td>
+                              <td class="text-muted"><?php echo htmlspecialchars($api_entry['purpose'], ENT_QUOTES, 'UTF-8'); ?></td>
+                              <td><a href="<?php echo htmlspecialchars($api_entry['admin_page'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($api_entry['admin_page'], ENT_QUOTES, 'UTF-8'); ?></a> <span class="text-muted">(<?php echo htmlspecialchars($api_entry['admin_section'], ENT_QUOTES, 'UTF-8'); ?>)</span></td>
+                              <td>
+                                <?php foreach ($api_entry['linked_pages'] as $lp): ?>
+                                  <div><a href="<?php echo htmlspecialchars($lp['path'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($lp['label'], ENT_QUOTES, 'UTF-8'); ?></a></div>
+                                <?php endforeach; ?>
+                              </td>
+                            </tr>
+                            <?php endforeach; ?>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                </div>
 
                 <!-- How to order VTU vendor website -->
                 <div class="accordion-item">
@@ -182,6 +196,7 @@
       </div>
     </section>
 
-    <?php include("../func/bc-admin-footer.php"); ?>
-</body>
-</html>
+    
+
+
+<?php bc_adm_foot(array("area" => "admin")); ?>

@@ -26,12 +26,17 @@ if (empty($input)) {
 $api_key   = trim(strip_tags($input["api_key"] ?? ""));
 $fcm_token = trim($input["fcm_token"] ?? "");
 
-if (empty($api_key) || empty($fcm_token)) {
-    echo json_encode(["status" => "error", "message" => "api_key and fcm_token are required"]);
+if (empty($fcm_token)) {
+    echo json_encode(["status" => "error", "message" => "fcm_token is required"]);
     exit;
 }
 
 $vendor_id = (int) resolveVendorID();
+$api_key = bc_fintech_api_credential($api_key, $vendor_id);
+if (empty($api_key)) {
+    echo json_encode(["status" => "error", "message" => "Unauthorized"]);
+    exit;
+}
 
 // Look up user by api_key using a prepared statement
 $stmt = $connection_server->prepare(
@@ -48,6 +53,8 @@ if (!$user_row) {
     exit;
 }
 
+$guard_row=bc_q_row('SELECT * FROM sas_users WHERE vendor_id=? AND api_key=? LIMIT 1',[$vendor_id,$api_key]);
+if ($guard_row) bc_enrollment_api_guard($guard_row);
 $username = $user_row["username"];
 
 // Upsert: insert token or update it if already registered for this user,

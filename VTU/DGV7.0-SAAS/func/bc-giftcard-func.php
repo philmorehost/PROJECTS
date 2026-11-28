@@ -1,24 +1,65 @@
 <?php
+require_once __DIR__.'/bc-giftcard-safety.php';
 /**
  * Reloadly Gift Card API Implementation
  */
 
-function encryptGiftCode($data, $vendor_id) {
+function bc_giftcard_kms_key($vendor_id) {
     global $connection_server;
-    $q = mysqli_query($connection_server, "SELECT print_hub_secret FROM sas_vendors WHERE id='$vendor_id' LIMIT 1");
-    $r = mysqli_fetch_assoc($q);
-    $key = $r['print_hub_secret'] ?? 'GIFT-DEFAULT-KEY';
+    $envKey = trim((string)(getenv('BC_GIFTCARD_KMS_KEY') ?: ''));
+    if ($envKey !== '' && strlen($envKey) >= 32) {
+        return hash('sha256', $envKey . '|vendor:' . (int)$vendor_id, true);
+    }
+    if ($connection_server instanceof mysqli) {
+        $q = mysqli_query($connection_server, "SELECT print_hub_secret FROM sas_vendors WHERE id='" . (int)$vendor_id . "' LIMIT 1");
+        $r = $q ? mysqli_fetch_assoc($q) : null;
+        $vSecret = trim((string)($r['print_hub_secret'] ?? ''));
+        if ($vSecret !== '' && strlen($vSecret) >= 16) {
+            return hash('sha256', $vSecret, true);
+        }
+    }
+    return null;
+}
+
+function encryptGiftCode($data, $vendor_id) {
+    $rawKey = bc_giftcard_kms_key($vendor_id);
+    if ($rawKey !== null) {
+        $iv = random_bytes(12);
+        $tag = '';
+        $ct = openssl_encrypt((string)$data, 'aes-256-gcm', $rawKey, OPENSSL_RAW_DATA, $iv, $tag);
+        if ($ct !== false && strlen($tag) === 16) {
+            return 'v2:' . base64_encode($iv . $tag . $ct);
+        }
+    }
+    if (getenv('BC_GIFTCARD_WORKER_ENABLED') === '1') {
+        throw new RuntimeException('giftcard_kms_key_unconfigured');
+    }
     $iv = openssl_random_pseudo_bytes(openssl_cipher_iv_length('aes-256-cbc'));
-    $encrypted = openssl_encrypt($data, 'aes-256-cbc', $key, 0, $iv);
+    $encrypted = openssl_encrypt($data, 'aes-256-cbc', 'GIFT-DEFAULT-KEY', 0, $iv);
     return base64_encode($encrypted . '::' . $iv);
 }
 
 function decryptGiftCode($data, $vendor_id) {
     global $connection_server;
-    $q = mysqli_query($connection_server, "SELECT print_hub_secret FROM sas_vendors WHERE id='$vendor_id' LIMIT 1");
-    $r = mysqli_fetch_assoc($q);
-    $key = $r['print_hub_secret'] ?? 'GIFT-DEFAULT-KEY';
-    $parts = explode('::', base64_decode($data));
+    $str = (string)$data;
+    if (strpos($str, 'v2:') === 0) {
+        $rawKey = bc_giftcard_kms_key($vendor_id);
+        if ($rawKey === null) return '';
+        $bin = base64_decode(substr($str, 3), true);
+        if (!is_string($bin) || strlen($bin) < 29) return '';
+        $iv = substr($bin, 0, 12);
+        $tag = substr($bin, 12, 16);
+        $ct = substr($bin, 28);
+        $pt = openssl_decrypt($ct, 'aes-256-gcm', $rawKey, OPENSSL_RAW_DATA, $iv, $tag);
+        return $pt === false ? '' : $pt;
+    }
+    $key = 'GIFT-DEFAULT-KEY';
+    if ($connection_server instanceof mysqli) {
+        $q = mysqli_query($connection_server, "SELECT print_hub_secret FROM sas_vendors WHERE id='" . (int)$vendor_id . "' LIMIT 1");
+        $r = $q ? mysqli_fetch_assoc($q) : null;
+        if (!empty($r['print_hub_secret'])) $key = $r['print_hub_secret'];
+    }
+    $parts = explode('::', base64_decode($str));
     if (count($parts) === 2) {
         return openssl_decrypt($parts[0], 'aes-256-cbc', $key, 0, $parts[1]);
     }
@@ -109,38 +150,8 @@ function fetchReloadlyCategories($accessToken) {
 }
 
 function placeReloadlyOrder($accessToken, $productId, $amount, $quantity = 1, $recipientEmail = '') {
-    if (!$accessToken) {
-        return [
-            "status" => "FAILED",
-            "message" => "Invalid or missing API credentials."
-        ];
-    }
-
-    $url = "https://giftcards.reloadly.com/orders";
-
-    $data = [
-        "productId" => $productId,
-        "amount" => $amount,
-        "quantity" => $quantity,
-        "recipientEmail" => $recipientEmail,
-        "customIdentifier" => "GC_" . time()
-    ];
-
-    $ch = curl_init();
-    curl_setopt($ch, CURLOPT_URL, $url);
-    curl_setopt($ch, CURLOPT_POST, true);
-    curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data));
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_HTTPHEADER, [
-        "Authorization: Bearer $accessToken",
-        "Content-Type: application/json",
-        "Accept: application/com.reloadly.giftcards-v1+json"
-    ]);
-
-    $response = curl_exec($ch);
-    curl_close($ch);
-
-    return json_decode($response, true);
+    $hold=bc_giftcard_safety_response();
+    return ['status'=>'FAILED','code'=>$hold['code'],'message'=>$hold['message']];
 }
 
 function getLiveExchangeRate($from_currency, $to_currency = 'NGN', $vendor_id = 0, $product_type = 'generic') {
@@ -168,17 +179,25 @@ function getLiveExchangeRate($from_currency, $to_currency = 'NGN', $vendor_id = 
     // 2. Fetch from API (Multi-provider strategy)
     $api_rate = 0;
 
-    // Provider A: Chimoney (Preferred if available)
-    require_once(__DIR__ . "/api-gateway/chimoney.php");
-    $chimoney_api = getChimoneyDetails($vendor_id);
-    if ($chimoney_api) {
-        $bridge = new ChimoneyBridge($chimoney_api['api_key']);
-        $c_res = $bridge->getExchangeRates();
-        if ($c_res['status'] === 'success' && isset($c_res['data']['data'][$from])) {
-            // Chimoney rates are usually relative to USD. If from is USD, use NGN.
-            // Adjust based on Chimoney's response structure
-            if ($from === 'USD' && isset($c_res['data']['data']['NGN'])) {
-                $api_rate = (float)$c_res['data']['data']['NGN'];
+    // Provider A: the vendor's own ExchangeRate-API key (bc-admin -> Service
+    // Control -> Currency Conversion API). This is what "the API is configured"
+    // means for live conversion: with a key saved, rates come from the keyed
+    // v6 endpoint instead of the shared free one below.
+    if ($api_rate <= 0 && $vendor_id > 0 && function_exists('getVendorOption')) {
+        $fx_api_key = trim((string) getVendorOption($vendor_id, 'fx_api_key', ''));
+        if ($fx_api_key !== '') {
+            $fx_url = "https://v6.exchangerate-api.com/v6/" . urlencode($fx_api_key) . "/latest/" . $from;
+            $fx_ch = curl_init();
+            curl_setopt($fx_ch, CURLOPT_URL, $fx_url);
+            curl_setopt($fx_ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($fx_ch, CURLOPT_TIMEOUT, 5);
+            $fx_response = curl_exec($fx_ch);
+            curl_close($fx_ch);
+            if ($fx_response) {
+                $fx_data = json_decode($fx_response, true);
+                if (isset($fx_data['conversion_rates'][$to])) {
+                    $api_rate = (float)$fx_data['conversion_rates'][$to];
+                }
             }
         }
     }
@@ -236,71 +255,13 @@ function getLiveUSDToNGNRate($vendor_id) {
  * Escrow Engine: Hold Funds
  */
 function holdP2PFunds($username, $amount) {
-    global $connection_server;
-    $u = mysqli_real_escape_string($connection_server, $username);
-    $amt = (float)$amount;
-
-    // Check balance
-    $q = mysqli_query($connection_server, "SELECT balance FROM sas_users WHERE username='$u' LIMIT 1");
-    $r = mysqli_fetch_assoc($q);
-    if($r && $r['balance'] >= $amt){
-        // Move to escrow
-        mysqli_query($connection_server, "UPDATE sas_users SET balance = balance - $amt, pending_escrow = pending_escrow + $amt WHERE username='$u'");
-        return true;
-    }
+    // Never execute the old username-only debit or create new escrow obligations.
+    $GLOBALS['bc_giftcard_failure_code']='GIFTCARD_SETTLEMENT_HOLD';
     return false;
 }
 
-/**
- * Escrow Engine: Release Funds
- */
+/** Existing funded trades require reconciliation, not an automatic release/refund. */
 function releaseP2PFunds($tradeId) {
-    global $connection_server;
-    $tid = (int)$tradeId;
-
-    $q = mysqli_query($connection_server, "SELECT * FROM sas_p2p_trades WHERE id = '$tid' AND status = 'funded'");
-    $trade = mysqli_fetch_assoc($q);
-
-    if ($trade) {
-        $amount = (float)$trade['amount_ngn'];
-        $seller_id = (int)$trade['seller_id'];
-        $buyer_id = (int)$trade['buyer_id'];
-        $card_id = (int)$trade['card_id'];
-        $vid = (int)$trade['vendor_id'];
-
-        // Get Usernames
-        $qs = mysqli_query($connection_server, "SELECT username FROM sas_users WHERE id='$seller_id' LIMIT 1");
-        $qb = mysqli_query($connection_server, "SELECT username FROM sas_users WHERE id='$buyer_id' LIMIT 1");
-        $seller_user = mysqli_fetch_assoc($qs)['username'] ?? "";
-        $buyer_user = mysqli_fetch_assoc($qb)['username'] ?? "";
-
-        // Fee was already calculated and stored in sas_p2p_trades during buy_p2p action
-        $fee = (float)$trade['fee_ngn'];
-        $total_buyer_cost = $amount + $fee;
-
-        // 1. Debit Buyer's Escrow
-        mysqli_query($connection_server, "UPDATE sas_users SET pending_escrow = pending_escrow - $total_buyer_cost WHERE id = '$buyer_id'");
-
-        // 2. Credit Seller's Wallet (using ledger)
-        $finalSellerAmount = $amount;
-        chargeOtherUser($seller_user, "credit", "p2p_sale", "P2P Gift Card Sale", "TRD_".$tid, "INTERNAL", $amount, $finalSellerAmount, "Sale of Gift Card via P2P (Trade ID: $tid)", "WEB", $_SERVER["HTTP_HOST"], 1);
-
-        // 3. Credit Vendor for the Fee
-        mysqli_query($connection_server, "UPDATE sas_vendors SET balance = balance + $fee WHERE id = '$vid'");
-        mysqli_query($connection_server, "INSERT INTO sas_vendor_transactions (vendor_id, product_unique_id, type_alternative, reference, amount, discounted_amount, balance_before, balance_after, description, api_website, status)
-            SELECT '$vid', 'p2p_fee', 'P2P Trade Commission', 'FEE_$tid', '$fee', '$fee', balance - $fee, balance, 'Commission from P2P Gift Card Trade #$tid', '".$_SERVER["HTTP_HOST"]."', '1' FROM sas_vendors WHERE id='$vid'");
-
-        // Record Profit for Platform (Super Admin tracking)
-        mysqli_query($connection_server, "INSERT INTO sas_platform_earnings (vendor_id, amount, source, reference) VALUES ('$vid', '$fee', 'P2P_Giftcard', '$tid')");
-
-        // 4. Transfer Card Ownership
-        mysqli_query($connection_server, "UPDATE sas_giftcard_inventory SET current_owner_id = '$buyer_id', is_for_sale = 0 WHERE id = '$card_id'");
-
-        // 5. Update Trade Status
-        mysqli_query($connection_server, "UPDATE sas_p2p_trades SET status = 'released', released_at = CURRENT_TIMESTAMP WHERE id = '$tid'");
-
-        return true;
-    }
+    $GLOBALS['bc_giftcard_failure_code']='GIFTCARD_SETTLEMENT_HOLD';
     return false;
 }
-?>

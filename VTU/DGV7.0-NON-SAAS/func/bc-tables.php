@@ -16,7 +16,50 @@
 // leaves no marker and the next request runs the file again - everything here is written to be
 // repeatable, which is what makes that safe.
 // To force a full run regardless (installer, debugging): $GLOBALS['bc_tables_force_run'] = true;
-if (!defined('BC_TABLES_VERSION')) define('BC_TABLES_VERSION', '2026.10.29-1');
+if (!defined('BC_TABLES_VERSION')) define('BC_TABLES_VERSION', '2026.11.28-settings-innodb-1');
+
+if (!function_exists('bc_ensure_wallet_transactional_schema')) {
+    function bc_ensure_wallet_transactional_schema($connection_server) {
+        if (!($connection_server instanceof mysqli)) return;
+        @mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_wallet_mutation_events (
+            event_key CHAR(64) NOT NULL PRIMARY KEY, payload_hash CHAR(64) NOT NULL,
+            vendor_id INT UNSIGNED NOT NULL, actor VARCHAR(240) NOT NULL,
+            direction VARCHAR(6) NOT NULL, reference VARCHAR(225) NOT NULL,
+            amount DECIMAL(30,8) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX wallet_event_lookup(vendor_id,reference)
+        ) ENGINE=InnoDB");
+
+        $chk_api_ref = @mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_transactions` LIKE 'api_reference'");
+        if ($chk_api_ref && mysqli_num_rows($chk_api_ref) === 0) {
+            @mysqli_query($connection_server, "ALTER TABLE `sas_transactions` ADD COLUMN api_reference VARCHAR(225) AFTER reference");
+        }
+
+        $wallet_tables = ['sas_users', 'sas_vendors', 'sas_transactions', 'sas_vendor_transactions', 'sas_wallet_mutation_events'];
+        $in_list = "'" . implode("','", $wallet_tables) . "'";
+        $q_eng = @mysqli_query($connection_server, "SELECT TABLE_NAME, ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ($in_list)");
+        if ($q_eng) {
+            $non_innodb = [];
+            while ($r_eng = mysqli_fetch_assoc($q_eng)) {
+                if (strtoupper((string)($r_eng['ENGINE'] ?? '')) !== 'INNODB') {
+                    $non_innodb[] = $r_eng['TABLE_NAME'];
+                }
+            }
+            mysqli_free_result($q_eng);
+            if (!empty($non_innodb)) {
+                $orig_mode = null;
+                $qm = @mysqli_query($connection_server, "SELECT @@SESSION.sql_mode AS m");
+                if ($qm && ($rm = mysqli_fetch_assoc($qm))) $orig_mode = $rm['m'];
+                foreach ($non_innodb as $tbl) {
+                    if (!@mysqli_query($connection_server, "ALTER TABLE `$tbl` ENGINE=InnoDB")) {
+                        if ($orig_mode !== null) @mysqli_query($connection_server, "SET SESSION sql_mode=''");
+                        @mysqli_query($connection_server, "ALTER TABLE `$tbl` ENGINE=InnoDB");
+                        if ($orig_mode !== null) @mysqli_query($connection_server, "SET SESSION sql_mode='" . mysqli_real_escape_string($connection_server, $orig_mode) . "'");
+                    }
+                }
+            }
+        }
+    }
+}
 
 if ($connection_server && empty($GLOBALS['bc_tables_force_run'])) {
     // Two cheap statements instead of hundreds: an options lookup and one data-dictionary probe.
@@ -87,6 +130,8 @@ if ($create_vendor_table) {
         "ussd_access" => "TINYINT(1) NOT NULL DEFAULT 0",
         "support_whatsapp" => "VARCHAR(20) DEFAULT ''",
         "kyc_status" => "INT DEFAULT 0",
+        "email_verified_at" => "DATETIME NULL",
+        "onboarding_compliance_review" => "TEXT NULL",
         "identity_api_enabled" => "TINYINT(1) DEFAULT 0",
         // NULL = inherit the super-admin global default; 1 = this vendor forces login OTP on;
         // 0 = this vendor has opted out (their own account only).
@@ -205,6 +250,27 @@ if ($create_vendor_table) {
     }
 }
 
+//Create Pending Vendors Table
+$create_pending_vendors_table = mysqli_query($connection_server, "
+CREATE TABLE IF NOT EXISTS sas_pending_vendors (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    website_url VARCHAR(255) NOT NULL,
+    email VARCHAR(255) NOT NULL,
+    password VARCHAR(255) NOT NULL,
+    firstname VARCHAR(255) NOT NULL,
+    lastname VARCHAR(255) NOT NULL,
+    phone_number VARCHAR(50) NOT NULL,
+    home_address TEXT NOT NULL,
+    billing_package_id INT NOT NULL,
+    payment_method VARCHAR(50) NOT NULL,
+    payment_status VARCHAR(50) NOT NULL DEFAULT 'pending', -- Added here
+    paystack_reference VARCHAR(255) NULL,
+    status INT NOT NULL DEFAULT 0,
+    reg_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (email),
+    UNIQUE (website_url)) ENGINE=InnoDB");
+
+
 // Add columns to pending vendors as well
 $check_pending_cols = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_pending_vendors");
 if ($check_pending_cols) {
@@ -221,19 +287,36 @@ if ($check_pending_cols) {
         mysqli_query($connection_server, "ALTER TABLE sas_pending_vendors ADD COLUMN daily_payout_limit INT DEFAULT 10");
     }
 
-    if (!in_array('app_base_url', $pending_existing)) {
-        mysqli_query($connection_server, "ALTER TABLE sas_pending_vendors ADD COLUMN app_base_url VARCHAR(255) DEFAULT NULL");
-        mysqli_query($connection_server, "ALTER TABLE sas_pending_vendors ADD COLUMN order_apk TINYINT(1) DEFAULT 0");
-        mysqli_query($connection_server, "ALTER TABLE sas_pending_vendors ADD COLUMN order_ios TINYINT(1) DEFAULT 0");
-        mysqli_query($connection_server, "ALTER TABLE sas_pending_vendors ADD COLUMN order_playstore TINYINT(1) DEFAULT 0");
-        mysqli_query($connection_server, "ALTER TABLE sas_pending_vendors ADD COLUMN order_sms_bridge TINYINT(1) DEFAULT 0");
-        mysqli_query($connection_server, "ALTER TABLE sas_pending_vendors ADD COLUMN domain_registration_fee DECIMAL(10,2) DEFAULT 0");
-        mysqli_query($connection_server, "ALTER TABLE sas_pending_vendors ADD COLUMN total_amount DECIMAL(10,2) DEFAULT 0");
-        mysqli_query($connection_server, "ALTER TABLE sas_pending_vendors ADD COLUMN whmp_domain_id VARCHAR(255) DEFAULT NULL");
-    }
+    // Every column is added on its own. They used to be grouped under "app_base_url is
+    // missing", so a table that already had app_base_url but was missing any of the later
+    // columns never received them - and the add-vendor INSERT, which names every column,
+    // then failed with an unknown-column error while the pre-checks still passed.
+    $pending_column_ddl = [
+        'price_snapshot' => "ALTER TABLE sas_pending_vendors ADD COLUMN price_snapshot TEXT NULL",
+        'payment_evidence' => "ALTER TABLE sas_pending_vendors ADD COLUMN payment_evidence TEXT NULL",
+        'email_verified_at' => "ALTER TABLE sas_pending_vendors ADD COLUMN email_verified_at DATETIME NULL",
+        'business_name' => "ALTER TABLE sas_pending_vendors ADD COLUMN business_name VARCHAR(190) DEFAULT NULL",
+        'business_registration_no' => "ALTER TABLE sas_pending_vendors ADD COLUMN business_registration_no VARCHAR(100) DEFAULT NULL",
+        'compliance_review' => "ALTER TABLE sas_pending_vendors ADD COLUMN compliance_review TEXT NULL",
 
-    if (!in_array('order_sms_bridge', $pending_existing) && in_array('app_base_url', $pending_existing)) {
-        mysqli_query($connection_server, "ALTER TABLE sas_pending_vendors ADD COLUMN order_sms_bridge TINYINT(1) DEFAULT 0 AFTER order_playstore");
+        'app_base_url' => "ALTER TABLE sas_pending_vendors ADD COLUMN app_base_url VARCHAR(255) DEFAULT NULL",
+        'order_apk' => "ALTER TABLE sas_pending_vendors ADD COLUMN order_apk TINYINT(1) DEFAULT 0",
+        'order_ios' => "ALTER TABLE sas_pending_vendors ADD COLUMN order_ios TINYINT(1) DEFAULT 0",
+        'order_playstore' => "ALTER TABLE sas_pending_vendors ADD COLUMN order_playstore TINYINT(1) DEFAULT 0",
+        'order_sms_bridge' => "ALTER TABLE sas_pending_vendors ADD COLUMN order_sms_bridge TINYINT(1) DEFAULT 0",
+        'domain_registration_fee' => "ALTER TABLE sas_pending_vendors ADD COLUMN domain_registration_fee DECIMAL(10,2) DEFAULT 0",
+        'total_amount' => "ALTER TABLE sas_pending_vendors ADD COLUMN total_amount DECIMAL(10,2) DEFAULT 0",
+        'whmp_domain_id' => "ALTER TABLE sas_pending_vendors ADD COLUMN whmp_domain_id VARCHAR(255) DEFAULT NULL",
+    ];
+    foreach ($pending_column_ddl as $pending_column => $pending_ddl) {
+        if (in_array($pending_column, $pending_existing, true)) continue;
+        // AFTER fails when the referenced column is not there yet, so only use it once the
+        // table has been brought up to date by an earlier iteration of this loop.
+        if ($pending_column === 'order_sms_bridge' && in_array('order_playstore', $pending_existing, true)) {
+            $pending_ddl .= ' AFTER order_playstore';
+        }
+        mysqli_query($connection_server, $pending_ddl);
+        $pending_existing[] = $pending_column;
     }
 }
 
@@ -315,26 +398,6 @@ if ($create_domain_extensions_table) {
         mysqli_query($connection_server, "ALTER TABLE `sas_domain_extensions` ADD COLUMN promo_price DECIMAL(10,2) DEFAULT 0.00 AFTER price");
     }
 }
-
-//Create Pending Vendors Table
-$create_pending_vendors_table = mysqli_query($connection_server, "
-CREATE TABLE IF NOT EXISTS sas_pending_vendors (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    website_url VARCHAR(255) NOT NULL,
-    email VARCHAR(255) NOT NULL,
-    password VARCHAR(255) NOT NULL,
-    firstname VARCHAR(255) NOT NULL,
-    lastname VARCHAR(255) NOT NULL,
-    phone_number VARCHAR(50) NOT NULL,
-    home_address TEXT NOT NULL,
-    billing_package_id INT NOT NULL,
-    payment_method VARCHAR(50) NOT NULL,
-    payment_status VARCHAR(50) NOT NULL DEFAULT 'pending', -- Added here
-    paystack_reference VARCHAR(255) NULL,
-    status INT NOT NULL DEFAULT 0,
-    reg_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE (email),
-    UNIQUE (website_url))");
 
 if ($create_pending_vendors_table) {
     $check_pv_addons = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_pending_vendors LIKE 'selected_addons'");
@@ -464,7 +527,8 @@ if ($create_user_table) {
         // turns "mysqli_stmt_get_result(false)" into a fatal TypeError, which surfaced in the apps
         // as "The server returned an error (HTTP 500)" on the Refer and Earn screen.
         "referral_id"            => "VARCHAR(225)",
-        "referral_bonus_awarded" => "TINYINT(1) DEFAULT 0"
+        "referral_bonus_awarded" => "TINYINT(1) DEFAULT 0",
+        "country"                => "VARCHAR(100) NULL DEFAULT NULL"
     ];
     $res = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_users");
     $existing = []; while($r = mysqli_fetch_assoc($res)) $existing[] = $r['Field'];
@@ -819,6 +883,13 @@ $bc_webhook_secret_column = mysqli_query($connection_server, "SHOW COLUMNS FROM 
 if ($bc_webhook_secret_column && mysqli_num_rows($bc_webhook_secret_column) == 0) {
     mysqli_query($connection_server, "ALTER TABLE sas_payment_gateways ADD COLUMN webhook_secret VARCHAR(500) NULL DEFAULT NULL AFTER encrypt_key");
 }
+// One-time migration: gateway processing fees are now auto-loaded per provider, while
+// sas_payment_gateways.percentage holds the vendor markup (0%–1%, default 0.5%).
+$bc_pg_markup_mig = @mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='bc_pg_markup_migrated_v1' LIMIT 1");
+if ($bc_pg_markup_mig && mysqli_num_rows($bc_pg_markup_mig) === 0) {
+    @mysqli_query($connection_server, "UPDATE sas_payment_gateways SET percentage='0.5' WHERE TRIM(COALESCE(percentage,''))='' OR CAST(percentage AS DECIMAL(10,4)) > 1 OR CAST(percentage AS DECIMAL(10,4)) < 0");
+    @mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('bc_pg_markup_migrated_v1', '1') ON DUPLICATE KEY UPDATE option_value='1'");
+}
 
 //Create Bank Transfer Gateway Table
 $create_bank_transfer_gateway_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_bank_transfer_gateways (vendor_id INT UNSIGNED NOT NULL, gateway_name VARCHAR(225) NOT NULL, public_key VARCHAR(500) NOT NULL, secret_key VARCHAR(500) NOT NULL, encrypt_key VARCHAR(500) NOT NULL, transfer_fee VARCHAR(225) NOT NULL, status INT UNSIGNED NOT NULL, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (vendor_id, gateway_name))");
@@ -874,7 +945,7 @@ if ($create_admin_payment_gateway_table) {
         // Also ensure Vendor 1 (default admin) has these records to prevent "Not Found" during user syncs
         $check_v = mysqli_query($connection_server, "SELECT gateway_name FROM sas_payment_gateways WHERE vendor_id='1' AND (LOWER(TRIM(gateway_name))='$g' OR gateway_name LIKE '%$g%') LIMIT 1");
         if ($check_v && mysqli_num_rows($check_v) == 0) {
-            mysqli_query($connection_server, "INSERT INTO sas_payment_gateways (vendor_id, gateway_name, public_key, secret_key, encrypt_key, percentage, status) VALUES ('1', '$g', '', '', '', '0', '2')");
+            mysqli_query($connection_server, "INSERT INTO sas_payment_gateways (vendor_id, gateway_name, public_key, secret_key, encrypt_key, percentage, status) VALUES ('1', '$g', '', '', '', '0.5', '2')");
         }
     }
 }
@@ -1013,8 +1084,12 @@ if ($create_vendor_style_templates_table) {
 $create_spadmin_style_templates_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_spadmin_style_templates (template_name VARCHAR(225) NOT NULL, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
 
 //Create Super Admin Options Table
-$create_super_admin_options_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_super_admin_options (option_name VARCHAR(255) PRIMARY KEY, option_value TEXT)");
+$create_super_admin_options_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_super_admin_options (option_name VARCHAR(255) PRIMARY KEY, option_value TEXT) ENGINE=InnoDB");
 if ($create_super_admin_options_table) {
+    $q_sa_opt_eng = @mysqli_query($connection_server, "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sas_super_admin_options'");
+    if ($q_sa_opt_eng && ($r_sa_opt_eng = mysqli_fetch_assoc($q_sa_opt_eng)) && strtoupper((string)($r_sa_opt_eng['ENGINE'] ?? '')) !== 'INNODB') {
+        @mysqli_query($connection_server, "ALTER TABLE sas_super_admin_options ENGINE=InnoDB");
+    }
     $check_opt = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_options WHERE option_name='print_hub_secret'");
     if (mysqli_num_rows($check_opt) == 0) {
         $sec = md5(uniqid(rand(), true));
@@ -1270,10 +1345,15 @@ if ($create_loyalty_bonus_settings_table) {
 }
 
 //Create Settings Table
-$create_settings_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_settings (id INT NOT NULL AUTO_INCREMENT, vendor_id INT UNSIGNED NOT NULL, setting_name VARCHAR(225) NOT NULL, setting_value VARCHAR(225) NOT NULL, PRIMARY KEY (id))");
+$create_settings_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_settings (id INT NOT NULL AUTO_INCREMENT, vendor_id INT UNSIGNED NOT NULL, setting_name VARCHAR(225) NOT NULL, setting_value VARCHAR(225) NOT NULL, PRIMARY KEY (id)) ENGINE=InnoDB");
 if ($create_settings_table) {
+    $q_set_eng = @mysqli_query($connection_server, "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sas_settings'");
+    if ($q_set_eng && ($r_set_eng = mysqli_fetch_assoc($q_set_eng)) && strtoupper((string)($r_set_eng['ENGINE'] ?? '')) !== 'INNODB') {
+        @mysqli_query($connection_server, "ALTER TABLE sas_settings ENGINE=InnoDB");
+    }
     $check_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_settings WHERE Key_name = 'idx_vendor_setting'");
     if (mysqli_num_rows($check_idx) == 0) {
+        @mysqli_query($connection_server, "DELETE s1 FROM sas_settings s1 INNER JOIN sas_settings s2 ON s1.vendor_id = s2.vendor_id AND s1.setting_name = s2.setting_name AND s1.id < s2.id");
         mysqli_query($connection_server, "ALTER TABLE sas_settings ADD UNIQUE INDEX idx_vendor_setting (vendor_id, setting_name)");
     }
 }
@@ -1806,31 +1886,7 @@ mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS `sas_p2p_messages` 
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 )");
 
-// --- Virtual Card V2 (Chimoney Integration) ---
-
-// 1. Global Virtual Card Products
-mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS `sas_global_virtual_card_products` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `chimoney_product_id` VARCHAR(100) UNIQUE,
-    `name` VARCHAR(255),
-    `currency` VARCHAR(10) DEFAULT 'USD',
-    `description` TEXT,
-    `logo_url` TEXT,
-    `status` TINYINT(1) DEFAULT 1,
-    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-)");
-
-// 2. Vendor Virtual Card Installations & Profit Settings
-mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS `sas_vendor_virtual_card_products` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `vendor_id` INT,
-    `chimoney_product_id` VARCHAR(100),
-    `issuance_profit_usd` DECIMAL(10,2) DEFAULT 0.00,
-    `funding_profit_percent` DECIMAL(10,2) DEFAULT 0.00,
-    `status` TINYINT(1) DEFAULT 1,
-    `date_installed` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE KEY `vendor_vc_product` (`vendor_id`, `chimoney_product_id`)
-)");
+// --- Virtual Card V2 (Flutterwave Integration) ---
 
 // 3. Modern Virtual Card Instances
 mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS `sas_virtual_cards_v2` (
@@ -1838,7 +1894,7 @@ mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS `sas_virtual_cards_
     `vendor_id` INT,
     `username` VARCHAR(100),
     `reference` VARCHAR(100) UNIQUE,
-    `chimoney_card_id` VARCHAR(255),
+    `provider_card_id` VARCHAR(255),
     `card_name` VARCHAR(255),
     `masked_pan` VARCHAR(25),
     `expiry_month` VARCHAR(5),
@@ -1848,12 +1904,24 @@ mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS `sas_virtual_cards_
     `status` ENUM('active', 'frozen', 'terminated') DEFAULT 'active',
     `is_frozen_auto` TINYINT(1) DEFAULT 0,
     `metadata` TEXT,
-    `provider` VARCHAR(50) DEFAULT 'chimoney',
+    `provider` VARCHAR(50) DEFAULT 'flutterwave',
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX (`vendor_id`, `username`),
-    INDEX (`chimoney_card_id`)
+    INDEX (`provider_card_id`)
 )");
+
+// Section 39: the card-id column was named for a retired provider; rename it in
+// place on existing installs (data preserved). New installs already create it as
+// provider_card_id above, so this is a no-op for them.
+$vc2_cols_q = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_virtual_cards_v2`");
+$vc2_existing = array();
+if ($vc2_cols_q) { while ($vc2_r = mysqli_fetch_assoc($vc2_cols_q)) $vc2_existing[] = $vc2_r['Field']; }
+if (in_array('chimoney_card_id', $vc2_existing) && !in_array('provider_card_id', $vc2_existing)) {
+    mysqli_query($connection_server, "ALTER TABLE `sas_virtual_cards_v2` CHANGE `chimoney_card_id` `provider_card_id` VARCHAR(255)");
+} elseif (in_array('chimoney_card_id', $vc2_existing) && in_array('provider_card_id', $vc2_existing)) {
+    mysqli_query($connection_server, "UPDATE `sas_virtual_cards_v2` SET `provider_card_id` = `chimoney_card_id` WHERE (`provider_card_id` IS NULL OR `provider_card_id` = '') AND `chimoney_card_id` IS NOT NULL");
+}
 
 // ── Android Push Notification: Device Token Registry ──────────────────────────
 mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_device_tokens (
@@ -1893,6 +1961,20 @@ mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_app_update_sett
     PRIMARY KEY (id),
     UNIQUE KEY uniq_vendor (vendor_id)
 )");
+
+
+// Durable app-update send claims: a version is never automatically retried after uncertainty.
+mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_app_update_dispatches (
+    event_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    vendor_id INT UNSIGNED NOT NULL,
+    version_code INT UNSIGNED NOT NULL,
+    payload_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    state VARCHAR(20) NOT NULL,
+    provider_receipt_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (event_key), UNIQUE KEY uniq_vendor_release (vendor_id,version_code)
+) ENGINE=InnoDB");
 
 // Cleanup Archaic Tables
 mysqli_query($connection_server, "DROP TABLE IF EXISTS `sas_virtualcard_holders` ");
@@ -2200,7 +2282,14 @@ mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_global_service_
 mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_service_control (id INT AUTO_INCREMENT PRIMARY KEY, vendor_id INT UNSIGNED NOT NULL, service_name VARCHAR(100) NOT NULL, status TINYINT(1) DEFAULT 1, date_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, UNIQUE KEY (vendor_id, service_name))");
 
 // Seed Global Service Control with virtual_bank_display=0 (Disabled by default as requested)
-$check_vb = mysqli_query($connection_server, "SELECT id FROM sas_global_service_control WHERE service_name='virtual_bank_display'");
+// DGV7: Plisio.net is defunct. Seed it OFF for installs that have no row yet. An existing row
+    // is left exactly as it is so a deliberate later decision (or a rollback) is not overwritten.
+    $bc_plisio_retired = mysqli_query($connection_server, "SELECT id FROM sas_global_service_control WHERE service_name='plisio'");
+    if ($bc_plisio_retired && mysqli_num_rows($bc_plisio_retired) === 0) {
+        mysqli_query($connection_server, "INSERT INTO sas_global_service_control (service_name, status) VALUES ('plisio', 0)");
+    }
+
+    $check_vb = mysqli_query($connection_server, "SELECT id FROM sas_global_service_control WHERE service_name='virtual_bank_display'");
 if ($check_vb && mysqli_num_rows($check_vb) == 0) {
     mysqli_query($connection_server, "INSERT INTO sas_global_service_control (service_name, status) VALUES ('virtual_bank_display', 0)");
 }
@@ -2295,6 +2384,62 @@ if (mysqli_num_rows($check_upc_idx) == 0) {
 if (empty($bc_vendor_settings_schema_ready)) {
     error_log('[DGV-SCHEMA] Unable to create sas_vendor_settings; schema version was not advanced.');
     return;
+}
+
+// Sensitive authentication data must never be retained. Preserve restricted evidence before deployment.
+if (!mysqli_query($connection_server, "UPDATE sas_virtual_cards_v2 SET cvv='' WHERE cvv IS NOT NULL AND cvv<>''")) { error_log('Card security-data scrub failed; review migration before reopening cards.'); return; }
+mysqli_query($connection_server, "UPDATE sas_virtual_cards_v2 SET masked_pan=CONCAT('**** **** **** ',RIGHT(REPLACE(REPLACE(masked_pan,' ',''),'-',''),4)) WHERE masked_pan REGEXP '^[0-9 -]{12,24}$'");
+
+// Only server-created intents are authoritative for incoming payment ownership/currency.
+if (!mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_secure_payment_intents (
+ reference VARCHAR(100) NOT NULL PRIMARY KEY, vendor_id INT UNSIGNED NOT NULL,
+ username VARCHAR(225) NOT NULL, provider VARCHAR(32) NOT NULL,
+ currency VARCHAR(10) NOT NULL, amount DECIMAL(20,2) NOT NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB")) { error_log('Payment intent migration failed; payment settlement will fail closed.'); return; }
+
+if (!mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_provider_settlement_claims (
+ settlement_key CHAR(64) NOT NULL PRIMARY KEY, payload_hash CHAR(64) NOT NULL,
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB")) { error_log('Settlement claim migration failed.'); return; }
+
+// Incident hardening: replay claim and wallet receipt share one InnoDB transaction.
+if (!mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_wallet_mutation_events (
+ event_key CHAR(64) NOT NULL PRIMARY KEY, payload_hash CHAR(64) NOT NULL,
+ vendor_id INT UNSIGNED NOT NULL, actor VARCHAR(240) NOT NULL,
+ direction VARCHAR(6) NOT NULL, reference VARCHAR(225) NOT NULL,
+ amount DECIMAL(30,8) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ INDEX wallet_event_lookup(vendor_id,reference)
+) ENGINE=InnoDB")) { error_log('Wallet security migration failed; wallet writes will fail closed.'); return; }
+
+bc_ensure_wallet_transactional_schema($connection_server);
+
+// Encrypted per-vendor API configuration; no service is activated by this storage.
+if (!mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_gateway_api_credentials (
+ vendor_id INT UNSIGNED NOT NULL, gateway_slug VARCHAR(32) NOT NULL,
+ sealed_config LONGTEXT NOT NULL, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+ PRIMARY KEY (vendor_id,gateway_slug)
+) ENGINE=InnoDB")) { error_log('Gateway configuration migration failed; credential saves fail closed.'); return; }
+
+// Vendor signup proofs are short-lived, browser-bound, hashed and never an active vendor account.
+mysqli_query($connection_server,"CREATE TABLE IF NOT EXISTS sas_vendor_signup_challenges (
+ token CHAR(64) PRIMARY KEY,email VARCHAR(225) NOT NULL,code_hash VARCHAR(255) NOT NULL,
+ binding CHAR(64) NOT NULL,epoch VARCHAR(64) NOT NULL,attempts INT NOT NULL DEFAULT 0,
+ expires_at DATETIME NOT NULL,consumed_at DATETIME NULL,application_used_at DATETIME NULL,KEY binding_idx(binding),KEY expiry_idx(expires_at)
+) ENGINE=InnoDB");
+
+$vreg_cols=mysqli_query($connection_server,"SHOW COLUMNS FROM sas_vendor_signup_challenges LIKE 'application_used_at'");
+if($vreg_cols&&mysqli_num_rows($vreg_cols)===0)mysqli_query($connection_server,"ALTER TABLE sas_vendor_signup_challenges ADD COLUMN application_used_at DATETIME NULL");
+mysqli_query($connection_server,"CREATE TABLE IF NOT EXISTS sas_vendor_signup_daily(identity_hash CHAR(64) PRIMARY KEY,until_at DATETIME NOT NULL) ENGINE=InnoDB");
+mysqli_query($connection_server,"CREATE TABLE IF NOT EXISTS sas_vendor_signup_receipts(reference VARCHAR(150) PRIMARY KEY,pending_id INT NOT NULL UNIQUE) ENGINE=InnoDB");
+
+if ($connection_server instanceof mysqli) {
+    require_once __DIR__ . '/bc-schema-autoheal.php';
+    $bc_autoheal_res = bc_schema_autoheal($connection_server);
+    if (empty($bc_autoheal_res['ok'])) {
+        error_log('[DGV-SCHEMA] bc_schema_autoheal failed; schema version was not advanced.');
+        return;
+    }
 }
 
 // Record the applied schema version so the next request takes the fast path at the top of this file.

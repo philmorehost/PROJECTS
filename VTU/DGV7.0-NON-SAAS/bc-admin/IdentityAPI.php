@@ -1,4 +1,6 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
     include("../func/bc-admin-config.php");
 	
 	if(isset($_POST["update-identity-provider"])){
@@ -94,33 +96,11 @@
     }
 
 ?>
-<!DOCTYPE html>
-<head>
-    <title>Identity Services & API | <?php echo $get_all_super_admin_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    
-    <!-- Vendor CSS Files -->
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-
-    <!-- Template Main CSS File -->
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-</head>
-<body>
-    <?php include("../func/bc-admin-header.php"); ?>    
-	<div class="pagetitle">
-      <h1>IDENTITY SERVICES MANAGER</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="Dashboard.php">Home</a></li>
-          <li class="breadcrumb-item">API Manager</li>
-          <li class="breadcrumb-item active">Identity Services</li>
-        </ol>
-      </nav>
-    </div><!-- End Page Title -->
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Identity Services & API | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin"));
+?>
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => "IDENTITY SERVICES MANAGER", "crumb" => "Home / API Manager / Identity Services")); ?><!-- End Page Title -->
 
     <section class="section dashboard">
       <div class="row g-4 justify-content-center">
@@ -133,6 +113,7 @@
                     <i class="bi bi-person-badge text-muted fs-4"></i>
                 </div>
                 <div class="card-body p-4">
+                    <?php if (function_exists('bc_adm_render_api_info_box')) bc_adm_render_api_info_box('identity-api'); ?>
                     <div class="alert alert-info border-0 rounded-4 small mb-4">
                         Identity verification is <strong>optional</strong>. Pick any one of the integrated providers - Dojah, QoreID (VerifyMe), Smile Identity, or your Local Marketplace (vendor-to-vendor) API - and enter its API keys; leave the others blank. Name matching is always applied.
                     </div>
@@ -420,6 +401,8 @@
       </div>
     </section>
 
-    <?php include("../func/bc-admin-footer.php"); ?>
-</body>
-</html>
+    
+
+
+
+<?php bc_adm_foot(array("area" => "admin")); ?>

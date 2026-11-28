@@ -1,5 +1,10 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 include("../func/bc-spadmin-config.php");
+require_once __DIR__.'/../func/bc-admin-inline-otp.php';
+bc_admin_inline_otp_dispatch($get_logged_spadmin_details,true,'kyc_decision');
+include_once(__DIR__ . "/../func/bc-compliance-notifications.php");
 
 // KYC status model - identical to web/api/kyc.php, the app and the vendor console:
 //   0 = Unverified, 1 = Under review (pending), 2 = Verified, 3 = Rejected.
@@ -16,6 +21,16 @@ $kyc_doc_columns = [
 // ── Global reviewer decision ─────────────────────────────────────────────────────────────────────
 // This page used to act on GET (a link anywhere on the internet could approve a user) and every
 // non-approve action wrote status 0 instead of 3 with no reason stored.
+if (isset($_POST['sec33_send_code'])) {
+    bc_validate_csrf();
+    $sec33_send_err = function_exists('bc_stepup_send_email_otp')
+        ? bc_stepup_send_email_otp(0, (string)$get_logged_spadmin_details['email'], (string)$get_logged_spadmin_details['email'], 'kyc_decision', 'KYC Decision')
+        : 'Verification is unavailable.';
+    $_SESSION['product_purchase_response'] = $sec33_send_err === '' ? 'Verification code sent to your email.' : 'Error: ' . $sec33_send_err;
+    header("Location: KYCManagement.php?status=" . (int)($_POST['return_status'] ?? 1));
+    exit();
+}
+
 if (isset($_POST['kyc_decision'])) {
     bc_validate_csrf();
     $uid      = (int)($_POST['uid'] ?? 0);
@@ -30,6 +45,22 @@ if (isset($_POST['kyc_decision'])) {
     } elseif ($decision['status'] === 3 && $reason === '') {
         $_SESSION['product_purchase_response'] = 'Error: a rejection needs a reason, so the user knows what to fix.';
     } else {
+        // §33/§8: compliance decisions are step-up gated — approvals need the
+        // full PIN + authenticator/email code; other decisions need the PIN.
+        $sec33_factor = (string)($_POST['sec_factor'] ?? '');
+        $sec33_input = ((int)$decision['status'] === 2)
+            ? ['factor_method'=>(string)($_POST['factor_method']??'auto'), 'pin' => (string)($_POST['sec_pin'] ?? ''), 'otp_code' => $sec33_factor, 'totp_code' => $sec33_factor]
+            : ['factor_method'=>(string)($_POST['factor_method']??'auto'), 'pin' => (string)($_POST['sec_pin'] ?? ''), 'otp_code' => (string)($_POST['sec_factor'] ?? ''), 'totp_code' => (string)($_POST['sec_factor'] ?? '')];
+        $sec33_err = function_exists('bc_stepup_spadmin_verify')
+            ? bc_stepup_spadmin_verify($get_logged_spadmin_details, $sec33_input, 'kyc_decision')
+            : 'Verification is unavailable.';
+        if ($sec33_err !== '') {
+            $_SESSION['product_purchase_response'] = 'Error: ' . $sec33_err;
+            header("Location: KYCManagement.php?status=" . (int)($_POST['return_status'] ?? 1));
+            exit();
+        }
+        if (function_exists('bc_sec_audit')) bc_sec_audit(0, 'spadmin', (string)$get_logged_spadmin_details['email'], 'kyc_decision_' . (int)$decision['status'], 'user#' . $uid, (string)($decision['label'] ?? ''));
+
         $reason_esc = mysqli_real_escape_string($connection_server, $decision['reason']);
         mysqli_query($connection_server, "UPDATE sas_users SET
                 kyc_status='" . (int)$decision['status'] . "',
@@ -62,6 +93,14 @@ if (isset($_POST['kyc_decision'])) {
             }
             $flash .= $mail_sent ? ' The user has been emailed.' : ' The email to the user could not be sent.';
         }
+        bc_compliance_notify_event($connection_server, 'user_kyc_decision', [
+            'vendor_id' => (int)$target['vendor_id'],
+            'user_id'   => (int)$uid,
+            'user'      => $target,
+            'status'    => (int)$decision['status'],
+            'label'     => (string)$decision['label'],
+            'reason'    => (string)$decision['reason'],
+        ]);
         $_SESSION['product_purchase_response'] = $flash;
     }
     header("Location: KYCManagement.php?status=" . (int)($_POST['return_status'] ?? 1));
@@ -103,8 +142,14 @@ if (isset($_GET['doc'], $_GET['uid'])) {
 }
 
 $status_filter = isset($_GET['status']) ? max(0, min(3, (int)$_GET['status'])) : 1;
+$partial_only  = isset($_GET['partial']) && (string)$_GET['partial'] === '1';
+if ($partial_only) {
+    $status_filter = 0;
+}
 $search        = trim(strip_tags($_GET['q'] ?? ''));
 
+$partial_sql = "(COALESCE(u.govt_id_card,'')<>'' OR COALESCE(u.kyc_face_image,'')<>'' OR COALESCE(u.proof_of_address,'')<>'' OR COALESCE(u.liveliness_video,'')<>'' OR COALESCE(u.bvn,'')<>'' OR COALESCE(u.nin,'')<>'')";
+$partial_where = $partial_only ? " AND $partial_sql" : '';
 $search_sql = '';
 if ($search !== '') {
     $s_esc = mysqli_real_escape_string($connection_server, $search);
@@ -112,14 +157,18 @@ if ($search !== '') {
                         OR u.email LIKE '%$s_esc%' OR u.phone_number LIKE '%$s_esc%')";
 }
 
+$sp_order = ($status_filter === 0 && !$partial_only)
+    ? "(CASE WHEN $partial_sql THEN 0 ELSE 1 END) ASC, u.kyc_submitted_at IS NULL, u.kyc_submitted_at DESC, u.reg_date DESC"
+    : "u.kyc_submitted_at IS NULL, u.kyc_submitted_at DESC, u.reg_date DESC";
+
 // NOTE: sas_vendors has no company_name column and sas_users has no date column - the previous query
 // selected/ordered by both, so it failed and this queue was always empty.
 $q_list = mysqli_query($connection_server, "
     SELECT u.*, COALESCE(NULLIF(v.website_url, ''), v.email) AS vendor_label, v.id AS vendor_ref
     FROM sas_users u
     LEFT JOIN sas_vendors v ON u.vendor_id = v.id
-    WHERE u.kyc_status='" . (int)$status_filter . "' $search_sql
-    ORDER BY u.kyc_submitted_at IS NULL, u.kyc_submitted_at DESC, u.reg_date DESC
+    WHERE u.kyc_status='" . (int)$status_filter . "' $partial_where $search_sql
+    ORDER BY $sp_order
     LIMIT 300");
 
 $counts = [0 => 0, 1 => 0, 2 => 0, 3 => 0];
@@ -127,6 +176,9 @@ $q_counts = mysqli_query($connection_server, "SELECT kyc_status, COUNT(*) AS c F
 while ($q_counts && $r = mysqli_fetch_assoc($q_counts)) {
     $counts[(int)$r['kyc_status']] = (int)$r['c'];
 }
+$partial_count = 0;
+$q_partial = mysqli_query($connection_server, "SELECT COUNT(*) AS c FROM sas_users u WHERE u.kyc_status=0 AND $partial_sql");
+if ($q_partial && ($r_p = mysqli_fetch_assoc($q_partial))) $partial_count = (int)$r_p['c'];
 
 $review_user = null;
 if (isset($_GET['view'])) {
@@ -139,25 +191,26 @@ if (isset($_GET['view'])) {
 }
 
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title>Global KYC Management | Super Admin</title>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-</head>
-<body>
-    <?php include("../func/bc-spadmin-header.php"); ?>
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Global KYC Management | Super Admin", array("area" => "spadmin"));
+?>
+<style data-pkx="page-redesign">
+/* Modern fintech redesign layer (2026-11) */
+.pk-app__wrap .card{border-radius:20px}
+.pk-app__wrap .card-header{background:linear-gradient(135deg,color-mix(in srgb,var(--brand) 10%,var(--surface)),var(--surface));font-weight:800}
+.pk-app__wrap .table thead th{letter-spacing:.04em;text-transform:uppercase;font-size:.72rem}
+.pk-app__wrap .form-control,.pk-app__wrap .form-select{border-radius:12px}
+.pk-app__wrap .form-label{letter-spacing:.05em}
+.pk-app__wrap .btn{border-radius:12px;font-weight:700}
+.pk-app__wrap .badge{border-radius:999px}
+.pk-app__wrap .nav-pills .nav-link{border-radius:999px;font-weight:700}
+.pk-app__wrap .modal-content{border-radius:20px;overflow:hidden}
 
-    <div class="pagetitle">
-      <h1>GLOBAL KYC REVIEW</h1>
-      <nav><ol class="breadcrumb"><li class="breadcrumb-item"><a href="Dashboard.php">Home</a></li><li class="breadcrumb-item active">KYC Review</li></ol></nav>
-    </div>
+.pk-app__wrap .nav-tabs .nav-link{font-weight:700}
+.pk-app__wrap .badge{padding:.45rem .75rem}
+</style>
+<?php bc_adm_sidebar(array("area" => "spadmin")); ?>
+<?php bc_adm_topbar(array("area" => "spadmin", "title" => "GLOBAL KYC REVIEW", "crumb" => "Home / KYC Review")); ?>
 
     <section class="section dashboard">
       <div class="row">
@@ -257,6 +310,11 @@ if (isset($_GET['view'])) {
                     <input type="hidden" name="return_status" value="<?php echo $status_filter; ?>">
                     <textarea name="reason" class="form-control mb-2" rows="2"
                       placeholder="Reason (required when rejecting)"><?php echo htmlspecialchars($ru_status === 3 ? (string)$review_user['kyc_reject_reason'] : ''); ?></textarea>
+                    <div class="row g-2 mb-2">
+                      <div class="col-md-6"><input type="password" name="sec_pin" class="form-control" placeholder="Your Security PIN" autocomplete="off"></div>
+                      <div class="col-md-6"><input name="sec_factor" class="form-control" placeholder="Authenticator / email code (approve)"></div>
+                    </div>
+                    <button type="submit" name="sec33_send_code" class="btn btn-outline-secondary btn-sm rounded-pill mb-2" formnovalidate>Email me a verification code</button>
                     <div class="d-flex flex-wrap gap-2">
                       <button type="submit" name="kyc_decision" value="approve" class="btn btn-success rounded-pill px-4">Approve</button>
                       <button type="submit" name="kyc_decision" value="reject" class="btn btn-danger rounded-pill px-4">Reject</button>
@@ -281,16 +339,32 @@ if (isset($_GET['view'])) {
                     <ul class="nav nav-pills gap-2 mb-3">
                         <?php foreach ([1, 2, 3, 0] as $st): ?>
                             <li class="nav-item">
-                                <a class="nav-link rounded-pill <?php echo $status_filter === $st ? 'active' : 'text-dark'; ?>"
+                                <a class="nav-link rounded-pill <?php echo (!$partial_only && $status_filter === $st) ? 'active' : 'text-dark'; ?>"
                                    href="KYCManagement.php?status=<?php echo $st; ?><?php echo $search !== '' ? '&q=' . urlencode($search) : ''; ?>">
                                     <?php echo $kyc_status_labels[$st]; ?>
-                                    <span class="badge bg-<?php echo $status_filter === $st ? 'light text-dark' : $kyc_status_badges[$st]; ?> ms-1"><?php echo $counts[$st]; ?></span>
+                                    <span class="badge bg-<?php echo (!$partial_only && $status_filter === $st) ? 'light text-dark' : $kyc_status_badges[$st]; ?> ms-1"><?php echo $counts[$st]; ?></span>
                                 </a>
                             </li>
+                            <?php if ($st === 1): ?>
+                            <li class="nav-item">
+                                <a class="nav-link rounded-pill <?php echo $partial_only ? 'active' : 'text-dark'; ?>"
+                                   href="KYCManagement.php?status=0&partial=1<?php echo $search !== '' ? '&q=' . urlencode($search) : ''; ?>">
+                                    Partial / Evidence Saved
+                                    <span class="badge bg-<?php echo $partial_only ? 'light text-dark' : 'info text-dark'; ?> ms-1"><?php echo $partial_count; ?></span>
+                                </a>
+                            </li>
+                            <?php endif; ?>
                         <?php endforeach; ?>
                     </ul>
+                    <?php if ($status_filter === 1 && !$partial_only && $partial_count > 0): ?>
+                    <div class="alert alert-info py-2 px-3 small rounded-3 d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <span><strong><?php echo number_format($partial_count); ?></strong> user<?php echo $partial_count === 1 ? ' has' : 's have'; ?> uploaded partial KYC evidence or an ID number while awaiting remaining checks.</span>
+                        <a href="KYCManagement.php?status=0&partial=1" class="btn btn-sm btn-outline-primary rounded-pill">View Partial Submissions</a>
+                    </div>
+                    <?php endif; ?>
                     <form method="get" action="KYCManagement.php" class="row g-2">
                         <input type="hidden" name="status" value="<?php echo $status_filter; ?>">
+                        <?php if ($partial_only): ?><input type="hidden" name="partial" value="1"><?php endif; ?>
                         <div class="col-md-5">
                             <input type="text" name="q" class="form-control rounded-pill" placeholder="Search name, username, email or phone"
                                    value="<?php echo htmlspecialchars($search); ?>">
@@ -365,6 +439,10 @@ if (isset($_GET['view'])) {
       </div>
     </section>
 
-    <?php include("../func/bc-spadmin-footer.php"); ?>
-</body>
-</html>
+    
+
+
+
+<?php bc_adm_foot(array("area" => "spadmin")); ?>
+
+<script src="../asset/bc-admin-inline-otp.js" defer></script>

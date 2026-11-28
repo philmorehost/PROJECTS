@@ -1,5 +1,7 @@
 <?php
-session_start();
+require_once __DIR__ . '/../func/bc-secure-session.php';
+
+bc_secure_session_start();
 include("../func/bc-admin-config.php");
 
 $post_id = isset($_GET['edit_id']) ? (int)$_GET['edit_id'] : null;
@@ -47,6 +49,13 @@ if (isset($_POST['save_post'])) {
     }
 
     $author_id = $get_logged_admin_details['id'];
+    // §35: a code payload in the (plain-text) post title is refused + scored.
+    if (function_exists('bc_content_code_scan') && bc_content_code_scan((string)$_POST['title'])) {
+        if (function_exists('bc_abuse_signal')) bc_abuse_signal((int)$get_logged_admin_details['id'], 'vendor', (string)$get_logged_admin_details['id'], 'code_injection_attempt', 'blog post title');
+        $_SESSION['page_alert'] = "Error: The post title contains code or script content, which is not allowed.";
+        header("Location: BlogPostEdit.php" . ($post_id ? "?edit_id=$post_id" : ""));
+        exit();
+    }
     $title = $_POST['title'];
     $content = base64_encode($_POST['content']);
     $status = $_POST['status'] === 'published' ? 'published' : 'draft';
@@ -111,23 +120,28 @@ if (isset($_POST['save_post'])) {
 
 $all_categories = mysqli_query($connection_server, "SELECT * FROM blog_categories ORDER BY name ASC");
 ?>
-<!DOCTYPE html>
-<head>
-    <title><?php echo $post_id ? 'Edit' : 'Add New'; ?> Post</title>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-    <style>
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head(($post_id ? 'Edit' : 'Add New') . " Post", array("area" => "admin"));
+?>
+<style data-pkx="page-redesign">
+/* Modern fintech redesign layer (2026-11) */
+.pk-app__wrap .card{border-radius:20px}
+.pk-app__wrap .card-header{background:linear-gradient(135deg,color-mix(in srgb,var(--brand) 10%,var(--surface)),var(--surface));font-weight:800}
+.pk-app__wrap .table thead th{letter-spacing:.04em;text-transform:uppercase;font-size:.72rem}
+.pk-app__wrap .form-control,.pk-app__wrap .form-select{border-radius:12px}
+.pk-app__wrap .form-label{letter-spacing:.05em}
+.pk-app__wrap .btn{border-radius:12px;font-weight:700}
+.pk-app__wrap .badge{border-radius:999px}
+.pk-app__wrap .nav-pills .nav-link{border-radius:999px;font-weight:700}
+.pk-app__wrap .modal-content{border-radius:20px;overflow:hidden}
+</style>
+<style>
         .ck-editor__editable_inline {
             min-height: 300px;
         }
     </style>
-</head>
-<body>
-    <?php include("../func/bc-admin-header.php"); ?>
-    <div class="pagetitle"><h1><?php echo $post_id ? 'Edit' : 'Add New'; ?> Post</h1></div>
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => ($post_id ? 'Edit' : 'Add New') . " Post", "crumb" => "")); ?>
     <section class="section dashboard">
         <div class="card">
             <div class="card-body pt-3">
@@ -192,7 +206,7 @@ $all_categories = mysqli_query($connection_server, "SELECT * FROM blog_categorie
             </div>
         </div>
     </section>
-    <?php include("../func/bc-admin-footer.php"); ?>
+    
     <script src="https://cdn.ckeditor.com/ckeditor5/36.0.1/classic/ckeditor.js"></script>
 <script>
     ClassicEditor
@@ -213,5 +227,7 @@ $all_categories = mysqli_query($connection_server, "SELECT * FROM blog_categorie
             console.error('There was a problem initializing the editor.', error);
         });
 </script>
-</body>
-</html>
+
+
+
+<?php bc_adm_foot(array("area" => "admin")); ?>

@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/../../func/bc-secure-session.php';
+
 /**
  * web/api/coin-conversion.php
  * App/API endpoint for the VTU Coins -> Wallet conversion feature.
@@ -12,27 +14,29 @@
  * The "coins reached threshold" guide email and the "request approved/declined"
  * emails are sent server-side automatically, so apps benefit with no extra work.
  */
-session_start();
+bc_secure_session_start();
 header("Content-Type: application/json");
 include_once("../../func/bc-connect.php");
+require_once __DIR__."/../../func/bc-referral-coins.php";
 
 // Accept input from the app bridge (api_post_info_from_app) or a raw JSON body.
 if (isset($api_post_info_from_app) && is_array($api_post_info_from_app)) {
     $purchase_method = "app";
     $input = $api_post_info_from_app;
 } else {
-    $purchase_method = (($_SERVER['HTTP_X_APP_SOURCE'] ?? '') === 'dgv6-android') ? "app" : "api";
+    $purchase_method = "api";
     $input = json_decode(file_get_contents('php://input'), true);
     if (empty($input)) $input = $_REQUEST;
 }
 
-$api_key = mysqli_real_escape_string($connection_server, trim(strip_tags($input["api_key"] ?? '')));
+$vendor_id = resolveVendorID();
+$api_key = mysqli_real_escape_string($connection_server, bc_fintech_api_credential(trim(strip_tags($input["api_key"] ?? '')), $vendor_id));
+$purchase_method = bc_api_is_app_session(isset($api_post_info_from_app) && is_array($api_post_info_from_app)) ? "app" : "api";
 if (empty($api_key)) {
     echo json_encode(["status" => "error", "message" => "API Key is required"]);
     exit;
 }
 
-$vendor_id = resolveVendorID();
 $get_vendor = mysqli_fetch_array(mysqli_query($connection_server, "SELECT id FROM sas_vendors WHERE id='$vendor_id' AND status=1 LIMIT 1"));
 if (!$get_vendor) {
     echo json_encode(["status" => "error", "message" => "Vendor not found"]);
@@ -45,7 +49,7 @@ if (mysqli_num_rows($check_user) != 1) {
     exit;
 }
 $user = mysqli_fetch_assoc($check_user);
-if ($user['status'] != 1) {
+if ((int)($user['status'] ?? 0) !== 1 || !empty($user['is_blocked'])) {
     echo json_encode(["status" => "error", "message" => "Account is not active"]);
     exit;
 }
@@ -65,35 +69,16 @@ $balance = (int)($vtu['total_points'] ?? 0);
 $action = strtolower(trim($input['action'] ?? ''));
 
 if ($action === 'submit') {
-    $points = (int)($input['points'] ?? 0);
-    if ($points <= 0) {
-        echo json_encode(["status" => "error", "message" => "Invalid point amount"]);
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+        http_response_code(405);
+        echo json_encode(array('status'=>'error','message'=>'Use POST to submit a conversion.'));
         exit;
     }
-    if ($points < $min_points) {
-        echo json_encode(["status" => "error", "message" => "Minimum conversion is " . $min_points . " points"]);
-        exit;
-    }
-    if ($points > $balance) {
-        echo json_encode(["status" => "error", "message" => "Insufficient points balance"]);
-        exit;
-    }
-
-    $amount = $points / ($rate > 0 ? $rate : 1);
-    $stmt = mysqli_prepare($connection_server, "INSERT INTO sas_conversions (vendor_id, username, points, amount, status) VALUES (?, ?, ?, ?, 'pending')");
-    mysqli_stmt_bind_param($stmt, "isid", $vendor_id, $username, $points, $amount);
-    if (mysqli_stmt_execute($stmt)) {
-        // Notify the vendor admin of the new conversion request (same as the web flow).
-        bc_send_admin_coin_conversion_email($vendor_id, $username, $points, $amount);
-        echo json_encode([
-            "status" => "success",
-            "message" => "Conversion request submitted and pending admin approval",
-            "points" => $points,
-            "amount" => round($amount, 2)
-        ]);
-    } else {
-        echo json_encode(["status" => "error", "message" => "Failed to submit conversion request"]);
-    }
+    $raw=$input['points']??'';
+    $points=preg_match('/^[1-9][0-9]{0,9}$/D',(string)$raw) ? (int)$raw : 0;
+    $r=bc_coin_conversion_change((int)$vendor_id,$username,$points);
+    if ($r['ok']) bc_send_admin_coin_conversion_email($vendor_id,$username,$r['points'],$r['amount']);
+    echo json_encode(array('status'=>$r['ok']?'success':'error','message'=>$r['message'],'points'=>$r['points']??0,'amount'=>$r['amount']??0));
     exit;
 }
 

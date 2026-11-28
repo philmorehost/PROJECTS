@@ -1,8 +1,11 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 include("../func/bc-admin-config.php");
 include("../func/bc-giftcard-func.php");
 
 $vid = (int)$get_logged_admin_details['id'];
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') bc_validate_csrf(true);
 
 // AJAX: Bulk Install
 if (isset($_POST['action']) && $_POST['action'] == 'bulk_install') {
@@ -38,11 +41,7 @@ if (isset($_POST['action']) && $_POST['action'] == 'bulk_install') {
                 $country = mysqli_real_escape_string($connection_server, $product['country']['isoName'] ?? '');
                 $type = mysqli_real_escape_string($connection_server, $product['denominationType'] ?? 'FIXED');
                 $fixed = mysqli_real_escape_string($connection_server, json_encode($product['fixedRecipientDenominations'] ?? []));
-
-                mysqli_query($connection_server, "INSERT INTO `sas_global_giftcard_products`
-                    (reloadly_product_id, product_name, logo_url, min_value, max_value, fixed_values, denomination_type, currency_code, country_code, category_id, category_name, description, redemption_instructions)
-                    VALUES ('$pid', '$name', '$logo', '$min', '$max', '$fixed', '$type', '$curr', '$country', '$cat_id', '$cat_name', '$desc', '$instr')
-                    ON DUPLICATE KEY UPDATE product_name='$name', logo_url='$logo', min_value='$min', max_value='$max', fixed_values='$fixed', category_id='$cat_id', category_name='$cat_name', description='$desc', redemption_instructions='$instr'");
+                // Vendor input must never mutate the platform catalogue.
 
                 $success_count++;
             } else {
@@ -91,11 +90,7 @@ if (isset($_POST['action']) && $_POST['action'] == 'install') {
             $country = mysqli_real_escape_string($connection_server, $product['country']['isoName'] ?? '');
             $type = mysqli_real_escape_string($connection_server, $product['denominationType'] ?? 'FIXED');
             $fixed = mysqli_real_escape_string($connection_server, json_encode($product['fixedRecipientDenominations'] ?? []));
-
-            mysqli_query($connection_server, "INSERT INTO `sas_global_giftcard_products`
-                (reloadly_product_id, product_name, logo_url, min_value, max_value, fixed_values, denomination_type, currency_code, country_code, category_id, category_name, description, redemption_instructions)
-                VALUES ('$pid', '$name', '$logo', '$min', '$max', '$fixed', '$type', '$curr', '$country', '$cat_id', '$cat_name', '$desc', '$instr')
-                ON DUPLICATE KEY UPDATE product_name='$name', logo_url='$logo', min_value='$min', max_value='$max', fixed_values='$fixed', category_id='$cat_id', category_name='$cat_name', description='$desc', redemption_instructions='$instr'");
+                // Vendor input must never mutate the platform catalogue.
 
             echo json_encode(['status' => 'success']);
         } else {
@@ -106,12 +101,13 @@ if (isset($_POST['action']) && $_POST['action'] == 'install') {
 }
 
 // Search Logic
-$country = $_GET['country'] ?? 'US';
+$country = strtoupper((string)($_GET['country'] ?? 'US'));
+if (!preg_match('/^[A-Z]{2}$/D', $country)) $country = 'US';
 
 // Diagnostic: Check if global library is empty
 $q_global_check = mysqli_query($connection_server, "SELECT id FROM `sas_global_giftcard_products` LIMIT 1");
 $global_is_empty = (mysqli_num_rows($q_global_check) == 0);
-$search = $_GET['search'] ?? '';
+$search = substr((string)($_GET['search'] ?? ''), 0, 150);
 $page = (int)($_GET['page'] ?? 1);
 
 // Get Token
@@ -121,7 +117,7 @@ if($token && $token != "MOCK_TOKEN") {
     $products = fetchReloadlyProducts($token, $country, $page, 50, $search);
 } else {
     // For development/mock, let's use global cache if empty
-    $q_global = mysqli_query($connection_server, "SELECT * FROM `sas_global_giftcard_products` WHERE country_code='$country' AND product_name LIKE '%$search%' LIMIT 50");
+    $q_global = bc_q("SELECT * FROM sas_global_giftcard_products WHERE country_code=? AND product_name LIKE ? LIMIT 50", array($country, '%'.$search.'%'));
     while($r = mysqli_fetch_assoc($q_global)) {
         $products['content'][] = [
             'productId' => $r['reloadly_product_id'],
@@ -150,39 +146,25 @@ $installed_ids = [];
 $q_inst = mysqli_query($connection_server, "SELECT reloadly_product_id FROM `sas_vendor_giftcard_products` WHERE vendor_id='$vid'");
 while($r = mysqli_fetch_assoc($q_inst)) $installed_ids[] = $r['reloadly_product_id'];
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title>Gift Card Setup | <?php echo $get_all_super_admin_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-    <style>
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Gift Card Setup | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin"));
+?>
+<style>
         .product-card { transition: all 0.3s; border: 1px solid #eee; }
         .product-card:hover { transform: translateY(-5px); box-shadow: 0 10px 20px rgba(0,0,0,0.05); }
         .logo-placeholder { width: 60px; height: 60px; object-fit: contain; }
     </style>
-</head>
-<body>
-    <?php include("../func/bc-admin-header.php"); ?>
-
-    <div class="pagetitle">
-      <h1>GIFT CARD SETUP</h1>
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => "GIFT CARD SETUP", "crumb" => "Home / Gift Card Setup")); ?>
+      
       <?php if($global_is_empty): ?>
       <div class="alert alert-danger border-0 shadow-sm mb-3">
           <i class="bi bi-exclamation-octagon-fill me-2"></i>
           <strong>Global Library Empty:</strong> Please go to <a href="GiftCard.php" class="fw-bold text-decoration-underline">API Manager</a> and click "Sync Global Library" to populate product details.
       </div>
       <?php endif; ?>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="Dashboard.php">Home</a></li>
-          <li class="breadcrumb-item active">Gift Card Setup</li>
-        </ol>
-      </nav>
-    </div>
+      
+    
 
     <section class="section">
         <div class="card shadow-sm border-0 rounded-4 mb-4">
@@ -274,9 +256,9 @@ while($r = mysqli_fetch_assoc($q_inst)) $installed_ids[] = $r['reloadly_product_
                     <?php endif; ?>
                     <div class="card-body p-4">
                         <div class="d-flex align-items-center mb-3">
-                            <img src="../web/func/giftcard-image.php?id=<?php echo $pid; ?>" class="logo-placeholder me-3 rounded" onerror="this.src='<?php echo $p['logoUrls'][0] ?? ''; ?>'">
+                            <img src="../web/func/giftcard-image.php?id=<?php echo $pid; ?>" class="logo-placeholder me-3 rounded" >
                             <div>
-                                <h6 class="fw-bold mb-0"><?php echo $p['productName']; ?></h6>
+                                <h6 class="fw-bold mb-0"><?php echo htmlspecialchars((string)$p['productName'], ENT_QUOTES, 'UTF-8'); ?></h6>
                                 <small class="text-muted"><?php echo $p['recipientCurrencyCode']; ?> <?php echo $p['minRecipientDenomination']; ?> - <?php echo $p['maxRecipientDenomination']; ?></small>
                             </div>
                         </div>
@@ -298,7 +280,7 @@ while($r = mysqli_fetch_assoc($q_inst)) $installed_ids[] = $r['reloadly_product_
         </div>
     </section>
 
-    <?php include("../func/bc-admin-footer.php"); ?>
+    
 
     <script>
     document.querySelectorAll('.btn-install').forEach(btn => {
@@ -308,6 +290,7 @@ while($r = mysqli_fetch_assoc($q_inst)) $installed_ids[] = $r['reloadly_product_
             this.innerText = 'Installing...';
 
             const fd = new FormData();
+            fd.append('_csrf_token', <?php echo json_encode(bc_generate_csrf_token()); ?>);
             fd.append('action', 'install');
             fd.append('product_data', data);
 
@@ -359,6 +342,7 @@ while($r = mysqli_fetch_assoc($q_inst)) $installed_ids[] = $r['reloadly_product_
         });
 
         const fd = new FormData();
+            fd.append('_csrf_token', <?php echo json_encode(bc_generate_csrf_token()); ?>);
         fd.append('action', 'bulk_install');
         fd.append('products_json', JSON.stringify(products));
 
@@ -378,5 +362,7 @@ while($r = mysqli_fetch_assoc($q_inst)) $installed_ids[] = $r['reloadly_product_
         }
     };
     </script>
-</body>
-</html>
+
+
+
+<?php bc_adm_foot(array("area" => "admin")); ?>

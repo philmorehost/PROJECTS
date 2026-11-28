@@ -1,29 +1,13 @@
 <?php
-session_start();
+require_once __DIR__ . '/../func/bc-secure-session.php';
+
+bc_secure_session_start();
 include("../func/bc-admin-config.php");
 $page_title = "Admin Platform Guide & Site Map";
 ?>
-<!DOCTYPE html>
-<head>
-    <title><?php echo $page_title; ?> | <?php echo $get_all_super_admin_site_details["site_title"] ?? ''; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="<?php echo substr($get_all_super_admin_site_details["site_desc"] ?? '', 0, 160); ?>" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-
-    <!-- Vendor CSS Files -->
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-
-    <!-- Template Main CSS File -->
-    <link href="../assets-2/css/style.css" rel="stylesheet">
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head(($page_title) . " | " . ($get_all_super_admin_site_details["site_title"] ?? ''), array("area" => "admin"));
+?>
 <style>
 .sitemap-hero{background:linear-gradient(135deg,var(--primary-color) 0%,#1a237e 100%);color:#fff;padding:2.5rem 1.5rem 2rem;border-radius:0 0 1.5rem 1.5rem;margin-bottom:1.5rem;}
 .sitemap-hero h1{font-size:1.8rem;font-weight:800;margin-bottom:.4rem;}
@@ -44,18 +28,8 @@ $page_title = "Admin Platform Guide & Site Map";
   .sm-section .row .col-md-4{margin-bottom:.5rem;}
 }
 </style>
-</head>
-<body>
-    <?php include("../func/bc-admin-header.php"); ?>
-<div class="pagetitle">
-  <h1>Platform Guide &amp; Site Map</h1>
-  <nav>
-    <ol class="breadcrumb">
-      <li class="breadcrumb-item"><a href="Dashboard.php">Home</a></li>
-      <li class="breadcrumb-item active">Site Map</li>
-    </ol>
-  </nav>
-</div>
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => "Platform Guide &amp; Site Map", "crumb" => "Home / Site Map")); ?>
 
 <section class="sitemap-hero">
   <div class="container-fluid">
@@ -127,6 +101,51 @@ $h = $web_http_host . '/bc-admin/';
       <?php adm_card('bank','#6f42c1','Withdrawals','Process and track user withdrawal requests to bank.',$h.'Withdrawals.php'); ?>
       <?php adm_card('wallet2','#20c997','Share Fund','Send or distribute funds between user accounts.',$h.'ShareFund.php'); ?>
     </div>
+  </div>
+</div>
+
+<!-- ── API-to-Service Guide ───────────────────────────────────────── -->
+<div class="sm-section" id="api-service-directory">
+  <h4><i class="bi bi-diagram-3 me-2"></i>API-to-Service Directory — Which API Powers Which Service</h4>
+  <p class="text-muted small mb-3">Quick reference showing every platform API, the service it powers, its exact purpose, where to configure it in <code>bc-admin</code>, and the user-facing page(s) linked to it.</p>
+  <div class="mb-3">
+    <input type="search" id="smApiFilter" class="form-control form-control-sm" placeholder="Filter by API name, service, purpose, or page (e.g. Airtime, Klasha, Tuition, eSIM, Paystack, BVN)..." oninput="(function(q){q=q.toLowerCase();document.querySelectorAll('#smApiTable tbody tr').forEach(function(tr){tr.style.display=tr.textContent.toLowerCase().indexOf(q)!==-1?'':'none';});})(this.value)">
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover table-bordered align-middle small mb-0" id="smApiTable">
+      <thead class="table-light">
+        <tr>
+          <th>API / Integration</th>
+          <th>Service Powered</th>
+          <th>Purpose</th>
+          <th>Admin API Section</th>
+          <th>Linked Page(s)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <?php foreach (bc_adm_api_directory() as $api_entry): ?>
+        <tr>
+          <td>
+            <div class="fw-bold text-dark"><?php echo htmlspecialchars($api_entry['api_name'], ENT_QUOTES, 'UTF-8'); ?></div>
+            <span class="sm-tag sm-tag-info"><?php echo htmlspecialchars($api_entry['category'], ENT_QUOTES, 'UTF-8'); ?></span>
+          </td>
+          <td class="fw-semibold text-primary"><?php echo htmlspecialchars($api_entry['service'], ENT_QUOTES, 'UTF-8'); ?></td>
+          <td class="text-muted"><?php echo htmlspecialchars($api_entry['purpose'], ENT_QUOTES, 'UTF-8'); ?></td>
+          <td>
+            <a href="<?php echo htmlspecialchars($h . $api_entry['admin_page'], ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-outline-primary btn-sm py-0 px-2 fw-semibold">
+              <?php echo htmlspecialchars($api_entry['admin_page'], ENT_QUOTES, 'UTF-8'); ?>
+            </a>
+            <div class="text-muted mt-1" style="font-size:.72rem;"><?php echo htmlspecialchars($api_entry['admin_section'], ENT_QUOTES, 'UTF-8'); ?></div>
+          </td>
+          <td>
+            <?php foreach ($api_entry['linked_pages'] as $lp): ?>
+              <div><a href="<?php echo htmlspecialchars($lp['path'], ENT_QUOTES, 'UTF-8'); ?>" class="text-decoration-none"><i class="bi bi-link-45deg"></i> <?php echo htmlspecialchars($lp['label'], ENT_QUOTES, 'UTF-8'); ?></a></div>
+            <?php endforeach; ?>
+          </td>
+        </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
   </div>
 </div>
 
@@ -262,6 +281,8 @@ $h = $web_http_host . '/bc-admin/';
 
 </div><!-- /container-fluid -->
 
-<?php include("../func/bc-admin-footer.php"); ?>
-</body>
-</html>
+
+
+
+
+<?php bc_adm_foot(array("area" => "admin")); ?>

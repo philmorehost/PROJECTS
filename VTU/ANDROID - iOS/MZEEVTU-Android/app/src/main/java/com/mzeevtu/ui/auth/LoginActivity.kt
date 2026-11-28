@@ -2,14 +2,21 @@ package com.mzeevtu.ui.auth
 
 import android.content.Intent
 import android.os.Bundle
+import android.text.InputType
 import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.mzeevtu.api.RetrofitClient
 import com.mzeevtu.databinding.ActivityLoginBinding
 import com.mzeevtu.data.model.ApiResult
+import com.mzeevtu.data.repository.LoginOutcome
+import com.mzeevtu.util.OtpDialogHelper
 import com.mzeevtu.data.repository.AuthRepository
 import com.mzeevtu.ui.security.LockActivity
 import com.mzeevtu.util.Constants
@@ -43,16 +50,54 @@ class LoginActivity : AppCompatActivity() {
         binding.tvRegister.setOnClickListener {
             startActivity(Intent(this, RegisterActivity::class.java))
         }
+        binding.tvForgotPassword.setOnClickListener { showForgotPasswordDialog() }
 
+        applySiteAuthFlags()
         setupBiometricButton()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applySiteAuthFlags()
+        refreshSiteAuthFlags()
+    }
+
+    private fun applySiteAuthFlags() {
+        val regEnabled = prefs.getBoolean(Constants.KEY_REGISTRATION_ENABLED, true)
+        val resetEnabled = prefs.getBoolean(Constants.KEY_PASSWORD_RESET_ENABLED, true)
+        binding.tvRegister.visibility = if (regEnabled) View.VISIBLE else View.GONE
+        binding.tvForgotPassword.visibility = if (resetEnabled) View.VISIBLE else View.GONE
+    }
+
+    private fun refreshSiteAuthFlags() {
+        lifecycleScope.launch {
+            try {
+                val resp = RetrofitClient.getService().getSiteInfo()
+                if (resp.isSuccessful) {
+                    @Suppress("UNCHECKED_CAST")
+                    val data = resp.body()?.get("data") as? Map<String, Any>
+                    val services = data?.get("services") as? Map<*, *>
+                    if (services != null) {
+                        val regFlag = services["registration"]
+                        val regOn = (regFlag as? Number)?.toInt() != 0 && regFlag != false && regFlag?.toString() != "0"
+                        prefs.saveBoolean(Constants.KEY_REGISTRATION_ENABLED, regOn)
+                        val resetFlag = services["password_reset"]
+                        val resetOn = (resetFlag as? Number)?.toInt() != 0 && resetFlag != false && resetFlag?.toString() != "0"
+                        prefs.saveBoolean(Constants.KEY_PASSWORD_RESET_ENABLED, resetOn)
+                        applySiteAuthFlags()
+                    }
+                }
+            } catch (_: Exception) { }
+        }
     }
 
     private var biometricPromptShown = false
 
     private fun setupBiometricButton() {
         val biometricEnabled = prefs.getBoolean(Constants.KEY_BIOMETRIC_ENABLED, false)
-        val loggedInBefore = prefs.getString(Constants.KEY_API_KEY).isNotEmpty()
-        if (!biometricEnabled || !loggedInBefore) return
+        val storedToken = prefs.getString(Constants.KEY_BIOMETRIC_SESSION_TOKEN)
+            .ifBlank { prefs.getString(Constants.KEY_API_KEY) }
+        if (!biometricEnabled || storedToken.isBlank()) return
 
         val biometricManager = BiometricManager.from(this)
         val canAuthenticate = biometricManager.canAuthenticate(
@@ -75,7 +120,7 @@ class LoginActivity : AppCompatActivity() {
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                 super.onAuthenticationSucceeded(result)
-                navigateToMain()
+                completeBiometricLogin()
             }
 
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
@@ -125,13 +170,57 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
+    private fun completeBiometricLogin() {
+        val token = prefs.getString(Constants.KEY_BIOMETRIC_SESSION_TOKEN)
+            .ifBlank { prefs.getString(Constants.KEY_API_KEY) }
+        if (token.isBlank()) {
+            binding.root.showSnack("Please sign in with your password once to re-enable biometrics.")
+            return
+        }
+        binding.progressBar.show()
+        lifecycleScope.launch {
+            try {
+                prefs.saveString(Constants.KEY_API_KEY, token)
+                prefs.saveBoolean(Constants.KEY_IS_LOGGED_IN, true)
+                val resp = RetrofitClient.getService().getProfile(mapOf("api_key" to token))
+                val body = resp.body()
+                if (resp.isSuccessful && body?.get("status") == "success") {
+                    @Suppress("UNCHECKED_CAST")
+                    val data = body["data"] as? Map<String, Any> ?: emptyMap()
+                    prefs.saveLoginData(
+                        apiKey = token,
+                        username = data["username"] as? String ?: prefs.getString(Constants.KEY_BIOMETRIC_USERNAME),
+                        firstname = data["firstname"] as? String ?: "",
+                        lastname = data["lastname"] as? String ?: "",
+                        email = data["email"] as? String ?: "",
+                        phone = data["phone"] as? String ?: "",
+                        balance = data["balance"]?.toString()?.toDoubleOrNull() ?: 0.0,
+                        accountLevel = (data["account_level"] as? Number)?.toInt() ?: 1,
+                        pinSet = data["security_pin_set"] as? Boolean ?: false
+                    )
+                    com.mzeevtu.util.OnboardingCoordinator.syncFlags(prefs, data)
+                    binding.progressBar.hide()
+                    registerFcmToken()
+                    navigateToMain()
+                } else {
+                    binding.progressBar.hide()
+                    prefs.saveString(Constants.KEY_API_KEY, "")
+                    prefs.saveBoolean(Constants.KEY_IS_LOGGED_IN, false)
+                    prefs.saveString(Constants.KEY_BIOMETRIC_SESSION_TOKEN, "")
+                    binding.btnBiometricLogin.visibility = View.GONE
+                    binding.root.showSnack("Your saved biometric session expired. Please sign in with your password.")
+                }
+            } catch (e: Exception) {
+                binding.progressBar.hide()
+                prefs.saveString(Constants.KEY_API_KEY, "")
+                prefs.saveBoolean(Constants.KEY_IS_LOGGED_IN, false)
+                binding.root.showSnack(e.message ?: "Unable to verify biometric session. Check your connection.")
+            }
+        }
+    }
+
     private fun navigateToMain() {
-        // Route through the security-question gate on every login (password or biometric) —
-        // LockActivity itself decides verify-vs-setup based on the server's has_quest state,
-        // then hands off to MainActivity once resolved.
-        startActivity(Intent(this, LockActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-        })
+        startActivity(com.mzeevtu.util.OnboardingCoordinator.nextActivityIntent(this, prefs))
         finish()
     }
 
@@ -148,18 +237,174 @@ class LoginActivity : AppCompatActivity() {
         binding.progressBar.show()
 
         lifecycleScope.launch {
-            when (val result = authRepo.login(username, password)) {
-                is ApiResult.Success -> {
+            when (val result = authRepo.loginStart(username, password)) {
+                is LoginOutcome.Success -> {
                     binding.progressBar.hide()
                     registerFcmToken()
                     navigateToMain()
                 }
-                is ApiResult.Error -> {
+                is LoginOutcome.OtpRequired -> {
+                    binding.progressBar.hide()
+                    promptLoginOtp(result)
+                }
+                is LoginOutcome.Failure -> {
                     binding.progressBar.hide()
                     binding.btnLogin.isEnabled = true
                     binding.root.showSnack(result.message)
                 }
-                else -> {}
+            }
+        }
+    }
+
+    /**
+     * The password was accepted but the vendor requires an emailed code. Nothing (api_key,
+     * balance) has been handed to the app yet - it arrives only after this step succeeds.
+     */
+    private fun promptLoginOtp(step: LoginOutcome.OtpRequired) {
+        OtpDialogHelper.prompt(
+            this,
+            "Verify Sign-In",
+            step.message,
+            onCode = { code ->
+                if (code.length != 6) {
+                    binding.root.showSnack("Enter the 6-digit code")
+                    promptLoginOtp(step)
+                } else {
+                    verifyLoginOtp(step, code)
+                }
+            }
+        )
+    }
+
+    private fun showForgotPasswordDialog() {
+        val input = EditText(this).apply {
+            hint = "Username or email"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            setText(binding.etUsername.text?.toString()?.trim() ?: "")
+        }
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Reset Password")
+            .setMessage("Enter your username or email to receive a 6-digit verification code.")
+            .setView(box)
+            .setPositiveButton("Send Code") { _, _ ->
+                val target = input.text.toString().trim()
+                if (target.isEmpty()) {
+                    binding.root.showSnack("Enter your username or email")
+                } else {
+                    requestPasswordResetCode(target)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun extractApiMessage(resp: retrofit2.Response<Map<String, Any>>, fallback: String): String {
+        val bodyMsg = resp.body()?.get("message") as? String
+        if (!bodyMsg.isNullOrBlank()) return bodyMsg
+        return try {
+            val raw = resp.errorBody()?.string().orEmpty()
+            val msg = org.json.JSONObject(raw).optString("message", "")
+            if (msg.isNotBlank()) msg else fallback
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+
+    private fun requestPasswordResetCode(user: String) {
+        binding.progressBar.show()
+        lifecycleScope.launch {
+            try {
+                val resp = RetrofitClient.getService().forgotPassword(mapOf("user" to user))
+                binding.progressBar.hide()
+                val status = resp.body()?.get("status") as? String ?: ""
+                val msg = extractApiMessage(resp, "Unable to send reset code")
+                if (resp.isSuccessful && (status == "otp_required" || status == "success")) {
+                    binding.root.showSnack(msg)
+                    showForgotPasswordConfirmDialog(user)
+                } else {
+                    binding.root.showSnack(msg)
+                }
+            } catch (e: Exception) {
+                binding.progressBar.hide()
+                binding.root.showSnack(e.message ?: "Network error")
+            }
+        }
+    }
+
+    private fun showForgotPasswordConfirmDialog(user: String) {
+        val otpInput = EditText(this).apply {
+            hint = "6-digit verification code"
+            inputType = InputType.TYPE_CLASS_NUMBER
+        }
+        val passInput = EditText(this).apply {
+            hint = "New password (min 8 chars)"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(otpInput)
+            addView(passInput)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Verify & Set Password")
+            .setMessage("Enter the 6-digit code sent to your email and your new password.")
+            .setView(box)
+            .setPositiveButton("Reset Password") { _, _ ->
+                val code = otpInput.text.toString().trim()
+                val newPass = passInput.text.toString()
+                if (code.length != 6 || newPass.length < 8) {
+                    binding.root.showSnack("Enter a 6-digit code and a password of at least 8 characters")
+                } else {
+                    confirmPasswordReset(user, code, newPass)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun confirmPasswordReset(user: String, otp: String, newPassword: String) {
+        binding.progressBar.show()
+        lifecycleScope.launch {
+            try {
+                val resp = RetrofitClient.getService().forgotPassword(
+                    mapOf("user" to user, "otp" to otp, "new_password" to newPassword)
+                )
+                binding.progressBar.hide()
+                val msg = extractApiMessage(resp, "Unable to reset password")
+                binding.root.showSnack(msg)
+            } catch (e: Exception) {
+                binding.progressBar.hide()
+                binding.root.showSnack(e.message ?: "Network error")
+            }
+        }
+    }
+
+    private fun verifyLoginOtp(step: LoginOutcome.OtpRequired, code: String) {
+        binding.progressBar.show()
+        lifecycleScope.launch {
+            when (val result = authRepo.loginWithOtp(step.challenge, code)) {
+                is LoginOutcome.Success -> {
+                    binding.progressBar.hide()
+                    registerFcmToken()
+                    navigateToMain()
+                }
+                is LoginOutcome.OtpRequired -> {
+                    binding.progressBar.hide()
+                    promptLoginOtp(result)
+                }
+                is LoginOutcome.Failure -> {
+                    binding.progressBar.hide()
+                    binding.btnLogin.isEnabled = true
+                    binding.root.showSnack(result.message)
+                }
             }
         }
     }

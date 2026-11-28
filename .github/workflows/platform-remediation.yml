@@ -1,0 +1,750 @@
+name: Platform remediation regression checks
+on:
+  push:
+    paths:
+      - 'VTU/cryptocurrency-idea/**'
+      - 'VTU/**/func/bc-service-provider-routing.php'
+      - 'VTU/**/func/bc-service-request-idempotency.php'
+      - 'VTU/**/func/bc-service-attempt-journal.php'
+      - 'VTU/**/func/bc-service-attempt-review.php'
+      - 'VTU/**/bc-admin/ServiceReconciliation.php'
+      - 'VTU/migrations/20261118_service_attempt_review_indexes.sql'
+      - 'VTU/migrations/20261118_service_attempt_journal.sql'
+      - 'VTU/**/func/bc-payout-reservations.php'
+      - 'VTU/migrations/20261118_payout_reservations.sql'
+      - 'VTU/**/func/bc-giftcard-settlement.php'
+      - 'VTU/**/func/bc-giftcard-worker.php'
+      - 'VTU/**/cron/process_giftcard_orders.php'
+      - 'VTU/migrations/20261118_giftcard_settlement.sql'
+      - 'VTU/**/func/bc-virtualcard-settlement.php'
+      - 'VTU/**/func/bc-virtualcard-worker.php'
+      - 'VTU/**/cron/process_virtualcard_orders.php'
+      - 'VTU/migrations/20261118_virtualcard_settlement.sql'
+      - 'VTU/**/func/bc-checkout-intents.php'
+      - 'VTU/**/func/bc-checkout-intents-worker.php'
+      - 'VTU/**/cron/expire_checkout_intents.php'
+      - 'VTU/migrations/20261118_checkout_intent_lifecycle.sql'
+      - 'VTU/**/func/bc-service-dispatch-lease.php'
+      - 'VTU/migrations/20261118_service_dispatch_leases.sql'
+      - 'VTU/**/func/bc-crypto-buysell.php'
+      - 'VTU/**/func/bc-crypto-buysell-worker.php'
+      - 'VTU/**/func/bc-crypto-buysell-bridge.php'
+      - 'VTU/**/func/bc-crypto-buysell-widget.php'
+      - 'VTU/**/web/api/crypto-buysell.php'
+      - 'VTU/**/web/CryptoHub.php'
+      - 'VTU/**/cron/process_crypto_buysell_signer.php'
+      - 'VTU/migrations/20261118_crypto_buysell_foundation.sql'
+      - 'VTU/**/func/bc-payout-worker.php'
+      - 'VTU/**/func/bc-service-dispatch-worker.php'
+      - 'VTU/**/cron/process_payout_reservations.php'
+      - 'VTU/**/cron/process_service_dispatch.php'
+      - 'VTU/**/func/bc-update-manifest-guard.php'
+      - 'VTU/DGV7.0-SAAS/bc-spadmin/execute_update.php'
+      - 'VTU/DGV7.0-SAAS/bc-spadmin/cron_update.php'
+      - 'VTU/DGV7.0-NON-SAAS/bc-admin/execute_update.php'
+      - 'VTU/DGV7.0-NON-SAAS/bc-admin/cron_update.php'
+      - 'VTU/migrations/MANIFEST.json'
+      - 'VTU/bin/verify-schema-manifest.php'
+      - 'VTU/bin/verify-release-readiness.php'
+      - 'VTU/**/func/bc-live-capture.php'
+      - 'VTU/**/func/bc-video-evidence.php'
+      - 'VTU/tests/run_video_evidence_native.sh'
+      - 'VTU/**/func/bc-security-question-*.php'
+      - 'VTU/**/web/api/security-quest.php'
+      - 'VTU/**/web/SecurityQuest.php'
+      - 'VTU/**/func/bc-vendor-compliance-review.php'
+      - 'VTU/**/asset/bc-live-capture.js'
+      - 'VTU/**/web/KYCVerification.php'
+      - 'VTU/**/web/api/kyc.php'
+      - 'VTU/**/web/ESIM.php'
+      - 'VTU/**/func/bc-vendor-registration*.php'
+      - 'VTU/**/web/paystack_callback.php'
+      - 'VTU/**/web/manual_payment.php'
+      - 'VTU/**/bc-spadmin/EditVendorOrder.php'
+      - 'VTU/**/func/bc-mailer.php'
+      - 'VTU/**/func/bc-tables.php'
+      - 'VTU/**/bc-spadmin/Vendor*.php'
+      - 'VTU/**/bc-spadmin/ServiceControl.php'
+      - 'VTU/**/web/WebsiteOrderRequest.php'
+      - 'VTU/**/func/bc-fintech-services.php'
+      - 'VTU/**/bc-admin/ServiceControl.php'
+      - 'VTU/**/web/IntlTransfer.php'
+      - 'VTU/**/web/Tuition.php'
+      - 'VTU/**/web/POSRequest.php'
+      - 'VTU/**/func/bc-admin-pin-setup.php'
+      - 'VTU/**/func/bc-plate-admin.php'
+      - 'VTU/tests/harness/admin-pin-setup-ui-test.mjs'
+      - 'VTU/**/index-bc-style-template-*.php'
+      - 'VTU/**/func/bc-public-app-brand.php'
+      - 'VTU/**/func/bc-payhub-deposit*.php'
+      - 'VTU/**/users-payhub.php'
+      - 'VTU/**/vendors-payhub.php'
+      - 'VTU/**/func/bc-func.php'
+      - 'VTU/migrations/20261118_payhub_deposits.sql'
+      - 'VTU/tests/payhub*test.php'
+      - 'VTU/**/web/Fund.php'
+      - 'VTU/**/func/bc-wallet-funding-page.php'
+      - 'VTU/**/jsfile/bc-wallet-funding.js'
+      - 'VTU/tests/wallet_funding*php'
+      - 'VTU/**/func/bc-fintech-gate.php'
+      - 'VTU/**/func/bc-fintech-schema.php'
+      - 'VTU/**/bc-admin/AccountSettings.php'
+      - 'VTU/migrations/20261118_personal_web_access.sql'
+      - 'VTU/tests/app_website_choice*php'
+      - 'VTU/tests/harness/wallet-funding-browser.test.mjs'
+      - 'PAYHUB/includes/functions.php'
+      - 'PAYHUB/admin/webhooks.php'
+      - 'PAYHUB/webhook-paystack.php'
+      - 'PAYHUB/api/transaction/verify.php'
+      - 'PAYHUB/install/20261118_deposit_evidence.sql'
+      - 'VTU/**/cssfile/template/bc-style-template-1.css'
+      - 'VTU/tests/public_app_brand_test.php'
+      - 'VTU/**/asset/bc-public-navigation.css'
+      - 'VTU/**/jsfile/bc-public-navigation.js'
+      - 'VTU/tests/public_navigation_render.php'
+      - 'VTU/tests/harness/public-navigation-browser.test.mjs'
+      - 'VTU/**/func/bc-enrollment-policy.php'
+      - 'VTU/**/func/bc-app-token.php'
+      - 'VTU/**/func/bc-app-request-compat.php'
+      - 'VTU/tests/app_session_transport_test.php'
+      - 'VTU/**/func/bc-app-credential-binding.php'
+      - 'VTU/**/func/bc-app-update-*.php'
+      - 'VTU/**/cron/process_app_updates.php'
+      - 'VTU/**/func/bc-paid-*.php'
+      - 'VTU/**/func/bc-action-*.php'
+      - 'VTU/**/func/bc-admin-wallet-adjustment.php'
+      - 'VTU/**/func/bc-stepup.php'
+      - 'VTU/**/func/bc-admin-inline-otp.php'
+      - 'VTU/**/func/bc-login-resend.php'
+      - 'VTU/**/func/bc-recovery-inline.php'
+      - 'VTU/**/func/bc-google-recovery.php'
+      - 'VTU/**/func/bc-registration-guard.php'
+      - 'VTU/**/func/bc-feature-email-otp.php'
+      - 'VTU/**/func/bc-feature-action-security.php'
+      - 'VTU/**/func/bc-giftcard-func.php'
+      - 'VTU/**/func/bc-giftcard-safety.php'
+      - 'VTU/**/web/api/gift-card.php'
+      - 'VTU/**/asset/bc-feature-action.js'
+      - 'VTU/**/asset/bc-feature-email-otp.js'
+      - 'VTU/**/web/SendFund.php'
+      - 'VTU/**/web/GiftCard.php'
+      - 'VTU/**/web/CryptoHub.php'
+      - 'VTU/**/asset/bc-registration-otp.js'
+      - 'VTU/**/web/Register.php'
+      - 'VTU/**/web/api/*reg-otp.php'
+      - 'VTU/**/asset/bc-recovery-inline.js'
+      - 'VTU/**/bc-admin/PasswordRecovery.php'
+      - 'VTU/**/bc-spadmin/PasswordRecovery.php'
+      - 'VTU/**/asset/bc-login-resend.js'
+      - 'VTU/**/bc-spadmin/VendorKYC.php'
+      - 'VTU/**/bc-spadmin/Transactions.php'
+      - 'VTU/**/bc-spadmin/UserTransactions.php'
+      - 'VTU/**/bc-spadmin/transaction-details.php'
+      - 'VTU/**/func/history-table.php'
+      - 'VTU/**/func/bc-config.php'
+      - 'VTU/**/web/ajax-sync-accounts.php'
+      - 'VTU/**/web/ajax-check-id-limit.php'
+      - 'VTU/tests/admin_perf_and_spadmin_ui_test.php'
+      - 'VTU/**/bc-admin/Withdrawals.php'
+      - 'VTU/**/web/Login.php'
+      - 'VTU/**/func/bc-complimentary-upgrade.php'
+      - 'VTU/**/asset/bc-admin-inline-otp.js'
+      - 'VTU/DGV7.0-SAAS/bc-spadmin/UserUpgrade.php'
+      - 'VTU/**/api/app-backend/clone/upgrade-user.php'
+      - 'VTU/**/bc-admin/ShareFund.php'
+      - 'VTU/**/bc-spadmin/ShareFund.php'
+      - 'VTU/**/func/bc-gateway-api-settings.php'
+      - 'VTU/**/func/bc-fintech-api-access.php'
+      - 'VTU/**/bc-admin/PaymentGateway.php'
+      - 'VTU/**/bc-spadmin/PaymentGateway.php'
+      - 'VTU/**/web/handle_upgrade.php'
+      - 'VTU/**/func/bc-tables.php'
+      - 'VTU/**/bc-admin/AppUpdateBroadcast.php'
+      - 'VTU/**/web/api/app-update.php'
+      - 'VTU/**/asset/bc-app-update-otp.js'
+      - 'VTU/tests/harness/app-update-otp-ui-test.mjs'
+      - 'VTU/**/func/bc-user-api-status.php'
+      - 'VTU/**/bc-admin/Users.php'
+      - 'VTU/DGV7.0-SAAS/bc-spadmin/Users.php'
+      - 'VTU/**/func/bc-marketplace-catalog.php'
+      - 'VTU/**/func/bc-price-input.php'
+      - 'VTU/**/func/bc-float-services.php'
+      - 'VTU/**/func/bc-plate-app.php'
+      - 'VTU/**/func/bc-transaction-receipt.php'
+      - 'VTU/**/web/api/transactions.php'
+      - 'VTU/**/bc-admin/AccountSettings.php'
+      - 'VTU/**/bc-admin/FloatServiceIcons.php'
+      - 'VTU/**/bc-admin/UserUpgrade.php'
+      - 'VTU/DGV7.0-SAAS/bc-spadmin/*API.php'
+      - 'VTU/DGV7.0-SAAS/bc-spadmin/ApiEdit.php'
+      - 'VTU/DGV7.0-SAAS/bc-spadmin/MarketPlace.php'
+      - 'VTU/DGV7.0-SAAS/VendorOrderPortal.php'
+      - 'VTU/DGV7.0-SAAS/func/bc-func.php'
+      - 'VTU/tests/*test.php'
+      - '.github/workflows/platform-remediation.yml'
+  pull_request:
+    paths:
+      - 'VTU/cryptocurrency-idea/**'
+      - 'VTU/**/func/bc-service-provider-routing.php'
+      - 'VTU/**/func/bc-service-request-idempotency.php'
+      - 'VTU/**/func/bc-service-attempt-journal.php'
+      - 'VTU/**/func/bc-service-attempt-review.php'
+      - 'VTU/**/bc-admin/ServiceReconciliation.php'
+      - 'VTU/migrations/20261118_service_attempt_review_indexes.sql'
+      - 'VTU/migrations/20261118_service_attempt_journal.sql'
+      - 'VTU/**/func/bc-payout-reservations.php'
+      - 'VTU/migrations/20261118_payout_reservations.sql'
+      - 'VTU/**/func/bc-giftcard-settlement.php'
+      - 'VTU/**/func/bc-giftcard-worker.php'
+      - 'VTU/**/cron/process_giftcard_orders.php'
+      - 'VTU/migrations/20261118_giftcard_settlement.sql'
+      - 'VTU/**/func/bc-virtualcard-settlement.php'
+      - 'VTU/**/func/bc-virtualcard-worker.php'
+      - 'VTU/**/cron/process_virtualcard_orders.php'
+      - 'VTU/migrations/20261118_virtualcard_settlement.sql'
+      - 'VTU/**/func/bc-checkout-intents.php'
+      - 'VTU/**/func/bc-checkout-intents-worker.php'
+      - 'VTU/**/cron/expire_checkout_intents.php'
+      - 'VTU/migrations/20261118_checkout_intent_lifecycle.sql'
+      - 'VTU/**/func/bc-service-dispatch-lease.php'
+      - 'VTU/migrations/20261118_service_dispatch_leases.sql'
+      - 'VTU/**/func/bc-crypto-buysell.php'
+      - 'VTU/**/func/bc-crypto-buysell-worker.php'
+      - 'VTU/**/func/bc-crypto-buysell-bridge.php'
+      - 'VTU/**/func/bc-crypto-buysell-widget.php'
+      - 'VTU/**/web/api/crypto-buysell.php'
+      - 'VTU/**/web/CryptoHub.php'
+      - 'VTU/**/cron/process_crypto_buysell_signer.php'
+      - 'VTU/migrations/20261118_crypto_buysell_foundation.sql'
+      - 'VTU/**/func/bc-payout-worker.php'
+      - 'VTU/**/func/bc-service-dispatch-worker.php'
+      - 'VTU/**/cron/process_payout_reservations.php'
+      - 'VTU/**/cron/process_service_dispatch.php'
+      - 'VTU/**/func/bc-update-manifest-guard.php'
+      - 'VTU/DGV7.0-SAAS/bc-spadmin/execute_update.php'
+      - 'VTU/DGV7.0-SAAS/bc-spadmin/cron_update.php'
+      - 'VTU/DGV7.0-NON-SAAS/bc-admin/execute_update.php'
+      - 'VTU/DGV7.0-NON-SAAS/bc-admin/cron_update.php'
+      - 'VTU/migrations/MANIFEST.json'
+      - 'VTU/bin/verify-schema-manifest.php'
+      - 'VTU/bin/verify-release-readiness.php'
+      - 'VTU/**/func/bc-live-capture.php'
+      - 'VTU/**/func/bc-video-evidence.php'
+      - 'VTU/tests/run_video_evidence_native.sh'
+      - 'VTU/**/func/bc-security-question-*.php'
+      - 'VTU/**/web/api/security-quest.php'
+      - 'VTU/**/web/SecurityQuest.php'
+      - 'VTU/**/func/bc-vendor-compliance-review.php'
+      - 'VTU/**/asset/bc-live-capture.js'
+      - 'VTU/**/web/KYCVerification.php'
+      - 'VTU/**/web/api/kyc.php'
+      - 'VTU/**/web/ESIM.php'
+      - 'VTU/**/func/bc-vendor-registration*.php'
+      - 'VTU/**/web/paystack_callback.php'
+      - 'VTU/**/web/manual_payment.php'
+      - 'VTU/**/bc-spadmin/EditVendorOrder.php'
+      - 'VTU/**/func/bc-mailer.php'
+      - 'VTU/**/func/bc-tables.php'
+      - 'VTU/**/bc-spadmin/Vendor*.php'
+      - 'VTU/**/bc-spadmin/ServiceControl.php'
+      - 'VTU/**/web/WebsiteOrderRequest.php'
+      - 'VTU/**/func/bc-fintech-services.php'
+      - 'VTU/**/bc-admin/ServiceControl.php'
+      - 'VTU/**/web/IntlTransfer.php'
+      - 'VTU/**/web/Tuition.php'
+      - 'VTU/**/web/POSRequest.php'
+      - 'VTU/**/func/bc-admin-pin-setup.php'
+      - 'VTU/**/func/bc-plate-admin.php'
+      - 'VTU/tests/harness/admin-pin-setup-ui-test.mjs'
+      - 'VTU/**/index-bc-style-template-*.php'
+      - 'VTU/**/func/bc-public-app-brand.php'
+      - 'VTU/**/func/bc-payhub-deposit*.php'
+      - 'VTU/**/users-payhub.php'
+      - 'VTU/**/vendors-payhub.php'
+      - 'VTU/**/func/bc-func.php'
+      - 'VTU/migrations/20261118_payhub_deposits.sql'
+      - 'VTU/tests/payhub*test.php'
+      - 'VTU/**/web/Fund.php'
+      - 'VTU/**/func/bc-wallet-funding-page.php'
+      - 'VTU/**/jsfile/bc-wallet-funding.js'
+      - 'VTU/tests/wallet_funding*php'
+      - 'VTU/**/func/bc-fintech-gate.php'
+      - 'VTU/**/func/bc-fintech-schema.php'
+      - 'VTU/**/bc-admin/AccountSettings.php'
+      - 'VTU/migrations/20261118_personal_web_access.sql'
+      - 'VTU/tests/app_website_choice*php'
+      - 'VTU/tests/harness/wallet-funding-browser.test.mjs'
+      - 'PAYHUB/includes/functions.php'
+      - 'PAYHUB/admin/webhooks.php'
+      - 'PAYHUB/webhook-paystack.php'
+      - 'PAYHUB/api/transaction/verify.php'
+      - 'PAYHUB/install/20261118_deposit_evidence.sql'
+      - 'VTU/**/cssfile/template/bc-style-template-1.css'
+      - 'VTU/tests/public_app_brand_test.php'
+      - 'VTU/**/asset/bc-public-navigation.css'
+      - 'VTU/**/jsfile/bc-public-navigation.js'
+      - 'VTU/tests/public_navigation_render.php'
+      - 'VTU/tests/harness/public-navigation-browser.test.mjs'
+      - 'VTU/**/func/bc-enrollment-policy.php'
+      - 'VTU/**/func/bc-app-token.php'
+      - 'VTU/**/func/bc-app-request-compat.php'
+      - 'VTU/tests/app_session_transport_test.php'
+      - 'VTU/**/func/bc-app-credential-binding.php'
+      - 'VTU/**/func/bc-app-update-*.php'
+      - 'VTU/**/cron/process_app_updates.php'
+      - 'VTU/**/func/bc-paid-*.php'
+      - 'VTU/**/func/bc-action-*.php'
+      - 'VTU/**/func/bc-admin-wallet-adjustment.php'
+      - 'VTU/**/func/bc-stepup.php'
+      - 'VTU/**/func/bc-admin-inline-otp.php'
+      - 'VTU/**/func/bc-login-resend.php'
+      - 'VTU/**/func/bc-recovery-inline.php'
+      - 'VTU/**/func/bc-google-recovery.php'
+      - 'VTU/**/func/bc-registration-guard.php'
+      - 'VTU/**/func/bc-feature-email-otp.php'
+      - 'VTU/**/func/bc-feature-action-security.php'
+      - 'VTU/**/func/bc-giftcard-func.php'
+      - 'VTU/**/func/bc-giftcard-safety.php'
+      - 'VTU/**/web/api/gift-card.php'
+      - 'VTU/**/asset/bc-feature-action.js'
+      - 'VTU/**/asset/bc-feature-email-otp.js'
+      - 'VTU/**/web/SendFund.php'
+      - 'VTU/**/web/GiftCard.php'
+      - 'VTU/**/web/CryptoHub.php'
+      - 'VTU/**/asset/bc-registration-otp.js'
+      - 'VTU/**/web/Register.php'
+      - 'VTU/**/web/api/*reg-otp.php'
+      - 'VTU/**/asset/bc-recovery-inline.js'
+      - 'VTU/**/bc-admin/PasswordRecovery.php'
+      - 'VTU/**/bc-spadmin/PasswordRecovery.php'
+      - 'VTU/**/asset/bc-login-resend.js'
+      - 'VTU/**/bc-spadmin/VendorKYC.php'
+      - 'VTU/**/bc-spadmin/Transactions.php'
+      - 'VTU/**/bc-spadmin/UserTransactions.php'
+      - 'VTU/**/bc-spadmin/transaction-details.php'
+      - 'VTU/**/func/history-table.php'
+      - 'VTU/**/func/bc-config.php'
+      - 'VTU/**/web/ajax-sync-accounts.php'
+      - 'VTU/**/web/ajax-check-id-limit.php'
+      - 'VTU/tests/admin_perf_and_spadmin_ui_test.php'
+      - 'VTU/**/bc-admin/Withdrawals.php'
+      - 'VTU/**/web/Login.php'
+      - 'VTU/**/func/bc-complimentary-upgrade.php'
+      - 'VTU/**/asset/bc-admin-inline-otp.js'
+      - 'VTU/DGV7.0-SAAS/bc-spadmin/UserUpgrade.php'
+      - 'VTU/**/api/app-backend/clone/upgrade-user.php'
+      - 'VTU/**/bc-admin/ShareFund.php'
+      - 'VTU/**/bc-spadmin/ShareFund.php'
+      - 'VTU/**/func/bc-gateway-api-settings.php'
+      - 'VTU/**/func/bc-fintech-api-access.php'
+      - 'VTU/**/bc-admin/PaymentGateway.php'
+      - 'VTU/**/bc-spadmin/PaymentGateway.php'
+      - 'VTU/**/web/handle_upgrade.php'
+      - 'VTU/**/func/bc-tables.php'
+      - 'VTU/**/bc-admin/AppUpdateBroadcast.php'
+      - 'VTU/**/web/api/app-update.php'
+      - 'VTU/**/asset/bc-app-update-otp.js'
+      - 'VTU/tests/harness/app-update-otp-ui-test.mjs'
+      - 'VTU/**/func/bc-user-api-status.php'
+      - 'VTU/**/bc-admin/Users.php'
+      - 'VTU/DGV7.0-SAAS/bc-spadmin/Users.php'
+      - 'VTU/**/func/bc-marketplace-catalog.php'
+      - 'VTU/**/func/bc-price-input.php'
+      - 'VTU/**/func/bc-float-services.php'
+      - 'VTU/**/func/bc-plate-app.php'
+      - 'VTU/**/func/bc-transaction-receipt.php'
+      - 'VTU/**/web/api/transactions.php'
+      - 'VTU/**/bc-admin/AccountSettings.php'
+      - 'VTU/**/bc-admin/FloatServiceIcons.php'
+      - 'VTU/**/bc-admin/UserUpgrade.php'
+      - 'VTU/DGV7.0-SAAS/bc-spadmin/*API.php'
+      - 'VTU/DGV7.0-SAAS/bc-spadmin/ApiEdit.php'
+      - 'VTU/DGV7.0-SAAS/bc-spadmin/MarketPlace.php'
+      - 'VTU/DGV7.0-SAAS/VendorOrderPortal.php'
+      - 'VTU/DGV7.0-SAAS/func/bc-func.php'
+      - 'VTU/tests/*test.php'
+      - '.github/workflows/platform-remediation.yml'
+permissions:
+  contents: read
+jobs:
+  public-navigation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated browser test dependencies
+        run: npm ci --prefix VTU/tests/harness
+      - name: Homepage browser layout and accessible navigation
+        run: |
+          node VTU/tests/harness/run-test.mjs tests/public_app_brand_test.php
+          node VTU/tests/harness/public-navigation-browser.test.mjs
+          node VTU/tests/harness/wallet-funding-browser.test.mjs
+          node VTU/tests/harness/admin-pin-setup-ui-test.mjs
+          node VTU/tests/harness/live-capture-ui-test.mjs
+          node VTU/tests/harness/crypto-buysell-widget.test.mjs
+  remediation:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ['8.2', '8.3']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '${{ matrix.php }}'
+          extensions: gd, fileinfo
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Complimentary upgrade and administrative inline OTP contracts
+        run: |
+          set -e
+          exec > >(tee "$RUNNER_TEMP/remediation.log") 2>&1
+          trap 'echo "::error::Regression command failed: $BASH_COMMAND"' ERR
+          php VTU/tests/complimentary_upgrade_test.php
+          php VTU/tests/admin_inline_otp_test.php
+          php VTU/tests/login_resend_test.php
+          php VTU/tests/recovery_inline_test.php
+          php VTU/tests/google_recovery_test.php
+          php VTU/tests/app_credential_binding_test.php
+          php VTU/tests/browser_binding_test.php
+          php VTU/tests/login_binding_test.php
+          php VTU/tests/google_signin_test.php
+          php VTU/tests/compliance_policy_test.php
+          php VTU/tests/kyc_fresh_policy_test.php
+          php VTU/tests/kyb_review_ticket_test.php
+          php VTU/tests/crypto_prototype_boundary_test.php
+          npm test --prefix VTU/cryptocurrency-idea/service
+          php VTU/tests/public_template_selection_test.php
+          php VTU/tests/public_home_test.php
+          php VTU/tests/admin_pin_setup_test.php
+          php VTU/tests/service_provider_routing_test.php
+          php VTU/tests/service_request_idempotency_test.php
+          php VTU/tests/service_attempt_journal_test.php
+          php VTU/tests/payout_reservations_test.php
+          php VTU/tests/giftcard_settlement_foundation_test.php
+          php VTU/tests/virtualcard_settlement_foundation_test.php
+          php VTU/tests/checkout_intents_foundation_test.php
+          php VTU/tests/service_dispatch_lease_foundation_test.php
+          php VTU/tests/crypto_buysell_foundation_test.php
+          php VTU/tests/crypto_buysell_worker_test.php
+          php VTU/tests/crypto_buysell_widget_test.php
+          php VTU/tests/held_workers_foundation_test.php
+          php VTU/tests/held_lifecycle_workers_test.php
+          php VTU/tests/execution_bridges_test.php
+          php VTU/tests/update_manifest_guard_test.php
+          php VTU/tests/schema_manifest_test.php
+          php VTU/tests/schema_autoheal_test.php
+          php VTU/tests/apply_migrations_test.php
+          php -n VTU/DGV7.0-SAAS/tests/bc_tables_gate_test.php
+          php VTU/tests/release_readiness_test.php
+          php VTU/bin/verify-release-readiness.php > /dev/null
+          php VTU/bin/apply-migrations.php --dry-run > /dev/null
+          php -l PAYHUB/includes/functions.php
+          php -l PAYHUB/admin/webhooks.php
+          php -l PAYHUB/webhook-paystack.php
+          php -l PAYHUB/api/transaction/verify.php
+          php VTU/tests/app_session_transport_test.php
+          php VTU/tests/wallet_funding_page_test.php
+          php VTU/tests/payhub_deposits_test.php
+          php VTU/tests/payhub_settlement_hold_test.php
+          php VTU/tests/service_attempt_review_test.php
+          php VTU/tests/service_attempt_review_render_test.php
+          php VTU/tests/vendor_compliance_review_test.php
+          php VTU/tests/video_evidence_test.php
+          php VTU/tests/security_question_policy_test.php
+          php VTU/tests/vendor_registration_test.php
+          php VTU/tests/vendor_registration_commerce_test.php
+          php VTU/tests/registration_guard_test.php
+          php VTU/tests/feature_email_otp_test.php
+          php VTU/tests/feature_action_security_test.php
+          BC_TEST_EDITION=SAAS php VTU/tests/giftcard_settlement_hold_test.php
+          BC_TEST_EDITION=NON-SAAS php VTU/tests/giftcard_settlement_hold_test.php
+          php VTU/tests/recovery_reply_test.php
+          php VTU/tests/otp_followup_test.php
+          node VTU/tests/harness/admin-inline-otp-ui-test.mjs
+          node VTU/tests/harness/login-resend-ui-test.mjs
+          node VTU/tests/harness/recovery-inline-ui-test.mjs
+          node VTU/tests/harness/registration-otp-ui-test.mjs
+          node VTU/tests/harness/feature-email-otp-ui-test.mjs
+          node VTU/tests/harness/feature-action-body-test.mjs
+      - name: Pricing, inventory, security-reset and shortcut regressions
+        run: |
+          set -e
+          exec > >(tee "$RUNNER_TEMP/remediation.log") 2>&1
+          trap 'echo "::error::Regression command failed: $BASH_COMMAND"' ERR
+          php -n VTU/tests/remediation_pricing_catalog_test.php
+          php -n VTU/tests/float_services_test.php
+          php -n VTU/tests/receipt_utility_test.php
+          php -n VTU/tests/mobile_history_receipt_test.php
+          php -n VTU/tests/temporary_vendor_access_test.php
+          php -n VTU/tests/plate_app_test.php
+          php -n VTU/tests/gateway_verdict_test.php
+          php -n VTU/tests/enrollment_password_test.php
+          php -n VTU/tests/enrollment_policy_test.php
+          php -n -d extension=tokenizer VTU/tests/fintech_gate_test.php
+          php -n -d extension=tokenizer VTU/tests/user_action_gate_test.php
+          php -n VTU/tests/user_api_status_test.php
+          php -n -r 'if (!function_exists("openssl_pkey_new")) { fwrite(STDERR, "OpenSSL required for credential tests\n"); exit(1); }'
+          php -n VTU/tests/app_update_settings_test.php
+          php -n VTU/tests/app_update_dispatch_test.php
+          php -n VTU/tests/app_update_worker_test.php
+          php -n VTU/tests/paid_gateway_test.php
+          php -n VTU/tests/action_channels_test.php
+          php -n VTU/tests/admin_perf_and_spadmin_ui_test.php
+          php VTU/DGV7.0-SAAS/cron/process_app_updates.php --help
+          BC_APP_UPDATE_WORKER_ENABLED=0 php VTU/DGV7.0-SAAS/cron/process_app_updates.php --vendor=7 --send | grep 'disabled'
+          BC_APP_UPDATE_WORKER_ENABLED=0 php VTU/DGV7.0-NON-SAAS/cron/process_app_updates.php --vendor=7 --send | grep 'disabled'
+          node VTU/tests/harness/app-update-otp-ui-test.mjs
+          node VTU/tests/harness/paid-gateway-ui-test.mjs
+          node VTU/tests/harness/admin-wallet-ui-test.mjs
+          for edition in SAAS NON-SAAS; do
+            for file in func/bc-paid-security.php func/bc-paid-entitlements.php func/bc-gateway-api-settings.php func/bc-bybit.php func/bc-fintech-api-access.php func/bc-fintech-klasha.php func/bc-fintech-providers.php bc-admin/PaymentGateway.php web/handle_upgrade.php func/bc-enrollment-policy.php func/bc-price-input.php func/bc-float-services.php func/bc-plate-app.php bc-admin/FloatServiceIcons.php bc-admin/AccountSettings.php bc-admin/UserUpgrade.php bc-admin/AppUpdateBroadcast.php func/bc-app-update-validation.php func/bc-app-update-security.php func/bc-app-update-dispatch.php func/bc-app-update-worker.php func/bc-app-update-transport.php cron/process_app_updates.php func/bc-tables.php web/api/app-update.php web/PasswordRecovery.php web/api/transactions.php func/bc-transaction-receipt.php; do
+              php -l "VTU/DGV7.0-$edition/$file"
+            done
+          done
+          php -l VTU/DGV7.0-SAAS/func/bc-marketplace-catalog.php
+          php -l VTU/DGV7.0-SAAS/bc-spadmin/MarketPlace.php
+          php -l VTU/DGV7.0-SAAS/bc-spadmin/CreateAPI.php
+          php -l VTU/DGV7.0-SAAS/bc-spadmin/ApiEdit.php
+          php -l VTU/DGV7.0-SAAS/bc-spadmin/VendorKYC.php
+          php -l VTU/DGV7.0-SAAS/bc-spadmin/VendorRegistrations.php
+          php -l VTU/DGV7.0-SAAS/bc-spadmin/Transactions.php
+          php -l VTU/DGV7.0-SAAS/bc-spadmin/UserTransactions.php
+          php -l VTU/DGV7.0-SAAS/bc-spadmin/transaction-details.php
+          php -l VTU/DGV7.0-SAAS/func/bc-mailer.php
+          php -l VTU/DGV7.0-NON-SAAS/func/bc-mailer.php
+          php -l VTU/DGV7.0-SAAS/func/bc-config.php
+          php -l VTU/DGV7.0-NON-SAAS/func/bc-config.php
+          php -l VTU/DGV7.0-SAAS/web/ajax-sync-accounts.php
+          php -l VTU/DGV7.0-SAAS/web/ajax-check-id-limit.php
+
+      - name: Surface regression failure diagnostics
+        if: failure()
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          log=Path(os.environ['RUNNER_TEMP'])/'remediation.log'
+          if log.exists():
+              lines=[line for line in log.read_text(errors='replace').splitlines() if 'Fatal error' in line or 'Uncaught' in line or 'FAIL:' in line or 'AssertionError' in line]
+              for line in lines[:10]:
+                  print('::error::'+line.replace('%','%25').replace('\r','%0D').replace('\n','%0A'))
+
+  api-status-mysql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        edition: [SAAS, NON-SAAS]
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: disposable-ci-only
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -pdisposable-ci-only"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mysqli
+          coverage: none
+      - name: Tenant app or website choice and existing-session policy
+        env:
+          BC_APP_CHOICE_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/app_website_choice_mysql_test.php
+
+      - name: Verified PayHub deposits, rollback and concurrent replay safety
+        env:
+          BC_PAYHUB_DEPOSITS_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/payhub_deposits_mysql_test.php
+
+      - name: Persist and independently read back API status in disposable MySQL
+        env:
+          BC_API_STATUS_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/user_api_status_mysql_test.php
+
+      - name: At-most-one release send attempt on two independent MySQL connections
+        env:
+          BC_APP_UPDATE_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/app_update_dispatch_mysql_test.php
+
+      - name: Exact-release approved worker with mocked providers on real MySQL
+        env:
+          BC_APP_UPDATE_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/app_update_worker_mysql_test.php
+
+      - name: Atomic account upgrades and paid gateway access with mocked credentials
+        env:
+          BC_PAID_GATEWAY_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/paid_gateway_mysql_test.php
+
+      - name: Administrative wallet credits debits refunds and tenant verification policies
+        env:
+          BC_ADMIN_WALLET_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/admin_wallet_mysql_test.php
+
+      - name: Credential-bound first-party app sessions on disposable MySQL
+        env:
+          BC_APP_CREDENTIAL_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/app_credential_mysql_test.php
+
+      - name: Legacy developer key separation on disposable MySQL
+        env:
+          BC_LEGACY_API_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/legacy_api_mysql_test.php
+
+      - name: Forced password and PIN snapshot updates on disposable MySQL
+        env:
+          BC_ENROLLMENT_PASSWORD_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/enrollment_password_mysql_test.php
+
+      - name: Persisted KYC expiry and renewal confinement on disposable MySQL
+        env:
+          BC_COMPLIANCE_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/compliance_mysql_test.php
+
+      - name: Business KYB evidence and KYC approval gates on disposable MySQL
+        env:
+          BC_KYB_REVIEW_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/kyb_review_mysql_test.php
+
+      - name: First-time admin PIN durable save and concurrent refusal on disposable MySQL
+        env:
+          BC_ADMIN_PIN_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/admin_pin_setup_mysql_test.php
+
+      - name: Independent service routes and write-failure refusal on disposable MySQL
+        env:
+          BC_SERVICE_ROUTE_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/service_provider_routing_mysql_test.php
+
+      - name: Vendor signup mailbox policy race and abuse limits in disposable MySQL
+        env:
+          BC_VENDOR_REG_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/vendor_registration_mysql_test.php
+
+      - name: Concurrent service intake and safe unchanged retries in disposable MySQL
+        env:
+          BC_SERVICE_REQUEST_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/service_request_idempotency_mysql_test.php
+
+      - name: Vendor compliance evidence review atomicity in disposable MySQL
+        env:
+          BC_VENDOR_COMPLIANCE_CI: '1'
+        run: php VTU/tests/vendor_compliance_review_mysql_test.php
+
+      - name: Security question catalogue mutations and tenant policies in disposable MySQL
+        env:
+          BC_QUESTION_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/security_question_mysql_test.php
+
+      - name: Held provider attempt journal race and reconciliation receipts in disposable MySQL
+        env:
+          BC_ATTEMPT_JOURNAL_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/service_attempt_journal_mysql_test.php
+
+      - name: Held payout reservation concurrency and unknown-outcome reconciliation in disposable MySQL
+        env:
+          BC_PAYOUT_RES_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/payout_reservations_mysql_test.php
+
+      - name: Held gift-card order and P2P escrow settlement in disposable MySQL
+        env:
+          BC_GIFTCARD_SETTLE_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/giftcard_settlement_mysql_test.php
+
+      - name: Held virtual-card reservation and PCI-safe settlement in disposable MySQL
+        env:
+          BC_VIRTUALCARD_SETTLE_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/virtualcard_settlement_mysql_test.php
+
+      - name: Held server-bound checkout intent lifecycle in disposable MySQL
+        env:
+          BC_CHECKOUT_INTENT_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/checkout_intents_mysql_test.php
+
+      - name: Held service dispatch lease, capability matrix & crash reaper in disposable MySQL
+        env:
+          BC_SVC_DISPATCH_LEASE_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/service_dispatch_lease_mysql_test.php
+
+      - name: Held replacement crypto Buy/Sell quotes, orders & finality in disposable MySQL
+        env:
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/crypto_buysell_mysql_test.php
+
+      - name: Held payout & service-dispatch workers and crash reaper in disposable MySQL
+        env:
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/held_workers_mysql_test.php
+
+      - name: Held checkout-expiry, virtual-card & gift-card workers in disposable MySQL
+        env:
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/held_lifecycle_workers_mysql_test.php
+
+      - name: Automated schema self-healing and idempotency DB tests
+        env:
+          BC_SCHEMA_AUTOHEAL_CI: '1'
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/schema_autoheal_mysql_test.php
+
+      - name: Wired execution bridges & KMS integration DB tests
+        env:
+          BC_TEST_EDITION: '${{ matrix.edition }}'
+        run: php VTU/tests/execution_bridges_mysql_test.php
+
+  video-evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: fileinfo
+          coverage: none
+      - name: Install media inspection dependency
+        run: |
+          if ! test -x /usr/bin/ffprobe || ! command -v ffmpeg >/dev/null; then
+            sudo timeout 180 apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 update -qq
+            sudo timeout 180 apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=20 install -y ffmpeg
+          fi
+          /usr/bin/ffprobe -version
+          ffmpeg -version
+      - name: Inspect generated MP4 and browser-style WebM fixtures
+        run: bash VTU/tests/run_video_evidence_native.sh

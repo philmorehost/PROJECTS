@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../../func/bc-vtu-runtime.php';
 $purchase_method = strtoupper($purchase_method);
 $purchase_method_array = array("API", "WEB", "APP");
 if (in_array($purchase_method, $purchase_method_array)) {
@@ -47,7 +48,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
         if ($__pin_enforced && !requireTransactionPin($get_vendor_details ?? array(), $get_logged_user_details, $__pin_input, $__pin_error)) {
             $json_response_array = array("status" => "failed", "desc" => $__pin_error);
             $json_response_encode = json_encode($json_response_array, true);
-        } elseif ($get_logged_user_details["status"] != 1) {
+        } elseif ($get_logged_user_details["status"] != 1 || !empty($get_logged_user_details["is_blocked"])) {
             $json_response_array = array("status" => "failed", "desc" => "Your account is currently suspended. Please contact support.");
             $json_response_encode = json_encode($json_response_array, true);
         } elseif (!empty(userBalance(1)) && is_numeric(userBalance(1)) && (userBalance(1) > 0)) {
@@ -61,6 +62,11 @@ if (in_array($purchase_method, $purchase_method_array)) {
                 if (mysqli_num_rows($get_api_lists) > 0) {
                     if (mysqli_num_rows($get_api_enabled_lists) == 1) {
                         while ($api_detail = mysqli_fetch_array($get_api_lists)) {
+                            // Never route retired providers to the generic localserver fallback.
+                            if (bc_retired_vtu_provider($api_detail['api_base_url'] ?? '')) {
+                                $json_response_encode = json_encode(array('status'=>'failed', 'desc'=>'This service provider has been removed. Contact support to select another provider.'));
+                                return;
+                            }
                             if (!empty($api_detail["api_key"])) {
                                 if ($api_detail["status"] == 1) {
                                     $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values");
@@ -93,7 +99,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                                             // which was observed live: an API key that worked when called directly against
                                                             // hdkdata.com failed every time when routed through this platform.
                                                             $normalized_api_base_url = strtolower(trim($api_detail["api_base_url"]));
-                                                            $api_gateway_name_file_exists = $type . "-" . str_replace(".", "-", $normalized_api_base_url) . ".php";
+                                                            $api_gateway_name_file_exists = bc_vtu_gateway_candidate($type, $api_detail["api_base_url"]);
                                                             if (file_exists($_SERVER['DOCUMENT_ROOT'] . "/func/api-gateway/" . $api_gateway_name_file_exists)) {
                                                                 $api_gateway_name = $api_gateway_name_file_exists;
                                                             } else {
@@ -126,7 +132,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                                                 $bonus_message = isset($_SESSION['bonus_message']) ? $_SESSION['bonus_message'] : null;
                                                                 unset($_SESSION['bonus_message']);
 
-                                                                $json_response_array = array("ref" => $reference, "status" => "success", "desc" => "Transaction Successful", "response_desc" => $api_response_description, "bonus_message" => $bonus_message);
+                                                                $json_response_array = array("ref" => $reference, "status" => "success", "desc" => "Transaction Successful", "response_desc" => (function_exists('bc_mask_provider_names') ? bc_mask_provider_names((string)$api_response_description) : $api_response_description), "bonus_message" => $bonus_message);
                                                                 $json_response_encode = json_encode($json_response_array, true);
                                                             }
 
@@ -138,7 +144,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                                                 alterTransaction($reference, "api_reference", $api_response_reference);
                                                                 alterTransaction($reference, "description", $api_response_description);
                                                                 alterTransaction($reference, "api_website", $api_detail["api_base_url"]);
-                                                                $json_response_array = array("ref" => $reference, "status" => "pending", "desc" => "Transaction Pending", "response_desc" => $api_response_description);
+                                                                $json_response_array = array("ref" => $reference, "status" => "pending", "desc" => "Transaction Pending", "response_desc" => (function_exists('bc_mask_provider_names') ? bc_mask_provider_names((string)$api_response_description) : $api_response_description));
                                                                 $json_response_encode = json_encode($json_response_array, true);
                                                             }
 
@@ -164,7 +170,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                                             }
                                                         } else {
                                                             //Unable to proceed with charges
-                                                            $json_response_array = array("status" => "failed", "desc" => "Unable to proceed with charges");
+                                                            $json_response_array = array("status" => "failed", "desc" => ($GLOBALS['bc_charge_failure_reason'] ?? "Unable to proceed with charges"));
                                                             $json_response_encode = json_encode($json_response_array, true);
                                                         }
                                                     } else {

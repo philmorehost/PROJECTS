@@ -4,6 +4,9 @@ import retrofit2.Response
 import retrofit2.http.*
 
 interface VtuApiService {
+    @POST("web/api/mobile-home.php")
+    suspend fun mobileHome(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
 
     // Ã¢”â¬Ã¢”â¬ Auth Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬
     @POST("web/api/login.php")
@@ -12,6 +15,15 @@ interface VtuApiService {
     @POST("web/api/register.php")
     suspend fun register(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
 
+    @POST("web/api/register-otp.php")
+    suspend fun resendRegisterOtp(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
+    @POST("web/api/login-otp.php")
+    suspend fun loginOtp(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
+    @POST("web/api/forgot-password.php")
+    suspend fun forgotPassword(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
     // Ã¢”â¬Ã¢”â¬ Profile & Site Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬
     @POST("web/api/profile.php")
     suspend fun getProfile(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
@@ -19,6 +31,7 @@ interface VtuApiService {
     @POST("web/api/services.php")
     suspend fun getServices(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
 
+    @Headers("Cache-Control: no-cache")
     @GET("web/api/site-info.php")
     suspend fun getSiteInfo(): Response<Map<String, Any>>
 
@@ -128,6 +141,9 @@ interface VtuApiService {
     @POST("web/api/share-fund.php")
     suspend fun shareFund(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
 
+    @POST("web/api/share-fund-otp.php")
+    suspend fun requestShareFundOtp(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
     @POST("web/api/withdrawal.php")
     suspend fun withdrawToBank(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
 
@@ -161,6 +177,9 @@ interface VtuApiService {
 
     @POST("web/api/security-quest.php")
     suspend fun securityQuest(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
+    @POST("web/api/totp-setup.php")
+    suspend fun totpSetup(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
 
     // Ã¢”â¬Ã¢”â¬ Contacts Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬
     @POST("web/api/contacts.php")
@@ -232,4 +251,17 @@ interface VtuApiService {
      */
     @POST("web/api/coin-conversion.php")
     suspend fun coinConversion(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
+    // ── Global & Business Services ────────────────────────────────────────
+    @POST("web/api/intl-transfer.php")
+    suspend fun intlTransfer(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
+    @POST("web/api/tuition.php")
+    suspend fun tuition(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
+    @POST("web/api/esim.php")
+    suspend fun esim(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
+    @POST("web/api/pos-request.php")
+    suspend fun posRequest(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
 }

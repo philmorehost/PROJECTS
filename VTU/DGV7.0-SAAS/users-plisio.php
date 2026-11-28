@@ -1,11 +1,27 @@
 <?php
+require_once __DIR__ . '/func/bc-secure-session.php';
+
+/**
+ * Plisio webhook — RETIRED (DGV7).
+ *
+ * Plisio.net is defunct, so no new callback can be trusted or fulfilled. This endpoint no longer
+ * credits wallets or changes any balance; it records the receipt and returns 410 Gone so the
+ * caller stops retrying. Historical rows created before retirement are untouched.
+ */
+require_once __DIR__ . '/func/bc-gateway-policy.php';
+if (!headers_sent()) { http_response_code(410); header('Content-Type: application/json'); }
+error_log('[DGV-GATEWAY] Retired Plisio webhook called; ignored. ip=' . ($_SERVER['REMOTE_ADDR'] ?? ''));
+echo json_encode(['status' => 'error', 'code' => 'GATEWAY_RETIRED', 'message' => bc_retired_gateway_message('plisio')]);
+exit;
+
+
 function logPlisio($msg) {
     $logFile = __DIR__ . '/logs/plisio_webhook.log';
     if(!is_dir(dirname($logFile))) mkdir(dirname($logFile), 0777, true);
     file_put_contents($logFile, "[" . date('Y-m-d H:i:s') . "] " . $msg . "\n", FILE_APPEND);
 }
 
-session_start();
+bc_secure_session_start();
 include_once(__DIR__."/func/bc-connect.php");
 include_once(__DIR__."/func/bc-crypto-func.php");
 
@@ -78,7 +94,9 @@ if ($r) {
     $status_code = (int)($data['status_code'] ?? 0);
 
     if ($status == 'completed' || $status == 'mismatch' || $status_code === 31) {
-        $amount = $data['amount'] ?? $r['amount'];
+        // Amount comes from a signature-verified payload, but cast it anyway: it is interpolated
+        // into an UPDATE below and into the wallet credit.
+        $amount = (float)($data['amount'] ?? $r['amount']);
         $blockchain_txid = $data['tx_id'] ?? '';
         if (is_array($blockchain_txid)) $blockchain_txid = implode(',', $blockchain_txid);
         $blockchain_txid_esc = mysqli_real_escape_string($connection_server, $blockchain_txid);

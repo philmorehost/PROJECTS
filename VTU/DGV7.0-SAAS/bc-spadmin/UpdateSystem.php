@@ -1,6 +1,8 @@
 <?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+
 // UpdateSystem.php
-session_start();
+bc_secure_session_start();
 include("../func/bc-spadmin-config.php");
 
 // Force clear cache
@@ -24,6 +26,9 @@ $force_version = trim($_GET['force_version'] ?? '');
 
 $post_fields = [
     'license_key' => $license_key,
+    'edition' => 'SAAS',
+    'expected_tier' => 'SAAS',
+    'product' => 'DGV7',
     'domain' => $license_domain
 ];
 if (!empty($force_version)) {
@@ -116,22 +121,27 @@ if ($response === false) {
         }
     } elseif (is_array($res_data) && !empty($res_data['message'])) {
         $error_msg = 'License Manager (HTTP ' . $http_code . '): ' . $res_data['message'];
+        if (stripos($res_data['message'], 'tier mismatch') !== false) {
+            // This install always declares its own edition (SAAS); a mismatch
+            // means the key being sent belongs to the other edition on the
+            // License Manager. That is either a stale key (the License settings
+            // page is where the key is saved — confirm the form shows the new
+            // key after saving) or a license record pinned to the wrong tier,
+            // which only the platform operator can re-pin on the manager.
+            $error_msg .= ' — This SAAS install sent the license key saved under Account Settings → License Key.'
+                . ' If you pasted a SAAS key there, re-save it and confirm the form shows the new key afterwards;'
+                . ' if it does, the license record itself is assigned to the NON-SAAS edition on the License Manager'
+                . ' and must be re-pinned to the SAAS tier there (License Manager → Fix License Tiers).';
+        }
     } else {
         $error_msg = 'The License Manager returned an unexpected response (HTTP ' . $http_code . ').';
     }
 }
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title>System Update Centre | Super Admin</title>
-    <meta charset="UTF-8"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <style>
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("System Update Centre | Super Admin", array("area" => "spadmin"));
+?>
+<style>
         .update-header-gradient {
             background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
             color: white;
@@ -222,10 +232,8 @@ if ($response === false) {
             100% { transform: rotate(360deg); }
         }
     </style>
-</head>
-<body>
-<?php include("../func/bc-spadmin-header.php"); ?>
-<div class="pagetitle"><h1>System Update Centre</h1></div>
+<?php bc_adm_sidebar(array("area" => "spadmin")); ?>
+<?php bc_adm_topbar(array("area" => "spadmin", "title" => "System Update Centre", "crumb" => "")); ?>
 
 <section class="section">
     <div class="row justify-content-center">
@@ -338,7 +346,7 @@ if ($response === false) {
     </div>
 </section>
 
-<?php include("../func/bc-spadmin-footer.php"); ?>
+
 
 <!-- confetti library for wow factor on success -->
 <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
@@ -380,8 +388,10 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         }
 
+        let activeStep = 1;
         try {
             // STEP 1: DOWNLOAD PACKAGE
+            activeStep = 1;
             setStepStatus(1, 'active');
             let formData = new FormData();
             formData.append('expected_hash', expectedHash);
@@ -401,6 +411,7 @@ document.addEventListener('DOMContentLoaded', function() {
             let backupData = { status: 'success', backup_zip: '', backup_sql: '' };
 
             if (performBackup) {
+                activeStep = 2;
                 setStepStatus(2, 'active');
                 let backupResponse = await fetch('ajax_backup.php', { method: 'POST' });
                 backupData = await backupResponse.json();
@@ -415,6 +426,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
 
             // STEP 3: EXTRACT AND EXECUTE MIGRATIONS
+            activeStep = 3;
             setStepStatus(3, 'active');
             let executeFormData = new FormData();
             executeFormData.append('backup_zip', backupData.backup_zip || '');
@@ -449,9 +461,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         } catch (error) {
             // ERROR FLOW
-            setStepStatus(1, 'error');
-            setStepStatus(2, 'error');
-            setStepStatus(3, 'error');
+            setStepStatus(activeStep, 'error');
             
             alertBox.className = 'alert alert-danger mt-4 rounded-3 shadow-sm border-0 p-4';
             alertBox.innerHTML = '<h5 class="fw-bold mb-1"><i class="bi bi-exclamation-triangle-fill me-2"></i>Installation Failed</h5><p class="mb-0 small">' + error.message + '</p>';
@@ -463,5 +473,7 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 </script>
-</body>
-</html>
+
+
+
+<?php bc_adm_foot(array("area" => "spadmin")); ?>

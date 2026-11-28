@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/bc-secure-session.php';
+
 	if(isset($_SERVER["HTTPS"]) && ($_SERVER["HTTPS"] == "on")){
 		$web_http_host = "https://".$_SERVER["HTTP_HOST"];
 	}else{
@@ -7,10 +9,19 @@
 
 	// Standardize session_start across the platform
 	if (session_status() === PHP_SESSION_NONE) {
-		session_start();
+		bc_secure_session_start();
 	}
 
 	include_once(__DIR__ . "/bc-connect.php");
+
+	// The activation handler below calls the license helpers directly. bc-connect.php
+	// loads bc-levelup.php, but a partially-updated deployment (this file replaced
+	// without func/bc-levelup.php, exactly what a file-manager upload does) used to
+	// fatal with "Call to undefined function bc_store_license_option()". Load the
+	// helpers defensively instead of assuming the include chain completed.
+	if (!function_exists('bc_store_license_option') || !function_exists('bc_verify_integrity')) {
+	    include_once(__DIR__ . "/bc-levelup.php");
+	}
 
 if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === true) {
     $act_error = '';
@@ -22,31 +33,9 @@ if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === tr
             // ownership) silently left the system with no readable activation code, producing a
             // bare "invalid for this domain" with no explanation. Track it and report it below.
             $write_ok = bc_write_activation($code);
-            // Persist to the database too, not just the func/bc-activation.php file. That file
-            // (and func/cache/bc-core.cache) gets wiped whenever the site's files are redeployed
-            // (e.g. re-uploading func/ via cPanel File Manager), and bc_verify_integrity() falls
-            // back to the DB's license_key when the file is unreadable. Without this, a stale/old
-            // DB value gets validated instead of the code just re-entered here, making a genuinely
-            // valid key appear "invalid" after every deployment.
-            // These used INSERT ... ON DUPLICATE KEY UPDATE, which silently does nothing useful
-            // unless option_name actually carries a UNIQUE/PRIMARY key. bc-tables.php creates the
-            // table with option_name as PRIMARY KEY, but an older schema variant with a separate
-            // `id` column also exists in the wild (see the "SELECT id FROM sas_super_admin_options"
-            // query in bc-tables.php) — on that variant the upsert just appends duplicate rows and
-            // the unordered "LIMIT 1" reads elsewhere can return a stale one, so the key looks like
-            // it never saved. Do an existence-checked UPDATE/INSERT instead: correct on either
-            // schema, and the result is captured so a failure is reported rather than swallowed.
-            $db_write_err = '';
-            if (isset($connection_server) && $connection_server) {
-                $current_domain = $_SERVER['HTTP_HOST'] ?? 'localhost';
-                if (!bc_store_license_option($connection_server, 'license_key', $code)) {
-                    $db_write_err = mysqli_error($connection_server) ?: 'unknown database error';
-                } elseif (!bc_store_license_option($connection_server, 'license_domain', $current_domain)) {
-                    $db_write_err = mysqli_error($connection_server) ?: 'unknown database error';
-                }
-            } else {
-                $db_write_err = 'no database connection available';
-            }
+            // The key is persisted to the database AFTER it validates (below). Storing
+            // it before the check meant a rejected attempt overwrote the previously
+            // saved, working key with the bad one.
             // Force a fresh remote check instead of possibly reading a stale FAILED verdict cached
             // from an earlier attempt (e.g. from before the DB persistence fix above existed, or from
             // a transient DB-connection blip). Without this, a still-valid 6-hour-old negative cache
@@ -57,8 +46,27 @@ if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === tr
             if (file_exists($cache_file)) {
                 @unlink($cache_file);
             }
-            $GLOBALS['bc_integrity_checked'] = false;
+            // unset(), not = false: bc_verify_integrity() memoises on a truthy flag,
+            // and assigning false used to leave the stale verdict in place.
+            unset($GLOBALS['bc_integrity_checked']);
+            foreach (array_keys($_SESSION ?? array()) as $bc_sk) { if (strpos((string)$bc_sk, 'bc_integrity_ok_') === 0) unset($_SESSION[$bc_sk]); }
             if (bc_verify_integrity()) {
+                // Validated: now persist to the database. That copy (plus the file
+                // bc_write_activation() just wrote) is what stops the site asking for
+                // the key again after the next file update.
+                if (isset($connection_server) && $connection_server) {
+                    $current_domain = preg_replace('/^www\./i', '', str_replace(["https://", "http://"], "", $_SERVER['HTTP_HOST'] ?? 'localhost'));
+                    if (!bc_store_license_option($connection_server, 'license_key', $code)) {
+                        $db_write_err = mysqli_error($connection_server) ?: 'unknown database error';
+                    } elseif (!bc_store_license_option($connection_server, 'license_domain', $current_domain)) {
+                        $db_write_err = mysqli_error($connection_server) ?: 'unknown database error';
+                    }
+                } else {
+                    $db_write_err = 'no database connection available';
+                }
+                if (!empty($db_write_err)) {
+                    error_log('[DGV-LICENSE] validated but could not persist license_key: ' . $db_write_err);
+                }
                 header("Location: " . $_SERVER['REQUEST_URI']);
                 exit;
             } else {
@@ -89,7 +97,7 @@ if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === tr
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>System Activation Required</title>
         <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.10.5/font/bootstrap-icons.min.css">
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.11.3/font/bootstrap-icons.min.css">
         <style>
             :root {
                 --bg-color: #0b0f19;
@@ -291,12 +299,14 @@ if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === tr
 	if($connection_server){
     // Branch DG6.7 Optimization: Only run migrations if not already done in current session
     // This significantly improves site-wide page load speeds by skipping redundant DB structural checks.
-    if (!isset($_SESSION['migrations_completed_version']) || $_SESSION['migrations_completed_version'] !== '2026.10.25-2') {
+    // §45: one migration marker shared with the web + vendor-admin bootstraps
+    // (bc_migrations_current in func/bc-security.php).
+    if (!bc_migrations_current()) {
         include_once(__DIR__ . "/bc-tables.php");
         include_once(__DIR__ . "/bc-email-templates.php");
-        $_SESSION['migrations_completed_version'] = '2026.10.25-2';
+        bc_migrations_mark_done();
     }
-	$checkmate_super_admin_table_exists = mysqli_query($connection_server, "SELECT * FROM sas_super_admin");
+	$checkmate_super_admin_table_exists = mysqli_query($connection_server, "SELECT id FROM sas_super_admin LIMIT 1");
 	if($checkmate_super_admin_table_exists && mysqli_num_rows($checkmate_super_admin_table_exists) >= 1){
 	//Select Super Admin Table
 	$select_super_admin_table = mysqli_query($connection_server, "SELECT * FROM sas_super_admin");
@@ -316,6 +326,19 @@ if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === tr
 			$get_logged_spadmin_query = mysqli_query($connection_server, "SELECT * FROM sas_super_admin WHERE email='$email'");
 			if(mysqli_num_rows($get_logged_spadmin_query) == 1){
 				$get_logged_spadmin_details = mysqli_fetch_array($get_logged_spadmin_query);
+                bc_browser_binding_enforce('spadmin',$get_logged_spadmin_details);
+				// §33: platform "logout all sessions" epoch check.
+				if (function_exists('bc_auth_epoch_session_ok') && !bc_auth_epoch_session_ok()) {
+					session_destroy();
+					header("Location: /bc-spadmin/Login.php");
+					exit();
+				}
+				if (function_exists('bc_web_session_touch_and_check') && !bc_web_session_touch_and_check('spadmin', $get_logged_spadmin_details)) {
+					$_SESSION = array();
+					if (session_status() === PHP_SESSION_ACTIVE) session_destroy();
+					header("Location: /bc-spadmin/Login.php");
+					exit();
+				}
 				if($get_logged_spadmin_details["status"] == 1 && $get_logged_spadmin_details["is_blocked"] == 0){
 					if(in_array(explode("?",trim($_SERVER["REQUEST_URI"]))[0], array("/bc-spadmin/Login.php", "/bc-spadmin/PasswordRecovery.php", "/web/LockoutResolution.php"))){
 						header("Location: /bc-spadmin/Dashboard.php");
@@ -372,10 +395,17 @@ if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === tr
     $get_all_super_admin_site_details_query = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_site_details LIMIT 1");
     $get_all_super_admin_site_details = $get_all_super_admin_site_details_query ? mysqli_fetch_array($get_all_super_admin_site_details_query) : null;
 
+    // Every back-office page prints its <title> from this row. When the row has not been
+    // seeded yet the value must still be an array, or each of those pages emits
+    // "Trying to access array offset on null".
+    if (!is_array($get_all_super_admin_site_details)) {
+        $get_all_super_admin_site_details = array('site_title' => 'Admin Panel', 'site_desc' => 'Admin Panel');
+    }
+
     $css_style_template_location = "/cssfile/template/bc-style-template-1.css";
     $spadmin_primary_color = "#0d6efd";
-    $select_spadmin_style_template = mysqli_query($connection_server, "SELECT * FROM sas_spadmin_style_templates");
-    if(mysqli_num_rows($select_spadmin_style_template) == 1){
+    $select_spadmin_style_template = mysqli_query($connection_server, "SELECT * FROM sas_spadmin_style_templates LIMIT 1");
+    if($select_spadmin_style_template && mysqli_num_rows($select_spadmin_style_template) >= 1){
         $get_spadmin_style_template = mysqli_fetch_array($select_spadmin_style_template);
         $style_template_name = $get_spadmin_style_template["template_name"];
         if(!empty($style_template_name)){
@@ -384,7 +414,10 @@ if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === tr
 				$css_style_template_location =  $style_template_location;
 			}
         }
-        $spadmin_primary_color = $get_spadmin_style_template["primary_color"] ?? "#0d6efd";
+        $cand_sp_color = (string)($get_spadmin_style_template["primary_color"] ?? "");
+        if (preg_match('/^#[0-9a-fA-F]{6}$/', $cand_sp_color)) {
+            $spadmin_primary_color = $cand_sp_color;
+        }
     }
     
 	/*if(emailTemplateTableExist('student-reg','','verify') == false){

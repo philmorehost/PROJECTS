@@ -1,4 +1,7 @@
-<?php session_start();
+<?php
+require_once __DIR__ . "/../func/bc-live-capture.php";
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 include("../func/bc-config.php");
 
 $username = $get_logged_user_details['username'];
@@ -29,10 +32,32 @@ if ($q_self) $kyc_self = mysqli_fetch_assoc($q_self) ?: [];
 $kyc_status = (int)($kyc_self['kyc_status'] ?? $get_logged_user_details['kyc_status']);
 $kyc_still_needed = $enabled_checks ? bc_kyc_checks_pending($kyc_self, $enabled_checks) : [];
 
+if (isset($_GET['poll']) && $_GET['poll'] === '1') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    $fresh_q = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE id='" . (int)$get_logged_user_details['id'] . "' LIMIT 1");
+    $fresh_u = ($fresh_q && mysqli_num_rows($fresh_q) === 1) ? mysqli_fetch_assoc($fresh_q) : $get_logged_user_details;
+    $fresh_status = (int)($fresh_u['kyc_status'] ?? $kyc_status);
+    $approved = function_exists('bc_kyc_approval_current') ? bc_kyc_approval_current($fresh_u) : ($fresh_status === 2);
+    $next_url = function_exists('bc_web_next_onboarding_url')
+        ? bc_web_next_onboarding_url($connection_server, $fresh_u, (int)$vid)
+        : '/web/Dashboard.php';
+    echo json_encode([
+        'status' => 'success',
+        'kyc_status' => $fresh_status,
+        'approved' => $approved,
+        'kyc_reject_reason' => (string)($fresh_u['kyc_reject_reason'] ?? ''),
+        'next_url' => $next_url,
+    ]);
+    exit;
+}
+
 $is_kyc_enabled = isKYCEnforced($vid);
 
-// AI KYC Compliance Engine
+// AI KYC Compliance Engine + Pre-Upload Antivirus Scanner + Notifications
 include_once(__DIR__ . "/../func/bc-kyc-ai-analyzer.php");
+include_once(__DIR__ . "/../func/bc-kyc-av-scanner.php");
+include_once(__DIR__ . "/../func/bc-compliance-notifications.php");
 
 // Handle Submissions
 if (isset($_POST['submit_bvn_nin'])) {
@@ -42,6 +67,7 @@ if (isset($_POST['submit_bvn_nin'])) {
     $value_esc = mysqli_real_escape_string($connection_server, $value);
 
     if (strlen($value) < 10) {
+        $_SESSION['product_purchase_status'] = 'failed';
         $_SESSION['product_purchase_response'] = "Error: Invalid $type format.";
         header("Location: KYCVerification.php");
         exit();
@@ -55,19 +81,51 @@ if (isset($_POST['submit_bvn_nin'])) {
 
     if ($outcome['status'] === 'verified') {
         $_SESSION['product_purchase_response'] = "Success: " . $outcome['message'];
+        $q_u2 = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE id='$uid' LIMIT 1");
+        $u2 = $q_u2 ? (mysqli_fetch_assoc($q_u2) ?: $get_logged_user_details) : $get_logged_user_details;
+        $still_labels = array_map('bc_kyc_check_label', (array)($outcome['still_needed'] ?? []));
+        if ((int)$outcome['kyc_status'] === 2) {
+            bc_compliance_notify_event($connection_server, 'user_kyc_decision', [
+                'vendor_id' => (int)$vid, 'user' => $u2, 'status' => 2, 'label' => 'Approved (Verified)',
+            ]);
+        } elseif ((int)$outcome['kyc_status'] === 1) {
+            bc_compliance_notify_event($connection_server, 'user_kyc_submitted', [
+                'vendor_id' => (int)$vid, 'user' => $u2,
+            ]);
+        } else {
+            bc_compliance_notify_event($connection_server, 'user_kyc_partial_saved', [
+                'vendor_id' => (int)$vid, 'user' => $u2, 'still_needed' => $still_labels,
+            ]);
+        }
     } else {
         // Not verified. The number is still kept (so the reviewer sees what the user typed) but it is
         // explicitly marked as UNVERIFIED - it must never look like a checked identity, and a person
         // decides what to do with it.
         mysqli_query($connection_server, "UPDATE sas_users SET $type='$value_esc', kyc_api_verified='0', kyc_provider=NULL, kyc_provider_ref=NULL, kyc_api_verified_at=NULL WHERE id='$uid'");
+        $_SESSION['product_purchase_status'] = 'warning';
         $_SESSION['product_purchase_response'] = "Notice: " . strtoupper($type) . " saved, but it could not be verified with the identity provider (" . $outcome['message'] . "). Your submission will be reviewed manually.";
+        bc_compliance_notify_event($connection_server, 'user_kyc_partial_saved', [
+            'vendor_id' => (int)$vid, 'user' => $get_logged_user_details, 'still_needed' => array_map('bc_kyc_check_label', $kyc_still_needed),
+        ]);
     }
     header("Location: KYCVerification.php");
     exit();
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST) && empty($_FILES) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+    $_SESSION['product_purchase_status'] = 'failed';
+    $_SESSION['product_purchase_response'] = "Error: Your upload exceeded the server's maximum request size (" . ini_get('post_max_size') . "). Please upload smaller files or submit one document at a time.";
+    header("Location: KYCVerification.php");
+    exit();
+}
+
 if (isset($_POST['submit_media'])) {
-    $upload_dir = $_SERVER['DOCUMENT_ROOT'] . "/uploads/kyc/";
+    // Allow incremental per-document saves: users on slow connections or mobile devices can upload
+    // one document at a time without hitting post_max_size or losing already-uploaded files.
+    // §33 complete-before-review is enforced after saving below (kyc_status stays 0 until every
+    // enabled check is satisfied).
+
+    $upload_dir = rtrim($_SERVER['DOCUMENT_ROOT'], '/') . "/uploads/kyc/";
     if (!is_dir($upload_dir)) @mkdir($upload_dir, 0755, true);
 
     // Uploaded IDs and live photos are private evidence. Deny direct HTTP access to the directory and
@@ -81,40 +139,118 @@ if (isset($_POST['submit_media'])) {
     $user_id = (int)$get_logged_user_details['id'];
     $updates = [];
     $uploaded = [];
+    $upload_errors = [];
     $selfie_filename = '';
 
     // input name => [column, allowed extensions, max MB]. The selfie is images only: it is meant to be
     // taken with the camera, and a PDF cannot be one.
     $kinds = [
         'govt_id'          => ['govt_id_card',     ['jpg', 'jpeg', 'png', 'webp', 'pdf'], 8],
-        'selfie'           => ['kyc_face_image',   ['jpg', 'jpeg', 'png', 'webp'], 8],
+        'selfie'           => ['kyc_face_image',   ['jpg', 'jpeg'], 0.5],
         'proof_of_address' => ['proof_of_address', ['jpg', 'jpeg', 'png', 'webp', 'pdf'], 8],
-        'liveliness_video' => ['liveliness_video', ['mp4', 'mov', 'webm', 'mkv'], 25],
+        'liveliness_video' => ['liveliness_video', ['mp4', 'webm'], 3],
+    ];
+    $field_labels = [
+        'govt_id'          => 'Government ID',
+        'selfie'           => 'Live photo',
+        'proof_of_address' => 'Proof of address',
+        'liveliness_video' => 'Liveliness video',
     ];
 
+    if (!empty($_FILES['liveliness_video']['name'])) {
+        $v_err = $_FILES['liveliness_video']['error'] ?? UPLOAD_ERR_NO_FILE;
+        $v_tmp = $_FILES['liveliness_video']['tmp_name'] ?? '';
+        if ($v_err === UPLOAD_ERR_INI_SIZE || $v_err === UPLOAD_ERR_FORM_SIZE) {
+            $_SESSION['product_purchase_status'] = 'failed';
+            $_SESSION['product_purchase_response'] = 'Error: Liveliness video exceeds the server upload limit (' . ini_get('upload_max_filesize') . '). Record a shorter video (max 3 MB).';
+            header('Location: KYCVerification.php');
+            exit;
+        }
+        if ($v_err !== UPLOAD_ERR_OK || !is_uploaded_file($v_tmp) || !bc_live_media_prepare($v_tmp, 'liveliness_video')) {
+            $v_detail = function_exists('bc_live_media_last_error') ? bc_live_media_last_error() : '';
+            $_SESSION['product_purchase_status'] = 'failed';
+            $_SESSION['product_purchase_response'] = 'Video could not be validated.' . ($v_detail !== '' ? ' ' . $v_detail : '') . ' Record a clear 1–6 second video with audio, maximum 3 MB (MP4/WebM). If retry fails, contact support; do not assume it was saved.';
+            header('Location: KYCVerification.php');
+            exit;
+        }
+    }
     foreach ($kinds as $input_name => $spec) {
         list($db_col, $exts, $max_mb) = $spec;
+        $label = $field_labels[$input_name] ?? $input_name;
         if (empty($_FILES[$input_name]['name'])) continue;
-        if (($_FILES[$input_name]['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) continue;
+        $err = $_FILES[$input_name]['error'] ?? UPLOAD_ERR_NO_FILE;
+        if ($err !== UPLOAD_ERR_OK) {
+            if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
+                $upload_errors[] = "$label exceeds the server upload limit (" . ini_get('upload_max_filesize') . "). Please upload a smaller file.";
+            } elseif ($err === UPLOAD_ERR_PARTIAL) {
+                $upload_errors[] = "$label was only partially uploaded. Please try again.";
+            } else {
+                $upload_errors[] = "$label failed to upload (error code $err).";
+            }
+            continue;
+        }
         $tmp = $_FILES[$input_name]['tmp_name'];
-        if (!is_uploaded_file($tmp)) continue;
-        if (filesize($tmp) > $max_mb * 1024 * 1024) continue;
+        if (!is_uploaded_file($tmp)) {
+            $upload_errors[] = "$label upload could not be verified.";
+            continue;
+        }
+        if ($input_name === 'selfie' && !bc_live_media_prepare($tmp, $input_name)) {
+            $upload_errors[] = "Live photo could not be validated (must be a live camera JPEG between 160px and 960px, max 512 KB).";
+            continue;
+        }
+        if (filesize($tmp) > $max_mb * 1024 * 1024) {
+            $upload_errors[] = "$label exceeds the {$max_mb} MB size limit.";
+            continue;
+        }
 
         $ext = strtolower(pathinfo($_FILES[$input_name]['name'], PATHINFO_EXTENSION));
-        if (!in_array($ext, $exts, true)) continue;
+        if (!in_array($ext, $exts, true)) {
+            $upload_errors[] = "$label has an unsupported file type (." . ($ext !== '' ? $ext : 'unknown') . "). Allowed: " . implode(', ', $exts) . ".";
+            continue;
+        }
         // The extension is attacker-controlled, so confirm an image really is one.
-        if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) && @getimagesize($tmp) === false) continue;
+        if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) && @getimagesize($tmp) === false) {
+            $upload_errors[] = "$label is not a valid image file.";
+            continue;
+        }
+
+        // Pre-upload Antivirus, Trojan & Blank-File Scanner (AI-assisted when enabled, else standard local scanner)
+        $av_scan = bc_kyc_av_scan_upload($tmp, (string)$_FILES[$input_name]['name'], $ext, [
+            'connection' => $connection_server,
+            'vendor_id'  => $vid,
+            'user_id'    => $user_id,
+            'doc_kind'   => $input_name,
+        ]);
+        if (empty($av_scan['allowed'])) {
+            $av_reason = (string)($av_scan['reason'] ?? 'Invalid or suspicious file.');
+            $upload_errors[] = "$label blocked by security scanner: " . $av_reason;
+            bc_compliance_notify_event($connection_server, 'user_kyc_av_blocked', [
+                'vendor_id' => (int)$vid,
+                'user'      => $get_logged_user_details,
+                'reason'    => "$label: $av_reason",
+            ]);
+            continue;
+        }
 
         $filename = 'kyc_' . $user_id . '_' . $input_name . '_' . bin2hex(random_bytes(6)) . '.' . $ext;
         if (move_uploaded_file($tmp, $upload_dir . $filename)) {
             $fn_esc = mysqli_real_escape_string($connection_server, $filename);
             $updates[] = "$db_col = '$fn_esc'";
             $uploaded[] = $input_name;
+            $av_scan_reports[$input_name] = [
+                'scan_mode'      => $av_scan['scan_mode'] ?? 'standard_antivirus',
+                'security_score' => (int)($av_scan['security_score'] ?? 95),
+                'reason'         => (string)($av_scan['reason'] ?? 'Clean'),
+            ];
             if ($input_name === 'selfie') $selfie_filename = $filename;
+        } else {
+            $upload_errors[] = "$label could not be saved on the server. Please contact support.";
         }
     }
 
     if (!empty($updates)) {
+        // Replaced evidence is a new review, never grandfather an earlier approval.
+        $updates[] = "kyc_status=0";
         // What the user says the document is (passport, licence, ...): the manual flow must accept IDs
         // that carry no BVN/NIN number.
         $doc_type = (string)($_POST['doc_type'] ?? '');
@@ -128,54 +264,101 @@ if (isset($_POST['submit_media'])) {
         if (in_array('proof_of_address', $uploaded, true)) $updates[] = "kyc_address_ok = 1";
         // A selfie captured live in the browser is mirrored into the purpose-built liveliness column, so
         // the reviewer can tell a live capture from an uploaded photo without guessing.
-        if (!empty($_POST['selfie_live']) && $selfie_filename !== '') {
+        if ($selfie_filename !== '') {
             $updates[] = "liveliness_picture = '" . mysqli_real_escape_string($connection_server, $selfie_filename) . "'";
         }
-        $updates[] = "kyc_status = 1";           // back into the review queue
-        $updates[] = "kyc_submitted_at = NOW()"; // the submission clock, not the account's reg_date
         $updates[] = "kyc_reject_reason = NULL"; // a new submission clears the previous rejection
 
         mysqli_query($connection_server, "UPDATE sas_users SET " . implode(", ", $updates) . " WHERE id='$user_id' AND vendor_id='$vid'");
 
-        // Tell the user exactly what is still missing instead of a bare "submitted".
+        // §33: a submission only enters the admin review queue once EVERY
+        // required item has been provided. Partial uploads are saved, the
+        // account stays unverified, and the user is told what is missing.
         $q_after = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE id='$user_id' LIMIT 1");
         $after = $q_after ? (mysqli_fetch_assoc($q_after) ?: []) : [];
         $still = $enabled_checks ? bc_kyc_checks_pending($after, $enabled_checks) : [];
-        $msg = "Documents submitted and waiting for review.";
-        if (!empty($still)) {
-            $still_names = array_map('bc_kyc_check_label', $still);
-            $msg .= " Still needed: " . implode(', ', $still_names) . ".";
+        $in_review_now = false;
+        if (empty($still) && (int)($after['kyc_status'] ?? 0) !== 2) {
+            mysqli_query($connection_server, "UPDATE sas_users SET kyc_status = 1, kyc_submitted_at = NOW() WHERE id='$user_id' AND vendor_id='$vid'");
+            $after['kyc_status'] = 1;
+            $in_review_now = true;
+            $_SESSION['product_purchase_status'] = 'success';
+            $msg = "Documents submitted and waiting for admin review. Every required item is now provided.";
+        } elseif ((int)($after['kyc_status'] ?? 0) === 2) {
+            $_SESSION['product_purchase_status'] = 'success';
+            $msg = "Documents updated. Your account remains verified.";
         } else {
-            $msg .= " Everything your provider requires is now with them.";
+            $still_names = array_map('bc_kyc_check_label', $still);
+            $_SESSION['product_purchase_status'] = 'warning';
+            $msg = "Documents saved. Still needed before your submission can be reviewed: " . implode(', ', $still_names) . ".";
+        }
+        if (!empty($upload_errors)) {
+            $msg .= " Note: " . implode(' ', $upload_errors);
         }
         $_SESSION['product_purchase_response'] = $msg;
 
         // ─── Auto-trigger AI KYC analysis after document submission ────────────────────────────
-        if (!empty($updates) && function_exists('ai_engine')) {
-            $vendor_kyc_ai_q = mysqli_query($connection_server, "SELECT kyc_ai_enabled, kyc_ai_auto_approve FROM sas_vendors WHERE id='$vid' LIMIT 1");
-            $vendor_kyc_ai = $vendor_kyc_ai_q ? mysqli_fetch_assoc($vendor_kyc_ai_q) : null;
-            if ($vendor_kyc_ai && (int)($vendor_kyc_ai['kyc_ai_enabled'] ?? 0) === 1) {
-                // Re-read the user row to get the latest document paths
-                $q_reread = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE id='$user_id' LIMIT 1");
-                $user_reread = $q_reread ? (mysqli_fetch_assoc($q_reread) ?: []) : [];
-                if ($user_reread) {
-                    $analysis = bc_kyc_ai_analyze_all($user_reread, $enabled_checks);
-                    $analysis['username'] = $user_reread['username'];
-                    $auto_apply = (int)($vendor_kyc_ai['kyc_ai_auto_approve'] ?? 1) === 1;
-                    $store_result = bc_kyc_ai_store_result($connection_server, $user_id, $vid, $analysis, $auto_apply);
+        $ai_summary_txt = '';
+        $ai_gate = bc_kyc_is_ai_enabled($connection_server, (int)$vid);
+        if (!empty($updates) && !empty($ai_gate['enabled'])) {
+            // Re-read the user row to get the latest document paths
+            $q_reread = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE id='$user_id' LIMIT 1");
+            $user_reread = $q_reread ? (mysqli_fetch_assoc($q_reread) ?: []) : [];
+            if ($user_reread) {
+                $analysis = bc_kyc_ai_analyze_all($user_reread, $enabled_checks);
+                $analysis['username'] = $user_reread['username'];
+                if (!empty($av_scan_reports)) {
+                    $analysis['decision']['av_scans'] = $av_scan_reports;
+                }
+                $auto_apply = false; // §33: AI advises the human reviewer; it never approves on its own.
+                $store_result = bc_kyc_ai_store_result($connection_server, $user_id, $vid, $analysis, $auto_apply);
+                $ai_rating = (int)($store_result['decision']['overall_rating'] ?? 0);
+                $ai_grade = (string)($store_result['decision']['overall_grade'] ?? 'C');
+                $ai_summary_txt = "AI Rating: {$ai_rating}/100 (Grade {$ai_grade}).";
 
-                    if ($store_result['applied']) {
-                        $_SESSION['product_purchase_response'] = "🎉 AI has verified your documents and approved your KYC automatically! Confidence: " . ($store_result['decision']['confidence'] ?? 0) . "%.";
-                    } elseif (($store_result['decision']['status'] ?? '') === 'reject') {
-                        $_SESSION['product_purchase_response'] = "⚠️ AI has reviewed your documents but could not approve them: " . ($store_result['decision']['reason'] ?? 'Please check your documents and resubmit.');
-                    } else {
-                        $_SESSION['product_purchase_response'] = "📋 Your documents have been submitted and are being analyzed by our AI Compliance Engine. You can also run a manual AI analysis below.";
-                    }
+                bc_compliance_notify_event($connection_server, 'user_kyc_ai_screened', [
+                    'vendor_id'          => (int)$vid,
+                    'user'               => $user_reread,
+                    'ai_status'          => $store_result['decision']['status'] ?? 'review',
+                    'overall_rating'     => $ai_rating,
+                    'overall_grade'      => $ai_grade,
+                    'reason'             => $store_result['decision']['reason'] ?? '',
+                    'notify_admin_email' => !$in_review_now,
+                ]);
+
+                if ($store_result['applied']) {
+                    $_SESSION['product_purchase_status'] = 'success';
+                    $_SESSION['product_purchase_response'] = "AI has verified your documents and approved your KYC automatically! Confidence: " . ($store_result['decision']['confidence'] ?? 0) . "%.";
+                } elseif (($store_result['decision']['status'] ?? '') === 'reject') {
+                    $_SESSION['product_purchase_status'] = 'failed';
+                    $_SESSION['product_purchase_response'] = "AI reviewed your documents and flagged issues for the admin report: " . ($store_result['decision']['reason'] ?? 'Please check your documents and resubmit.');
+                } elseif ($in_review_now) {
+                    $_SESSION['product_purchase_status'] = 'success';
+                    $_SESSION['product_purchase_response'] = "Your documents passed antivirus screening and were analyzed by our AI Compliance Engine. An admin will review the AI report shortly.";
                 }
             }
         }
+        if ($in_review_now) {
+            bc_compliance_notify_event($connection_server, 'user_kyc_submitted', [
+                'vendor_id'       => (int)$vid,
+                'user'            => $after ?: $get_logged_user_details,
+                'ai_summary_text' => $ai_summary_txt,
+            ]);
+        } else {
+            bc_compliance_notify_event($connection_server, 'user_kyc_partial_saved', [
+                'vendor_id'    => (int)$vid,
+                'user'         => $after ?: $get_logged_user_details,
+                'still_needed' => array_map('bc_kyc_check_label', $still),
+            ]);
+        }
     } else {
-        $_SESSION['product_purchase_response'] = "Error: no valid file received. Check the file type and that it is under the size limit.";
+        if (!empty($upload_errors)) {
+            $_SESSION['product_purchase_status'] = 'failed';
+            $_SESSION['product_purchase_response'] = "Error: " . implode(' ', $upload_errors);
+        } else {
+            $_SESSION['product_purchase_status'] = 'failed';
+            $_SESSION['product_purchase_response'] = "Error: no file was selected or captured. Please attach a document or capture your live photo/video before submitting.";
+        }
     }
 
     header("Location: KYCVerification.php");
@@ -184,15 +367,9 @@ if (isset($_POST['submit_media'])) {
 
 // ─── Manual AI analysis trigger ──────────────────────────────────────────────────────────────────
 if (isset($_POST['ai_analyze'])) {
-    if (!function_exists('ai_engine')) {
-        $_SESSION['product_purchase_response'] = "AI engine is not available on this installation.";
-        header("Location: KYCVerification.php");
-        exit();
-    }
-    $vendor_kyc_ai_q = mysqli_query($connection_server, "SELECT kyc_ai_enabled, kyc_ai_auto_approve FROM sas_vendors WHERE id='$vid' LIMIT 1");
-    $vendor_kyc_ai = $vendor_kyc_ai_q ? mysqli_fetch_assoc($vendor_kyc_ai_q) : null;
-    if (!$vendor_kyc_ai || (int)($vendor_kyc_ai['kyc_ai_enabled'] ?? 0) !== 1) {
-        $_SESSION['product_purchase_response'] = "AI KYC analysis is not enabled for your vendor.";
+    $ai_gate = bc_kyc_is_ai_enabled($connection_server, (int)$vid);
+    if (empty($ai_gate['enabled'])) {
+        $_SESSION['product_purchase_response'] = $ai_gate['reason'] ?? "AI KYC analysis is not enabled for your vendor.";
         header("Location: KYCVerification.php");
         exit();
     }
@@ -213,8 +390,17 @@ if (isset($_POST['ai_analyze'])) {
     }
     $analysis = bc_kyc_ai_analyze_all($user_row, $enabled_checks);
     $analysis['username'] = $user_row['username'];
-    $auto_apply = (int)($vendor_kyc_ai['kyc_ai_auto_approve'] ?? 1) === 1;
+    $auto_apply = false; // §33: AI advises the human reviewer; it never approves on its own.
     $store_result = bc_kyc_ai_store_result($connection_server, $user_id, $vid, $analysis, $auto_apply);
+    bc_compliance_notify_event($connection_server, 'user_kyc_ai_screened', [
+        'vendor_id'          => (int)$vid,
+        'user'               => $user_row,
+        'ai_status'          => $store_result['decision']['status'] ?? 'review',
+        'overall_rating'     => (int)($store_result['decision']['overall_rating'] ?? 0),
+        'overall_grade'      => (string)($store_result['decision']['overall_grade'] ?? 'C'),
+        'reason'             => (string)($store_result['decision']['reason'] ?? ''),
+        'notify_admin_email' => true,
+    ]);
 
     if ($store_result['applied']) {
         $_SESSION['product_purchase_response'] = "🎉 AI has verified your documents and approved your KYC! Confidence: " . ($store_result['decision']['confidence'] ?? 0) . "%. You now have full access to all services.";
@@ -239,9 +425,20 @@ if (isset($_GET['doc'])) {
     $doc_file = trim($row_doc['f'] ?? '');
     if ($doc_file === '') { http_response_code(404); exit('No such document'); }
 
-    $doc_base = realpath($_SERVER['DOCUMENT_ROOT'] . '/uploads/kyc/');
-    $doc_path = realpath($_SERVER['DOCUMENT_ROOT'] . '/uploads/kyc/' . basename($doc_file));
-    if (!$doc_base || !$doc_path || strpos($doc_path, $doc_base) !== 0 || !is_file($doc_path)) {
+    $doc_name = basename($doc_file);
+    $doc_base = false;
+    $doc_path = false;
+    foreach ([rtrim((string)($_SERVER['DOCUMENT_ROOT'] ?? ''), '/') . '/uploads/kyc/', dirname(__DIR__) . '/uploads/kyc/'] as $dir_candidate) {
+        if ($dir_candidate === '/uploads/kyc/') continue;
+        $cand_base = realpath($dir_candidate);
+        $cand_path = $cand_base ? realpath($cand_base . DIRECTORY_SEPARATOR . $doc_name) : false;
+        if ($cand_base && $cand_path && strpos($cand_path, $cand_base) === 0 && is_file($cand_path)) {
+            $doc_base = $cand_base;
+            $doc_path = $cand_path;
+            break;
+        }
+    }
+    if (!$doc_base || !$doc_path) {
         http_response_code(404); exit('Document missing on disk');
     }
 
@@ -251,6 +448,8 @@ if (isset($_GET['doc'])) {
         'mp4' => 'video/mp4', 'mov' => 'video/quicktime', 'webm' => 'video/webm', 'mkv' => 'video/x-matroska',
     ];
     $doc_ext = strtolower(pathinfo($doc_path, PATHINFO_EXTENSION));
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+    while (ob_get_level() > 0) { ob_end_clean(); }
 
     header('Content-Type: ' . ($doc_mimes[$doc_ext] ?? 'application/octet-stream'));
     header('Content-Length: ' . filesize($doc_path));
@@ -262,32 +461,51 @@ if (isset($_GET['doc'])) {
 }
 
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title>KYC Verification | <?php echo $get_all_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
+<?php
+// Plate app shell: one shared chrome for the signed-in console.
+include_once(__DIR__ . "/../func/bc-plate-app.php");
+bc_app_head("Identity Verification (KYC) | " . ($get_all_site_details["site_title"]));
+?>
     <style>
         .kyc-card { border: none; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.05); transition: 0.3s; }
         .kyc-card:hover { transform: translateY(-5px); }
         .status-badge { font-size: 0.75rem; padding: 5px 12px; border-radius: 50px; font-weight: 700; }
     </style>
-</head>
-<body class="bg-light">
-    <?php include("../func/bc-header.php"); ?>
-
-    <div class="pagetitle">
-      <h1>IDENTITY VERIFICATION (KYC)</h1>
-      <nav><ol class="breadcrumb"><li class="breadcrumb-item"><a href="Dashboard.php">Home</a></li><li class="breadcrumb-item active">KYC</li></ol></nav>
-    </div>
+    <?php bc_app_sidebar(); ?>
+<?php bc_app_topbar(array("title" => "IDENTITY VERIFICATION (KYC)", "crumb" => "Home / KYC")); ?>
 
     <section class="section">
+        <?php if ($is_kyc_enabled && $kyc_status != 2): ?>
+        <div class="card border-0 rounded-4 shadow-sm mb-4 overflow-hidden" style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#fff;">
+            <div class="card-body p-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+                <div class="d-flex align-items-center gap-3">
+                    <div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width:52px;height:52px;background:rgba(255,255,255,0.14);">
+                        <i class="bi <?php echo $kyc_status == 1 ? 'bi-hourglass-split' : ($kyc_status == 3 ? 'bi-exclamation-octagon-fill' : 'bi-shield-lock-fill'); ?> fs-3"></i>
+                    </div>
+                    <div>
+                        <div class="text-uppercase fw-bold" style="font-size:.7rem;letter-spacing:.08em;opacity:.8;">Mandatory Compliance Gate</div>
+                        <h5 class="fw-bold mb-1 text-white">
+                            <?php echo $kyc_status == 1 ? 'Verification Pending Human Review — Platform Locked' : ($kyc_status == 3 ? 'Action Required: KYC Rejected — Resubmit to Unlock' : 'Complete Identity Verification to Unlock Services'); ?>
+                        </h5>
+                        <p class="mb-0 small" style="opacity:.88;">
+                            <?php echo $kyc_status == 1
+                                ? 'Your submission has passed automated security checks and is awaiting compliance team approval. Wallet, transfers, and purchases unlock automatically once approved.'
+                                : 'All platform features (wallet funding, transfers, bills, and mobile app actions) remain locked until your identity verification is approved.'; ?>
+                        </p>
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="KYCVerification.php" class="btn btn-light btn-sm rounded-pill fw-bold px-3">
+                        <i class="bi bi-arrow-clockwise me-1"></i>Refresh Status
+                    </a>
+                    <a href="/logout.php" class="btn btn-outline-light btn-sm rounded-pill fw-bold px-3">
+                        <i class="bi bi-box-arrow-right me-1"></i>Sign Out
+                    </a>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
+
         <div class="row g-4">
             <div class="col-lg-4">
                 <div class="card kyc-card p-4 text-center">
@@ -296,6 +514,12 @@ if (isset($_GET['doc'])) {
                             <i class="bi bi-patch-check-fill text-success display-1"></i>
                             <h4 class="fw-bold mt-2">Fully Verified</h4>
                             <p class="text-muted small">Your identity has been confirmed. You have unrestricted access to all services.</p>
+                            <?php
+                            $kyc_next_step_url = function_exists('bc_web_next_onboarding_url')
+                                ? bc_web_next_onboarding_url($connection_server, $get_logged_user_details, (int)$vid)
+                                : '/web/Dashboard.php';
+                            ?>
+                            <a href="<?php echo htmlspecialchars($kyc_next_step_url, ENT_QUOTES, 'UTF-8'); ?>" class="btn btn-success rounded-pill px-4 mt-2 fw-bold">Continue</a>
                         <?php elseif($kyc_status == 1): ?>
                             <i class="bi bi-clock-history text-warning display-1"></i>
                             <h4 class="fw-bold mt-2">Under Review</h4>
@@ -367,6 +591,24 @@ if (isset($_GET['doc'])) {
             </div>
 
             <div class="col-lg-8">
+                <?php if ($kyc_status == 1 && empty($kyc_still_needed)): ?>
+                <div class="card kyc-card border-0 p-4 mb-4" style="background:linear-gradient(135deg,#fffbeb,#fef3c7);border-left:4px solid #f59e0b !important;">
+                    <div class="d-flex align-items-start gap-3">
+                        <i class="bi bi-clock-history text-warning fs-1"></i>
+                        <div class="flex-grow-1">
+                            <h5 class="fw-bold mb-1">Your KYC Submission is Under Compliance Review</h5>
+                            <p class="small text-muted mb-3">Automated antivirus &amp; AI compliance screening completed. A human compliance officer is reviewing your file. You will receive an email, dashboard notification, and mobile push alert as soon as a decision is made.</p>
+                            <div class="d-flex flex-wrap gap-2">
+                                <a href="KYCVerification.php" class="btn btn-warning btn-sm rounded-pill fw-bold px-3"><i class="bi bi-arrow-clockwise me-1"></i>Check Approval Status</a>
+                                <button type="button" class="btn btn-outline-dark btn-sm rounded-pill px-3" onclick="var el=document.getElementById('bcPendingUpdateWrap');if(el){el.style.display=el.style.display==='none'?'block':'none';}">
+                                    <i class="bi bi-pencil-square me-1"></i>Update / Replace Documents
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <?php endif; ?>
+                <div id="bcPendingUpdateWrap" <?php echo ($kyc_status == 1 && empty($kyc_still_needed)) ? 'style="display:none;"' : ''; ?>>
                 <?php if(!$is_kyc_enabled): ?>
                     <div class="alert alert-info border-0 rounded-4 shadow-sm p-4">
                         <h6 class="fw-bold"><i class="bi bi-info-circle me-2"></i>KYC is Optional</h6>
@@ -413,66 +655,63 @@ if (isset($_GET['doc'])) {
                                     These are checked by a person, not an algorithm. Take the photo now where you can - screenshots or
                                     photos of an old photo are rejected.
                                 </p>
-                                <form method="post" enctype="multipart/form-data">
+                                <form method="post" enctype="multipart/form-data" data-kyc-wizard="kyc" novalidate>
+                                    <?php
+                                        $req_govt_id  = in_array('govt_id', $kyc_still_needed, true);
+                                        $req_selfie   = in_array('liveliness_picture', $kyc_still_needed, true);
+                                        $req_poa      = in_array('proof_of_address', $kyc_still_needed, true);
+                                        $req_video    = in_array('liveliness_video', $kyc_still_needed, true);
+                                        $GLOBALS['bc_live_capture_required_fields'] = [
+                                            'selfie'           => $req_selfie,
+                                            'liveliness_video' => $req_video,
+                                        ];
+                                    ?>
                                     <?php if (in_array('govt_id', $manual_checks, true)): ?>
-                                    <div class="row g-3">
-                                        <div class="col-md-4">
-                                            <label class="form-label small fw-bold">Document type</label>
-                                            <select name="doc_type" class="form-select rounded-3 shadow-sm">
-                                                <option value="">Select...</option>
-                                                <?php foreach (['BVN', 'NIN', 'Passport', "Driver's Licence", "Voter's Card", 'National ID'] as $dt): ?>
-                                                    <option value="<?php echo htmlspecialchars($dt); ?>" <?php echo (($kyc_self['kyc_id_type'] ?? '') === $dt) ? 'selected' : ''; ?>><?php echo htmlspecialchars($dt); ?></option>
-                                                <?php endforeach; ?>
-                                            </select>
-                                        </div>
-                                        <div class="col-md-8">
-                                            <label class="form-label small fw-bold">Government ID (photo or PDF, max 8 MB)</label>
-                                            <input type="file" name="govt_id" accept="image/*,application/pdf" class="form-control rounded-3 shadow-sm">
+                                    <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="govt_id" data-step-label="Government ID" data-step-done="<?php echo !$req_govt_id ? '1' : '0'; ?>">
+                                        <div class="row g-3">
+                                            <div class="col-md-4">
+                                                <label class="form-label small fw-bold">Document type<?php echo $req_govt_id ? ' <span class="text-danger">*</span>' : ''; ?></label>
+                                                <select name="doc_type" class="form-select rounded-3 shadow-sm"<?php echo $req_govt_id ? ' required' : ''; ?>>
+                                                    <option value="">Select...</option>
+                                                    <?php foreach (['BVN', 'NIN', 'Passport', "Driver's Licence", "Voter's Card", 'National ID'] as $dt): ?>
+                                                        <option value="<?php echo htmlspecialchars($dt); ?>" <?php echo (($kyc_self['kyc_id_type'] ?? '') === $dt) ? 'selected' : ''; ?>><?php echo htmlspecialchars($dt); ?></option>
+                                                    <?php endforeach; ?>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-8">
+                                                <label class="form-label small fw-bold">Government ID (photo or PDF, max 8 MB)<?php echo $req_govt_id ? ' <span class="text-danger">*</span>' : ' <span class="badge bg-success ms-1">Uploaded</span>'; ?></label>
+                                                <input type="file" name="govt_id" accept="image/*,application/pdf" class="form-control rounded-3 shadow-sm"<?php echo $req_govt_id ? ' data-kyc-required="1"' : ''; ?>>
+                                            </div>
                                         </div>
                                     </div>
                                     <?php endif; ?>
 
                                     <?php if (in_array('liveliness_picture', $manual_checks, true)): ?>
-                                    <div class="mt-3">
-                                        <label class="form-label small fw-bold">Take a live photo of yourself now</label>
-                                        <input type="hidden" name="selfie_live" id="selfie_live" value="0">
-                                        <div id="liveSelfieBox" class="border rounded-3 p-2 d-none" style="max-width:340px;background:#000;">
-                                            <video id="liveSelfieVideo" autoplay playsinline muted class="w-100 rounded-2" style="max-height:240px;"></video>
-                                            <canvas id="liveSelfieCanvas" class="d-none"></canvas>
-                                            <img id="liveSelfieShot" class="w-100 rounded-2 d-none" alt="Captured selfie" style="max-height:240px;object-fit:cover;">
-                                        </div>
-                                        <div class="d-flex flex-wrap gap-2 mt-2">
-                                            <button type="button" id="liveSelfieStart" class="btn btn-outline-primary btn-sm rounded-pill">Start camera</button>
-                                            <button type="button" id="liveSelfieCapture" class="btn btn-primary btn-sm rounded-pill d-none">Capture photo</button>
-                                            <button type="button" id="liveSelfieRetake" class="btn btn-outline-secondary btn-sm rounded-pill d-none">Retake</button>
-                                        </div>
-                                        <div id="liveSelfieMsg" class="form-text"></div>
-                                        <div class="mt-2">
-                                            <input type="file" name="selfie" id="selfieFile" accept="image/*" capture="user" class="form-control rounded-3 shadow-sm">
-                                            <div class="form-text">No camera here, or prefer to upload? Use the box above. A screenshot or a photo of a photo is not a live photo.</div>
-                                        </div>
+                                    <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="selfie" data-step-label="Live Selfie (Auto)" data-step-done="<?php echo !$req_selfie ? '1' : '0'; ?>">
+                                        <label class="form-label small fw-bold">Take a live photo of yourself now (auto-captures when face is clear, max 512 KB)<?php echo $req_selfie ? ' <span class="text-danger">*</span>' : ' <span class="badge bg-success ms-1">Uploaded</span>'; ?></label>
+                                        <?php bc_live_capture_widget('selfie'); ?>
                                     </div>
                                     <?php endif; ?>
 
                                     <?php if (in_array('proof_of_address', $manual_checks, true)): ?>
-                                    <div class="mt-3">
-                                        <label class="form-label small fw-bold">Proof of address (utility bill, bank statement, last 3 months)</label>
-                                        <input type="file" name="proof_of_address" accept="image/*,application/pdf" class="form-control rounded-3 shadow-sm">
+                                    <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="proof_of_address" data-step-label="Proof of Address" data-step-done="<?php echo !$req_poa ? '1' : '0'; ?>">
+                                        <label class="form-label small fw-bold">Proof of address (utility bill, bank statement, last 3 months)<?php echo $req_poa ? ' <span class="text-danger">*</span>' : ' <span class="badge bg-success ms-1">Uploaded</span>'; ?></label>
+                                        <input type="file" name="proof_of_address" accept="image/*,application/pdf" class="form-control rounded-3 shadow-sm"<?php echo $req_poa ? ' data-kyc-required="1"' : ''; ?>>
                                     </div>
                                     <?php endif; ?>
 
                                     <?php if (in_array('liveliness_video', $manual_checks, true)): ?>
-                                    <div class="mt-3">
-                                        <label class="form-label small fw-bold">Short video - say your full name and today's date</label>
-                                        <input type="file" name="liveliness_video" accept="video/*" capture="user" class="form-control rounded-3 shadow-sm">
-                                        <div class="form-text">MP4/MOV/WebM, max 25 MB.</div>
+                                    <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="liveliness_video" data-step-label="Live Video (Say HI)" data-step-done="<?php echo !$req_video ? '1' : '0'; ?>">
+                                        <label class="form-label small fw-bold">Short live video — look at the camera and say the word &ldquo;HI&rdquo;<?php echo $req_video ? ' <span class="text-danger">*</span>' : ' <span class="badge bg-success ms-1">Uploaded</span>'; ?></label>
+                                        <?php bc_live_capture_widget('liveliness_video', true); ?>
                                     </div>
                                     <?php endif; ?>
 
                                     <button name="submit_media" type="submit" class="btn btn-primary w-100 rounded-pill fw-bold shadow-sm mt-3">
-                                        Submit for review
+                                        Save &amp; Submit for Review
                                     </button>
                                 </form>
+                                <script src="../asset/bc-kyc-wizard.js" defer></script>
                             </div>
                         </div>
                     </div>
@@ -481,10 +720,8 @@ if (isset($_GET['doc'])) {
                     <!-- AI KYC Analysis Section -->
                     <?php
                     $ai_decision = bc_kyc_ai_get_decision($connection_server, (int)$get_logged_user_details['id']);
-                    $vendor_ai_enabled = false;
-                    $v_ai_q = mysqli_query($connection_server, "SELECT kyc_ai_enabled FROM sas_vendors WHERE id='$vid' LIMIT 1");
-                    $v_ai = $v_ai_q ? mysqli_fetch_assoc($v_ai_q) : null;
-                    $vendor_ai_enabled = ($v_ai && (int)($v_ai['kyc_ai_enabled'] ?? 0) === 1);
+                    $ai_gate_ui = bc_kyc_is_ai_enabled($connection_server, (int)$vid);
+                    $vendor_ai_enabled = !empty($ai_gate_ui['enabled']);
                     ?>
                     <?php if ($vendor_ai_enabled): ?>
                     <div class="col-md-12">
@@ -552,6 +789,7 @@ if (isset($_GET['doc'])) {
                         </div>
                     </div>
                 </div>
+                </div>
             </div>
         </div>
     </section>
@@ -577,88 +815,143 @@ if (isset($_GET['doc'])) {
         </div>
     </div>
 
-    <script>
-    // Live selfie capture. getUserMedia needs a secure context and a camera, so on an http host (or an
-    // unsupported browser) the capture buttons explain themselves and stay out of the way - the plain
-    // file input above is always rendered and still works.
-    (function () {
-        var startBtn = document.getElementById('liveSelfieStart');
-        if (!startBtn) return;
 
-        var video      = document.getElementById('liveSelfieVideo');
-        var canvas     = document.getElementById('liveSelfieCanvas');
-        var shot       = document.getElementById('liveSelfieShot');
-        var box        = document.getElementById('liveSelfieBox');
-        var capBtn     = document.getElementById('liveSelfieCapture');
-        var retakeBtn  = document.getElementById('liveSelfieRetake');
-        var msg        = document.getElementById('liveSelfieMsg');
-        var fileInput  = document.getElementById('selfieFile');
-        var liveFlag   = document.getElementById('selfie_live');
-        var stream     = null;
 
-        function stopStream() {
-            if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
-            video.srcObject = null;
+<script>
+(function(){
+  var kycStillNeeded = <?php echo json_encode(array_values(array_map('bc_kyc_check_label', $kyc_still_needed))); ?>;
+  var kycStatus = <?php echo (int)$kyc_status; ?>;
+  var aiStep = 0;
+  function appendAiMsg(who, text) {
+    var log = document.getElementById('aiChatLog');
+    if (!log) return;
+    var p = document.createElement('p');
+    p.className = 'small mb-2';
+    var b = document.createElement('b');
+    b.textContent = who + ': ';
+    p.appendChild(b);
+    p.appendChild(document.createTextNode(text));
+    log.appendChild(p);
+    log.scrollTop = log.scrollHeight;
+  }
+  window.sendToAiKyc = function() {
+    var inp = document.getElementById('aiKycInput');
+    if (!inp) return;
+    var val = String(inp.value || '').trim();
+    if (!val) return;
+    appendAiMsg('You', val);
+    inp.value = '';
+    if (kycStatus === 2) {
+      appendAiMsg('AI', 'Your KYC is already verified! You have full access to all services.');
+      return;
+    }
+    if (aiStep === 0) {
+      aiStep = 1;
+      appendAiMsg('AI', 'Thanks, ' + val + '. Which government ID type are you verifying with (e.g. NIN, BVN, Passport, Driver\'s Licence, Voter\'s Card)?');
+    } else if (aiStep === 1) {
+      aiStep = 2;
+      if (kycStillNeeded.length) {
+        appendAiMsg('AI', 'Got it. Your remaining required items are: ' + kycStillNeeded.join(', ') + '. Close this window and upload them in the guided flow above (you can save one item at a time), then our compliance team will review them.');
+      } else {
+        appendAiMsg('AI', 'All required documents are already uploaded! Your file is ready for compliance review.');
+      }
+    } else {
+      if (kycStillNeeded.length) {
+        appendAiMsg('AI', 'Please complete: ' + kycStillNeeded.join(', ') + ' in the upload section above and click "Save & Submit for Review".');
+      } else {
+        appendAiMsg('AI', 'Your verification documents are complete and queued for human review.');
+      }
+    }
+  };
+  var aiInp = document.getElementById('aiKycInput');
+  if (aiInp) {
+    aiInp.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') { e.preventDefault(); window.sendToAiKyc(); }
+    });
+  }
+})();
+(function(){
+  ['govt_id', 'proof_of_address'].forEach(function(name){
+    var inp = document.querySelector('input[type="file"][name="' + name + '"]');
+    if (!inp) return;
+    inp.addEventListener('change', function(){
+      var f = inp.files && inp.files[0];
+      if (!f) return;
+      if (f.size < 256) {
+        alert('Blank or empty file detected (' + f.size + ' bytes). Please select a valid document.');
+        inp.value = '';
+        return;
+      }
+      if (/\.(php\d*|phtml|exe|dll|bat|cmd|sh|js|vbs|ps1|scr)\./i.test(f.name)) {
+        alert('Suspicious filename detected. Upload blocked.');
+        inp.value = '';
+        return;
+      }
+      if (/^image\//i.test(f.type)) {
+        var img = new Image();
+        var url = URL.createObjectURL(f);
+        img.onload = function(){
+          try {
+            var c = document.createElement('canvas');
+            c.width = 24; c.height = 24;
+            var ctx = c.getContext('2d');
+            ctx.drawImage(img, 0, 0, 24, 24);
+            var d = ctx.getImageData(0, 0, 24, 24).data;
+            var lums = [], minL = 255, maxL = 0;
+            for (var i = 0; i < d.length; i += 4) {
+              var l = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
+              lums.push(l);
+              if (l < minL) minL = l;
+              if (l > maxL) maxL = l;
+            }
+            var mean = lums.reduce(function(a,b){return a+b;},0) / lums.length;
+            var variance = lums.reduce(function(a,b){return a + (b-mean)*(b-mean);},0) / lums.length;
+            if (Math.sqrt(variance) < 4.0 || (maxL - minL) < 12) {
+              alert('Blank or solid-color image detected. Please upload a clear, readable document.');
+              inp.value = '';
+            }
+          } catch(e) {}
+          URL.revokeObjectURL(url);
+        };
+        img.onerror = function(){ URL.revokeObjectURL(url); };
+        img.src = url;
+      }
+    });
+  });
+})();
+<?php if ($kyc_status !== 2): ?>
+(function(){
+  var polling = false;
+  function checkKycApproval() {
+    if (polling) return;
+    polling = true;
+    fetch('KYCVerification.php?poll=1', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(d){
+        if (d && d.approved) {
+          var dest = d.next_url || '/web/Dashboard.php';
+          if (window.Swal) {
+            Swal.fire({
+              icon: 'success',
+              title: 'KYC Approved!',
+              text: 'Your identity has been verified. Continuing setup…',
+              timer: 1800,
+              showConfirmButton: false
+            }).then(function(){ window.location.href = dest; });
+          } else {
+            window.location.href = dest;
+          }
         }
+      })
+      .catch(function(){})
+      .finally(function(){ polling = false; });
+  }
+  setInterval(checkKycApproval, 6000);
+  document.addEventListener('visibilitychange', function(){
+    if (document.visibilityState === 'visible') checkKycApproval();
+  });
+})();
+<?php endif; ?>
+</script>
 
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.isSecureContext) {
-            startBtn.classList.add('d-none');
-            msg.textContent = 'Live capture is not available here (it needs https and a camera). Please upload a photo instead.';
-            return;
-        }
-
-        startBtn.addEventListener('click', function () {
-            navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 720 } }, audio: false })
-                .then(function (s) {
-                    stream = s;
-                    video.srcObject = s;
-                    box.classList.remove('d-none');
-                    startBtn.classList.add('d-none');
-                    capBtn.classList.remove('d-none');
-                    msg.textContent = 'Look straight at the camera, then press Capture photo.';
-                })
-                .catch(function () {
-                    msg.textContent = 'Camera permission was refused. Please upload a photo instead.';
-                });
-        });
-
-        capBtn.addEventListener('click', function () {
-            var w = video.videoWidth, h = video.videoHeight;
-            if (!w || !h) { msg.textContent = 'The camera is still starting - try again in a second.'; return; }
-            canvas.width = w;
-            canvas.height = h;
-            canvas.getContext('2d').drawImage(video, 0, 0, w, h);
-            canvas.toBlob(function (blob) {
-                if (!blob) { msg.textContent = 'Could not capture the frame. Please upload a photo instead.'; return; }
-                var file = new File([blob], 'selfie_live_' + Date.now() + '.jpg', { type: 'image/jpeg' });
-                try {
-                    var dt = new DataTransfer();
-                    dt.items.add(file);
-                    fileInput.files = dt.files;
-                } catch (e) {
-                    msg.textContent = 'This browser cannot attach the captured photo. Please upload a file instead.';
-                    return;
-                }
-                shot.src = URL.createObjectURL(blob);
-                shot.classList.remove('d-none');
-                video.classList.add('d-none');
-                if (liveFlag) liveFlag.value = '1';
-                capBtn.classList.add('d-none');
-                retakeBtn.classList.remove('d-none');
-                msg.textContent = 'Captured. Press Retake if you blinked or moved.';
-                stopStream();
-            }, 'image/jpeg', 0.92);
-        });
-
-        retakeBtn.addEventListener('click', function () {
-            if (liveFlag) liveFlag.value = '0';
-            fileInput.value = '';
-            shot.classList.add('d-none');
-            video.classList.remove('d-none');
-            retakeBtn.classList.add('d-none');
-            startBtn.classList.remove('d-none');
-            msg.textContent = '';
-            stopStream();
-        });
-    })();
-    </script>
+<?php bc_app_foot(); ?>

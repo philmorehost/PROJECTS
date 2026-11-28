@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__.'/bc-compliance-policy.php';
+require_once __DIR__ . '/bc-secure-session.php';
+
 /**
  * bc-security.php — DGV6.90 AI Edition
  * Centralized Security Utilities
@@ -27,7 +30,7 @@ define('BC_SECURITY_LOADED', true);
  * Rotates every 2 hours for long-lived sessions.
  */
 function bc_generate_csrf_token(): string {
-    if (session_status() === PHP_SESSION_NONE) session_start();
+    if (session_status() === PHP_SESSION_NONE) bc_secure_session_start();
 
     $now = time();
     $rotate_interval = 7200; // 2 hours
@@ -63,7 +66,8 @@ function bc_validate_csrf(bool $json_response = false): void {
     $expected  = $_SESSION['_csrf_token'] ?? '';
 
     if (empty($submitted) || empty($expected) || !hash_equals($expected, $submitted)) {
-        if ($json_response) {
+        $wants_json = $json_response || (strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest');
+        if ($wants_json) {
             header('Content-Type: application/json');
             http_response_code(403);
             echo json_encode(['status' => 'error', 'message' => 'Invalid security token. Please refresh the page and try again.']);
@@ -184,7 +188,7 @@ function bc_sanitize_like(string $input): string {
  * This replaces the legacy cookie comparison vulnerability.
  */
 function bc_set_security_answer_session(string $answer): void {
-    if (session_status() === PHP_SESSION_NONE) session_start();
+    if (session_status() === PHP_SESSION_NONE) bc_secure_session_start();
     $_SESSION['_security_answer_hash'] = password_hash(strtolower(trim($answer)), PASSWORD_DEFAULT);
 }
 
@@ -192,7 +196,7 @@ function bc_set_security_answer_session(string $answer): void {
  * Verify the submitted security answer against the session hash.
  */
 function bc_verify_security_answer(string $submitted_answer): bool {
-    if (session_status() === PHP_SESSION_NONE) session_start();
+    if (session_status() === PHP_SESSION_NONE) bc_secure_session_start();
     $hash = $_SESSION['_security_answer_hash'] ?? '';
     if (empty($hash)) return false;
     return password_verify(strtolower(trim($submitted_answer)), $hash);
@@ -800,18 +804,18 @@ if (!function_exists('bc_kyc_provider_verify')) {
         }
 
         if (empty($pending) && $manual_required === []) {
-            // Everything this vendor requires is something the provider just proved.
+            // §33: nothing is approved automatically any more. Every required
+            // item has been provided and provider-proved, so the account joins
+            // the admin review queue and waits for a human decision.
             mysqli_query($connection_server, "UPDATE sas_users SET
-                    kyc_status='2',
-                    kyc_approved_date=NOW(),
-                    kyc_reviewed_at=NOW(),
+                    kyc_status='1',
                     kyc_reject_reason=NULL,
                     kyc_refresh_required='0',
                     kyc_submitted_at=COALESCE(kyc_submitted_at, NOW())
                 WHERE id='$user_id' AND vendor_id='$vendor_id'");
-            $out['auto_approved'] = true;
-            $out['kyc_status'] = 2;
-            $out['message'] = 'Identity verified with ' . $who . ' - KYC approved automatically.';
+            $out['auto_approved'] = false;
+            $out['kyc_status'] = 1;
+            $out['message'] = 'Identity verified with ' . $who . '. All required items are complete - your submission is now waiting for admin review.';
             return $out;
         }
 
@@ -826,13 +830,21 @@ if (!function_exists('bc_kyc_provider_verify')) {
         }
 
         $waiting = $manual_required !== [] ? $manual_required : $pending;
-        mysqli_query($connection_server, "UPDATE sas_users SET
-                kyc_status='1',
-                kyc_submitted_at=COALESCE(kyc_submitted_at, NOW())
-            WHERE id='$user_id' AND vendor_id='$vendor_id'");
-        $out['kyc_status'] = 1;
-        $out['message'] = 'Identity verified with ' . $who . '. Awaiting review for: '
-            . implode(', ', array_map('bc_kyc_check_label', $waiting)) . '.';
+        if (empty($pending)) {
+            // Complete: everything required has been provided; a person reviews it.
+            mysqli_query($connection_server, "UPDATE sas_users SET
+                    kyc_status='1',
+                    kyc_submitted_at=COALESCE(kyc_submitted_at, NOW())
+                WHERE id='$user_id' AND vendor_id='$vendor_id'");
+            $out['kyc_status'] = 1;
+            $out['message'] = 'Identity verified with ' . $who . '. Awaiting review for: '
+                . implode(', ', array_map('bc_kyc_check_label', $waiting)) . '.';
+        } else {
+            // §33: incomplete submissions never enter the review queue.
+            $out['kyc_status'] = $current;
+            $out['message'] = 'Identity verified with ' . $who . '. Still needed before review: '
+                . implode(', ', array_map('bc_kyc_check_label', $pending)) . '.';
+        }
         return $out;
     }
 }
@@ -864,6 +876,7 @@ if (!function_exists('bc_kyc_effective_statuses')) {
         if (!$q) {
             // Unexpected schema: still collapse duplicates by name rather than return nothing.
             $q = @mysqli_query($connection_server, "SELECT verification_name, status FROM sas_kyc_verifications WHERE vendor_id='$vendor_id'");
+            if (!$q) throw new RuntimeException('KYC checks are unavailable.');
             while ($q && ($r = mysqli_fetch_assoc($q))) {
                 $name = (string)$r['verification_name'];
                 $on = ((int)$r['status'] === 1) ? 1 : 0;
@@ -876,6 +889,27 @@ if (!function_exists('bc_kyc_effective_statuses')) {
             $out[(string)$r['verification_name']] = ((int)$r['enabled'] === 1) ? 1 : 0;
         }
         return $out;
+    }
+}
+
+
+if (!function_exists('bc_kyc_app_confinement_required')) {
+    /**
+     * §33: must this account be confined to the compliance flow in the App?
+     * True while forced KYC is on, the vendor requires at least one check,
+     * and the account is not approved (kyc_status 2). Under-review accounts
+     * stay confined while they wait for an admin decision.
+     */
+    function bc_kyc_app_confinement_required($user)
+    {
+        global $connection_server;
+        if (!is_array($user) || !($connection_server instanceof mysqli)) throw new RuntimeException('KYC policy is unavailable.');
+        if (bc_kyc_approval_current($user)) return false;
+        $vendor_id = (int)($user['vendor_id'] ?? 0);
+        if ($vendor_id <= 0 || !function_exists('isKYCEnforced')) throw new RuntimeException('KYC policy is unavailable.');
+        if (!isKYCEnforced($vendor_id)) return false;
+        $checks = bc_kyc_enabled_checks($connection_server, $vendor_id);
+        return !empty($checks);
     }
 }
 
@@ -897,12 +931,68 @@ if (!function_exists('bc_kyc_enabled_checks')) {
 
 // ─── AI KYC Compliance Engine: decision storage & logging ───────────────────────────────────────────
 
+if (!function_exists('bc_kyc_ai_ensure_schema')) {
+    /**
+     * Lazily ensure KYC/KYB AI columns & audit table exist on live installations.
+     */
+    function bc_kyc_ai_ensure_schema($connection_server = null)
+    {
+        static $done = false;
+        if ($connection_server === null && isset($GLOBALS['connection_server'])) {
+            $connection_server = $GLOBALS['connection_server'];
+        }
+        if ($done || !$connection_server) return;
+        $done = true;
+
+        $q_v = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_vendors LIKE 'kyc_ai_enabled'");
+        if ($q_v && mysqli_num_rows($q_v) === 0) {
+            @mysqli_query($connection_server, "ALTER TABLE sas_vendors
+                ADD COLUMN `kyc_ai_enabled` TINYINT(1) NOT NULL DEFAULT 0,
+                ADD COLUMN `kyc_ai_auto_approve` TINYINT(1) NOT NULL DEFAULT 0,
+                ADD COLUMN `kyc_ai_billing` TINYINT(1) NOT NULL DEFAULT 0");
+        }
+
+        $q_u = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_users LIKE 'kyc_ai_status'");
+        if ($q_u && mysqli_num_rows($q_u) === 0) {
+            @mysqli_query($connection_server, "ALTER TABLE sas_users
+                ADD COLUMN `kyc_ai_status` VARCHAR(32) DEFAULT NULL,
+                ADD COLUMN `kyc_ai_reason` TEXT NULL,
+                ADD COLUMN `kyc_ai_confidence` INT NOT NULL DEFAULT 0,
+                ADD COLUMN `kyc_ai_decision` LONGTEXT NULL,
+                ADD COLUMN `kyc_ai_analyzed_at` DATETIME NULL,
+                ADD COLUMN `kyc_ai_tokens_used` INT NOT NULL DEFAULT 0");
+        }
+
+        @mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS `sas_kyc_ai_results` (
+            `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            `vendor_id` INT NOT NULL DEFAULT 0,
+            `user_id` INT NOT NULL DEFAULT 0,
+            `username` VARCHAR(120) NOT NULL DEFAULT '',
+            `ai_status` VARCHAR(32) NOT NULL DEFAULT '',
+            `kyc_status` TINYINT(1) NOT NULL DEFAULT 0,
+            `decision_reason` TEXT NULL,
+            `confidence` INT NOT NULL DEFAULT 0,
+            `ai_provider` VARCHAR(64) NOT NULL DEFAULT '',
+            `ai_model` VARCHAR(120) NOT NULL DEFAULT '',
+            `tokens_used` INT NOT NULL DEFAULT 0,
+            `billing_markup` INT NOT NULL DEFAULT 0,
+            `total_tokens` INT NOT NULL DEFAULT 0,
+            `billed` TINYINT(1) NOT NULL DEFAULT 0,
+            `results_json` LONGTEXT NULL,
+            `duration_ms` INT NOT NULL DEFAULT 0,
+            `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            KEY `idx_vendor_user_status` (`vendor_id`, `user_id`, `ai_status`, `id`)
+        )");
+    }
+}
+
 if (!function_exists('bc_kyc_ai_store_result')) {
     /**
      * Store an AI KYC analysis result on the user row and optionally apply the decision.
      */
     function bc_kyc_ai_store_result($connection_server, $user_id, $vendor_id, $analysis, $auto_apply = false)
     {
+        bc_kyc_ai_ensure_schema($connection_server);
         $decision = $analysis['decision'] ?? [];
         $ai_status = $decision['status'] ?? 'error';
         $reason = $decision['reason'] ?? '';
@@ -983,6 +1073,7 @@ if (!function_exists('bc_kyc_ai_get_decision')) {
      */
     function bc_kyc_ai_get_decision($connection_server, $user_id)
     {
+        bc_kyc_ai_ensure_schema($connection_server);
         $q = mysqli_query($connection_server, "SELECT kyc_ai_status, kyc_ai_reason, kyc_ai_confidence, kyc_ai_decision, kyc_ai_analyzed_at, kyc_ai_tokens_used FROM sas_users WHERE id='$user_id' LIMIT 1");
         if (!$q) return null;
         $row = mysqli_fetch_assoc($q);
@@ -1045,4 +1136,103 @@ if (!function_exists('bc_kyc_ai_check_satisfied')) {
     }
 }
 
+if (!function_exists('bc_kyb_ai_store_report')) {
+    /**
+     * Persist an AI KYB compliance review report & document rating for admin inspection.
+     */
+    function bc_kyb_ai_store_report($connection_server, int $user_id, int $vendor_id, string $username, array $report): bool
+    {
+        bc_kyc_ai_ensure_schema($connection_server);
+        $ai_status = (string)($report['ai_status'] ?? 'kyb_review');
+        if (strpos($ai_status, 'kyb_') !== 0) $ai_status = 'kyb_' . $ai_status;
+        $reason = (string)($report['reason'] ?? '');
+        $confidence = (int)($report['confidence'] ?? ($report['rating'] ?? 0));
+        $payload = json_encode($report, JSON_UNESCAPED_UNICODE);
 
+        $ok = @mysqli_query($connection_server, "INSERT INTO sas_kyc_ai_results (
+            vendor_id, user_id, username, ai_status, kyc_status, decision_reason, confidence,
+            ai_provider, ai_model, tokens_used, billing_markup, total_tokens, billed,
+            results_json, duration_ms
+        ) VALUES (
+            '" . (int)$vendor_id . "', '" . (int)$user_id . "',
+            '" . mysqli_real_escape_string($connection_server, $username) . "',
+            '" . mysqli_real_escape_string($connection_server, $ai_status) . "',
+            0,
+            '" . mysqli_real_escape_string($connection_server, $reason) . "',
+            '" . (int)$confidence . "',
+            '" . mysqli_real_escape_string($connection_server, (string)($report['provider'] ?? '')) . "',
+            '" . mysqli_real_escape_string($connection_server, (string)($report['model'] ?? '')) . "',
+            '" . (int)($report['tokens_used'] ?? 0) . "',
+            0, '" . (int)($report['tokens_used'] ?? 0) . "', 0,
+            '" . mysqli_real_escape_string($connection_server, (string)$payload) . "',
+            '" . (int)($report['duration_ms'] ?? 0) . "'
+        )");
+        return (bool)$ok;
+    }
+}
+
+if (!function_exists('bc_kyb_ai_get_report')) {
+    /**
+     * Fetch the latest AI KYB compliance review report for an applicant.
+     */
+    function bc_kyb_ai_get_report($connection_server, int $user_id, int $vendor_id): ?array
+    {
+        bc_kyc_ai_ensure_schema($connection_server);
+        $q = @mysqli_query($connection_server, "SELECT ai_status, decision_reason, confidence, ai_provider, ai_model, results_json, created_at
+            FROM sas_kyc_ai_results
+            WHERE user_id='" . (int)$user_id . "' AND vendor_id='" . (int)$vendor_id . "' AND ai_status LIKE 'kyb_%'
+            ORDER BY id DESC LIMIT 1");
+        if (!$q) return null;
+        $row = mysqli_fetch_assoc($q);
+        if (!$row) return null;
+        $decoded = json_decode((string)($row['results_json'] ?? ''), true);
+        if (!is_array($decoded)) $decoded = [];
+        $decoded['ai_status'] = $decoded['ai_status'] ?? $row['ai_status'];
+        $decoded['reason'] = $decoded['reason'] ?? ($row['decision_reason'] ?? '');
+        $decoded['confidence'] = (int)($decoded['confidence'] ?? ($row['confidence'] ?? 0));
+        $decoded['analyzed_at'] = $decoded['analyzed_at'] ?? ($row['created_at'] ?? '');
+        return $decoded;
+    }
+}
+
+// ───────────────────────── shared migration gate (§45) ─────────────────────────
+// bc-config.php (web), bc-admin-config.php and bc-spadmin-config.php share ONE
+// session + database marker for "schema migrations are done". They used to each
+// demand a different session value ('6.9.11-ai' vs '6.9.1' vs '2026.10.25-2'),
+// so crossing between the web console and the back offices re-ran the
+// 500+-statement migration file on every switch — a major page-load cost.
+// bc-tables.php keeps its own BC_TABLES_VERSION gate for real schema changes;
+// this layer only decides whether including it can be skipped entirely.
+if (!function_exists('bc_migration_versions')) {
+    function bc_migration_versions() {
+        return array('6.9.11-ai', '6.9.11-ai-login-otp-1');
+    }
+}
+if (!function_exists('bc_migrations_current')) {
+    /** True when this deployment's migrations already ran (session or DB stamp). */
+    function bc_migrations_current() {
+        $versions = bc_migration_versions();
+        if (isset($_SESSION['migrations_completed_version']) && in_array((string)$_SESSION['migrations_completed_version'], $versions, true)) {
+            return true;
+        }
+        global $connection_server;
+        if ($connection_server instanceof mysqli) {
+            $q = @mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='system_migration_version' LIMIT 1");
+            $v = ($q && ($r = mysqli_fetch_assoc($q))) ? (string)$r['option_value'] : '';
+            if (in_array($v, $versions, true)) {
+                $_SESSION['migrations_completed_version'] = '6.9.11-ai';
+                return true;
+            }
+        }
+        return false;
+    }
+}
+if (!function_exists('bc_migrations_mark_done')) {
+    function bc_migrations_mark_done() {
+        $_SESSION['migrations_completed_version'] = '6.9.11-ai';
+        global $connection_server;
+        if ($connection_server instanceof mysqli) {
+            @mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('system_migration_version', '6.9.11-ai') ON DUPLICATE KEY UPDATE option_value='6.9.11-ai'");
+        }
+    }
+}

@@ -1,4 +1,6 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
     include("../func/bc-admin-config.php");
     
     // ── Admin Edit Sender ID ──────────────────────────────────────────────────
@@ -56,8 +58,8 @@
                                 curl_setopt($pms_ch, CURLOPT_POSTFIELDS, $pms_post);
                                 curl_setopt($pms_ch, CURLOPT_RETURNTRANSFER, true);
                                 curl_setopt($pms_ch, CURLOPT_TIMEOUT, 15);
-                                curl_setopt($pms_ch, CURLOPT_SSL_VERIFYHOST, false);
-                                curl_setopt($pms_ch, CURLOPT_SSL_VERIFYPEER, false);
+                                curl_setopt($pms_ch, CURLOPT_SSL_VERIFYHOST, 2);
+                                curl_setopt($pms_ch, CURLOPT_SSL_VERIFYPEER, true);
                                 curl_setopt($pms_ch, CURLOPT_HTTPHEADER, array('Content-Type: application/x-www-form-urlencoded'));
                                 curl_exec($pms_ch);
                                 curl_close($pms_ch);
@@ -82,8 +84,8 @@
                                 curl_setopt($kudi_ch, CURLOPT_POSTFIELDS, $kudi_post_data);
                                 curl_setopt($kudi_ch, CURLOPT_RETURNTRANSFER, true);
                                 curl_setopt($kudi_ch, CURLOPT_TIMEOUT, 15);
-                                curl_setopt($kudi_ch, CURLOPT_SSL_VERIFYHOST, false);
-                                curl_setopt($kudi_ch, CURLOPT_SSL_VERIFYPEER, false);
+                                curl_setopt($kudi_ch, CURLOPT_SSL_VERIFYHOST, 2);
+                                curl_setopt($kudi_ch, CURLOPT_SSL_VERIFYPEER, true);
                                 curl_setopt($kudi_ch, CURLOPT_HTTPHEADER, array('Content-Type: application/x-www-form-urlencoded'));
                                 curl_exec($kudi_ch);
                                 curl_close($kudi_ch);
@@ -126,40 +128,23 @@
     	exit;
     }
 ?>
-<!DOCTYPE html>
-<head>
-    <title>Sender ID Requests | <?php echo $get_all_super_admin_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="<?php echo substr($get_all_super_admin_site_details["site_desc"], 0, 160); ?>" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-    
-              <!-- Vendor CSS Files -->
-  <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-  <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-
-  <!-- Template Main CSS File -->
-  <link href="../assets-2/css/style.css" rel="stylesheet">
-
-</head>
-<body>
-	<?php include("../func/bc-admin-header.php"); ?>
-		<div class="pagetitle">
-      <h1>PAYMENT ORDERS</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="#">Home</a></li>
-          <li class="breadcrumb-item active">Payment Orders</li>
-        </ol>
-      </nav>
-    </div><!-- End Page Title -->
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Sender ID Requests | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin"));
+?>
+<style data-pkx="page-redesign">
+/* Modern fintech redesign layer (2026-11) */
+.pk-app__wrap .card{border-radius:20px}
+.pk-app__wrap .card-header{background:linear-gradient(135deg,color-mix(in srgb,var(--brand) 10%,var(--surface)),var(--surface));font-weight:800}
+.pk-app__wrap .table thead th{letter-spacing:.04em;text-transform:uppercase;font-size:.72rem}
+.pk-app__wrap .form-control,.pk-app__wrap .form-select{border-radius:12px}
+.pk-app__wrap .form-label{letter-spacing:.05em}
+.pk-app__wrap .btn{border-radius:12px;font-weight:700}
+.pk-app__wrap .badge{border-radius:999px}
+.pk-app__wrap .nav-pills .nav-link{border-radius:999px;font-weight:700}
+.pk-app__wrap .modal-content{border-radius:20px;overflow:hidden}
+</style>
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => "PAYMENT ORDERS", "crumb" => "Home / Payment Orders")); ?><!-- End Page Title -->
 
     <section class="section dashboard">
       <div class="col-12">
@@ -341,7 +326,7 @@
       </div>
     </div>
 
-	<?php include("../func/bc-admin-footer.php"); ?>
+	
 
 <script>
 function adminOpenEdit(senderId, sampleMsg) {
@@ -355,5 +340,7 @@ function adminOpenEdit(senderId, sampleMsg) {
 }
 </script>
 
-</body>
-</html>
+
+
+
+<?php bc_adm_foot(array("area" => "admin")); ?>

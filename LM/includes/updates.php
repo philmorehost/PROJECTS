@@ -16,6 +16,7 @@
 
 require_once __DIR__ . '/lm_config.php';
 require_once __DIR__ . '/zip.php';
+require_once __DIR__ . '/release_retention.php';
 
 if (!function_exists('lm_updates_root')) {
     /**
@@ -179,6 +180,86 @@ if (!function_exists('lm_tier_storage_dir')) {
         }
 
         return $dir;
+    }
+}
+
+if (!function_exists('lm_store_package_file')) {
+    /** Store via a verified staging file; never truncate an existing release. */
+    function lm_store_package_file($source, $destDir, $destFile)
+    {
+        $fail = function ($message) {
+            return array('ok' => false, 'error' => $message);
+        };
+        clearstatcache();
+        if (!is_file($source) || !is_readable($source)) {
+            return $fail('The packaged file is missing or unreadable: ' . $source . '. Pull again.');
+        }
+        if (!is_dir($destDir)) {
+            error_clear_last();
+            lm_ensure_dir($destDir, 0755);
+            $error = error_get_last();
+            if (!is_dir($destDir)) {
+                return $fail('The update folder ' . $destDir . ' could not be created. '
+                    . 'Ask your host to check the configured updates storage path, parent ownership and PHP open_basedir restrictions. '
+                    . ($error['message'] ?? ''));
+            }
+        }
+        if (!is_writable($destDir)) {
+            $owner = @fileowner($destDir);
+            $perms = @fileperms($destDir);
+            return $fail('PHP cannot write to ' . $destDir . ' (owner UID: '
+                . ($owner === false ? 'unknown' : $owner) . ', permissions: '
+                . ($perms === false ? 'unknown' : substr(sprintf('%o', $perms), -4))
+                . '). Ask your host to give the web and cron PHP users write access to this folder. '
+                . 'Do not make the update store world-writable or delete published packages.');
+        }
+        $size = @filesize($source);
+        if ($size === false || $size === 0) {
+            return $fail('The packaged file is empty or its size cannot be read. Pull again.');
+        }
+        $free = @disk_free_space($destDir);
+        if ($free !== false && $free < $size) {
+            return $fail('Not enough disk space in ' . $destDir . ': package needs '
+                . lm_format_bytes($size) . ', available ' . lm_format_bytes($free)
+                . '. Free disk space using release retention or ask your host to increase the quota.');
+        }
+        // Stage on the destination filesystem so the final rename is atomic.
+        // tempnam can fall back to the system temp directory: reject that case.
+        error_clear_last();
+        $stage = @tempnam($destDir, '.lm-package-');
+        $error = error_get_last();
+        if ($stage === false || realpath(dirname($stage)) !== realpath($destDir)) {
+            if ($stage !== false) { @unlink($stage); }
+            return $fail('Cannot create a staging file in ' . $destDir . '. '
+                . ($error['message'] ?? 'Check folder ownership, PHP path restrictions and hosting disk quota.'));
+        }
+        error_clear_last();
+        $in = @fopen($source, 'rb');
+        $out = $in ? @fopen($stage, 'wb') : false;
+        $copied = ($in && $out) ? @stream_copy_to_stream($in, $out) : false;
+        $flushed = $out ? @fflush($out) : false;
+        $error = error_get_last();
+        if ($in) { fclose($in); }
+        if ($out) { $flushed = fclose($out) && $flushed; }
+        clearstatcache(true, $stage);
+        if ($copied !== $size || !$flushed || @filesize($stage) !== $size) {
+            @unlink($stage);
+            return $fail('Could not copy the package into ' . $destDir . ': '
+                . ($error['message'] ?? 'incomplete write')
+                . '. Check hosting disk quota and free space. The previous release has not been changed.');
+        }
+        @chmod($stage, 0644);
+        error_clear_last();
+        $installed = @rename($stage, $destFile);
+        $error = error_get_last();
+        if (!$installed) {
+            @unlink($stage);
+            return $fail('Could not install the package at ' . $destFile . ': '
+                . ($error['message'] ?? 'rename failed')
+                . '. Check destination ownership and PHP path restrictions. The previous release has not been changed.');
+        }
+        @unlink($source);
+        return array('ok' => true, 'error' => '');
     }
 }
 
@@ -947,6 +1028,56 @@ if (!function_exists('lm_publish_update')) {
             $delay = isset($options['notify_delay_minutes']) ? (int) $options['notify_delay_minutes'] : null;
             $queue = lm_queue_update_notifications($pdo, $updateId, array('delay_minutes' => $delay));
             $result['notification_queue'] = $queue;
+        }
+
+        // Push a signed "update available" signal to every licensed domain of
+        // the project (opt-out per project via script_tiers.auto_signal).
+        // A failure here must never fail the publish: the release already
+        // exists and each portal still polls check-update.php on its own.
+        $signal = array_key_exists('signal', $options) ? (bool) $options['signal'] : true;
+        if ($signal) {
+            try {
+                require_once __DIR__ . '/ota_signals.php';
+                $result['signal'] = lm_ota_signal_send($pdo, $updateId, array(
+                    'source' => (string) $source,
+                ));
+            } catch (Throwable $e) {
+                lm_log('signals', 'Signal after publish failed: ' . $e->getMessage());
+                $result['signal'] = array('ok' => false, 'message' => $e->getMessage());
+            }
+        }
+
+        /*
+         * Remove the releases this publish just made obsolete.
+         *
+         * The rule is a setting (Settings → Storage & cron), defaulting to
+         * "keep the current release only" — a GitHub pull publishes a fresh
+         * ~250 MB package every time the repository moves, and the previous one
+         * is worthless the moment this one exists. Until 9.7.x nothing removed
+         * it automatically, so the folder grew until an operator pressed
+         * "Clean up old releases" and hoped.
+         *
+         * A failure here must not fail the publish: the release exists and
+         * customers can download it. The result carries the failure so the
+         * caller can show it, and lm_retention_prune() logs every path it could
+         * not delete.
+         */
+        $retention = lm_retention_settings();
+        $autoPrune = array_key_exists('prune', $options) ? (bool) $options['prune'] : $retention['auto'];
+        if ($autoPrune) {
+            try {
+                $result['retention'] = lm_retention_prune($pdo, (int) $tier['id'], $retention);
+                if (empty($result['retention']['ok'])) {
+                    // Visible, not just logged: the operator asked for the old
+                    // release to go and it did not.
+                    $result['retention_warning'] = 'The previous release could not be deleted: '
+                        . implode('; ', array_slice($result['retention']['errors'], 0, 3));
+                }
+            } catch (Throwable $e) {
+                $result['retention'] = array('ok' => false, 'errors' => array($e->getMessage()));
+                $result['retention_warning'] = 'The previous release could not be deleted: ' . $e->getMessage();
+                lm_log('updates', 'Retention failed after publishing v' . $version . ': ' . $e->getMessage());
+            }
         }
 
         return $result;

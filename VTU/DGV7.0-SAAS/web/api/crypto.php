@@ -1,252 +1,312 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../../func/bc-secure-session.php';
+bc_secure_session_start();
 header("Content-Type: application/json");
 include_once("../../func/bc-connect.php");
 include_once("../../func/bc-crypto-func.php");
+include_once("../../func/bc-crypto-a2p.php");
+
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(200);
+    exit;
+}
 
 $input = json_decode(file_get_contents('php://input'), true);
-if (empty($input)) {
+if (!is_array($input) || empty($input)) {
     $input = $_REQUEST;
 }
 
-$api_key = mysqli_real_escape_string($connection_server, trim(strip_tags($input["api_key"] ?? '')));
+$vendor_id = resolveVendorID();
+if ($vendor_id <= 0) {
+    echo json_encode(["status" => "error", "message" => "Vendor not found or inactive"]);
+    exit;
+}
+
+$vendor_check = mysqli_query($connection_server, "SELECT id, force_security_pin, crypto_swap_fee FROM sas_vendors WHERE id='$vendor_id' AND status=1 LIMIT 1");
+if (!$vendor_check || mysqli_num_rows($vendor_check) !== 1) {
+    echo json_encode(["status" => "error", "message" => "Vendor not found or inactive"]);
+    exit;
+}
+$vendor_row = mysqli_fetch_assoc($vendor_check);
+
+$api_key = mysqli_real_escape_string($connection_server, bc_fintech_api_credential(trim(strip_tags($input["api_key"] ?? '')), $vendor_id));
 
 if (empty($api_key)) {
     echo json_encode(["status" => "error", "message" => "API Key is required"]);
     exit;
 }
 
-$vendor_id = resolveVendorID();
-$check_user = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' AND api_key='$api_key' LIMIT 1");
-if (mysqli_num_rows($check_user) != 1) {
-    echo json_encode(["status" => "error", "message" => "Invalid API Key"]);
+$check_user = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' AND api_key='$api_key' AND status=1 AND (is_blocked IS NULL OR is_blocked=0) LIMIT 1");
+if (!$check_user || mysqli_num_rows($check_user) != 1) {
+    echo json_encode(["status" => "error", "message" => "Invalid API Key or inactive account"]);
     exit;
 }
 $user = mysqli_fetch_assoc($check_user);
 $username = $user['username'];
+$username_esc = mysqli_real_escape_string($connection_server, $username);
 
-if(!isServiceEnabled('crypto_hub')){
+if (!isServiceEnabled('crypto_hub')) {
     echo json_encode(["status" => "error", "message" => "Crypto Hub is currently disabled"]);
     exit;
 }
 
+// §28: the legacy third-party crypto provider is retired and removed. Legacy
+// invoice/payout actions are refused, while the API-free Admin <-> User
+// (A2P / P2A) CryptoHub Buy, Sell, and Swap desk operates locally.
 $action = $input['action'] ?? 'get_wallets';
+$bc_crypto_retired_actions = ['create_invoice', 'deposit', 'convert', 'cash_out', 'withdraw', 'payout'];
+if (in_array(strtolower((string)$action), $bc_crypto_retired_actions, true) && bc_gateway_is_retired('plisio')) {
+    echo json_encode([
+        "status" => "error",
+        "code" => "GATEWAY_RETIRED",
+        "message" => bc_retired_gateway_message('plisio'),
+    ]);
+    exit;
+}
 
-if ($action === 'get_wallets') {
-    $currencies = getPlisioCurrencies($vendor_id);
-    $userWallets = getUserCryptoWallets($vendor_id, $username);
-    $supported = ['BTC', 'ETH', 'LTC', 'TRX', 'USDT_TRX', 'USDC', 'BCH', 'DOGE'];
+$requireCryptoKyc = function () use ($vendor_id, $user) {
+    if (function_exists('isKYCEnforced') && isKYCEnforced($vendor_id) && (int)($user['kyc_status'] ?? 0) !== 2) {
+        echo json_encode([
+            "status" => "error",
+            "code" => "KYC_REQUIRED",
+            "message" => "Please complete your KYC verification before placing CryptoHub orders."
+        ]);
+        exit;
+    }
+};
 
-    $wallet_list = [];
-    foreach($supported as $cid) {
-        $bal = $userWallets[$cid]['balance'] ?? 0;
-        $label = ($cid == 'USDT_TRX') ? 'Tether (TRC-20)' : $cid;
-
-        // Check if active in Plisio
-        $is_active = false;
-        foreach($currencies as $c) if($c['cid'] == $cid) { $is_active = true; break; }
-
-        if($is_active || $bal > 0) {
-            $wallet_list[] = [
-                "currency" => $cid,
-                "label" => $label,
-                "balance" => (float)$bal,
-                "address" => $userWallets[$cid]['address'] ?? '',
-                "is_active" => $is_active
-            ];
+$requireCryptoPin = function () use ($input, $user, $vendor_row) {
+    $pin = (string)($input['pin'] ?? '');
+    $isApp = function_exists('bc_api_is_app_session')
+        ? bc_api_is_app_session(isset($GLOBALS['api_post_info_from_app']) && is_array($GLOBALS['api_post_info_from_app']))
+        : false;
+    $forcePin = !empty($vendor_row['force_security_pin']) || !empty($user['security_pin']);
+    if ($isApp || $forcePin || $pin !== '') {
+        if ($pin === '') {
+            echo json_encode(["status" => "error", "code" => "PIN_REQUIRED", "message" => "Transaction PIN is required"]);
+            exit;
+        }
+        if (!function_exists('bc_verify_pin_secure') || !bc_verify_pin_secure($pin, $user, 'crypto_a2p')) {
+            echo json_encode(["status" => "error", "code" => "PIN_INVALID", "message" => "Invalid Transaction PIN"]);
+            exit;
         }
     }
+};
 
-    $select_v = mysqli_query($connection_server, "SELECT crypto_swap_fee FROM sas_vendors WHERE id='$vendor_id' LIMIT 1");
-    $rv = mysqli_fetch_assoc($select_v);
-    $swap_fee_percent = (float)($rv['crypto_swap_fee'] ?? 0);
+if ($action === 'get_wallets' || $action === 'a2p_desk') {
+    $forceRefresh = !empty($input['refresh']);
+    $bundle = bc_crypto_a2p_all_quotes($vendor_id, $forceRefresh);
+    $cfg = $bundle['config'];
+    $rates = $bundle['rates'];
+    $quotes = $bundle['quotes'];
+    $userWallets = getUserCryptoWallets($vendor_id, $username);
+
+    $wallet_list = [];
+    $seenCodes = [];
+    $portfolio_ngn = 0.0;
+
+    foreach ($quotes as $cid => $q) {
+        $bal = (float)($userWallets[$cid]['balance'] ?? 0);
+        if (!$q['enabled'] && $bal <= 0) {
+            continue;
+        }
+        $seenCodes[$cid] = true;
+        $valNgn = round($bal * (float)$q['base_ngn'], 2);
+        $portfolio_ngn += $valNgn;
+        $wallet_list[] = [
+            "currency" => $cid,
+            "symbol" => $q['symbol'],
+            "label" => $q['name'],
+            "network" => $q['network'],
+            "network_label" => $q['network_label'],
+            "balance" => $bal,
+            "val_ngn" => $valNgn,
+            "address" => $userWallets[$cid]['address'] ?? '',
+            "deposit_address" => $q['deposit_address'],
+            "network_note" => $q['network_note'],
+            "address_hint" => $q['address_hint'],
+            "decimals" => (int)$q['decimals'],
+            "is_active" => (bool)$q['enabled'],
+            "buy_enabled" => (bool)$q['buy_enabled'],
+            "sell_enabled" => (bool)$q['sell_enabled'],
+            "swap_enabled" => (bool)$q['swap_enabled'],
+            "usd_price" => (float)$q['usd_price'],
+            "base_ngn" => (float)$q['base_ngn'],
+            "buy_rate_ngn" => (float)$q['buy_rate_ngn'],
+            "sell_rate_ngn" => (float)$q['sell_rate_ngn'],
+        ];
+    }
+
+    // Preserve visibility of any held legacy wallets (e.g., USDT_TRX)
+    foreach ($userWallets as $cid => $uw) {
+        if (isset($seenCodes[$cid])) {
+            continue;
+        }
+        $bal = (float)($uw['balance'] ?? 0);
+        if ($bal <= 0) {
+            continue;
+        }
+        $fallbackQuote = ($cid === 'USDT_TRX' && isset($quotes['USDT_TRC20'])) ? $quotes['USDT_TRC20'] : null;
+        $baseNgn = $fallbackQuote ? (float)$fallbackQuote['base_ngn'] : 0.0;
+        $valNgn = round($bal * $baseNgn, 2);
+        $portfolio_ngn += $valNgn;
+        $wallet_list[] = [
+            "currency" => $cid,
+            "symbol" => $fallbackQuote ? $fallbackQuote['symbol'] : $cid,
+            "label" => ($cid === 'USDT_TRX') ? 'Tether (TRC-20 Legacy)' : $cid,
+            "network" => $fallbackQuote ? $fallbackQuote['network'] : $cid,
+            "network_label" => $fallbackQuote ? $fallbackQuote['network_label'] : $cid,
+            "balance" => $bal,
+            "val_ngn" => $valNgn,
+            "address" => $uw['address'] ?? '',
+            "deposit_address" => '',
+            "network_note" => 'Legacy held balance',
+            "address_hint" => '',
+            "decimals" => 4,
+            "is_active" => false,
+            "buy_enabled" => false,
+            "sell_enabled" => false,
+            "swap_enabled" => false,
+            "usd_price" => $fallbackQuote ? (float)$fallbackQuote['usd_price'] : 0.0,
+            "base_ngn" => $baseNgn,
+            "buy_rate_ngn" => 0.0,
+            "sell_rate_ngn" => 0.0,
+        ];
+    }
+
+    $kycRequired = function_exists('isKYCEnforced') ? isKYCEnforced($vendor_id) : false;
+    $kycVerified = ((int)($user['kyc_status'] ?? 0) === 2);
 
     echo json_encode([
         "status" => "success",
         "wallets" => $wallet_list,
-        "swap_fee_percent" => $swap_fee_percent,
-        "ngn_balance" => (float)$user['balance']
+        "swap_fee_percent" => (float)$cfg['swap_fee_pct'],
+        "ngn_balance" => (float)$user['balance'],
+        "portfolio_ngn" => round($portfolio_ngn, 2),
+        "desk" => [
+            "rate_mode" => $cfg['rate_mode'],
+            "rate_source" => $rates['source'],
+            "swap_fee_pct" => (float)$cfg['swap_fee_pct'],
+            "min_trade_ngn" => (float)$cfg['min_trade_ngn'],
+            "max_trade_ngn" => (float)$cfg['max_trade_ngn'],
+            "desk_notice" => $cfg['desk_notice'],
+            "updated_at" => $rates['updated_at'],
+            "kyc_required" => $kycRequired,
+            "kyc_verified" => $kycVerified,
+            "withdraw_channels" => [
+                "local" => "SendFund.php",
+                "international" => "IntlTransfer.php",
+            ],
+        ],
     ]);
 }
 
 elseif ($action === 'get_rate') {
-    $from = strtoupper($input['from'] ?? '');
-    $to = strtoupper($input['to'] ?? '');
-    if (empty($from) || empty($to)) {
-        echo json_encode(["status" => "error", "message" => "From and To currencies required"]);
+    if (bc_gateway_is_retired('plisio')) {
+        echo json_encode(["status" => "error", "code" => "GATEWAY_RETIRED", "message" => bc_retired_gateway_message('plisio')]);
         exit;
     }
-    $rate = getPlisioExchangeRate($from, $to, $vendor_id);
-    echo json_encode(["status" => "success", "rate" => (float)$rate]);
+    echo json_encode(["status" => "error", "code" => "GATEWAY_RETIRED", "message" => bc_retired_gateway_message('plisio')]);
 }
 
 elseif ($action === 'create_invoice') {
-    $currency = mysqli_real_escape_string($connection_server, $input['currency'] ?? '');
-    $amount = (float)($input['amount'] ?? 0);
+    echo json_encode(["status" => "error", "code" => "GATEWAY_RETIRED", "message" => bc_retired_gateway_message('plisio')]);
+    exit;
+}
 
-    if (empty($currency)) {
-        echo json_encode(['status' => 'error', 'message' => 'Currency is required']);
+elseif ($action === 'get_a2p_rate') {
+    $from = strtoupper(trim((string)($input['from'] ?? '')));
+    $to = strtoupper(trim((string)($input['to'] ?? '')));
+    if ($from === '' || $to === '') {
+        echo json_encode(["status" => "error", "message" => "From and To currencies required"]);
+        exit;
+    }
+    $bundle = bc_crypto_a2p_all_quotes($vendor_id);
+    $cfg = $bundle['config'];
+    $rates = $bundle['rates'];
+    $quotes = $bundle['quotes'];
+
+    $fromNgn = ($from === 'NGN') ? 1.0 : (float)($quotes[$from]['base_ngn'] ?? 0);
+    $toNgn = ($to === 'NGN') ? 1.0 : (float)($quotes[$to]['base_ngn'] ?? 0);
+    if ($fromNgn <= 0 || $toNgn <= 0) {
+        echo json_encode(["status" => "error", "message" => "Unsupported currency pair"]);
         exit;
     }
 
-    $params = [
-        'currency' => $currency,
-        'order_number' => 'DEP_APP_' . time() . '_' . rand(10, 99),
-        'order_name' => 'App Deposit - ' . $username,
-        'callback_url' => $web_http_host . '/users-plisio.php',
-        'email' => $user['email'],
-        'amount' => $amount
+    $rate = round($fromNgn / $toNgn, 8);
+    echo json_encode([
+        "status" => "success",
+        "from" => $from,
+        "to" => $to,
+        "rate" => $rate,
+        "swap_fee_pct" => (float)$cfg['swap_fee_pct'],
+        "rate_source" => $rates['source'],
+        "updated_at" => $rates['updated_at'],
+    ]);
+}
+
+elseif ($action === 'a2p_buy') {
+    $requireCryptoKyc();
+    $requireCryptoPin();
+    $res = bc_crypto_a2p_submit_buy($connection_server, $vendor_id, $user, $input);
+    echo json_encode([
+        "status" => !empty($res['ok']) ? "success" : "error",
+        "reference" => $res['reference'] ?? '',
+        "message" => $res['message'] ?? 'Unable to process Buy order.',
+    ]);
+}
+
+elseif ($action === 'p2a_sell') {
+    $requireCryptoKyc();
+    $requireCryptoPin();
+    $res = bc_crypto_a2p_submit_sell($connection_server, $vendor_id, $user, $input);
+    echo json_encode([
+        "status" => !empty($res['ok']) ? "success" : "error",
+        "reference" => $res['reference'] ?? '',
+        "message" => $res['message'] ?? 'Unable to process Sell order.',
+    ]);
+}
+
+elseif ($action === 'a2p_swap' || $action === 'swap') {
+    $requireCryptoKyc();
+    $requireCryptoPin();
+    $swapInput = [
+        'swap_from' => $input['swap_from'] ?? ($input['from'] ?? ''),
+        'swap_to' => $input['swap_to'] ?? ($input['to'] ?? ''),
+        'amount' => $input['amount'] ?? 0,
     ];
-
-    $res = createPlisioInvoice($params, $vendor_id);
-    if (($res['status'] ?? '') == 'success') {
-        $tx_data = $res['data'];
-        $internal_ref = $params['order_number'];
-        $actual_amount = $tx_data['invoice_total_sum'] ?? $amount;
-
-        logCryptoTransaction($vendor_id, $username, 'deposit', $currency, $actual_amount, 2, $tx_data['txn_id'], $tx_data['invoice_url'], $tx_data['wallet_hash'] ?? '', ['order_number' => $internal_ref], $internal_ref, $tx_data['view_key'] ?? '');
-
-        echo json_encode(['status' => 'success', 'data' => $tx_data, 'local_ref' => $internal_ref]);
-    } else {
-        echo json_encode(['status' => 'error', 'message' => $res['message'] ?? 'Plisio Error']);
-    }
-}
-
-elseif ($action === 'swap') {
-    $from = strtoupper(mysqli_real_escape_string($connection_server, $input['from'] ?? ''));
-    $to = strtoupper(mysqli_real_escape_string($connection_server, $input['to'] ?? ''));
-    $amount = (float)($input['amount'] ?? 0);
-    $pin = $input['pin'] ?? '';
-
-    // WHO MUST PROVE THE PIN: the mobile app is a person and always sends one. An external api_key
-    // integration serves that merchant's own customers, so there is no single PIN to ask for - the
-    // requirement is skipped when the caller sends none. A supplied pin is still always validated.
-    $__pin_is_person = (($_SERVER['HTTP_X_APP_SOURCE'] ?? '') === 'dgv6-android') || isset($api_post_info_from_app);
-    $__pin_supplied  = ($pin !== '' && $pin !== null);
-    if ($__pin_is_person || $__pin_supplied) {
-        if (empty($pin)) {
-            echo json_encode(['status' => 'error', 'message' => 'Transaction PIN is required']);
-            exit;
-        }
-
-        if (!verifyUserPIN($pin, $user)) {
-            echo json_encode(['status' => 'error', 'message' => 'Invalid Transaction PIN']);
-            exit;
-        }
-    }
-
-    if ($from == $to || $amount <= 0) {
-        echo json_encode(['status' => 'error', 'message' => 'Invalid swap parameters']);
-        exit;
-    }
-
-    $wallets = getUserCryptoWallets($vendor_id, $username);
-    if (($wallets[$from]['balance'] ?? 0) < $amount) {
-        echo json_encode(['status' => 'error', 'message' => 'Insufficient Crypto Balance']);
-        exit;
-    }
-
-    $rate = getPlisioExchangeRate($from, $to, $vendor_id);
-    if ($rate <= 0) {
-        echo json_encode(['status' => 'error', 'message' => 'Exchange rate currently unavailable']);
-        exit;
-    }
-
-    $gross_target = $amount * $rate;
-    $fee = 0;
-    $net_target = $gross_target;
-
-    if ($to == 'NGN') {
-        $select_v = mysqli_query($connection_server, "SELECT crypto_swap_fee FROM sas_vendors WHERE id='$vendor_id' LIMIT 1");
-        $rv = mysqli_fetch_assoc($select_v);
-        $swap_fee_percent = (float)($rv['crypto_swap_fee'] ?? 0);
-        $fee = ($swap_fee_percent / 100) * $gross_target;
-        $net_target = $gross_target - $fee;
-    }
-
-    if (updateUserCryptoBalance($vendor_id, $username, $from, $amount, 'debit')) {
-        if ($to == 'NGN') {
-            chargeOtherUser($username, "credit", "crypto_swap", "Crypto Swap", "SWP_" . time(), "INTERNAL", $gross_target, $net_target, "App Swap $amount $from to NGN", "APP", $_SERVER['HTTP_HOST'], 1);
-            logCryptoTransaction($vendor_id, $username, 'swap_out', $from, $amount, 1, 'INTERNAL_SWAP', '', '', ['to' => 'NGN', 'rate' => $rate, 'fee' => $fee]);
-            echo json_encode(['status' => 'success', 'message' => 'Swap successful! NGN balance updated.']);
-        } else {
-            // Live/Internal crypto-to-crypto
-            if (updateUserCryptoBalance($vendor_id, $username, $to, $net_target, 'credit')) {
-                logCryptoTransaction($vendor_id, $username, 'swap_out', $from, $amount, 1, 'INTERNAL_SWAP', '', '', ['to' => $to, 'rate' => $rate]);
-                logCryptoTransaction($vendor_id, $username, 'swap_in', $to, $net_target, 1, 'INTERNAL_SWAP', '', '', ['from' => $from, 'rate' => $rate]);
-                echo json_encode(['status' => 'success', 'message' => "Swap of $amount $from to $to completed."]);
-            } else {
-                updateUserCryptoBalance($vendor_id, $username, $from, $amount, 'credit'); // Rollback
-                echo json_encode(['status' => 'error', 'message' => 'Failed to credit target wallet.']);
-            }
-        }
-    } else {
-        echo json_encode(['status' => 'error', 'message' => 'Debit failed.']);
-    }
-}
-
-elseif ($action === 'withdraw') {
-    $currency = mysqli_real_escape_string($connection_server, (string)($input['currency'] ?? ''));
-    $amount = (float)($input['amount'] ?? 0);
-    $address = mysqli_real_escape_string($connection_server, (string)($input['address'] ?? ''));
-    $pin = $input['pin'] ?? '';
-
-    // SECURITY: a negative amount passes the balance test and flips the debit into a credit.
-    if (!is_numeric($input['amount'] ?? null) || !is_finite($amount) || $amount <= 0) {
-        echo json_encode(['status' => 'error', 'message' => 'Enter a valid amount greater than zero']);
-        exit;
-    }
-
-    // See the note in the 'swap' branch: a person (mobile app) must prove the PIN, an external
-    // api_key integration must not be blocked by a PIN its customers cannot supply.
-    $__pin_is_person = (($_SERVER['HTTP_X_APP_SOURCE'] ?? '') === 'dgv6-android') || isset($api_post_info_from_app);
-    $__pin_supplied  = ($pin !== '' && $pin !== null);
-    if ($__pin_is_person || $__pin_supplied) {
-        if (!verifyUserPIN($pin, $user)) {
-            echo json_encode(['status' => 'error', 'message' => 'Invalid Transaction PIN']);
-            exit();
-        }
-    }
-
-    $wallets = getUserCryptoWallets($vendor_id, $username);
-    if (($wallets[$currency]['balance'] ?? 0) < $amount) {
-        echo json_encode(['status' => 'error', 'message' => 'Insufficient Balance']);
-        exit();
-    }
-
-    $v_q = mysqli_query($connection_server, "SELECT approve_withdrawal FROM sas_vendors WHERE id='$vendor_id' LIMIT 1");
-    $v_r = mysqli_fetch_assoc($v_q);
-
-    if ($v_r['approve_withdrawal'] == 1) {
-        updateUserCryptoBalance($vendor_id, $username, $currency, $amount, 'debit');
-        $w_ref = 'CW_APP_' . time();
-        mysqli_query($connection_server, "INSERT INTO sas_crypto_withdrawals (vendor_id, username, reference, currency_code, crypto_amount, address, status) VALUES ('$vendor_id', '$username', '$w_ref', '$currency', '$amount', '$address', 'pending')");
-        echo json_encode(['status' => 'success', 'message' => 'Withdrawal request submitted for approval']);
-    } else {
-        $res = plisioCashOut(['psys_cid' => $currency, 'amount' => $amount, 'address' => $address, 'type' => 'cash_out'], $vendor_id);
-        if (($res['status'] ?? '') == 'success') {
-            updateUserCryptoBalance($vendor_id, $username, $currency, $amount, 'debit');
-            logCryptoTransaction($vendor_id, $username, 'withdrawal', $currency, $amount, 1, $res['data']['txn_id'], '', $address);
-            echo json_encode(['status' => 'success', 'message' => 'Withdrawal processed successfully']);
-        } else {
-            echo json_encode(['status' => 'error', 'message' => $res['message'] ?? 'Plisio Withdrawal Failed']);
-        }
-    }
+    $res = bc_crypto_a2p_execute_swap($connection_server, $vendor_id, $user, $swapInput);
+    echo json_encode([
+        "status" => !empty($res['ok']) ? "success" : "error",
+        "reference" => $res['reference'] ?? '',
+        "to_is_ngn" => !empty($res['to_is_ngn']),
+        "message" => $res['message'] ?? 'Unable to process Swap.',
+    ]);
 }
 
 elseif ($action === 'history') {
     $history = [];
-    $q = mysqli_query($connection_server, "SELECT * FROM sas_crypto_transactions WHERE vendor_id='$vendor_id' AND username='$username' ORDER BY id DESC LIMIT 50");
-    while ($r = mysqli_fetch_assoc($q)) {
-        $history[] = [
-            "id" => (int)$r['id'],
-            "type" => $r['type'],
-            "currency" => $r['currency_code'],
-            "amount" => (float)$r['amount'],
-            "status" => (int)$r['status'],
-            "reference" => $r['reference'],
-            "txid" => $r['blockchain_txid'],
-            "date" => $r['created_at']
-        ];
+    $q = mysqli_query($connection_server, "SELECT * FROM sas_crypto_transactions WHERE vendor_id='$vendor_id' AND username='$username_esc' ORDER BY id DESC LIMIT 50");
+    if ($q) {
+        while ($r = mysqli_fetch_assoc($q)) {
+            $meta = !empty($r['metadata']) ? json_decode((string)$r['metadata'], true) : null;
+            if (!is_array($meta)) {
+                $meta = [];
+            }
+            $history[] = [
+                "id" => (int)$r['id'],
+                "type" => $r['type'],
+                "currency" => $r['currency_code'],
+                "amount" => (float)$r['amount'],
+                "ngn_amount" => isset($meta['ngn_amount']) ? (float)$meta['ngn_amount'] : (isset($meta['net_ngn']) ? (float)$meta['net_ngn'] : 0.0),
+                "status" => (int)$r['status'],
+                "reference" => $r['reference'],
+                "txid" => $r['blockchain_txid'],
+                "address" => $r['address'],
+                "reject_reason" => (string)($meta['admin_note'] ?? ''),
+                "date" => $r['created_at'],
+            ];
+        }
     }
     echo json_encode(["status" => "success", "history" => $history]);
 }

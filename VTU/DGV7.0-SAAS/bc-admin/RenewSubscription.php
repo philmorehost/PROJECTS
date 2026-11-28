@@ -1,4 +1,6 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 include("../func/bc-admin-config.php");
 
 // If not logged in or doesn't exist, redirect to login
@@ -10,11 +12,12 @@ if (!isset($get_logged_admin_details)) {
 $vendor_id = $get_logged_admin_details['id'];
 
 // Handle Plan Purchase
-if (isset($_GET['buy'])) {
-    $plan_id = mysqli_real_escape_string($connection_server, $_GET['buy']);
+if (isset($_POST['buy'])) {
+    bc_validate_csrf();
+    $plan_id = (int)$_POST['buy'];
     $plan_q = mysqli_query($connection_server, "SELECT * FROM sas_billing_packages WHERE id='$plan_id' LIMIT 1");
 
-    if ($plan_row = mysqli_fetch_assoc($plan_q)) {
+    if ($plan_q && ($plan_row = mysqli_fetch_assoc($plan_q)) && (float)$plan_row['price'] > 0 && (int)$plan_row['duration_days'] > 0) {
         $amount = $plan_row['price'];
         $days = $plan_row['duration_days'];
 
@@ -49,31 +52,21 @@ if (isset($_GET['buy'])) {
     exit();
 }
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title>Renew Subscription | Admin Portal</title>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-</head>
-<body class="bg-light">
-    <?php include("../func/bc-admin-header.php"); ?>
-
-    <div class="pagetitle">
-      <h1>SUBSCRIPTION</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="Dashboard.php">Home</a></li>
-          <li class="breadcrumb-item active">Renew Subscription</li>
-        </ol>
-      </nav>
-    </div>
-
+<?php
+$renewal_only = !empty($GLOBALS['bc_vendor_is_expired']);
+if ($renewal_only) {
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Renew your website</title><link rel="stylesheet" href="/assets-2/vendor/bootstrap/css/bootstrap.min.css"></head><body style="background:#edf3f8"><main class="container py-5" style="max-width:1100px"><div class="alert alert-warning"><h1 class="h4">Your website subscription has expired</h1><p class="mb-0">Only renewal is available. Choose a plan below to restore your website automatically. If your wallet balance is insufficient, contact the platform administrator to arrange funding.</p></div><p class="text-end"><a href="/admin-logout.php">Sign out</a></p>';
+    if (!empty($_SESSION['product_purchase_response'])) {
+        echo '<div class="alert alert-info">' . htmlspecialchars(strip_tags($_SESSION['product_purchase_response']), ENT_QUOTES, 'UTF-8') . '</div>';
+        unset($_SESSION['product_purchase_response']);
+    }
+} else {
+    include_once(__DIR__ . "/../func/bc-plate-admin.php");
+    bc_adm_head("Renew Subscription | Admin Portal", array("area" => "admin"));
+    bc_adm_sidebar(array("area" => "admin"));
+    bc_adm_topbar(array("area" => "admin", "title" => "SUBSCRIPTION", "crumb" => "Home / Renew Subscription"));
+}
+?>
     <section class="section dashboard">
         <div class="row justify-content-center">
             <div class="col-lg-10">
@@ -92,7 +85,7 @@ if (isset($_GET['buy'])) {
                                     <div class="col-md-4">
                                         <div class="card h-100 border shadow-sm rounded-4 text-center p-4 transition-hover">
                                             <div class="mb-3">
-                                                <span class="badge bg-primary bg-opacity-10 text-dark-primary px-3 py-2 rounded-pill fw-bold text-uppercase"><?php echo $plan['name']; ?></span>
+                                                <span class="badge bg-primary bg-opacity-10 text-dark-primary px-3 py-2 rounded-pill fw-bold text-uppercase"><?php echo htmlspecialchars($plan['name'], ENT_QUOTES, 'UTF-8'); ?></span>
                                             </div>
                                             <h1 class="fw-bold mb-0">₦<?php echo number_format($plan['price'], 0); ?></h1>
                                             <p class="text-muted small mb-4">for <?php echo $plan['duration_days']; ?> days</p>
@@ -104,9 +97,10 @@ if (isset($_GET['buy'])) {
                                                 <li><i class="bi bi-check-circle-fill text-success me-2"></i> Unlimited Users</li>
                                             </ul>
 
-                                            <a href="?buy=<?php echo $plan['id']; ?>" class="btn btn-primary w-100 rounded-pill py-2 fw-bold" onclick="return confirm('Confirm purchase of <?php echo $plan['name']; ?> plan?')">
-                                                RENEW NOW
-                                            </a>
+                                            <form method="post">
+                                                <?php echo bc_csrf_field(); ?>
+                                                <button name="buy" value="<?php echo (int)$plan['id']; ?>" class="btn btn-primary w-100 rounded-pill py-2 fw-bold">RENEW NOW</button>
+                                            </form>
                                         </div>
                                     </div>
                                     <?php
@@ -121,16 +115,18 @@ if (isset($_GET['buy'])) {
 
                 <div class="text-center">
                     <p class="text-muted small">Current Balance: <b class="text-dark">₦<?php echo number_format($get_logged_admin_details['balance'], 2); ?></b></p>
-                    <a href="Fund.php" class="btn btn-outline-primary btn-sm rounded-pill px-4">Fund My Wallet</a>
+                    <?php if (!$renewal_only) { ?><a href="Fund.php" class="btn btn-outline-primary btn-sm rounded-pill px-4">Fund My Wallet</a><?php } ?>
                 </div>
             </div>
         </div>
     </section>
 
-    <?php include("../func/bc-admin-footer.php"); ?>
+    
     <style>
         .transition-hover { transition: all 0.3s ease; }
         .transition-hover:hover { transform: translateY(-10px); box-shadow: 0 15px 30px rgba(0,0,0,0.1) !important; }
     </style>
-</body>
-</html>
+
+
+
+<?php if ($renewal_only) { echo "</main></body></html>"; } else { bc_adm_foot(array("area" => "admin")); } ?>

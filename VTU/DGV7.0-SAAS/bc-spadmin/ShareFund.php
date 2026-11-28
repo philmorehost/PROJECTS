@@ -1,64 +1,28 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
     include("../func/bc-spadmin-config.php");
          
-    if(isset($_POST["share-fund"])){
-        $target = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["target"] ?? "vendor")));
-        $type = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["type"]))));
-        $amount = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/","",trim(strip_tags($_POST["amount"]))));
-        $vid = isset($_POST["vid"]) ? (int)$_POST["vid"] : 0;
-        $identifier = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["identifier"]))));
-
-        $discounted_amount = $amount;
-        $reference = substr(str_shuffle("12345678901234567890"), 0, 15);
-        $description = ucwords("account ".$type."ed by super admin");
-        $transType = (in_array($type, array("debit"))) ? "debit" : "credit";
-        
-        $response = "failed";
-
-        if($target === "user" && $vid > 0){
-            // Super Admin Funding a Vendor's User
-            // We need to bypass resolveVendorID() check or set a global override
-            $GLOBALS['vendor_id'] = $vid;
-            $response = chargeOtherUser($identifier, $transType, $identifier, ucwords("wallet ".$type), $reference, "", $amount, $discounted_amount, $description, "WEB", $_SERVER["HTTP_HOST"], "1");
-        } else {
-            // Funding a Vendor
-            $response = chargeOtherVendor($identifier, $transType, $identifier, ucwords("wallet ".$type), $reference, $amount, $discounted_amount, $description, $_SERVER["HTTP_HOST"], "1");
-        }
-
-        if($response === "success"){
-            $_SESSION["product_purchase_response"] = ucwords($identifier." ".$type."ed with N".$amount." successfully");
-        } else {
-            $_SESSION["product_purchase_response"] = "Transaction Failed: Check balance or account status.";
-        }
-        header("Location: ".$_SERVER["REQUEST_URI"]);
-        exit();
-    }
+    require_once __DIR__.'/../func/bc-admin-wallet-adjustment.php';
+    bc_admin_wallet_handle('spadmin',$get_logged_spadmin_details);
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title>Super Fund Management | Super Admin</title>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-</head>
-<body>
-    <?php include("../func/bc-spadmin-header.php"); ?>  
-    <div class="pagetitle">
-      <h1>SHARE FUND</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="Dashboard.php">Home</a></li>
-          <li class="breadcrumb-item active">Wallet Funding</li>
-        </ol>
-      </nav>
-    </div>
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Super Fund Management | Super Admin", array("area" => "spadmin"));
+?>
+<style data-pkx="page-redesign">
+/* Modern fintech redesign layer (2026-11) */
+.pk-app__wrap .card{border-radius:20px}
+.pk-app__wrap .card-header{background:linear-gradient(135deg,color-mix(in srgb,var(--brand) 10%,var(--surface)),var(--surface));font-weight:800}
+.pk-app__wrap .table thead th{letter-spacing:.04em;text-transform:uppercase;font-size:.72rem}
+.pk-app__wrap .form-control,.pk-app__wrap .form-select{border-radius:12px}
+.pk-app__wrap .form-label{letter-spacing:.05em}
+.pk-app__wrap .btn{border-radius:12px;font-weight:700}
+.pk-app__wrap .badge{border-radius:999px}
+.pk-app__wrap .nav-pills .nav-link{border-radius:999px;font-weight:700}
+.pk-app__wrap .modal-content{border-radius:20px;overflow:hidden}
+</style>
+<?php bc_adm_sidebar(array("area" => "spadmin")); ?>
+<?php bc_adm_topbar(array("area" => "spadmin", "title" => "SHARE FUND", "crumb" => "Home / Wallet Funding")); ?>
 
     <section class="section dashboard">
       <div class="row justify-content-center">
@@ -72,7 +36,9 @@
                     <p class="text-muted small">Inject or withdraw funds from any account across the platform</p>
                 </div>
                 <div class="card-body p-4 p-md-5 pt-0">
-                    <form method="post">
+                    <form method="post" data-admin-wallet>
+                        <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
+                        <?php bc_admin_wallet_fields(); ?>
                         <div class="row g-3 mb-4 bg-light p-3 rounded-4 border">
                             <div class="col-md-12">
                                 <label class="form-label small fw-bold text-muted text-uppercase">Target Account Type</label>
@@ -97,7 +63,7 @@
                                     $vs = mysqli_query($connection_server, "SELECT id, website_url FROM sas_vendors WHERE status=1 ORDER BY website_url ASC");
                                     while($vrow = mysqli_fetch_assoc($vs)){
                                         $selected = (isset($_GET["vid"]) && $_GET["vid"] == $vrow['id']) ? 'selected' : '';
-                                        echo '<option value="'.$vrow['id'].'" '.$selected.'>'.$vrow['website_url'].'</option>';
+                                        echo '<option value="'.(int)$vrow['id'].'" '.$selected.'>'.htmlspecialchars($vrow['website_url'],ENT_QUOTES,'UTF-8').'</option>';
                                     }
                                 ?>
                             </select>
@@ -124,6 +90,22 @@
                                 <label class="form-label small fw-bold text-muted text-uppercase">Amount (₦)</label>
                                 <input name="amount" type="number" step="0.01" class="form-control form-control-lg rounded-3" placeholder="0.00" required />
                             </div>
+                        </div>
+
+                        <div class="row g-3 mb-2">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-muted text-uppercase"><i class="bi bi-shield-lock me-1"></i>Security PIN</label>
+                                <input name="pin" type="password" maxlength="4" pattern="[0-9]{4}" inputmode="numeric" placeholder="****" class="form-control form-control-lg rounded-3 text-center fw-bold" required />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-muted text-uppercase"><i class="bi bi-phone-lock me-1"></i>Authenticator / Email Code</label>
+                                <div class="input-group input-group-lg">
+                                    <input name="otp_code" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="6-digit code" class="form-control rounded-start-3 text-center fw-bold" />
+                                    <input type="hidden" name="totp_code" value="" />
+                                    <button type="button" data-security-send="send_stepup_code" class="btn btn-outline-primary fw-bold">Email code</button>
+                                </div>
+                            </div>
+                            <p class="small text-muted mb-0">Every execution needs your PIN plus an authenticator code (or an emailed code). Set both up in Account Settings.</p>
                         </div>
 
                         <button name="share-fund" type="submit" class="btn btn-primary btn-lg w-100 rounded-pill fw-bold shadow-sm py-3 mt-2">
@@ -162,12 +144,15 @@
             fetch(`ajax-suggestions.php?q=${encodeURIComponent(query)}&target=${target}&vid=${vid}`)
                 .then(res => res.json())
                 .then(data => {
-                    if (data.length > 0) {
-                        list.innerHTML = data.map(s => `
-                            <button type="button" class="list-group-item list-group-item-action py-2" onclick="selectSuggestion('${s.value}')">
-                                ${s.label}
-                            </button>
-                        `).join('');
+                    list.textContent = '';
+                    if (Array.isArray(data) && data.length > 0) {
+                        data.forEach(s => {
+                            if(typeof s.value !== 'string' || typeof s.label !== 'string')return;
+                            const button=document.createElement('button');button.type='button';
+                            button.className='list-group-item list-group-item-action py-2';
+                            button.textContent=s.label;button.addEventListener('click',()=>selectSuggestion(s.value));
+                            list.appendChild(button);
+                        });
                         list.classList.remove('d-none');
                     } else {
                         list.classList.add('d-none');
@@ -189,7 +174,5 @@
     });
     </script>
 
-    <?php include("../func/bc-spadmin-footer.php"); ?>
-</body>
-</html>
-l>
+<script src="../asset/bc-admin-wallet.js"></script>
+<?php bc_adm_foot(array("area" => "spadmin")); ?>

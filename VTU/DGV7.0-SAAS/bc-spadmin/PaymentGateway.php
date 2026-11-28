@@ -1,13 +1,42 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
     include("../func/bc-spadmin-config.php");
 
+
+    require_once __DIR__.'/../func/bc-paid-security.php';
+    require_once __DIR__.'/../func/bc-gateway-api-settings.php';
+    require_once __DIR__.'/../func/bc-payment-gateway-settlement.php';
+    bc_paid_otp_dispatch($get_logged_spadmin_details,'spadmin',['paid_gateway_prices']);
+    if(isset($_POST['save-default-gateway-pricing'])){
+        $in_pricing = is_array($_POST['pg_pricing'] ?? null) ? $_POST['pg_pricing'] : [];
+        if (bc_pg_save_gateway_pricing_overrides($connection_server, $in_pricing)) {
+            $_SESSION['product_purchase_response'] = 'Default payment gateway pricing schedule updated.';
+        } else {
+            $_SESSION['product_purchase_response'] = 'Could not update default payment gateway pricing schedule.';
+        }
+        header('Location: PaymentGateway.php');exit;
+    }
+    if(isset($_POST['reset-default-gateway-pricing'])){
+        mysqli_query($connection_server, "DELETE FROM sas_super_admin_options WHERE option_name='bc_pg_gateway_pricing'");
+        $_SESSION['product_purchase_response'] = 'Default payment gateway pricing restored to built-in provider schedules.';
+        header('Location: PaymentGateway.php');exit;
+    }
+    if(isset($_POST['save-fintech-prices'])){
+        bc_validate_csrf();
+        $error=bc_paid_verify($get_logged_spadmin_details,'spadmin','paid_gateway_prices',$_POST);
+        $ok=$error==='' && bc_gateway_prices_save($connection_server,$get_logged_spadmin_details,$_POST);
+        $_SESSION['product_purchase_response']=$ok?'Fintech API access prices saved.':($error!==''?$error:'Prices were not saved. Use nonnegative amounts with at most two decimal places; check transactional schema.');
+        bc_paid_reply($ok,$_SESSION['product_purchase_response']);
+        header('Location: PaymentGateway.php');exit;
+    }
+
     $kyc_verification_array = array("bvn", "nin", "liveliness_video", "liveliness_picture", "govt_id", "proof_of_address");
-    $payment_gateway_array = array("monnify", "flutterwave", "paystack", "payvessel", "payhub", "plisio");
-	$payment_gateway_webhook_array = array("monnify" => $web_http_host . "/vendors-monnify.php", "flutterwave" => $web_http_host . "/vendors-flutterwave.php", "paystack" => $web_http_host . "/vendors-paystack.php", "payvessel" => $web_http_host . "/vendors-payvessel.php", "payhub" => $web_http_host . "/vendors-payhub.php", "plisio" => $web_http_host . "/users-plisio.php");
+    $payment_gateway_array = array("monnify", "flutterwave", "paystack", "payvessel", "payhub");
+	$payment_gateway_webhook_array = array("monnify" => $web_http_host . "/vendors-monnify.php", "flutterwave" => $web_http_host . "/vendors-flutterwave.php", "paystack" => $web_http_host . "/vendors-paystack.php", "payvessel" => $web_http_host . "/vendors-payvessel.php", "payhub" => $web_http_host . "/vendors-payhub.php");
 	
 	if(isset($_POST["update-kyc-details"])){
         $force_kyc = isset($_POST["force_kyc"]) ? 1 : 0;
-        $plisio_fee = mysqli_real_escape_string($connection_server, (float)$_POST["plisio_activation_fee"]);
         $nin_card_fee = mysqli_real_escape_string($connection_server, (float)$_POST["nin_card_activation_fee"]);
         $bvn_verify_fee = mysqli_real_escape_string($connection_server, (float)($_POST["bvn_verify_activation_fee"] ?? 5000));
         $identity_api_fee = mysqli_real_escape_string($connection_server, (float)($_POST["identity_api_activation_fee"] ?? 7000));
@@ -15,7 +44,6 @@
         $local_identity_min_balance = mysqli_real_escape_string($connection_server, (float)($_POST["local_identity_min_balance"] ?? 1000));
 
         mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('force_kyc', '$force_kyc') ON DUPLICATE KEY UPDATE option_value='$force_kyc'");
-        mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('plisio_activation_fee', '$plisio_fee') ON DUPLICATE KEY UPDATE option_value='$plisio_fee'");
         mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('nin_card_activation_fee', '$nin_card_fee') ON DUPLICATE KEY UPDATE option_value='$nin_card_fee'");
         mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('bvn_verify_activation_fee', '$bvn_verify_fee') ON DUPLICATE KEY UPDATE option_value='$bvn_verify_fee'");
         mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('identity_api_activation_fee', '$identity_api_fee') ON DUPLICATE KEY UPDATE option_value='$identity_api_fee'");
@@ -266,48 +294,31 @@
     }
 
 ?>
-<!DOCTYPE html>
-<head>
-    <title></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-    
-  <!-- Vendor CSS Files -->
-  <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-  <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/quill/quill.snow.css" rel="stylesheet">
-  <link href="../assets-2/vendor/quill/quill.bubble.css" rel="stylesheet">
-  <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-  <link href="../assets-2/vendor/simple-datatables/style.css" rel="stylesheet">
-
-  <!-- Template Main CSS File -->
-  <link href="../assets-2/css/style.css" rel="stylesheet">
-  
-</head>
-<body>
-    <?php include("../func/bc-spadmin-header.php"); ?>    
-    <div class="pagetitle">
-      <h1>PAYMENT GATEWAYS</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="#">Home</a></li>
-          <li class="breadcrumb-item active">Payment Gateways</li>
-        </ol>
-      </nav>
-    </div><!-- End Page Title -->
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head('', array("area" => "spadmin"));
+?>
+<link href="../assets-2/vendor/quill/quill.snow.css" rel="stylesheet">
+<link href="../assets-2/vendor/quill/quill.bubble.css" rel="stylesheet">
+<?php bc_adm_sidebar(array("area" => "spadmin")); ?>
+<?php bc_adm_topbar(array("area" => "spadmin", "title" => "PAYMENT GATEWAYS", "crumb" => "Home / Payment Gateways")); ?><!-- End Page Title -->
 
     <section class="section dashboard">
       <div class="row g-4 justify-content-center">
         <div class="col-lg-10">
 
+            <div class="card p-4 mb-4" id="fintech-api-prices">
+            <h5>Fintech API Access Prices (SAAS vendors)</h5>
+            <p>One-time vendor access purchases. Available provider modules default to ₦50,000. Zero is allowed. NON-SAAS includes access without purchase. Changing prices does not enable services or crypto staging.</p>
+            <form method="post" data-paid-save>
+            <?php foreach(bc_fintech_api_providers() as $fintech_slug=>$meta):
+              $fintech_price_val=bc_fintech_api_price($fintech_slug); ?>
+              <label class="d-block my-3"><?php echo htmlspecialchars($meta['label']); ?> API Price (NGN)
+              <input class="form-control" name="fintech_api_price_<?php echo $fintech_slug; ?>" type="number" step="0.01" min="0" max="999999999.99" required value="<?php echo htmlspecialchars(number_format($fintech_price_val,2,'.','')); ?>"></label>
+            <?php endforeach; ?>
+            <?php bc_paid_fields($get_logged_spadmin_details,'paid_gateway_prices'); ?>
+            <p>Google Authenticator enrolment is required to save platform prices.</p>
+            <button class="btn btn-primary" name="save-fintech-prices" value="1">Save API Access Prices</button>
+            </form></div>
             <!-- Vendor KYC Card -->
             <div class="card shadow-sm border-0 rounded-4 mb-4">
                 <div class="card-header bg-white py-3 border-0 d-flex justify-content-between align-items-center">
@@ -321,9 +332,6 @@
                                 <?php
                                     $q_opt = mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='force_kyc'");
                                     $force_kyc_val = ($q_opt && mysqli_num_rows($q_opt) > 0) ? mysqli_fetch_assoc($q_opt)['option_value'] : '0';
-
-                                    $q_pfee = mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='plisio_activation_fee'");
-                                    $plisio_fee_val = ($q_pfee && mysqli_num_rows($q_pfee) > 0) ? mysqli_fetch_assoc($q_pfee)['option_value'] : '10000';
 
                                     $ki_rules_q = mysqli_query($connection_server, "SELECT COUNT(*) c FROM sas_super_admin_kyc_verifications WHERE status='1'");
                                     $ki_active_rules = (int)(($ki_rules_q ? mysqli_fetch_assoc($ki_rules_q)['c'] : 0));
@@ -364,16 +372,7 @@
                                 <h6 class="fw-bold text-dark mb-0 border-bottom pb-2"><i class="bi bi-cash-coin me-2"></i>Service Activation Fees</h6>
                             </div>
 
-                            <div class="col-md-12">
-                                <div class="p-4 border rounded-4 bg-light shadow-sm">
-                                    <h6 class="fw-bold text-dark mb-2">Plisio Activation Fee (NGN)</h6>
-                                    <div class="input-group">
-                                        <span class="input-group-text bg-white border-0">₦</span>
-                                        <input name="plisio_activation_fee" type="number" step="0.01" class="form-control form-control-lg border-0 bg-white" value="<?php echo $plisio_fee_val; ?>" placeholder="10000.00">
-                                    </div>
-                                    <p class="small text-muted mt-2 mb-0">The one-time fee vendors must pay to unlock the Plisio (Crypto) payment gateway in their admin panel.</p>
-                                </div>
-                            </div>
+
 
                             <div class="col-md-12">
                                 <?php
@@ -618,6 +617,55 @@
                 </div>
             </div>
 
+            <!-- Default Gateway Fee Schedule Card -->
+            <?php $sa_pg_pricing = bc_pg_default_gateway_pricing($connection_server); ?>
+            <div class="card shadow-sm border-0 rounded-4 mb-4">
+                <div class="card-header bg-white py-3 border-0 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>
+                        <h5 class="fw-bold mb-0 text-primary">Default Payment Gateway Fee Schedule</h5>
+                        <div class="small text-muted">Vendors inherit these gateway fees automatically and add their own 0%–1% markup (default 0.5%).</div>
+                    </div>
+                    <form method="post" class="m-0">
+                        <button name="reset-default-gateway-pricing" type="submit" class="btn btn-outline-secondary btn-sm rounded-pill px-3 fw-bold">
+                            <i class="bi bi-arrow-counterclockwise me-1"></i>Reset to Provider Defaults
+                        </button>
+                    </form>
+                </div>
+                <div class="card-body p-4">
+                    <form method="post">
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle mb-3">
+                                <thead>
+                                    <tr class="small text-muted">
+                                        <th>Gateway</th>
+                                        <th>Percent (%)</th>
+                                        <th>Flat Fee (₦)</th>
+                                        <th>Waive Flat &lt; (₦)</th>
+                                        <th>Fee Cap (₦)</th>
+                                        <th>Checkout Surcharge (%)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                <?php foreach ($sa_pg_pricing as $pg_key => $pg_rule): ?>
+                                    <tr>
+                                        <td class="fw-bold text-uppercase small"><?php echo htmlspecialchars($pg_key, ENT_QUOTES, 'UTF-8'); ?></td>
+                                        <td><input type="number" step="0.01" min="0" max="10" class="form-control form-control-sm" name="pg_pricing[<?php echo htmlspecialchars($pg_key, ENT_QUOTES, 'UTF-8'); ?>][percent]" value="<?php echo htmlspecialchars((string)$pg_rule['percent'], ENT_QUOTES, 'UTF-8'); ?>"></td>
+                                        <td><input type="number" step="0.01" min="0" max="5000" class="form-control form-control-sm" name="pg_pricing[<?php echo htmlspecialchars($pg_key, ENT_QUOTES, 'UTF-8'); ?>][flat]" value="<?php echo htmlspecialchars((string)$pg_rule['flat'], ENT_QUOTES, 'UTF-8'); ?>"></td>
+                                        <td><input type="number" step="0.01" min="0" max="100000" class="form-control form-control-sm" name="pg_pricing[<?php echo htmlspecialchars($pg_key, ENT_QUOTES, 'UTF-8'); ?>][waive_flat_below]" value="<?php echo htmlspecialchars((string)$pg_rule['waive_flat_below'], ENT_QUOTES, 'UTF-8'); ?>"></td>
+                                        <td><input type="number" step="0.01" min="0" max="50000" class="form-control form-control-sm" name="pg_pricing[<?php echo htmlspecialchars($pg_key, ENT_QUOTES, 'UTF-8'); ?>][cap]" value="<?php echo htmlspecialchars((string)$pg_rule['cap'], ENT_QUOTES, 'UTF-8'); ?>"></td>
+                                        <td><input type="number" step="0.01" min="0" max="10" class="form-control form-control-sm" name="pg_pricing[<?php echo htmlspecialchars($pg_key, ENT_QUOTES, 'UTF-8'); ?>][checkout_surcharge_percent]" value="<?php echo htmlspecialchars((string)$pg_rule['checkout_surcharge_percent'], ENT_QUOTES, 'UTF-8'); ?>"></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                        <button name="save-default-gateway-pricing" type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">
+                            <i class="bi bi-save2 me-1"></i>Save Default Gateway Pricing
+                        </button>
+                    </form>
+                </div>
+            </div>
+
             <!-- Payment Gateways Grid -->
             <div class="card shadow-sm border-0 rounded-4">
                 <div class="card-header bg-white py-3 border-0 d-flex justify-content-between align-items-center">
@@ -647,20 +695,20 @@
                                             </div>
                                         </div>
 
-                                        <div class="mb-3" <?php if($gateway_name == 'plisio') echo 'style="display:none;"'; ?>>
+                                        <div class="mb-3">
                                             <label class="form-label small fw-bold text-muted">PUBLIC KEY</label>
-                                            <input name="public-key[]" type="text" value="<?php echo $get_gateway_details["public_key"]; ?>" class="form-control rounded-3" placeholder="<?php echo ($gateway_name == 'plisio') ? 'Not Required' : 'Enter Public Key'; ?>" />
+                                            <input name="public-key[]" type="text" value="<?php echo $get_gateway_details["public_key"]; ?>" class="form-control rounded-3" placeholder="Enter Public Key" />
                                         </div>
                                         <div class="mb-3">
                                             <label class="form-label small fw-bold text-muted">SECRET KEY</label>
                                             <input name="secret-key[]" type="password" value="<?php echo $get_gateway_details["secret_key"]; ?>" class="form-control rounded-3" placeholder="Enter Secret Key" />
                                         </div>
                                         <div class="row g-3 mb-3">
-                                            <div class="col-6" <?php if($gateway_name == 'plisio') echo 'style="display:none;"'; ?>>
+                                            <div class="col-6">
                                                 <label class="form-label small fw-bold text-muted"><?php echo ($gateway_name === 'monnify') ? 'CONTRACT CODE' : 'ENCRYPT KEY'; ?></label>
-                                                <input name="encrypt-key[]" type="text" value="<?php echo $get_gateway_details["encrypt_key"]; ?>" class="form-control rounded-3" placeholder="<?php echo ($gateway_name === 'monnify') ? 'Enter Contract Code' : ($gateway_name == 'plisio' ? 'Not Required' : 'Optional'); ?>" />
+                                                <input name="encrypt-key[]" type="text" value="<?php echo $get_gateway_details["encrypt_key"]; ?>" class="form-control rounded-3" placeholder="<?php echo ($gateway_name === 'monnify') ? 'Enter Contract Code' : 'Optional'; ?>" />
                                             </div>
-                                            <div class="<?php echo ($gateway_name == 'plisio') ? 'col-12' : 'col-6'; ?>">
+                                            <div class="col-6">
                                                 <label class="form-label small fw-bold text-muted">DISCOUNT (%)</label>
                                                 <input name="payment-percent[]" type="number" step="0.001" value="<?php echo $get_gateway_details["percentage"]; ?>" class="form-control rounded-3" placeholder="0.000" />
                                             </div>
@@ -691,7 +739,8 @@
       </div>
     </section>
     
-    <?php include("../func/bc-spadmin-footer.php"); ?>
     
-</body>
-</html>
+    
+
+
+<?php bc_paid_otp_script(); bc_adm_foot(array("area" => "spadmin")); ?>

@@ -1,10 +1,26 @@
 <?php error_reporting(0);
 include_once("app-config.php");
+require_once(__DIR__ . "/../../func/bc-payment-gateway-settlement.php");
 
 header("Content-Type: application/json");
 $incoming_post_request = file_get_contents("php://input");
-fwrite(fopen("app-info.txt", "a"), $incoming_post_request . "\n\n");
 $decode_post_request = json_decode($incoming_post_request, true);
+if (!is_array($decode_post_request)) $decode_post_request = array();
+
+// Both values used to be concatenated straight into SQL. A username of `x' OR '1'='1` returned
+// any account's profile - and this endpoint hands out api_key - so this was a direct account
+// takeover primitive. Escape once here and use the escaped copies in every query below.
+$app_username = mysqli_real_escape_string($connection_server, trim(strip_tags((string)($decode_post_request["username"] ?? ''))));
+$app_passkey  = mysqli_real_escape_string($connection_server, trim((string)($decode_post_request["encoded-passkey"] ?? '')));
+
+if (bc_is_rate_limited('app_info', (string)($_SERVER['REMOTE_ADDR'] ?? '') . ':' . strtolower($app_username), 20, 300)) {
+    echo json_encode(["status" => "failed", "status-msg" => "Too many requests. Please try again later."]);
+    exit;
+}
+if ($app_passkey !== '' && !preg_match('/^[a-f0-9]{32}$/i', $app_passkey)) {
+    echo json_encode(["status" => "failed", "status-msg" => "Invalid credentials"]);
+    exit;
+}
 
 if ((json_last_error() === JSON_ERROR_NONE) || (1 == 1)) {
 
@@ -59,18 +75,39 @@ if ((json_last_error() === JSON_ERROR_NONE) || (1 == 1)) {
         // }
 
         //Update Banner Ads
-        $payment_gateway_url_array = array("beewave" => "beewave.ng", "flutterwave" => "flutterwave.com", "paystack" => "paystack.com", "monnify" => "monnify.com", "payvessel" => "payvessel.com");
+        $payment_gateway_url_array = array("beewave" => "beewave.ng", "flutterwave" => "flutterwave.com", "paystack" => "paystack.com", "monnify" => "monnify.com", "payvessel" => "payvessel.com", "payhub" => "payhub");
         $payment_gateway_assoc_array = array();
         $payment_gateway_public_key_assoc_array = array();
         $payment_gateway_secret_key_assoc_array = array();
         $payment_gateway_encrypt_key_assoc_array = array();
-        $check_payment_gateway = mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id = '" . $select_vendor_table["id"] . "'");
-        if (mysqli_num_rows($check_payment_gateway) >= 1) {
+        $payment_gateway_fees_assoc_array = array();
+        $pg_default_pricing = bc_pg_default_gateway_pricing($connection_server);
+        $check_payment_gateway = mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id = '" . $select_vendor_table["id"] . "' AND status = 1");
+        if ($check_payment_gateway && mysqli_num_rows($check_payment_gateway) >= 1) {
             while ($payment_gateway = mysqli_fetch_assoc($check_payment_gateway)) {
-                array_push($payment_gateway_assoc_array, $payment_gateway_url_array[$payment_gateway["gateway_name"]]);
+                $gw_key = strtolower(trim((string)($payment_gateway["gateway_name"] ?? '')));
+                if (!bc_pg_is_gateway_enabled($connection_server, (int)$select_vendor_table["id"], $gw_key)) {
+                    continue;
+                }
+                $gw_markup = bc_pg_clamp_markup($payment_gateway["percentage"] ?? null, 0.5);
+                $gw_rule = $pg_default_pricing[$gw_key] ?? array();
+                array_push($payment_gateway_assoc_array, $payment_gateway_url_array[$gw_key] ?? $gw_key);
                 array_push($payment_gateway_public_key_assoc_array, $payment_gateway["public_key"]);
-                array_push($payment_gateway_secret_key_assoc_array, $payment_gateway["secret_key"]);
+                array_push($payment_gateway_secret_key_assoc_array, "");
                 array_push($payment_gateway_encrypt_key_assoc_array, $payment_gateway["encrypt_key"]);
+                $payment_gateway_fees_assoc_array[$gw_key] = array(
+                    "markup_percent" => $gw_markup,
+                    "gateway_fee_label" => (string)($gw_rule["label"] ?? ""),
+                    "gateway_fee_rule" => array(
+                        "percent" => (float)($gw_rule["percent"] ?? 0),
+                        "flat" => (float)($gw_rule["flat"] ?? 0),
+                        "waive_flat_below" => (float)($gw_rule["waive_flat_below"] ?? 0),
+                        "cap" => (float)($gw_rule["cap"] ?? 0),
+                        "checkout_surcharge_percent" => (float)($gw_rule["checkout_surcharge_percent"] ?? 0),
+                        "mode" => (string)($gw_rule["mode"] ?? "checkout_fee"),
+                    ),
+                    "fee_mode" => "customer_pays",
+                );
             }
         }
 
@@ -80,10 +117,17 @@ if ((json_last_error() === JSON_ERROR_NONE) || (1 == 1)) {
         $user_account_type_code = "1";
 
         $user_assoc_array = array();
-        $checkuser = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id = '" . $select_vendor_table["id"] . "' AND username = '" . $decode_post_request["username"] . "'");
-        if (mysqli_num_rows($checkuser) == 1) {
-            $checkuser_pass = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id = '" . $select_vendor_table["id"] . "' AND username = '" . $decode_post_request["username"] . "' AND password = '" . $decode_post_request["encoded-passkey"] . "'");
-            if (mysqli_num_rows($checkuser_pass) == 1) {
+        if (!empty($app_username) && !empty($app_passkey)) {
+            $checkuser = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id = '" . $select_vendor_table["id"] . "' AND username = '$app_username'");
+            if (mysqli_num_rows($checkuser) == 1) {
+                $checkuser_pass = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id = '" . $select_vendor_table["id"] . "' AND username = '$app_username' AND password = '$app_passkey'");
+                if (mysqli_num_rows($checkuser_pass) == 1) {
+                    $app_info_user = mysqli_fetch_assoc($checkuser_pass);
+                    bc_enrollment_api_guard($app_info_user);
+                    if ((int)($app_info_user['status'] ?? 0) !== 1 || !empty($app_info_user['is_blocked']) || (function_exists('bc_fintech_app_access') && empty(bc_fintech_app_access($app_info_user)['allowed']))) {
+                        echo json_encode(["status" => "failed", "status-msg" => "This account cannot use the mobile app."]);
+                        exit;
+                    }
 
                 //Transactions
                 $user_trans_ref_array = array();
@@ -94,7 +138,7 @@ if ((json_last_error() === JSON_ERROR_NONE) || (1 == 1)) {
                 $user_trans_status_array = array();
 
                 //Get Transactions
-                $checkuser_trans = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE vendor_id = '" . $select_vendor_table["id"] . "' AND username = '" . $decode_post_request["username"] . "' ORDER BY date DESC");
+                $checkuser_trans = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE vendor_id = '" . $select_vendor_table["id"] . "' AND username = '$app_username' ORDER BY date DESC");
                 if (mysqli_num_rows($checkuser_trans) >= 1) {
                     while ($user_trans_det = mysqli_fetch_assoc($checkuser_trans)) {
                         array_push($user_trans_ref_array, $user_trans_det["reference"]);
@@ -158,9 +202,12 @@ if ((json_last_error() === JSON_ERROR_NONE) || (1 == 1)) {
                 $user_va_bank_acct_number_array = array();
                 $user_va_bank_fee_array = array();
                 //Get Virtual Accounts
-                $checkuser_virtual_accounts = mysqli_query($connection_server, "SELECT * FROM sas_user_banks WHERE vendor_id = '" . $select_vendor_table["id"] . "' AND username = '" . $decode_post_request["username"] . "'");
-                if (mysqli_num_rows($checkuser_virtual_accounts) >= 1) {
+                $checkuser_virtual_accounts = mysqli_query($connection_server, "SELECT * FROM sas_user_banks WHERE vendor_id = '" . $select_vendor_table["id"] . "' AND username = '$app_username'");
+                if ($checkuser_virtual_accounts && mysqli_num_rows($checkuser_virtual_accounts) >= 1) {
                     while ($user_va_det = mysqli_fetch_assoc($checkuser_virtual_accounts)) {
+                        if (!bc_pg_bank_account_allowed($connection_server, (int)$select_vendor_table["id"], $user_va_det)) {
+                            continue;
+                        }
                         array_push($user_va_bank_name_array, $user_va_det["bank_name"]);
                         $user_va_bank_acct_name_array[$user_va_det["bank_name"]] = $user_va_det["account_name"];
                         $user_va_bank_acct_number_array[$user_va_det["bank_name"]] = $user_va_det["account_number"];
@@ -189,7 +236,11 @@ if ((json_last_error() === JSON_ERROR_NONE) || (1 == 1)) {
                         "phone" => $user_det["phone_number"],
                         "address" => $user_det["home_address"],
                         "email" => $user_det["email"],
-                        "api-key" => $user_det["api_key"],
+                        // SECURITY: never return the full api_key from this legacy endpoint. It is
+                        // authenticated by the account's md5 password hash, which is exactly what
+                        // leaked debug logs exposed - returning the key completed the takeover.
+                        // The supported apps obtain the key from /web/api/login.php instead.
+                        "api-key" => substr((string)$user_det["api_key"], 0, 6) . str_repeat('*', 24),
                         "account-type" => $user_account_type,
                         "status" => $user_account_status_array[$user_det["status"]],
                         "ai_status" => (int)$user_det["ai_status"],
@@ -207,6 +258,7 @@ if ((json_last_error() === JSON_ERROR_NONE) || (1 == 1)) {
                 }
 
             }
+        }
         }
 
 
@@ -593,7 +645,7 @@ if ((json_last_error() === JSON_ERROR_NONE) || (1 == 1)) {
         $virtual_card_api_product_name_array = array();
         $virtual_card_product_id_array = array();
 
-        $select_virtual_card_apis_id = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id = '" . $select_vendor_table["id"] . "' AND api_type = 'chimoney'");
+        $select_virtual_card_apis_id = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id = '" . $select_vendor_table["id"] . "' AND api_type = 'virtual-card'");
         if (mysqli_num_rows($select_virtual_card_apis_id) >= 1) {
             while ($each_api_id_detail = mysqli_fetch_assoc($select_virtual_card_apis_id)) {
                 array_push($virtual_card_api_id_array, $each_api_id_detail["id"]);
@@ -755,8 +807,12 @@ if ((json_last_error() === JSON_ERROR_NONE) || (1 == 1)) {
             "banner-ads-redirect" => $banner_ads_redirect_assoc_array,
             "payment-gateway" => $payment_gateway_assoc_array,
             "payment-gateway-public-key" => $payment_gateway_public_key_assoc_array,
-            "payment-gateway-secret-key" => $payment_gateway_secret_key_assoc_array,
-            "payment-gateway-encrypt-key" => $payment_gateway_encrypt_key_assoc_array,
+            // SECURITY: secret/encrypt keys are server-side only. They were previously shipped to
+            // every app install (and cached in app-json.json on disk), which let anyone with the
+            // APK take over the vendor's payment gateway.
+            "payment-gateway-secret-key" => array(),
+            "payment-gateway-encrypt-key" => array(),
+            "payment-gateway-fees" => $payment_gateway_fees_assoc_array,
             "user-info" => $user_assoc_array,
             "services" => $services_assoc_array
         );
@@ -771,7 +827,6 @@ if ((json_last_error() === JSON_ERROR_NONE) || (1 == 1)) {
     $app_json = json_encode(array("json-status" => "success", "status" => "failed", "status-msg" => "Bad Request"), true);
 }
 
-fwrite(fopen("app-json.json", "a"), $app_json . "\n\n");
 
 echo $app_json;
 

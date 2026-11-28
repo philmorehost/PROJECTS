@@ -1,5 +1,18 @@
-<?php session_start();
+<?php
+require_once __DIR__ . "/../func/bc-live-capture.php";
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 include ("../func/bc-admin-config.php");
+require_once __DIR__.'/../func/bc-admin-pin-setup.php';
+bc_admin_pin_setup_handle($get_logged_admin_details);
+require_once __DIR__.'/../func/bc-totp-setup.php';
+bc_totp_setup_handle('sas_vendors', $get_logged_admin_details);
+
+require_once __DIR__.'/../func/bc-action-policy-settings.php';
+bc_action_policy_handle(false,$get_logged_admin_details);
+require_once __DIR__.'/../func/bc-security-question-settings.php';
+bc_question_policy_handle(false,$get_logged_admin_details);
+bc_enrollment_policy_save(false, $get_logged_admin_details);
 include_once(__DIR__ . "/../func/bc-integrity.php");
 
 // Demo-mode blocked feature notice
@@ -15,6 +28,10 @@ if (isset($_GET['demo_blocked']) && bc_is_demo_mode($connection_server)) {
 // Used by the Developer tab's mail-queue cron entry below.
 $mail_queue_batch_size = (int)getSuperAdminOption('mail_queue_batch_size', 5);
 $mail_queue_cron_secret = bc_get_or_create_cron_secret($connection_server);
+
+// §44: saving settings on this page requires a Google Authenticator unlock
+// (10-minute window — see bc_gauth_settings_gate in func/bc-stepup.php).
+if (function_exists('bc_gauth_settings_gate')) bc_gauth_settings_gate('bc_admin_settings', 'sas_vendors', $get_logged_admin_details, array('save-enrollment-policy', 'totp-begin', 'totp-confirm', 'totp-disable', 'change-password', 'demo-unlock-session', 'demo-relock-session', 'gauth-unlock', 'gauth-lock'));
 
 // Demo Mode: unlock / relock settings editing for this session with the Super Admin
 // Demo security lock key (see func/bc-demo-mode.php). In Demo Mode the page stays
@@ -32,28 +49,6 @@ if (isset($_POST['demo-relock-session'])) {
     $_SESSION["product_purchase_response"] = 'Demo editing locked again for this session.';
     header('Location: ' . ($_SERVER['REQUEST_URI'] ?? 'AccountSettings.php'));
     exit;
-}
-
-// AJAX: quick PIN-only save for the forced-setup modal (func/bc-admin-header.php).
-// Deliberately touches ONLY security_pin — the full "update-security-settings"
-// handler further down also writes SMTP/2FA/SSO fields together in one UPDATE,
-// which would blank those out if fired from a PIN-only modal submission.
-if (isset($_POST['action']) && $_POST['action'] === 'quick_set_pin') {
-    header('Content-Type: application/json');
-    $new_pin = trim($_POST['admin_pin'] ?? '');
-    $con_pin = trim($_POST['admin_pin_con'] ?? '');
-    if (!preg_match('/^\d{4}$/', $new_pin)) {
-        echo json_encode(['ok' => false, 'msg' => 'PIN must be exactly 4 digits.']);
-        exit();
-    }
-    if ($new_pin !== $con_pin) {
-        echo json_encode(['ok' => false, 'msg' => 'PIN and Confirm PIN do not match.']);
-        exit();
-    }
-    $hashed_pin_esc = mysqli_real_escape_string($connection_server, password_hash($new_pin, PASSWORD_DEFAULT));
-    mysqli_query($connection_server, "UPDATE sas_vendors SET security_pin='$hashed_pin_esc' WHERE id='" . $get_logged_admin_details["id"] . "'");
-    echo json_encode(['ok' => true, 'msg' => 'Security PIN set successfully!']);
-    exit();
 }
 
 if (isset($_POST['set-mail-batch-size'])) {
@@ -75,7 +70,7 @@ if (isset($_POST['set-mail-batch-size'])) {
 }
 
 $license_code = bc_read_activation();
-$license_domain = $_SERVER['HTTP_HOST'] ?? 'localhost';
+$license_domain = function_exists('bc_license_domain') ? bc_license_domain() : ($_SERVER['HTTP_HOST'] ?? 'localhost');
 $license_valid = bc_verify_integrity();
 $license_status_label = $license_valid ? 'Valid' : 'Invalid';
 $license_status_class = $license_valid ? 'success' : 'danger';
@@ -87,6 +82,10 @@ if (isset($_POST["save-license-key"])) {
     } else {
         bc_clear_integrity_cache();
         if (bc_validate_activation_code($new_license_key, $license_domain)) {
+            // §34: persist to the database as well as the encrypted file — the
+            // file copy alone vanished on redeploys/host changes, leaving the
+            // License field empty and the updater sending an empty key.
+            if (function_exists('bc_license_db_store')) bc_license_db_store($new_license_key, $license_domain);
             if (bc_write_activation($new_license_key)) {
                 bc_write_integrity_cache(true);
                 $_SESSION["product_purchase_response"] = "License key updated and validated successfully.";
@@ -270,14 +269,17 @@ if (mysqli_num_rows($check_col) == 0) {
     mysqli_query($connection_server, "ALTER TABLE `sas_vendor_style_templates` ADD `primary_color` VARCHAR(20) DEFAULT '#287bff'");
 }
 
-$style_templates = array("bc-style-template-1.css", "bc-style-template-2.css", "bc-style-template-3.css", "bc-style-template-4.css", "bc-style-template-5.css");
+// Only templates that have a real index-bc-style-template-N.php page are offered: index.php falls back
+// to template 1 when the file is missing, so listing 4 and 5 would look like a working choice and
+// silently do nothing.
+$style_templates = array("bc-style-template-meridian-1.css", "bc-style-template-1.css", "bc-style-template-2.css", "bc-style-template-3.css", "bc-style-template-6.css");
 
 if (isset($_POST["update-theme"])) {
     bc_demo_guard_edit($connection_server);
     $template = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["template-name"])));
     $primary_color = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["primary-color"])));
 
-    if (!empty($template) && in_array($template, $style_templates)) {
+    if (preg_match('/^#[0-9a-fA-F]{6}$/D', $primary_color) && !empty($template) && in_array($template, $style_templates)) {
         $select_vendor_style_templates_details = mysqli_query($connection_server, "SELECT * FROM sas_vendor_style_templates WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
         if (mysqli_num_rows($select_vendor_style_templates_details) == 0) {
             // Both branches set only $json_response_array; $json_response_encode was NEVER assigned on
@@ -290,19 +292,35 @@ if (isset($_POST["update-theme"])) {
             $theme_saved = mysqli_query($connection_server, "UPDATE sas_vendor_style_templates SET template_name='$template', primary_color='$primary_color' WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
             $json_response_array = array("desc" => $theme_saved ? "Theme & Color Updated Successfully" : "Theme & Color Could Not Be Updated: " . mysqli_error($connection_server));
         }
-        $json_response_encode = json_encode($json_response_array, true);
-    } else {
-        if (empty($color_scheme)) {
-            //Theme Field Empty
-            $json_response_array = array("desc" => "Theme Field Empty");
-            $json_response_encode = json_encode($json_response_array, true);
-        } else {
-            if (!in_array($color_scheme, $color_schemes)) {
-                //Invalid Theme Type
-                $json_response_array = array("desc" => "Invalid Theme Type");
-                $json_response_encode = json_encode($json_response_array, true);
+        // §34: bump the shared style-cache version on EVERY save (first save
+        // included) so signed-in customers pick up the new colour on their
+        // next page load instead of keeping the session-cached old one.
+        if (!empty($theme_saved)) {
+            $vid_cache = (int)$get_logged_admin_details["id"];
+            $check_sd_color = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_site_details` LIKE 'primary_color'");
+            if ($check_sd_color && mysqli_num_rows($check_sd_color) > 0) {
+                mysqli_query($connection_server, "UPDATE sas_site_details SET primary_color='$primary_color' WHERE vendor_id='$vid_cache'");
+            }
+            // NON-SAAS super-admin options live in sas_settings (vendor_id=1);
+            // setSuperAdminOption() does not exist in this edition, which is why
+            // the old guarded bump silently never happened here.
+            if (function_exists("setVendorOption")) { setVendorOption(1, "brand_style_cache_ver", time()); }
+            unset($_SESSION["vendor_style_template_cache"], $_SESSION["site_details_cache"], $_SESSION["admin_site_details_cache"]);
+            if (function_exists("bc_cache_directory")) {
+                $style_cache_file = bc_cache_directory() . '/vendor_site_style_' . md5((string)$vid_cache) . '.json';
+                if (is_file($style_cache_file)) { @unlink($style_cache_file); }
             }
         }
+        $json_response_encode = json_encode($json_response_array, true);
+    } else {
+        if (empty($template)) {
+            $json_response_array = array("desc" => "Template Selection Empty");
+        } elseif (!in_array($template, $style_templates, true)) {
+            $json_response_array = array("desc" => "Invalid Template Selected");
+        } else {
+            $json_response_array = array("desc" => "Invalid Primary Color (use #RRGGBB)");
+        }
+        $json_response_encode = json_encode($json_response_array, true);
     }
 
     $_SESSION["product_purchase_response"] = $json_response_array["desc"] ?? "Settings saved";
@@ -312,6 +330,16 @@ if (isset($_POST["update-theme"])) {
 
 if (isset($_POST["update-profile"])) {
     bc_demo_guard_edit($connection_server);
+    // §35: profile names are strip_tagged on save, which neutralises a code
+    // payload — but the ATTEMPT is scored by the abuse guard.
+    foreach (array("first", "last", "address", "phone") as $bc_scan_field) {
+        if (function_exists('bc_content_code_scan') && bc_content_code_scan((string)($_POST[$bc_scan_field] ?? ''))) {
+            if (function_exists('bc_abuse_signal')) bc_abuse_signal((int)$get_logged_admin_details["id"], 'vendor', (string)$get_logged_admin_details["id"], 'code_injection_attempt', 'profile field ' . $bc_scan_field);
+            break;
+        }
+    }
+    unset($bc_scan_field);
+
     $first = mysqli_real_escape_string($connection_server, trim(strip_tags(ucwords($_POST["first"]))));
     $last = mysqli_real_escape_string($connection_server, trim(strip_tags(ucwords($_POST["last"]))));
     $address = mysqli_real_escape_string($connection_server, trim(strip_tags(ucwords($_POST["address"]))));
@@ -410,6 +438,7 @@ if (isset($_POST["update-verification"])) {
                                 $update_fields = "bvn='$bvn_nin'";
                             }
                             mysqli_query($connection_server, "UPDATE sas_vendors SET $update_fields WHERE id='$vid'");
+                            if (function_exists('bc_vendor_kyc_refresh_status')) bc_vendor_kyc_refresh_status($vid);
                             $json_response_array = array("desc" => "Admin BVN Verification Information Updated Successfully");
                             $json_response_encode = json_encode($json_response_array, true);
                         } else {
@@ -423,6 +452,7 @@ if (isset($_POST["update-verification"])) {
                                 $ba_part = (!empty($bank_code) && !empty($account_number)) ? ", bank_code='$bank_code', account_number='$account_number'" : "";
                                 mysqli_query($connection_server, "UPDATE sas_vendors SET nin='$bvn_nin'$ba_part WHERE id='$vid'");
                             }
+                            if (function_exists('bc_vendor_kyc_refresh_status')) bc_vendor_kyc_refresh_status($vid);
                             $json_response_array = array("desc" => "Admin NIN Verification Information Updated Successfully");
                             $json_response_encode = json_encode($json_response_array, true);
                         }
@@ -469,6 +499,199 @@ if (isset($_POST["update-verification"])) {
     exit();
 }
 
+// §29: admin Google Authenticator (TOTP) enrolment.
+// §33: enhanced vendor KYC — document submission for platform review.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST) && empty($_FILES) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+    $_SESSION["product_purchase_response"] = "Error: Your upload exceeded the server's maximum request size (" . ini_get('post_max_size') . "). Please upload smaller files or submit one document at a time.";
+    header("Location: AccountSettings.php#tab-kyc");
+    exit;
+}
+
+if (isset($_POST["upload-vendor-kyc-doc"])) {
+    bc_validate_csrf();
+    if (function_exists('bc_vendor_kyc_ensure_schema')) bc_vendor_kyc_ensure_schema();
+    $vid = (int)$get_logged_admin_details["id"];
+    $vkyc_req_now = function_exists('bc_vendor_kyc_required_checks') ? bc_vendor_kyc_required_checks() : [];
+    $vkyc_pend_now = function_exists('bc_vendor_kyc_pending') ? bc_vendor_kyc_pending($get_logged_admin_details, $vkyc_req_now) : [];
+    $vkyc_manual_map = [
+        'govt_id'            => 'govt_id',
+        'liveliness_picture' => 'selfie',
+        'liveliness_video'   => 'liveliness_video',
+        'proof_of_address'   => 'proof_of_address',
+    ];
+    $vkyc_labels_map = [
+        'govt_id'            => 'Government ID',
+        'liveliness_picture' => 'Live photo',
+        'liveliness_video'   => 'Liveliness video',
+        'proof_of_address'   => 'Proof of address',
+    ];
+    $vkyc_skipped = [];
+    foreach ($vkyc_pend_now as $vchk) {
+        if (isset($vkyc_manual_map[$vchk]) && empty($_FILES[$vkyc_manual_map[$vchk]]['name'])) {
+            $vkyc_skipped[] = $vkyc_labels_map[$vchk] ?? $vchk;
+        }
+    }
+    if (!empty($vkyc_skipped)) {
+        $_SESSION["product_purchase_response"] = "Error: All activated compliance checks are compulsory. Please complete and submit: " . implode(', ', $vkyc_skipped) . ".";
+        header("Location: AccountSettings.php#tab-kyc");
+        exit;
+    }
+    $upload_dir = rtrim($_SERVER['DOCUMENT_ROOT'], '/') . "/uploads/kyc-vendor/";
+    if (!is_dir($upload_dir)) @mkdir($upload_dir, 0755, true);
+    $htaccess_file = $upload_dir . '.htaccess';
+    if (is_dir($upload_dir) && !file_exists($htaccess_file)) {
+        @file_put_contents($htaccess_file, "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\n");
+    }
+    $kinds = [
+        'business_registration' => [['jpg','jpeg','png','webp','pdf'], 8],
+        'beneficial_ownership' => [['jpg','jpeg','png','webp','pdf'], 8],
+        'govt_id'          => [['jpg', 'jpeg', 'png', 'webp', 'pdf'], 8],
+        'selfie'           => [['jpg', 'jpeg'], 0.5],
+        'proof_of_address' => [['jpg', 'jpeg', 'png', 'webp', 'pdf'], 8],
+        'liveliness_video' => [['mp4', 'webm'], 3],
+    ];
+    $field_labels = [
+        'business_registration' => 'Business registration / CAC',
+        'beneficial_ownership'  => 'Beneficial ownership document',
+        'govt_id'               => 'Government ID',
+        'selfie'                => 'Live photo',
+        'proof_of_address'      => 'Proof of address',
+        'liveliness_video'      => 'Liveliness video',
+    ];
+    $saved = [];
+    $upload_errors = [];
+    if (!empty($_FILES['liveliness_video']['name'])) {
+        $v_err = $_FILES['liveliness_video']['error'] ?? UPLOAD_ERR_NO_FILE;
+        $v_tmp = $_FILES['liveliness_video']['tmp_name'] ?? '';
+        if ($v_err === UPLOAD_ERR_INI_SIZE || $v_err === UPLOAD_ERR_FORM_SIZE) {
+            $_SESSION['product_purchase_status'] = 'failed';
+            $_SESSION['product_purchase_response'] = 'Error: Liveliness video exceeds the server upload limit (' . ini_get('upload_max_filesize') . '). Record a shorter video (max 3 MB).';
+            header('Location: AccountSettings.php#tab-kyc');
+            exit;
+        }
+        if ($v_err !== UPLOAD_ERR_OK || !is_uploaded_file($v_tmp) || !bc_live_media_prepare($v_tmp, 'liveliness_video')) {
+            $v_detail = function_exists('bc_live_media_last_error') ? bc_live_media_last_error() : '';
+            $_SESSION['product_purchase_status'] = 'failed';
+            $_SESSION['product_purchase_response'] = 'Video could not be validated.' . ($v_detail !== '' ? ' ' . $v_detail : '') . ' Record a clear 1–6 second video with audio, maximum 3 MB (MP4/WebM). If retry fails, contact support; do not assume it was saved.';
+            header('Location: AccountSettings.php#tab-kyc');
+            exit;
+        }
+    }
+    foreach ($kinds as $input_name => $spec) {
+        list($exts, $max_mb) = $spec;
+        $label = $field_labels[$input_name] ?? $input_name;
+        if (empty($_FILES[$input_name]['name'])) continue;
+        $err = $_FILES[$input_name]['error'] ?? UPLOAD_ERR_NO_FILE;
+        if ($err !== UPLOAD_ERR_OK) {
+            if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
+                $upload_errors[] = "$label exceeds the server upload limit (" . ini_get('upload_max_filesize') . "). Please upload a smaller file.";
+            } elseif ($err === UPLOAD_ERR_PARTIAL) {
+                $upload_errors[] = "$label was only partially uploaded. Please try again.";
+            } else {
+                $upload_errors[] = "$label failed to upload (error code $err).";
+            }
+            continue;
+        }
+        $tmp = $_FILES[$input_name]['tmp_name'];
+        if (!is_uploaded_file($tmp)) {
+            $upload_errors[] = "$label upload could not be verified.";
+            continue;
+        }
+        if ($input_name === 'selfie' && !bc_live_media_prepare($tmp, $input_name)) {
+            $upload_errors[] = "Live photo could not be validated (must be a live camera JPEG between 160px and 960px, max 512 KB).";
+            continue;
+        }
+        if (filesize($tmp) > $max_mb * 1024 * 1024) {
+            $upload_errors[] = "$label exceeds the {$max_mb} MB size limit.";
+            continue;
+        }
+        $ext = strtolower(pathinfo($_FILES[$input_name]['name'], PATHINFO_EXTENSION));
+        if (!in_array($ext, $exts, true)) {
+            $upload_errors[] = "$label has an unsupported file type (." . ($ext !== '' ? $ext : 'unknown') . "). Allowed: " . implode(', ', $exts) . ".";
+            continue;
+        }
+        if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) && @getimagesize($tmp) === false) {
+            $upload_errors[] = "$label is not a valid image file.";
+            continue;
+        }
+        include_once(__DIR__ . "/../func/bc-kyc-av-scanner.php");
+        $av_scan = bc_kyc_av_scan_upload($tmp, (string)$_FILES[$input_name]['name'], $ext, [
+            'connection' => $connection_server,
+            'vendor_id'  => (int)$vid,
+            'user_id'    => 0,
+            'doc_kind'   => 'vendor_' . $input_name,
+        ]);
+        if (empty($av_scan['allowed'])) {
+            $upload_errors[] = "$label blocked by security scanner: " . ($av_scan['reason'] ?? 'Invalid or blank file.');
+            continue;
+        }
+        $filename = 'vkyc_' . $vid . '_' . $input_name . '_' . bin2hex(random_bytes(6)) . '.' . $ext;
+        if (move_uploaded_file($tmp, $upload_dir . $filename)) {
+            $fn_esc = mysqli_real_escape_string($connection_server, $filename);
+            mysqli_query($connection_server, "INSERT INTO sas_vendor_kyc_documents (vendor_id, doc_type, file_name, status) VALUES ('$vid', '$input_name', '$fn_esc', 'pending')");
+            $saved[] = $input_name;
+        } else {
+            $upload_errors[] = "$label could not be saved on the server. Please contact support.";
+        }
+    }
+    if ($saved) {
+        // Replacement evidence must be reviewed again; never retain an old approval.
+        mysqli_query($connection_server, "UPDATE sas_vendors SET kyc_status=0,kyc_reject_reason=NULL WHERE id='$vid'");
+        $new_status = function_exists('bc_vendor_kyc_refresh_status') ? bc_vendor_kyc_refresh_status($vid) : 0;
+        include_once(__DIR__ . "/../func/bc-kyc-ai-analyzer.php");
+        include_once(__DIR__ . "/../func/bc-compliance-notifications.php");
+        $v_ai_report = function_exists('bc_vendor_kyc_ai_analyze_and_store') ? bc_vendor_kyc_ai_analyze_and_store($connection_server, (int)$vid) : [];
+        $v_ai_txt = (!empty($v_ai_report['overall_rating']))
+            ? ('AI Screening: ' . (int)$v_ai_report['overall_rating'] . '/100 (Grade ' . ($v_ai_report['overall_grade'] ?? 'C') . ').')
+            : '';
+
+        if ($new_status === 1) {
+            $_SESSION["product_purchase_response"] = "KYC documents submitted. Every required item is provided — your compliance file is now waiting for super-admin review.";
+            bc_compliance_notify_event($connection_server, 'vendor_kyc_submitted', [
+                'vendor_id'       => (int)$vid,
+                'complete'        => true,
+                'ai_summary_text' => $v_ai_txt,
+            ]);
+        } else {
+            $fresh = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vid' LIMIT 1")) ?: [];
+            $pending = function_exists('bc_vendor_kyc_pending') ? bc_vendor_kyc_pending($fresh) : [];
+            $labels = ['bvn' => 'BVN', 'nin' => 'NIN', 'govt_id' => 'Government ID', 'liveliness_picture' => 'Live photo', 'liveliness_video' => 'Liveliness video', 'proof_of_address' => 'Proof of address'];
+            $names = array_map(function ($c) use ($labels) { return $labels[$c] ?? $c; }, $pending);
+            $pending_txt = implode(', ', $names);
+            $_SESSION["product_purchase_response"] = "Documents saved. Still needed before review: " . $pending_txt . ".";
+            bc_compliance_notify_event($connection_server, 'vendor_kyc_submitted', [
+                'vendor_id'       => (int)$vid,
+                'complete'        => false,
+                'pending_text'    => $pending_txt,
+                'ai_summary_text' => $v_ai_txt,
+            ]);
+        }
+        if (!empty($upload_errors)) {
+            $_SESSION["product_purchase_response"] .= " Note: " . implode(' ', $upload_errors);
+        }
+    } else {
+        if (!empty($upload_errors)) {
+            $_SESSION["product_purchase_response"] = "Error: " . implode(' ', $upload_errors);
+        } else {
+            $_SESSION["product_purchase_response"] = "Error: no document was selected or captured. Please attach a document or capture your live photo/video before submitting.";
+        }
+    }
+    header("Location: AccountSettings.php#tab-kyc");
+    exit;
+}
+
+if (isset($_POST["totp-disable"])) {
+    $mandate=bc_enrollment_policy((int)$get_logged_admin_details['id']);
+    if ($mandate['vendor']) { http_response_code(403); exit('Your administrator requires Google Authenticator. It cannot be disabled.'); }
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    $pin_ok = function_exists('verifyUserPIN') && verifyUserPIN((string)($_POST["pin"] ?? ''), $get_logged_admin_details);
+    $ok = $pin_ok && function_exists('bc_totp_disable') && bc_totp_disable('sas_vendors', (int)$get_logged_admin_details['id']);
+    if ($ok && function_exists('bc_sec_audit')) bc_sec_audit((int)$get_logged_admin_details['id'], 'admin', (string)$get_logged_admin_details['email'], 'totp_disabled', (string)$get_logged_admin_details['email'], 'Admin authenticator app disabled');
+    $_SESSION["product_purchase_response"] = $ok ? "Authenticator app disabled." : "Error: Enter your current Security PIN to disable the authenticator.";
+    header("Location: AccountSettings.php");
+    exit();
+}
+
 if (isset($_POST["change-password"])) {
     $old_pass = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["old-pass"])));
     $new_pass = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["new-pass"])));
@@ -486,7 +709,9 @@ if (isset($_POST["change-password"])) {
                 if (!$pass_matches_new) {
                     if ($new_pass_matches_confirm) {
                         $new_vendor_pass_hash = mysqli_real_escape_string($connection_server, bc_hash_password($new_pass));
+                        // §29: also clear any forced-change flag and audit.
                         mysqli_query($connection_server, "UPDATE sas_vendors SET password='$new_vendor_pass_hash' WHERE id='" . (int)$get_logged_admin_details["id"] . "'");
+                        if (function_exists('bc_sec_audit')) bc_sec_audit((int)$get_logged_admin_details["id"], 'admin', (string)$get_logged_admin_details["email"], 'password_changed', (string)$get_logged_admin_details["email"], !empty($get_logged_admin_details['force_password_change']) ? 'Forced admin password change completed' : 'Admin password changed in settings');
                         // Email Beginning
                         $log_template_encoded_text_array = array("{firstname}" => $get_logged_admin_details["firstname"], "{lastname}" => $get_logged_admin_details["lastname"]);
                         $raw_log_template_subject = getSuperAdminEmailTemplate('vendor-pass-update', 'subject');
@@ -555,95 +780,60 @@ if (isset($_POST["change-password"])) {
 
 if (isset($_POST["update-bank-details"])) {
     bc_demo_guard_edit($connection_server);
-    $fullname = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["name"])));
-    $bank_name = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["bank"])));
-    $account_number = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/", "", trim(strip_tags($_POST["number"]))));
-    $phone_number = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/", "", strip_tags($_POST["phone"])));
-    $amount_charged = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($_POST["charges"]))));
+    $fullname = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["name"] ?? '')));
+    $bank_name = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["bank"] ?? '')));
+    $account_number = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/", "", trim(strip_tags($_POST["number"] ?? ''))));
+    $phone_number = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/", "", trim(strip_tags($_POST["phone"] ?? ''))));
+    $amount_charged = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($_POST["charges"] ?? ''))));
 
-    if (!empty($fullname) && !empty($bank_name) && !empty($account_number) && is_numeric($account_number) && !empty($phone_number) && is_numeric($phone_number) && !empty($amount_charged) && is_numeric($amount_charged) && ($amount_charged > 0)) {
+    // A charge of 0 is valid: it means "do not add a manual-funding fee". The old condition used
+    // empty($amount_charged), and empty("0") is true in PHP, so a legitimate 0 was rejected as an
+    // empty field. The amount error branch was also inverted, so the handler fell through without
+    // writing anything and without setting a message - a completely silent failure.
+    $amount_ok = ($amount_charged !== '' && is_numeric($amount_charged) && (float)$amount_charged >= 0);
+
+    if (!empty($fullname) && !empty($bank_name) && !empty($account_number) && is_numeric($account_number)
+        && !empty($phone_number) && is_numeric($phone_number) && $amount_ok) {
         $get_admin_payment_details = mysqli_query($connection_server, "SELECT * FROM sas_admin_payments WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
 
         if (mysqli_num_rows($get_admin_payment_details) == 1) {
             mysqli_query($connection_server, "UPDATE sas_admin_payments SET bank_name='$bank_name', account_name='$fullname', account_number='$account_number', phone_number='$phone_number', amount_charged='$amount_charged' WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
-            //Bank Information Updated Successfully
-            $json_response_array = array("desc" => "Bank Information Updated Successfully");
-            $json_response_encode = json_encode($json_response_array, true);
+            $bank_save_message = "Bank Information Updated Successfully";
+        } elseif (mysqli_num_rows($get_admin_payment_details) == 0) {
+            mysqli_query($connection_server, "INSERT INTO sas_admin_payments (vendor_id, bank_name, account_name, account_number, phone_number, amount_charged) VALUES ('" . $get_logged_admin_details["id"] . "', '$bank_name', '$fullname', '$account_number', '$phone_number', '$amount_charged')");
+            $bank_save_message = "Bank Information Created Successfully";
         } else {
-            if (mysqli_num_rows($get_admin_payment_details) == 0) {
-                mysqli_query($connection_server, "INSERT INTO sas_admin_payments (vendor_id, bank_name, account_name, account_number, phone_number, amount_charged) VALUES ('" . $get_logged_admin_details["id"] . "', '$bank_name', '$fullname', '$account_number', '$phone_number', '$amount_charged')");
-                //Admin Bank Info Exists
-                $json_response_array = array("desc" => "Bank Information Created Successfully");
-                $json_response_encode = json_encode($json_response_array, true);
-            } else {
-                if (mysqli_num_rows($get_admin_payment_details) > 1) {
-                    //Duplicated Details, Contact Admin
-                    $json_response_array = array("desc" => "Duplicated Details, Contact Admin");
-                    $json_response_encode = json_encode($json_response_array, true);
-                }
-            }
+            $bank_save_message = "Duplicated Details, Contact Admin";
         }
     } else {
+        // Always produce a message. A silent fall-through here is what made the old bug invisible.
         if (empty($fullname)) {
-            //Fullname Field Empty
-            $json_response_array = array("desc" => "Fullname Field Empty");
-            $json_response_encode = json_encode($json_response_array, true);
+            $bank_save_message = "Fullname Field Empty";
+        } elseif (empty($bank_name)) {
+            $bank_save_message = "Bank Name Field Empty";
+        } elseif (empty($account_number)) {
+            $bank_save_message = "Account Number Field Empty";
+        } elseif (!is_numeric($account_number)) {
+            $bank_save_message = "Non-numeric Account Number";
+        } elseif (empty($phone_number)) {
+            $bank_save_message = "Phone Number Field Empty";
+        } elseif (!is_numeric($phone_number)) {
+            $bank_save_message = "Non-numeric Phone Number";
+        } elseif ($amount_charged === '') {
+            $bank_save_message = "Amount Field Empty";
+        } elseif (!is_numeric($amount_charged)) {
+            $bank_save_message = "Non-numeric Amount";
+        } elseif ((float)$amount_charged < 0) {
+            $bank_save_message = "Amount Must Be Zero Or Greater";
         } else {
-            if (empty($bank_name)) {
-                //Bank Name Field Empty
-                $json_response_array = array("desc" => "Bank Name Field Empty");
-                $json_response_encode = json_encode($json_response_array, true);
-            } else {
-                if (empty($account_number)) {
-                    //Account Number Field Empty
-                    $json_response_array = array("desc" => "Account Number Field Empty");
-                    $json_response_encode = json_encode($json_response_array, true);
-                } else {
-                    if (!is_numeric($account_number)) {
-                        //Non-numeric Account Number
-                        $json_response_array = array("desc" => "Non-numeric Account Number");
-                        $json_response_encode = json_encode($json_response_array, true);
-                    } else {
-                        if (empty($phone_number)) {
-                            //Phone Number Field Empty
-                            $json_response_array = array("desc" => "Phone Number Field Empty");
-                            $json_response_encode = json_encode($json_response_array, true);
-                        } else {
-                            if (!is_numeric($phone_number)) {
-                                //Non-numeric Phone Number
-                                $json_response_array = array("desc" => "Non-numeric Account Number");
-                                $json_response_encode = json_encode($json_response_array, true);
-                            } else {
-                                if (empty($amount_charged)) {
-                                    //Amount Field Empty
-                                    $json_response_array = array("desc" => "Amount Number Field Empty");
-                                    $json_response_encode = json_encode($json_response_array, true);
-                                } else {
-                                    if (!is_numeric($amount_charged)) {
-                                        //Non-numeric Amount
-                                        $json_response_array = array("desc" => "Non-numeric Account");
-                                        $json_response_encode = json_encode($json_response_array, true);
-                                    } else {
-                                        if ($amount_charged > 0) {
-                                            //Amount Must Be Greater Than 0
-                                            $json_response_array = array("desc" => "Amount Must Be Greater Than 0");
-                                            $json_response_encode = json_encode($json_response_array, true);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            $bank_save_message = "Please check the bank details and try again.";
         }
     }
 
-    $_SESSION["product_purchase_response"] = $json_response_array["desc"] ?? "Settings saved";
+    $_SESSION["product_purchase_response"] = $bank_save_message;
     header("Location: " . $_SERVER["REQUEST_URI"]);
     exit;
 }
-
 
 if (isset($_POST["update-daily-purchase-limit-details"])) {
     $limit_phone = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/", "", trim(strip_tags($_POST["limit-phone"]))));
@@ -1012,14 +1202,25 @@ if (isset($_POST["update-security-settings"])) {
 }
 
 if (isset($_POST["update-upgrade-details"])) {
-    $level_id = $_POST["level-id"];
-    $level_percent = $_POST["level-price"];
+    require_once __DIR__ . '/../func/bc-price-input.php';
+    $level_id = $_POST["level-id"] ?? [];
+    $level_percent = $_POST["level-price"] ?? [];
+    if (!is_array($level_id) || !is_array($level_percent) || count($level_id)!==count($level_percent) || array_filter($level_percent, function($price){ return bc_price_input($price) === null; })) {
+        $level_id=[]; $level_percent=[];
+        $json_response_encode=json_encode(['desc'=>'Invalid upgrade prices. Enter zero or a positive amount with at most two decimals.']);
+    }
     $referral_level_array = array(1, 2, 3);
 
     if ((count($level_id) > 0) && (count($level_percent) > 0) && (count($level_id) == count($level_percent))) {
         foreach ($level_id as $index => $id) {
             $each_level_id = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($level_id[$index]))));
-            $each_level_percent = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($level_percent[$index]))));
+            $each_level_percent = bc_price_input($level_percent[$index] ?? null);
+            if ($each_level_percent === null) {
+                $json_response_encode = json_encode(['desc' => 'Invalid upgrade price. Enter zero or a positive amount with at most two decimals.']);
+                break;
+            }
+            // Smart Earner is always free, independent of submitted configuration.
+            if ((string)$each_level_id === '1') $each_level_percent = '0';
             if (in_array($each_level_id, $referral_level_array)) {
                 $get_referral_percent_details = mysqli_query($connection_server, "SELECT * FROM sas_user_upgrade_price WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && account_type='$each_level_id'");
                 if (mysqli_num_rows($get_referral_percent_details) == 1) {
@@ -1130,7 +1331,38 @@ if (isset($_POST["update-referral-details"])) {
 }
 
 if (isset($_POST["update-site-details"])) {
+    bc_validate_csrf();
+    $personal_web_access = $_POST['personal-web-access'] ?? 'optional';
+    if (!is_string($personal_web_access) || !in_array($personal_web_access, ['optional','app_only'], true)) {
+        $_SESSION['product_purchase_response'] = 'Choose a valid App / Website access preference.';
+        header('Location: AccountSettings.php'); exit;
+    }
     bc_demo_guard_edit($connection_server);
+    // §35: plain-text site fields must never carry code. strip_tags would
+    // silently hide the attempt; instead the save is refused and the actor
+    // is scored by the abuse guard (repeated attempts auto-suspend on SAAS).
+    foreach (array("site-title", "site-desc", "meta-keywords", "meta-author", "favicon-url", "og-image", "apk-download-url", "social-twitter", "social-facebook", "social-instagram", "social-whatsapp") as $bc_scan_field) {
+        if (function_exists('bc_content_code_scan') && bc_content_code_scan((string)($_POST[$bc_scan_field] ?? ''))) {
+            if (function_exists('bc_abuse_signal')) bc_abuse_signal((int)$get_logged_admin_details["id"], 'vendor', (string)$get_logged_admin_details["id"], 'code_injection_attempt', 'site-details field ' . $bc_scan_field);
+            $_SESSION["product_purchase_response"] = "Settings were not saved: text settings cannot contain code or script content.";
+            header("Location: " . $_SERVER["REQUEST_URI"]);
+            exit;
+        }
+    }
+    unset($bc_scan_field);
+    // The custom head/footer code fields are a deliberate script-injection
+    // feature for the vendor's OWN storefront (analytics/pixels) — but PHP
+    // tags are never legitimate there, so they are refused + scored as well.
+    foreach (array("custom-head-code", "custom-footer-code") as $bc_code_field) {
+        if (preg_match('/<\?(php|=)/i', (string)($_POST[$bc_code_field] ?? ''))) {
+            if (function_exists('bc_abuse_signal')) bc_abuse_signal((int)$get_logged_admin_details["id"], 'vendor', (string)$get_logged_admin_details["id"], 'code_injection_attempt', 'site-details field ' . $bc_code_field);
+            $_SESSION["product_purchase_response"] = "Settings were not saved: custom code cannot contain PHP tags.";
+            header("Location: " . $_SERVER["REQUEST_URI"]);
+            exit;
+        }
+    }
+    unset($bc_code_field);
+
     $site_title         = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["site-title"])));
     $site_desc          = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["site-desc"])));
     $apk_download_url   = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["apk-download-url"] ?? "")));
@@ -1142,6 +1374,25 @@ if (isset($_POST["update-site-details"])) {
     }
     $app_redirect_mode = mysqli_real_escape_string($connection_server, strtolower(trim($_POST["app-redirect-mode"] ?? "off")));
     if (!in_array($app_redirect_mode, ["off", "prompt", "force"], true)) $app_redirect_mode = "off";
+
+    // DGV7: authenticated post-login destination for personal accounts. Kept separate from
+    // apk-download-url/app-redirect-mode (anonymous landing prompt) on purpose.
+    $android_app_url_raw = trim((string)($_POST["android-app-url"] ?? ""));
+    $android_app_url = mysqli_real_escape_string($connection_server, $android_app_url_raw);
+    if (!bc_fintech_gate_boot()) {
+        $_SESSION["product_purchase_response"] = "Account policy tables are not ready on this server. Please run the update and try again.";
+        header("Location: " . $_SERVER["REQUEST_URI"]);
+        exit;
+    }
+    if (!bc_fintech_android_app_url_valid($android_app_url_raw)) {
+        $_SESSION["product_purchase_response"] = "Android app URL was not saved: use an https:// address (Play Store or APK link), http://localhost for staging, or a path beginning with '/'. Unsafe or malformed URLs are rejected.";
+        header("Location: " . $_SERVER["REQUEST_URI"]);
+        exit;
+    }
+    if ($personal_web_access === 'app_only' && $android_app_url_raw === '') {
+        $_SESSION['product_purchase_response'] = 'App-only access requires a valid Android app URL. Use App or Website while the app is in testing.';
+        header('Location: AccountSettings.php'); exit;
+    }
     $meta_keywords      = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["meta-keywords"] ?? "")));
     // The column is custom_head_code (see func/bc-tables.php and the live schema). It was written as
     // custom_header_code here, which made MySQL reject the WHOLE statement - so the APK download URL
@@ -1162,7 +1413,7 @@ if (isset($_POST["update-site-details"])) {
         if (mysqli_num_rows($get_site_details) > 0) {
             // Result checked on purpose: this used to report success no matter what, so a wrong column
             // name looked like a saving bug in the UI while nothing was actually written.
-            $site_updated = mysqli_query($connection_server, "UPDATE sas_site_details SET site_title='$site_title', site_desc='$site_desc', apk_download_url='$apk_download_url', app_redirect_mode='$app_redirect_mode', meta_keywords='$meta_keywords', custom_head_code='$custom_head_code', custom_footer_code='$custom_footer_code', robots_txt='$robots_txt' WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
+            $site_updated = mysqli_query($connection_server, "UPDATE sas_site_details SET site_title='$site_title', site_desc='$site_desc', apk_download_url='$apk_download_url', app_redirect_mode='$app_redirect_mode', android_app_url='$android_app_url', personal_web_access='$personal_web_access', meta_keywords='$meta_keywords', custom_head_code='$custom_head_code', custom_footer_code='$custom_footer_code', robots_txt='$robots_txt' WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
             if ($site_updated) {
                 //Site Information Updated Successfully
                 $json_response_array = array("desc" => "Site Information Updated Successfully");
@@ -1170,7 +1421,7 @@ if (isset($_POST["update-site-details"])) {
                 $json_response_array = array("desc" => "Site Information Could Not Be Updated: " . mysqli_error($connection_server));
             }
         } else {
-            $site_created = mysqli_query($connection_server, "INSERT INTO sas_site_details (vendor_id, site_title, site_desc, apk_download_url, app_redirect_mode, meta_keywords, custom_head_code, custom_footer_code, robots_txt) VALUES ('" . $get_logged_admin_details["id"] . "', '$site_title', '$site_desc', '$apk_download_url', '$app_redirect_mode', '$meta_keywords', '$custom_head_code', '$custom_footer_code', '$robots_txt')");
+            $site_created = mysqli_query($connection_server, "INSERT INTO sas_site_details (vendor_id, site_title, site_desc, apk_download_url, app_redirect_mode, android_app_url, personal_web_access, meta_keywords, custom_head_code, custom_footer_code, robots_txt) VALUES ('" . $get_logged_admin_details["id"] . "', '$site_title', '$site_desc', '$apk_download_url', '$app_redirect_mode', '$android_app_url', '$personal_web_access', '$meta_keywords', '$custom_head_code', '$custom_footer_code', '$robots_txt')");
             if ($site_created) {
                 //Site Information Created Successfully
                 $json_response_array = array("desc" => "Site Information Created Successfully");
@@ -1220,40 +1471,19 @@ $q_min_funding = mysqli_query($connection_server, "SELECT * FROM sas_user_minimu
 $get_user_minimum_funding_details = ($q_min_funding && mysqli_num_rows($q_min_funding) > 0) ? mysqli_fetch_array($q_min_funding) : ['min_amount' => 0];
 
 $q_site_details = mysqli_query($connection_server, "SELECT * FROM sas_site_details WHERE vendor_id='" . $get_logged_admin_details["id"] . "' LIMIT 1");
-$get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? mysqli_fetch_array($q_site_details) : ['site_title' => '', 'site_desc' => '', 'apk_download_url' => '', 'app_redirect_mode' => 'off', 'meta_keywords' => '', 'custom_head_code' => '', 'custom_footer_code' => '', 'robots_txt' => ''];
+$get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? mysqli_fetch_array($q_site_details) : ['site_title' => '', 'site_desc' => '', 'apk_download_url' => '', 'android_app_url' => '', 'personal_web_access' => 'optional', 'app_redirect_mode' => 'off', 'meta_keywords' => '', 'custom_head_code' => '', 'custom_footer_code' => '', 'robots_txt' => ''];
 
 
 ?>
-<!DOCTYPE html>
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin"));
+?>
+<link href="../assets-2/vendor/quill/quill.snow.css" rel="stylesheet">
+<link href="../assets-2/vendor/quill/quill.bubble.css" rel="stylesheet">
 
-<head>
-    <title>Account Settings | <?php echo $get_all_super_admin_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="<?php echo substr($get_all_super_admin_site_details["site_desc"], 0, 160); ?>" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-    
-      <!-- Vendor CSS Files -->
-  <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-  <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/quill/quill.snow.css" rel="stylesheet">
-  <link href="../assets-2/vendor/quill/quill.bubble.css" rel="stylesheet">
-  <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-  <link href="../assets-2/vendor/simple-datatables/style.css" rel="stylesheet">
-
-  <!-- Template Main CSS File -->
-  <link href="../assets-2/css/style.css" rel="stylesheet">
-
-</head>
-
-<body>
-    <?php include ("../func/bc-admin-header.php"); ?>
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => "VENDOR ACCOUNT SETTINGS", "crumb" => "Home / Account Settings")); ?>
+<?php echo function_exists('bc_gauth_settings_banner') ? bc_gauth_settings_banner('bc_admin_settings', $get_logged_admin_details) : ''; ?>
 
     <?php if (bc_is_demo_mode($connection_server)): $demo_edit_open = bc_demo_edit_unlocked(); ?>
     <div class="px-3 pt-3">
@@ -1267,9 +1497,9 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
           </div>
         </div>
         <?php if ($demo_edit_open): ?>
-          <form method="post" class="m-0"><button name="demo-relock-session" class="btn btn-sm btn-outline-secondary fw-bold"><i class="bi bi-lock me-1"></i>Lock again</button></form>
+          <form method="post" class="m-0"><?php echo bc_csrf_field(); ?><button name="demo-relock-session" class="btn btn-sm btn-outline-secondary fw-bold"><i class="bi bi-lock me-1"></i>Lock again</button></form>
         <?php else: ?>
-          <form method="post" class="d-flex align-items-center gap-2 m-0">
+          <form method="post" class="d-flex align-items-center gap-2 m-0"><?php echo bc_csrf_field(); ?>
             <input type="password" name="demo_unlock_key" class="form-control form-control-sm" minlength="10" style="width:220px" placeholder="Super Admin Demo lock key" required />
             <button name="demo-unlock-session" class="btn btn-sm btn-warning text-dark fw-bold"><i class="bi bi-unlock me-1"></i>Unlock editing</button>
           </form>
@@ -1278,30 +1508,45 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
     </div>
     <?php endif; ?>
 
-  <div class="pagetitle">
-      <h1>VENDOR ACCOUNT SETTINGS</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="#">Home</a></li>
-          <li class="breadcrumb-item active">Account Settings</li>
-        </ol>
-      </nav>
-    </div><!-- End Page Title -->
 
-    <section class="section dashboard">
+    <?php $bc_kyc_gate = !empty($GLOBALS['bc_vendor_kyc_locked']); $bc_vkyc_st = (int)($get_logged_admin_details['kyc_status'] ?? 0); ?>
+    <?php if ($bc_kyc_gate): ?>
+    <div class="px-3 pt-3">
+      <div class="card border-0 rounded-4 shadow-sm mb-3" style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#fff;">
+        <div class="card-body p-4 d-flex flex-wrap align-items-center justify-content-between gap-3">
+          <div class="d-flex align-items-center gap-3">
+            <div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width:52px;height:52px;background:rgba(255,255,255,.15);">
+              <i class="bi <?php echo $bc_vkyc_st === 1 ? 'bi-hourglass-split' : 'bi-shield-lock-fill'; ?> fs-3"></i>
+            </div>
+            <div>
+              <div class="text-uppercase fw-bold" style="font-size:.7rem;letter-spacing:.08em;opacity:.8;">Platform Compliance Lock</div>
+              <h5 class="fw-bold mb-1 text-white"><?php echo $bc_vkyc_st === 1 ? 'Vendor Compliance Under Super Admin Review' : 'Complete Vendor KYC / KYB to Unlock Admin Console'; ?></h5>
+              <p class="mb-0 small" style="opacity:.88;"><?php echo $bc_vkyc_st === 1 ? 'All admin modules remain locked until Super Admin approves your compliance file.' : 'Submit your required identity and business documents below. Full dashboard access unlocks automatically upon approval.'; ?></p>
+            </div>
+          </div>
+          <div class="d-flex flex-wrap gap-2">
+            <a href="AccountSettings.php#tab-kyc" class="btn btn-light btn-sm rounded-pill fw-bold px-3"><i class="bi bi-arrow-clockwise me-1"></i>Refresh Status</a>
+            <a href="/admin-logout.php" class="btn btn-outline-light btn-sm rounded-pill fw-bold px-3"><i class="bi bi-box-arrow-right me-1"></i>Sign Out</a>
+          </div>
+        </div>
+      </div>
+    </div>
+    <?php endif; ?>
+
+    <section class="section dashboard pk-settings">
       <div class="row g-4">
         <!-- Sidebar Navigation for Settings -->
         <div class="col-lg-3">
             <div class="card shadow-sm border-0 rounded-4 sticky-top" style="top: 100px; z-index: 10;">
                 <div class="card-body p-3">
-                    <div class="nav flex-row flex-lg-column nav-pills overflow-auto" id="v-pills-tab" role="tablist" aria-orientation="vertical" style="flex-wrap: nowrap;">
-                        <button class="nav-link active text-start mb-lg-2 rounded-3 py-3 flex-fill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-branding"><i class="bi bi-palette me-2"></i> Branding & Assets</button>
-                        <button class="nav-link text-start mb-lg-2 rounded-3 py-3 flex-fill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-profile"><i class="bi bi-person-badge me-2"></i> Profile Info</button>
-                        <button class="nav-link text-start mb-lg-2 rounded-3 py-3 flex-fill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-kyc"><i class="bi bi-shield-check me-2"></i> Vendor KYC</button>
-                        <button class="nav-link text-start mb-lg-2 rounded-3 py-3 flex-fill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-license"><i class="bi bi-award me-2"></i> License Info</button>
-                        <button class="nav-link text-start mb-lg-2 rounded-3 py-3 flex-fill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-finance"><i class="bi bi-bank me-2"></i> Financial Settings</button>
-                        <button class="nav-link text-start mb-lg-2 rounded-3 py-3 flex-fill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-security"><i class="bi bi-lock me-2"></i> Security & Keys</button>
-                        <button class="nav-link text-start rounded-3 py-3 flex-fill text-nowrap" data-bs-toggle="pill" data-bs-target="#tab-developer"><i class="bi bi-code-slash me-2"></i> Developer Tools</button>
+                    <div class="nav nav-pills pk-settings-nav" id="v-pills-tab" role="tablist" aria-orientation="vertical">
+                        <button class="nav-link <?php echo $bc_kyc_gate ? '' : 'active'; ?>" data-bs-toggle="pill" data-bs-target="#tab-branding"><i class="bi bi-palette me-2"></i> Branding & Assets</button>
+                        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-profile"><i class="bi bi-person-badge me-2"></i> Profile Info</button>
+                        <button class="nav-link <?php echo $bc_kyc_gate ? 'active' : ''; ?>" data-bs-toggle="pill" data-bs-target="#tab-kyc"><i class="bi bi-shield-check me-2"></i> Vendor KYC</button>
+                        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-license"><i class="bi bi-award me-2"></i> License Info</button>
+                        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-finance"><i class="bi bi-bank me-2"></i> Financial Settings</button>
+                        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-security"><i class="bi bi-lock me-2"></i> Security & Keys</button>
+                        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-developer"><i class="bi bi-code-slash me-2"></i> Developer Tools</button>
                     </div>
                 </div>
             </div>
@@ -1323,11 +1568,11 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
             <div class="tab-content" id="v-pills-tabContent">
 
                 <!-- Branding Tab -->
-                <div class="tab-pane fade show active" id="tab-branding">
+                <div class="tab-pane fade <?php echo $bc_kyc_gate ? '' : 'show active'; ?>" id="tab-branding">
                     <div class="card shadow-sm border-0 rounded-4 mb-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Branding & Theme</h5></div>
                         <div class="card-body p-4">
-                            <form method="post" enctype="multipart/form-data">
+                            <form method="post" enctype="multipart/form-data"><?php echo bc_csrf_field(); ?>
                                 <div class="row g-4 align-items-center mb-4">
                                     <div class="col-md-3 text-center">
                                         <?php if(file_exists("../uploaded-image/".str_replace([".",":"],"-",$_SERVER["HTTP_HOST"])."_logo.png")): ?>
@@ -1344,7 +1589,7 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                                 </div>
                             </form>
                             <hr class="my-4 opacity-50">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <?php
                                     $q = mysqli_query($connection_server, "SELECT * FROM sas_vendor_style_templates WHERE vendor_id='".$get_logged_admin_details["id"]."'");
                                     $current_theme = mysqli_fetch_assoc($q);
@@ -1353,16 +1598,19 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                                     <div class="col-md-8">
                                         <label class="form-label small fw-bold text-muted">SELECT LANDING PAGE TEMPLATE</label>
                                         <select name="template-name" class="form-select rounded-3 mb-3">
-                                            <?php foreach($style_templates as $tmpl):
-                                                $selected = (($current_theme['template_name'] ?? '') == $tmpl) ? 'selected' : '';
+                                            <?php $active_tmpl = !empty($current_theme['template_name']) ? $current_theme['template_name'] : 'bc-style-template-meridian-1.css';
+                                            foreach($style_templates as $tmpl):
+                                                $selected = ($active_tmpl == $tmpl) ? 'selected' : '';
+                                                $suffix = ($tmpl === "bc-style-template-meridian-1.css") ? " &#8212; MERIDIAN-1 (DEFAULT)" : (($tmpl === "bc-style-template-6.css") ? " &#8212; PLATE" : "");
                                             ?>
-                                                <option value="<?php echo $tmpl; ?>" <?php echo $selected; ?>><?php echo str_replace(".css", "", strtoupper($tmpl)); ?></option>
+                                                <option value="<?php echo $tmpl; ?>" <?php echo $selected; ?>><?php echo str_replace(".css", "", strtoupper($tmpl)) . $suffix; ?></option>
                                             <?php endforeach; ?>
                                         </select>
                                     </div>
                                     <div class="col-md-4">
                                         <label class="form-label small fw-bold text-muted">PRIMARY THEME COLOR</label>
-                                        <input type="color" name="primary-color" value="<?php echo $current_theme['primary_color'] ?? '#287bff'; ?>" class="form-control form-control-color w-100 rounded-3 mb-3" title="Choose your primary color">
+                                        <input type="color" name="primary-color" value="<?php echo $current_theme['primary_color'] ?? '#287bff'; ?>" class="form-control form-control-color w-100 rounded-3 mb-1" title="Choose your primary color">
+                                        <div class="form-text small text-muted">Controls your website template, admin panel, user portal, auth pages &amp; mobile apps.</div>
                                     </div>
                                 </div>
                                 <button name="update-theme" class="btn btn-primary px-5 rounded-pill fw-bold">Save Custom Branding</button>
@@ -1373,7 +1621,7 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                     <div class="card shadow-sm border-0 rounded-4 mb-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Max Daily Tx Per ID (Service Abuse Limits)</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="row g-3">
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold">MAX DAILY PER PHONE (AIRTIME/DATA)</label>
@@ -1400,7 +1648,7 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                     <div class="card shadow-sm border-0 rounded-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Site Meta Information</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="mb-3">
                                     <label class="form-label small fw-bold text-muted">SITE TITLE</label>
                                     <input name="site-title" type="text" value="<?php echo htmlspecialchars($get_site_details['site_title']); ?>" class="form-control" required />
@@ -1439,9 +1687,23 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                                     <select id="app-redirect-mode-input" name="app-redirect-mode" class="form-select">
                                         <option value="off" <?php echo (($get_site_details['app_redirect_mode'] ?? 'off') === 'off') ? 'selected' : ''; ?>>Off — No prompt or redirect</option>
                                         <option value="prompt" <?php echo (($get_site_details['app_redirect_mode'] ?? '') === 'prompt') ? 'selected' : ''; ?>>Prompt — Let users choose (recommended)</option>
-                                        <option value="force" <?php echo (($get_site_details['app_redirect_mode'] ?? '') === 'force') ? 'selected' : ''; ?>>Force — Always redirect to app</option>
+                                        <option value="force" <?php echo (($get_site_details['app_redirect_mode'] ?? '') === 'force') ? 'selected' : ''; ?>>Force — Redirect only with App-only access</option>
                                     </select>
                                     <div class="form-text text-muted">Choose how visitors are directed to your App Download URL above. "Prompt" lets users decide to install the app or keep using the website.</div>
+                                </div>
+                                <div class="mb-3">
+                                            <label class="form-label small fw-bold text-muted" for="personal-web-access">PERSONAL ACCOUNT ACCESS</label>
+                                            <select id="personal-web-access" name="personal-web-access" class="form-select rounded-3">
+                                                <option value="optional" <?php echo (($get_site_details['personal_web_access'] ?? 'optional') === 'optional') ? 'selected' : ''; ?>>App or Website — user choice (recommended during testing)</option>
+                                                <option value="app_only" <?php echo (($get_site_details['personal_web_access'] ?? '') === 'app_only') ? 'selected' : ''; ?>>App only — require personal accounts to use the app</option>
+                                            </select>
+                                            <div class="form-text small text-muted mb-3">Choose App or Website to keep website transactions available. Saving an app link alone never forces the app. This does not disable the app or bypass security, KYC or payment holds. Business accounts remain website-only. Optional mode also prevents a forced landing redirect.</div>
+                                            <label class="form-label small fw-bold text-muted" for="android-app-url-input">ANDROID APP URL</label>
+                                    <input id="android-app-url-input" name="android-app-url" type="text" inputmode="url" value="<?php echo htmlspecialchars($get_site_details['android_app_url'] ?? ''); ?>" class="form-control" placeholder="https://play.google.com/store/apps/details?id=... or /downloads/app.apk" />
+                                    <div class="form-text text-muted">
+                                        Independent of the download URL above. <strong>Personal</strong> accounts are sent here only when App only is selected. App or Website keeps the website usable with an app link saved.
+                                        <strong>Business</strong> accounts always stay on the website and are never redirected.
+                                    </div>
                                 </div>
                                 <button name="update-site-details" class="btn btn-primary px-5 rounded-pill fw-bold">Update SEO & Settings</button>
                             </form>
@@ -1451,7 +1713,7 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                     <div class="card shadow-sm border-0 rounded-4 mb-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">User Account Upgrade Prices</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="row g-3">
                                     <?php
                                     $account_type_array = array(1 => "Smart User", 2 => "Smart Reseller", 3 => "Smart API");
@@ -1478,7 +1740,7 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                     <div class="card shadow-sm border-0 rounded-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Personal Information</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="row g-3">
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold">First Name</label>
@@ -1505,7 +1767,7 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                             </form>
                             <hr class="my-5">
                             <h5 class="fw-bold mb-3">Change Account Password</h5>
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="row g-3">
                                     <div class="col-md-4"><input name="old-pass" type="password" placeholder="Old Password" class="form-control" required /></div>
                                     <div class="col-md-4"><input name="new-pass" type="password" placeholder="New Password" class="form-control" required /></div>
@@ -1513,12 +1775,33 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                                 </div>
                                 <button name="change-password" class="btn btn-outline-danger mt-3 px-5 rounded-pill fw-bold">Update Password</button>
                             </form>
+                            <?php if (function_exists('bc_password_change_required') && bc_password_change_required($get_logged_admin_details)): ?>
+                            <div class="alert alert-danger rounded-4 mt-4"><i class="bi bi-exclamation-triangle-fill me-2"></i><strong>Password change required.</strong> Set a new password above before using other admin pages.</div>
+                            <?php endif; ?>
+                            <hr class="my-5">
+                            <h5 class="fw-bold mb-3"><i class="bi bi-phone-lock me-2 text-primary"></i>Authenticator App (2FA)</h5>
+                            <?php
+                            $sec29_q = mysqli_query($connection_server, "SELECT two_factor_type, totp_secret FROM sas_vendors WHERE id='" . (int)$get_logged_admin_details['id'] . "' LIMIT 1");
+                            $sec29_row = $sec29_q ? mysqli_fetch_assoc($sec29_q) : array('two_factor_type' => 'none', 'totp_secret' => '');
+                            $sec29_state = (string)($sec29_row['two_factor_type'] ?? 'none');
+                            ?>
+                            <?php if ($sec29_state === 'totp'): ?>
+                                <p class="small text-success fw-bold">Enabled — approvals require this code with your Security PIN.</p>
+                                <form method="post" class="row g-2 align-items-end"><?php echo bc_csrf_field(); ?>
+                                    <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
+                                    <div class="col-md-4"><input name="pin" type="password" maxlength="4" pattern="[0-9]{4}" class="form-control" placeholder="Security PIN" inputmode="numeric" required /></div>
+                                    <div class="col-md-4"><button name="totp-disable" type="submit" class="btn btn-outline-danger rounded-pill fw-bold" onclick="return confirm('Disable authenticator protection?')">Disable authenticator</button></div>
+                                </form>
+                            <?php else: ?>
+<?php bc_totp_setup_widget(); ?>
+<?php endif; ?>
+
                         </div>
                     </div>
                 </div>
 
                 <!-- KYC Tab -->
-                <div class="tab-pane fade" id="tab-kyc">
+                <div class="tab-pane fade <?php echo !empty($bc_kyc_gate) ? 'show active' : ''; ?>" id="tab-kyc">
                     <div class="card shadow-sm border-0 rounded-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Monnify KYC</h5></div>
                         <div class="card-body p-4">
@@ -1531,7 +1814,7 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                                 <i class="bi bi-info-circle-fill fs-3 me-3"></i>
                                 <div class="small">Charges: BVN Verification (₦30), NIN Verification (₦100). Uses your active Monnify payment gateway credentials when Monnify is selected. Name matching is applied on verification.</div>
                             </div>
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="row g-3 mb-4">
                                     <?php if ($admin_identity_provider === 'monnify'): ?>
                                     <div class="col-md-6" id="bank-code-wrap">
@@ -1574,6 +1857,90 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                                 </div>
                                 <button name="update-verification" class="btn btn-primary px-5 rounded-pill fw-bold">Submit KYC</button>
                             </form>
+                            <?php
+                            // §33: enhanced vendor compliance (documents + platform review).
+                            if (function_exists('bc_vendor_kyc_ensure_schema')) bc_vendor_kyc_ensure_schema();
+                            $vkyc_status = (int)($get_logged_admin_details['kyc_status'] ?? 0);
+                            $vkyc_labels = [0 => 'Unverified', 1 => 'Under review', 2 => 'Verified', 3 => 'Rejected'];
+                            $vkyc_badges = [0 => 'secondary', 1 => 'warning', 2 => 'success', 3 => 'danger'];
+                            $vkyc_required = function_exists('bc_vendor_kyc_required_checks') ? bc_vendor_kyc_required_checks() : [];
+                            $vkyc_pending = function_exists('bc_vendor_kyc_pending') ? bc_vendor_kyc_pending($get_logged_admin_details, $vkyc_required) : [];
+                            $vkyc_check_labels = ['bvn' => 'BVN', 'nin' => 'NIN', 'govt_id' => 'Government ID', 'liveliness_picture' => 'Live photo (selfie)', 'liveliness_video' => 'Liveliness video', 'proof_of_address' => 'Proof of address'];
+                            $vkyc_docs = [];
+                            $vkyc_dq = mysqli_query($connection_server, "SELECT * FROM sas_vendor_kyc_documents WHERE vendor_id='" . (int)$get_logged_admin_details['id'] . "' ORDER BY submitted_at DESC");
+                            while ($vkyc_dq && ($vkyc_dr = mysqli_fetch_assoc($vkyc_dq))) $vkyc_docs[] = $vkyc_dr;
+                            ?>
+                            <hr class="my-4">
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                                <h6 class="fw-bold mb-0">Compliance Documents (Enhanced KYC)</h6>
+                                <span class="badge bg-<?php echo $vkyc_badges[$vkyc_status] ?? 'secondary'; ?> px-3 py-2"><?php echo $vkyc_labels[$vkyc_status] ?? 'Unknown'; ?></span>
+                            </div>
+                            <?php if ($vkyc_status === 3 && !empty($get_logged_admin_details['kyc_reject_reason'])): ?>
+                            <div class="alert alert-danger rounded-4 small">Your last submission was rejected: <strong><?php echo htmlspecialchars((string)$get_logged_admin_details['kyc_reject_reason'], ENT_QUOTES, 'UTF-8'); ?></strong>. Please correct it and resubmit.</div>
+                            <?php elseif ($vkyc_status === 1): ?>
+                            <div class="alert alert-warning rounded-4 small mb-3">Your compliance file is complete and <strong>waiting for super-admin review</strong>. Dashboard access unlocks automatically once it is approved.</div>
+                            <?php elseif ($vkyc_status === 2): ?>
+                            <div class="alert alert-success rounded-4 small mb-3">Your compliance verification is approved.</div>
+                            <?php endif; ?>
+                            <?php if ($vkyc_required): ?>
+                            <ul class="list-group rounded-4 mb-4">
+                                <?php foreach ($vkyc_required as $vkyc_check): $vkyc_done = !in_array($vkyc_check, $vkyc_pending, true); ?>
+                                <li class="list-group-item d-flex justify-content-between align-items-center">
+                                    <span><?php echo htmlspecialchars($vkyc_check_labels[$vkyc_check] ?? ucwords(str_replace('_', ' ', $vkyc_check)), ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <?php if ($vkyc_done): ?><span class="badge bg-success">Provided</span><?php else: ?><span class="badge bg-danger">Required</span><?php endif; ?>
+                                </li>
+                                <?php endforeach; ?>
+                            </ul>
+                            <?php endif; ?>
+                            <form method="post" enctype="multipart/form-data" data-kyc-wizard="vendor-kyc"><?php echo bc_csrf_field(); ?>
+                                <?php
+                                    $v_req_govt_id = in_array('govt_id', $vkyc_pending, true);
+                                    $v_req_selfie  = in_array('liveliness_picture', $vkyc_pending, true);
+                                    $v_req_poa     = in_array('proof_of_address', $vkyc_pending, true);
+                                    $v_req_video   = in_array('liveliness_video', $vkyc_pending, true);
+                                    $GLOBALS['bc_live_capture_required_fields'] = [
+                                        'selfie'           => $v_req_selfie,
+                                        'liveliness_video' => $v_req_video,
+                                    ];
+                                ?>
+                                <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="govt_id" data-step-label="Government ID">
+                                    <label class="form-label small fw-bold">Government ID (photo or PDF, max 8 MB)<?php echo $v_req_govt_id ? ' <span class="text-danger">*</span>' : ''; ?></label>
+                                    <input type="file" name="govt_id" accept="image/*,application/pdf" class="form-control rounded-3"<?php echo $v_req_govt_id ? ' required data-kyc-required="1"' : ''; ?>>
+                                </div>
+                                <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="selfie" data-step-label="Live Selfie (Auto)">
+                                    <label class="form-label small fw-bold">Live Photo / Selfie (auto-captures when face is clear, max 512 KB)<?php echo $v_req_selfie ? ' <span class="text-danger">*</span>' : ''; ?></label>
+                                    <?php bc_live_capture_widget('selfie'); ?>
+                                </div>
+                                <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="proof_of_address" data-step-label="Proof of Address">
+                                    <label class="form-label small fw-bold">Proof of Address (photo or PDF, max 8 MB)<?php echo $v_req_poa ? ' <span class="text-danger">*</span>' : ''; ?></label>
+                                    <input type="file" name="proof_of_address" accept="image/*,application/pdf" class="form-control rounded-3"<?php echo $v_req_poa ? ' required data-kyc-required="1"' : ''; ?>>
+                                </div>
+                                <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="liveliness_video" data-step-label="Live Video (Say HI)">
+                                    <label class="form-label small fw-bold">Live Video — look at camera and say &ldquo;HI&rdquo; (max 3 MB)<?php echo $v_req_video ? ' <span class="text-danger">*</span>' : ''; ?></label>
+                                    <?php bc_live_capture_widget('liveliness_video', true); ?>
+                                </div>
+                                <div class="mt-3"><label class="form-label">KYB: Business registration / CAC (image or PDF, max 8 MB)</label><input type="file" name="business_registration" accept="image/*,application/pdf" class="form-control"></div>
+                                <div class="mt-3"><label class="form-label">KYB: Beneficial ownership document (image or PDF, max 8 MB)</label><input type="file" name="beneficial_ownership" accept="image/*,application/pdf" class="form-control"></div>
+                                <p class="small text-muted">Business evidence is reviewed by platform compliance. Uploading does not prove registration or grant financial product eligibility.</p>
+                                <button name="upload-vendor-kyc-doc" class="btn btn-outline-primary px-5 rounded-pill fw-bold mt-3">Upload Documents</button>
+                            </form>
+                            <script src="../asset/bc-kyc-wizard.js" defer></script>
+                            <?php if ($vkyc_docs): ?>
+                            <div class="table-responsive mt-4">
+                                <table class="table table-sm align-middle">
+                                    <thead><tr><th>Document</th><th>Submitted</th><th>Status</th></tr></thead>
+                                    <tbody>
+                                    <?php foreach ($vkyc_docs as $vkyc_doc): ?>
+                                        <tr>
+                                            <td><?php echo htmlspecialchars($vkyc_check_labels[$vkyc_doc['doc_type']] ?? $vkyc_doc['doc_type'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                            <td><?php echo htmlspecialchars((string)$vkyc_doc['submitted_at'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                            <td><span class="badge bg-<?php echo $vkyc_doc['status'] === 'approved' ? 'success' : ($vkyc_doc['status'] === 'rejected' ? 'danger' : 'warning'); ?>"><?php echo htmlspecialchars(ucfirst((string)$vkyc_doc['status']), ENT_QUOTES, 'UTF-8'); ?></span></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <?php endif; ?>
                             <?php if ($admin_identity_provider === 'monnify'): ?>
                             <script>
                             (function(){
@@ -1610,7 +1977,7 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                                 </div>
                                 <span class="badge bg-<?php echo $license_status_class; ?> py-2 px-3 fw-semibold"><?php echo $license_status_label; ?></span>
                             </div>
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="row g-3 mb-4">
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold">License Code</label>
@@ -1642,7 +2009,7 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                     <div class="card shadow-sm border-0 rounded-4 mb-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Payment Order Limits</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="row g-3">
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold">MINIMUM FUNDING (₦)</label>
@@ -1661,7 +2028,7 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                     <div class="card shadow-sm border-0 rounded-4 mb-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Withdrawal Settings</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <?php $global_min = 100; // Minimal default ?>
                                 <div class="row g-3">
                                     <div class="col-md-4">
@@ -1687,27 +2054,27 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                     <div class="card shadow-sm border-0 rounded-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Manual Funding Bank Details</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="row g-3">
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold">ACCOUNT NAME</label>
-                                        <input name="name" type="text" value="<?php echo $get_admin_payment_details['account_name']; ?>" class="form-control" required />
+                                        <input name="name" type="text" value="<?php echo htmlspecialchars($get_admin_payment_details['account_name'] ?? '', ENT_QUOTES); ?>" class="form-control" required />
                                     </div>
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold">BANK NAME</label>
-                                        <input name="bank" type="text" value="<?php echo $get_admin_payment_details['bank_name']; ?>" class="form-control" required />
+                                        <input name="bank" type="text" value="<?php echo htmlspecialchars($get_admin_payment_details['bank_name'] ?? '', ENT_QUOTES); ?>" class="form-control" required />
                                     </div>
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold">ACCOUNT NUMBER</label>
-                                        <input name="number" type="text" value="<?php echo $get_admin_payment_details['account_number']; ?>" class="form-control" required />
+                                        <input name="number" type="text" value="<?php echo htmlspecialchars($get_admin_payment_details['account_number'] ?? '', ENT_QUOTES); ?>" class="form-control" required />
                                     </div>
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold">CONTACT PHONE NUMBER</label>
-                                        <input name="phone" type="text" value="<?php echo $get_admin_payment_details['phone_number']; ?>" class="form-control" required />
+                                        <input name="phone" type="text" value="<?php echo htmlspecialchars($get_admin_payment_details['phone_number'] ?? '', ENT_QUOTES); ?>" class="form-control" required />
                                     </div>
                                     <div class="col-md-6">
                                         <label class="form-label small fw-bold">CHARGES (₦)</label>
-                                        <input name="charges" type="number" value="<?php echo $get_admin_payment_details['amount_charged']; ?>" class="form-control" required />
+                                        <input name="charges" type="number" value="<?php echo htmlspecialchars($get_admin_payment_details['amount_charged'] ?? '', ENT_QUOTES); ?>" class="form-control" required />
                                     </div>
                                 </div>
                                 <button name="update-bank-details" class="btn btn-primary mt-4 px-5 rounded-pill fw-bold">Update Bank Info</button>
@@ -1718,6 +2085,9 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
 
                 <!-- Security Tab -->
                 <div class="tab-pane fade" id="tab-security">
+                    <?php bc_enrollment_policy_form(false, (int)$get_logged_admin_details['id']); ?>
+                    <?php bc_action_policy_form(false,$get_logged_admin_details); bc_question_policy_form($get_logged_admin_details); ?>
+                    <script src="../asset/bc-admin-wallet.js"></script>
                     <div class="card shadow-sm border-0 rounded-4 mb-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0 text-primary"><i class="bi bi-info-circle me-2"></i>Google Client ID Setup Guide</h5></div>
                         <div class="card-body p-4">
@@ -1772,7 +2142,7 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                     <div class="card shadow-sm border-0 rounded-4 mb-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Platform Security Settings</h5></div>
                         <div class="card-body p-4">
-                            <form method="post">
+                            <form method="post"><?php echo bc_csrf_field(); ?>
                                 <div class="mb-4">
                                     <div class="form-check form-switch mb-3">
                                         <input class="form-check-input" type="checkbox" name="force-pin" id="forcePin" <?php echo $get_logged_admin_details['force_security_pin'] ? 'checked' : ''; ?>>
@@ -1884,13 +2254,13 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                                     <p class="text-muted small">Demo mode snapshots the locked site settings, APIs, service controls, vendor settings and templates. Testers may change them temporarily; switching back to Production restores the snapshot.</p>
                                     <?php if (!bc_demo_has_lock_key($connection_server)): ?>
                                         <div class="alert alert-warning small">Set the security lock key before changing Demo/Production mode. This key is separate from your login password and is required to restore Production.</div>
-                                        <form method="post" class="row g-2">
+                                        <form method="post" class="row g-2"><?php echo bc_csrf_field(); ?>
                                             <div class="col-md-5"><input type="password" name="demo_lock_key" class="form-control" minlength="10" placeholder="New security lock key" required></div>
                                             <div class="col-md-5"><input type="password" name="demo_lock_key_confirm" class="form-control" minlength="10" placeholder="Confirm lock key" required></div>
                                             <div class="col-md-2"><button name="set-demo-lock-key" class="btn btn-warning w-100 fw-bold">Save Key</button></div>
                                         </form>
                                     <?php else: ?>
-                                        <form method="post" class="row g-2 align-items-end">
+                                        <form method="post" class="row g-2 align-items-end"><?php echo bc_csrf_field(); ?>
                                             <div class="col-md-3"><label class="form-label small fw-bold">CURRENT MODE</label><div class="form-control bg-light fw-bold text-uppercase"><?php echo htmlspecialchars($demo_state['mode']); ?></div></div>
                                             <div class="col-md-3"><label class="form-label small fw-bold">CHANGE TO</label><select name="demo_mode" class="form-select"><option value="demo" <?php echo $demo_state['mode'] === 'demo' ? 'selected' : ''; ?>>Demo</option><option value="production" <?php echo $demo_state['mode'] === 'production' ? 'selected' : ''; ?>>Production</option></select></div>
                                             <div class="col-md-4"><label class="form-label small fw-bold">SECURITY LOCK KEY</label><input type="password" name="demo_lock_key" class="form-control" placeholder="Enter lock key" required></div>
@@ -1909,11 +2279,12 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">System Cronjobs For Automation</h5></div>
                         <div class="card-body p-4">
                             <div class="mb-3">
-                                <label class="form-label small fw-bold text-muted text-uppercase">Cron Requery URL</label>
+                                <label class="form-label small fw-bold text-muted text-uppercase">Automated Requery — Working Cron Schedule</label>
                                 <div class="input-group">
-                                    <input type="text" value="<?php echo $web_http_host . "/automated-cron-requery.php"; ?>" class="form-control bg-light" readonly />
+                                    <input type="text" value="* * * * * /bin/sh <?php echo htmlspecialchars(escapeshellarg(dirname(__DIR__) . '/cron/run_requery_queue.sh'), ENT_QUOTES, 'UTF-8'); ?>" class="form-control bg-light" readonly />
                                     <button class="btn btn-outline-secondary" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.value)"><i class="bi bi-clipboard"></i></button>
                                 </div>
+                                <p class="small text-muted mt-1">Full crontab line shown above. In cPanel use * in all five schedule fields and paste only the /bin/sh command into Command. For Terminal checks, omit the five schedule fields and run the command with <code>--check</code> in Terminal and confirm <code>"ready":true</code>. The launcher verifies PHP CLI and writes <code>logs/requery_queue.log</code>; detailed results are in <code>logs/requery_queue_report.log</code>. Replace any old URL/PHP-CGI requery entry; do not run duplicate schedules.</p>
                             </div>
 
                             <div class="mb-3">
@@ -1978,7 +2349,7 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
                                 </div>
                                 <div class="small text-muted mt-1">This key is auto-generated and unique to your platform — keep it private; anyone with it could trigger your outbound mail queue.</div>
 
-                                <form method="post" class="d-flex align-items-end gap-2 mt-3" style="max-width: 320px;">
+                                <form method="post" class="d-flex align-items-end gap-2 mt-3" style="max-width: 320px;"><?php echo bc_csrf_field(); ?>
                                     <div class="flex-grow-1">
                                         <label class="form-label small fw-bold text-muted text-uppercase mb-1">Emails Per Run</label>
                                         <input type="number" name="mail_queue_batch_size" min="1" max="100" value="<?php echo (int)$mail_queue_batch_size; ?>" class="form-control form-control-sm" />
@@ -1998,6 +2369,7 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
 
                             <div class="mb-1">
                                 <label class="form-label small fw-bold text-muted text-uppercase d-block">System Tools & Maintenance</label>
+                                <a href="RetiredProviderRepair.php" class="btn btn-outline-danger btn-sm">Retired Provider Database Repair</a>
                                 <a href="cleanup_platform.php" target="_blank" class="btn btn-outline-primary btn-sm rounded-pill fw-bold px-4 py-2 mt-1">
                                     <i class="bi bi-trash-fill me-1"></i> Launch Platform Cleanup Utility
                                 </a>
@@ -2038,8 +2410,10 @@ $get_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? 
       </div>
     </section>
 
-    <?php include ("../func/bc-admin-footer.php"); ?>
+    
 
-</body>
 
-</html>
+
+
+
+<?php bc_adm_foot(array("area" => "admin")); ?>

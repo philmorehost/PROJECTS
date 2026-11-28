@@ -1,4 +1,18 @@
 <?php
+// §35: cron endpoints must never be web-invokable — CLI, or the cron secret
+// (same bc_get_or_create_cron_secret() pattern as process_mail_queue.php).
+// Without this, anyone could trigger provider deactivation, AI mailings and
+// report generation — and their cost — with one anonymous GET.
+if (PHP_SAPI !== 'cli') {
+    require_once __DIR__ . '/../func/bc-connect.php';
+    $bc_cron_given = (string)($_GET['key'] ?? '');
+    if (!function_exists('bc_get_or_create_cron_secret') || $bc_cron_given === '' || !hash_equals(bc_get_or_create_cron_secret($connection_server), $bc_cron_given)) {
+        http_response_code(403);
+        exit('Forbidden');
+    }
+    unset($bc_cron_given);
+}
+
 /**
  * AI Weekly Health Scan & Enhancement Plan — DGV7.0 AI Edition
  * Schedule: weekly (recommended) → 0 8 * * 1   (every Monday 08:00)
@@ -55,6 +69,8 @@ function weekly_truncate(string $s, int $len): string {
 
 /** Send an HTML report to the admin. Uses the platform mailer when available. */
 function weekly_send_report_email(string $to, string $subject, string $html): bool {
+    require_once __DIR__ . '/../func/email-design.php';
+    $html = mailDesignTemplate($subject, $html, array(), false);
     $headers = "MIME-Version: 1.0\r\nContent-type:text/html;charset=UTF-8\r\n";
     if (function_exists('customBCMailSender')) {
         return (bool)@customBCMailSender('', $to, $subject, $html, $headers, true);

@@ -1,4 +1,7 @@
 <?php
+require_once __DIR__ . '/bc-secure-session.php';
+require_once __DIR__ . '/bc-php-compat.php';
+
 if (isset($_SERVER["HTTPS"]) && ($_SERVER["HTTPS"] == "on")) {
     $web_http_host = "https://" . $_SERVER["HTTP_HOST"];
 } else {
@@ -7,7 +10,7 @@ if (isset($_SERVER["HTTPS"]) && ($_SERVER["HTTPS"] == "on")) {
 
 // Standardize session_start across the platform
 if (session_status() === PHP_SESSION_NONE) {
-    session_start();
+    bc_secure_session_start();
 }
 
 include_once(__DIR__ . "/bc-connect.php");
@@ -20,7 +23,7 @@ if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === tr
 
 if (!$connection_server) {
     if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/bc-admin/Error.php", "/index.php"))) {
-        header("Location: /bc-admin/Error.php");
+        header("Location: /bc-admin/Error.php?reason=db");
         exit();
     }
 }
@@ -32,38 +35,66 @@ include_once(__DIR__ . "/bc-security.php"); // DGV6.90 AI Edition — Security u
 if ($connection_server) {
     // Branch DG6.7 Optimization: Only run migrations if not already done in current session
     // This significantly improves site-wide page load speeds by skipping redundant DB structural checks.
-    if (!isset($_SESSION['migrations_completed_version']) || $_SESSION['migrations_completed_version'] !== '6.9.1') {
+    // §45: one migration marker shared with the web + super-admin bootstraps
+    // (bc_migrations_current in func/bc-security.php) — per-area session values
+    // made every area switch re-run the 500+-statement migration file.
+    if (!bc_migrations_current()) {
         include_once(__DIR__ . "/bc-tables.php");
         include_once(__DIR__ . "/bc-email-templates.php");
-        $_SESSION['migrations_completed_version'] = '6.9.1';
+        bc_migrations_mark_done();
     }
 
     $get_all_super_admin_site_details_query = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_site_details LIMIT 1");
     $get_all_super_admin_site_details = ($get_all_super_admin_site_details_query && mysqli_num_rows($get_all_super_admin_site_details_query) > 0) ? mysqli_fetch_array($get_all_super_admin_site_details_query) : null;
 
-    $checkmate_super_admin_table_exists = mysqli_query($connection_server, "SELECT * FROM sas_super_admin");
+    // Every back-office page prints its <title> from this row. When the row has not been
+    // seeded yet the value must still be an array, or each of those pages emits
+    // "Trying to access array offset on null".
+    if (!is_array($get_all_super_admin_site_details)) {
+        $get_all_super_admin_site_details = array('site_title' => 'Admin Panel', 'site_desc' => 'Admin Panel');
+    }
+    // §46: the vendor's own website details (sas_site_details) so the back
+    // office brand shows the Site Name THIS vendor set in Account Settings.
+    // Session-cached for 60s, same pattern as the web bootstrap.
+    $bc_admin_site_vid = function_exists('resolveVendorID') ? (int)resolveVendorID() : 0;
+    if ($bc_admin_site_vid > 0 && $connection_server) {
+        if (!isset($_SESSION['admin_site_details_cache']) || (int)($_SESSION['admin_site_details_vid'] ?? 0) !== $bc_admin_site_vid || (time() - (int)($_SESSION['admin_site_details_time'] ?? 0) > 60)) {
+            $bc_admin_site_q = mysqli_query($connection_server, "SELECT * FROM sas_site_details WHERE vendor_id='$bc_admin_site_vid' LIMIT 1");
+            $bc_admin_site_row = $bc_admin_site_q ? mysqli_fetch_array($bc_admin_site_q) : null;
+            if (is_array($bc_admin_site_row)) {
+                $_SESSION['admin_site_details_cache'] = $bc_admin_site_row;
+                $_SESSION['admin_site_details_vid'] = $bc_admin_site_vid;
+                $_SESSION['admin_site_details_time'] = time();
+                $get_all_site_details = $bc_admin_site_row;
+            }
+        } elseif (isset($_SESSION['admin_site_details_cache'])) {
+            $get_all_site_details = $_SESSION['admin_site_details_cache'];
+        }
+    }
+
+
+    $checkmate_super_admin_table_exists = mysqli_query($connection_server, "SELECT id FROM sas_super_admin LIMIT 1");
     if ($checkmate_super_admin_table_exists && mysqli_num_rows($checkmate_super_admin_table_exists) >= 1) {
         //Admin To Vendor Login Method
-        if (isset($_GET["logVendorAdmin"]) && !empty($_GET["logVendorAdmin"])) {
-            $getLogVendorAdmin = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["logVendorAdmin"])));
-            $decode_vendors_auth_login_text = base64_decode($getLogVendorAdmin);
-            $exp_decode_vendors_auth_login_text = array_filter(explode(":", trim($decode_vendors_auth_login_text)));
-            $vendors_auth_email = trim($exp_decode_vendors_auth_login_text[0]);
-            $vendors_auth_pass = base64_decode(trim($exp_decode_vendors_auth_login_text[1]));
-            if (!empty($vendors_auth_email) && !empty($vendors_auth_pass)) {
-                $select_vendor_from_table = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE email='" . $vendors_auth_email . "' && password='" . $vendors_auth_pass . "'");
-                if (mysqli_num_rows($select_vendor_from_table) == 1) {
-                    $_SESSION["admin_session"] = $vendors_auth_email;
-                    $_SESSION["spadmin_vendor_auth"] = true;
-                    $getRedirectUrl = isset($_GET["redirectAdminTo"]) ? mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["redirectAdminTo"]))) : "";
-                    if (!empty($getRedirectUrl)) {
-                        header("Location: /bc-admin/" . $getRedirectUrl);
-                    } else {
-                        header("Location: /bc-admin/Dashboard.php");
-                    }
-                    exit();
+        // One-time token only. The old ?logVendorAdmin=base64(email:base64(password)) handed the
+        // vendor's real password to anyone who saw the URL. bc_consume_vendor_login_token() rejects
+        // anything that is not a live, unused, 64-hex token minted for one vendor.
+        if (isset($_GET["logVendorToken"]) && !empty($_GET["logVendorToken"])) {
+            $vendor_login_row = bc_consume_vendor_login_token((string)$_GET["logVendorToken"]);
+            if ($vendor_login_row) {
+                session_regenerate_id(true);
+                $_SESSION["admin_session"] = $vendor_login_row["email"];
+                bc_browser_binding_stamp('vendor',$vendor_login_row);bc_auth_epoch_stamp();
+                $_SESSION["spadmin_vendor_auth"] = true;
+                $getRedirectUrl = isset($_GET["redirectAdminTo"]) ? mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["redirectAdminTo"]))) : "";
+                if (!empty($getRedirectUrl)) {
+                    header("Location: /bc-admin/" . $getRedirectUrl);
+                } else {
+                    header("Location: /bc-admin/Dashboard.php");
                 }
+                exit();
             }
+            $_SESSION["product_purchase_response"] = "This login link is invalid or has expired.";
         }
 
         if (bc_is_temporary_vendor_host() && !bc_temporary_vendor_admin_session_is_valid()) {
@@ -91,9 +122,109 @@ if ($connection_server) {
                 }
                 // Auto-release expired brute-force auto-blocks so blocked admins aren't stuck after the block window.
                 bc_release_expired_blocks($email, $_SERVER['REMOTE_ADDR'] ?? '', $vid);
-                $get_logged_admin_query = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vid' && email='$email' LIMIT 1");
-                if (mysqli_num_rows($get_logged_admin_query) == 1) {
-                    $get_logged_admin_details = mysqli_fetch_array($get_logged_admin_query);
+                $bc_fresh_actor = ($GLOBALS['bc_enrollment_role'] ?? '') === 'vendor' ? ($GLOBALS['bc_enrollment_actor'] ?? null) : null;
+                // Auto-release may have changed a blocked row since the shared guard read it.
+                if (!empty($bc_fresh_actor['is_blocked']) || ($bc_fresh_actor && (string)$bc_fresh_actor['email'] !== (string)$_SESSION['admin_session'])) $bc_fresh_actor = null;
+                $get_logged_admin_details = $bc_fresh_actor ?: bc_q_row("SELECT * FROM sas_vendors WHERE id='$vid' && email='$email' LIMIT 1");
+                if ($get_logged_admin_details) {
+                    bc_browser_binding_enforce('vendor',$get_logged_admin_details);
+
+                    // An expired account has exactly one operational destination.
+                    // Check the authenticated vendor too (including platform-host logins).
+                    if (bc_vendor_subscription_expired($get_logged_admin_details)
+                        && (int)$get_logged_admin_details['status'] === 1
+                        && (int)$get_logged_admin_details['is_blocked'] === 0) {
+                        if (function_exists('bc_auth_epoch_session_ok') && !bc_auth_epoch_session_ok()) {
+                            session_destroy();
+                            header('Location: /bc-admin/Login.php');
+                            exit();
+                        }
+                        $css_style_template_location = "/cssfile/template/bc-style-template-1.css";
+                        $vendor_primary_color = "#287bff";
+                        if (isset($select_vendor_table["id"])) {
+                            $select_vendor_style_template = mysqli_query($connection_server, "SELECT template_name, primary_color FROM sas_vendor_style_templates WHERE vendor_id='" . (int)$select_vendor_table["id"] . "' LIMIT 1");
+                            if ($select_vendor_style_template && mysqli_num_rows($select_vendor_style_template) >= 1) {
+                                $get_vendor_style_template = mysqli_fetch_array($select_vendor_style_template);
+                                $style_template_name = $get_vendor_style_template["template_name"] ?? "";
+                                if (!empty($style_template_name)) {
+                                    $style_template_location = "/cssfile/template/" . $style_template_name;
+                                    if (file_exists($_SERVER['DOCUMENT_ROOT'] . $style_template_location)) {
+                                        $css_style_template_location = $style_template_location;
+                                    }
+                                }
+                                $cand_color = (string)($get_vendor_style_template["primary_color"] ?? "");
+                                if (preg_match('/^#[0-9a-fA-F]{6}$/', $cand_color)) {
+                                    $vendor_primary_color = $cand_color;
+                                }
+                            }
+                        }
+                        $GLOBALS['bc_vendor_is_expired'] = true;
+                        header('Cache-Control: no-store');
+                        if (($_SERVER['SCRIPT_NAME'] ?? '') !== '/bc-admin/RenewSubscription.php') {
+                            header('Location: /bc-admin/RenewSubscription.php');
+                            exit();
+                        }
+                        // Do not let billing, KYC or enrolment redirects trap renewal.
+                        return;
+                    }
+                    // §29: a forced password change confines the admin session to
+                    // Account Settings until a new password is set.
+                    $sec29_admin_confined = function_exists('bc_password_change_required') && bc_password_change_required($get_logged_admin_details);
+                    if ($sec29_admin_confined) {
+                        $sec29_script = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
+                        // §44: the confinement target + logout must stay reachable, and while
+                        // confined the later redirect gates (expiry, overdue billing) are
+                        // suppressed — otherwise they bounce the admin between pages forever.
+                        if (!in_array($sec29_script, array('AccountSettings.php', 'admin-logout.php', 'logout.php'), true)) {
+                            header('Location: /bc-admin/AccountSettings.php?force_password=1');
+                            exit();
+                        }
+                    }
+                    // §33: SAAS platform may force Google Authenticator on every
+                    // vendor. Until the vendor enrols, confine the session to
+                    // Account Settings (same pattern as a forced password change).
+                    if (!isset($_SESSION["spadmin_vendor_auth"])) {
+                        if (!function_exists('bc_is_saas_edition') && file_exists(__DIR__ . '/bc-edition.php')) {
+                            include_once(__DIR__ . '/bc-edition.php');
+                        }
+                        if (function_exists('bc_is_saas_edition') && bc_is_saas_edition()) {
+                            // Shared request memo contains force_vendor_totp; no duplicate options read.
+                            $sec33_force_totp = bc_enrollment_policy((int)$get_logged_admin_details['id'])['vendor'] ? '1' : '0';
+                            $sec33_admin_confined = ($sec33_force_totp === '1' && (string)($get_logged_admin_details['two_factor_type'] ?? 'none') !== 'totp');
+                            if (!empty($sec33_admin_confined)) {
+                                $sec33_script = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
+                                if ($sec33_script !== 'AccountSettings.php') {
+                                    header('Location: /bc-admin/AccountSettings.php?force_totp=1');
+                                    exit();
+                                }
+                            }
+                        }
+                    }
+                    $bc_admin_confined = !empty($sec29_admin_confined) || !empty($sec33_admin_confined);
+                    // §33: platform "logout all sessions" epoch check.
+                    if (function_exists('bc_auth_epoch_session_ok') && !bc_auth_epoch_session_ok()) {
+                        session_destroy();
+                        header("Location: /bc-admin/Login.php");
+                        exit();
+                    }
+                    if (!isset($_SESSION["spadmin_vendor_auth"]) && function_exists('bc_web_session_touch_and_check') && !bc_web_session_touch_and_check('vendor', $get_logged_admin_details)) {
+                        $_SESSION = array();
+                        if (session_status() === PHP_SESSION_ACTIVE) session_destroy();
+                        header("Location: /bc-admin/Login.php");
+                        exit();
+                    }
+
+                    // §35: URL probe inspection — a signed-in vendor scanning for
+                    // traversal/SQLi/code paths is scored by the abuse guard; the
+                    // moment it auto-suspends the vendor, this session dies too.
+                    if (function_exists('bc_abuse_inspect_request')
+                        && bc_abuse_inspect_request((int)$get_logged_admin_details['id'], 'vendor', (string)$get_logged_admin_details['id']) === 'suspended') {
+                        session_destroy();
+                        header("Location: /bc-admin/Login.php");
+                        exit();
+                    }
+
+
                     // Repair missing and legacy short portal hashes. Existing 32-character MD5
                     // values are intentionally rotated: portal links are bearer credentials and
                     // only high-entropy random tokens are safe to expose.
@@ -106,7 +237,7 @@ if ($connection_server) {
                     if (($get_logged_admin_details["status"] == 1 && $get_logged_admin_details["is_blocked"] == 0) || (isset($_SESSION["spadmin_vendor_auth"]))) {
                         // Check for vendor expiry
                         $is_expired = false;
-                        if ($get_logged_admin_details["expiry_date"] && strtotime($get_logged_admin_details["expiry_date"]) < time()) {
+                        if (bc_vendor_subscription_expired($get_logged_admin_details)) {
                             $is_expired = true;
                         }
 
@@ -114,7 +245,7 @@ if ($connection_server) {
                             header("Location: /bc-admin/Dashboard.php");
                             exit();
                         } else {
-                            if ($is_expired && !isset($_SESSION["spadmin_vendor_auth"])) {
+                            if ($is_expired && !isset($_SESSION["spadmin_vendor_auth"]) && empty($bc_admin_confined)) {
                                 if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/bc-admin/RenewSubscription.php", "/admin-logout.php", "/web/LockoutResolution.php"))) {
                                     header("Location: /bc-admin/RenewSubscription.php");
                                     exit();
@@ -126,7 +257,7 @@ if ($connection_server) {
                             // regardless of the force_vendor_pin toggle, since an admin with no PIN
                             // set has no way to prove identity and unblock themselves if the
                             // brute-force system locks them out. Flag-only (no redirect): a blocking
-                            // modal (func/bc-admin-header.php) prompts for it on whatever page the
+                            // modal (func/bc-plate-admin.php) prompts for it on whatever page the
                             // admin is already on. Exempt super-admin-as-vendor impersonation sessions.
                             $GLOBALS['bc_admin_needs_pin'] = empty($get_logged_admin_details["security_pin"]) && !isset($_SESSION["spadmin_vendor_auth"]);
 
@@ -152,7 +283,7 @@ if ($connection_server) {
 
                             if (($_SESSION['billing_has_overdue'] ?? false) === true) {
                                 $_SESSION["product_purchase_response"] = "Dear " . ucwords($get_logged_admin_details["firstname"]) . ", kindly note that there are outstanding bills on your account. Please settle them at your earliest convenience to avoid service disruptions. Thank you.";
-                                if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/bc-admin/Dashboard.php"))) {
+                                if (empty($bc_admin_confined) && !in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/bc-admin/Dashboard.php"))) {
                                     header("Location: /bc-admin/Dashboard.php");
                                     exit();
                                 }
@@ -168,7 +299,8 @@ if ($connection_server) {
                                 $config_kyc_verification_status_array_value = array();
                                 $forced_kyc_configs = ["bvn", "nin", "liveliness_video", "liveliness_picture", "govt_id", "proof_of_address"];
                                 foreach ($forced_kyc_configs as $config_verification_name) {
-                                    $config_get_verification_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_super_admin_kyc_verifications WHERE verification_name='$config_verification_name'"));
+                                    $config_get_verification_details_q = @mysqli_query($connection_server, "SELECT * FROM sas_super_admin_kyc_verifications WHERE verification_name='$config_verification_name'");
+                                    $config_get_verification_details = $config_get_verification_details_q ? mysqli_fetch_array($config_get_verification_details_q) : null;
                                     if ($config_get_verification_details && $config_get_verification_details["status"] == 1) {
                                         $config_kyc_verification_status_array_value[] = ucwords(str_replace("_", " ", $config_verification_name));
                                     }
@@ -176,18 +308,21 @@ if ($connection_server) {
 
                                 $admin_kyc_status = (int)($get_logged_admin_details["kyc_status"] ?? 0);
                                 if ($global_force_kyc == 1 && count($config_kyc_verification_status_array_value) > 0 && $admin_kyc_status != 2) {
-                                    $_SESSION["product_purchase_response"] = "Dear " . ucwords($get_logged_admin_details["firstname"]) . ", To comply with CBN regulations and unlock all platform features.<br>Please complete your identity verification (" . implode(", ", $config_kyc_verification_status_array_value) . ") securely.<br>Your information is treated confidentially.";
-                                    if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/bc-admin/AccountSettings.php", "/bc-admin/Fund.php", "/bc-admin/SelfSubmitPayment.php", "/bc-admin/SelfPaymentOrders.php"))) {
-                                        header("Location: /bc-admin/AccountSettings.php");
+                                    $GLOBALS['bc_vendor_kyc_locked'] = true;
+                                    $_SESSION["product_purchase_response"] = $admin_kyc_status === 1
+                                        ? "Dear " . ucwords($get_logged_admin_details["firstname"]) . ", your Vendor KYC/KYB file is currently under Super Admin review. Full admin console access unlocks automatically once approved."
+                                        : "Dear " . ucwords($get_logged_admin_details["firstname"]) . ", To comply with CBN regulations and unlock all platform features.<br>Please complete your identity verification (" . implode(", ", $config_kyc_verification_status_array_value) . ") securely.<br>Your information is treated confidentially.";
+                                    if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/bc-admin/AccountSettings.php"))) {
+                                        header("Location: /bc-admin/AccountSettings.php#tab-kyc");
                                         exit();
                                     }
                                 }
                             }
                         }
                         alterVendor($get_logged_admin_details["id"], "last_login", date('Y-m-d H:i:s'));
-                        $create_select_sas_daily_purchase_tracker = mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
-                        if (mysqli_num_rows($create_select_sas_daily_purchase_tracker) == 0) {
-                            mysqli_query($connection_server, "INSERT INTO sas_daily_purchase_limit (vendor_id, `limit`) VALUES ('" . $get_logged_admin_details["id"] . "', '5')");
+                        $create_select_sas_daily_purchase_tracker = @mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
+                        if ($create_select_sas_daily_purchase_tracker && mysqli_num_rows($create_select_sas_daily_purchase_tracker) == 0) {
+                            @mysqli_query($connection_server, "INSERT INTO sas_daily_purchase_limit (vendor_id, `limit`) VALUES ('" . $get_logged_admin_details["id"] . "', '5')");
                         }
                     } else {
                         header("Location: /admin-logout.php");
@@ -226,8 +361,8 @@ if ($connection_server) {
 $css_style_template_location = "/cssfile/template/bc-style-template-1.css";
 $vendor_primary_color = "#287bff";
 if (isset($select_vendor_table["id"])) {
-    $select_vendor_style_template = mysqli_query($connection_server, "SELECT * FROM sas_vendor_style_templates WHERE vendor_id='" . $select_vendor_table["id"] . "'");
-    if (mysqli_num_rows($select_vendor_style_template) == 1) {
+    $select_vendor_style_template = mysqli_query($connection_server, "SELECT * FROM sas_vendor_style_templates WHERE vendor_id='" . (int)$select_vendor_table["id"] . "' LIMIT 1");
+    if ($select_vendor_style_template && mysqli_num_rows($select_vendor_style_template) >= 1) {
         $get_vendor_style_template = mysqli_fetch_array($select_vendor_style_template);
         $style_template_name = $get_vendor_style_template["template_name"];
         if (!empty($style_template_name)) {
@@ -236,6 +371,9 @@ if (isset($select_vendor_table["id"])) {
                 $css_style_template_location = $style_template_location;
             }
         }
-        $vendor_primary_color = $get_vendor_style_template["primary_color"] ?? "#287bff";
+        $cand_color = (string)($get_vendor_style_template["primary_color"] ?? "");
+        if (preg_match('/^#[0-9a-fA-F]{6}$/', $cand_color)) {
+            $vendor_primary_color = $cand_color;
+        }
     }
 }

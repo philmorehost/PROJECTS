@@ -6,7 +6,7 @@ object Constants {
 
     // Shared Prefs keys
     const val PREF_NAME = "jikabiz_secure_prefs"
-    const val KEY_API_KEY = "api_key"
+    const val KEY_API_KEY = "app_session_token_v2"
     const val KEY_IS_LOGGED_IN = "is_logged_in"
     const val KEY_USERNAME = "username"
     const val KEY_FIRSTNAME = "firstname"
@@ -30,6 +30,15 @@ object Constants {
     const val KEY_HAS_SECURITY_QUEST = "has_security_quest"
     const val LOCK_TIMEOUT_MINUTES = 5L
 
+    // Sequential security onboarding & biometric re-entry
+    const val KEY_TOTP_REQUIRED = "totp_required"
+    const val KEY_TOTP_ENABLED = "totp_enabled"
+    const val KEY_SECURITY_QUEST_REQUIRED = "security_quest_required"
+    const val KEY_SECURITY_QUEST_SET = "security_quest_set"
+    const val KEY_BIOMETRIC_SESSION_TOKEN = "biometric_session_token"
+    const val KEY_BIOMETRIC_USERNAME = "biometric_username"
+    const val KEY_BIOMETRIC_PROMPT_SHOWN = "biometric_prompt_shown"
+
     // Notification
     const val CHANNEL_BULK = "bulk_transactions"
     const val WORK_BULK_POLL = "bulk_poll_work"
@@ -41,4 +50,6 @@ object Constants {
 
     // Service Control
     const val KEY_ENABLED_SERVICES = "enabled_services"
+    const val KEY_REGISTRATION_ENABLED = "site_registration_enabled"
+    const val KEY_PASSWORD_RESET_ENABLED = "site_password_reset_enabled"
 }

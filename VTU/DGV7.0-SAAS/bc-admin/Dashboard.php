@@ -1,5 +1,13 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
     include("../func/bc-admin-config.php");
+
+    // Edition marker (this file is shared byte-for-byte between the trees):
+    // a standalone install has no platform wallet to fund, so its hero drops
+    // the Add Funds CTA and the SAAS add-on store.
+    if (!function_exists("bc_is_saas_edition") && is_file(__DIR__ . "/../func/bc-edition.php")) include_once(__DIR__ . "/../func/bc-edition.php");
+    $bc_is_saas_ed = function_exists("bc_is_saas_edition") ? bc_is_saas_edition() : true;
     
     $select_vendor_super_admin_status_message = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_status_messages");
     if(mysqli_num_rows($select_vendor_super_admin_status_message) == 1){
@@ -280,131 +288,136 @@
 		
 	}
 ?>
-<!DOCTYPE html>
-<head>
-    <title>Admin Dashboard | <?php echo $get_all_super_admin_site_details["site_title"] ?? 'Vendor Dashboard'; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="<?php echo substr($get_all_super_admin_site_details["site_desc"] ?? '', 0, 160); ?>" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-    
-      <!-- Vendor CSS Files -->
-  <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-  <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-
-  <!-- Template Main CSS File -->
-  <link href="../assets-2/css/style.css" rel="stylesheet">
-    <style>
-    .balance-hero {
-        background: linear-gradient(135deg, <?php echo $vendor_primary_color; ?> 0%, <?php echo $vendor_primary_color; ?>cc 100%);
-        border-radius: 1.25rem;
-        color: white;
-        padding: 2rem;
-        position: relative;
-        overflow: hidden;
-        margin-bottom: 1.5rem;
-        border: none;
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php"); bc_adm_head("Dashboard | " . $get_all_super_admin_site_details["site_title"]); ?>
+<style>
+    /* Dashboard — fintech redesign v4 (2026-11): premium hero + glass metrics
+       on the admin shell tokens. Queries, handlers and JS contracts unchanged. */
+    .ad2-hero {
+        position: relative; overflow: hidden; color: #fff; border-radius: 28px;
+        padding: 2.2rem; margin-bottom: 1.5rem; isolation: isolate;
+        background:
+            radial-gradient(680px 320px at 88% -10%, color-mix(in srgb, var(--brand) 58%, transparent), transparent 62%),
+            radial-gradient(460px 260px at -5% 115%, color-mix(in srgb, var(--brand) 34%, transparent), transparent 58%),
+            linear-gradient(128deg, #0a111f 0%, #101c33 52%, color-mix(in srgb, var(--brand-dark, var(--brand)) 62%, #0a111f) 100%);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 0 1px rgba(255,255,255,.06), 0 28px 50px -22px rgba(2,6,23,.75);
     }
-    .balance-hero::after {
-        content: '';
-        position: absolute;
-        top: -20%;
-        right: -10%;
-        width: 300px;
-        height: 300px;
-        background: rgba(255,255,255,0.1);
-        border-radius: 50%;
+    .ad2-hero::before {
+        content: ""; position: absolute; inset: 0; z-index: -1; opacity: .5;
+        background-image: linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+        background-size: 34px 34px;
+        -webkit-mask-image: radial-gradient(70% 90% at 70% 0%, #000 30%, transparent 100%);
+                mask-image: radial-gradient(70% 90% at 70% 0%, #000 30%, transparent 100%);
     }
-    .balance-amount { font-size: 2.5rem; font-weight: 800; letter-spacing: -1px; }
-
-    .metric-box {
-        background: rgba(255,255,255,0.1);
-        backdrop-filter: blur(10px);
-        border: 1px solid rgba(255,255,255,0.2);
-        border-radius: 1rem;
-        padding: 1rem;
-        transition: all 0.3s ease;
+    .ad2-hero::after {
+        content: ""; position: absolute; z-index: -1; width: 340px; height: 340px; right: -90px; top: -130px;
+        border-radius: 50%; filter: blur(10px);
+        background: radial-gradient(circle, color-mix(in srgb, var(--brand) 42%, transparent) 0%, transparent 65%);
     }
-    .metric-box:hover { background: rgba(255,255,255,0.15); }
-    .metric-label { font-size: 0.75rem; font-weight: 700; text-uppercase: uppercase; opacity: 0.8; margin-bottom: 0.25rem; }
-    .metric-value { font-size: 1.25rem; font-weight: 800; word-break: break-all; }
-
-    @media (max-width: 767px) {
-        .balance-amount { font-size: 1.75rem; }
-        .balance-hero { padding: 1.25rem; }
-        .metric-value { font-size: 1rem; }
+    .ad2-eyebrow { display: inline-flex; align-items: center; gap: .5rem; font-size: .7rem; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; opacity: .85; }
+    .ad2-live { width: 8px; height: 8px; border-radius: 50%; background: #34d399; box-shadow: 0 0 0 0 rgba(52,211,153,.6); animation: ad2-pulse 2.2s infinite; }
+    @keyframes ad2-pulse { 0% { box-shadow: 0 0 0 0 rgba(52,211,153,.55); } 70% { box-shadow: 0 0 0 7px rgba(52,211,153,0); } 100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); } }
+    .ad2-balance { font-size: 2.85rem; font-weight: 800; letter-spacing: -1.5px; line-height: 1.05; word-break: break-all; text-shadow: 0 8px 36px color-mix(in srgb, var(--brand) 70%, transparent); }
+    .ad2-hero__actions { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: 1.2rem; }
+    .ad2-action {
+        display: inline-flex; align-items: center; gap: .45rem; padding: .58rem 1rem;
+        border-radius: 999px; font-size: .8rem; font-weight: 700; text-decoration: none;
+        background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.26); color: #fff;
+        backdrop-filter: blur(10px); transition: transform .18s ease, background .18s ease, box-shadow .18s ease;
     }
-
-    .subscription-icon {
-        width: 52px; height: 52px; border-radius: 1rem;
-        background: linear-gradient(135deg, #f59e0b, #d97706);
-        color: #fff; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    .ad2-action:hover { background: rgba(255,255,255,.24); color: #fff; transform: translateY(-2px); box-shadow: 0 10px 20px -10px rgba(2,6,23,.6); }
+    .ad2-action i { font-size: .95rem; }
+    .ad2-metric {
+        display: flex; align-items: flex-start; gap: .8rem; height: 100%;
+        background: linear-gradient(160deg, rgba(255,255,255,.13), rgba(255,255,255,.06));
+        border: 1px solid rgba(255,255,255,.2); border-radius: 18px; padding: 1rem 1.1rem;
+        backdrop-filter: blur(10px); transition: transform .18s ease, background .18s ease, border-color .18s ease;
     }
-    .business-growth-icon {
-        width: 52px; height: 52px; border-radius: 1rem;
-        background: linear-gradient(135deg, #ef4444, #b91c1c);
-        color: #fff; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    .ad2-metric:hover { transform: translateY(-3px); background: linear-gradient(160deg, rgba(255,255,255,.18), rgba(255,255,255,.09)); border-color: rgba(255,255,255,.35); }
+    .ad2-metric__ic { width: 38px; height: 38px; flex: 0 0 auto; border-radius: 12px; display: grid; place-items: center; font-size: 1.02rem; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.26); }
+    .ad2-metric .k { font-size: .66rem; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; opacity: .8; }
+    .ad2-metric .v { font-size: 1.3rem; font-weight: 800; line-height: 1.2; word-break: break-all; }
+    .ad2-card {
+        background: var(--surface); border: 1px solid var(--line); border-radius: 22px;
+        box-shadow: 0 1px 2px rgba(11,18,32,.05), 0 16px 34px -20px rgba(11,18,32,.28);
+        padding: 1.45rem; height: 100%; min-width: 0; max-width: 100%; overflow: hidden;
+        display: flex; flex-direction: column;
+        transition: transform .18s ease, box-shadow .18s ease;
     }
-    .growth-tile { transition: transform 0.15s ease, box-shadow 0.15s ease; }
-    .growth-tile:hover { transform: translateY(-2px); box-shadow: 0 10px 20px -8px rgba(0,0,0,0.15) !important; }
-    @keyframes pulse-new {
-        0%   { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0.5); }
-        70%  { box-shadow: 0 0 0 6px rgba(220, 53, 69, 0); }
-        100% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0); }
+    .ad2-card:hover { transform: translateY(-2px); box-shadow: 0 2px 3px rgba(11,18,32,.05), 0 22px 40px -20px rgba(11,18,32,.32); }
+    .ad2-card__head { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem; margin-bottom: 1.1rem; }
+    .ad2-card__title { font-size: 1rem; font-weight: 800; letter-spacing: -.01em; color: var(--ink); margin: 0; }
+    .ad2-card__sub { font-size: .78rem; color: var(--muted); }
+    .ad2-ic { width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; font-size: 1.25rem; flex: 0 0 auto; box-shadow: inset 0 0 0 1px rgba(11,18,32,.05); }
+    .ic-amber { background: #fffbeb; color: #d97706; } .ic-red { background: #fef2f2; color: #dc2626; }
+    .ic-blue { background: #eff6ff; color: #2563eb; } .ic-indigo { background: #eef2ff; color: #4f46e5; }
+    .ic-green { background: #ecfdf5; color: #059669; } .ic-teal { background: #f0fdfa; color: #0d9488; }
+    .ad2-alert {
+        display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+        border-radius: 20px; padding: 1rem 1.2rem; border: 1px solid var(--line);
+        background: var(--surface); box-shadow: 0 14px 30px -18px rgba(11,18,32,.22);
     }
-
-    .quick-link-tile {
-        position: relative;
-        display: flex; flex-direction: column; align-items: center; justify-content: center;
-        gap: 0.35rem;
-        text-decoration: none;
-        background: #f8f9fc;
-        border: 1px solid #eef0f5;
-        border-radius: 1rem;
-        padding: 0.9rem 0.5rem;
-        height: 100%;
-        min-height: 84px;
-        transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+    .ad2-alert--warn { border-left: 4px solid var(--warn); }
+    .ad2-alert--info { border-left: 4px solid var(--brand); }
+    .ad2-tile {
+        position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: .5rem; text-decoration: none; height: 100%; min-height: 96px; padding: .95rem .4rem;
+        background: var(--wash); border: 1px solid var(--line); border-radius: 18px;
+        transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
     }
-    .quick-link-tile i { font-size: 1.4rem; }
-    .quick-link-tile span { font-size: 0.7rem; font-weight: 700; color: #334155; text-align: center; }
-    .quick-link-tile:hover { transform: translateY(-3px); box-shadow: 0 10px 20px -8px rgba(0,0,0,0.15); }
-    .quick-link-badge {
-        position: absolute; top: 6px; right: 10px;
-        background: #dc3545; color: #fff; font-size: 0.62rem; font-weight: 800;
-        border-radius: 999px; min-width: 18px; height: 18px;
-        display: flex; align-items: center; justify-content: center; padding: 0 4px;
+    .ad2-tile i { font-size: 1.25rem; padding: .6rem; border-radius: 14px; background: color-mix(in srgb, currentColor 10%, transparent); line-height: 1; }
+    .ad2-tile span { font-size: .72rem; font-weight: 700; color: var(--ink); text-align: center; }
+    .ad2-tile:hover { transform: translateY(-3px); box-shadow: var(--shadow); border-color: color-mix(in srgb, var(--brand) 35%, var(--line)); }
+    .ad2-tile__badge {
+        position: absolute; top: 8px; right: 10px; background: var(--bad); color: #fff;
+        font-size: .62rem; font-weight: 800; border-radius: 999px; min-width: 18px; height: 18px;
+        display: flex; align-items: center; justify-content: center; padding: 0 5px;
     }
-    .ql-primary i { color: #0d6efd; } .ql-primary:hover { background: #eaf2ff; border-color: #b6d4fe; }
-    .ql-success i { color: #198754; } .ql-success:hover { background: #e9f7ef; border-color: #a3d9b8; }
-    .ql-info    i { color: #0dcaf0; } .ql-info:hover    { background: #e6f9fd; border-color: #9eebfa; }
-    .ql-purple  i { color: #6f42c1; } .ql-purple:hover  { background: #f1eafb; border-color: #d2b8f0; }
-    .ql-warning i { color: #ffc107; } .ql-warning:hover { background: #fff9e6; border-color: #ffe69c; }
-    .ql-danger  i { color: #dc3545; } .ql-danger:hover  { background: #fdecee; border-color: #f3b8c0; }
-    .ql-teal    i { color: #20c997; } .ql-teal:hover    { background: #e7f9f3; border-color: #a8e6cf; }
-    .ql-orange  i { color: #fd7e14; } .ql-orange:hover  { background: #fff1e6; border-color: #ffcda3; }
+    .ql-primary i { color: #2563eb; } .ql-success i { color: #059669; } .ql-info i { color: #0284c7; }
+    .ql-purple i { color: #7c3aed; } .ql-warning i { color: #d97706; } .ql-danger i { color: #dc2626; }
+    .ql-teal i { color: #0d9488; } .ql-orange i { color: #ea580c; }
+    .growth-tile { transition: transform .18s ease, box-shadow .18s ease; }
+    .growth-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+    @keyframes pulse-new { 0% { box-shadow: 0 0 0 0 rgba(220,53,69,.5); } 70% { box-shadow: 0 0 0 6px rgba(220,53,69,0); } 100% { box-shadow: 0 0 0 0 rgba(220,53,69,0); } }
+    .ad2-bank-frame {
+        position: relative; width: 100%; max-width: 100%; min-width: 0; overflow: hidden;
+    }
+    .ad2-bank-track {
+        display: flex; flex-wrap: nowrap; gap: 14px; width: 100%; max-width: 100%; min-width: 0;
+        overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch;
+        scroll-snap-type: x proximity; overscroll-behavior-x: contain; touch-action: pan-x pan-y;
+        padding: 2px 2px 10px; scrollbar-width: thin;
+        scrollbar-color: color-mix(in srgb, var(--brand) 40%, #cbd5e1) transparent;
+    }
+    .ad2-bank-track::-webkit-scrollbar { height: 6px; }
+    .ad2-bank-track::-webkit-scrollbar-track { background: var(--wash); border-radius: 999px; }
+    .ad2-bank-track::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--brand) 42%, #cbd5e1); border-radius: 999px; }
+    .ad2-bank {
+        flex: 0 0 min(290px, 84%); min-width: 0; max-width: 100%; scroll-snap-align: start;
+        border-radius: 18px; padding: 1.05rem 1.15rem; color: var(--ink);
+        background: linear-gradient(145deg, var(--surface), var(--wash));
+        border: 1px solid var(--line); border-left: 4px solid var(--brand);
+    }
+    .ad2-bank__acctrow { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+    .ad2-bank__num { font-size: clamp(1.05rem, 4.2vw, 1.25rem); font-weight: 800; color: var(--ink); letter-spacing: -.01em; overflow-wrap: anywhere; }
+    .ad2-bank-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 4px; }
+    .ad2-bank-nav[hidden] { display: none; }
+    .ad2-bank-nav__hint { font-size: .74rem; color: var(--muted); font-weight: 600; }
+    .ad2-bank-nav__btns { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .ad2-bank-nav__btn {
+        width: 32px; height: 32px; border-radius: 999px; border: 1px solid var(--line);
+        background: var(--surface); color: var(--ink); display: inline-flex; align-items: center; justify-content: center;
+        cursor: pointer; font-size: .85rem; transition: background .15s ease, border-color .15s ease;
+    }
+    .ad2-bank-nav__btn:hover { background: var(--wash); border-color: var(--brand); color: var(--brand-ink); }
+    .ad2-addon { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .9rem 0; border-bottom: 1px solid var(--line); }
+    .ad2-addon:last-child { border-bottom: 0; }
+    .ad2-hero .btn:focus-visible, .ad2-action:focus-visible, .ad2-tile:focus-visible, .ad2-bank-nav__btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+    @media (max-width: 767px) { .ad2-balance { font-size: 1.95rem; } .ad2-hero { padding: 1.35rem; border-radius: 22px; } .ad2-card { padding: 1.15rem; border-radius: 18px; } }
+    @media (prefers-reduced-motion: reduce) { .ad2-live { animation: none; } .ad2-card, .ad2-metric, .ad2-action, .ad2-tile { transition: none; } }
   </style>
+    <?php bc_adm_sidebar(); ?>
 
-</head>
-<body>
-    <?php include("../func/bc-admin-header.php"); ?>
-    
-  	<div class="pagetitle">
-      <h1>DASHBOARD</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="#">Home</a></li>
-          <li class="breadcrumb-item active">Dashboard</li>
-        </ol>
-      </nav>
-    </div><!-- End Page Title -->
+  	<?php bc_adm_topbar(array("title" => "DASHBOARD", "crumb" => "Home / Dashboard")); ?>
 
     <section class="section dashboard">
     <?php
@@ -423,62 +436,71 @@
     <div class="row mb-4 g-3">
         <?php if ($unblock_count > 0 || $blocked_count > 0): ?>
         <div class="col-md-6">
-            <div class="card bg-warning bg-opacity-10 border-warning border-start border-4 rounded-4 shadow-sm h-100 mb-0">
-                <div class="card-body py-3 d-flex align-items-center justify-content-between">
-                    <div class="d-flex align-items-center">
-                        <i class="bi bi-shield-lock-fill text-warning fs-2 me-3"></i>
-                        <div>
-                            <h6 class="mb-0 fw-bold text-dark-primary">Security Action Required</h6>
-                            <p class="mb-0 small text-dark-primary" style="opacity: 0.8;">
-                                <?php if($unblock_count > 0) echo "<b>$unblock_count</b> pending unblock. "; ?>
-                                <?php if($blocked_count > 0) echo "<b>$blocked_count</b> locked accounts."; ?>
-                            </p>
-                        </div>
+            <div class="ad2-alert ad2-alert--warn h-100">
+                <div class="d-flex align-items-center gap-3">
+                    <div class="ad2-ic ic-amber"><i class="bi bi-shield-lock-fill"></i></div>
+                    <div>
+                        <h6 class="mb-0 fw-bold">Security Action Required</h6>
+                        <p class="mb-0 small text-muted">
+                            <?php if($unblock_count > 0) echo "<b>$unblock_count</b> pending unblock. "; ?>
+                            <?php if($blocked_count > 0) echo "<b>$blocked_count</b> locked accounts."; ?>
+                        </p>
                     </div>
-                    <a href="BruteForceSecurity.php" class="btn btn-warning btn-sm fw-bold px-3 rounded-pill">Manage</a>
                 </div>
+                <a href="BruteForceSecurity.php" class="btn btn-warning btn-sm fw-bold px-3 rounded-pill">Manage</a>
             </div>
         </div>
         <?php endif; ?>
 
         <?php if ($kyc_count > 0): ?>
         <div class="col-md-6">
-            <div class="card bg-primary bg-opacity-10 border-primary border-start border-4 rounded-4 shadow-sm h-100 mb-0">
-                <div class="card-body py-3 d-flex align-items-center justify-content-between">
-                    <div class="d-flex align-items-center">
-                        <i class="bi bi-person-badge-fill text-primary fs-2 me-3"></i>
-                        <div>
-                            <h6 class="mb-0 fw-bold text-dark-primary">KYC Action Required</h6>
-                            <p class="mb-0 small text-dark-primary" style="opacity: 0.8;"><b><?php echo $kyc_count; ?></b> pending identity verifications.</p>
-                        </div>
+            <div class="ad2-alert ad2-alert--info h-100">
+                <div class="d-flex align-items-center gap-3">
+                    <div class="ad2-ic ic-blue"><i class="bi bi-person-badge-fill"></i></div>
+                    <div>
+                        <h6 class="mb-0 fw-bold">KYC Action Required</h6>
+                        <p class="mb-0 small text-muted"><b><?php echo $kyc_count; ?></b> pending identity verifications.</p>
                     </div>
-                    <a href="KYCManagement.php" class="btn btn-primary btn-sm fw-bold px-3 rounded-pill">Review</a>
                 </div>
+                <a href="KYCManagement.php" class="btn btn-primary btn-sm fw-bold px-3 rounded-pill">Review</a>
             </div>
         </div>
         <?php endif; ?>
     </div>
     <?php endif; ?>
 
-    <div class="balance-hero shadow-sm">
-        <div class="row align-items-center">
+    <div class="ad2-hero">
+        <div class="row align-items-center position-relative" style="z-index: 2;">
             <div class="col-lg-5 mb-4 mb-lg-0 text-center text-lg-start">
-                <div class="small fw-bold text-uppercase opacity-75 mb-1">Total API Balance</div>
-                <div class="balance-amount mb-3" style="word-break: break-all;">₦<?php echo number_format($get_logged_admin_details["balance"], 2); ?></div>
-                <div class="d-flex gap-2">
+                <div class="ad2-eyebrow mb-1"><span class="ad2-live" aria-hidden="true"></span>Total API Balance</div>
+                <div class="ad2-balance mb-3">₦<?php echo number_format($get_logged_admin_details["balance"], 2); ?></div>
+                <div class="d-flex gap-2 justify-content-center justify-content-lg-start">
+                    <?php if ($bc_is_saas_ed): ?>
                     <a href="Fund.php" class="btn btn-light btn-sm rounded-pill px-3 fw-bold text-primary">Add Funds</a>
                     <a href="Transactions.php" class="btn btn-outline-light btn-sm rounded-pill px-3 fw-bold">History</a>
+                    <?php else: ?>
+                    <a href="Transactions.php" class="btn btn-light btn-sm rounded-pill px-3 fw-bold text-primary">History</a>
+                    <?php endif; ?>
+                </div>
+                <div class="ad2-hero__actions justify-content-center justify-content-lg-start">
+                    <a class="ad2-action" href="VendorPortal.php"><i class="bi bi-globe"></i>Portal</a>
+                    <a class="ad2-action" href="ServiceControl.php"><i class="bi bi-sliders"></i>Service Control</a>
+                    <a class="ad2-action" href="PaymentGateway.php"><i class="bi bi-credit-card-2-front"></i>Payment Gateway</a>
+                    <a class="ad2-action" href="Users.php"><i class="bi bi-people"></i>Manage Users</a>
                 </div>
             </div>
             <div class="col-lg-7">
                 <div class="row g-3">
                     <div class="col-6 col-md-4">
-                        <div class="metric-box">
-                            <div class="metric-label">Total Users</div>
-                            <div class="metric-value"><?php
+                        <div class="ad2-metric">
+                            <div class="ad2-metric__ic"><i class="bi bi-people-fill"></i></div>
+                            <div>
+                            <div class="k">Total Users</div>
+                            <div class="v"><?php
                                 $get_total_users = mysqli_query($connection_server, "SELECT COUNT(*) as count FROM sas_users WHERE vendor_id='".$get_logged_admin_details["id"]."'");
                                 echo number_format(mysqli_fetch_assoc($get_total_users)['count'] ?? 0);
                             ?></div>
+                            </div>
                         </div>
                     </div>
                     <?php
@@ -524,21 +546,29 @@
                         }
                     ?>
                     <div class="col-6 col-md-4">
-                        <div class="metric-box">
-                            <div class="metric-label">Total Deposits</div>
-                            <div class="metric-value">₦<?php echo number_format($stats_cache['deposit'], 2); ?></div>
+                        <div class="ad2-metric">
+                            <div class="ad2-metric__ic"><i class="bi bi-arrow-down-circle-fill"></i></div>
+                            <div>
+                            <div class="k">Total Deposits</div>
+                            <div class="v">₦<?php echo number_format($stats_cache['deposit'], 2); ?></div>
+                            </div>
                         </div>
                     </div>
                     <div class="col-12 col-md-4">
-                        <div class="metric-box">
-                            <div class="metric-label">Total Sales</div>
-                            <div class="metric-value">₦<?php echo number_format($stats_cache['spent'], 2); ?></div>
+                        <div class="ad2-metric">
+                            <div class="ad2-metric__ic"><i class="bi bi-graph-up-arrow"></i></div>
+                            <div>
+                            <div class="k">Total Sales</div>
+                            <div class="v">₦<?php echo number_format($stats_cache['spent'], 2); ?></div>
+                            </div>
                         </div>
                     </div>
                     <div class="col-12">
-                        <div class="metric-box border-warning border-opacity-50">
-                            <div class="metric-label text-warning">24h Payout Limit</div>
-                            <div class="metric-value">
+                        <div class="ad2-metric">
+                            <div class="ad2-metric__ic"><i class="bi bi-shield-check"></i></div>
+                            <div>
+                            <div class="k" style="color: #fcd34d;">24h Payout Limit</div>
+                            <div class="v">
                                 <?php
                                     $vid = $get_logged_admin_details["id"];
                                     $daily_limit = (int)($get_logged_admin_details['daily_payout_limit'] ?? 10);
@@ -549,16 +579,16 @@
                                 ?>
                                 <small class="fw-normal opacity-75 ms-1" style="font-size: 0.7rem;">Requests</small>
                             </div>
+                            </div>
                         </div>
                     </div>
                 </div>
             </div>
         </div>
     </div>
-</section>
-        
+
         <!-- Row -->
-        <div class="row">
+        <div class="row g-4 mb-4">
           <!-- Subscription Card -->
           <div class="col-12 col-lg-4">
             <?php
@@ -607,15 +637,11 @@
                   $expiry_text = date('F j, Y', strtotime($expiry_date));
               }
             ?>
-            <div class="card shadow-sm border-0 rounded-4 overflow-hidden mb-4 h-100">
-              <div class="card-body p-4 d-flex flex-column">
-
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <div class="subscription-icon">
-                        <i class="bi bi-gem fs-4"></i>
-                    </div>
+            <div class="ad2-card">
+                <div class="ad2-card__head">
+                    <div class="ad2-ic ic-amber"><i class="bi bi-gem"></i></div>
                     <div>
-                        <h5 class="mb-0 fw-bold text-dark"><?php echo $plan_name ? htmlspecialchars($plan_name) . ' Plan' : 'Subscription'; ?></h5>
+                        <h5 class="ad2-card__title"><?php echo $plan_name ? htmlspecialchars($plan_name) . ' Plan' : 'Subscription'; ?></h5>
                         <span class="badge <?php echo $status_badge; ?> rounded-pill px-2 py-1" style="font-size: 0.65rem;"><?php echo $status_text; ?></span>
                     </div>
                 </div>
@@ -636,45 +662,42 @@
                 <p class="small text-muted mb-3">You don't have an active plan yet. Choose one to unlock full platform features.</p>
                 <?php endif; ?>
 
+                <?php if ($bc_is_saas_ed): ?>
                 <a href="RenewSubscription.php" class="btn btn-primary rounded-pill fw-bold py-2 mt-auto">
                   <i class="bi bi-arrow-repeat me-2"></i><?php echo ($status_text === 'Active' || $status_text === 'Expired') ? 'Renew / Upgrade Plan' : 'Choose a Plan'; ?>
                 </a>
-              </div>
+                <?php else: ?>
+                <a href="VendorPortal.php" class="btn btn-primary rounded-pill fw-bold py-2 mt-auto">
+                  <i class="bi bi-globe me-2"></i>View Subscription
+                </a>
+                <?php endif; ?>
             </div>
           </div>
 
           <!-- Business Growth Card -->
           <?php if(isServiceEnabled('ai_suite')): ?>
           <div class="col-12 col-lg-4">
-            <div class="card shadow-sm border-0 rounded-4 overflow-hidden mb-4 h-100" style="background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);">
-              <div class="card-body p-4 d-flex flex-column">
-
-                <div class="d-flex align-items-center gap-3 mb-3">
-                    <div class="business-growth-icon">
-                        <i class="bi bi-rocket-takeoff-fill fs-4"></i>
-                    </div>
+            <div class="ad2-card" style="background: linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%);">
+                <div class="ad2-card__head">
+                    <div class="ad2-ic ic-red"><i class="bi bi-rocket-takeoff-fill"></i></div>
                     <div>
-                        <h5 class="mb-0 fw-bold" style="color:#0f172a;">Business Growth</h5>
-                        <span class="small text-muted">AI tools to grow faster</span>
+                        <h5 class="ad2-card__title">Business Growth</h5>
+                        <span class="ad2-card__sub">AI tools to grow faster</span>
                     </div>
                 </div>
 
                 <div class="d-flex flex-column gap-2 flex-grow-1">
-                  <a href="AISettings.php" class="text-decoration-none p-3 rounded-4 bg-white shadow-sm d-flex align-items-center growth-tile" style="border: 1px solid rgba(0,0,0,0.05);">
-                      <div class="bg-primary bg-opacity-10 text-primary p-3 rounded-circle me-3">
-                          <i class="bi bi-cpu-fill fs-4"></i>
-                      </div>
+                  <a href="AISettings.php" class="text-decoration-none p-3 rounded-4 bg-white shadow-sm d-flex align-items-center growth-tile" style="border: 1px solid var(--line);">
+                      <div class="ad2-ic ic-blue me-3"><i class="bi bi-cpu-fill"></i></div>
                       <div class="flex-grow-1">
                           <h6 class="mb-0 fw-bold text-dark d-flex align-items-center">AI Business Suite <span class="badge bg-danger rounded-pill ms-2" style="font-size: 0.6rem; animation: pulse-new 2s infinite;">NEW</span></h6>
-                          <span class="small text-muted" style="font-size: 0.75rem;">Automate support &amp; sales</span>
+                          <span class="small text-muted" style="font-size: 0.75rem;">Tokens/API, AI Support, Sentinel &amp; AV Reports</span>
                       </div>
                       <i class="bi bi-chevron-right text-muted"></i>
                   </a>
 
-                  <a href="AIMarketing.php" class="text-decoration-none p-3 rounded-4 bg-white shadow-sm d-flex align-items-center growth-tile" style="border: 1px solid rgba(0,0,0,0.05);">
-                      <div class="bg-danger bg-opacity-10 text-danger p-3 rounded-circle me-3">
-                          <i class="bi bi-megaphone-fill fs-4"></i>
-                      </div>
+                  <a href="AIMarketing.php" class="text-decoration-none p-3 rounded-4 bg-white shadow-sm d-flex align-items-center growth-tile" style="border: 1px solid var(--line);">
+                      <div class="ad2-ic ic-red me-3"><i class="bi bi-megaphone-fill"></i></div>
                       <div class="flex-grow-1">
                           <h6 class="mb-0 fw-bold text-dark">AI Marketing Studio</h6>
                           <span class="small text-muted" style="font-size: 0.75rem;">Generate promo content instantly</span>
@@ -682,8 +705,6 @@
                       <i class="bi bi-chevron-right text-muted"></i>
                   </a>
                 </div>
-
-              </div>
             </div>
           </div>
           <?php endif; ?>
@@ -696,95 +717,100 @@
                 $ql_pending_q = mysqli_query($connection_server, "SELECT COUNT(*) as c FROM sas_submitted_payments WHERE vendor_id='$ql_vid' && status='2'");
                 if ($ql_pending_q) $ql_pending_orders = (int)(mysqli_fetch_assoc($ql_pending_q)['c'] ?? 0);
             ?>
-            <div class="card shadow-sm border-0 rounded-4 overflow-hidden mb-4 h-100">
-              <div class="card-header bg-white py-3 border-0">
-                  <h5 class="card-title mb-0 text-center"><i class="bi bi-grid-fill me-2 text-primary"></i>Quick Links</h5>
-              </div>
-              <div class="card-body p-4">
-                <div class="row g-2">
+            <div class="ad2-card">
+                <div class="ad2-card__head">
+                    <div class="ad2-ic ic-indigo"><i class="bi bi-grid-fill"></i></div>
+                    <h5 class="ad2-card__title">Quick Links</h5>
+                </div>
+                <div class="row g-2 flex-grow-1">
                   <div class="col-6">
-                    <a href="PaymentOrders.php" class="quick-link-tile ql-primary">
-                      <?php if ($ql_pending_orders > 0): ?><span class="quick-link-badge"><?php echo $ql_pending_orders > 99 ? '99+' : $ql_pending_orders; ?></span><?php endif; ?>
+                    <a href="PaymentOrders.php" class="ad2-tile ql-primary">
+                      <?php if ($ql_pending_orders > 0): ?><span class="ad2-tile__badge"><?php echo $ql_pending_orders > 99 ? '99+' : $ql_pending_orders; ?></span><?php endif; ?>
                       <i class="bi bi-card-checklist"></i>
                       <span>Orders</span>
                     </a>
                   </div>
                   <div class="col-6">
-                    <a href="ShareFund.php" class="quick-link-tile ql-success">
+                    <a href="ShareFund.php" class="ad2-tile ql-success">
                       <i class="bi bi-send"></i>
                       <span>Transfer</span>
                     </a>
                   </div>
                   <div class="col-6">
-                    <a href="Transactions.php" class="quick-link-tile ql-info">
+                    <a href="Transactions.php" class="ad2-tile ql-info">
                       <i class="bi bi-receipt"></i>
                       <span>Transactions</span>
                     </a>
                   </div>
                   <div class="col-6">
-                    <a href="Users.php" class="quick-link-tile ql-purple">
+                    <a href="Users.php" class="ad2-tile ql-purple">
                       <i class="bi bi-people"></i>
                       <span>Users</span>
                     </a>
                   </div>
                   <div class="col-6">
-                    <a href="CoinConversions.php" class="quick-link-tile ql-warning">
+                    <a href="CoinConversions.php" class="ad2-tile ql-warning">
                       <i class="bi bi-coin"></i>
                       <span>Coins</span>
                     </a>
                   </div>
                   <div class="col-6">
-                    <a href="BruteForceSecurity.php" class="quick-link-tile ql-danger">
+                    <a href="BruteForceSecurity.php" class="ad2-tile ql-danger">
                       <i class="bi bi-shield-lock"></i>
                       <span>Security</span>
                     </a>
                   </div>
                   <div class="col-6">
-                    <a href="PaymentGateway.php" class="quick-link-tile ql-teal">
+                    <a href="PaymentGateway.php" class="ad2-tile ql-teal">
                       <i class="bi bi-credit-card"></i>
                       <span>Gateways</span>
                     </a>
                   </div>
                   <div class="col-6">
-                    <a href="ServiceControl.php" class="quick-link-tile ql-orange">
+                    <a href="ServiceControl.php" class="ad2-tile ql-orange">
                       <i class="bi bi-toggles"></i>
                       <span>Services</span>
                     </a>
                   </div>
                 </div>
-              </div>
             </div>
           </div>
         </div>
         <!-- Row End -->
-    
+
     <!-- Row -->
     <div class="row g-4">
-        <div class="col-12 col-lg-6">
-            <div class="card shadow-sm border-0 rounded-4 overflow-hidden mb-4 h-100">
-                <div class="card-header bg-white py-3 border-0 d-flex justify-content-between align-items-center">
-                    <h5 class="card-title mb-0"><i class="bi bi-bank me-2 text-primary"></i>Auto-Funding</h5>
+        <div class="col-12 <?php echo $bc_is_saas_ed ? 'col-lg-6' : 'col-lg-12'; ?>">
+            <div class="ad2-card">
+                <div class="ad2-card__head justify-content-between">
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="ad2-ic ic-blue"><i class="bi bi-bank"></i></div>
+                        <h5 class="ad2-card__title">Auto-Funding</h5>
+                    </div>
                     <button id="syncBtnAdmin" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold" onclick="triggerAdminManualSync()">
                         <i class="bi bi-arrow-repeat me-1"></i> RE-SYNC
                     </button>
                 </div>
-                <div class="card-body p-4">
-                    <div class="d-flex gap-3 overflow-auto pb-2 no-scrollbar">
+                <?php $v_banks = getVendorVirtualBank(); ?>
+                <div class="ad2-bank-frame">
+                    <div class="ad2-bank-track" id="adminBankTrack" role="region" aria-label="Auto-funding virtual bank accounts">
                         <?php
-                          $v_banks = getVendorVirtualBank();
                           if($v_banks){
                             foreach ($v_banks as $bank_accounts_json) {
                                 $bank_accounts_json = json_decode($bank_accounts_json, true);
+                                $b_name = htmlspecialchars((string)($bank_accounts_json["bank_name"] ?? ''), ENT_QUOTES, 'UTF-8');
+                                $b_num = htmlspecialchars((string)($bank_accounts_json["account_number"] ?? ''), ENT_QUOTES, 'UTF-8');
+                                $b_acct = htmlspecialchars(strtoupper((string)($bank_accounts_json["account_name"] ?? '')), ENT_QUOTES, 'UTF-8');
                                 ?>
-                                <div class="bg-light p-4 rounded-4 border-start border-primary border-4 flex-shrink-0" style="min-width: 320px;">
-                                    <div class="small text-muted fw-bold text-uppercase mb-2"><?php echo $bank_accounts_json["bank_name"]; ?></div>
-                                    <div class="h4 fw-bold text-dark mb-2 d-flex justify-content-between align-items-center">
-                                        <?php echo $bank_accounts_json["account_number"]; ?>
-                                        <button class="btn btn-sm btn-primary py-1 px-2 rounded-3" onclick="copyText('Account number copied', '<?php echo $bank_accounts_json['account_number']; ?>')">
+                                <div class="ad2-bank">
+                                    <div class="small text-muted fw-bold text-uppercase mb-2"><?php echo $b_name; ?></div>
+                                    <div class="ad2-bank__acctrow mb-2">
+                                        <span class="ad2-bank__num"><?php echo $b_num; ?></span>
+                                        <button type="button" class="btn btn-sm btn-primary py-1 px-2 rounded-3" onclick="copyText('Account number copied', '<?php echo $b_num; ?>')">
                                             <i class="bi bi-clipboard me-1"></i>Copy
                                         </button>
                                     </div>
-                                    <div class="small fw-bold text-primary text-truncate mb-3"><?php echo strtoupper($bank_accounts_json["account_name"]); ?></div>
+                                    <div class="small fw-bold text-primary text-truncate mb-3" title="<?php echo $b_acct; ?>"><?php echo $b_acct; ?></div>
                                     <div class="pt-2 border-top d-flex justify-content-between">
                                         <span class="small text-muted">Service Fee</span>
                                         <span class="small fw-bold text-danger">₦50.00</span>
@@ -793,22 +819,34 @@
                                 <?php
                             }
                           } else {
-                              echo '<div class="alert alert-info w-100">Ensure your API context is correctly set to generate auto-funding accounts.</div>';
+                              echo '<div class="alert alert-info w-100 mb-0">Ensure your API context is correctly set to generate auto-funding accounts.</div>';
                           }
                         ?>
                     </div>
+                    <?php if (is_array($v_banks) && count($v_banks) > 1): ?>
+                    <div class="ad2-bank-nav" id="adminBankNav">
+                        <span class="ad2-bank-nav__hint">Swipe or scroll to view all <?php echo count($v_banks); ?> accounts</span>
+                        <div class="ad2-bank-nav__btns">
+                            <button type="button" class="ad2-bank-nav__btn" aria-label="Scroll accounts left" onclick="scrollAdminBankTrack(-1)"><i class="bi bi-chevron-left"></i></button>
+                            <button type="button" class="ad2-bank-nav__btn" aria-label="Scroll accounts right" onclick="scrollAdminBankTrack(1)"><i class="bi bi-chevron-right"></i></button>
+                        </div>
+                    </div>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
 
+        <?php if ($bc_is_saas_ed): ?>
         <div class="col-12 col-lg-6">
-            <div class="card shadow-sm border-0 rounded-4 overflow-hidden mb-4 h-100">
-                <div class="card-header bg-white py-3 border-0 d-flex justify-content-between align-items-center">
-                    <h5 class="card-title mb-0"><i class="bi bi-box-seam me-2 text-primary"></i>Mobile App Addons</h5>
+            <div class="ad2-card">
+                <div class="ad2-card__head justify-content-between">
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="ad2-ic ic-indigo"><i class="bi bi-box-seam"></i></div>
+                        <h5 class="ad2-card__title">Mobile App Addons</h5>
+                    </div>
                     <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill">Premium Features</span>
                 </div>
-                <div class="card-body p-4">
-                    <div class="list-group list-group-flush">
+                <div>
                         <?php
                             $addons = [
                                 'apk' => ['label' => 'Android APK', 'price' => getSuperAdminOption('apk_development_price', '0'), 'ordered' => $get_logged_admin_details['apk_ordered'], 'icon' => 'bi-android2'],
@@ -820,11 +858,9 @@
                             foreach($addons as $key => $addon):
                                 $is_ordered = ($addon['ordered'] == 1);
                         ?>
-                            <div class="list-group-item px-0 py-3 border-light d-flex justify-content-between align-items-center">
+                            <div class="ad2-addon">
                                 <div class="d-flex align-items-center">
-                                    <div class="bg-primary bg-opacity-10 text-primary rounded-3 p-2 me-3">
-                                        <i class="bi <?php echo $addon['icon']; ?> fs-4"></i>
-                                    </div>
+                                    <div class="ad2-ic ic-blue me-3"><i class="bi <?php echo $addon['icon']; ?>"></i></div>
                                     <div>
                                         <h6 class="mb-0 fw-bold"><?php echo $addon['label']; ?></h6>
                                         <span class="small text-muted">₦<?php echo number_format((float)$addon['price'], 2); ?></span>
@@ -847,18 +883,33 @@
                                 </div>
                             </div>
                         <?php endforeach; ?>
-                    </div>
                 </div>
             </div>
         </div>
+        <?php endif; ?>
     </div>
     <!-- Row End -->
-      </div>
     </section>
         <?php include("../func/admin-short-trans.php"); ?>
-    <?php include("../func/bc-admin-footer.php"); ?>
     
     <script>
+        function scrollAdminBankTrack(dir) {
+            var track = document.getElementById('adminBankTrack');
+            if (!track) return;
+            var firstCard = track.querySelector('.ad2-bank');
+            var step = firstCard ? (firstCard.getBoundingClientRect().width + 14) : 260;
+            track.scrollBy({ left: dir * step, behavior: 'smooth' });
+        }
+
+        function updateAdminBankNav() {
+            var track = document.getElementById('adminBankTrack');
+            var nav = document.getElementById('adminBankNav');
+            if (!track || !nav) return;
+            nav.hidden = track.scrollWidth <= track.clientWidth + 2;
+        }
+        window.addEventListener('resize', updateAdminBankNav);
+        document.addEventListener('DOMContentLoaded', updateAdminBankNav);
+
         function triggerAdminManualSync() {
             const btn = document.getElementById('syncBtnAdmin');
             const originalText = btn.innerHTML;
@@ -1004,5 +1055,4 @@
         </div>
     </div>
     <?php endforeach; ?>
-</body>
-</html>
+    <?php bc_adm_foot(); ?>

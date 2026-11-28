@@ -1,91 +1,122 @@
 <?php
-/**
- * Server-side Payhub checkout initializer for the Android app.
- * The app opens this URL in a WebView; it initializes a Payhub session
- * and redirects directly to the Payhub-hosted checkout page.
- */
-header("Content-Type: text/html; charset=UTF-8");
-include_once("../../func/bc-connect.php");
+require_once __DIR__ . '/../../func/bc-secure-session.php';
+bc_secure_session_start();
+header('Cache-Control: no-store, private');
 
-$reference = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["reference"] ?? '')));
-$amount    = (float)($_GET["amount"] ?? 0);
-$email     = htmlspecialchars(trim($_GET["email"] ?? ''), ENT_QUOTES);
-$name      = htmlspecialchars(trim($_GET["name"]  ?? ''), ENT_QUOTES);
+require_once __DIR__ . '/../../func/bc-connect.php';
+require_once __DIR__ . '/../../func/bc-payment-gateway-settlement.php';
 
-if (empty($reference) || $amount <= 0) {
-    echo '<p style="color:red;font-family:sans-serif;padding:20px;">Invalid checkout parameters.</p>';
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+$wants_json = ($method === 'POST') || (stripos((string)($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json') !== false);
+
+$fail = function ($http, $code, $message) use ($wants_json) {
+    http_response_code($http);
+    if ($wants_json) {
+        header('Content-Type: application/json');
+        echo json_encode(['status' => 'error', 'code' => $code, 'message' => $message]);
+    } else {
+        header('Content-Type: text/html; charset=UTF-8');
+        echo '<!DOCTYPE html><html><body style="font-family:sans-serif;padding:24px;text-align:center;"><h3>Checkout Unavailable</h3><p>'
+            . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . '</p></body></html>';
+    }
     exit;
-}
+};
 
 $vendor_id = resolveVendorID();
-
-// This endpoint is opened straight from the mobile app's WebView without an api_key, so the
-// reference is the only handle available. Require it to be a pending funding row for THIS vendor and
-// take the amount from that row: previously any caller could initialize a PayHub checkout for an
-// arbitrary amount by simply crafting "?reference=..&amount=.." (and the app-visible amount was
-// trusted over the recorded one).
-$q_payhub_pending = mysqli_query($connection_server, "SELECT amount FROM sas_transactions WHERE vendor_id='$vendor_id' AND reference='$reference' AND status='2' ORDER BY id DESC LIMIT 1");
-$payhub_pending = $q_payhub_pending ? mysqli_fetch_assoc($q_payhub_pending) : null;
-if (!$payhub_pending || (float)$payhub_pending['amount'] <= 0) {
-    echo '<p style="color:red;font-family:sans-serif;padding:20px;">Invalid or already-completed funding reference.</p>';
-    exit;
+if ($vendor_id <= 0) {
+    $fail(400, 'VENDOR_NOT_FOUND', 'Vendor could not be resolved.');
 }
-$amount = (float)$payhub_pending['amount'];
 
-$callback_url = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 'https' : 'http')
-              . '://' . $_SERVER['HTTP_HOST'] . '/web/payhub-success.php?local_reference=' . rawurlencode($reference);
-
-// PayHub generates its own reference, which we persist for verify/webhook reconciliation. The
-// updated API accepts callback_url at the top level; keep our local ref in its own query parameter
-// because PayHub appends its PH reference as `reference` on successful return.
-$res_json = makePayhubRequest("POST", "api/transaction/initialize", [
-    "email"    => $email,
-    "amount"   => $amount,
-    "name"     => $name,
-    "callback_url" => $callback_url,
-    "metadata" => json_encode([
-        "vendor_id"    => $vendor_id,
-        "reference"    => $reference,
-        "target"       => "user",
-        "callback_url" => $callback_url,
-        "source"       => "android-app"
-    ])
-], $vendor_id, false);
-
-$res = json_decode($res_json, true);
-$inner = isset($res['json_result']) ? json_decode($res['json_result'], true) : $res;
-$url = $inner['data']['authorization_url']
-    ?? ($inner['authorization_url']
-    ?? ($inner['data']['checkout_url']
-    ?? ($inner['checkout_url'] ?? '')));
-
-// Capture PayHub's own reference and persist it on the local transaction + a checkout row so the
-// webhook / success page can find the local pending transaction by api_reference.
-$payhub_ref = $inner['data']['reference'] ?? ($inner['data']['access_code'] ?? '');
-if (empty($payhub_ref) && !empty($url)) {
-    $pu = parse_url($url);
-    if (!empty($pu['query'])) { parse_str($pu['query'], $pq); $payhub_ref = $pq['ref'] ?? ''; }
+$raw = ($method === 'POST') ? file_get_contents('php://input') : '';
+$input = is_string($raw) && $raw !== '' ? json_decode($raw, true) : null;
+if (!is_array($input)) {
+    $input = ($method === 'POST') ? $_POST : $_GET;
 }
-$payhub_ref = trim((string)$payhub_ref);
-if (!empty($payhub_ref) && $vendor_id > 0) {
-    $ph_ref_esc = mysqli_real_escape_string($connection_server, $payhub_ref);
-    $loc_ref_esc = mysqli_real_escape_string($connection_server, $reference);
-    mysqli_query($connection_server, "UPDATE sas_transactions SET api_reference='$ph_ref_esc' WHERE reference='$loc_ref_esc' AND vendor_id='$vendor_id'");
-    $q_ph = mysqli_query($connection_server, "SELECT id FROM sas_user_payment_checkouts WHERE reference='$ph_ref_esc' LIMIT 1");
-    if (!$q_ph || mysqli_num_rows($q_ph) == 0) {
-        mysqli_query($connection_server, "INSERT INTO sas_user_payment_checkouts (vendor_id, username, reference, status) VALUES ('$vendor_id', '', '$ph_ref_esc', '1')");
+
+$ref = bc_pg_sanitize_reference((string)($input['reference'] ?? ''));
+
+$user = null;
+$api_key_raw = trim((string)($input['api_key'] ?? ''));
+if ($api_key_raw !== '' && function_exists('bc_fintech_api_credential')) {
+    $api_key = mysqli_real_escape_string($connection_server, bc_fintech_api_credential($api_key_raw, $vendor_id));
+    if ($api_key !== '') {
+        $uq = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' AND api_key='$api_key' LIMIT 1");
+        if ($uq && mysqli_num_rows($uq) === 1) {
+            $user = mysqli_fetch_assoc($uq);
+        }
+    }
+} elseif (!empty($_SESSION['user_session']) && is_string($_SESSION['user_session'])) {
+    if ($method === 'POST' && function_exists('bc_validate_csrf')) {
+        bc_validate_csrf();
+    }
+    $u_esc = mysqli_real_escape_string($connection_server, $_SESSION['user_session']);
+    $uq = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' AND username='$u_esc' LIMIT 1");
+    if ($uq && mysqli_num_rows($uq) === 1) {
+        $user = mysqli_fetch_assoc($uq);
+    }
+} elseif ($method === 'GET' && $ref !== '') {
+    // Android WebView hands off a reference created moments earlier via create-checkout.php.
+    // Never trust GET amount/email/name — resolve authoritative owner & amount strictly from DB intent.
+    $intent = bc_pg_lookup_intent($connection_server, $ref, $vendor_id);
+    if ($intent && !empty($intent['username']) && is_numeric($intent['amount'] ?? null) && (float)$intent['amount'] > 0) {
+        $u_esc = mysqli_real_escape_string($connection_server, (string)$intent['username']);
+        $uq = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' AND username='$u_esc' LIMIT 1");
+        if ($uq && mysqli_num_rows($uq) === 1) {
+            $user = mysqli_fetch_assoc($uq);
+            $input['amount'] = (string)$intent['amount'];
+        }
     }
 }
 
-if (!empty($url)) {
-    header("Location: " . $url);
+if (!$user) {
+    $fail(401, 'PAYMENT_INTENT_REQUIRED', 'Authenticated payment checkout intent is required.');
+}
+
+if ((int)($user['status'] ?? 0) !== 1 || !empty($user['is_blocked'])) {
+    $fail(403, 'ACCOUNT_RESTRICTED', 'This account cannot initiate wallet funding.');
+}
+
+// If a pre-registered intent exists for this reference, bind to its authoritative amount & owner.
+$apply_fee_on_top = false;
+if ($ref !== '') {
+    $intent = bc_pg_lookup_intent($connection_server, $ref, $vendor_id);
+    if ($intent) {
+        if ((int)$intent['vendor_id'] !== (int)$vendor_id || strcasecmp((string)$intent['username'], (string)$user['username']) !== 0) {
+            $fail(403, 'OWNERSHIP_MISMATCH', 'Payment reference does not belong to this account.');
+        }
+        if (is_numeric($intent['amount'] ?? null) && (float)$intent['amount'] > 0) {
+            $input['amount'] = (string)$intent['amount'];
+        }
+    }
+}
+
+$amount = $input['amount'] ?? null;
+$init = bc_pg_init_gateway_checkout(
+    $connection_server,
+    $vendor_id,
+    $user,
+    'payhub',
+    $amount,
+    bc_pg_scheme_host(),
+    $ref,
+    $apply_fee_on_top
+);
+
+if (empty($init['ok'])) {
+    $fail(422, $init['code'] ?? 'PAYHUB_INIT_FAILED', $init['message'] ?? 'Unable to initialize Aggregator (Provider) checkout.');
+}
+
+if ($wants_json) {
+    header('Content-Type: application/json');
+    echo json_encode([
+        'status' => 'success',
+        'reference' => $init['reference'],
+        'local_reference' => $init['local_reference'] ?? $init['reference'],
+        'amount' => number_format((float)$init['charge_amount'], 2, '.', ''),
+        'authorization_url' => $init['authorization_url'],
+    ]);
     exit;
 }
 
-$err = htmlspecialchars($res['message'] ?? 'Initialization failed', ENT_QUOTES);
-echo '<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="font-family:sans-serif;padding:20px;text-align:center;">
-<p style="color:red;">Could not initialize PayHub checkout: ' . $err . '</p>
-<p><a href="javascript:history.back()">Go Back</a></p>
-</body></html>';
-mysqli_close($connection_server);
+header('Location: ' . $init['authorization_url']);
+exit;

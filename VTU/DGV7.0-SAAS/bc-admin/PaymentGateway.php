@@ -1,9 +1,34 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
     include("../func/bc-admin-config.php");
+	// §28: commercialised fintech API access. NON-SAAS includes all three APIs;
+	// SAAS vendors buy each one here, charged to the vendor wallet. Prices are set
+	// by the super admin in bc-spadmin → Payment Gateway (default ₦50,000).
+	include_once(__DIR__ . "/../func/bc-fintech-api-access.php");
+    require_once __DIR__.'/../func/bc-paid-security.php';
+    require_once __DIR__.'/../func/bc-gateway-api-settings.php';
+    require_once __DIR__.'/../func/bc-payment-gateway-settlement.php';
+    $paid_contexts=['paid_gateway_klasha','paid_gateway_bybit'];
+    foreach(array_keys(bc_fintech_api_providers()) as $slug)$paid_contexts[]='paid_module_'.$slug;
+    bc_paid_otp_dispatch($get_logged_admin_details,'admin',$paid_contexts);
+    if(isset($_POST['buy-fintech-api']) || isset($_POST['save-paid-gateway'])){
+        bc_validate_csrf();
+        $buy=isset($_POST['buy-fintech-api']);
+        $slug=$buy?$_POST['buy-fintech-api']:$_POST['save-paid-gateway'];
+        $context=is_string($slug)?($buy?'paid_module_':'paid_gateway_').$slug:'';
+        $error=in_array($context,$paid_contexts,true)?bc_paid_verify($get_logged_admin_details,'admin',$context,$_POST):'Invalid gateway.';
+        $result=$error;
+        if($error==='')$result=$buy?bc_paid_module_purchase($connection_server,(int)$get_logged_admin_details['id'],$slug,$_POST['paid_quote']??''):bc_gateway_api_save($connection_server,$get_logged_admin_details,$slug,$_POST);
+        $_SESSION['product_purchase_response']=in_array($result,['success','already_active'],true)?($buy?'API access confirmed. Service and compliance restrictions still apply.':'Encrypted API settings saved. No service was enabled and no provider call was made.'):'Not completed: '.$result.'. Refresh prices/settings before retrying.';
+        bc_paid_reply(in_array($result,['success','already_active'],true),$_SESSION['product_purchase_response']);
+        header('Location: PaymentGateway.php');exit;
+    }
+
 	
 	$kyc_verification_array = array("bvn", "nin", "liveliness_video", "liveliness_picture", "govt_id", "proof_of_address");
-    $payment_gateway_array = array("monnify", "flutterwave", "paystack", "payvessel", "beewave", "payhub", "plisio");
-	$payment_gateway_webhook_array = array("monnify" => $web_http_host . "/users-monnify.php", "flutterwave" => $web_http_host . "/users-flutterwave.php", "paystack" => $web_http_host . "/users-paystack.php", "payvessel" => $web_http_host . "/users-payvessel.php", "beewave" => $web_http_host . "/users-beewave.php", "payhub" => $web_http_host . "/users-payhub.php", "plisio" => $web_http_host . "/users-plisio.php");
+    $payment_gateway_array = array("monnify", "flutterwave", "paystack", "payvessel", "beewave", "payhub", "platnova");
+	$payment_gateway_webhook_array = array("monnify" => $web_http_host . "/users-monnify.php", "flutterwave" => $web_http_host . "/users-flutterwave.php", "paystack" => $web_http_host . "/users-paystack.php", "payvessel" => $web_http_host . "/users-payvessel.php", "beewave" => $web_http_host . "/users-beewave.php", "payhub" => $web_http_host . "/users-payhub.php");
 	
 	if(isset($_POST["update-kyc-details"])){
         $force_kyc = isset($_POST["force_kyc"]) ? 1 : 0;
@@ -68,6 +93,13 @@
     }
 
     if (isset($_POST["activate-plisio-wallet"])) {
+        // DGV7: Plisio is retired. Charging an activation fee for a defunct provider would take
+        // money and deliver nothing, so the purchase is refused before any billing runs.
+        if (bc_gateway_is_retired('plisio')) {
+            $_SESSION["product_purchase_response"] = bc_retired_gateway_message('plisio');
+            header("Location: " . $_SERVER["REQUEST_URI"]);
+            exit;
+        }
         $vid = $get_logged_admin_details['id'];
         $q_fee = mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='plisio_activation_fee'");
         $fee = (float)(mysqli_fetch_assoc($q_fee)['option_value'] ?? 10000);
@@ -106,6 +138,10 @@
                 $each_gateway_status = isset($_POST["withdrawal-status-".$each_gateway_name]) ? "1" : "2";
 
                 // Safety: Only update if secret key is provided, or if just changing status
+                if($each_gateway_name == 'klasha' && function_exists('bc_fintech_api_access') && !bc_fintech_api_access((int)$get_logged_admin_details["id"], 'klasha')){
+                    $withdrawal_gateway_warnings[] = "KLASHA credentials were NOT saved: Klasha API access has not been purchased. Buy it in the Fintech API Access section above.";
+                    continue;
+                }
                 if(in_array($each_gateway_name, $withdrawal_gateway_array)){
                     // Deliberately NOT "INSERT ... ON DUPLICATE KEY UPDATE". sas_bank_transfer_gateways
                     // has no PRIMARY KEY and no UNIQUE index on (vendor_id, gateway_name), so MySQL can
@@ -153,6 +189,20 @@
         exit();
     }
 
+    if(isset($_POST["sync-gateway-pricing"])){
+        $sync = bc_pg_sync_live_gateway_pricing($connection_server, (int)$get_logged_admin_details["id"]);
+        $sync_msg = "Default payment gateway pricing loaded.";
+        if (!empty($sync['live_synced'])) {
+            $sync_msg .= " Live pricing refreshed for: " . strtoupper(implode(', ', $sync['live_synced'])) . ".";
+        }
+        if (!empty($sync['default_markups_initialized'])) {
+            $sync_msg .= " Initialized " . (int)$sync['default_markups_initialized'] . " gateway markup(s) to 0.5% default.";
+        }
+        $_SESSION["product_purchase_response"] = $sync_msg;
+        header("Location: ".$_SERVER["REQUEST_URI"]);
+        exit();
+    }
+
     if(isset($_POST["update-gateway-details"])){
         $gateway_name = $_POST["gateway-name"];
         $public_key = $_POST["public-key"];
@@ -173,7 +223,12 @@
                 $each_public_key = mysqli_real_escape_string($connection_server, trim(strip_tags($public_key[$index])));
                 $each_secret_key = mysqli_real_escape_string($connection_server, trim(strip_tags($secret_key[$index])));
                 $each_encrypt_key = mysqli_real_escape_string($connection_server, trim(strip_tags($encrypt_key[$index])));
-                $each_payment_percent = mysqli_real_escape_string($connection_server, trim(strip_tags($payment_percent[$index])));
+                $raw_markup = trim(strip_tags((string)($payment_percent[$index] ?? '')));
+                $clamped_markup = bc_pg_clamp_markup($raw_markup, 0.5);
+                if ($raw_markup !== '' && is_numeric($raw_markup) && ((float)$raw_markup < 0.0 || (float)$raw_markup > 1.0)) {
+                    $gateway_key_warnings[] = strtoupper($each_gateway_name) . " vendor markup must be between 0% and 1% (saved as " . number_format($clamped_markup, 2, '.', '') . "%).";
+                }
+                $each_payment_percent = mysqli_real_escape_string($connection_server, number_format($clamped_markup, 2, '.', ''));
                 
                 //$each_gateway_status_unrefined = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/","",trim(strip_tags( $_POST["gateway-status-".$each_gateway_name] ))));
                 if(isset($_POST["gateway-status-".$each_gateway_name])){
@@ -299,40 +354,11 @@
     }
 
 ?>
-<!DOCTYPE html>
-<head>
-    <title>Payment Gateway | <?php echo $get_all_super_admin_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="<?php echo substr($get_all_super_admin_site_details["site_desc"], 0, 160); ?>" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-    
-                  <!-- Vendor CSS Files -->
-  <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-  <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-
-  <!-- Template Main CSS File -->
-  <link href="../assets-2/css/style.css" rel="stylesheet">
-
-</head>
-<body>
-    <?php include("../func/bc-admin-header.php"); ?>    
-	<div class="pagetitle">
-      <h1>PAYMENT GATEWAYS</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="#">Home</a></li>
-          <li class="breadcrumb-item active">Payment Gateways</li>
-        </ol>
-      </nav>
-    </div><!-- End Page Title -->
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Payment Gateway | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin"));
+?>
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => "PAYMENT GATEWAYS", "crumb" => "Home / Payment Gateways")); ?><!-- End Page Title -->
 
     <section class="section dashboard">
       <div class="row g-4 justify-content-center">
@@ -345,6 +371,7 @@
                     <i class="bi bi-bank text-muted fs-4"></i>
                 </div>
                 <div class="card-body p-4">
+                    <?php if (function_exists('bc_adm_render_api_info_box')) bc_adm_render_api_info_box('payout-gateway'); ?>
                     <?php if($get_logged_admin_details['payout_activated'] == 0):
                         $q_fee = mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='payout_activation_fee'");
                         $payout_fee = (float)(mysqli_fetch_assoc($q_fee)['option_value'] ?? 15000);
@@ -421,6 +448,7 @@
                         <form method="post">
                             <div class="row g-4">
                                 <?php
+                                // Klasha has an independent security-gated API card below.
                                 $withdrawal_gateways = ["payhub", "paystack"];
                                 foreach($withdrawal_gateways as $wg_name):
                                     // Same ordering as getWithdrawalGatewayDetails(), so the credentials shown
@@ -438,6 +466,9 @@
                                                 <input name="gateway-name[]" value="<?php echo $wg_name; ?>" hidden />
                                             </div>
                                         </div>
+                                        <?php if($wg_name == 'klasha' && function_exists('bc_fintech_api_access') && !bc_fintech_api_access((int)$get_logged_admin_details["id"], 'klasha')): ?>
+                                        <div class="alert alert-warning small rounded-3">Klasha API access has not been purchased — these credentials will not save yet. <a href="#fintech-api-access" class="fw-bold">Buy API access</a></div>
+                                        <?php endif; ?>
                                         <div class="mb-3">
                                             <label class="form-label small fw-bold text-muted">PUBLIC KEY</label>
                                             <input name="public-key[]" type="text" value="<?php echo $wg_data['public_key'] ?? ''; ?>" class="form-control rounded-3" placeholder="Enter Public Key" />
@@ -447,7 +478,7 @@
                                             <input name="secret-key[]" type="password" value="<?php echo $wg_data['secret_key'] ?? ''; ?>" class="form-control rounded-3" placeholder="Enter Secret Key" />
                                         </div>
                                         <div class="mb-0">
-                                            <label class="form-label small fw-bold text-muted"><?php echo ($wg_name == 'paystack') ? 'NOT REQUIRED' : 'ENCRYPT KEY / APP ID'; ?></label>
+                                            <label class="form-label small fw-bold text-muted"><?php echo ($wg_name == 'paystack') ? 'NOT REQUIRED' : (($wg_name == 'klasha') ? 'ENCRYPTION KEY' : 'ENCRYPT KEY / APP ID'); ?></label>
                                             <input name="encrypt-key[]" type="text" value="<?php echo $wg_data['encrypt_key'] ?? ''; ?>" class="form-control rounded-3" placeholder="Optional" />
                                         </div>
                                     </div>
@@ -521,20 +552,86 @@
             </div>
 
 
-            <!-- Payment Gateways Grid -->
-            <div class="card shadow-sm border-0 rounded-4">
+            
+            <!-- §28 Fintech API Access (commercialised APIs) -->
+            <div class="card shadow-sm border-0 rounded-4 mb-4" id="fintech-api-access">
                 <div class="card-header bg-white py-3 border-0 d-flex justify-content-between align-items-center">
-                    <h5 class="fw-bold mb-0 text-primary">Integrated Payment Gateways</h5>
-                    <div class="badge bg-primary bg-opacity-10 text-dark-primary rounded-pill px-3">Auto-Funding</div>
+                    <h5 class="fw-bold mb-0 text-primary">Fintech API Access</h5>
+                    <div class="badge bg-primary bg-opacity-10 text-dark-primary rounded-pill px-3"><?php echo bc_is_saas_edition() ? 'Paid Add-ons' : 'Included'; ?></div>
                 </div>
                 <div class="card-body p-4">
+                    <?php if (function_exists('bc_adm_render_api_info_box')) bc_adm_render_api_info_box('fintech-api'); ?>
+                    <p class="small text-muted mb-4">These APIs power the new fintech services (global payments, China payouts, tuition &amp; eSIM). <?php echo bc_is_saas_edition() ? 'Buy access once per API; you can then save its keys below and switch it on in Service Control.' : 'These APIs are included with your script by default — just save your keys below.'; ?></p>
+                    <div class="row g-4">
+                        <?php foreach (bc_fintech_api_providers() as $api_slug => $api_meta):
+                            $api_has_access = bc_fintech_api_access((int)$get_logged_admin_details['id'], $api_slug);
+                            $api_price = bc_fintech_api_price($api_slug);
+                        ?>
+                        <div class="col-md-4">
+                            <div class="p-4 border rounded-4 h-100 d-flex flex-column" style="background:#f8fafc;">
+                                <div class="d-flex justify-content-between align-items-start mb-2">
+                                    <h6 class="fw-bold mb-0"><?php echo htmlspecialchars($api_meta['label']); ?> API</h6>
+                                    <?php if ($api_has_access): ?>
+                                        <span class="badge bg-success rounded-pill">Access Active</span>
+                                    <?php elseif (!bc_is_saas_edition()): ?>
+                                        <span class="badge bg-success rounded-pill">Included</span>
+                                    <?php else: ?>
+                                        <span class="badge bg-secondary rounded-pill">Locked</span>
+                                    <?php endif; ?>
+                                </div>
+                                <p class="small text-muted flex-grow-1"><?php echo htmlspecialchars($api_meta['powers']); ?></p>
+                                <?php if (bc_is_saas_edition() && !$api_has_access): ?>
+                                    <div class="h5 fw-bold text-primary mb-3">₦<?php echo number_format($api_price, 2); ?> <span class="small text-muted fw-normal">one-time</span></div>
+                                    <form method="post" data-paid-save>
+                                        <input type="hidden" name="paid_quote" value="<?php echo htmlspecialchars(number_format($api_price,2,'.',''),ENT_QUOTES,'UTF-8'); ?>">
+                                        <?php bc_paid_fields($get_logged_admin_details,'paid_module_'.$api_slug); ?>
+                                        <button type="submit" name="buy-fintech-api" value="<?php echo $api_slug; ?>" class="btn btn-primary rounded-pill w-100 fw-bold" onclick="return confirm('Charge ₦<?php echo number_format($api_price, 2); ?> from your vendor wallet for the <?php echo htmlspecialchars($api_meta['label']); ?> API?')">
+                                            <i class="bi bi-unlock me-1"></i> Buy API Access
+                                        </button>
+                                    </form>
+                                <?php else: ?>
+                                    <div class="small text-success fw-bold"><i class="bi bi-check2-circle me-1"></i><?php echo bc_is_saas_edition() ? 'Purchased — save your keys below.' : 'Included by default — save your keys below.'; ?></div>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+            </div>
+
+            <?php bc_gateway_api_cards($connection_server,$get_logged_admin_details); ?>
+            <!-- Payment Gateways Grid -->
+            <?php $pg_default_pricing = bc_pg_default_gateway_pricing($connection_server); ?>
+            <div class="card shadow-sm border-0 rounded-4">
+                <div class="card-header bg-white py-3 border-0 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>
+                        <h5 class="fw-bold mb-0 text-primary">Integrated Payment Gateways</h5>
+                        <div class="small text-muted">Gateway processing fees are auto-loaded per provider. Configure your vendor markup (0%–1%, default 0.5%).</div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <form method="post" class="m-0">
+                            <button name="sync-gateway-pricing" type="submit" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold">
+                                <i class="bi bi-arrow-repeat me-1"></i>Sync Default Gateway Fees
+                            </button>
+                        </form>
+                        <div class="badge bg-primary bg-opacity-10 text-dark-primary rounded-pill px-3">Auto-Funding</div>
+                    </div>
+                </div>
+                <div class="card-body p-4">
+                    <?php if (function_exists('bc_adm_render_api_info_box')) bc_adm_render_api_info_box('payment-gateways'); ?>
                     <form method="post">
                         <div class="row g-4">
                             <?php foreach($payment_gateway_array as $gateway_name):
                                 $get_gateway_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='".$get_logged_admin_details["id"]."' && gateway_name='$gateway_name'"));
                                 $is_enabled = ($get_gateway_details && $get_gateway_details["status"] == 1);
-                                $is_plisio = ($gateway_name == 'plisio');
-                                $is_activated = ($is_plisio) ? ($get_logged_admin_details['plisio_activated'] == 1) : true;
+                                $is_api_locked = in_array($gateway_name, array('flutterwave', 'platnova'), true)
+                                    && function_exists('bc_fintech_api_access')
+                                    && !bc_fintech_api_access((int)$get_logged_admin_details["id"], $gateway_name);
+                                $raw_db_pct = trim((string)($get_gateway_details["percentage"] ?? ''));
+                                $display_markup = ($raw_db_pct === '' || !is_numeric($raw_db_pct) || (float)$raw_db_pct > 1.0 || (float)$raw_db_pct < 0.0)
+                                    ? '0.50'
+                                    : number_format((float)$raw_db_pct, 2, '.', '');
+                                $gw_pricing_label = $pg_default_pricing[$gateway_name]['label'] ?? 'Standard provider schedule (auto)';
                             ?>
                             <div class="col-md-6">
                                 <div class="card border rounded-4 h-100 mb-0 shadow-none">
@@ -552,55 +649,50 @@
                                             </div>
                                         </div>
 
-                                        <?php if(!$is_activated):
-                                            $q_fee = mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='plisio_activation_fee'");
-                                            $plis_fee = (float)(mysqli_fetch_assoc($q_fee)['option_value'] ?? 10000);
-                                        ?>
+                                        <?php if($is_api_locked): ?>
                                             <div class="text-center py-4 bg-light rounded-4 border mb-3">
                                                 <i class="bi bi-lock-fill text-warning display-6 mb-2"></i>
-                                                <h6 class="fw-bold mb-1">Gateway Locked</h6>
-                                                <p class="small text-muted mb-3">Activate Plisio Crypto Gateway to accept payments in BTC, ETH, USDT and more.</p>
-                                                <div class="h5 fw-bold text-primary mb-3">One-time Fee: ₦<?php echo number_format($plis_fee, 2); ?></div>
-
-                                                <div class="px-3">
-                                                    <button type="button" class="btn btn-primary rounded-pill btn-sm w-100 fw-bold mb-2" onclick="initiatePlisioActivation(<?php echo $plis_fee; ?>)">
-                                                        <i class="bi bi-credit-card me-1"></i> Pay with Card/Bank
-                                                    </button>
-                                                    <button type="submit" name="activate-plisio-wallet" class="btn btn-outline-dark rounded-pill btn-sm w-100 fw-bold" onclick="return confirm('Charge ₦<?php echo number_format($plis_fee, 2); ?> from your vendor wallet to activate Plisio?')">
-                                                        <i class="bi bi-wallet2 me-1"></i> Pay from Wallet
-                                                    </button>
-                                                </div>
+                                                <h6 class="fw-bold mb-1">API Access Required</h6>
+                                                <p class="small text-muted mb-3">Buy the <?php echo strtoupper($gateway_name); ?> API in the Fintech API Access section above to save keys here.</p>
+                                                <a href="#fintech-api-access" class="btn btn-primary rounded-pill btn-sm fw-bold px-4">View API Access</a>
                                             </div>
-                                            <input name="gateway-name[]" value="<?php echo $gateway_name; ?>" hidden />
                                             <input name="public-key[]" value="" hidden />
                                             <input name="secret-key[]" value="" hidden />
                                             <input name="encrypt-key[]" value="" hidden />
-                                            <input name="payment-percent[]" value="0" hidden />
+                                            <input name="payment-percent[]" value="0.50" hidden />
                                         <?php else: ?>
-                                            <div class="mb-3" <?php if($gateway_name == 'plisio') echo 'style="display:none;"'; ?>>
+                                            <div class="alert alert-light border rounded-3 py-2 px-3 mb-3 small">
+                                                <span class="fw-bold text-dark"><i class="bi bi-tag me-1 text-primary"></i>Gateway Fee (Auto):</span>
+                                                <span class="text-muted"><?php echo htmlspecialchars($gw_pricing_label, ENT_QUOTES, 'UTF-8'); ?></span>
+                                            </div>
+                                            <div class="mb-3">
                                                 <label class="form-label small fw-bold text-muted">PUBLIC KEY</label>
-                                                <input name="public-key[]" type="text" value="<?php echo $get_gateway_details["public_key"] ?? ''; ?>" class="form-control rounded-3" placeholder="<?php echo ($gateway_name == 'plisio') ? 'Not Required' : 'Enter Public Key'; ?>" />
+                                                <input name="public-key[]" type="text" value="<?php echo $get_gateway_details["public_key"] ?? ''; ?>" class="form-control rounded-3" placeholder="Enter Public Key" />
                                             </div>
                                             <div class="mb-3">
                                                 <label class="form-label small fw-bold text-muted">SECRET KEY</label>
                                                 <input name="secret-key[]" type="password" value="<?php echo $get_gateway_details["secret_key"] ?? ''; ?>" class="form-control rounded-3" placeholder="Enter Secret Key" />
                                             </div>
                                             <div class="row g-3 mb-3">
-                                                <div class="col-6" <?php if($gateway_name == 'plisio') echo 'style="display:none;"'; ?>>
+                                                <div class="col-6">
                                                     <label class="form-label small fw-bold text-muted"><?php echo ($gateway_name === 'monnify') ? 'CONTRACT CODE' : 'ENCRYPT KEY'; ?></label>
-                                                    <input name="encrypt-key[]" type="text" value="<?php echo $get_gateway_details["encrypt_key"] ?? ''; ?>" class="form-control rounded-3" placeholder="<?php echo ($gateway_name === 'monnify') ? 'Enter Contract Code' : ($gateway_name == 'plisio' ? 'Not Required' : 'Optional'); ?>" />
+                                                    <input name="encrypt-key[]" type="text" value="<?php echo $get_gateway_details["encrypt_key"] ?? ''; ?>" class="form-control rounded-3" placeholder="<?php echo ($gateway_name === 'monnify') ? 'Enter Contract Code' : 'Optional'; ?>" />
                                                 </div>
-                                                <div class="<?php echo ($gateway_name == 'plisio') ? 'col-12' : 'col-6'; ?>">
-                                                    <label class="form-label small fw-bold text-muted">FEE (%)</label>
-                                                    <input name="payment-percent[]" type="number" step="0.001" value="<?php echo $get_gateway_details["percentage"] ?? '0'; ?>" class="form-control rounded-3" placeholder="0.000" />
+                                                <div class="col-6">
+                                                    <label class="form-label small fw-bold text-muted">MARKUP FEE (0%–1%)</label>
+                                                    <input name="payment-percent[]" type="number" min="0" max="1" step="0.01" value="<?php echo htmlspecialchars($display_markup, ENT_QUOTES, 'UTF-8'); ?>" class="form-control rounded-3" placeholder="0.50" />
+                                                    <div class="form-text small" style="font-size:0.72rem;">Your deposit profit (default 0.5%).</div>
                                                 </div>
                                             </div>
                                         <?php endif; ?>
                                         <div class="mb-3">
                                             <label class="form-label small fw-bold text-muted">WEBHOOK URL</label>
                                             <div class="input-group input-group-sm">
-                                                <input type="text" value="<?php echo $payment_gateway_webhook_array[$gateway_name]; ?>" class="form-control bg-light border-0" readonly />
-                                                <button class="btn btn-outline-secondary border-0" type="button" onclick="navigator.clipboard.writeText('<?php echo $payment_gateway_webhook_array[$gateway_name]; ?>')"><i class="bi bi-clipboard"></i></button>
+                                                <?php $webhook_url_display = (string)($payment_gateway_webhook_array[$gateway_name] ?? ''); ?>
+                                                <input type="text" value="<?php echo htmlspecialchars($webhook_url_display !== '' ? $webhook_url_display : 'Not required — status is confirmed inside the app', ENT_QUOTES, 'UTF-8'); ?>" class="form-control bg-light border-0" readonly />
+                                                <?php if ($webhook_url_display !== ''): ?>
+                                                <button class="btn btn-outline-secondary border-0" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.value).then(() => { this.title = 'Copied'; }).catch(() => { this.title = 'Select and copy the URL manually'; })" aria-label="Copy webhook URL"><i class="bi bi-clipboard"></i></button>
+                                                <?php endif; ?>
                                             </div>
                                         </div>
                                     </div>
@@ -622,69 +714,28 @@
       </div>
     </section>
         
-    <?php include("../func/bc-admin-footer.php"); ?>
+    
     <script>
-    function initiatePlisioActivation(amount) {
-        const reference = "PLIS_ACT_" + Date.now();
-        const username = '<?php echo $get_logged_admin_details['email']; ?>';
-        const vendor_id = '<?php echo $get_logged_admin_details['id']; ?>';
-
-        Swal.fire({
-            title: 'Initialize Activation',
-            text: `You are about to pay ₦${amount.toLocaleString()} to activate the Plisio Crypto Gateway. Proceed?`,
-            icon: 'info',
-            showCancelButton: true,
-            confirmButtonText: 'Yes, Pay Now'
-        }).then((result) => {
-            if (result.isConfirmed) {
-                // We use a custom checkout call to handle service activation
-                fetch('../web/finance-ajax.php', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: `action=create_checkout&is_vendor=1&reference=${reference}&amount=${amount}&username=${encodeURIComponent(username)}&vendor_id=${vendor_id}&target=plisio_activation`
-                })
-                .then(r => r.json())
-                .then(data => {
-                    if (data.status === 'success') {
-                        // Redirect to gateway selector or just use PayHub as default for platform payments
-                        window.location.href = `Fund.php?amount=${amount}&ref=${reference}&purpose=plisio_activation`;
-                    } else {
-                        Swal.fire('Error', data.message || 'Failed to initialize payment', 'error');
-                    }
-                });
-            }
-        });
-    }
-
     function initiatePayoutActivation(amount) {
-        const reference = "PAYOUT_ACT_" + Date.now();
-        const username = '<?php echo $get_logged_admin_details['email']; ?>';
-        const vendor_id = '<?php echo $get_logged_admin_details['id']; ?>';
-
-        Swal.fire({
-            title: 'Buy Withdrawal Module',
-            text: `You are about to pay ₦${amount.toLocaleString()} to activate the Withdrawal Module. Proceed?`,
-            icon: 'info',
-            showCancelButton: true,
-            confirmButtonText: 'Yes, Pay Now'
-        }).then((result) => {
-            if (result.isConfirmed) {
-                fetch('../web/finance-ajax.php', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: `action=create_checkout&is_vendor=1&reference=${reference}&amount=${amount}&username=${encodeURIComponent(username)}&vendor_id=${vendor_id}&target=payout_activation`
-                })
-                .then(r => r.json())
-                .then(data => {
-                    if (data.status === 'success') {
-                        window.location.href = `Fund.php?amount=${amount}&ref=${reference}&purpose=payout_activation`;
-                    } else {
-                        Swal.fire('Error', data.message || 'Failed to initialize payment', 'error');
-                    }
-                });
-            }
-        });
+        var fee = Number(amount || 0);
+        var url = 'Fund.php?purpose=payout_activation' + (fee > 0 ? '&amount=' + encodeURIComponent(fee) : '');
+        if (typeof Swal !== 'undefined') {
+            Swal.fire({
+                title: 'Buy Withdrawal Module',
+                text: 'You are about to pay ₦' + fee.toLocaleString() + ' to activate the Withdrawal Module. Proceed?',
+                icon: 'info',
+                showCancelButton: true,
+                confirmButtonText: 'Yes, Proceed to Payment'
+            }).then(function (result) {
+                if (result.isConfirmed) {
+                    window.location.href = url;
+                }
+            });
+        } else if (window.confirm('Proceed to pay ₦' + fee.toLocaleString() + ' to activate the Withdrawal Module?')) {
+            window.location.href = url;
+        }
     }
     </script>
-</body>
-</html>
+
+
+<?php bc_paid_otp_script(); bc_adm_foot(array("area" => "admin")); ?>

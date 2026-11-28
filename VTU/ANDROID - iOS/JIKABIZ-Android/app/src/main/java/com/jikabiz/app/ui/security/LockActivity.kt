@@ -1,6 +1,7 @@
 package com.jikabiz.app.ui.security
 
 import android.content.Intent
+import org.json.JSONObject
 import android.os.Bundle
 import android.view.View
 import android.widget.ArrayAdapter
@@ -52,22 +53,58 @@ class LockActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val resp = RetrofitClient.getService().securityQuest(
-                    mapOf("api_key" to prefs.getApiKey(), "action" to "get")
+                    mapOf("app_token" to prefs.getApiKey(), "action" to "get")
                 )
                 val body = resp.body()
+                val failure = if (!resp.isSuccessful) try {
+                    JSONObject(resp.errorBody()?.string() ?: "{}")
+                } catch (_: Exception) { JSONObject() } else JSONObject()
+                if (resp.code() == 401 && failure.optString("code") == "APP_TOKEN_REQUIRED") {
+                    runOnUiThread {
+                        setLoading(false)
+                        snackRetry("The server did not receive your app session. Update the app or contact support if retrying does not help.")
+                    }
+                    return@launch
+                }
+                if (resp.code() == 401) {
+                    runOnUiThread {
+                        setLoading(false)
+                        Snackbar.make(binding.root, if (failure.optString("code") == "APP_SESSION_INVALID") "Your app session is invalid or expired. Please sign in again." else "Sign-in verification was rejected. Please sign in again or contact support.", Snackbar.LENGTH_INDEFINITE)
+                            .setAction("Sign in") {
+                                prefs.saveString(Constants.KEY_API_KEY, "")
+                                prefs.saveBoolean(Constants.KEY_IS_LOGGED_IN, false)
+                                prefs.saveLong(Constants.KEY_SECURITY_VERIFIED_AT, 0L)
+                                startActivity(Intent(this@LockActivity, com.jikabiz.app.ui.auth.LoginActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                                })
+                                finish()
+                            }.show()
+                    }
+                    return@launch
+                }
+                val serverError = failure.optString("desc").ifBlank { failure.optString("message") }
                 if (body == null || body["status"] as? String != "success") {
                     // Do NOT fall through to "no question set" on a failed call (e.g. invalid
                     // API key, vendor lookup failure) — that silently shows the wrong screen
                     // and hides the real problem. Surface it and let the user retry.
                     runOnUiThread {
                         setLoading(false)
-                        snackRetry(body?.get("desc") as? String ?: "Unable to load security question. Please try again.")
+                        snackRetry(body?.get("desc") as? String ?: (body?.get("message") as? String) ?: serverError.ifBlank { "Unable to load security question (HTTP ${resp.code()}). Please try again." })
                     }
+                    return@launch
+                }
+                if (body["enabled"] == false) {
+                    prefs.saveBoolean(Constants.KEY_SECURITY_QUEST_REQUIRED, false)
+                    runOnUiThread { setLoading(false); markVerifiedAndFinish() }
                     return@launch
                 }
                 val hasQuest = body["has_quest"] as? Boolean ?: false
                 @Suppress("UNCHECKED_CAST")
                 questBank = body["quest_bank"] as? List<Map<String, Any>> ?: emptyList()
+                if ((!hasQuest && questBank.isEmpty()) || (hasQuest && (body["question"] as? String).isNullOrBlank())) {
+                    runOnUiThread { setLoading(false); snackRetry("Security questions are not configured. Please contact support.") }
+                    return@launch
+                }
                 runOnUiThread {
                     setLoading(false)
                     if (hasQuest) {
@@ -160,7 +197,7 @@ class LockActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val resp = RetrofitClient.getService().securityQuest(
-                    mapOf("api_key" to prefs.getApiKey(), "action" to "verify", "answer" to answer)
+                    mapOf("app_token" to prefs.getApiKey(), "action" to "verify", "answer" to answer)
                 )
                 val status = resp.body()?.get("status") as? String ?: "failed"
                 runOnUiThread {
@@ -182,7 +219,7 @@ class LockActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val resp = RetrofitClient.getService().securityQuest(
-                    mapOf("api_key" to prefs.getApiKey(), "action" to "set", "quest_id" to questId, "answer" to answer)
+                    mapOf("app_token" to prefs.getApiKey(), "action" to "set", "quest_id" to questId, "answer" to answer)
                 )
                 val status = resp.body()?.get("status") as? String ?: "failed"
                 runOnUiThread {
@@ -206,7 +243,7 @@ class LockActivity : AppCompatActivity() {
             try {
                 val resp = RetrofitClient.getService().securityQuest(
                     mapOf(
-                        "api_key" to prefs.getApiKey(),
+                        "app_token" to prefs.getApiKey(),
                         "action" to "reset",
                         "quest_id" to questId,
                         "answer" to answer,
@@ -230,6 +267,7 @@ class LockActivity : AppCompatActivity() {
     }
 
     private fun markVerifiedAndFinish() {
+        prefs.saveBoolean(Constants.KEY_SECURITY_QUEST_SET, true)
         prefs.saveLong(Constants.KEY_SECURITY_VERIFIED_AT, System.currentTimeMillis())
         // LockActivity is launched from the Application context (DGApp), which requires
         // FLAG_ACTIVITY_NEW_TASK and can land it in a separate task from MainActivity. Relying on

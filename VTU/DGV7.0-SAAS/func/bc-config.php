@@ -1,11 +1,14 @@
 <?php
+require_once __DIR__ . '/bc-secure-session.php';
+require_once __DIR__.'/bc-security-question-policy.php';
+
 // ─── PHP 8.3 Compatibility Shim — must be first ──────────────────────────────
 // Sets up secure session params, custom error handlers, polyfills, security headers
 require_once __DIR__ . '/bc-php-compat.php';
 
 // Standardize session_start across the platform
 if (session_status() === PHP_SESSION_NONE) {
-    session_start();
+    bc_secure_session_start();
 }
 
 if (isset($_SERVER["HTTPS"]) && ($_SERVER["HTTPS"] == "on")) {
@@ -28,7 +31,7 @@ include_once(__DIR__ . "/bc-security.php"); // DGV6.90 AI Edition — Security u
 include_once(__DIR__ . "/bc-url.php");      // DGV6.90 v7.0 — Clean URL helper (bc_url())
 
 if (!$connection_server) {
-	if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/index.php", "/web/AI-Assistant.php"))) {
+	if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/index.php"))) {
 		header("Location: /index.php");
 		exit();
 	}
@@ -37,20 +40,24 @@ if (!$connection_server) {
 if ($connection_server) {
     // Branch DG6.7 Optimization: Only run migrations if not already done globally or in current session
     // This significantly improves site-wide page load speeds by skipping redundant DB structural checks.
-    define('SYSTEM_VERSION', '6.9.11-ai'); // DGV6.90 AI Edition — triggers AI schema migrations
+    // The OTP release accidentally changed this unrelated legacy marker. That re-ran
+    // hundreds of old schema checks and bank-table updates on public page requests. Keep
+    // both previously deployed values compatible: neither represents new legacy work.
+    define('SYSTEM_VERSION', '6.9.11-ai');
+    $bc_compatible_system_versions = [SYSTEM_VERSION, '6.9.11-ai-login-otp-1'];
     $current_mig_v = $_SESSION['migrations_completed_version'] ?? '0';
 
     // Global Migration Check to avoid redundant checks for new visitors
-    if ($current_mig_v !== SYSTEM_VERSION) {
+    if (!in_array($current_mig_v, $bc_compatible_system_versions, true)) {
         $q_mig = mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='system_migration_version' LIMIT 1");
         $global_mig_v = ($q_mig && $r_mig = mysqli_fetch_assoc($q_mig)) ? $r_mig['option_value'] : '0';
-        if ($global_mig_v === SYSTEM_VERSION) {
+        if (in_array($global_mig_v, $bc_compatible_system_versions, true)) {
             $_SESSION['migrations_completed_version'] = SYSTEM_VERSION;
             $current_mig_v = SYSTEM_VERSION;
         }
     }
 
-    if ($current_mig_v !== SYSTEM_VERSION) {
+    if (!in_array($current_mig_v, $bc_compatible_system_versions, true)) {
         include_once(__DIR__ . "/bc-tables.php");
 
         // Migration: Add val_4 to parameter value tables
@@ -189,6 +196,7 @@ if ($connection_server) {
             // Core Security columns for everyone
             $core = array(
                 "security_pin" => "VARCHAR(255)",
+                "google_id" => "VARCHAR(255)",
                 "is_blocked" => "TINYINT(1) DEFAULT 0",
                 "failed_login_count" => "INT DEFAULT 0",
                 "last_failed_login" => "TIMESTAMP NULL",
@@ -238,8 +246,9 @@ if ($connection_server) {
             }
         }
 
-        // Migration: Sync existing transaction_pins to security_pin (hashed) for users
-        $check_unfilled_pins = mysqli_query($connection_server, "SELECT id, transaction_pin FROM sas_users WHERE (security_pin IS NULL OR security_pin = '') AND transaction_pin IS NOT NULL AND transaction_pin != '' LIMIT 100");
+        // Migration: Sync existing transaction_pins to security_pin (hashed) for users.
+        // Skip 0: a BIGINT 0 means "never set" or the weak default "0000", not a real PIN.
+        $check_unfilled_pins = mysqli_query($connection_server, "SELECT id, transaction_pin FROM sas_users WHERE (security_pin IS NULL OR security_pin = '') AND transaction_pin IS NOT NULL AND transaction_pin != '' AND transaction_pin != '0' LIMIT 100");
         while($pin_row = mysqli_fetch_assoc($check_unfilled_pins)){
             $h_pin = password_hash($pin_row['transaction_pin'], PASSWORD_DEFAULT);
             mysqli_query($connection_server, "UPDATE sas_users SET security_pin='$h_pin' WHERE id='".$pin_row['id']."'");
@@ -384,7 +393,8 @@ if ($connection_server) {
         mysqli_query($connection_server, "UPDATE sas_user_banks SET gateway_name='paystack' WHERE bank_code='Paystack' OR (gateway_name != 'monnify' AND gateway_name != 'payvessel' AND gateway_name != 'beewave' AND gateway_name != 'payhub' AND gateway_name != 'paystack') OR gateway_name IS NULL OR gateway_name = ''");
         mysqli_query($connection_server, "UPDATE sas_vendor_banks SET gateway_name='paystack' WHERE bank_code='Paystack' OR (gateway_name != 'monnify' AND gateway_name != 'payvessel' AND gateway_name != 'beewave' AND gateway_name != 'payhub' AND gateway_name != 'paystack') OR gateway_name IS NULL OR gateway_name = ''");
 
-        mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('system_migration_version', '".SYSTEM_VERSION."') ON DUPLICATE KEY UPDATE option_value='".SYSTEM_VERSION."'");
+        mysqli_query($connection_server, "DELETE FROM sas_super_admin_options WHERE option_name='system_migration_version'");
+        mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('system_migration_version', '".SYSTEM_VERSION."')");
         $_SESSION['migrations_completed_version'] = SYSTEM_VERSION;
     }
 
@@ -420,13 +430,10 @@ if ($connection_server) {
         if ($select_vendor_table) {
                 unset($_SESSION["admin_to_user_redirect"]);
 
-		// Check for vendor expiry
-		if ($select_vendor_table["expiry_date"] && strtotime($select_vendor_table["expiry_date"]) < time()) {
-			if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/web/Inactive.php", "/web/Login.php", "/logout.php", "/admin-logout.php", "/bc-admin/Login.php", "/bc-admin/RenewSubscription.php", "/bc-spadmin/VerifyOTP.php", "/web/LockoutResolution.php", "/web/AISuite.php", "/web/AI-Assistant.php"))) {
-				header("Location: /web/Inactive.php");
-				exit();
-			}
-		}
+        // Also enforce after tenant resolution (temporary vendor URLs included).
+        if (bc_vendor_subscription_expired($select_vendor_table)) {
+            bc_vendor_expiry_response(isset($_SERVER['HTTP_X_APP_SOURCE']));
+        }
 
 		if (isset($_SESSION["user_session"])) {
 			$username = mysqli_real_escape_string($connection_server, $_SESSION["user_session"]);
@@ -446,10 +453,54 @@ if ($connection_server) {
 			// Auto-release expired brute-force auto-blocks so blocked users aren't stuck after the block window.
 			bc_release_expired_blocks($username, $_SERVER['REMOTE_ADDR'] ?? '', $vendor_id);
 
-			$get_logged_user_query = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' AND username='$username' LIMIT 1");
+			$bc_fresh_actor = ($GLOBALS['bc_enrollment_role'] ?? '') === 'user' ? ($GLOBALS['bc_enrollment_actor'] ?? null) : null;
+                // Auto-release may have changed a blocked row since the shared guard read it.
+                if (!empty($bc_fresh_actor['is_blocked']) || ($bc_fresh_actor && (string)$bc_fresh_actor['username'] !== (string)$_SESSION['user_session'])) $bc_fresh_actor = null;
+                $get_logged_user_details = $bc_fresh_actor ?: bc_q_row("SELECT * FROM sas_users WHERE vendor_id='$vendor_id' AND username='$username' LIMIT 1");
+                if ($get_logged_user_details) {
+                    bc_browser_binding_enforce('user',$get_logged_user_details);
 
-			if (mysqli_num_rows($get_logged_user_query) == 1) {
-				$get_logged_user_details = mysqli_fetch_array($get_logged_user_query);
+        // §29: a forced password change confines the web session to Account
+        // Settings until a new password is set.
+        // §44: the confinement target pages must be reachable, or two gates
+        // bounce the user between them forever (ERR_TOO_MANY_REDIRECTS):
+        // SecurityQuest.php is where the security-question gate below sends
+        // everyone without its cookie, so a confined user must be able to
+        // answer it there; logout must always stay reachable. While confined,
+        // the other redirect gates below (suspension, minimum funding,
+        // security question) are suppressed: §29 wins, and they resume as
+        // soon as the password has been changed.
+        $sec29_confined = function_exists('bc_password_change_required') && bc_password_change_required($get_logged_user_details);
+        if ($sec29_confined) {
+            $sec29_script = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
+            if (!in_array($sec29_script, array('AccountSettings.php', 'SecurityQuest.php', 'logout.php'), true)) {
+                header('Location: /web/AccountSettings.php?force_password=1');
+                exit();
+            }
+        }
+        // §33: platform "logout all sessions" — a session stamped under an
+        // older epoch is destroyed (apps are revoked in sas_app_tokens).
+        if (function_exists('bc_auth_epoch_session_ok') && !bc_auth_epoch_session_ok()) {
+            session_destroy();
+            header('Location: /web/Login.php');
+            exit();
+        }
+        if (!isset($_SESSION["admin_session"]) && function_exists('bc_web_session_touch_and_check') && !bc_web_session_touch_and_check('user', $get_logged_user_details)) {
+            $_SESSION = array();
+            if (session_status() === PHP_SESSION_ACTIVE) session_destroy();
+            header('Location: /web/Login.php');
+            exit();
+        }
+
+        // §35: URL probe inspection for signed-in customers (abuse guard);
+        // an actor whose probes just earned a 24h IP block is cut off here.
+        if (function_exists('bc_abuse_inspect_request')
+            && bc_abuse_inspect_request((int)($get_logged_user_details['vendor_id'] ?? 0), 'user', (string)($get_logged_user_details['username'] ?? '')) === 'ip_blocked') {
+            session_destroy();
+            http_response_code(403);
+            exit('Blocked');
+        }
+
 
 				// Check for KYC Expiry
 				if ($get_logged_user_details['kyc_status'] == 2 && !empty($get_logged_user_details['kyc_id_expiry'])) {
@@ -477,11 +528,34 @@ if ($connection_server) {
                         unset($_SESSION['force_billing_recheck']);
                     }
 
-					if ($is_suspended) {
+					if ($is_suspended && empty($sec29_confined)) {
 						header("Location: /web/Suspended.php");
 						exit();
 					}
 
+					// ── DGV7: personal accounts required to use the app ────────────────────
+					// Applied only after the session is fully established, and only when the
+					// tenant saved a valid android_app_url. Business accounts, API/AJAX routes
+					// and logout stay reachable (see bc_fintech_web_access_blocked()).
+					$bc_web_gate = bc_fintech_web_access_blocked($get_logged_user_details, (int)$vendor_id);
+					if ($bc_web_gate !== null) {
+						if ($bc_web_gate['state'] === 'redirect') {
+							bc_fintech_app_landing($bc_web_gate['location'], (int)$vendor_id, $get_logged_user_details);
+							exit;
+						}
+						if (!headers_sent()) {
+							http_response_code(503);
+							header('Content-Type: text/html; charset=UTF-8');
+						}
+						echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Account Access Unavailable</title></head>'
+						   . '<body style="font-family:system-ui,sans-serif;background:#0b0f19;color:#f3f4f6;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;">'
+						   . '<main style="max-width:520px;background:#111827;border:1px solid #374151;border-radius:14px;padding:32px;text-align:center;">'
+						   . '<h1 style="font-size:1.25rem;margin:0 0 12px;">Account Access Unavailable</h1>'
+						   . '<p style="color:#9ca3af;line-height:1.6;margin:0 0 20px;">Mobile app access is not configured correctly for this website. Please contact support.</p>'
+						   . '<a href="/logout.php" style="color:#93c5fd;text-decoration:underline;">Sign out</a>'
+						   . '</main></body></html>';
+						exit;
+					}
 					// Master KYC Toggle Check (Super Admin Global OR Vendor Local)
 					$master_force_kyc = isKYCEnforced($vendor_id);
 
@@ -505,8 +579,9 @@ if ($connection_server) {
 						$fields = [];
 						if($needs_bvn) $fields[] = "BVN";
 						if($needs_nin) $fields[] = "NIN";
+						$_SESSION["product_purchase_status"] = "warning";
 						$_SESSION["product_purchase_response"] = "Dear " . ucwords($get_logged_user_details["firstname"]) . ", please provide your " . implode(" and ", $fields) . " securely to comply with regulations.";
-						if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/web/AccountSettings.php", "/web/Fund.php", "/web/SubmitPayment.php", "/web/PaymentOrders.php", "/web/KYCVerification.php", "/web/AISuite.php", "/web/AI-Assistant.php", "/web/SecurityQuest.php"))) {
+						if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/web/AccountSettings.php", "/web/Fund.php", "/web/SubmitPayment.php", "/web/PaymentOrders.php", "/web/KYCVerification.php", "/web/AISuite.php", "/web/SecurityQuest.php")) && !(explode("?", trim($_SERVER["REQUEST_URI"]))[0] === "/web/Hub.php" && ($_GET["g"] ?? "") === "settings-help")) {
 							header("Location: /web/AccountSettings.php");
 							exit();
 						}
@@ -528,6 +603,7 @@ if ($connection_server) {
 						// For VirtualBanks.php, we show a friendly "Start KYC" button inside the page
 						// For others, we redirect to force verification
 						if ($current_p != "/web/VirtualBanks.php") {
+							$_SESSION["product_purchase_status"] = "restricted";
 							$_SESSION["product_purchase_response"] = "Action Restricted: You must complete your KYC Verification to perform high-security transactions.";
 							header("Location: /web/KYCVerification.php");
 							exit();
@@ -540,10 +616,28 @@ if ($connection_server) {
 							"/web/Exam.php", "/web/Betting.php", "/web/BulkAirtime.php", "/web/BulkData.php",
 							"/web/BulkSMS.php", "/web/PrintHub.php", "/web/DataBundleCard.php", "/web/VirtualCard.php",
 							"/web/SendFund.php", "/web/VirtualBanks.php", "/web/ShareFund.php",
-							"/web/GiftCard.php", "/web/CoinConversion.php", "/web/Card.php"
+							"/web/GiftCard.php", "/web/CoinConversion.php"
 						);
 						if (in_array($current_p, $kyc_enforced_pages)) {
+							$_SESSION["product_purchase_status"] = "restricted";
 							$_SESSION["product_purchase_response"] = "Action Restricted: You must complete your KYC Verification (Video/Picture/ID) to perform transactions.";
+							header("Location: /web/KYCVerification.php");
+							exit();
+						}
+					}
+
+
+					// §33: whole-console KYC confinement. While forced KYC is on and
+					// this account is not approved (kyc_status 2), EVERY console page
+					// stays locked except the compliance flow itself. Accounts under
+					// review (1) remain locked while they wait for an admin decision.
+					$sec33_required_checks = function_exists('bc_kyc_enabled_checks') ? bc_kyc_enabled_checks($connection_server, $vendor_id) : [];
+					if ($master_force_kyc && !empty($sec33_required_checks) && !bc_kyc_approval_current($get_logged_user_details)) {
+						$sec33_uri = explode("?", trim($_SERVER["REQUEST_URI"] ?? ""))[0];
+						$sec33_allowed = array("/web/KYCVerification.php", "/web/AccountSettings.php", "/web/SecurityQuest.php", "/logout.php");
+						if (!in_array($sec33_uri, $sec33_allowed, true)) {
+							$_SESSION["product_purchase_status"] = "restricted";
+							$_SESSION["product_purchase_response"] = "Action Restricted: please complete your identity verification (KYC) to unlock the console. Access returns after an admin approves your submission.";
 							header("Location: /web/KYCVerification.php");
 							exit();
 						}
@@ -556,7 +650,7 @@ if ($connection_server) {
 							$min_funding_q = mysqli_query($connection_server, "SELECT min_amount FROM sas_user_minimum_funding WHERE vendor_id='$vendor_id' LIMIT 1");
 							$min_funding = ($row_mf = mysqli_fetch_assoc($min_funding_q)) ? (float)$row_mf['min_amount'] : 0;
 
-							if ($min_funding > 0) {
+							if ($min_funding > 0 && !($master_force_kyc && !empty($sec33_required_checks) && !bc_kyc_approval_current($get_logged_user_details))) {
 								// Branch DG6.7 Optimization: Cache total funding to prevent heavy SUM queries on every request
 								if (!isset($_SESSION['total_funding_cache']) || (time() - ($_SESSION['total_funding_time'] ?? 0) > 600)) {
 									$stmt_funding = mysqli_prepare($connection_server, "SELECT SUM(discounted_amount) as total FROM sas_transactions WHERE vendor_id = ? AND username = ? AND status=1 AND (type_alternative LIKE '%credit%' OR type_alternative LIKE '%received%' OR type_alternative LIKE '%commission%')");
@@ -575,9 +669,9 @@ if ($connection_server) {
 									$config_user_total_funding = $_SESSION['total_funding_cache'];
 								}
 
-								if ($config_user_total_funding < $min_funding) {
+								if ($config_user_total_funding < $min_funding && empty($sec29_confined)) {
 									$_SESSION["product_purchase_response"] = "Dear " . ucwords($get_logged_user_details["firstname"]) . ", kindly fund your wallet with minimum of N" . number_format($min_funding - $config_user_total_funding) . " to unlock features.";
-									if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/web/Fund.php", "/web/SubmitPayment.php", "/web/PaymentOrders.php", "/web/Dashboard.php", "/web/AISuite.php", "/web/AI-Assistant.php", "/web/SecurityQuest.php"))) {
+									if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/web/Fund.php", "/web/SubmitPayment.php", "/web/PaymentOrders.php", "/web/Dashboard.php", "/web/AISuite.php", "/web/SecurityQuest.php")) && !(explode("?", trim($_SERVER["REQUEST_URI"]))[0] === "/web/Hub.php" && ($_GET["g"] ?? "") === "settings-help")) {
 										header("Location: /web/Fund.php");
 										exit();
 									}
@@ -587,8 +681,8 @@ if ($connection_server) {
 					}
 
 					// Security Question Check
-					if (!isset($_COOKIE["security_answer"]) || $_COOKIE["security_answer"] != $get_logged_user_details["security_answer"]) {
-						if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/web/SecurityQuest.php", "/web/Login.php", "/web/Register.php", "/web/PasswordRecovery.php", "/web/PayRequest.php", "/web/ajax-unblock-request.php", "/web/LockoutResolution.php", "/web/KYCVerification.php", "/web/AISuite.php", "/web/AI-Assistant.php"))) {
+					if (bc_security_question_policy((int)$get_logged_user_details["vendor_id"])["web"] && empty($sec29_confined) && (!isset($_COOKIE["security_answer"]) || $_COOKIE["security_answer"] != $get_logged_user_details["security_answer"])) {
+						if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/web/SecurityQuest.php", "/web/Login.php", "/web/Register.php", "/web/PasswordRecovery.php", "/web/PayRequest.php", "/web/ajax-unblock-request.php", "/web/LockoutResolution.php", "/web/KYCVerification.php", "/web/AISuite.php")) && !(explode("?", trim($_SERVER["REQUEST_URI"]))[0] === "/web/Hub.php" && ($_GET["g"] ?? "") === "settings-help")) {
 							header("Location: /web/SecurityQuest.php");
 							exit();
 						}
@@ -611,7 +705,7 @@ if ($connection_server) {
 		} else {
 			// Not logged in
 		$current_uri = explode("?", trim($_SERVER["REQUEST_URI"]))[0];
-		$public_pages = array("/web/Login.php", "/web/Register.php", "/web/PasswordRecovery.php", "/web/PayRequest.php", "/web/ajax-unblock-request.php", "/web/Inactive.php", "/web/LockoutResolution.php", "/web/APIDocs.php", "/blog.php", "/single-post.php", "/web/biometric-ajax.php", "/manifest.php", "/web/ViewCryptoInvoice.php", "/web/AI-Assistant.php", "/web/Pricing.php");
+		$public_pages = array("/web/Login.php", "/web/Register.php", "/web/PasswordRecovery.php", "/web/PayRequest.php", "/web/ajax-unblock-request.php", "/web/Inactive.php", "/web/LockoutResolution.php", "/web/APIDocs.php", "/blog.php", "/single-post.php", "/web/biometric-ajax.php", "/manifest.php", "/web/ViewCryptoInvoice.php", "/web/Pricing.php");
 
 		$is_public_page = false;
 		foreach($public_pages as $page) {
@@ -642,7 +736,7 @@ if ($connection_server) {
 	}
 } else {
 	//If Database Is Having Issue
-	if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/index.php", "/web/AI-Assistant.php"))) {
+	if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/index.php"))) {
 		header("Location: /index.php");
 		exit();
 	}
@@ -653,11 +747,17 @@ $css_style_template_location = "/cssfile/template/bc-style-template-1.css";
 $vendor_primary_color = "#287bff";
 if ($connection_server && isset($select_vendor_table["id"])) {
     $v_id_tpl = (int)$select_vendor_table["id"];
-    if (!isset($_SESSION['vendor_style_template_cache']) || ($_SESSION['vendor_style_template_vid'] ?? 0) != $v_id_tpl) {
+    $tpl_cache_ver = (int)(is_callable('getSuperAdminOption') ? getSuperAdminOption('brand_style_cache_ver', 0) : 0);
+    // §34: TTL backstop — even if some writer forgets to bump the cache
+    // version, a customer's brand colour refreshes within five minutes.
+    $tpl_cache_age = time() - (int)($_SESSION['vendor_style_template_time'] ?? 0);
+    if (!isset($_SESSION['vendor_style_template_cache']) || ($_SESSION['vendor_style_template_vid'] ?? 0) != $v_id_tpl || (int)($_SESSION['vendor_style_template_ver'] ?? 0) != $tpl_cache_ver || $tpl_cache_age > 300) {
         $q_tpl = mysqli_query($connection_server, "SELECT template_name, primary_color FROM sas_vendor_style_templates WHERE vendor_id='$v_id_tpl' LIMIT 1");
         $tpl_data = ($q_tpl && mysqli_num_rows($q_tpl) > 0) ? mysqli_fetch_assoc($q_tpl) : null;
         $_SESSION['vendor_style_template_cache'] = $tpl_data;
+        $_SESSION['vendor_style_template_time'] = time();
         $_SESSION['vendor_style_template_vid'] = $v_id_tpl;
+        $_SESSION['vendor_style_template_ver'] = $tpl_cache_ver;
     } else {
         $tpl_data = $_SESSION['vendor_style_template_cache'];
     }
@@ -670,7 +770,10 @@ if ($connection_server && isset($select_vendor_table["id"])) {
                 $css_style_template_location = $style_template_location;
             }
         }
-        $vendor_primary_color = $tpl_data["primary_color"] ?? "#287bff";
+        $cand_color = (string)($tpl_data["primary_color"] ?? "");
+        if (preg_match('/^#[0-9a-fA-F]{6}$/', $cand_color)) {
+            $vendor_primary_color = $cand_color;
+        }
     }
 }
 

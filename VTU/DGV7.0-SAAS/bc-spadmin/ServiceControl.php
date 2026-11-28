@@ -1,5 +1,9 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 include("../func/bc-spadmin-config.php");
+// Separate vendor signup switch; customer registration control below is unchanged.
+
 
 // Migration: Create table if not exists (redundant but safe)
 mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_global_service_control (
@@ -47,6 +51,10 @@ mysqli_query($connection_server, "UPDATE sas_vendor_banks SET status=1 WHERE sta
 
 $services = [
     'data' => 'Buy Data Bundle',
+    'sme-data' => 'Data Type — SME DATA',
+    'cg-data' => 'Data Type — CORPORATE DATA',
+    'shared-data' => 'Data Type — SHARED DATA',
+    'dd-data' => 'Data Type — DIRECT DATA',
     'airtime' => 'Buy Airtime VTU',
     'cable' => 'Buy CableTv Sub',
     'electric' => 'Buy Electric Token',
@@ -54,18 +62,33 @@ $services = [
     'exam' => 'Buy Exam PIN',
     'bulk_sms' => 'Bulk SMS',
     'data_card' => 'Print Hub (Master Switch)',
+    'print_data' => 'Print Hub — Data Cards',
+    'print_airtime' => 'Print Hub — Airtime Cards',
+    'print_cable' => 'Print Hub — Cable Cards',
+    'print_electric' => 'Print Hub — Electric Cards',
+    'print_exam' => 'Print Hub — Exam Pin Cards',
+    'print_betting' => 'Print Hub — Betting Cards',
     'recharge_card' => 'Recharge Card Printing',
     'bank_transfer' => 'Bank Transfer Service',
     'payout' => 'Payout (API & Web)',
-    'withdraw' => 'Wallet to Bank',
+    'withdraw' => 'Wallet to Bank (W2B)',
+    'share_fund' => 'Share Funds (User-to-User Transfer)',
     'password_reset' => 'Password Reset',
+    'registration' => 'User Registration - Platform-wide (Website & Mobile App)',
     'virtual_card' => 'Virtual Card System',
     'gift_card' => 'Gift Cards',
     'crypto_hub' => 'Crypto Service',
+    'intl_transfer' => 'Send Money Abroad (International Transfer)',
+    'tuition' => 'Pay Tuition Worldwide',
+    'esim' => 'Travel eSIM',
+    'pos_request' => 'POS Device Requests',
+    'currency_conversion' => 'Currency Conversion (Live FX Rates)',
     'nin_card' => 'Digital NIN Slip',
     'bvn_verify' => 'BVN Verification',
     'virtual_bank_display' => 'Virtual Bank Button (Off by Default)',
-    'ai_suite' => 'AI Business Suite'
+    'ai_suite' => 'AI Business Suite',
+    'vtu_coins' => 'VTU Coins & Loyalty Program',
+    'referral' => 'Refer & Earn (Referral Program)'
 ];
 
 $gateways = [
@@ -75,17 +98,20 @@ $gateways = [
     'payvessel' => 'PayVessel',
     'beewave' => 'BeeWave',
     'payhub' => 'PayHub',
-    'plisio' => 'Plisio (Crypto)',
+    // 'plisio' => 'Plisio (Crypto)', // DGV7: retired, provider defunct
     'manual_funding' => 'Manual Bank Funding'
 ];
 
 if (isset($_POST['toggle_global_service'])) {
-    $service_name = mysqli_real_escape_string($connection_server, $_POST['service_name']);
-    $status = (int)$_POST['status'];
+    $service_name = mysqli_real_escape_string($connection_server, trim((string)($_POST['service_name'] ?? '')));
+    $status = ((int)($_POST['status'] ?? 0) === 1) ? 1 : 0;
 
-    mysqli_query($connection_server, "INSERT INTO sas_global_service_control (service_name, status)
-        VALUES ('$service_name', $status)
-        ON DUPLICATE KEY UPDATE status=$status");
+    $existing = mysqli_query($connection_server, "SELECT id FROM sas_global_service_control WHERE service_name='$service_name' LIMIT 1");
+    if ($existing && mysqli_num_rows($existing) > 0) {
+        mysqli_query($connection_server, "UPDATE sas_global_service_control SET status=$status WHERE service_name='$service_name'");
+    } else {
+        mysqli_query($connection_server, "INSERT INTO sas_global_service_control (service_name, status) VALUES ('$service_name', $status)");
+    }
 
     $_SESSION["product_purchase_response"] = "Global setting updated successfully.";
     header("Location: ServiceControl.php");
@@ -105,8 +131,8 @@ if (isset($_POST['bulk_update_vendor_banks'])) {
 
 // Fetch current global settings
 $global_settings = [];
-$q = mysqli_query($connection_server, "SELECT service_name, status FROM sas_global_service_control");
-while($r = mysqli_fetch_assoc($q)) $global_settings[$r['service_name']] = $r['status'];
+$q = mysqli_query($connection_server, "SELECT service_name, status FROM sas_global_service_control ORDER BY id ASC");
+if ($q) { while($r = mysqli_fetch_assoc($q)) $global_settings[$r['service_name']] = $r['status']; }
 
 // Fetch vendor virtual accounts for management
 $vendor_banks = [];
@@ -116,28 +142,39 @@ if ($qvb) {
 }
 
 $available_gateways = ['monnify', 'payvessel', 'payhub', 'paystack', 'beewave'];
-?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title>Global Service Control | Super Admin</title>
-    <?php include("../func/bc-spadmin-header-link.php"); ?>
-</head>
-<body>
-    <?php include("../func/bc-spadmin-header.php"); ?>
+// DGV7: per-tier service matrix. This console manages EVERY tenant, so the operator picks one
+// and the choice is validated in the shared controller before any write.
+$matrix_selectable = true;
+$matrix_vendor_id = 0;
+$matrix_return_url = 'ServiceControl.php';
+include(__DIR__ . "/../func/bc-service-matrix.php");
+include(__DIR__ . "/../func/bc-account-backfill.php");
 
-    <div class="pagetitle">
-      <h1>GLOBAL SERVICE CONTROL</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="Dashboard.php">Home</a></li>
-          <li class="breadcrumb-item active">Global Service Control</li>
-        </ol>
-      </nav>
-    </div>
+?>
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Global Service Control | Super Admin", array("area" => "spadmin"));
+?>
+<style data-pkx="page-redesign">
+/* Modern fintech redesign layer (2026-11) */
+.pk-app__wrap .card{border-radius:20px}
+.pk-app__wrap .card-header{background:linear-gradient(135deg,color-mix(in srgb,var(--brand) 10%,var(--surface)),var(--surface));font-weight:800}
+.pk-app__wrap .table thead th{letter-spacing:.04em;text-transform:uppercase;font-size:.72rem}
+.pk-app__wrap .form-control,.pk-app__wrap .form-select{border-radius:12px}
+.pk-app__wrap .form-label{letter-spacing:.05em}
+.pk-app__wrap .btn{border-radius:12px;font-weight:700}
+.pk-app__wrap .badge{border-radius:999px}
+.pk-app__wrap .nav-pills .nav-link{border-radius:999px;font-weight:700}
+.pk-app__wrap .modal-content{border-radius:20px;overflow:hidden}
+
+.pk-app__wrap .form-check-input{width:2.6rem;height:1.4rem;border-radius:999px}
+.pk-app__wrap .form-switch .form-check-input:checked{background-color:var(--brand);border-color:var(--brand)}
+</style>
+<?php bc_adm_sidebar(array("area" => "spadmin")); ?>
+<?php bc_adm_topbar(array("area" => "spadmin", "title" => "GLOBAL SERVICE CONTROL", "crumb" => "Home / Global Service Control")); ?>
 
     <section class="section dashboard">
-        <div class="row mb-4">
+        <p><a class="btn btn-outline-primary" href="VendorRegistrationSettings.php">Vendor registration ON/OFF &amp; security</a></p>
+<div class="row mb-4">
             <div class="col-12">
                 <div class="card bg-primary bg-opacity-10 border-primary border-start border-4 rounded-4 shadow-sm">
                     <div class="card-body py-3 d-flex align-items-center">
@@ -150,6 +187,9 @@ $available_gateways = ['monnify', 'payvessel', 'payhub', 'paystack', 'beewave'];
                 </div>
             </div>
         </div>
+
+        <?php include(__DIR__ . "/../func/bc-service-matrix-render.php"); ?>
+        <?php include(__DIR__ . "/../func/bc-account-backfill-render.php"); ?>
 
         <div class="row">
             <!-- Core Services -->
@@ -301,6 +341,8 @@ $available_gateways = ['monnify', 'payvessel', 'payhub', 'paystack', 'beewave'];
     });
     </script>
 
-    <?php include("../func/bc-spadmin-footer.php"); ?>
-</body>
-</html>
+    
+
+
+
+<?php bc_adm_foot(array("area" => "spadmin")); ?>

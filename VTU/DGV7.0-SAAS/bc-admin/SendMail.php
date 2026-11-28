@@ -1,4 +1,6 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 include("../func/bc-admin-config.php");
 include_once("../func/bc-ai-engine.php");
 require_once "../func/bc-demo-mode.php";
@@ -10,13 +12,14 @@ if (isset($_POST["send-mail"]) && bc_is_demo_mode($connection_server)) {
 
 $vid = $get_logged_admin_details['id'];
 $ai_engine = ai_engine();
-$assigned_model_raw = $get_logged_admin_details['ai_model_assigned'] ?: getSuperAdminOption('ai_default_model', '');
-$assigned_model = $ai_engine->isModelCompatible($assigned_model_raw) ? $assigned_model_raw : $ai_engine->getDefaultModel();
+$assigned_model_raw = (string)(($get_logged_admin_details['ai_model_assigned'] ?? '') ?: (getSuperAdminOption('ai_default_model', '') ?? ''));
+$assigned_model = ($assigned_model_raw !== '' && $ai_engine->isModelCompatible($assigned_model_raw)) ? $assigned_model_raw : $ai_engine->getDefaultModel();
 
-$site_q = mysqli_query($connection_server, "SELECT site_title FROM sas_site_details WHERE vendor_id='$vid' LIMIT 1");
-$site_data = mysqli_fetch_assoc($site_q);
-$biz_name = $get_logged_admin_details['company_name'] ?? ($site_data['site_title'] ?? 'Our VTU Platform');
-$copilot_cost_display = (int)getSuperAdminOption('ai_marketing_copilot_cost', 3);
+$site_q = @mysqli_query($connection_server, "SELECT site_title FROM sas_site_details WHERE vendor_id='$vid' LIMIT 1");
+$site_data = ($site_q && ($sr = mysqli_fetch_assoc($site_q))) ? $sr : null;
+$biz_name = !empty($get_logged_admin_details['company_name']) ? $get_logged_admin_details['company_name'] : ($site_data['site_title'] ?? 'Our VTU Platform');
+$is_saas_mode = bc_ai_is_saas();
+$copilot_cost_display = $is_saas_mode ? bc_ai_get_action_cost('marketing_copilot') : 0;
 
 // AJAX Handler for Drafts / AI / Live Progress
 if (isset($_GET['action'])) {
@@ -35,18 +38,18 @@ if (isset($_GET['action'])) {
         $body_html = mysqli_real_escape_string($connection_server, $data['body_html']);
         $body_json = mysqli_real_escape_string($connection_server, $data['body_json']);
 
-        $check = mysqli_query($connection_server, "SELECT id FROM sas_mail_drafts WHERE is_super_admin=0 AND vendor_id='$vid' LIMIT 1");
-        if (mysqli_num_rows($check) > 0) {
-            mysqli_query($connection_server, "UPDATE sas_mail_drafts SET subject='$subject', mailto='$mailto', body_html='$body_html', body_json='$body_json' WHERE is_super_admin=0 AND vendor_id='$vid'");
+        $check = @mysqli_query($connection_server, "SELECT id FROM sas_mail_drafts WHERE is_super_admin=0 AND vendor_id='$vid' LIMIT 1");
+        if ($check && mysqli_num_rows($check) > 0) {
+            @mysqli_query($connection_server, "UPDATE sas_mail_drafts SET subject='$subject', mailto='$mailto', body_html='$body_html', body_json='$body_json' WHERE is_super_admin=0 AND vendor_id='$vid'");
         } else {
-            mysqli_query($connection_server, "INSERT INTO sas_mail_drafts (vendor_id, subject, mailto, body_html, body_json, is_super_admin) VALUES ('$vid', '$subject', '$mailto', '$body_html', '$body_json', 0)");
+            @mysqli_query($connection_server, "INSERT INTO sas_mail_drafts (vendor_id, subject, mailto, body_html, body_json, is_super_admin) VALUES ('$vid', '$subject', '$mailto', '$body_html', '$body_json', 0)");
         }
         echo json_encode(['status' => 'success']);
         exit;
     }
     if ($_GET['action'] == 'load_draft') {
-        $res = mysqli_query($connection_server, "SELECT * FROM sas_mail_drafts WHERE is_super_admin=0 AND vendor_id='$vid' LIMIT 1");
-        if ($row = mysqli_fetch_assoc($res)) {
+        $res = @mysqli_query($connection_server, "SELECT * FROM sas_mail_drafts WHERE is_super_admin=0 AND vendor_id='$vid' LIMIT 1");
+        if ($res && ($row = mysqli_fetch_assoc($res))) {
             echo json_encode($row);
         } else {
             echo json_encode(['status' => 'empty']);
@@ -86,11 +89,10 @@ if (isset($_GET['action'])) {
         header('Content-Type: application/json');
 
         $token_bal = (int)($get_logged_admin_details['ai_token_balance'] ?? 0);
-        // Flat platform-wide rate set by the super admin (AI Management > Economics), separate
-        // from ai_per_tx_cost (the general per-vendor chat fee used elsewhere, e.g. AI Assistant).
         $per_tx_cost = $copilot_cost_display;
-        if ($token_bal < $per_tx_cost) {
-            echo json_encode(['status' => 'error', 'message' => "Insufficient AI tokens. The Marketing Copilot costs $per_tx_cost token(s) per use — please top up in AI Suite.", 'copilot_cost' => $per_tx_cost, 'tokens_remaining' => $token_bal]);
+        $plat = bc_ai_platform_status($connection_server, (int)$vid, 'marketing_copilot');
+        if (empty($plat['available'])) {
+            echo json_encode(['status' => 'error', 'message' => (string)$plat['reason'], 'copilot_cost' => $per_tx_cost, 'tokens_remaining' => $token_bal]);
             exit;
         }
 
@@ -134,20 +136,22 @@ $safe_input";
 
         if ($result['status'] === 'success') {
             $generated = trim($result['response']);
-            $tokens = strlen($prompt . $generated) / 4;
-            $esc_res = mysqli_real_escape_string($connection_server, $generated);
-            $esc_label = mysqli_real_escape_string($connection_server, ($ai_action === 'ai_write' ? 'SendMail Write' : 'SendMail Refine') . ': ' . substr($safe_input, 0, 150));
-            mysqli_query($connection_server, "INSERT INTO sas_ai_transactions (vendor_id, username, prompt, response, tokens_burned, status, duration_ms) VALUES ('$vid', 'admin_{$get_logged_admin_details['email']}', '$esc_label', '$esc_res', '$tokens', 'success', '$duration')");
-
-            // Atomic debit: subtract only if balance is sufficient to prevent race-condition double-spend
-            $deduct_result = mysqli_query($connection_server, "UPDATE sas_vendors SET ai_token_balance = ai_token_balance - $per_tx_cost WHERE id='$vid' AND ai_token_balance >= $per_tx_cost");
-            if (!$deduct_result || mysqli_affected_rows($connection_server) === 0) {
-                mysqli_query($connection_server, "UPDATE sas_ai_transactions SET status='failed' WHERE vendor_id='$vid' AND prompt='$esc_label' ORDER BY id DESC LIMIT 1");
-                $get_logged_admin_details['ai_token_balance'] = 0;
-                echo json_encode(['status' => 'error', 'message' => 'Insufficient AI token balance. Please top up your account.']);
+            $billing = bc_ai_charge_vendor_tokens(
+                $connection_server,
+                (int)$vid,
+                'marketing_copilot',
+                'admin_' . ($get_logged_admin_details['email'] ?? 'admin'),
+                ($ai_action === 'ai_write' ? 'SendMail Write' : 'SendMail Refine') . ': ' . substr($safe_input, 0, 150),
+                (string)$assigned_model,
+                (int)$duration,
+                $per_tx_cost
+            );
+            if (empty($billing['ok'])) {
+                $get_logged_admin_details['ai_token_balance'] = (int)($billing['tokens_remaining'] ?? $token_bal);
+                echo json_encode(['status' => 'error', 'message' => ($billing['reason'] ?? '') ?: 'Insufficient AI token balance. Please top up in AI Business Suite.']);
                 exit;
             }
-            $get_logged_admin_details['ai_token_balance'] = $token_bal - $per_tx_cost;
+            $get_logged_admin_details['ai_token_balance'] = (int)($billing['tokens_remaining'] ?? $token_bal);
 
             $subject_out = '';
             $body_out = $generated;
@@ -255,23 +259,10 @@ $prompt_chips = [
     'Festive greeting'        => 'Send a warm festive/holiday greeting to customers with a special seasonal offer',
 ];
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title>Marketing Suite | <?php echo $get_all_super_admin_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-
-    <!-- Vendor CSS Files -->
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-
-    <link href="https://cdn.quilljs.com/1.3.6/quill.snow.css" rel="stylesheet">
-    <style>
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Marketing Suite | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin"));
+?>
+<style>
         .marketing-card {
             border: none;
             border-radius: 20px;
@@ -295,19 +286,9 @@ $prompt_chips = [
         .ai-spinner { display: inline-block; width: 1rem; height: 1rem; border: 2px solid rgba(255,255,255,0.4); border-top-color: #fff; border-radius: 50%; animation: ai-spin 0.7s linear infinite; }
         @keyframes ai-spin { to { transform: rotate(360deg); } }
     </style>
-</head>
-<body>
-    <?php include("../func/bc-admin-header.php"); ?>
-
-    <div class="pagetitle">
-      <h1>MARKETING SUITE</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="Dashboard.php">Home</a></li>
-          <li class="breadcrumb-item active">Send Mail</li>
-        </ol>
-      </nav>
-    </div>
+<link href="https://cdn.quilljs.com/1.3.6/quill.snow.css" rel="stylesheet">
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => "MARKETING SUITE", "crumb" => "Home / Send Mail")); ?>
 
     <section class="section">
       <div class="row">
@@ -465,7 +446,7 @@ $prompt_chips = [
       </div>
     </section>
 
-    <?php include("../func/bc-admin-footer.php"); ?>
+    
 
     <script src="https://cdn.quilljs.com/1.3.6/quill.js"></script>
     <script>
@@ -664,5 +645,7 @@ $prompt_chips = [
                 .catch(() => { btn.disabled = false; btn.textContent = 'Cancel'; });
         });
     </script>
-</body>
-</html>
+
+
+
+<?php bc_adm_foot(array("area" => "admin")); ?>

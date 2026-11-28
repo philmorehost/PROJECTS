@@ -1,4 +1,6 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 include("../func/bc-config.php");
 
 $api_request_status = null;
@@ -10,12 +12,13 @@ if (isset($get_logged_user_details)) {
 }
 
 if (isset($_POST["request-api"])) {
+	if (function_exists('bc_validate_csrf')) bc_validate_csrf();
 	if (isset($get_logged_user_details) && $get_logged_user_details['account_level'] != 3) {
 		if ($api_request_status !== 'pending') {
 			$uid = $get_logged_user_details['id'];
 			$uname = $get_logged_user_details['username'];
 			$vid = $get_logged_user_details['vendor_id'];
-			$domain = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST['api_domain'])));
+			$domain = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST['api_domain'] ?? '')));
 			mysqli_query($connection_server, "INSERT INTO sas_api_requests (vendor_id, user_id, username, api_domain, status) VALUES ('$vid', '$uid', '$uname', '$domain', 'pending')");
 			$_SESSION["product_purchase_response"] = "API Access Request Submitted Successfully!";
 			header("Location: " . $_SERVER["REQUEST_URI"]);
@@ -25,9 +28,14 @@ if (isset($_POST["request-api"])) {
 }
 
 if (isset($_POST["update-domain"])) {
-	if (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3) {
-		$domain = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST['api_domain'])));
-		mysqli_query($connection_server, "UPDATE sas_users SET api_domain='$domain' WHERE id='" . $get_logged_user_details["id"] . "'");
+	if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+	$can_dev_api = isset($get_logged_user_details)
+		&& (int)($get_logged_user_details['account_level'] ?? 0) === 3
+		&& (int)($get_logged_user_details['api_status'] ?? 0) === 1
+		&& (!function_exists('bc_fintech_developer_api_allowed') || bc_fintech_developer_api_allowed($get_logged_user_details));
+	if ($can_dev_api) {
+		$domain = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST['api_domain'] ?? '')));
+		mysqli_query($connection_server, "UPDATE sas_users SET api_domain='$domain' WHERE id='" . (int)$get_logged_user_details["id"] . "'");
 		$_SESSION["product_purchase_response"] = "API Whitelisted Domain Updated Successfully!";
 		header("Location: " . $_SERVER["REQUEST_URI"]);
 		exit();
@@ -35,31 +43,25 @@ if (isset($_POST["update-domain"])) {
 }
 
 if (isset($_POST["generate-apikey"])) {
-	if (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3) {
+	if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+	$can_dev_api = isset($get_logged_user_details)
+		&& (int)($get_logged_user_details['account_level'] ?? 0) === 3
+		&& (int)($get_logged_user_details['api_status'] ?? 0) === 1
+		&& (!function_exists('bc_fintech_developer_api_allowed') || bc_fintech_developer_api_allowed($get_logged_user_details));
+	if ($can_dev_api) {
 		$api_key = bin2hex(random_bytes(32));
-		mysqli_query($connection_server, "UPDATE sas_users SET api_key='$api_key' WHERE id='" . $get_logged_user_details["id"] . "'");
+		mysqli_query($connection_server, "UPDATE sas_users SET api_key='$api_key', api_key_created_at=NOW(), api_key_expires_at=DATE_ADD(NOW(), INTERVAL 60 DAY) WHERE id='" . (int)$get_logged_user_details["id"] . "'");
 		$_SESSION["product_purchase_response"] = "API Key Regenerated Successfully!";
 		header("Location: " . $_SERVER["REQUEST_URI"]);
 		exit();
 	}
 }
 ?>
-<!DOCTYPE html>
-<html lang="en">
-
-<head>
-	<title>Developer API Documentation | <?php echo $get_all_site_details["site_title"]; ?></title>
-	<meta charset="UTF-8" />
-	<meta name="viewport" content="width=device-width, initial-scale=1" />
-	<link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-	<link rel="stylesheet" href="/cssfile/bc-style.css">
-
-	<!-- Vendor CSS Files -->
-	<link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-	<link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-	<link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-	<link href="../assets-2/css/style.css" rel="stylesheet">
-
+<?php
+// Plate app shell: one shared chrome for the signed-in console.
+include_once(__DIR__ . "/../func/bc-plate-app.php");
+bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_title"]));
+?>
 	<style>
 		:root {
 			--api-primary: #4e73df;
@@ -351,10 +353,9 @@ if (isset($_POST["generate-apikey"])) {
 			.section-title { font-size: 1.5rem; }
 		}
 	</style>
-</head>
 
-<body data-bs-spy="scroll" data-bs-target="#apiDocsNav">
-	<?php include("../func/bc-header.php"); ?>
+<?php bc_app_sidebar(); ?>
+<?php bc_app_topbar(array("title" => "DEVELOPER API", "crumb" => "Home / API Documentation")); ?>
 
 	<div class="api-header text-center">
 		<div class="container">
@@ -433,11 +434,12 @@ if (isset($_POST["generate-apikey"])) {
 						<p>To access our endpoints, every request must include your <code>api_key</code>. This key acts as your identity and authorization token.</p>
 
 						<?php if (isset($get_logged_user_details)) { ?>
-							<?php if ($get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) { ?>
+							<?php if ($get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1 && (!function_exists('bc_fintech_developer_api_allowed') || bc_fintech_developer_api_allowed($get_logged_user_details))) { ?>
 								<div class="bg-primary bg-opacity-10 p-4 rounded-4 border border-primary border-opacity-25 mt-4">
 									<div class="d-flex justify-content-between align-items-center mb-3">
 										<label class="small fw-bold text-muted text-uppercase">Your Private API Key</label>
 										<form method="post">
+											<?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
 											<button name="generate-apikey" class="btn btn-link btn-sm text-danger text-decoration-none fw-bold" onclick="return confirm('Regenerate API Key? Your existing integrations will stop working.')">
 												<i class="bi bi-arrow-clockwise"></i> Regenerate Key
 											</button>
@@ -451,6 +453,7 @@ if (isset($_POST["generate-apikey"])) {
 									</div>
 
 									<form method="post" class="mt-4 pt-4 border-top">
+										<?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
 										<label class="small fw-bold text-muted text-uppercase mb-2">Whitelisted Domain Name</label>
 										<div class="input-group shadow-sm mb-2">
 											<span class="input-group-text bg-white border-0"><i class="bi bi-globe"></i></span>
@@ -465,8 +468,8 @@ if (isset($_POST["generate-apikey"])) {
 							<?php } else { ?>
 								<div class="bg-light p-5 rounded-4 text-center mt-4 border">
 									<i class="bi bi-lock display-4 text-primary mb-3"></i>
-									<h5 class="fw-bold"><?php echo ($get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] != 1) ? 'API Access Disabled' : 'Upgrade to API Level Required'; ?></h5>
-									<p class="text-muted small mb-4">Integrate our services into your own apps and websites by becoming an API Vendor.</p>
+									<h5 class="fw-bold"><?php echo ($get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] != 1) ? 'API Access Disabled' : 'Upgrade to Business API Level Required'; ?></h5>
+									<p class="text-muted small mb-4">Integrate our services into your own apps and websites by becoming an approved Business account.</p>
 									<?php if ($get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] != 1): ?>
 										<div class="alert alert-warning py-2 mb-0 rounded-pill px-4 d-inline-block fw-bold small"><i class="bi bi-info-circle me-1"></i> Contact Administrator to enable your API access.</div>
 									<?php elseif ($api_request_status === 'pending'): ?>
@@ -475,6 +478,7 @@ if (isset($_POST["generate-apikey"])) {
 										</button>
 									<?php else: ?>
 										<form method="post">
+											<?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
 											<div class="row justify-content-center">
 												<div class="col-md-8">
 													<div class="mb-3 text-start">
@@ -496,7 +500,7 @@ if (isset($_POST["generate-apikey"])) {
 								<p class="text-white-50 mb-4">Login or Create an account to view your unique API credentials.</p>
 								<div class="d-flex gap-3 justify-content-center">
 									<a href="Login.php" class="btn btn-outline-light rounded-pill px-5">Login</a>
-									<a href="Register.php" class="btn btn-primary rounded-pill px-5">Register</a>
+									<?php if (!function_exists('bc_registration_enabled') || bc_registration_enabled((int)($select_vendor_table["id"] ?? 0))): ?><a href="Register.php" class="btn btn-primary rounded-pill px-5">Register</a><?php endif; ?>
 								</div>
 							</div>
 						<?php } ?>
@@ -548,7 +552,7 @@ if (isset($_POST["generate-apikey"])) {
 				<div id="virtual-banks" class="card card-api">
 					<div class="card-body">
 						<h3 class="fw-bold section-title">Dedicated Virtual Banks</h3>
-						<p>Fetch the list of dedicated virtual bank accounts (Monnify, Paystack, Payvessel, PayHub) assigned to your account for automated funding.</p>
+						<p>Fetch the list of dedicated virtual bank accounts assigned via Aggregator (Provider) to your account for automated funding.</p>
 
 						<div class="endpoint-box">
 							<span class="badge-method badge-get">GET</span>
@@ -630,23 +634,23 @@ if (isset($_POST["generate-apikey"])) {
 								</thead>
 								<tbody>
 									<tr>
-										<td><span class="fw-bold">Monnify</span></td>
+										<td><span class="fw-bold">Aggregator (Provider) — Rail 1</span></td>
 										<td><code><?php echo $web_http_host; ?>/users-monnify.php</code></td>
 									</tr>
 									<tr>
-										<td><span class="fw-bold">Paystack</span></td>
+										<td><span class="fw-bold">Aggregator (Provider) — Rail 2</span></td>
 										<td><code><?php echo $web_http_host; ?>/users-paystack.php</code></td>
 									</tr>
 									<tr>
-										<td><span class="fw-bold">Flutterwave</span></td>
-										<td><code><?php echo $web_http_host; ?>/web/api/flutterwave_webhook.php</code></td>
+										<td><span class="fw-bold">Aggregator (Provider) — Rail 3</span></td>
+										<td><code><?php echo $web_http_host; ?>/users-flutterwave.php</code></td>
 									</tr>
 									<tr>
-										<td><span class="fw-bold">Payvessel</span></td>
+										<td><span class="fw-bold">Aggregator (Provider) — Rail 4</span></td>
 										<td><code><?php echo $web_http_host; ?>/users-payvessel.php</code></td>
 									</tr>
 									<tr>
-										<td><span class="fw-bold">PayHub</span></td>
+										<td><span class="fw-bold">Aggregator (Provider) — Rail 5</span></td>
 										<td><code><?php echo $web_http_host; ?>/users-payhub.php</code></td>
 									</tr>
 								</tbody>
@@ -1198,7 +1202,7 @@ if (isset($_POST["generate-apikey"])) {
 				<!-- Virtual Cards -->
 				<div id="virtual-card" class="card card-api">
 					<div class="card-body">
-						<h3 class="fw-bold section-title">Virtual Card API (Chimoney)</h3>
+						<h3 class="fw-bold section-title">Virtual Card API</h3>
 						<p>Issue and fund premium USD Virtual Cards for global payments.</p>
 
 						<div class="endpoint-box">
@@ -1365,35 +1369,35 @@ if (isset($_POST["generate-apikey"])) {
 						</div>
 						<p class="small text-muted">Parameters: <code>user</code>, <code>pass</code>, <code>first</code>, <code>last</code>, <code>email</code>, <code>phone</code>, <code>address</code>.</p>
 
-						<h5 class="fw-bold mt-4 mb-3">2. Login</h5>
+						<h5 class="fw-bold mt-4 mb-3">2. Login (Bearer App Token)</h5>
 						<div class="endpoint-box">
 							<span class="badge-method badge-post">POST</span>
 							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/login.php</span>
 						</div>
-						<p class="small text-muted">Parameters: <code>user</code>, <code>pass</code>. Returns <code>api_key</code> and user details.</p>
+						<p class="small text-muted">Parameters: <code>user</code>, <code>pass</code>. Restricted to Personal accounts. Returns a revocable <code>app_token</code> (or prompts for <code>/web/api/login-otp.php</code> when login OTP is enabled). Send <code>Authorization: Bearer &lt;app_token&gt;</code> (or <code>X-App-Token</code>) on subsequent mobile API requests; raw <code>api_key</code> values are not issued to mobile clients.</p>
 
 						<h5 class="fw-bold mt-4 mb-3">3. Biometric Verification</h5>
 						<div class="endpoint-box">
 							<span class="badge-method badge-post">POST</span>
 							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/biometric.php?action=verify_mobile_login</span>
 						</div>
-						<p class="small text-muted">Used for native mobile app login. Requires <code>username</code> and <code>api_key</code>.</p>
+						<p class="small text-muted">Used for native mobile app login. Requires <code>Authorization: Bearer &lt;app_token&gt;</code> header and <code>username</code>.</p>
 
 						<h5 class="fw-bold mt-4 mb-3">4. Unified Services Fetcher</h5>
 						<div class="endpoint-box">
 							<span class="badge-method badge-post">POST</span>
 							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/services.php</span>
 						</div>
-						<p class="small text-muted">Parameters: <code>api_key</code>. Returns all enabled services and their corresponding plan lists for the dashboard.</p>
+						<p class="small text-muted">Requires <code>Authorization: Bearer &lt;app_token&gt;</code> (for mobile Personal accounts) or an approved Business <code>api_key</code>. Returns all enabled services and their corresponding plan lists for the dashboard.</p>
 
-						<h5 class="fw-bold mt-4 mb-3">4. KYC Identity Verification</h5>
+						<h5 class="fw-bold mt-4 mb-3">5. KYC Identity Verification</h5>
 						<div class="endpoint-box">
 							<span class="badge-method badge-post">POST</span>
-							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/kyc_submit.php</span>
+							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/kyc.php</span>
 						</div>
-						<p class="small text-muted">Used for Face ID Liveness and Govt ID upload. Supports <code>multipart/form-data</code> for file uploads and <code>face_image_data</code> as Base64.</p>
+						<p class="small text-muted">Used for KYC status and identity document submission. Requires <code>Authorization: Bearer &lt;app_token&gt;</code> (or an approved Business <code>api_key</code>) and supports <code>multipart/form-data</code> file uploads.</p>
 
-						<h5 class="fw-bold mt-4 mb-3">5. Payment Gateway Webhooks</h5>
+						<h5 class="fw-bold mt-4 mb-3">6. Payment Gateway Webhooks</h5>
 						<p class="small text-muted">Use these URLs in your gateway provider dashboards. They automatically credit user wallets upon successful payment notifications.</p>
 
 						<div class="table-responsive">
@@ -1403,22 +1407,22 @@ if (isset($_POST["generate-apikey"])) {
 								</thead>
 								<tbody>
 									<tr>
-										<td>Flutterwave</td>
-										<td><code><?php echo $web_http_host; ?>/web/api/flutterwave_webhook.php</code></td>
+										<td>Aggregator (Provider) — Rail 3</td>
+										<td><code><?php echo $web_http_host; ?>/users-flutterwave.php</code></td>
 										<td>HTTP_VERIF_HASH</td>
 									</tr>
 									<tr>
-										<td>Paystack</td>
+										<td>Aggregator (Provider) — Rail 2</td>
 										<td><code><?php echo $web_http_host; ?>/users-paystack.php</code></td>
 										<td>X-Paystack-Signature</td>
 									</tr>
 									<tr>
-										<td>Monnify</td>
+										<td>Aggregator (Provider) — Rail 1</td>
 										<td><code><?php echo $web_http_host; ?>/users-monnify.php</code></td>
 										<td>monnify-signature</td>
 									</tr>
 									<tr>
-										<td>PayHub</td>
+										<td>Aggregator (Provider) — Rail 5</td>
 										<td><code><?php echo $web_http_host; ?>/users-payhub.php</code></td>
 										<td>Secret Hash Verification</td>
 									</tr>
@@ -1551,8 +1555,7 @@ if (isset($_POST["generate-apikey"])) {
 		</div>
 	</div>
 
-	<?php include("../func/bc-footer.php"); ?>
-	<script src="../assets-2/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+	<?php bc_app_foot(); ?>
 
 	<script>
 		function toggleApiNav() {

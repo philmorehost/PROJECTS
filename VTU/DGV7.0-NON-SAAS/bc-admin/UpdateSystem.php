@@ -1,6 +1,8 @@
 <?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+
 // UpdateSystem.php
-session_start();
+bc_secure_session_start();
 include("../func/bc-admin-config.php");
 include_once("../func/bc-integrity.php");
 
@@ -11,7 +13,7 @@ if (isset($_SESSION)) {
 
 $current_version = getSuperAdminOption('system_version', '7.00');
 $license_key = bc_read_activation();
-$license_domain = $_SERVER['HTTP_HOST'] ?? 'localhost';
+$license_domain = function_exists('bc_license_domain') ? bc_license_domain() : ($_SERVER['HTTP_HOST'] ?? 'localhost');
 
 // Check for updates from License Manager
 $api_url = "https://manager.pmhserver.name.ng/check-update.php";
@@ -25,6 +27,9 @@ $force_version = trim($_GET['force_version'] ?? '');
 
 $post_fields = [
     'license_key' => $license_key,
+    'edition' => 'NON-SAAS',
+    'expected_tier' => 'NON-SAAS',
+    'product' => 'DGV7',
     'domain' => $license_domain
 ];
 if (!empty($force_version)) {
@@ -96,7 +101,11 @@ if ($response === false) {
     }
 }
 
-if ($response === false) {
+// §34: never ask the License Manager with an empty key — that only produces
+// a raw HTTP 400. Point the admin at the fix instead.
+if (trim((string)$license_key) === '') {
+    $error_msg = 'No license key is saved on this installation, so the update check cannot run. Go to Account Settings -> License Info, enter your activation code and click Save License Key, then return here.';
+} elseif ($response === false) {
     $diagnostic = implode('; ', $transport_errors);
     error_log('[DGV updater] License Manager transport failure: ' . $diagnostic);
     $error_msg = 'Could not connect to the License Manager over HTTPS. ' . $diagnostic;
@@ -122,17 +131,10 @@ if ($response === false) {
     }
 }
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title>System Update Centre | Platform Admin</title>
-    <meta charset="UTF-8"/>
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <style>
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("System Update Centre | Platform Admin", array("area" => "admin"));
+?>
+<style>
         .update-header-gradient {
             background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
             color: white;
@@ -223,10 +225,8 @@ if ($response === false) {
             100% { transform: rotate(360deg); }
         }
     </style>
-</head>
-<body>
-<?php include("../func/bc-admin-header.php"); ?>
-<div class="pagetitle"><h1>System Update Centre</h1></div>
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => "System Update Centre", "crumb" => "")); ?>
 
 <section class="section">
     <div class="row justify-content-center">
@@ -344,7 +344,7 @@ if ($response === false) {
     </div>
 </section>
 
-<?php include("../func/bc-admin-footer.php"); ?>
+
 
 <!-- confetti library for wow factor on success -->
 <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
@@ -402,8 +402,10 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         }
 
+        let activeStep = 1;
         try {
             // STEP 1: DOWNLOAD PACKAGE
+            activeStep = 1;
             setStepStatus(1, 'active');
             let formData = new FormData();
             formData.append('expected_hash', expectedHash);
@@ -421,6 +423,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // STEP 2: CREATE SNAPSHOT BACKUP (skippable — see the toggle above the Install button)
             let backupData = { backup_zip: null, backup_sql: null };
             if (backupEnabled) {
+                activeStep = 2;
                 setStepStatus(2, 'active');
                 let backupResponse = await fetch('ajax_backup.php', { method: 'POST' });
                 backupData = await backupResponse.json();
@@ -433,6 +436,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
 
             // STEP 3: EXTRACT AND EXECUTE MIGRATIONS
+            activeStep = 3;
             setStepStatus(3, 'active');
             let executeFormData = new FormData();
             if (backupData.backup_zip) executeFormData.append('backup_zip', backupData.backup_zip);
@@ -467,9 +471,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
         } catch (error) {
             // ERROR FLOW
-            setStepStatus(1, 'error');
-            setStepStatus(2, 'error');
-            setStepStatus(3, 'error');
+            setStepStatus(activeStep, 'error');
             
             alertBox.className = 'alert alert-danger mt-4 rounded-3 shadow-sm border-0 p-4';
             alertBox.innerHTML = '<h5 class="fw-bold mb-1"><i class="bi bi-exclamation-triangle-fill me-2"></i>Installation Failed</h5><p class="mb-0 small">' + error.message + '</p>';
@@ -481,5 +483,7 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 </script>
-</body>
-</html>
+
+
+
+<?php bc_adm_foot(array("area" => "admin")); ?>

@@ -1,4 +1,6 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 include("../func/bc-admin-config.php");
 include("../func/bc-giftcard-func.php");
 
@@ -186,17 +188,26 @@ $global_count = mysqli_fetch_assoc($q_global_check)['total'] ?? 0;
 $q_spread = mysqli_query($connection_server, "SELECT setting_value FROM sas_settings WHERE vendor_id='$vid' AND setting_name='gc_conversion_spread' LIMIT 1");
 $gc_conversion_spread = mysqli_fetch_assoc($q_spread)['setting_value'] ?? '0.00';
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title>Gift Card API Manager | <?php echo $get_all_super_admin_site_details["site_title"]; ?></title>
-    <?php include("../func/bc-admin-header-link.php"); ?>
-</head>
-<body>
-    <?php include("../func/bc-admin-header.php"); ?>
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Gift Card API Manager | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin"));
+?>
+<style data-pkx="page-redesign">
+/* Modern fintech redesign layer (2026-11) */
+.pk-app__wrap .card{border-radius:20px}
+.pk-app__wrap .card-header{background:linear-gradient(135deg,color-mix(in srgb,var(--brand) 10%,var(--surface)),var(--surface));font-weight:800}
+.pk-app__wrap .table thead th{letter-spacing:.04em;text-transform:uppercase;font-size:.72rem}
+.pk-app__wrap .form-control,.pk-app__wrap .form-select{border-radius:12px}
+.pk-app__wrap .form-label{letter-spacing:.05em}
+.pk-app__wrap .btn{border-radius:12px;font-weight:700}
+.pk-app__wrap .badge{border-radius:999px}
+.pk-app__wrap .nav-pills .nav-link{border-radius:999px;font-weight:700}
+.pk-app__wrap .modal-content{border-radius:20px;overflow:hidden}
 
-    <div class="pagetitle">
-      <h1>GIFT CARD API MANAGER</h1>
+.pk-app__wrap .table td{vertical-align:middle}
+</style>
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => "GIFT CARD API MANAGER", "crumb" => "Home / Gift Card API")); ?>
+      
       <?php if($global_count == 0): ?>
       <div class="alert alert-warning border-0 shadow-sm d-flex align-items-center mb-3">
           <i class="bi bi-exclamation-triangle-fill fs-4 me-3"></i>
@@ -209,13 +220,8 @@ $gc_conversion_spread = mysqli_fetch_assoc($q_spread)['setting_value'] ?? '0.00'
           </div>
       </div>
       <?php endif; ?>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="Dashboard.php">Home</a></li>
-          <li class="breadcrumb-item active">Gift Card API</li>
-        </ol>
-      </nav>
-    </div>
+      
+    
 
     <section class="section dashboard">
         <div class="row g-4">
@@ -272,6 +278,7 @@ $gc_conversion_spread = mysqli_fetch_assoc($q_spread)['setting_value'] ?? '0.00'
                         <h5 class="card-title mb-0"><i class="bi bi-key me-2 text-primary"></i>Reloadly Credentials</h5>
                     </div>
                     <div class="card-body p-4">
+              <?php if (function_exists('bc_adm_render_api_info_box')) bc_adm_render_api_info_box('gift-card'); ?>
                         <form method="post">
                             <div class="mb-3">
                                 <label class="form-label small fw-bold text-muted text-uppercase">Select API Gateway</label>
@@ -438,7 +445,7 @@ $gc_conversion_spread = mysqli_fetch_assoc($q_spread)['setting_value'] ?? '0.00'
         </div>
     </section>
 
-    <?php include("../func/bc-admin-footer.php"); ?>
+    
 
     <!-- Admin P2P Chat Modal -->
     <div class="modal fade" id="adminChatModal" tabindex="-1">
@@ -597,5 +604,7 @@ $gc_conversion_spread = mysqli_fetch_assoc($q_spread)['setting_value'] ?? '0.00'
         document.getElementById('api-status').value = status || '1';
     }
     </script>
-</body>
-</html>
+
+
+
+<?php bc_adm_foot(array("area" => "admin")); ?>

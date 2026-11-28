@@ -13,6 +13,7 @@ import com.mzeevtu.R
 import com.mzeevtu.api.RetrofitClient
 import com.mzeevtu.databinding.FragmentElectricBinding
 import com.mzeevtu.util.LoadingOverlay
+import com.mzeevtu.util.PinPromptHelper
 import com.mzeevtu.util.PreferenceManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
@@ -127,10 +128,12 @@ class ElectricFragment : Fragment(R.layout.fragment_electric) {
     }
 
     private fun updateMeterTypeUI() {
-        val primaryColor = ContextCompat.getColor(requireContext(), R.color.primary)
+        com.mzeevtu.util.BrandTheme.mark(binding.btnPrepaid, "button=" + if(selectedMeterType == "prepaid") "fill" else "outline")
+        com.mzeevtu.util.BrandTheme.mark(binding.btnPostpaid, "button=" + if(selectedMeterType == "postpaid") "fill" else "outline")
+        val primaryColor = com.mzeevtu.util.BrandTheme.primary(requireContext())
         val inactiveColor = ContextCompat.getColor(requireContext(), R.color.surface_variant)
         val inactiveTextColor = ContextCompat.getColor(requireContext(), R.color.text_secondary)
-        val whiteColor = ContextCompat.getColor(requireContext(), R.color.white)
+        val whiteColor = com.mzeevtu.util.BrandTheme.onPrimary(requireContext())
         if (selectedMeterType == "prepaid") {
             binding.btnPrepaid.backgroundTintList = ColorStateList.valueOf(primaryColor)
             binding.btnPrepaid.setTextColor(whiteColor)
@@ -234,8 +237,16 @@ class ElectricFragment : Fragment(R.layout.fragment_electric) {
                 "Type: ${selectedMeterType.replaceFirstChar { it.uppercase() }}\n" +
                 "Amount: \u20A6$amountStr"
             )
-            .setPositiveButton("Pay Now") { _, _ -> doPurchase(meter, amountStr) }
+            .setPositiveButton("Pay Now") { _, _ -> promptPinThenPurchase(meter, amountStr) }
             .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun promptPinThenPurchase(meter: String, amount: String) {
+        PinPromptHelper.requirePin(
+            requireContext(), PreferenceManager(requireContext()),
+            onReady = { doPurchase(meter, amount) },
+            onNeedsSetup = { snack("Please set a transaction PIN in Profile > Set PIN first") }
+        )
     }
 
     private fun doPurchase(meter: String, amount: String) {

@@ -1,6 +1,9 @@
 <?php
-session_start();
+require_once __DIR__ . '/../func/bc-secure-session.php';
+
+bc_secure_session_start();
 include("../func/bc-config.php");
+require_once(__DIR__ . "/../func/bc-payment-gateway-settlement.php");
 
 header('Content-Type: application/json');
 
@@ -10,6 +13,10 @@ if (!isset($_SESSION["user_session"])) {
 }
 
 $vendor_id = (int)$get_logged_user_details['vendor_id'];
+if (!isServiceEnabled('virtual_bank_display', $vendor_id)) {
+    echo json_encode(["status" => "skipped", "message" => "Virtual bank accounts are disabled for this platform."]);
+    exit();
+}
 $email = mysqli_real_escape_string($connection_server, $get_logged_user_details['email']);
 $username = mysqli_real_escape_string($connection_server, $get_logged_user_details['username']);
 
@@ -40,8 +47,14 @@ if (!$is_manual && (time() - $last_sync < $throttle_duration)) {
     exit();
 }
 
-// Update source-specific last-sync timestamp
+// Update source-specific last-sync timestamp, then immediately release the PHP
+// session lock before making external HTTP requests to PayHub/Paystack/Monnify/Payvessel.
+// Holding the session lock across multiple 30-60s cURL calls stalls all concurrent page loads
+// for this user (e.g., Pay Bills navigation after opening Dashboard).
 if (!$is_manual) $_SESSION[$throttle_key] = time();
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 
 $response = [
     "payhub" => ["status" => "skipped", "message" => "Already synced or not eligible"],
@@ -68,23 +81,23 @@ if (is_array($user_banks)) {
 //   b) Manual sync requested
 //   c) Source is virtual_banks and user has no PayHub account at all (DG6.8: always try on this page)
 $no_payhub_account = !in_array("PayHub", $registered_banks);
-$should_sync_payhub = ($is_kyc_compliant && $no_payhub_account)
+$payhub_enabled = bc_pg_is_gateway_enabled($connection_server, $vendor_id, 'payhub');
+$should_sync_payhub = $payhub_enabled && (($is_kyc_compliant && $no_payhub_account)
     || $is_manual
-    || ($source === 'virtual_banks' && $no_payhub_account);
+    || ($source === 'virtual_banks' && $no_payhub_account));
 
 if ($should_sync_payhub) {
     $log("Attempting PayHub Sync... (source=$source, manual=" . ($is_manual?'1':'0') . ", kyc=" . ($is_kyc_compliant?'1':'0') . ")");
     $res = syncPayhubVirtualAccounts($vendor_id, $get_logged_user_details['email'], false, $get_logged_user_details['username'], $is_manual);
     $response["payhub"] = [
         "status" => $res["success"] ? "success" : "failed",
-        "message" => $res["message"]
+        "message" => function_exists('bc_mask_provider_names') ? bc_mask_provider_names((string)($res["message"] ?? "")) : (string)($res["message"] ?? "")
     ];
     $log("PayHub Sync Result: " . $res["message"]);
 }
 
 // 3. Paystack Sync
-$paystack_gateway_check = mysqli_query($connection_server, "SELECT status FROM sas_payment_gateways WHERE vendor_id='$vendor_id' AND gateway_name='paystack' LIMIT 1");
-$paystack_enabled = ($paystack_gateway_check && mysqli_fetch_assoc($paystack_gateway_check)['status'] == 1);
+$paystack_enabled = bc_pg_is_gateway_enabled($connection_server, $vendor_id, 'paystack');
 
 if (($paystack_enabled && !in_array("Paystack", $registered_banks)) || ($paystack_enabled && $is_manual)) {
     $log("Attempting Paystack Sync...");
@@ -128,18 +141,18 @@ if (($paystack_enabled && !in_array("Paystack", $registered_banks)) || ($paystac
             if (isset($account_data["data"]["bank"])) {
                 $acc = $account_data["data"];
                 addUserVirtualBank($acc["id"], "Paystack", $acc["bank"]["name"], $acc["account_number"], $acc["account_name"], $vendor_id, $username, 'paystack');
-                $response["paystack"] = ["status" => "success", "message" => "Paystack account generated"];
+                $response["paystack"] = ["status" => "success", "message" => "Aggregator (Provider) account generated"];
             }
         } else {
-            $response["paystack"] = ["status" => "failed", "message" => $account_res["message"] ?? "Paystack API error"];
+            $ps_msg = $account_res["message"] ?? "Aggregator (Provider) API error";
+            $response["paystack"] = ["status" => "failed", "message" => function_exists('bc_mask_provider_names') ? bc_mask_provider_names((string)$ps_msg) : $ps_msg];
         }
     }
 }
 
 // 4. Monnify Sync
-$monnify_gateway_check = mysqli_query($connection_server, "SELECT status, encrypt_key FROM sas_payment_gateways WHERE vendor_id='$vendor_id' AND gateway_name='monnify' LIMIT 1");
-$monnify_row = mysqli_fetch_assoc($monnify_gateway_check);
-$monnify_enabled = ($monnify_row && $monnify_row['status'] == 1);
+$monnify_row = bc_pg_gateway_config($connection_server, $vendor_id, 'monnify', true);
+$monnify_enabled = ($monnify_row && bc_pg_is_gateway_enabled($connection_server, $vendor_id, 'monnify'));
 
 if ($monnify_enabled && ($is_kyc_compliant || $is_manual)) {
     // Monnify check logic (simplified for AJAX)
@@ -159,7 +172,7 @@ if ($monnify_enabled && ($is_kyc_compliant || $is_manual)) {
                 foreach($m_data["responseBody"]["accounts"] as $acc) {
                     addUserVirtualBank($acc_ref, $acc["bankCode"], $acc["bankName"], $acc["accountNumber"], $m_data["responseBody"]["accountName"], $vendor_id, $username, 'monnify');
                 }
-                $response["monnify"] = ["status" => "success", "message" => "Monnify accounts synced"];
+                $response["monnify"] = ["status" => "success", "message" => "Aggregator (Provider) accounts synced"];
             } else {
                 // Try to create if doesn't exist
                 $bvn_nin = !empty($get_logged_user_details['bvn']) ? ["bvn" => $get_logged_user_details['bvn']] : (!empty($get_logged_user_details['nin']) ? ["nin" => $get_logged_user_details['nin']] : []);
@@ -179,9 +192,10 @@ if ($monnify_enabled && ($is_kyc_compliant || $is_manual)) {
                     $log("Monnify Creation Response: " . $create_res_raw);
                     $create_res = json_decode($create_res_raw, true);
                     if ($create_res["status"] == "success") {
-                         $response["monnify"] = ["status" => "success", "message" => "Monnify accounts generated"];
+                         $response["monnify"] = ["status" => "success", "message" => "Aggregator (Provider) accounts generated"];
                     } else {
-                         $response["monnify"] = ["status" => "failed", "message" => "Monnify: " . ($create_res["message"] ?? "Request Failed")];
+                         $m_err = "Aggregator (Provider): " . ($create_res["message"] ?? "Request Failed");
+                         $response["monnify"] = ["status" => "failed", "message" => function_exists('bc_mask_provider_names') ? bc_mask_provider_names($m_err) : $m_err];
                     }
                 }
             }
@@ -190,9 +204,8 @@ if ($monnify_enabled && ($is_kyc_compliant || $is_manual)) {
 }
 
 // 5. Payvessel Sync
-$payvessel_gateway_check = mysqli_query($connection_server, "SELECT status, encrypt_key FROM sas_payment_gateways WHERE vendor_id='$vendor_id' AND gateway_name='payvessel' LIMIT 1");
-$payvessel_row = mysqli_fetch_assoc($payvessel_gateway_check);
-$payvessel_enabled = ($payvessel_row && $payvessel_row['status'] == 1);
+$payvessel_row = bc_pg_gateway_config($connection_server, $vendor_id, 'payvessel', true);
+$payvessel_enabled = ($payvessel_row && bc_pg_is_gateway_enabled($connection_server, $vendor_id, 'payvessel'));
 
 if ($payvessel_enabled && ($is_kyc_compliant || $is_manual)) {
     $pv_codes = ["101", "120001"];
@@ -223,10 +236,11 @@ if ($payvessel_enabled && ($is_kyc_compliant || $is_manual)) {
                     foreach($pv_data["banks"] as $acc) {
                         addUserVirtualBank($acc["trackingReference"], $acc["bankCode"], $acc["bankName"], $acc["accountNumber"], $acc["accountName"], $vendor_id, $username, 'payvessel');
                     }
-                    $response["payvessel"] = ["status" => "success", "message" => "Payvessel accounts synced/generated"];
+                    $response["payvessel"] = ["status" => "success", "message" => "Aggregator (Provider) accounts synced/generated"];
                 }
             } else {
-                $response["payvessel"] = ["status" => "failed", "message" => "Payvessel: " . ($res["message"] ?? "Request Failed")];
+                $pv_err = "Aggregator (Provider): " . ($res["message"] ?? "Request Failed");
+                $response["payvessel"] = ["status" => "failed", "message" => function_exists('bc_mask_provider_names') ? bc_mask_provider_names($pv_err) : $pv_err];
             }
         }
     }

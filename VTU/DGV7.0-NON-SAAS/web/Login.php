@@ -1,40 +1,60 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 	
     include("../func/bc-config.php");
+require_once(__DIR__ . "/../func/bc-plate-auth.php");
     if(isset($get_logged_user_details["username"]) && !empty($get_logged_user_details["username"]) && ($get_logged_user_details["status"] == 1)){
+        // DGV7: applied before redirecturl so a crafted redirect cannot bypass the policy.
+        bc_fintech_web_login_flow($get_logged_user_details, (int)($select_vendor_table['id'] ?? 0));
     	$redirecturl = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["redirecturl"] ?? '')));
         $redirect_path = explode("?", $redirecturl)[0];
 		if(!empty(trim($redirecturl)) && file_exists("..".$redirect_path)){
 			header("Location: ".$redirecturl);
 		}else{
-			header("Location: /web/Dashboard.php");
+			$next_url = function_exists('bc_web_next_onboarding_url')
+				? bc_web_next_onboarding_url($connection_server, $get_logged_user_details, (int)($select_vendor_table['id'] ?? 0), $select_vendor_table)
+				: '/web/Dashboard.php';
+			header("Location: " . $next_url);
 		}
         exit();
     }
 
     // Admin Impersonation Logic (Titanium Platform)
-    if(isset($_GET['logAsUser']) && isset($_GET['auth'])){
-        $logAs = mysqli_real_escape_string($connection_server, trim($_GET['logAsUser']));
-        $auth = $_GET['auth'];
-        $expected_auth = md5($logAs . date('Ymd') . "SUPER_ADMIN_SECRET");
-        
-        if($auth === $expected_auth){
-            $vendor_id = $select_vendor_table["id"];
-            $check_u = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' AND username='$logAs' LIMIT 1");
-            if($r = mysqli_fetch_assoc($check_u)){
-                $_SESSION["user_session"] = $r['username'];
-                $_SESSION["admin_impersonation"] = true; // Flag for later use if needed
-                header("Location: Dashboard.php");
-                exit();
-            }
+    // A one-time token minted by bc-spadmin/Users.php. It replaces the old
+    // md5(username + YYYYMMDD + "SUPER_ADMIN_SECRET") scheme, which was a universal,
+    // predictable password for every account: the "secret" was a literal in the source
+    // and the hash was valid for the whole day. This version is random, expires in two
+    // minutes and is burned on first use.
+    if (isset($_GET['logAsToken'])) {
+        $impersonated_user = function_exists('bc_consume_login_token') ? bc_consume_login_token((string)$_GET['logAsToken'], 'impersonate') : null;
+        if ($impersonated_user) {
+            session_regenerate_id(true);
+            $_SESSION["user_session"] = strtolower($impersonated_user['username']);
+            bc_browser_binding_stamp('user',$impersonated_user);
+            if (function_exists('bc_auth_epoch_stamp')) bc_auth_epoch_stamp(); // §33 session epoch
+            $_SESSION["admin_impersonation"] = true;
+            $_SESSION["admin_impersonation_vendor"] = (int)$impersonated_user['vendor_id'];
+            recordLoginAttempt($impersonated_user['username'], $_SERVER['REMOTE_ADDR'] ?? '', 1, (int)$impersonated_user['vendor_id']);
+            header("Location: Dashboard.php");
+            exit();
         }
+        // Never reveal whether the token was wrong or expired.
+        $_SESSION["product_purchase_response"] = "This login link is invalid or has expired. Please ask the administrator to generate a new one.";
+        header("Location: Login.php");
+        exit();
     }
-    
+
     if(isset($_POST['google_token'])){
         $id_token = $_POST['google_token'];
         $payload = verifyGoogleToken($id_token);
 
-        if ($payload && isset($payload['email'])) {
+        $google_vid=(int)resolveVendorID();
+        $google_vq=mysqli_query($connection_server,"SELECT google_client_id FROM sas_vendors WHERE id='$google_vid' AND status=1 LIMIT 1");
+        $google_vendor=$google_vq?mysqli_fetch_assoc($google_vq):null;
+        $google_client=(string)($google_vendor['google_client_id']??'');
+        $google_nonce_ok=bc_google_signin_consume('user:'.(int)resolveVendorID(),$payload);
+        if (bc_google_payload_valid($payload,$google_client) && $google_nonce_ok) {
             $email = mysqli_real_escape_string($connection_server, strtolower($payload['email']));
             $google_id = mysqli_real_escape_string($connection_server, $payload['sub']);
 
@@ -45,12 +65,20 @@
             if (mysqli_num_rows($check_user) == 1) {
                 $user_detail = mysqli_fetch_assoc($check_user);
                 if ($user_detail["status"] == 1) {
-                    $_SESSION["user_session"] = strtolower($user_detail["username"]);
                     // Update google_id if not set
                     if (empty($user_detail['google_id'])) {
                         mysqli_query($connection_server, "UPDATE sas_users SET google_id='$google_id' WHERE id='".$user_detail['id']."'");
                     }
-                    header("Location: Dashboard.php");
+                    $user_detail = mysqli_fetch_assoc(mysqli_query($connection_server,"SELECT * FROM sas_users WHERE id='".(int)$user_detail["id"]."' LIMIT 1"));
+                    $_SESSION["user_session"] = strtolower($user_detail["username"]);
+            bc_browser_binding_stamp('user',$user_detail);
+                    if (function_exists('bc_auth_epoch_stamp')) bc_auth_epoch_stamp(); // §33 session epoch
+                    // DGV7: post-authentication app routing, business accounts stay on web.
+                    bc_fintech_web_login_flow($user_detail, (int)$vendor_id);
+                    $next_url = function_exists('bc_web_next_onboarding_url')
+                        ? bc_web_next_onboarding_url($connection_server, $user_detail, (int)$vendor_id)
+                        : 'Dashboard.php';
+                    header("Location: " . $next_url);
                     exit();
                 } else {
                     $_SESSION["product_purchase_response"] = "Account is not active.";
@@ -87,8 +115,15 @@
 
 		$get_user_details = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' && username='$user'");
     		if(mysqli_num_rows($get_user_details) == 1){
-    			$md5_pass = md5($pass);
-			$check_user_password_details = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' && username='$user' && password='$md5_pass'");
+    			// §29: accept bcrypt + legacy MD5, then upgrade the stored hash.
+    			$sec29_row = mysqli_fetch_assoc($get_user_details);
+    			$sec29_pass_ok = $sec29_row && (function_exists('bc_verify_password') ? bc_verify_password($pass, (string)$sec29_row['password']) : hash_equals((string)$sec29_row['password'], md5($pass)));
+    			if ($sec29_pass_ok && function_exists('bc_password_is_legacy') && function_exists('bc_hash_password') && bc_password_is_legacy((string)$sec29_row['password'])) {
+    				$sec29_rehash = mysqli_real_escape_string($connection_server, bc_hash_password($pass));
+    				mysqli_query($connection_server, "UPDATE sas_users SET password='$sec29_rehash' WHERE vendor_id='" . (int)$vendor_id . "' && username='" . mysqli_real_escape_string($connection_server, (string)$sec29_row['username']) . "'");
+    			}
+    			mysqli_data_seek($get_user_details, 0);
+			$check_user_password_details = $sec29_pass_ok ? $get_user_details : false;
     			if(mysqli_num_rows($check_user_password_details) == 1){
     				while($user_detail = mysqli_fetch_assoc($check_user_password_details)){
     					if($user_detail["status"] == 1){
@@ -96,7 +131,8 @@
 
 
     						$_SESSION["user_session"] = strtolower($user_detail["username"]);
-
+            bc_browser_binding_stamp('user',$user_detail);
+    						if (function_exists('bc_auth_epoch_stamp')) bc_auth_epoch_stamp(); // §33 session epoch
 							// Email Beginning
 							$log_template_encoded_text_array = array("{firstname}" => $user_detail["firstname"], "{lastname}" => $user_detail["lastname"], "{username}" => $user_detail["username"], "{ip_address}" => $_SERVER["REMOTE_ADDR"]);
 							$raw_log_template_subject = getUserEmailTemplate('user-log','subject');
@@ -107,6 +143,10 @@
 							}
 							sendVendorEmail($user_detail["email"], $raw_log_template_subject, $raw_log_template_body);
 							// Email End
+
+                            // DGV7: after the sign-in notice and after the session exists, so a
+                            // personal account is routed to the app only once fully signed in.
+                            bc_fintech_web_login_flow($user_detail, (int)$vendor_id);
 
     						//Welcome Back Message
     						$json_response_array = array("desc" => "Welcome Back, ".ucwords($user_detail["firstname"]));
@@ -170,66 +210,20 @@
         exit();
     }
 ?>
-<!DOCTYPE html>
-<head>
-	<title>Login | VTU BUSINESS WEBSITE</title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="<?php echo substr($get_all_site_details["site_desc"], 0, 160); ?>" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="#1e3a8a" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-    
-          <!-- Google Fonts -->
-  <link href="https://fonts.gstatic.com" rel="preconnect">
-  <link
-    href="https://fonts.googleapis.com/css?family=Open+Sans:300,300i,400,400i,600,600i,700,700i|Nunito:300,300i,400,400i,600,600i,700,700i|Poppins:300,300i,400,400i,500,500i,600,600i,700,700i"
-    rel="stylesheet">
 
-  <!-- Vendor CSS Files -->
-  <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-  <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-
-  <!-- Template Main CSS File -->
-  <link href="../assets-2/css/style.css" rel="stylesheet">
-<style>
-  body{
-    background-image: url('../asset/web-bg-image.jpg');
-    background-size: cover;
-    background-position: center center;
-    background-repeat: no-repeat;
-    background-attachment: fixed;
-  }
-</style>
-</head>
-<body>	
-    <div class="container d-flex justify-content-center align-items-center min-vh-100 py-5">
-        <div class="card shadow-lg border-0 rounded-4 overflow-hidden" style="max-width: 900px; width: 100%;">
-            <div class="row g-0">
-                <div class="col-lg-5 d-none d-lg-flex flex-column justify-content-center align-items-center bg-primary p-5 text-white">
-                    <img src="<?php echo $web_http_host; ?>/uploaded-image/<?php echo str_replace(['.',':'],'-',$_SERVER['HTTP_HOST']).'_'; ?>logo.png" style="width: 120px; height: 120px; object-fit: contain;" class="rounded-circle bg-white p-2 mb-4 shadow"/>
-                    <h3 class="fw-bold">Welcome Back!</h3>
-                    <p class="text-center opacity-75">Access your account to manage your services and transactions securely.</p>
-                </div>
-                <div class="col-lg-7 p-4 p-md-5 bg-white">
-                    <div class="text-center mb-4 d-lg-none">
-                        <img src="<?php echo $web_http_host; ?>/uploaded-image/<?php echo str_replace(['.',':'],'-',$_SERVER['HTTP_HOST']).'_'; ?>logo.png" style="width: 80px; height: 80px; object-fit: contain;" class="rounded-circle bg-light p-1 mb-3"/>
-                        <h4 class="fw-bold text-dark">Sign In</h4>
-                    </div>
-
-                    <h2 class="fw-bold text-dark mb-1 d-none d-lg-block">Sign In</h2>
-                    <p class="text-muted mb-4 d-none d-lg-block">Enter your credentials to access your dashboard</p>
-
-                    <?php if(!empty($select_vendor_table['google_client_id'])): ?>
+<?php
+bc_plate_auth_head('Sign in | ' . $get_all_site_details["site_title"]);
+bc_plate_auth_top(array(
+    'icon'  => 'lock',
+    'title' => 'Sign in',
+    'sub'   => 'Enter your credentials to access your dashboard.',
+));
+?>
+<?php if(!empty($select_vendor_table['google_client_id'])): ?>
                     <script src="https://accounts.google.com/gsi/client" async defer></script>
                     <div id="g_id_onload"
-                        data-client_id="<?php echo $select_vendor_table['google_client_id']; ?>"
-                        data-callback="handleCredentialResponse"
+                        data-client_id="<?php echo htmlspecialchars((string)$select_vendor_table['google_client_id'],ENT_QUOTES,'UTF-8'); ?>"
+                        data-nonce="<?php echo htmlspecialchars(bc_google_signin_nonce('user:'.(int)resolveVendorID()),ENT_QUOTES,'UTF-8'); ?>" data-callback="handleCredentialResponse"
                         data-auto_prompt="false">
                     </div>
                     <div class="g_id_signin mb-4" data-type="standard" data-shape="rectangular" data-theme="outline" data-text="signin_with" data-size="large" data-logo_alignment="left" data-width="100%"></div>
@@ -249,55 +243,57 @@
                         <p class="text-center fw-bold mx-3 mb-0 text-muted">OR</p>
                     </div>
                     <?php endif; ?>
-
-                    <form method="post" action="">
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold text-uppercase text-muted">Username</label>
-                            <div class="input-group">
-                                <span class="input-group-text bg-light border-end-0"><i class="bi bi-person text-primary"></i></span>
-                                <input name="user" type="text" class="form-control form-control-lg bg-light border-start-0" placeholder="Enter username" style="text-transform: lowercase;" required>
-                            </div>
-                        </div>
-
-                        <div class="mb-4">
-                            <div class="d-flex justify-content-between">
-                                <label class="form-label small fw-bold text-uppercase text-muted">Password</label>
-                                <a href="PasswordRecovery.php" class="small fw-bold text-decoration-none">Forgot?</a>
-                            </div>
-                            <div class="input-group">
-                                <span class="input-group-text bg-light border-end-0"><i class="bi bi-lock text-primary"></i></span>
-                                <input id="password-field" name="pass" type="password" class="form-control form-control-lg bg-light border-start-0 border-end-0" placeholder="Enter password" required>
-                                <span class="input-group-text bg-light border-start-0" style="cursor: pointer;" onclick="togglePasswordVisibility('password-field', this)">
-                                    <i class="bi bi-eye text-muted"></i>
-                                </span>
-                            </div>
-                        </div>
-
-                        <button name="login" type="submit" class="btn btn-primary btn-lg w-100 shadow-sm rounded-3 mb-3 py-3 fw-bold">
-                            CONTINUE
-                        </button>
-
-                        <button id="biometric-login-btn" type="button" class="btn btn-outline-primary btn-lg w-100 shadow-sm rounded-3 mb-4 py-3 fw-bold" style="display:none;">
-                            <i class="bi bi-fingerprint"></i> LOGIN WITH BIOMETRIC
-                        </button>
-
-                        <div class="text-center">
-                            <span class="text-muted">New here? </span>
-                            <a href="Register.php" class="fw-bold text-decoration-none">Create an Account</a>
-                        </div>
-                    </form>
+            <form method="post" action="">
+                <div class="pk-auth__field">
+                    <label class="pk-auth__label" for="user">Username</label>
+                    <input id="user" name="user" type="text" class="pk-auth__input" placeholder="Enter username"
+                           style="text-transform: lowercase;" required autocomplete="username">
                 </div>
-            </div>
-        </div>
-    </div>
 
-  <script src="https://code.jquery.com/jquery-3.3.1.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11.0.16/dist/sweetalert2.all.min.js"></script>
+                <div class="pk-auth__field">
+                    <div style="display:flex; justify-content:space-between; align-items:baseline;">
+                        <label class="pk-auth__label" for="password-field">Password</label>
+                        <?php if (!function_exists('isServiceEnabled') || isServiceEnabled('password_reset', (int)($select_vendor_table["id"] ?? 0))): ?><a class="pk-auth__link" href="PasswordRecovery.php">Forgot?</a><?php endif; ?>
+                    </div>
+                    <div style="position: relative;">
+                        <input id="password-field" name="pass" type="password" class="pk-auth__input"
+                               placeholder="Enter password" required autocomplete="current-password"
+                               style="padding-right: 62px;">
+                        <button type="button" onclick="togglePasswordVisibility('password-field', this)"
+                                aria-label="Show password"
+                                style="position:absolute; right:8px; top:50%; transform:translateY(-50%);
+                                       border:0; background:transparent; color:var(--muted); font:inherit;
+                                       font-size:.8rem; font-weight:700; cursor:pointer;">Show</button>
+                    </div>
+                </div>
+
+                <div class="pk-auth__field">
+                    <button name="login" type="submit" class="pk-auth__btn">Continue</button>
+                </div>
+
+                <div class="pk-auth__field">
+                    <button id="biometric-login-btn" type="button" class="pk-auth__btn pk-auth__btn--ghost" style="display:none;">
+                        <?php echo bc_plate_auth_icon('fingerprint', 18); ?> Log in with biometrics
+                    </button>
+                </div>
+
+                <p class="pk-auth__note">
+                    <?php if (!function_exists('bc_registration_enabled') || bc_registration_enabled((int)($select_vendor_table["id"] ?? 0))): ?>New here? <a class="pk-auth__link" href="Register.php">Create an account</a><?php endif; ?>
+                </p>
+            </form>
+
+  <script src="../assets-2/vendor/sweetalert2/sweetalert2.all.min.js" defer></script>
 
 <?php if(isset($_SESSION["product_purchase_response"])){ ?>
 
 <script>
-  const msg = '<?php echo htmlspecialchars($_SESSION["product_purchase_response"], ENT_QUOTES, 'UTF-8'); ?>';
+document.addEventListener('DOMContentLoaded', function () {
+  const msg = <?php echo json_encode($_SESSION["product_purchase_response"], JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT); ?>;
+  if (typeof Swal === 'undefined') {
+    const note = document.createElement('p'); note.setAttribute('role', 'alert'); note.textContent = msg;
+    const form = document.querySelector('form'); if (form) form.prepend(note);
+    return;
+  }
   const isBlocked = msg.includes('Access Denied') || msg.includes('Account Locked');
 
   if (isBlocked) {
@@ -353,6 +349,7 @@
   setTimeout(() => {
     fetch('/func/unset-product-response.php').then(response => response.text());
   }, 1000);
+});
 </script>
 
 
@@ -416,9 +413,8 @@
 .network-status.online { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
 .network-status.offline { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
 </style>
-<script src="../jsfile/bc-custom-all.js"></script>
-<script src="../asset/pwa-handler.js"></script>
-<script src="../asset/biometric-handler.js"></script>
+<script src="../jsfile/bc-custom-all.js" defer></script>
+<script src="../asset/biometric-handler.js" defer></script>
 <script>
 // Biometric Login Initialization
 document.addEventListener('DOMContentLoaded', () => {
@@ -435,19 +431,21 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 });
 
-function togglePasswordVisibility(fieldId, iconElement) {
+function togglePasswordVisibility(fieldId, toggleElement) {
     const field = document.getElementById(fieldId);
-    const icon = iconElement.querySelector('i');
-    if (field.type === 'password') {
-        field.type = 'text';
-        icon.classList.remove('bi-eye');
-        icon.classList.add('bi-eye-slash');
-    } else {
-        field.type = 'password';
-        icon.classList.remove('bi-eye-slash');
-        icon.classList.add('bi-eye');
-    }
+    const label = toggleElement.getAttribute('aria-label') === 'Show password' ? 'Hide password' : 'Show password';
+    toggleElement.setAttribute('aria-label', label);
+    toggleElement.textContent = field.type === 'password' ? 'Hide' : 'Show';
+    field.type = field.type === 'password' ? 'text' : 'password';
+    field.focus();
 }
 </script>
-</body>
-</html>
+
+<?php
+bc_plate_auth_end(array(
+    'links' => array(
+        ...( (!function_exists('bc_registration_enabled') || bc_registration_enabled((int)($select_vendor_table["id"] ?? 0))) ? array(array('href' => 'Register.php', 'label' => 'Create account')) : array() ),
+        ...( (!function_exists('isServiceEnabled') || isServiceEnabled('password_reset', (int)($select_vendor_table["id"] ?? 0))) ? array(array('href' => 'PasswordRecovery.php', 'label' => 'Forgot password')) : array() ),
+    ),
+));
+?>

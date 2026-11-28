@@ -101,11 +101,65 @@ function bc_store_license_option($conn, $name, $value) {
 }
 
 /**
+ * Persists the validated license into sas_super_admin_options (once per request).
+ * The func/bc-activation.php file and func/cache/ are wiped by every redeploy, so
+ * the database copy is what lets bc_verify_integrity() recover without asking the
+ * admin to type the key again after each update.
+ */
+function bc_license_db_backfill($code, $domain) {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    global $connection_server;
+    if (!isset($connection_server) || !$connection_server) return;
+    // §45: write only what actually differs. This used to issue five write
+    // queries on every page load (it was called on the cached-valid path too).
+    $existing = array();
+    $eq = mysqli_query($connection_server, "SELECT option_name, option_value FROM sas_super_admin_options WHERE option_name IN ('license_key','license_domain','license_status')");
+    if ($eq) while ($r = mysqli_fetch_assoc($eq)) $existing[$r['option_name']] = $r['option_value'];
+    if (($existing['license_key'] ?? null) !== $code) {
+        bc_store_license_option($connection_server, 'license_key', $code);
+    }
+    if (($existing['license_domain'] ?? null) !== $domain) {
+        bc_store_license_option($connection_server, 'license_domain', $domain);
+    }
+    if (($existing['license_status'] ?? null) !== 'valid') {
+        bc_store_license_option($connection_server, 'license_status', 'valid');
+    }
+    bc_store_license_option($connection_server, 'license_last_check', date('Y-m-d H:i:s'));
+    mysqli_query($connection_server, "DELETE FROM sas_super_admin_options WHERE option_name='license_invalid_since'");
+}
+
+/**
+ * Whether this install is inside its post-rejection grace window. Only installs
+ * whose database says the license previously validated get grace; the first
+ * rejection stamps license_invalid_since and the window runs for 7 days.
+ */
+function bc_license_grace_active() {
+    global $connection_server;
+    if (!isset($connection_server) || !$connection_server) return false;
+    $q = mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='license_status' LIMIT 1");
+    $row = $q ? mysqli_fetch_assoc($q) : null;
+    if (!$row || $row['option_value'] !== 'valid') return false;
+    $q = mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='license_invalid_since' LIMIT 1");
+    $row = $q ? mysqli_fetch_assoc($q) : null;
+    if (!$row) {
+        bc_store_license_option($connection_server, 'license_invalid_since', (string)time());
+        return true;
+    }
+    return (time() - (int)$row['option_value']) < 7 * 86400;
+}
+
+/**
  * Verifies system integrity against the validation API
  */
 function bc_verify_integrity() {
-    // Avoid double validation in the same execution
-    if (isset($GLOBALS['bc_integrity_checked'])) {
+    // Avoid double validation in the same execution. Callers that have just stored a
+    // new code unset this flag to force a fresh check; testing isset() alone was the
+    // bug behind "invalid for this domain" on the first try (the flag stayed set even
+    // when assigned false, so the stale verdict from earlier in the request was
+    // returned), followed by the page mysteriously working on reload.
+    if (!empty($GLOBALS['bc_integrity_checked'])) {
         return !$GLOBALS['bc_integrity_fail'];
     }
     $GLOBALS['bc_integrity_checked'] = true;
@@ -173,6 +227,22 @@ function bc_verify_integrity() {
     if (strpos($domain, ':') !== false) {
         $domain = explode(':', $domain)[0];
     }
+    // License records are registered against the apex domain; sending the www.
+    // variant (or vice versa, from a stored license_domain row) made the license
+    // server reject genuinely valid keys depending on which hostname was used.
+    $domain = preg_replace('/^www\./i', '', $domain);
+    $host_domain = preg_replace('/^www\./i', '', (string)$host_domain);
+
+    // §45: per-session fast path (1h). The file cache below is wiped by every
+    // redeploy and cannot be rewritten at all when func/ is not writable; in
+    // that state every page load used to re-contact the license server and
+    // re-run the backfill writes. A verdict in the session ends that: after
+    // the first check, page loads do no license network or write work.
+    $bc_integrity_sess_key = 'bc_integrity_ok_' . md5($code . '|' . $domain);
+    if (!empty($_SESSION[$bc_integrity_sess_key]) && (time() - (int)$_SESSION[$bc_integrity_sess_key]) < 3600) {
+        $GLOBALS['bc_integrity_fail'] = false;
+        return true;
+    }
 
     $cache_dir = __DIR__ . '/cache';
     if (!is_dir($cache_dir)) {
@@ -200,6 +270,7 @@ function bc_verify_integrity() {
             if (($now - $cache['last_check']) < 172800) {
                 if ($cache['status'] == 1) {
                     $GLOBALS['bc_integrity_fail'] = false;
+                    $_SESSION[$bc_integrity_sess_key] = $now;
                     return true;
                 } else {
                     $GLOBALS['bc_integrity_fail'] = true;
@@ -222,9 +293,9 @@ function bc_verify_integrity() {
     curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($post_data));
     // Short timeouts: a slow/unreachable license server should never stall a page load
     // for many seconds. On failure the offline grace below still passes a valid license.
-    curl_setopt($ch, CURLOPT_TIMEOUT, 4);
-    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 3);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 3);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
     
     $response = curl_exec($ch);
     $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -245,6 +316,8 @@ function bc_verify_integrity() {
 
             if ($status === 1 || (isset($res_decoded['message']) && stripos($res_decoded['message'], 'Limit exceeded') !== false)) {
                 $GLOBALS['bc_integrity_fail'] = false;
+                bc_license_db_backfill($code, $domain);
+                $_SESSION[$bc_integrity_sess_key] = $now;
                 return true;
             } else {
                 // Report the exact values sent. "Invalid license key or domain" is ambiguous on
@@ -257,6 +330,19 @@ function bc_verify_integrity() {
                 }
                 $_SESSION['bc_integrity_debug_err'] = "API returned Status " . $status . ": "
                     . ($res_decoded['message'] ?? 'Inactive/Invalid key') . " [" . $sent . "]";
+                // A site that has previously validated keeps working: a fresh rejection
+                // (domain-record drift on the license server, hostname changes, a
+                // transient bad answer) must not lock a paying install out of its own
+                // back office. The saved key in the database remains the source of
+                // truth; the rejection starts a 7-day grace clock instead. Explicit
+                // suspensions still lock immediately.
+                $api_message = (string)($res_decoded['message'] ?? '');
+                if (stripos($api_message, 'suspend') === false && bc_license_grace_active()) {
+                    $GLOBALS['bc_integrity_fail'] = false;
+                    $GLOBALS['bc_integrity_grace'] = true;
+                    $_SESSION[$bc_integrity_sess_key] = $now;
+                    return true;
+                }
                 $GLOBALS['bc_integrity_fail'] = true;
                 return false;
             }
@@ -271,6 +357,7 @@ function bc_verify_integrity() {
     // Let's fall back to offline activation mode if we have a license key of length >= 10
     if (!empty($code) && strlen($code) >= 10) {
         $GLOBALS['bc_integrity_fail'] = false;
+        $_SESSION[$bc_integrity_sess_key] = $now;
         return true;
     }
 

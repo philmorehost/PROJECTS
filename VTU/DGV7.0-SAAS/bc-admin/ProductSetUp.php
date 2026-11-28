@@ -1,14 +1,15 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 include("../func/bc-admin-config.php");
 
 $crypto_array = array("ngn", "usd", "gbp", "cad", "eur", "btc", "eth", "doge", "usdt", "usdc", "sol", "ada", "trx");
 $telecoms_array = array("mtn", "airtel", "glo", "9mobile");
 $cable_array = array("startimes", "dstv", "gotv", "showmax");
-$card_array = array("chimoney");
 $exam_array = array("waec", "neco", "nabteb", "jamb");
 $electric_array = array("ekedc", "eedc", "ikedc", "jedc", "kedco", "ibedc", "phed", "aedc", "yedc", "bedc", "kaedco", "aba");
 $betting_array = array("msport", "naijabet", "nairabet", "bet9ja-agent", "betland", "betlion", "supabet", "bet9ja", "bangbet", "betking", "1xbet", "betway", "merrybet", "mlotto", "western-lotto", "hallabet", "green-lotto");
-$products_array = array_merge($crypto_array, $telecoms_array, $cable_array, $card_array, $exam_array, $electric_array, $betting_array);
+$products_array = array_merge($crypto_array, $telecoms_array, $cable_array, $exam_array, $electric_array, $betting_array);
 
 // Auto-Installation: Ensure every known product is initialized to 'Enabled' for this vendor.
 // Checked per-product (not just "vendor has zero rows") so products added after the vendor's
@@ -83,42 +84,12 @@ if (isset($_POST["update-product"])) {
     exit;
 }
 ?>
-<!DOCTYPE html>
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Product Function | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin"));
+?>
 
-<head>
-    <title>Product Function | <?php echo $get_all_super_admin_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="<?php echo substr($get_all_super_admin_site_details["site_desc"], 0, 160); ?>" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-
-    <!-- Vendor CSS Files -->
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-
-    <!-- Template Main CSS File -->
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-
-</head>
-
-<body>
-    <?php include("../func/bc-admin-header.php"); ?>
-    <div class="pagetitle">
-        <h1>PRODUCT SETTINGS</h1>
-        <nav>
-            <ol class="breadcrumb">
-                <li class="breadcrumb-item"><a href="#">Home</a></li>
-                <li class="breadcrumb-item active">Product Settings</li>
-            </ol>
-        </nav>
-    </div><!-- End Page Title -->
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => "PRODUCT SETTINGS", "crumb" => "Home / Product Settings")); ?><!-- End Page Title -->
 
     <section class="section dashboard">
         <div class="row g-4">
@@ -161,7 +132,6 @@ if (isset($_POST["update-product"])) {
             $categories = [
                 ['name' => 'Telecoms', 'id' => 'telecoms', 'products' => $telecoms_array, 'icon' => 'bi-reception-4', 'type' => 'telecoms', 'ext' => 'png', 'filter' => 'none'],
                 ['name' => 'Cable TV', 'id' => 'cable', 'products' => $cable_array, 'icon' => 'bi-tv', 'type' => 'cable', 'ext' => 'jpg', 'filter' => 'none'],
-                ['name' => 'Virtual Cards', 'id' => 'card', 'products' => $card_array, 'icon' => 'bi-credit-card-2-front', 'type' => 'card', 'ext' => 'png', 'filter' => 'none'],
                 ['name' => 'Exam PINs', 'id' => 'exam', 'products' => $exam_array, 'icon' => 'bi-mortarboard', 'type' => 'exam', 'ext' => 'jpg', 'filter' => 'none'],
                 ['name' => 'Electricity', 'id' => 'electric', 'products' => $electric_array, 'icon' => 'bi-lightning-charge', 'type' => 'electric', 'ext' => 'jpg', 'filter' => 'none'],
                 ['name' => 'Betting', 'id' => 'betting', 'products' => $betting_array, 'icon' => 'bi-controller', 'type' => 'betting', 'ext' => 'jpg', 'filter' => 'none']
@@ -248,8 +218,10 @@ if (isset($_POST["update-product"])) {
             <?php endforeach; ?>
         </div>
     </section>
-    <?php include("../func/bc-admin-footer.php"); ?>
+    
 
-</body>
 
-</html>
+
+
+
+<?php bc_adm_foot(array("area" => "admin")); ?>

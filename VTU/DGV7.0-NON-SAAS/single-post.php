@@ -16,7 +16,6 @@
     }
     $current_vendor_id = $vendor_account_details['id'] ?? 0;
 
-    // --- FETCH SINGLE POST ---
     if (!isset($_GET['id']) || !is_numeric($_GET['id'])) {
         header("Location: blog.php");
         exit();
@@ -34,7 +33,6 @@
     }
     $post = mysqli_fetch_assoc($post_res);
 
-    // --- FETCH RELATED POSTS ---
     $related_posts = [];
     $related_sql = "SELECT id, title, featured_image, created_at FROM blog_posts WHERE author_id = ? AND id != ? AND status = 'published' ORDER BY created_at DESC LIMIT 3";
     $related_stmt = mysqli_prepare($connection_server, $related_sql);
@@ -44,209 +42,100 @@
     while($rel = mysqli_fetch_assoc($related_posts_res)) $related_posts[] = $rel;
 
     $get_site_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_site_details WHERE vendor_id='$current_vendor_id' LIMIT 1"));
+    require_once __DIR__ . '/func/bc-public-meridian.php';
+    $m_ctx = bc_meridian_context();
+    $site_title_post = trim((string)($get_site_details['site_title'] ?? ''));
+    if ($site_title_post === '') $site_title_post = $m_ctx['site_name'];
+    $personal_vars_post = bc_meridian_personal_style_vars($m_ctx['primary_color']);
+    $js_config_post = array(
+        'siteName' => $site_title_post,
+        'appUrl' => $m_ctx['app_url'] ?? '',
+        'downloadPageUrl' => '/DownloadApp.php',
+        'businessUrl' => '/Business.php',
+        'personalUrl' => '/',
+        'registerUrl' => '/web/Register.php',
+        'loginUrl' => '/web/Login.php',
+        'rates' => $m_ctx['rates'] ?? array(),
+    );
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark" data-world="personal" style="<?php echo htmlspecialchars($personal_vars_post, ENT_QUOTES, 'UTF-8'); ?>">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
-    <title><?php echo htmlspecialchars($post['title']); ?> | Blog</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title><?php echo htmlspecialchars($post['title']); ?> | <?php echo htmlspecialchars($site_title_post); ?></title>
 
+    <link rel="stylesheet" href="/asset/meridian-1/meridian-1.css">
+    <link rel="stylesheet" href="/asset/meridian-1/meridian-theme.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    
-    <link href="assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-
-    <!-- ShareThis -->
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <script>window.MERIDIAN_CONFIG = <?php echo json_encode($js_config_post, JSON_UNESCAPED_SLASHES); ?>;</script>
     <script type='text/javascript' src='https://platform-api.sharethis.com/js/sharethis.js#property=65c490a071c82a001275d46a&product=inline-share-buttons' async='async'></script>
-
     <style>
-        :root {
-            --accent-color: #287bff;
-            --dark-bg: #0f172a;
-            --text-main: #1e293b;
-            --text-muted: #64748b;
-        }
-
-        body {
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            background-color: #f8fafc;
-            color: var(--text-main);
-            line-height: 1.7;
-        }
-
-        .navbar {
-            background-color: white;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-            padding: 15px 0;
-        }
-        .navbar-brand img { height: 40px; }
-
-        .article-header {
-            padding: 60px 0;
-            text-align: center;
-        }
-        .article-title {
-            font-weight: 800;
-            font-size: 3rem;
-            margin-bottom: 25px;
-            color: var(--dark-bg);
-        }
-        .article-meta {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 20px;
-            color: var(--text-muted);
-            font-weight: 600;
-        }
-
-        .featured-image-container {
-            border-radius: 30px;
-            overflow: hidden;
-            box-shadow: 0 30px 60px -12px rgba(50, 50, 93, 0.25);
-            margin-bottom: 50px;
-        }
-        .featured-image-container img {
-            width: 100%;
-            height: auto;
-            max-height: 600px;
-            object-fit: cover;
-        }
-
-        .content-card {
-            background: white;
-            padding: 50px;
-            border-radius: 30px;
-            box-shadow: 0 4px 20px rgba(0,0,0,0.05);
-            margin-bottom: 50px;
-        }
-
-        .post-body {
-            font-size: 1.15rem;
-            color: #334155;
-        }
-        .post-body p { margin-bottom: 25px; }
-        .post-body h2, .post-body h3 { font-weight: 700; margin: 40px 0 20px; color: var(--dark-bg); }
-        
-        .share-section {
-            border-top: 1px solid #e2e8f0;
-            padding-top: 30px;
-            margin-top: 50px;
-        }
-
-        .related-card {
-            border: none;
-            border-radius: 20px;
-            background: white;
-            overflow: hidden;
-            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
-            transition: transform 0.3s ease;
-        }
-        .related-card:hover { transform: translateY(-5px); }
-        .related-card img { height: 180px; object-fit: cover; }
-
-        footer {
-            background-color: var(--dark-bg);
-            color: white;
-            padding: 80px 0 40px;
-            margin-top: 100px;
-        }
-
-        @media (max-width: 768px) {
-            .article-title { font-size: 2rem; }
-            .content-card { padding: 25px; }
-        }
+        .m-post-body { font-size: 1.06rem; line-height: 1.75; color: #E2E8F0; }
+        .m-post-body p { margin-bottom: 18px; }
+        .m-post-body h2, .m-post-body h3 { margin: 28px 0 12px; color: #FFFFFF; }
+        .m-post-body a { color: #93C5FD; }
     </style>
 </head>
 <body>
 
-    <nav class="navbar navbar-expand-lg sticky-top">
-        <div class="container">
-            <a class="navbar-brand" href="index.php">
-                <img src="/uploaded-image/<?php echo str_replace(['.',':'],'-',$_SERVER['HTTP_HOST']).'_'; ?>logo.png" alt="Logo">
-            </a>
-            <div class="collapse navbar-collapse" id="navbarNav">
-                <ul class="navbar-nav ms-auto">
-                    <li class="nav-item"><a class="nav-link" href="index.php">Home</a></li>
-                    <li class="nav-item"><a class="nav-link active" href="blog.php">Insights</a></li>
-                    <li class="nav-item"><a class="nav-link" href="web/APIDocs.php">API Docs</a></li>
-                </ul>
+    <?php echo bc_meridian_header_and_menu($m_ctx, 'personal'); ?>
+
+    <main class="wrap m-sub-main" style="padding-top:96px">
+        <article>
+            <header class="m-sub-hero" style="text-align:center;max-width:860px;margin:0 auto">
+                <p class="eyebrow"><i></i>Article Insight</p>
+                <h1><?php echo htmlspecialchars($post['title']); ?></h1>
+                <p class="small" style="color:var(--text3,#94A3B8)">
+                    By <?php echo htmlspecialchars($post['firstname']); ?> · <?php echo date('M d, Y', strtotime($post['created_at'])); ?> · 6 min read
+                </p>
+            </header>
+
+            <?php if(!empty($post['featured_image'])): ?>
+            <div style="max-width:860px;margin:0 auto 28px;border-radius:26px;overflow:hidden;border:1px solid rgba(255,255,255,.14)">
+                <img src="<?php echo htmlspecialchars($post['featured_image']); ?>" alt="<?php echo htmlspecialchars($post['title']); ?>" style="width:100%;max-height:520px;object-fit:cover;display:block">
             </div>
-        </div>
-    </nav>
+            <?php endif; ?>
 
-    <article class="container">
-        <header class="article-header">
-            <span class="text-primary fw-bold text-uppercase small mb-2 d-block">Article Insight</span>
-            <h1 class="article-title"><?php echo htmlspecialchars($post['title']); ?></h1>
-            <div class="article-meta">
-                <span><i class="bi bi-person-circle me-2"></i><?php echo htmlspecialchars($post['firstname']); ?></span>
-                <span><i class="bi bi-calendar3 me-2"></i><?php echo date('M d, Y', strtotime($post['created_at'])); ?></span>
-                <span><i class="bi bi-clock me-2"></i>6 min read</span>
-            </div>
-        </header>
-
-        <?php if(!empty($post['featured_image'])): ?>
-        <div class="featured-image-container">
-            <img src="<?php echo htmlspecialchars($post['featured_image']); ?>" alt="Featured Image">
-        </div>
-        <?php endif; ?>
-
-        <div class="row justify-content-center">
-            <div class="col-lg-8">
-                <div class="content-card">
-                    <div class="post-body">
-                        <?php echo base64_decode($post['content']); ?>
-                    </div>
-
-                    <div class="share-section">
-                        <h6 class="fw-bold mb-3">Share this story</h6>
-                        <!-- ShareThis Inline Buttons -->
-                        <div class="sharethis-inline-share-buttons"></div>
-                    </div>
+            <div class="m-article-card">
+                <div class="m-post-body">
+                    <?php echo base64_decode($post['content']); ?>
                 </div>
+                <div style="border-top:1px solid rgba(255,255,255,.14);padding-top:22px;margin-top:34px">
+                    <h4 style="margin:0 0 12px">Share this story</h4>
+                    <div class="sharethis-inline-share-buttons"></div>
+                </div>
+            </div>
 
-                <!-- Related Posts -->
-                <?php if(!empty($related_posts)): ?>
-                <div class="mt-5">
-                    <h4 class="fw-bold mb-4">You might also like</h4>
-                    <div class="row g-4">
-                        <?php foreach($related_posts as $rel): ?>
-                        <div class="col-md-4">
-                            <div class="related-card h-100">
-                                <a href="single-post.php?id=<?php echo $rel['id']; ?>">
-                                    <img src="<?php echo htmlspecialchars($rel['featured_image']); ?>" class="w-100" alt="Related">
-                                </a>
-                                <div class="p-3">
-                                    <h6 class="fw-bold mb-0">
-                                        <a href="single-post.php?id=<?php echo $rel['id']; ?>" class="text-decoration-none text-dark"><?php echo htmlspecialchars($rel['title']); ?></a>
-                                    </h6>
-                                </div>
-                            </div>
+            <?php if(!empty($related_posts)): ?>
+            <section class="chapter tight">
+                <div class="chap-head">
+                    <p class="eyebrow"><i></i>Continue Reading</p>
+                    <h2 style="margin-top:10px">You might also like</h2>
+                </div>
+                <div class="m-blog-grid">
+                    <?php foreach($related_posts as $rel): ?>
+                    <article class="m-blog-card">
+                        <a href="single-post.php?id=<?php echo (int)$rel['id']; ?>">
+                            <img src="<?php echo htmlspecialchars($rel['featured_image']); ?>" alt="<?php echo htmlspecialchars($rel['title']); ?>" loading="lazy">
+                        </a>
+                        <div class="m-blog-card-body">
+                            <h3 style="margin:0;font-size:18px">
+                                <a href="single-post.php?id=<?php echo (int)$rel['id']; ?>" style="text-decoration:none"><?php echo htmlspecialchars($rel['title']); ?></a>
+                            </h3>
+                            <a class="bz-link" style="margin-top:auto" href="single-post.php?id=<?php echo (int)$rel['id']; ?>">Read Article →</a>
                         </div>
-                        <?php endforeach; ?>
-                    </div>
+                    </article>
+                    <?php endforeach; ?>
                 </div>
-                <?php endif; ?>
-            </div>
-        </div>
-    </article>
+            </section>
+            <?php endif; ?>
+        </article>
+    </main>
 
-    <footer>
-        <div class="container text-center">
-            <h5 class="fw-bold mb-4"><?php echo htmlspecialchars($get_site_details['site_title'] ?? 'Our Platform'); ?></h5>
-            <div class="d-flex justify-content-center gap-4 mb-4">
-                <a href="index.php" class="text-white-50 text-decoration-none">Home</a>
-                <a href="blog.php" class="text-white-50 text-decoration-none">Insights</a>
-                <a href="web/APIDocs.php" class="text-white-50 text-decoration-none">API Docs</a>
-            </div>
-            <p class="text-white-50 small">&copy; <?php echo date('Y'); ?> <?php echo htmlspecialchars($_SERVER['HTTP_HOST']); ?>. All rights reserved.</p>
-        </div>
-    </footer>
-
-    <script src="assets-2/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+    <?php echo bc_meridian_footer($m_ctx); ?>
+    <script src="/asset/meridian-1/meridian-1.js"></script>
 </body>
 </html>

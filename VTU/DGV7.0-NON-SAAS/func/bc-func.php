@@ -1,4 +1,9 @@
 <?php
+require_once __DIR__.'/bc-kyc-enforcement.php';
+require_once __DIR__.'/bc-google-signin.php';
+require_once __DIR__ . "/bc-incident-wallet.php";
+require_once __DIR__ . "/bc-world-countries.php";
+
 /**
  * AI Edition: Smart Re-query Failure Explanation
  */
@@ -191,9 +196,10 @@ if (!function_exists('bc_app_brand_slug')) {
 }
 
 // STANDALONE: resolveVendorID() always returns 1 - single tenant installation
-if (function_exists('resolveVendorID')) return;
+if (!function_exists('resolveVendorID')) {
 function resolveVendorID($force_recompute = false) {
     return 1;
+}
 }
 
 /**
@@ -210,6 +216,42 @@ function bc_log_ai_intelligence($vendor_id, $type, $content, $metadata = []) {
 }
 
 // STANDALONE: SA global service control removed — only vendor-local setting applies.
+/**
+ * SQL predicate for real sales (money that LEFT a wallet for a service).
+ * Mirrors the SAAS edition (shared bc-admin/Dashboard.php calls this; its
+ * absence here was a fatal that truncated the NON-SAAS dashboard after the
+ * first hero metric). The ledger records balance_before/balance_after,
+ * which is authoritative: a debit (purchase) ends with a LOWER balance.
+ * Refunds, transfers and wallet credits are excluded explicitly.
+ */
+function bc_sql_successful_sale($prefix = '') {
+    $p = $prefix === '' ? '' : rtrim($prefix, '.') . '.';
+    return "{$p}status=1
+        AND {$p}balance_after < {$p}balance_before
+        AND {$p}type_alternative NOT LIKE '%refund%'
+        AND {$p}product_unique_id NOT LIKE '%refund%'
+        AND {$p}type_alternative NOT LIKE '%credit%'
+        AND {$p}type_alternative NOT LIKE '%received%'
+        AND {$p}type_alternative NOT LIKE '%commission%'
+        AND {$p}product_unique_id NOT IN ('wallet_funding','manual_funding','wallet_credit')
+        AND {$p}product_unique_id NOT LIKE '%transfer%'";
+}
+
+/**
+ * SQL predicate for real money that ENTERED a wallet (deposit).
+ * Only completed funding/credit rows, never a refund or a reversal.
+ */
+function bc_sql_successful_deposit($prefix = '') {
+    $p = $prefix === '' ? '' : rtrim($prefix, '.') . '.';
+    return "{$p}status=1
+        AND {$p}balance_after > {$p}balance_before
+        AND {$p}type_alternative NOT LIKE '%refund%'
+        AND {$p}product_unique_id NOT LIKE '%refund%'
+        AND ({$p}product_unique_id IN ('wallet_funding','manual_funding','wallet_credit')
+             OR {$p}type_alternative LIKE '%wallet funding%'
+             OR {$p}type_alternative LIKE '%wallet credit%')";
+}
+
 function isServiceEnabled($name, $vid = null) {
     global $connection_server;
     static $static_service_cache = [];
@@ -222,7 +264,7 @@ function isServiceEnabled($name, $vid = null) {
     // Fetch Local Vendor Settings only
     if (!isset($static_service_cache[$vid])) {
         $static_service_cache[$vid] = [];
-        $sc_q = mysqli_query($connection_server, "SELECT service_name, status FROM sas_service_control WHERE vendor_id='$vid'");
+        $sc_q = mysqli_query($connection_server, "SELECT service_name, status FROM sas_service_control WHERE vendor_id='$vid' ORDER BY id ASC");
         if ($sc_q) {
             while ($sc_r = mysqli_fetch_assoc($sc_q)) {
                 $static_service_cache[$vid][$sc_r['service_name']] = (int)$sc_r['status'];
@@ -261,11 +303,16 @@ function bc_get_app_redirect_info($vendor_id) {
         @mysqli_query($connection_server, "ALTER TABLE sas_site_details ADD COLUMN app_redirect_mode VARCHAR(10) DEFAULT 'off'");
     }
 
-    $q = mysqli_query($connection_server, "SELECT apk_download_url, app_redirect_mode FROM sas_site_details WHERE vendor_id='$vendor_id' LIMIT 1");
+    try {
+    $q = mysqli_query($connection_server, "SELECT apk_download_url, app_redirect_mode, personal_web_access FROM sas_site_details WHERE vendor_id='$vendor_id' LIMIT 1");
+    } catch (Throwable $e) { return $result; }
     if ($q && ($r = mysqli_fetch_assoc($q))) {
         $link = trim($r['apk_download_url'] ?? '');
+        if (!bc_fintech_android_app_url_valid($link)) return $result;
         $mode = strtolower(trim($r['app_redirect_mode'] ?? 'off'));
         if (!in_array($mode, ['off', 'prompt', 'force'], true)) $mode = 'off';
+        // Optional signed-in website access must not be defeated by an anonymous forced redirect.
+        if (($r['personal_web_access'] ?? 'optional') !== 'app_only' && $mode === 'force') $mode = 'prompt';
         if (empty($link)) $mode = 'off'; // nothing to redirect/prompt to
         $result = ['mode' => $mode, 'link' => $link];
     }
@@ -273,55 +320,7 @@ function bc_get_app_redirect_info($vendor_id) {
 }
 
 function isKYCEnforced($v_id = null) {
-    global $connection_server;
-    static $kyc_enforced_cache = [];
-
-    if ($v_id === null) $v_id = resolveVendorID();
-    if ($v_id <= 0) return false;
-
-    // Check config page bypass
-    $current_uri = explode("?", trim($_SERVER["REQUEST_URI"] ?? ""))[0];
-    $is_config_page = in_array($current_uri, ["/web/AccountSettings.php", "/web/KYCVerification.php", "/web/SecurityQuest.php"]);
-
-    if (!$is_config_page && isset($kyc_enforced_cache[$v_id])) return $kyc_enforced_cache[$v_id];
-
-    // Branch DG6.7 Optimization: Session Cache with 30s TTL
-    if (!$is_config_page && isset($_SESSION['kyc_enforced_cache'][$v_id]) && isset($_SESSION['kyc_enforced_time'][$v_id]) && (time() - $_SESSION['kyc_enforced_time'][$v_id] < 30)) {
-        $kyc_enforced_cache[$v_id] = $_SESSION['kyc_enforced_cache'][$v_id];
-        return $kyc_enforced_cache[$v_id];
-    }
-
-    // Check Global Super Admin Toggle
-    $global_force_kyc = getSuperAdminOption('force_kyc', '0');
-    if ($global_force_kyc == 1) {
-        $kyc_enforced_cache[$v_id] = true;
-        if (isset($_SESSION)) {
-            $_SESSION['kyc_enforced_cache'][$v_id] = true;
-            $_SESSION['kyc_enforced_time'][$v_id] = time();
-        }
-        return true;
-    }
-
-    // Check Vendor Local Toggle
-    $v_id_esc = mysqli_real_escape_string($connection_server, $v_id);
-    $q_v = mysqli_query($connection_server, "SELECT force_kyc FROM sas_vendors WHERE id='$v_id_esc' LIMIT 1");
-    if ($r = mysqli_fetch_assoc($q_v)) {
-        if ($r['force_kyc'] == 1) {
-            $kyc_enforced_cache[$v_id] = true;
-            if (isset($_SESSION)) {
-                $_SESSION['kyc_enforced_cache'][$v_id] = true;
-                $_SESSION['kyc_enforced_time'][$v_id] = time();
-            }
-            return true;
-        }
-    }
-
-    $kyc_enforced_cache[$v_id] = false;
-    if (isset($_SESSION)) {
-        $_SESSION['kyc_enforced_cache'][$v_id] = false;
-        $_SESSION['kyc_enforced_time'][$v_id] = time();
-    }
-    return false;
+    return bc_kyc_enforcement_current($v_id===null?resolveVendorID():$v_id);
 }
 
 function base64url_encode($data) {
@@ -465,7 +464,7 @@ function validateAPIDomain($user_details) {
 function accountLevel($levelNumber)
 {
 	if (is_numeric($levelNumber)) {
-		$account_level_details = array(1 => "Smart User", 2 => "Agent Vendor", 3 => "API Vendor");
+		$account_level_details = array(1 => "Personal", 2 => "Personal (Agent legacy)", 3 => "Business");
 		if ($account_level_details[$levelNumber] == true) {
 			return $account_level_details[$levelNumber];
 		} else {
@@ -576,298 +575,85 @@ function vendorBalance($decimalIndex)
 	}
 }
 
+if (!function_exists('bc_normalize_mysql_decimal')) {
+    function bc_normalize_mysql_decimal($value) {
+        if (!is_string($value)) return $value;
+        $trimmed = trim($value);
+        if (preg_match('/^([0-9]+)\.([0-9]+)$/', $trimmed, $m)) {
+            $frac = rtrim($m[2], '0');
+            $whole = ltrim($m[1], '0');
+            if ($whole === '') $whole = '0';
+            return $frac === '' ? $whole : ($whole . '.' . $frac);
+        }
+        return $value;
+    }
+}
+
+if (!function_exists('bc_ensure_wallet_transactional_schema')) {
+    function bc_ensure_wallet_transactional_schema($connection_server) {
+        if (!($connection_server instanceof mysqli)) return;
+        @mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_wallet_mutation_events (
+            event_key CHAR(64) NOT NULL PRIMARY KEY, payload_hash CHAR(64) NOT NULL,
+            vendor_id INT UNSIGNED NOT NULL, actor VARCHAR(240) NOT NULL,
+            direction VARCHAR(6) NOT NULL, reference VARCHAR(225) NOT NULL,
+            amount DECIMAL(30,8) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            INDEX wallet_event_lookup(vendor_id,reference)
+        ) ENGINE=InnoDB");
+
+        $chk_api_ref = @mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_transactions` LIKE 'api_reference'");
+        if ($chk_api_ref && mysqli_num_rows($chk_api_ref) === 0) {
+            @mysqli_query($connection_server, "ALTER TABLE `sas_transactions` ADD COLUMN api_reference VARCHAR(225) AFTER reference");
+        }
+
+        $wallet_tables = array('sas_users', 'sas_vendors', 'sas_transactions', 'sas_vendor_transactions', 'sas_wallet_mutation_events');
+        $in_list = "'" . implode("','", $wallet_tables) . "'";
+        $q_eng = @mysqli_query($connection_server, "SELECT TABLE_NAME, ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ($in_list)");
+        if ($q_eng) {
+            $non_innodb = array();
+            while ($r_eng = mysqli_fetch_assoc($q_eng)) {
+                if (strtoupper((string)($r_eng['ENGINE'] ?? '')) !== 'INNODB') {
+                    $non_innodb[] = $r_eng['TABLE_NAME'];
+                }
+            }
+            mysqli_free_result($q_eng);
+            if (!empty($non_innodb)) {
+                $orig_mode = null;
+                $qm = @mysqli_query($connection_server, "SELECT @@SESSION.sql_mode AS m");
+                if ($qm && ($rm = mysqli_fetch_assoc($qm))) $orig_mode = $rm['m'];
+                foreach ($non_innodb as $tbl) {
+                    if (!@mysqli_query($connection_server, "ALTER TABLE `$tbl` ENGINE=InnoDB")) {
+                        if ($orig_mode !== null) @mysqli_query($connection_server, "SET SESSION sql_mode=''");
+                        @mysqli_query($connection_server, "ALTER TABLE `$tbl` ENGINE=InnoDB");
+                        if ($orig_mode !== null) @mysqli_query($connection_server, "SET SESSION sql_mode='" . mysqli_real_escape_string($connection_server, $orig_mode) . "'");
+                    }
+                }
+            }
+        }
+    }
+}
+
+if (!function_exists('bc_wallet_post_with_schema_heal')) {
+    function bc_wallet_post_with_schema_heal($vendor, $username, $direction, $product, $label, $reference, $api_reference, $amount, $charged, $description, $mode, $website, $status, $is_vendor = false) {
+        $res = bc_incident_wallet_post($vendor, $username, $direction, $product, $label, $reference, $api_reference, $amount, $charged, $description, $mode, $website, $status, $is_vendor);
+        if ($res === 'failed' && strpos((string)($GLOBALS['bc_charge_failure_reason'] ?? ''), 'WALLET_TRANSACTIONAL_SCHEMA_REQUIRED') !== false) {
+            global $connection_server;
+            if ($connection_server instanceof mysqli) {
+                bc_ensure_wallet_transactional_schema($connection_server);
+                $res = bc_incident_wallet_post($vendor, $username, $direction, $product, $label, $reference, $api_reference, $amount, $charged, $description, $mode, $website, $status, $is_vendor);
+            }
+        }
+        return $res;
+    }
+}
+
 function chargeUser($type, $product_unique_id, $type_alternative, $reference, $api_reference, $amount, $discounted_amount, $description, $mode, $api_website, $status)
 {
-	global $connection_server;
-
-	$type = mysqli_real_escape_string($connection_server, trim(strip_tags($type)));
-	$product_unique_id = mysqli_real_escape_string($connection_server, trim(strip_tags($product_unique_id)));
-	$type_alternative = mysqli_real_escape_string($connection_server, trim(strip_tags($type_alternative)));
-	$reference = mysqli_real_escape_string($connection_server, trim(strip_tags($reference)));
-	$api_reference = mysqli_real_escape_string($connection_server, trim(strip_tags($api_reference)));
-	$amount = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($amount))));
-	$discounted_amount = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($discounted_amount))));
-	$description = mysqli_real_escape_string($connection_server, trim(strip_tags($description)));
-	$mode = mysqli_real_escape_string($connection_server, trim(strip_tags($mode)));
-	$api_website = mysqli_real_escape_string($connection_server, trim(strip_tags($api_website)));
-	$status = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/", "", trim(strip_tags($status))));
-
-	$transactionTypeArray = array("credit", "debit");
-	$statusArray = array(1, 2, 3);
-
-	// Robust vendor lookup
-	$v_id = resolveVendorID();
-    if($v_id <= 0) return "failed";
-
-    // Robust user lookup
-	$u_name = isset($_SESSION["user_session"]) ? $_SESSION["user_session"] : (isset($GLOBALS["get_logged_user_details"]["username"]) ? $GLOBALS["get_logged_user_details"]["username"] : "");
-	$get_logged_user_det = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='" . $v_id . "' && username='" . mysqli_real_escape_string($connection_server, $u_name) . "' LIMIT 1"));
-
-
-	if (isset($get_logged_user_det["balance"]) && is_numeric($get_logged_user_det["balance"]) && !empty($amount) && is_numeric($amount) && !empty($discounted_amount) && is_numeric($discounted_amount) && ($discounted_amount > 0) && $get_logged_user_det["status"] == 1) {
-		if (in_array($type, $transactionTypeArray) && !empty($product_unique_id) && !empty($type_alternative) && !empty($reference) && !empty($description) && is_numeric($status) && in_array($status, $statusArray)) {
-			if ($type === "debit") {
-				// ─── AI Edition: Atomic Wallet Debit (Race Condition Fix) ───────────────
-				// Use bc_atomic_debit_user() which wraps the balance read+write in a
-				// MySQL transaction with SELECT FOR UPDATE. This prevents double-spend
-				// when concurrent requests hit simultaneously.
-				// Pre-check: fast balance check before acquiring the lock
-				if (($get_logged_user_det["balance"] > 0) && ($amount > 0) && ($get_logged_user_det["balance"] >= $discounted_amount)) {
-
-					// Acquire lock and debit atomically
-					$atomic_result = function_exists('bc_atomic_debit_user')
-						? bc_atomic_debit_user((int)$get_logged_user_det["vendor_id"], $get_logged_user_det["username"], (float)$discounted_amount, $reference)
-						: 'legacy'; // Fallback if security lib not loaded (shouldn't happen)
-
-					if ($atomic_result === 'insufficient_balance') {
-						return "failed"; // Balance changed between pre-check and lock — safe rejection
-					}
-					if ($atomic_result === 'failed') {
-						return "failed"; // DB error — safe rejection
-					}
-
-					// Atomic debit succeeded — fetch fresh balance for accurate records
-					$fresh_user_q = mysqli_query($connection_server, "SELECT balance FROM sas_users WHERE vendor_id='" . (int)$get_logged_user_det["vendor_id"] . "' AND username='" . mysqli_real_escape_string($connection_server, $get_logged_user_det["username"]) . "' LIMIT 1");
-					$fresh_user   = $fresh_user_q ? mysqli_fetch_assoc($fresh_user_q) : null;
-					$user_balance_before_debit = $get_logged_user_det["balance"]; // Original read (for email/log)
-					$user_balance_after_debit  = $fresh_user ? (float)$fresh_user["balance"] : ($user_balance_before_debit - (float)$discounted_amount);
-
-					// Legacy fallback path (if bc_atomic_debit_user not available)
-					if ($atomic_result === 'legacy') {
-						$user_balance_after_debit = $user_balance_before_debit - (float)$discounted_amount;
-						mysqli_query($connection_server, "UPDATE sas_users SET balance='$user_balance_after_debit' WHERE vendor_id='" . $get_logged_user_det["vendor_id"] . "' && username='" . $get_logged_user_det["username"] . "'");
-					}
-
-					// Insert transaction record
-					$insert_transaction = mysqli_query($connection_server, "INSERT INTO sas_transactions (vendor_id, product_unique_id, type_alternative, reference, api_reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status) VALUES ('" . $get_logged_user_det["vendor_id"] . "', '$product_unique_id', '$type_alternative', '$reference', '$api_reference', '" . $get_logged_user_det["username"] . "', '$amount', '$discounted_amount', '$user_balance_before_debit', '$user_balance_after_debit', '$description', '$mode', '$api_website', '$status')");
-
-					$charge_user = true; // Debit already committed by atomic function
-					if ($insert_transaction) {
-						// Email Beginning
-						$funding_template_encoded_text_array = array("{firstname}" => $get_logged_user_det["firstname"], "{lastname}" => $get_logged_user_det["lastname"], "{balance_before}" => toDecimal($user_balance_before_debit, 2), "{balance_after}" => toDecimal($user_balance_after_debit, 2), "{amount}" => toDecimal($amount, 2) . " @ " . toDecimal($discounted_amount, 2), "{type}" => $type, "{description}" => $description);
-						$raw_funding_template_subject = getUserEmailTemplate('user-funding', 'subject');
-						$raw_funding_template_body = getUserEmailTemplate('user-funding', 'body');
-						foreach ($funding_template_encoded_text_array as $array_key => $array_val) {
-							$raw_funding_template_subject = str_replace($array_key, $array_val, $raw_funding_template_subject);
-							$raw_funding_template_body = str_replace($array_key, $array_val, $raw_funding_template_body);
-						}
-
-						$transaction_template_encoded_text_array = array("{admin_firstname}" => $get_vendor_det["firstname"], "{admin_lastname}" => $get_vendor_det["lastname"], "{username}" => $get_logged_user_det["username"], "{firstname}" => $get_logged_user_det["firstname"], "{lastname}" => $get_logged_user_det["lastname"], "{balance_before}" => toDecimal($user_balance_before_debit, 2), "{balance_after}" => toDecimal($user_balance_after_debit, 2), "{amount}" => toDecimal($amount, 2) . " @ " . toDecimal($discounted_amount, 2), "{type}" => $type, "{description}" => $description);
-						$raw_transaction_template_subject = getUserEmailTemplate('user-transactions', 'subject');
-						$raw_transaction_template_body = getUserEmailTemplate('user-transactions', 'body');
-						foreach ($transaction_template_encoded_text_array as $array_key => $array_val) {
-							$raw_transaction_template_subject = str_replace($array_key, $array_val, $raw_transaction_template_subject);
-							$raw_transaction_template_body = str_replace($array_key, $array_val, $raw_transaction_template_body);
-						}
-						sendVendorEmail($get_logged_user_det["email"], $raw_funding_template_subject, $raw_funding_template_body);
-						sendVendorEmail($get_vendor_det["email"], $raw_transaction_template_subject, $raw_transaction_template_body);
-						// Email End
-
-						// --- First Purchase Referral Bonus ---
-						if ($status == 1 && !empty($get_logged_user_det["referral_id"]) && $get_logged_user_det["referral_bonus_awarded"] == 0) {
-							// Check if this is the user's first successful transaction
-							$query_first_trans = "SELECT id FROM sas_transactions WHERE vendor_id = ? AND username = ? AND status = 1 LIMIT 2";
-							$stmt_first_trans = mysqli_prepare($connection_server, $query_first_trans);
-							mysqli_stmt_bind_param($stmt_first_trans, "is", $get_logged_user_det["vendor_id"], $get_logged_user_det["username"]);
-							mysqli_stmt_execute($stmt_first_trans);
-							$result_first_trans = mysqli_stmt_get_result($stmt_first_trans);
-
-							if (mysqli_num_rows($result_first_trans) == 1) {
-								// Fetch referral bonus amount
-								$query_bonus_settings = "SELECT first_purchase_bonus FROM sas_loyalty_bonus_settings WHERE vendor_id = ? LIMIT 1";
-								$stmt_bonus_settings = mysqli_prepare($connection_server, $query_bonus_settings);
-								mysqli_stmt_bind_param($stmt_bonus_settings, "i", $get_logged_user_det["vendor_id"]);
-								mysqli_stmt_execute($stmt_bonus_settings);
-								$result_bonus_settings = mysqli_stmt_get_result($stmt_bonus_settings);
-								$bonus_settings = mysqli_fetch_assoc($result_bonus_settings);
-								$bonus_amount = $bonus_settings['first_purchase_bonus'] ?? 100;
-
-								// Get referrer details
-								$query_referrer = "SELECT * FROM sas_users WHERE id = ? AND vendor_id = ?";
-								$stmt_referrer = mysqli_prepare($connection_server, $query_referrer);
-								mysqli_stmt_bind_param($stmt_referrer, "ii", $get_logged_user_det["referral_id"], $get_logged_user_det["vendor_id"]);
-								mysqli_stmt_execute($stmt_referrer);
-								$result_referrer = mysqli_stmt_get_result($stmt_referrer);
-								$referrer = mysqli_fetch_assoc($result_referrer);
-
-								if ($referrer) {
-									// Award bonus to referrer
-									$log_type_bonus = 'REFERRAL_BONUS';
-									$query_log_bonus = "INSERT INTO sas_points_log (vendor_id, username, point_amount, log_type) VALUES (?, ?, ?, ?)";
-									$stmt_log_bonus = mysqli_prepare($connection_server, $query_log_bonus);
-									mysqli_stmt_bind_param($stmt_log_bonus, "isis", $referrer['vendor_id'], $referrer['username'], $bonus_amount, $log_type_bonus);
-									mysqli_stmt_execute($stmt_log_bonus);
-
-									// Notify the referrer if their coins crossed the conversion-email threshold
-									bc_maybe_send_coin_guide_email($referrer['vendor_id'], $referrer['username']);
-
-									// Mark bonus as awarded
-									$query_update_user = "UPDATE sas_users SET referral_bonus_awarded = 1 WHERE id = ?";
-									$stmt_update_user = mysqli_prepare($connection_server, $query_update_user);
-									mysqli_stmt_bind_param($stmt_update_user, "i", $get_logged_user_det["id"]);
-									mysqli_stmt_execute($stmt_update_user);
-								}
-							}
-						}
-
-						return "success";
-					} else {
-						return "failed";
-					}
-				} else {
-					return "failed";
-				}
-			}
-
-			if ($type === "credit") {
-				$user_balance_before_credit = $get_logged_user_det["balance"];
-				$user_balance_after_credit = ($user_balance_before_credit + $discounted_amount);
-
-				$insert_transaction = mysqli_query($connection_server, "INSERT INTO sas_transactions (vendor_id, product_unique_id, type_alternative, reference, api_reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status) VALUES ('" . $get_logged_user_det["vendor_id"] . "', '$product_unique_id', '$type_alternative', '$reference', '$api_reference', '" . $get_logged_user_det["username"] . "', '$amount', '$discounted_amount', '$user_balance_before_credit', '$user_balance_after_credit', '$description', '$mode', '$api_website', '$status')");
-				$charge_user = mysqli_query($connection_server, "UPDATE sas_users SET balance='$user_balance_after_credit' WHERE vendor_id='" . $get_logged_user_det["vendor_id"] . "' && username='" . $get_logged_user_det["username"] . "' ");
-				if (($user_balance_before_credit !== false) && ($charge_user == true)) {
-					// Email Beginning
-					$funding_template_encoded_text_array = array("{firstname}" => $get_logged_user_det["firstname"], "{lastname}" => $get_logged_user_det["lastname"], "{balance_before}" => toDecimal($user_balance_before_credit, 2), "{balance_after}" => toDecimal($user_balance_after_credit, 2), "{amount}" => toDecimal($amount, 2) . " @ " . toDecimal($discounted_amount, 2), "{type}" => $type, "{description}" => $description);
-					$raw_funding_template_subject = getUserEmailTemplate('user-funding', 'subject');
-					$raw_funding_template_body = getUserEmailTemplate('user-funding', 'body');
-					foreach ($funding_template_encoded_text_array as $array_key => $array_val) {
-						$raw_funding_template_subject = str_replace($array_key, $array_val, $raw_funding_template_subject);
-						$raw_funding_template_body = str_replace($array_key, $array_val, $raw_funding_template_body);
-					}
-
-					$transaction_template_encoded_text_array = array("{admin_firstname}" => $get_vendor_det["firstname"], "{admin_lastname}" => $get_vendor_det["lastname"], "{username}" => $get_logged_user_det["username"], "{firstname}" => $get_logged_user_det["firstname"], "{lastname}" => $get_logged_user_det["lastname"], "{balance_before}" => toDecimal($user_balance_before_credit, 2), "{balance_after}" => toDecimal($user_balance_after_credit, 2), "{amount}" => toDecimal($amount, 2) . " @ " . toDecimal($discounted_amount, 2), "{type}" => $type, "{description}" => $description);
-					$raw_transaction_template_subject = getUserEmailTemplate('user-transactions', 'subject');
-					$raw_transaction_template_body = getUserEmailTemplate('user-transactions', 'body');
-					foreach ($transaction_template_encoded_text_array as $array_key => $array_val) {
-						$raw_transaction_template_subject = str_replace($array_key, $array_val, $raw_transaction_template_subject);
-						$raw_transaction_template_body = str_replace($array_key, $array_val, $raw_transaction_template_body);
-					}
-					sendVendorEmail($get_logged_user_det["email"], $raw_funding_template_subject, $raw_funding_template_body);
-					sendVendorEmail($get_vendor_det["email"], $raw_transaction_template_subject, $raw_transaction_template_body);
-					// Email End
-					return "success";
-				} else {
-					return "failed";
-				}
-			}
-
-			if (!in_array($type, $transactionTypeArray)) {
-				return "failed";
-			}
-		} else {
-			return "failed";
-		}
-	} else {
-		return "failed";
-	}
+    return bc_wallet_post_with_schema_heal(resolveVendorID(), $GLOBALS['get_logged_user_details']['username'] ?? ($_SESSION['user_session'] ?? ''), $type, $product_unique_id, $type_alternative, $reference, $api_reference, bc_normalize_mysql_decimal($amount), bc_normalize_mysql_decimal($discounted_amount), $description, $mode, $api_website, $status, false);
 }
 
 function chargeOtherUser($user_id, $type, $product_unique_id, $type_alternative, $reference, $api_reference, $amount, $discounted_amount, $description, $mode, $api_website, $status)
 {
-	global $connection_server;
-
-	$user_id = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($user_id))));
-	$type = mysqli_real_escape_string($connection_server, trim(strip_tags($type)));
-	$product_unique_id = mysqli_real_escape_string($connection_server, trim(strip_tags($product_unique_id)));
-	$type_alternative = mysqli_real_escape_string($connection_server, trim(strip_tags($type_alternative)));
-	$reference = mysqli_real_escape_string($connection_server, trim(strip_tags($reference)));
-	$api_reference = mysqli_real_escape_string($connection_server, trim(strip_tags($api_reference)));
-	$amount = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($amount))));
-	$discounted_amount = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($discounted_amount))));
-	$description = mysqli_real_escape_string($connection_server, trim(strip_tags($description)));
-	$mode = mysqli_real_escape_string($connection_server, trim(strip_tags($mode)));
-	$api_website = mysqli_real_escape_string($connection_server, trim(strip_tags($api_website)));
-	$status = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/", "", trim(strip_tags($status))));
-
-	$transactionTypeArray = array("credit", "debit");
-	$statusArray = array(1, 2, 3);
-
-	// Robust vendor lookup
-	$v_id = resolveVendorID();
-	if($v_id <= 0) return "failed";
-
-	$get_logged_user_det = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='" . $v_id . "' && username='" . $user_id . "' LIMIT 1"));
-
-
-	if (isset($get_logged_user_det["balance"]) && is_numeric($get_logged_user_det["balance"]) && !empty($amount) && is_numeric($amount) && !empty($discounted_amount) && is_numeric($discounted_amount) && ($discounted_amount > 0) && $get_logged_user_det["status"] == 1) {
-		if (in_array($type, $transactionTypeArray) && !empty($product_unique_id) && !empty($type_alternative) && !empty($reference) && !empty($description) && is_numeric($status) && in_array($status, $statusArray)) {
-			if ($type === "debit") {
-				if (($get_logged_user_det["balance"] > 0) && ($amount > 0) && ($get_logged_user_det["balance"] >= $amount) && ($get_logged_user_det["balance"] >= $discounted_amount)) {
-					$user_balance_before_debit = $get_logged_user_det["balance"];
-					$user_balance_after_debit = ($user_balance_before_debit - $discounted_amount);
-
-					$insert_transaction = mysqli_query($connection_server, "INSERT INTO sas_transactions (vendor_id, product_unique_id, type_alternative, reference, api_reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status) VALUES ('" . $get_logged_user_det["vendor_id"] . "', '$product_unique_id', '$type_alternative', '$reference', '$api_reference', '" . $user_id . "', '$amount', '$discounted_amount', '$user_balance_before_debit', '$user_balance_after_debit', '$description', '$mode', '$api_website', '$status')");
-					$charge_user = mysqli_query($connection_server, "UPDATE sas_users SET balance='$user_balance_after_debit' WHERE vendor_id='" . $get_logged_user_det["vendor_id"] . "' && username='" . $user_id . "'");
-					if (($user_balance_before_debit !== false) && ($charge_user == true)) {
-						// Email Beginning
-						$funding_template_encoded_text_array = array("{firstname}" => $get_logged_user_det["firstname"], "{lastname}" => $get_logged_user_det["lastname"], "{balance_before}" => toDecimal($user_balance_before_debit, 2), "{balance_after}" => toDecimal($user_balance_after_debit, 2), "{amount}" => toDecimal($amount, 2) . " @ " . toDecimal($discounted_amount, 2), "{type}" => $type, "{description}" => $description);
-						$raw_funding_template_subject = getUserEmailTemplate('user-funding', 'subject');
-						$raw_funding_template_body = getUserEmailTemplate('user-funding', 'body');
-						foreach ($funding_template_encoded_text_array as $array_key => $array_val) {
-							$raw_funding_template_subject = str_replace($array_key, $array_val, $raw_funding_template_subject);
-							$raw_funding_template_body = str_replace($array_key, $array_val, $raw_funding_template_body);
-						}
-
-						$transaction_template_encoded_text_array = array("{admin_firstname}" => $get_vendor_det["firstname"], "{admin_lastname}" => $get_vendor_det["lastname"], "{username}" => $get_logged_user_det["username"], "{firstname}" => $get_logged_user_det["firstname"], "{lastname}" => $get_logged_user_det["lastname"], "{balance_before}" => toDecimal($user_balance_before_debit, 2), "{balance_after}" => toDecimal($user_balance_after_debit, 2), "{amount}" => toDecimal($amount, 2) . " @ " . toDecimal($discounted_amount, 2), "{type}" => $type, "{description}" => $description);
-						$raw_transaction_template_subject = getUserEmailTemplate('user-transactions', 'subject');
-						$raw_transaction_template_body = getUserEmailTemplate('user-transactions', 'body');
-						foreach ($transaction_template_encoded_text_array as $array_key => $array_val) {
-							$raw_transaction_template_subject = str_replace($array_key, $array_val, $raw_transaction_template_subject);
-							$raw_transaction_template_body = str_replace($array_key, $array_val, $raw_transaction_template_body);
-						}
-						sendVendorEmail($get_logged_user_det["email"], $raw_funding_template_subject, $raw_funding_template_body);
-						sendVendorEmail($get_vendor_det["email"], $raw_transaction_template_subject, $raw_transaction_template_body);
-						// Email End
-						return "success";
-					} else {
-						return "failed";
-					}
-				} else {
-					return "failed";
-				}
-			}
-
-			if ($type === "credit") {
-				$user_balance_before_credit = $get_logged_user_det["balance"];
-				$user_balance_after_credit = ($user_balance_before_credit + $discounted_amount);
-
-				$insert_transaction = mysqli_query($connection_server, "INSERT INTO sas_transactions (vendor_id, product_unique_id, type_alternative, reference, api_reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status) VALUES ('" . $get_logged_user_det["vendor_id"] . "', '$product_unique_id', '$type_alternative', '$reference', '$api_reference', '" . $user_id . "', '$amount', '$discounted_amount', '$user_balance_before_credit', '$user_balance_after_credit', '$description', '$mode', '$api_website', '$status')");
-				$charge_user = mysqli_query($connection_server, "UPDATE sas_users SET balance='$user_balance_after_credit' WHERE vendor_id='" . $get_logged_user_det["vendor_id"] . "' && username='" . $user_id . "' ");
-				if (($user_balance_before_credit !== false) && ($charge_user == true)) {
-					// Email Beginning
-					$funding_template_encoded_text_array = array("{firstname}" => $get_logged_user_det["firstname"], "{lastname}" => $get_logged_user_det["lastname"], "{balance_before}" => toDecimal($user_balance_before_credit, 2), "{balance_after}" => toDecimal($user_balance_after_credit, 2), "{amount}" => toDecimal($amount, 2) . " @ " . toDecimal($discounted_amount, 2), "{type}" => $type, "{description}" => $description);
-					$raw_funding_template_subject = getUserEmailTemplate('user-funding', 'subject');
-					$raw_funding_template_body = getUserEmailTemplate('user-funding', 'body');
-					foreach ($funding_template_encoded_text_array as $array_key => $array_val) {
-						$raw_funding_template_subject = str_replace($array_key, $array_val, $raw_funding_template_subject);
-						$raw_funding_template_body = str_replace($array_key, $array_val, $raw_funding_template_body);
-					}
-
-					$transaction_template_encoded_text_array = array("{admin_firstname}" => $get_vendor_det["firstname"], "{admin_lastname}" => $get_vendor_det["lastname"], "{username}" => $get_logged_user_det["username"], "{firstname}" => $get_logged_user_det["firstname"], "{lastname}" => $get_logged_user_det["lastname"], "{balance_before}" => toDecimal($user_balance_before_credit, 2), "{balance_after}" => toDecimal($user_balance_after_credit, 2), "{amount}" => toDecimal($amount, 2) . " @ " . toDecimal($discounted_amount, 2), "{type}" => $type, "{description}" => $description);
-					$raw_transaction_template_subject = getUserEmailTemplate('user-transactions', 'subject');
-					$raw_transaction_template_body = getUserEmailTemplate('user-transactions', 'body');
-					foreach ($transaction_template_encoded_text_array as $array_key => $array_val) {
-						$raw_transaction_template_subject = str_replace($array_key, $array_val, $raw_transaction_template_subject);
-						$raw_transaction_template_body = str_replace($array_key, $array_val, $raw_transaction_template_body);
-					}
-					sendVendorEmail($get_logged_user_det["email"], $raw_funding_template_subject, $raw_funding_template_body);
-					sendVendorEmail($get_vendor_det["email"], $raw_transaction_template_subject, $raw_transaction_template_body);
-					// Email End
-					return "success";
-				} else {
-					return "failed";
-				}
-			}
-
-			if (!in_array($type, $transactionTypeArray)) {
-				return "failed";
-			}
-		} else {
-			return "failed";
-		}
-	} else {
-		return "failed";
-	}
+    return bc_wallet_post_with_schema_heal(resolveVendorID(), $user_id, $type, $product_unique_id, $type_alternative, $reference, $api_reference, bc_normalize_mysql_decimal($amount), bc_normalize_mysql_decimal($discounted_amount), $description, $mode, $api_website, $status, false);
 }
 
 // STANDALONE: chargeVendor is a no-op — no billing in standalone
@@ -875,213 +661,11 @@ function chargeVendor($type, $service, $description, $ref, $amount, $fee, $note,
     return 'success';
 }
 
-function chargeVendor_original_unused($type, $product_unique_id, $type_alternative, $reference, $amount, $discounted_amount, $description, $api_website, $status)
-{
-	global $connection_server;
 
-	$type = mysqli_real_escape_string($connection_server, trim(strip_tags($type)));
-	$product_unique_id = mysqli_real_escape_string($connection_server, trim(strip_tags($product_unique_id)));
-	$type_alternative = mysqli_real_escape_string($connection_server, trim(strip_tags($type_alternative)));
-	$reference = mysqli_real_escape_string($connection_server, trim(strip_tags($reference)));
-	$amount = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($amount))));
-	$discounted_amount = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($discounted_amount))));
-	$description = mysqli_real_escape_string($connection_server, trim(strip_tags($description)));
-	$api_website = mysqli_real_escape_string($connection_server, trim(strip_tags($api_website)));
-	$status = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/", "", trim(strip_tags($status))));
-
-	$transactionTypeArray = array("credit", "debit");
-	$statusArray = array(1, 2, 3);
-
-	$get_spadmin_det = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_super_admin LIMIT 1"));
-
-	// Robust vendor lookup
-	$v_id = resolveVendorID();
-	if($v_id <= 0) return "failed";
-
-	$get_logged_user_det = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='" . $v_id . "' LIMIT 1"));
-
-
-	if (isset($get_logged_user_det["balance"]) && is_numeric($get_logged_user_det["balance"]) && !empty($amount) && is_numeric($amount) && !empty($discounted_amount) && is_numeric($discounted_amount) && ($discounted_amount > 0)) {
-		if (in_array($type, $transactionTypeArray) && !empty($product_unique_id) && !empty($type_alternative) && !empty($reference) && !empty($description) && is_numeric($status) && in_array($status, $statusArray)) {
-			if ($type === "debit") {
-				if (($get_logged_user_det["balance"] > 0) && ($amount > 0) && ($get_logged_user_det["balance"] >= $amount) && ($get_logged_user_det["balance"] >= $discounted_amount)) {
-					$user_balance_before_debit = $get_logged_user_det["balance"];
-					$user_balance_after_debit = ($user_balance_before_debit - $discounted_amount);
-
-					$insert_transaction = mysqli_query($connection_server, "INSERT INTO sas_vendor_transactions (vendor_id, product_unique_id, type_alternative, reference, amount, discounted_amount, balance_before, balance_after, description, api_website, status) VALUES ('" . $get_logged_user_det["id"] . "', '$product_unique_id', '$type_alternative', '$reference', '$amount', '$discounted_amount', '$user_balance_before_debit', '$user_balance_after_debit', '$description', '$api_website', '$status')");
-					$charge_user = mysqli_query($connection_server, "UPDATE sas_vendors SET balance='$user_balance_after_debit' WHERE id='" . $get_logged_user_det["id"] . "'");
-					if (($user_balance_before_debit !== false) && ($charge_user == true)) {
-						// Email Beginning
-						$funding_template_encoded_text_array = array("{firstname}" => $get_logged_user_det["firstname"], "{lastname}" => $get_logged_user_det["lastname"], "{balance_before}" => toDecimal($user_balance_before_debit, 2), "{balance_after}" => toDecimal($user_balance_after_debit, 2), "{amount}" => toDecimal($amount, 2) . " @ " . toDecimal($discounted_amount, 2), "{type}" => $type, "{description}" => $description);
-						$raw_funding_template_subject = getSuperAdminEmailTemplate('vendor-funding', 'subject');
-						$raw_funding_template_body = getSuperAdminEmailTemplate('vendor-funding', 'body');
-						foreach ($funding_template_encoded_text_array as $array_key => $array_val) {
-							$raw_funding_template_subject = str_replace($array_key, $array_val, $raw_funding_template_subject);
-							$raw_funding_template_body = str_replace($array_key, $array_val, $raw_funding_template_body);
-						}
-
-						$transaction_template_encoded_text_array = array("{admin_firstname}" => $get_spadmin_det["firstname"], "{admin_lastname}" => $get_spadmin_det["lastname"], "{email}" => $get_logged_user_det["email"], "{firstname}" => $get_logged_user_det["firstname"], "{lastname}" => $get_logged_user_det["lastname"], "{balance_before}" => toDecimal($user_balance_before_debit, 2), "{balance_after}" => toDecimal($user_balance_after_debit, 2), "{amount}" => toDecimal($amount, 2) . " @ " . toDecimal($discounted_amount, 2), "{type}" => $type, "{description}" => $description);
-						$raw_transaction_template_subject = getSuperAdminEmailTemplate('vendor-transactions', 'subject');
-						$raw_transaction_template_body = getSuperAdminEmailTemplate('vendor-transactions', 'body');
-						foreach ($transaction_template_encoded_text_array as $array_key => $array_val) {
-							$raw_transaction_template_subject = str_replace($array_key, $array_val, $raw_transaction_template_subject);
-							$raw_transaction_template_body = str_replace($array_key, $array_val, $raw_transaction_template_body);
-						}
-						sendVendorEmail($get_logged_user_det["email"], $raw_funding_template_subject, $raw_funding_template_body);
-						sendVendorEmail($get_spadmin_det["email"], $raw_transaction_template_subject, $raw_transaction_template_body);
-						// Email End
-						return "success";
-					} else {
-						return "failed";
-					}
-				} else {
-					return "failed";
-				}
-			}
-
-			if ($type === "credit") {
-				$user_balance_before_credit = $get_logged_user_det["balance"];
-				$user_balance_after_credit = ($user_balance_before_credit + $discounted_amount);
-
-				$insert_transaction = mysqli_query($connection_server, "INSERT INTO sas_vendor_transactions (vendor_id, product_unique_id, type_alternative, reference, amount, discounted_amount, balance_before, balance_after, description, api_website, status) VALUES ('" . $get_logged_user_det["id"] . "', '$product_unique_id', '$type_alternative', '$reference', '$amount', '$discounted_amount', '$user_balance_before_credit', '$user_balance_after_credit', '$description', '$api_website', '$status')");
-				$charge_user = mysqli_query($connection_server, "UPDATE sas_vendors SET balance='$user_balance_after_credit' WHERE id='" . $get_logged_user_det["id"] . "'");
-				if (($user_balance_before_credit !== false) && ($charge_user == true)) {
-					// Email Beginning
-					$funding_template_encoded_text_array = array("{firstname}" => $get_logged_user_det["firstname"], "{lastname}" => $get_logged_user_det["lastname"], "{balance_before}" => toDecimal($user_balance_before_credit, 2), "{balance_after}" => toDecimal($user_balance_after_credit, 2), "{amount}" => toDecimal($amount, 2) . " @ " . toDecimal($discounted_amount, 2), "{type}" => $type, "{description}" => $description);
-					$raw_funding_template_subject = getSuperAdminEmailTemplate('vendor-funding', 'subject');
-					$raw_funding_template_body = getSuperAdminEmailTemplate('vendor-funding', 'body');
-					foreach ($funding_template_encoded_text_array as $array_key => $array_val) {
-						$raw_funding_template_subject = str_replace($array_key, $array_val, $raw_funding_template_subject);
-						$raw_funding_template_body = str_replace($array_key, $array_val, $raw_funding_template_body);
-					}
-
-					$transaction_template_encoded_text_array = array("{admin_firstname}" => $get_spadmin_det["firstname"], "{admin_lastname}" => $get_spadmin_det["lastname"], "{email}" => $get_logged_user_det["email"], "{firstname}" => $get_logged_user_det["firstname"], "{lastname}" => $get_logged_user_det["lastname"], "{balance_before}" => toDecimal($user_balance_before_credit, 2), "{balance_after}" => toDecimal($user_balance_after_credit, 2), "{amount}" => toDecimal($amount, 2) . " @ " . toDecimal($discounted_amount, 2), "{type}" => $type, "{description}" => $description);
-					$raw_transaction_template_subject = getSuperAdminEmailTemplate('vendor-transactions', 'subject');
-					$raw_transaction_template_body = getSuperAdminEmailTemplate('vendor-transactions', 'body');
-					foreach ($transaction_template_encoded_text_array as $array_key => $array_val) {
-						$raw_transaction_template_subject = str_replace($array_key, $array_val, $raw_transaction_template_subject);
-						$raw_transaction_template_body = str_replace($array_key, $array_val, $raw_transaction_template_body);
-					}
-					sendVendorEmail($get_logged_user_det["email"], $raw_funding_template_subject, $raw_funding_template_body);
-					sendVendorEmail($get_spadmin_det["email"], $raw_transaction_template_subject, $raw_transaction_template_body);
-					// Email End
-					return "success";
-				} else {
-					return "failed";
-				}
-			}
-
-			if (!in_array($type, $transactionTypeArray)) {
-				return "failed";
-			}
-		} else {
-			return "failed";
-		}
-	} else {
-		return "failed";
-	}
-}
 
 function chargeOtherVendor($vendor_id, $type, $product_unique_id, $type_alternative, $reference, $amount, $discounted_amount, $description, $api_website, $status)
 {
-	global $connection_server;
-
-	$type = mysqli_real_escape_string($connection_server, trim(strip_tags($type)));
-	$product_unique_id = mysqli_real_escape_string($connection_server, trim(strip_tags($product_unique_id)));
-	$type_alternative = mysqli_real_escape_string($connection_server, trim(strip_tags($type_alternative)));
-	$reference = mysqli_real_escape_string($connection_server, trim(strip_tags($reference)));
-	$amount = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($amount))));
-	$discounted_amount = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($discounted_amount))));
-	$description = mysqli_real_escape_string($connection_server, trim(strip_tags($description)));
-	$api_website = mysqli_real_escape_string($connection_server, trim(strip_tags($api_website)));
-	$status = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/", "", trim(strip_tags($status))));
-
-	$transactionTypeArray = array("credit", "debit");
-	$statusArray = array(1, 2, 3);
-
-	$get_spadmin_det = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_super_admin LIMIT 1"));
-	$get_logged_user_det = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE email='" . $vendor_id . "' LIMIT 1"));
-
-
-	if (isset($get_logged_user_det["balance"]) && is_numeric($get_logged_user_det["balance"]) && !empty($amount) && is_numeric($amount) && !empty($discounted_amount) && is_numeric($discounted_amount) && ($discounted_amount > 0)) {
-		if (in_array($type, $transactionTypeArray) && !empty($product_unique_id) && !empty($type_alternative) && !empty($reference) && !empty($description) && is_numeric($status) && in_array($status, $statusArray)) {
-			if ($type === "debit") {
-				if (($get_logged_user_det["balance"] > 0) && ($amount > 0) && ($get_logged_user_det["balance"] >= $amount) && ($get_logged_user_det["balance"] >= $discounted_amount)) {
-					$user_balance_before_debit = $get_logged_user_det["balance"];
-					$user_balance_after_debit = ($user_balance_before_debit - $discounted_amount);
-
-					$insert_transaction = mysqli_query($connection_server, "INSERT INTO sas_vendor_transactions (vendor_id, product_unique_id, type_alternative, reference, amount, discounted_amount, balance_before, balance_after, description, api_website, status) VALUES ('" . $get_logged_user_det["id"] . "', '$product_unique_id', '$type_alternative', '$reference', '$amount', '$discounted_amount', '$user_balance_before_debit', '$user_balance_after_debit', '$description', '$api_website', '$status')");
-					$charge_user = mysqli_query($connection_server, "UPDATE sas_vendors SET balance='$user_balance_after_debit' WHERE id='" . $get_logged_user_det["id"] . "'");
-					if (($user_balance_before_debit !== false) && ($charge_user == true)) {
-						// Email Beginning
-						$funding_template_encoded_text_array = array("{firstname}" => $get_logged_user_det["firstname"], "{lastname}" => $get_logged_user_det["lastname"], "{balance_before}" => toDecimal($user_balance_before_debit, 2), "{balance_after}" => toDecimal($user_balance_after_debit, 2), "{amount}" => toDecimal($amount, 2) . " @ " . toDecimal($discounted_amount, 2), "{type}" => $type, "{description}" => $description);
-						$raw_funding_template_subject = getSuperAdminEmailTemplate('vendor-funding', 'subject');
-						$raw_funding_template_body = getSuperAdminEmailTemplate('vendor-funding', 'body');
-						foreach ($funding_template_encoded_text_array as $array_key => $array_val) {
-							$raw_funding_template_subject = str_replace($array_key, $array_val, $raw_funding_template_subject);
-							$raw_funding_template_body = str_replace($array_key, $array_val, $raw_funding_template_body);
-						}
-
-						$transaction_template_encoded_text_array = array("{admin_firstname}" => $get_spadmin_det["firstname"], "{admin_lastname}" => $get_spadmin_det["lastname"], "{email}" => $get_logged_user_det["email"], "{firstname}" => $get_logged_user_det["firstname"], "{lastname}" => $get_logged_user_det["lastname"], "{balance_before}" => toDecimal($user_balance_before_debit, 2), "{balance_after}" => toDecimal($user_balance_after_debit, 2), "{amount}" => toDecimal($amount, 2) . " @ " . toDecimal($discounted_amount, 2), "{type}" => $type, "{description}" => $description);
-						$raw_transaction_template_subject = getSuperAdminEmailTemplate('vendor-transactions', 'subject');
-						$raw_transaction_template_body = getSuperAdminEmailTemplate('vendor-transactions', 'body');
-						foreach ($transaction_template_encoded_text_array as $array_key => $array_val) {
-							$raw_transaction_template_subject = str_replace($array_key, $array_val, $raw_transaction_template_subject);
-							$raw_transaction_template_body = str_replace($array_key, $array_val, $raw_transaction_template_body);
-						}
-						sendVendorEmail($get_logged_user_det["email"], $raw_funding_template_subject, $raw_funding_template_body);
-						sendSuperAdminEmail($get_spadmin_det["email"], $raw_transaction_template_subject, $raw_transaction_template_body);
-						// Email End
-						return "success";
-					} else {
-						return "failed";
-					}
-				} else {
-					return "failed";
-				}
-			}
-
-			if ($type === "credit") {
-				$user_balance_before_credit = $get_logged_user_det["balance"];
-				$user_balance_after_credit = ($user_balance_before_credit + $discounted_amount);
-
-				$insert_transaction = mysqli_query($connection_server, "INSERT INTO sas_vendor_transactions (vendor_id, product_unique_id, type_alternative, reference, amount, discounted_amount, balance_before, balance_after, description, api_website, status) VALUES ('" . $get_logged_user_det["id"] . "', '$product_unique_id', '$type_alternative', '$reference', '$amount', '$discounted_amount', '$user_balance_before_credit', '$user_balance_after_credit', '$description', '$api_website', '$status')");
-				$charge_user = mysqli_query($connection_server, "UPDATE sas_vendors SET balance='$user_balance_after_credit' WHERE id='" . $get_logged_user_det["id"] . "'");
-				if (($user_balance_before_credit !== false) && ($charge_user == true)) {
-					// Email Beginning
-					$funding_template_encoded_text_array = array("{firstname}" => $get_logged_user_det["firstname"], "{lastname}" => $get_logged_user_det["lastname"], "{balance_before}" => toDecimal($user_balance_before_credit, 2), "{balance_after}" => toDecimal($user_balance_after_credit, 2), "{amount}" => toDecimal($amount, 2) . " @ " . toDecimal($discounted_amount, 2), "{type}" => $type, "{description}" => $description);
-					$raw_funding_template_subject = getSuperAdminEmailTemplate('vendor-funding', 'subject');
-					$raw_funding_template_body = getSuperAdminEmailTemplate('vendor-funding', 'body');
-					foreach ($funding_template_encoded_text_array as $array_key => $array_val) {
-						$raw_funding_template_subject = str_replace($array_key, $array_val, $raw_funding_template_subject);
-						$raw_funding_template_body = str_replace($array_key, $array_val, $raw_funding_template_body);
-					}
-
-					$transaction_template_encoded_text_array = array("{admin_firstname}" => $get_spadmin_det["firstname"], "{admin_lastname}" => $get_spadmin_det["lastname"], "{email}" => $get_logged_user_det["email"], "{firstname}" => $get_logged_user_det["firstname"], "{lastname}" => $get_logged_user_det["lastname"], "{balance_before}" => toDecimal($user_balance_before_credit, 2), "{balance_after}" => toDecimal($user_balance_after_credit, 2), "{amount}" => toDecimal($amount, 2) . " @ " . toDecimal($discounted_amount, 2), "{type}" => $type, "{description}" => $description);
-					$raw_transaction_template_subject = getSuperAdminEmailTemplate('vendor-transactions', 'subject');
-					$raw_transaction_template_body = getSuperAdminEmailTemplate('vendor-transactions', 'body');
-					foreach ($transaction_template_encoded_text_array as $array_key => $array_val) {
-						$raw_transaction_template_subject = str_replace($array_key, $array_val, $raw_transaction_template_subject);
-						$raw_transaction_template_body = str_replace($array_key, $array_val, $raw_transaction_template_body);
-					}
-					sendVendorEmail($get_logged_user_det["email"], $raw_funding_template_subject, $raw_funding_template_body);
-					sendSuperAdminEmail($get_spadmin_det["email"], $raw_transaction_template_subject, $raw_transaction_template_body);
-					// Email End
-					return "success";
-				} else {
-					return "failed";
-				}
-			}
-
-			if (!in_array($type, $transactionTypeArray)) {
-				return "failed";
-			}
-		} else {
-			return "failed";
-		}
-	} else {
-		return "failed";
-	}
+    return bc_wallet_post_with_schema_heal($vendor_id, '', $type, $product_unique_id, $type_alternative, $reference, '', bc_normalize_mysql_decimal($amount), bc_normalize_mysql_decimal($discounted_amount), $description, 'WEB', $api_website, $status, true);
 }
 
 function addUserVirtualBank($reference, $bank_code, $bank_name, $account_number, $account_name, $vid = 0, $username = "", $gateway_name = "")
@@ -1136,15 +720,32 @@ function getUserVirtualBank($vid = 0, $uname = "")
 	if($vid <= 0 || empty($uname)) return false;
 
     $vid = (int)$vid;
+    if (function_exists('isServiceEnabled') && !isServiceEnabled('virtual_bank_display', $vid)) {
+        return false;
+    }
     $uname = mysqli_real_escape_string($connection_server, $uname);
 
 	$select_banks = mysqli_query($connection_server, "SELECT * FROM sas_user_banks WHERE vendor_id='$vid' AND username='$uname' AND status=1");
 	if (($select_banks == true) && (mysqli_num_rows($select_banks) >= 1)) {
 		$banks_json_array_list = array();
 		while ($get_bank_details = mysqli_fetch_array($select_banks)) {
-            // Check if gateway is enabled (if gateway_name is set)
-            if (!empty($get_bank_details['gateway_name'])) {
-                if (!isServiceEnabled($get_bank_details['gateway_name'], $vid)) continue;
+            $gw = strtolower(trim((string)($get_bank_details['gateway_name'] ?? '')));
+            if ($gw === '') {
+                $bc = strtoupper(trim((string)($get_bank_details['bank_code'] ?? '')));
+                $bn = strtoupper(trim((string)($get_bank_details['bank_name'] ?? '')));
+                $an = strtoupper(trim((string)($get_bank_details['account_name'] ?? '')));
+                $rf = strtoupper(trim((string)($get_bank_details['reference'] ?? '')));
+                if ($bc === 'PAYHUB' || strpos($bn, 'PAYHUB') !== false || strpos($rf, 'PAYHUB') !== false) $gw = 'payhub';
+                elseif ($bc === '110072' || strpos($bn, 'BEEWAVE') !== false || strpos($an, 'BEEWAVE') !== false) $gw = 'beewave';
+                elseif (strpos($bn, 'PAYSTACK') !== false || $bc === 'PAYSTACK') $gw = 'paystack';
+                elseif ($bc === '101' || $bc === '120001' || strpos($bn, 'GLOBUS') !== false || strpos($bn, 'TITAN') !== false || strpos($bn, 'PAYVESSEL') !== false) $gw = 'payvessel';
+                elseif (strpos($bn, 'WEMA') !== false || strpos($bn, 'VFD') !== false || strpos($bn, 'MONNIFY') !== false || strpos($bn, 'STERLING') !== false || strpos($bn, 'MONIEPOINT') !== false) $gw = 'monnify';
+            }
+            if ($gw !== '') {
+                if (function_exists('isServiceEnabled') && !isServiceEnabled($gw, $vid)) continue;
+                $gw_esc = mysqli_real_escape_string($connection_server, $gw);
+                $gw_q = mysqli_query($connection_server, "SELECT status FROM sas_payment_gateways WHERE vendor_id='$vid' AND LOWER(TRIM(gateway_name))='$gw_esc' AND status=1 LIMIT 1");
+                if (!$gw_q || mysqli_num_rows($gw_q) !== 1) continue;
             }
 
 			$banks_json_array = array("reference" => $get_bank_details["reference"], "bank_code" => $get_bank_details["bank_code"], "bank_name" => $get_bank_details["bank_name"], "account_name" => $get_bank_details["account_name"], "account_number" => $get_bank_details["account_number"]);
@@ -1215,30 +816,20 @@ function getVendorVirtualBank()
 
 function alterTransaction($reference, $column_name, $column_value)
 {
-	global $connection_server;
-
-	$reference = mysqli_real_escape_string($connection_server, trim(strip_tags($reference)));
-	$column_name = mysqli_real_escape_string($connection_server, trim(strip_tags($column_name)));
-	$column_value = mysqli_real_escape_string($connection_server, trim(strip_tags($column_value)));
-
-	if (!empty($reference) && !empty($column_name) && ($column_value !== "")) {
-		// Use reference directly as it is unique. This supports both web and cron contexts.
-		mysqli_query($connection_server, "UPDATE sas_transactions SET " . $column_name . "='" . $column_value . "' WHERE reference='" . $reference . "'");
-	}
+    global $connection_server;
+    $vid = (int)resolveVendorID();
+    $allowed = array('status','description','api_reference','api_website','api_id','product_id','balance_before','balance_after','mode');
+    if ($vid <= 0 || !in_array($column_name, $allowed, true) || !is_scalar($column_value) || (string)$reference === '') return false;
+    return bc_q("UPDATE sas_transactions SET `$column_name`=? WHERE vendor_id=? AND reference=?", array((string)$column_value,$vid,(string)$reference));
 }
 
 function alterVendorTransaction($reference, $column_name, $column_value)
 {
-	global $connection_server;
-
-	$reference = mysqli_real_escape_string($connection_server, trim(strip_tags($reference)));
-	$column_name = mysqli_real_escape_string($connection_server, trim(strip_tags($column_name)));
-	$column_value = mysqli_real_escape_string($connection_server, trim(strip_tags($column_value)));
-
-	if (!empty($reference) && !empty($column_name) && ($column_value !== "")) {
-		// Use reference directly as it is unique.
-		mysqli_query($connection_server, "UPDATE sas_vendor_transactions SET " . $column_name . "='" . $column_value . "' WHERE reference='" . $reference . "'");
-	}
+    global $connection_server;
+    $vid = (int)resolveVendorID();
+    $allowed = array('status','description','api_reference','api_website','api_id','product_id','balance_before','balance_after','mode');
+    if ($vid <= 0 || !in_array($column_name, $allowed, true) || !is_scalar($column_value) || (string)$reference === '') return false;
+    return bc_q("UPDATE sas_vendor_transactions SET `$column_name`=? WHERE vendor_id=? AND reference=?", array((string)$column_value,$vid,(string)$reference));
 }
 
 function getTransaction($reference, $column_name)
@@ -1250,7 +841,7 @@ function getTransaction($reference, $column_name)
 
 	if (!empty($reference) && !empty($column_name)) {
 		// Use reference directly as it is unique. This supports both web and cron contexts.
-		$select_transaction = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE reference='" . $reference . "' LIMIT 1");
+		$select_transaction = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE vendor_id='" . (int)resolveVendorID() . "' AND reference='" . $reference . "' LIMIT 1");
 		if (($select_transaction == true) && (mysqli_num_rows($select_transaction) == 1)) {
 			$get_transaction_column = mysqli_fetch_array($select_transaction);
 			return $get_transaction_column[$column_name];
@@ -1295,11 +886,11 @@ function transactionActionButton($api_id, $product_id, $transaction_ref, $transa
 			$product_transaction_action_button = '<a href="/web/ViewCard.php?ref=' . $transaction_ref . '" style="text-decoration: underline; color: green;" class="a-cursor">View Card</a>';
 		}
 
-		if (in_array($get_user_api_details["api_type"] ?? '', array("chimoney")) && strpos($transaction_type, "refund") === false) {
+		if (in_array($get_user_api_details["api_type"] ?? '', array("virtual-card")) && strpos($transaction_type, "refund") === false) {
 			$product_transaction_action_button = '<a href="/web/VirtualCard.php" style="text-decoration: underline; color: green;" class="a-cursor">View Virtual Card</a>';
 		}
 
-		if (!in_array($get_user_api_details["api_type"] ?? '', array("electric", "datacard", "rechargecard", "chimoney")) && strpos($transaction_type, "refund") === false) {
+		if (!in_array($get_user_api_details["api_type"] ?? '', array("electric", "datacard", "rechargecard", "virtual-card")) && strpos($transaction_type, "refund") === false) {
 			$product_transaction_action_button = '-';
 		}
 		$product_transaction_requery_button = '<a href="/web/Transactions.php?requery=' . $transaction_ref . '" style="text-decoration: underline; color: red;" class="a-cursor">Requery</a>';
@@ -1338,10 +929,16 @@ function adminTransactionActionButton($api_id, $product_id, $transaction_ref, $t
 	global $connection_server, $get_logged_admin_details;
 
 	if ($is_payment_order && $transaction_status == 2) {
-		$p_actions = '<div class="d-flex gap-2">';
-		$p_actions .= '<a href="PaymentOrders.php?order-ref=' . $transaction_ref . '&order-status=2" class="btn btn-primary btn-sm">Approve</a>';
-		$p_actions .= '<a href="PaymentOrders.php?order-ref=' . $transaction_ref . '&order-status=1" class="btn btn-danger btn-sm">Reject</a>';
-		$p_actions .= '</div>';
+		// §29: POST + CSRF + PIN + 2FA form (no GET approvals).
+		$p_actions = '<form method="post" action="PaymentOrders.php" class="d-flex gap-1 align-items-center flex-wrap" onclick="event.stopPropagation();">'
+			. (function_exists('bc_csrf_field') ? bc_csrf_field() : '')
+			. '<input type="hidden" name="order-ref" value="' . htmlspecialchars((string)$transaction_ref, ENT_QUOTES, 'UTF-8') . '">'
+			. '<input type="password" name="pin" maxlength="4" inputmode="numeric" placeholder="PIN" title="Security PIN" style="width:58px;font-size:11px;" class="form-control form-control-sm py-0">'
+			. '<input type="text" name="otp_code" maxlength="6" inputmode="numeric" placeholder="2FA" title="Authenticator or email code" style="width:58px;font-size:11px;" class="form-control form-control-sm py-0">'
+			. '<input type="hidden" name="totp_code" value="">'
+			. '<button type="submit" name="order-status" value="2" class="btn btn-primary btn-sm">Approve</button>'
+			. '<button type="submit" name="order-status" value="1" class="btn btn-danger btn-sm">Reject</button>'
+			. '</form>';
 		return $p_actions;
 	}
 
@@ -1355,7 +952,7 @@ function adminTransactionActionButton($api_id, $product_id, $transaction_ref, $t
 			$product_transaction_action_button = '<a href="/web/ViewElectric.php?ref=' . $transaction_ref . '" style="text-decoration: underline; color: green;" class="a-cursor">View Receipt</a>';
 
 			if(stripos($transaction_desc, 'PENDING') !== false || stripos($transaction_desc, 'TOKEN:') === false || empty($transaction_desc)) {
-				$product_transaction_action_button .= ' | <a href="/bc-admin/Transactions.php?requery=' . $transaction_ref . '" style="text-decoration: underline; color: blue;" class="a-cursor">Refresh Token</a>';
+				$product_transaction_action_button .= ' | <a href="/bc-admin/Transactions.php?review_requery=' . $transaction_ref . '" style="text-decoration: underline; color: blue;" class="a-cursor">Refresh Token</a>';
 			}
 		}
 
@@ -1363,15 +960,15 @@ function adminTransactionActionButton($api_id, $product_id, $transaction_ref, $t
 			$product_transaction_action_button = '<a href="/web/ViewCard.php?ref=' . $transaction_ref . '" style="text-decoration: underline; color: green;" class="a-cursor">View Card</a>';
 		}
 
-		if (in_array($get_user_api_details["api_type"] ?? '', array("chimoney")) && strpos($transaction_type, "refund") === false) {
+		if (in_array($get_user_api_details["api_type"] ?? '', array("virtual-card")) && strpos($transaction_type, "refund") === false) {
 			$product_transaction_action_button = '<a href="/web/VirtualCard.php" style="text-decoration: underline; color: green;" class="a-cursor">View Virtual Card</a>';
 		}
 
-		if (!in_array($get_user_api_details["api_type"] ?? '', array("electric", "datacard", "rechargecard", "chimoney")) && strpos($transaction_type, "refund") === false) {
+		if (!in_array($get_user_api_details["api_type"] ?? '', array("electric", "datacard", "rechargecard", "virtual-card")) && strpos($transaction_type, "refund") === false) {
 			$product_transaction_action_button = 'Successful';
 		}
 
-		$product_transaction_requery_button = '<a href="/bc-admin/Transactions.php?requery=' . $transaction_ref . '" style="text-decoration: underline; color: red;" class="a-cursor">Requery</a>';
+		$product_transaction_requery_button = '<a href="/bc-admin/Transactions.php?review_requery=' . $transaction_ref . '" style="text-decoration: underline; color: red;" class="a-cursor">Requery</a>';
 
 		$all_product_transaction_actions_button = '-';
 		//Successful
@@ -1628,7 +1225,7 @@ function updateProductPurchaseList($reference, $item_id, $product_type)
 			// Email Beginning
 			$vendor_id_func = resolveVendorID();
 			$get_vendor_det = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vendor_id_func' LIMIT 1"));
-			$transaction_template_encoded_text_array = array("{admin_firstname}" => $get_vendor_det["firstname"], "{admin_lastname}" => $get_vendor_det["lastname"], "{username}" => $get_logged_user_details["username"], "{firstname}" => $get_logged_user_details["firstname"], "{lastname}" => $get_logged_user_details["lastname"], "{limit}" => $limit, "{type}" => $product_type, "{id}" => $item_id);
+			$transaction_template_encoded_text_array = array("{admin_firstname}" => $get_vendor_det["firstname"], "{admin_lastname}" => $get_vendor_det["lastname"], "{username}" => $get_logged_user_details["username"], "{firstname}" => $get_logged_user_details["firstname"], "{lastname}" => $get_logged_user_details["lastname"], "{limit}" => $limit, "{type}" => $product_type, "{id}" => $item_id, "{phone}" => ($get_logged_user_details["phone_number"] ?? ""), "{email}" => ($get_logged_user_details["email"] ?? ""), "{reference}" => (isset($reference) ? $reference : ""), "{status}" => (!isset($status) ? "" : ($status == 1 ? "Success" : ($status == 2 ? "Pending" : ($status == 3 ? "Failed" : "Completed")))), "{date}" => date("d M Y, h:i A"));
 			$raw_transaction_template_subject = "URGENT: Max Daily Tx Limit Reached - User: {username}";
 			$raw_transaction_template_body = "Dear {admin_firstname}, " . "\n\n" . "User {username} ({firstname} {lastname}) has hit the Max Daily Limit ({limit}) for {type} ID: {id}." . "\n\n" . "Actions taken automatically:" . "\n" . "- User account status set to Suspended" . "\n" . "- User API access DISABLED" . "\n" . "- Abuse attempt logged for IP blocking" . "\n\n" . "Please review this activity immediately.";
 			foreach ($transaction_template_encoded_text_array as $array_key => $array_val) {
@@ -1915,6 +1512,25 @@ function getSMTPUserForHeaders($connection_server) {
     return 'notification@cheaperdata.com.ng';
 }
 
+if (!function_exists('bc_mask_provider_names')) {
+	function bc_mask_provider_names($text)
+	{
+		if (!is_string($text) || $text === '') {
+			return $text;
+		}
+		return preg_replace_callback('/(<[^>]+>)|([^<]+)/s', function ($m) {
+			if (!empty($m[1])) {
+				return $m[1];
+			}
+			$chunk = $m[2];
+			$domain_pattern = '/(?:https?:\/\/)?(?:[a-z0-9-]+\.)?(?:vtpass|clubkonnect|nellobytesystems|nellobyte|smartrechargeapi|smartrecharge|husmodataapi|husmodata|datastationapi|datastation|gladtidingsapihub|gladtidings|n3tdata|alrahuzdata|alrahuz|smeplug|naijaresultpins|simhosting|maskawasub|philmoresms|kudisms|paystack|monnify|flutterwave|payvessel|beewave|payhub|klasha|platnova|1global|truphone|reloadly|bybit|plisio|dojah|qoreid|verifyme|smileidentity|prembly|identitypass|bsicards|chimoney|exchangerate-api)\.(?:com(?:\.ng)?|ng|co|io|net)(?:\/[^\s<]*)?/i';
+			$chunk = preg_replace($domain_pattern, 'Aggregator (Provider)', $chunk);
+			$name_pattern = '/\b(?:klasha|flutterwave|platnova|1global|oneglobal|truphone|paystack|monnify|payvessel|beewave|payhub|plisio|bybit|reloadly|vtpass|clubkonnect|nellobytesystems|nellobyte|smartrecharge|husmodata|datastation|gladtidings|n3tdata|alrahuz|smeplug|naijaresultpins|simhosting|maskawasub|dojah|qoreid|verifyme|smile\s*id(?:entity)?|prembly|identitypass|philmoresms|kudisms|bsicards|chimoney|exchangerate-api)\b/i';
+			return preg_replace($name_pattern, 'Aggregator (Provider)', $chunk);
+		}, $text);
+	}
+}
+
 function beeMailer($recipient_email, $email_subject, $email_body)
 {
 
@@ -1939,6 +1555,11 @@ function beeMailer($recipient_email, $email_subject, $email_body)
 	}
 	//$mail_headers .= 'Subject: '.$email_subject."\r\n";
 
+	if (empty($admin_cc) || strcasecmp(trim((string)$recipient_email), trim((string)$admin_cc)) !== 0) {
+		$email_subject = bc_mask_provider_names((string)$email_subject);
+		$email_body = bc_mask_provider_names((string)$email_body);
+	}
+
 	$website_admin_phone_number = "234" . substr(get_admin_info(1, "phone_number"), 1, 11);
 	$details_array = array($website_admin_phone_number);
 	$mail_html_body = mailDesignTemplate($email_subject, $email_body, $details_array, true);
@@ -1947,7 +1568,7 @@ function beeMailer($recipient_email, $email_subject, $email_body)
 	return $sent;
 }
 
-function sendVendorEmail($recipient_email, $email_subject, $email_body)
+function sendVendorEmail($recipient_email, $email_subject, $email_body, $background = null)
 {
 	global $connection_server, $get_logged_user_details, $get_logged_admin_details, $get_all_site_details, $get_all_super_admin_site_details;
 	if (isset($get_logged_user_details) && !empty($get_logged_user_details["username"])) {
@@ -1968,6 +1589,12 @@ function sendVendorEmail($recipient_email, $email_subject, $email_body)
             return true;
         }
     }
+	// Never expose upstream provider names in user-facing email notifications
+	$vendor_admin_email = trim((string)($logged_account_details["email"] ?? ''));
+	if ($vendor_admin_email === '' || strcasecmp(trim((string)$recipient_email), $vendor_admin_email) !== 0) {
+		$email_subject = bc_mask_provider_names((string)$email_subject);
+		$email_body = bc_mask_provider_names((string)$email_body);
+	}
 	// Always set content-type when sending HTML email
 	$mail_headers = "MIME-Version: 1.0" . "\r\n";
 	$mail_headers .= "Content-type:text/html;charset=UTF-8" . "\r\n";
@@ -1980,17 +1607,30 @@ function sendVendorEmail($recipient_email, $email_subject, $email_body)
 	//$mail_headers .= 'Cc: ' . $logged_account_details["email"] . "\r\n";
 	//$mail_headers .= 'Subject: '.$email_subject."\r\n";
 
-	$website_admin_phone_number = "234" . substr($logged_account_details["phone_number"], 1, 11);
+	$website_admin_phone_number = "234" . substr((string)($logged_account_details["phone_number"] ?? ''), 1, 11);
 	$details_array = array($website_admin_phone_number);
 	$mail_html_body = mailDesignTemplate($email_subject, $email_body, $details_array, true);
 
-    // Branch DG6.7: Don't block login UI for background email notifications
-    $is_background = (stripos($email_subject, "Login") !== false || stripos($email_subject, "Account") !== false);
+    // Keep security/OTP/verification/password emails synchronous; dispatch transactional/notification emails in shutdown background so checkout/Pay Bills never hangs on SMTP.
+    if ($background === null) {
+        $is_sync_critical = (
+            stripos($email_subject, "OTP") !== false ||
+            stripos($email_subject, "Verification") !== false ||
+            stripos($email_subject, "Verify") !== false ||
+            stripos($email_subject, "Code") !== false ||
+            stripos($email_subject, "Password") !== false ||
+            stripos($email_subject, "Reset") !== false ||
+            stripos($email_subject, "Pin") !== false
+        );
+        $is_background = !$is_sync_critical;
+    } else {
+        $is_background = (bool)$background;
+    }
 	return customBCMailSender('', $recipient_email, $email_subject, $mail_html_body, $mail_headers, $is_background);
 	//fwrite(fopen("./email-msg.txt", "a++"), "\n".$recipient_email." || ".strtoupper($email_subject)." || ".$email_body."\n");
 }
 
-function sendSuperAdminEmail($recipient_email, $email_subject, $email_body)
+function sendSuperAdminEmail($recipient_email, $email_subject, $email_body, $background = null)
 {
 	global $connection_server, $get_logged_spadmin_details, $get_all_super_admin_site_details;
 	if (isset($get_logged_spadmin_details) && !empty($get_logged_spadmin_details["email"])) {
@@ -2016,12 +1656,24 @@ function sendSuperAdminEmail($recipient_email, $email_subject, $email_body)
 	//$mail_headers .= 'Cc: ' . $logged_account_details["email"] . "\r\n";
 	//$mail_headers .= 'Subject: '.$email_subject."\r\n";
 
-	$website_admin_phone_number = "234" . substr($logged_account_details["phone_number"], 1, 11);
+	$website_admin_phone_number = "234" . substr((string)($logged_account_details["phone_number"] ?? ''), 1, 11);
 	$details_array = array($website_admin_phone_number);
 	$mail_html_body = mailDesignTemplate($email_subject, $email_body, $details_array, false);
 
-    // Branch DG6.7: Don't block UI for background email notifications
-    $is_background = (stripos($email_subject, "Login") !== false || stripos($email_subject, "Account") !== false);
+    if ($background === null) {
+        $is_sync_critical = (
+            stripos($email_subject, "OTP") !== false ||
+            stripos($email_subject, "Verification") !== false ||
+            stripos($email_subject, "Verify") !== false ||
+            stripos($email_subject, "Code") !== false ||
+            stripos($email_subject, "Password") !== false ||
+            stripos($email_subject, "Reset") !== false ||
+            stripos($email_subject, "Pin") !== false
+        );
+        $is_background = !$is_sync_critical;
+    } else {
+        $is_background = (bool)$background;
+    }
 	return customBCMailSender('', $recipient_email, $email_subject, $mail_html_body, $mail_headers, $is_background);
 	//fwrite(fopen("./email-msg.txt", "a++"), "\n".$recipient_email." || ".strtoupper($email_subject)." || ".$email_body."\n");
 }
@@ -2136,7 +1788,8 @@ function getUserMonnifyAccessToken()
 
 				$header_field_array = array("Authorization: Basic " . base64_encode($monnify_public_key . ":" . $monnify_secret_key), "Content-Type: application/json", "Content-Length: 0");
 				curl_setopt($curl_request, CURLOPT_HTTPHEADER, $header_field_array);
-				curl_setopt($curl_request, CURLOPT_TIMEOUT, 60);
+				curl_setopt($curl_request, CURLOPT_CONNECTTIMEOUT, 5);
+				curl_setopt($curl_request, CURLOPT_TIMEOUT, 20);
 
 				curl_setopt($curl_request, CURLOPT_SSL_VERIFYHOST, 2);
 				curl_setopt($curl_request, CURLOPT_SSL_VERIFYPEER, true);
@@ -2211,7 +1864,8 @@ function getVendorUserMonnifyAccessToken()
 
 				$header_field_array = array("Authorization: Basic " . base64_encode($monnify_public_key . ":" . $monnify_secret_key), "Content-Type: application/json", "Content-Length: 0");
 				curl_setopt($curl_request, CURLOPT_HTTPHEADER, $header_field_array);
-				curl_setopt($curl_request, CURLOPT_TIMEOUT, 60);
+				curl_setopt($curl_request, CURLOPT_CONNECTTIMEOUT, 5);
+				curl_setopt($curl_request, CURLOPT_TIMEOUT, 20);
 
 				curl_setopt($curl_request, CURLOPT_SSL_VERIFYHOST, 2);
 				curl_setopt($curl_request, CURLOPT_SSL_VERIFYPEER, true);
@@ -2286,7 +1940,8 @@ function getVendorMonnifyAccessToken()
 
 				$header_field_array = array("Authorization: Basic " . base64_encode($monnify_public_key . ":" . $monnify_secret_key), "Content-Type: application/json", "Content-Length: 0");
 				curl_setopt($curl_request, CURLOPT_HTTPHEADER, $header_field_array);
-				curl_setopt($curl_request, CURLOPT_TIMEOUT, 60);
+				curl_setopt($curl_request, CURLOPT_CONNECTTIMEOUT, 5);
+				curl_setopt($curl_request, CURLOPT_TIMEOUT, 20);
 
 				curl_setopt($curl_request, CURLOPT_SSL_VERIFYHOST, 2);
 				curl_setopt($curl_request, CURLOPT_SSL_VERIFYPEER, true);
@@ -2361,7 +2016,8 @@ function getSuperAdminMonnifyAccessToken()
 
 			$header_field_array = array("Authorization: Basic " . base64_encode($monnify_public_key . ":" . $monnify_secret_key), "Content-Type: application/json", "Content-Length: 0");
 			curl_setopt($curl_request, CURLOPT_HTTPHEADER, $header_field_array);
-			curl_setopt($curl_request, CURLOPT_TIMEOUT, 60);
+			curl_setopt($curl_request, CURLOPT_CONNECTTIMEOUT, 5);
+				curl_setopt($curl_request, CURLOPT_TIMEOUT, 20);
 
 			curl_setopt($curl_request, CURLOPT_SSL_VERIFYHOST, 2);
 			curl_setopt($curl_request, CURLOPT_SSL_VERIFYPEER, true);
@@ -2416,7 +2072,8 @@ function getMonnifyBanks($generatedAccessToken)
 
 	$header_field_array = array("Authorization: Bearer " . $generatedAccessToken, "Content-Type: application/json");
 	curl_setopt($curl_request, CURLOPT_HTTPHEADER, $header_field_array);
-	curl_setopt($curl_request, CURLOPT_TIMEOUT, 60);
+	curl_setopt($curl_request, CURLOPT_CONNECTTIMEOUT, 5);
+				curl_setopt($curl_request, CURLOPT_TIMEOUT, 20);
 
 	curl_setopt($curl_request, CURLOPT_SSL_VERIFYHOST, 2);
 	curl_setopt($curl_request, CURLOPT_SSL_VERIFYPEER, true);
@@ -2473,7 +2130,8 @@ function makeMonnifyRequest($req_method, $generatedAccessToken, $parameter_url, 
 
 	$header_field_array = array("Authorization: Bearer " . $generatedAccessToken, "Content-Type: application/json");
 	curl_setopt($curl_request, CURLOPT_HTTPHEADER, $header_field_array);
-	curl_setopt($curl_request, CURLOPT_TIMEOUT, 60);
+	curl_setopt($curl_request, CURLOPT_CONNECTTIMEOUT, 5);
+				curl_setopt($curl_request, CURLOPT_TIMEOUT, 20);
 
 	curl_setopt($curl_request, CURLOPT_SSL_VERIFYHOST, 2);
 	curl_setopt($curl_request, CURLOPT_SSL_VERIFYPEER, true);
@@ -3230,7 +2888,8 @@ function makePayvesselRequest($req_method, $generatedAccessToken, $parameter_url
 
 	$header_field_array = array("api-key: " . $key_explode[0], "api-secret: Bearer " . $key_explode[1], "Content-Type: application/json");
 	curl_setopt($curl_request, CURLOPT_HTTPHEADER, $header_field_array);
-	curl_setopt($curl_request, CURLOPT_TIMEOUT, 60);
+	curl_setopt($curl_request, CURLOPT_CONNECTTIMEOUT, 5);
+				curl_setopt($curl_request, CURLOPT_TIMEOUT, 20);
 
 	curl_setopt($curl_request, CURLOPT_SSL_VERIFYHOST, 2);
 	curl_setopt($curl_request, CURLOPT_SSL_VERIFYPEER, true);
@@ -3288,7 +2947,8 @@ function makeBeewaveRequest($req_method, $generatedAccessToken, $parameter_url, 
 
 	$header_field_array = array("Accept: application/json", "Content-Type: application/json");
 	curl_setopt($curl_request, CURLOPT_HTTPHEADER, $header_field_array);
-	curl_setopt($curl_request, CURLOPT_TIMEOUT, 60);
+	curl_setopt($curl_request, CURLOPT_CONNECTTIMEOUT, 5);
+				curl_setopt($curl_request, CURLOPT_TIMEOUT, 20);
 
 	curl_setopt($curl_request, CURLOPT_SSL_VERIFYHOST, 2);
 	curl_setopt($curl_request, CURLOPT_SSL_VERIFYPEER, true);
@@ -3389,7 +3049,8 @@ function makePaystackRequest($req_method, $parameter_url, $req_body, $vid = null
         "Cache-Control: no-cache",
         "User-Agent: Mozilla/5.0 (Platform API)"
     ]);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 20);
 
     $result = curl_exec($ch);
     $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -3751,7 +3412,8 @@ function makePayhubRequest($req_method, $parameter_url, $req_body, $vid = null, 
     ];
 
     curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 20);
 
     $result = curl_exec($ch);
     $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -3796,6 +3458,8 @@ function makePayhubRequest($req_method, $parameter_url, $req_body, $vid = null, 
 }
 
 function processPayhubSuccess($vendor_id, $transaction_ref, $data, $payhub_keys, $username = "") {
+    // Retired: browser/legacy callbacks must never bypass verified atomic DVA settlement.
+    return false;
     global $connection_server;
     $log = function($m) {};
 
@@ -5079,12 +4743,16 @@ function get_user_vtu_details($username) {
 // Anti-BruteForce Functions
 function getBruteForceSettings($vendor_id) {
     global $connection_server;
+    // §45: memoized per request — isIPBlocked/isAccountLocked/login flows call
+    // this several times on every page load.
+    static $bf_settings_cache = array();
+    if (isset($bf_settings_cache[$vendor_id])) return $bf_settings_cache[$vendor_id];
     $stmt = mysqli_prepare($connection_server, "SELECT * FROM sas_bruteforce_settings WHERE vendor_id = ?");
     mysqli_stmt_bind_param($stmt, "i", $vendor_id);
     mysqli_stmt_execute($stmt);
     $res = mysqli_stmt_get_result($stmt);
     if ($row = mysqli_fetch_assoc($res)) {
-        return $row;
+        return $bf_settings_cache[$vendor_id] = $row;
     }
     // Return defaults if not set
     return [
@@ -5487,6 +5155,12 @@ function bc_release_all_expired_bruteforce_blocks($db = null) {
 function bc_release_expired_blocks($username, $ip, $vendor_id) {
     global $connection_server;
     if ($vendor_id <= 0 || !$connection_server) return;
+    // §45: expired-block rows do not block anyone while they linger (the block
+    // checks compare block_until > NOW()), so sweeping at most once per 5
+    // minutes per actor is plenty — this was up to 3 DELETE sweeps per page.
+    $bc_rel_key = 'bc_rel_' . md5($vendor_id . '|' . $username . '|' . $ip);
+    if (isset($_SESSION[$bc_rel_key]) && (time() - (int)$_SESSION[$bc_rel_key]) < 300) return;
+    $_SESSION[$bc_rel_key] = time();
 
     if ($username !== '') {
         $esc_user = mysqli_real_escape_string($connection_server, (string)$username);
@@ -5522,14 +5196,41 @@ function isIPWhitelisted($ip, $vendor_id) {
 }
 
 function verifyGoogleToken($id_token) {
-    $url = "https://oauth2.googleapis.com/tokeninfo?id_token=" . $id_token;
+    if(!is_string($id_token)||strlen($id_token)>16384||!preg_match('/\A[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\z/D',$id_token))return null;
+    $url = "https://oauth2.googleapis.com/tokeninfo?id_token=" . rawurlencode($id_token);
     $ch = curl_init();
     curl_setopt($ch, CURLOPT_URL, $url);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
     $response = curl_exec($ch);
+    $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
-    return json_decode($response, true);
+    if($status!==200||!is_string($response))return null;
+    $payload=json_decode($response,true);
+    return is_array($payload)&&!isset($payload['error'])?$payload:null;
+}
+
+/**
+ * Section 38: strict validation of a Google ID-token payload for ADMIN sign-in.
+ * verifyGoogleToken() only fetches Google's tokeninfo response; callers must still
+ * prove the token was minted for THIS site's OAuth client (aud), by Google (iss),
+ * for a verified mailbox, and has not expired.
+ */
+function bc_google_payload_valid($payload, $client_id) {
+    if (!is_array($payload) || trim((string)$client_id) === '') return false;
+    if (!is_string($payload['sub']??null) || $payload['sub']==='' || !is_string($payload['email']??null) || !filter_var($payload['email'],FILTER_VALIDATE_EMAIL)) return false;
+    $iss = (string)($payload['iss'] ?? '');
+    if ($iss !== 'accounts.google.com' && $iss !== 'https://accounts.google.com') return false;
+    if (!is_string($payload['aud']??null) || !hash_equals(trim((string)$client_id), (string)$payload['aud'])) return false;
+    $verified = $payload['email_verified'] ?? false;
+    if ($verified !== true && $verified !== 'true' && $verified !== 1 && $verified !== '1') return false;
+    if ((!is_int($payload['exp']??null) && !(is_string($payload['exp']??null)&&preg_match('/\A[0-9]+\z/D',$payload['exp'])===1)) || (int)$payload['exp'] <= time()) return false;
+    if (isset($payload['azp']) && (!is_string($payload['azp']) || !hash_equals(trim((string)$client_id),$payload['azp']))) return false;
+    return true;
 }
 
 function generateOTP($length = 6) {

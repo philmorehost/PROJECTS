@@ -1,4 +1,6 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 include("../func/bc-admin-config.php");
 include_once("../func/bc-ai-engine.php");
 require_once "../func/bc-demo-mode.php";
@@ -11,16 +13,17 @@ if (isset($_POST['send-campaign']) && bc_is_demo_mode($connection_server)) {
     bc_demo_block_feature('AI Marketing Email Campaign');
 }
 $ai_engine = ai_engine();
-$assigned_model_raw = $get_logged_admin_details['ai_model_assigned'] ?: getSuperAdminOption('ai_default_model', '');
-$assigned_model = $ai_engine->isModelCompatible($assigned_model_raw) ? $assigned_model_raw : $ai_engine->getDefaultModel();
+$assigned_model_raw = (string)(($get_logged_admin_details['ai_model_assigned'] ?? '') ?: (getSuperAdminOption('ai_default_model', '') ?? ''));
+$assigned_model = ($assigned_model_raw !== '' && $ai_engine->isModelCompatible($assigned_model_raw)) ? $assigned_model_raw : $ai_engine->getDefaultModel();
 
 // Business Name Fallback Logic
-$site_q = mysqli_query($connection_server, "SELECT site_title FROM sas_site_details WHERE vendor_id='$vendor_id' LIMIT 1");
-$site_data = mysqli_fetch_assoc($site_q);
-$biz_name = $get_logged_admin_details['company_name'] ?? ($site_data['site_title'] ?? 'Our VTU Platform');
+$site_q = @mysqli_query($connection_server, "SELECT site_title FROM sas_site_details WHERE vendor_id='$vendor_id' LIMIT 1");
+$site_data = ($site_q && ($sr = mysqli_fetch_assoc($site_q))) ? $sr : null;
+$biz_name = !empty($get_logged_admin_details['company_name']) ? $get_logged_admin_details['company_name'] : ($site_data['site_title'] ?? 'Our VTU Platform');
 
 $current_bg = $get_logged_admin_details['ai_marketing_bg'] ?? 'midnight';
-$copilot_cost_display = (int)getSuperAdminOption('ai_marketing_copilot_cost', 3);
+$is_saas_mode = bc_ai_is_saas();
+$copilot_cost_display = $is_saas_mode ? bc_ai_get_action_cost('marketing_copilot') : 0;
 
 // ─── AJAX: AI "Help me write" / "Refine content" ─────────────────────────────
 if (isset($_GET['action']) && in_array($_GET['action'], ['ai_write', 'ai_refine'], true)) {
@@ -32,11 +35,10 @@ if (isset($_GET['action']) && in_array($_GET['action'], ['ai_write', 'ai_refine'
     }
 
     $token_bal = (int)($get_logged_admin_details['ai_token_balance'] ?? 0);
-    // Flat platform-wide rate set by the super admin (AI Management > Economics), separate
-    // from ai_per_tx_cost (the general per-vendor chat fee used elsewhere, e.g. AI Assistant).
     $per_tx_cost = $copilot_cost_display;
-    if ($token_bal < $per_tx_cost) {
-        echo json_encode(['status' => 'error', 'message' => "Insufficient AI tokens. The Marketing Copilot costs $per_tx_cost token(s) per use — please top up in AI Suite.", 'copilot_cost' => $per_tx_cost, 'tokens_remaining' => $token_bal]);
+    $plat = bc_ai_platform_status($connection_server, (int)$vendor_id, 'marketing_copilot');
+    if (empty($plat['available'])) {
+        echo json_encode(['status' => 'error', 'message' => (string)$plat['reason'], 'copilot_cost' => $per_tx_cost, 'tokens_remaining' => $token_bal]);
         exit;
     }
 
@@ -81,21 +83,22 @@ $safe_input";
 
     if ($result['status'] === 'success') {
         $generated = trim($result['response']);
-        $tokens = strlen($prompt . $generated) / 4;
-        $esc_res = mysqli_real_escape_string($connection_server, $generated);
-        $esc_label = mysqli_real_escape_string($connection_server, ($action === 'ai_write' ? 'Marketing Write' : 'Marketing Refine') . ': ' . substr($safe_input, 0, 150));
-        mysqli_query($connection_server, "INSERT INTO sas_ai_transactions (vendor_id, username, prompt, response, tokens_burned, status, duration_ms) VALUES ('$vendor_id', 'admin_{$get_logged_admin_details['email']}', '$esc_label', '$esc_res', '$tokens', 'success', '$duration')");
-
-        // Atomic debit: subtract only if balance is sufficient to prevent race-condition double-spend
-        $deduct_result = mysqli_query($connection_server, "UPDATE sas_vendors SET ai_token_balance = ai_token_balance - $per_tx_cost WHERE id='$vendor_id' AND ai_token_balance >= $per_tx_cost");
-        if (!$deduct_result || mysqli_affected_rows($connection_server) === 0) {
-            // Insufficient balance - refund the transaction log
-            mysqli_query($connection_server, "UPDATE sas_ai_transactions SET status='failed' WHERE vendor_id='$vendor_id' AND prompt='$esc_label' ORDER BY id DESC LIMIT 1");
-            $get_logged_admin_details['ai_token_balance'] = 0;
-            echo json_encode(['status' => 'error', 'message' => 'Insufficient AI token balance. Please top up your account.']);
+        $billing = bc_ai_charge_vendor_tokens(
+            $connection_server,
+            (int)$vendor_id,
+            'marketing_copilot',
+            'admin_' . ($get_logged_admin_details['email'] ?? 'admin'),
+            ($action === 'ai_write' ? 'Marketing Write' : 'Marketing Refine') . ': ' . substr($safe_input, 0, 150),
+            (string)$assigned_model,
+            (int)$duration,
+            $per_tx_cost
+        );
+        if (empty($billing['ok'])) {
+            $get_logged_admin_details['ai_token_balance'] = (int)($billing['tokens_remaining'] ?? $token_bal);
+            echo json_encode(['status' => 'error', 'message' => ($billing['reason'] ?? '') ?: 'Insufficient AI token balance. Please top up in AI Business Suite.']);
             exit;
         }
-        $get_logged_admin_details['ai_token_balance'] = $token_bal - $per_tx_cost;
+        $get_logged_admin_details['ai_token_balance'] = (int)($billing['tokens_remaining'] ?? $token_bal);
 
         // Split off a leading "SUBJECT:" line if the model produced one, so the client can
         // route it straight into the subject field instead of leaving it in the body.
@@ -139,8 +142,8 @@ if (isset($_GET['action']) && $_GET['action'] === 'cancel_campaign') {
 
 if (isset($_POST['set-bg'])) {
     $new_bg = bc_sanitize($_POST['bg_name'] ?? 'midnight');
-    mysqli_query($connection_server, "UPDATE sas_vendors SET ai_marketing_bg='$new_bg' WHERE id='$vendor_id'");
-    header("Location: AIMarketing.php"); exit();
+    @mysqli_query($connection_server, "UPDATE sas_vendors SET ai_marketing_bg='$new_bg' WHERE id='$vendor_id'");
+    header("Location: AIMarketing.php");
     exit;
 }
 
@@ -192,16 +195,27 @@ $prompt_chips = [
 $recent_campaigns = bc_get_recent_mail_campaigns($connection_server, $vendor_id, 10);
 $active_campaign_id = (int)($_GET['campaign'] ?? 0);
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title><?php echo $title; ?></title>
-    <meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-    <style>
-        .studio-header { background: linear-gradient(135deg, #6366f1, #a855f7); border-radius: 2rem; padding: 3rem; color: white; margin-bottom: 2rem; position: relative; overflow: hidden; }
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head(($title), array("area" => "admin"));
+?>
+<style data-pkx="page-redesign">
+/* Modern fintech redesign layer (2026-11) */
+.pk-app__wrap .card{border-radius:20px}
+.pk-app__wrap .card-header{background:linear-gradient(135deg,color-mix(in srgb,var(--brand) 10%,var(--surface)),var(--surface));font-weight:800}
+.pk-app__wrap .table thead th{letter-spacing:.04em;text-transform:uppercase;font-size:.72rem}
+.pk-app__wrap .form-control,.pk-app__wrap .form-select{border-radius:12px}
+.pk-app__wrap .form-label{letter-spacing:.05em}
+.pk-app__wrap .btn{border-radius:12px;font-weight:700}
+.pk-app__wrap .badge{border-radius:999px}
+.pk-app__wrap .nav-pills .nav-link{border-radius:999px;font-weight:700}
+.pk-app__wrap .modal-content{border-radius:20px;overflow:hidden}
+
+.pk-app__wrap .marketing-card{border-radius:22px!important;background:linear-gradient(145deg,#1e1b4b,#0b1220 70%);color:#e2e8f0;border:1px solid rgba(148,163,184,.2);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 18px 34px -16px rgba(2,6,23,.65)}
+.pk-app__wrap .marketing-card .text-muted{color:#a5b4fc!important}
+.pk-app__wrap .prompt-chip{border-radius:999px}
+</style>
+<style>
+        .studio-header { background: linear-gradient(135deg, var(--brand), var(--brand-dark)); border-radius: 2rem; padding: 3rem; color: var(--brand-fg); margin-bottom: 2rem; position: relative; overflow: hidden; }
         .studio-header::after { content: '✨'; position: absolute; right: 5%; top: 50%; transform: translateY(-50%); font-size: 5rem; opacity: 0.2; }
         .fintech-card { border: none; border-radius: 2rem; box-shadow: 0 10px 40px rgba(0,0,0,0.05); background: #fff; transition: 0.3s; }
         .fintech-card:hover { transform: translateY(-5px); }
@@ -209,19 +223,17 @@ $active_campaign_id = (int)($_GET['campaign'] ?? 0);
         .flyer-preview { width: 100%; max-width: 350px; aspect-ratio: 9/16; border-radius: 2.5rem; background: <?php echo $bg_templates[$current_bg]['css']; ?>; padding: 2rem; display: flex; flex-direction: column; justify-content: center; text-align: center; color: white; position: relative; border: 8px solid #1e293b; <?php echo $bg_templates[$current_bg]['blur'] ?? ''; ?> }
         .flyer-overlay { background: rgba(255,255,255,0.1); backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,0.2); border-radius: 1.5rem; padding: 1.5rem; height: 80%; display: flex; flex-direction: column; justify-content: space-between; }
         .nav-pills-studio .nav-link { border-radius: 2rem; padding: 0.8rem 2rem; font-weight: 700; color: #64748b; }
-        .nav-pills-studio .nav-link.active { background: #6366f1 !important; color: white !important; }
+        .nav-pills-studio .nav-link.active { background: var(--brand) !important; color: var(--brand-fg) !important; }
         .prompt-chip { border: 1.5px solid #e2e8f0; background: #fff; border-radius: 2rem; padding: 0.4rem 1rem; font-size: 0.8rem; font-weight: 600; color: #475569; cursor: pointer; transition: 0.2s; }
-        .prompt-chip:hover { border-color: #6366f1; color: #6366f1; background: #f5f3ff; }
+        .prompt-chip:hover { border-color: var(--brand-ink); color: var(--brand-ink); background: rgba(var(--bs-primary-rgb), .08); }
         .refine-btn { border-radius: 2rem; font-size: 0.78rem; font-weight: 700; }
         .campaign-progress-bar { height: 10px; border-radius: 1rem; }
         .campaign-row { font-size: 0.85rem; }
         .ai-spinner { display: inline-block; width: 1rem; height: 1rem; border: 2px solid rgba(255,255,255,0.4); border-top-color: #fff; border-radius: 50%; animation: ai-spin 0.7s linear infinite; }
         @keyframes ai-spin { to { transform: rotate(360deg); } }
     </style>
-</head>
-<body>
-<?php include("../func/bc-admin-header.php"); ?>
-<div class="pagetitle"><h1>AI Marketing Studio</h1></div>
+<?php bc_adm_sidebar(array("area" => "admin")); ?>
+<?php bc_adm_topbar(array("area" => "admin", "title" => "AI Marketing Studio", "crumb" => "")); ?>
 
 <section class="section">
     <div class="studio-header shadow">
@@ -249,7 +261,13 @@ $active_campaign_id = (int)($_GET['campaign'] ?? 0);
                         <textarea id="briefInput" class="form-control rounded-4 p-3 bg-light border-0" rows="4" placeholder="e.g. Promote our new 1GB data plan at a discounted weekend rate"></textarea>
                     </div>
                     <button type="button" id="btnGenerate" class="btn btn-primary w-100 rounded-pill py-3 fw-bold">Generate Magic 🪄</button>
-                    <div class="text-center text-muted small mt-2"><i class="bi bi-coin me-1"></i>Copilot costs <strong><?php echo $copilot_cost_display; ?> token<?php echo $copilot_cost_display == 1 ? '' : 's'; ?></strong> per generate or refine</div>
+                    <div class="text-center text-muted small mt-2">
+                        <?php if ($is_saas_mode): ?>
+                            <i class="bi bi-coin me-1"></i>Copilot costs <strong><?php echo $copilot_cost_display; ?> token<?php echo $copilot_cost_display == 1 ? '' : 's'; ?></strong> per generate or refine
+                        <?php else: ?>
+                            <i class="bi bi-key me-1"></i>Connected directly via your configured AI API key
+                        <?php endif; ?>
+                    </div>
                 </div>
             </div>
 
@@ -261,7 +279,7 @@ $active_campaign_id = (int)($_GET['campaign'] ?? 0);
                         <div class="col-4 text-center">
                             <form method="post">
                                 <input type="hidden" name="bg_name" value="<?php echo $key; ?>">
-                                <div onclick="this.parentElement.submit()" class="rounded-4 mb-1" style="height:50px; background:<?php echo $tpl['css']; ?>; cursor:pointer; border:2px solid <?php echo $key==$current_bg?'#6366f1':'transparent'; ?>"></div>
+                                <div onclick="this.parentElement.submit()" class="rounded-4 mb-1" style="height:50px; background:<?php echo $tpl['css']; ?>; cursor:pointer; border:2px solid <?php echo $key==$current_bg?'var(--brand)':'transparent'; ?>"></div>
                                 <small class="fw-bold" style="font-size:10px;"><?php echo $tpl['name']; ?></small>
                                 <input type="hidden" name="set-bg" value="1">
                             </form>
@@ -405,7 +423,7 @@ $active_campaign_id = (int)($_GET['campaign'] ?? 0);
         </div>
     </div>
 </section>
-<?php include("../func/bc-admin-footer.php"); ?>
+
 <script>
 (function() {
     const briefInput = document.getElementById('briefInput');
@@ -559,5 +577,7 @@ $active_campaign_id = (int)($_GET['campaign'] ?? 0);
     });
 })();
 </script>
-</body>
-</html>
+
+
+
+<?php bc_adm_foot(array("area" => "admin")); ?>

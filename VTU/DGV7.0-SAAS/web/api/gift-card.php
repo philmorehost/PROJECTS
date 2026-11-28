@@ -1,24 +1,43 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../../func/bc-secure-session.php';
+ bc_secure_session_start();
 header("Content-Type: application/json");
 include_once("../../func/bc-connect.php");
 include_once("../../func/bc-giftcard-func.php");
+require_once __DIR__ . '/../../func/bc-giftcard-execution.php';
+
+if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+    http_response_code(200);
+    exit;
+}
 
 $input = json_decode(file_get_contents('php://input'), true);
-if (empty($input)) {
+if (!is_array($input) || empty($input)) {
     $input = $_REQUEST;
 }
 
-$api_key = mysqli_real_escape_string($connection_server, trim(strip_tags($input["api_key"] ?? '')));
+$vendor_id = resolveVendorID();
+if ($vendor_id <= 0) {
+    echo json_encode(["status" => "error", "message" => "Vendor not found or inactive"]);
+    exit;
+}
+
+$vendor_check = mysqli_query($connection_server, "SELECT id FROM sas_vendors WHERE id='$vendor_id' AND status=1 LIMIT 1");
+if (!$vendor_check || mysqli_num_rows($vendor_check) !== 1) {
+    echo json_encode(["status" => "error", "message" => "Vendor not found or inactive"]);
+    exit;
+}
+
+$api_key = mysqli_real_escape_string($connection_server, bc_fintech_api_credential(trim(strip_tags($input["api_key"] ?? '')), $vendor_id));
 
 if (empty($api_key)) {
     echo json_encode(["status" => "error", "message" => "API Key is required"]);
     exit;
 }
 
-$vendor_id = resolveVendorID();
-$check_user = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' AND api_key='$api_key' LIMIT 1");
-if (mysqli_num_rows($check_user) != 1) {
-    echo json_encode(["status" => "error", "message" => "Invalid API Key"]);
+$check_user = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' AND api_key='$api_key' AND status=1 AND (is_blocked IS NULL OR is_blocked=0) LIMIT 1");
+if (!$check_user || mysqli_num_rows($check_user) != 1) {
+    echo json_encode(["status" => "error", "message" => "Invalid API Key or inactive account"]);
     exit;
 }
 $user = mysqli_fetch_assoc($check_user);
@@ -26,6 +45,12 @@ $user_id = $user['id'];
 $username = $user['username'];
 
 $action = $input['action'] ?? 'list_products';
+if (in_array($action, ['purchase', 'list_for_sale', 'buy_p2p'], true) && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    echo json_encode(["status" => "error", "message" => "Method not allowed"]);
+    exit;
+}
+if(bc_giftcard_action_held($action))bc_giftcard_safety_reply();
 
 
 if ($action === 'list_products') {
@@ -74,7 +99,7 @@ elseif ($action === 'purchase') {
     // WHO MUST PROVE THE PIN: the mobile app is a person and always sends one. An external api_key
     // integration serves that merchant's own customers, so there is no single PIN to ask for - the
     // requirement is skipped when the caller sends none. A supplied pin is still always validated.
-    $__pin_is_person = (($_SERVER['HTTP_X_APP_SOURCE'] ?? '') === 'dgv6-android') || isset($api_post_info_from_app);
+    $__pin_is_person = bc_api_is_app_session(isset($api_post_info_from_app) && is_array($api_post_info_from_app));
     $__pin_supplied  = ($pin !== '' && $pin !== null);
     if ($__pin_is_person || $__pin_supplied) {
         if (empty($pin)) {
@@ -82,51 +107,18 @@ elseif ($action === 'purchase') {
             exit;
         }
 
-        if (!verifyUserPIN($pin, $user)) {
+        if (!bc_verify_pin_secure($pin, $user)) {
             echo json_encode(['status' => 'error', 'message' => 'Invalid Transaction PIN']);
             exit;
         }
     }
 
-    $q_p = mysqli_query($connection_server, "SELECT * FROM sas_vendor_giftcard_products WHERE vendor_id='$vendor_id' AND reloadly_product_id='$product_id' AND status=1 LIMIT 1");
-    $product = mysqli_fetch_assoc($q_p);
-
-    if (!$product) {
-        echo json_encode(['status' => 'error', 'message' => 'Product not found or inactive.']);
-        exit;
-    }
-
-    $rate = getLiveExchangeRate($product['currency_code'] ?: 'USD', 'NGN', $vendor_id, 'gift-card');
-    $qv = mysqli_query($connection_server, "SELECT giftcard_fee_percent FROM sas_vendors WHERE id='$vendor_id' LIMIT 1");
-    $vendor_fee_percent = (float)(mysqli_fetch_assoc($qv)['giftcard_fee_percent'] ?? 0);
-
-    $cost_ngn = $amount * $rate;
-    $total_markup_percent = (float)$product['vendor_markup'] + $vendor_fee_percent;
-    $final_price_ngn = $cost_ngn + ($cost_ngn * ($total_markup_percent / 100));
-
-    if ($user['balance'] < $final_price_ngn) {
-        echo json_encode(['status' => 'error', 'message' => 'Insufficient wallet balance. NGN ' . number_format($final_price_ngn, 2) . ' required.']);
-        exit;
-    }
-
-    $token = getReloadlyAccessToken($vendor_id);
-    $order = placeReloadlyOrder($token, $product_id, $amount, 1, $user['email']);
-
-    if ($order && isset($order['status']) && $order['status'] == 'SUCCESSFUL') {
-        $reference = "GC_" . time() . "_" . rand(100, 999);
-        chargeUser($username, "debit", "giftcard_".$product_id, "Gift Card Purchase", $reference, $order['transactionId'], $final_price_ngn, $final_price_ngn, "Gift Card Purchase: " . $product['product_name'], "APP", $_SERVER["HTTP_HOST"], 1);
-
-        $raw_code = $order['product']['code'] ?? 'CODE-' . rand(1000, 9999);
-        $card_pin = $order['product']['pin'] ?? '';
-        $card_code = encryptGiftCode($raw_code, $vendor_id);
-
-        mysqli_query($connection_server, "INSERT INTO sas_giftcard_inventory
-            (vendor_id, reloadly_tx_id, reloadly_product_id, product_name, card_code, card_pin, face_value, currency_code, current_owner_id, source)
-            VALUES ('$vendor_id', '".$order['transactionId']."', '$product_id', '".$product['product_name']."', '$card_code', '$card_pin', '$amount', 'USD', '$user_id', 'api')");
-
-        echo json_encode(['status' => 'success', 'message' => 'Purchase successful!', 'card_code' => $raw_code, 'card_pin' => $card_pin]);
+    $gcRes = bc_gc_execute_purchase((int)$vendor_id, $user, $product_id, $amount, (string)($input['request_key'] ?? ''));
+    if (!empty($gcRes['ok'])) {
+        echo json_encode(['status' => 'success', 'message' => 'Gift card order queued (' . $gcRes['reference'] . ').', 'reference' => $gcRes['reference'], 'state' => $gcRes['state'] ?? 'held']);
     } else {
-        echo json_encode(['status' => 'error', 'message' => $order['message'] ?? 'API Error. Please try again later.']);
+        $code = (string)($gcRes['code'] ?? 'unavailable');
+        echo json_encode(['status' => 'error', 'code' => strtoupper($code), 'message' => 'Gift card purchase refused (' . $code . ').']);
     }
 }
 
@@ -169,10 +161,11 @@ elseif ($action === 'list_for_sale') {
     $card_id = (int)($input['card_id'] ?? 0);
     $price = (float)($input['price'] ?? 0);
 
-    if ($card_id <= 0 || $price <= 0) {
+    if ($card_id <= 0 || !is_finite($price) || $price <= 0) {
         echo json_encode(['status' => 'error', 'message' => 'Invalid card ID or price.']);
         exit;
     }
+    $price = round($price, 2);
 
     $q_own = mysqli_query($connection_server, "SELECT id FROM sas_giftcard_inventory WHERE id='$card_id' AND current_owner_id='$user_id' AND vendor_id='$vendor_id' LIMIT 1");
     if (mysqli_num_rows($q_own) == 0) {
@@ -190,7 +183,7 @@ elseif ($action === 'buy_p2p') {
 
     // See the note in the 'purchase' branch: a person (mobile app) must prove the PIN, an external
     // api_key integration must not be blocked by a PIN its customers cannot supply.
-    $__pin_is_person = (($_SERVER['HTTP_X_APP_SOURCE'] ?? '') === 'dgv6-android') || isset($api_post_info_from_app);
+    $__pin_is_person = bc_api_is_app_session(isset($api_post_info_from_app) && is_array($api_post_info_from_app));
     $__pin_supplied  = ($pin !== '' && $pin !== null);
     if ($__pin_is_person || $__pin_supplied) {
         if (empty($pin)) {
@@ -198,43 +191,18 @@ elseif ($action === 'buy_p2p') {
             exit;
         }
 
-        if (!verifyUserPIN($pin, $user)) {
+        if (!bc_verify_pin_secure($pin, $user)) {
             echo json_encode(['status' => 'error', 'message' => 'Invalid Transaction PIN']);
             exit;
         }
     }
 
-    $q_c = mysqli_query($connection_server, "SELECT * FROM sas_giftcard_inventory WHERE id='$card_id' AND is_for_sale=1 AND vendor_id='$vendor_id' LIMIT 1");
-    $card = mysqli_fetch_assoc($q_c);
-
-    if (!$card || $card['current_owner_id'] == $user_id) {
-        echo json_encode(['status' => 'error', 'message' => 'Invalid trade or card unavailable.']);
-        exit;
-    }
-
-    $qv = mysqli_query($connection_server, "SELECT giftcard_fee_percent FROM sas_vendors WHERE id='$vendor_id' LIMIT 1");
-    $vendor_fee_percent = (float)(mysqli_fetch_assoc($qv)['giftcard_fee_percent'] ?? 0);
-
-    $base_price_ngn = (float)$card['sale_price_ngn'];
-    $fee_ngn = $base_price_ngn * ($vendor_fee_percent / 100);
-    $total_buyer_cost_ngn = $base_price_ngn + $fee_ngn;
-
-    if ($user['balance'] < $total_buyer_cost_ngn) {
-        echo json_encode(['status' => 'error', 'message' => 'Insufficient wallet balance. ₦' . number_format($total_buyer_cost_ngn, 2) . ' required.']);
-        exit;
-    }
-
-    if (holdP2PFunds($username, $total_buyer_cost_ngn)) {
-        mysqli_query($connection_server, "INSERT INTO sas_p2p_trades (vendor_id, seller_id, buyer_id, card_id, amount_ngn, fee_ngn, status)
-            VALUES ('$vendor_id', '".$card['current_owner_id']."', '$user_id', '$card_id', '$base_price_ngn', '$fee_ngn', 'funded')");
-        $trade_id = mysqli_insert_id($connection_server);
-        if (releaseP2PFunds($trade_id)) {
-            echo json_encode(['status' => 'success', 'message' => 'P2P Trade completed! The card is now in your wallet.']);
-        } else {
-            echo json_encode(['status' => 'error', 'message' => 'Funds held but release failed. Please contact support.']);
-        }
+    $p2pRes = bc_gc_execute_p2p_buy((int)$vendor_id, $user, $card_id, (string)($input['request_key'] ?? ''));
+    if (!empty($p2pRes['ok'])) {
+        echo json_encode(['status' => 'success', 'message' => 'P2P Trade completed! The card is now in your wallet.', 'reference' => $p2pRes['reference'] ?? '']);
     } else {
-        echo json_encode(['status' => 'error', 'message' => 'Insufficient balance for this P2P purchase.']);
+        $code = (string)($p2pRes['code'] ?? 'unavailable');
+        echo json_encode(['status' => 'error', 'code' => strtoupper($code), 'message' => 'P2P trade failed (' . $code . ').']);
     }
 }
 

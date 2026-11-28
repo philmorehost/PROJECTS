@@ -1,5 +1,13 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
     include("../func/bc-config.php");
+    // §33: registration disabled in Service Control -> sign-in page.
+    if (function_exists('bc_registration_enabled') && !bc_registration_enabled((int)($select_vendor_table["id"] ?? 0))) {
+        header("Location: /web/Login.php");
+        exit();
+    }
+require_once(__DIR__ . "/../func/bc-plate-auth.php");
     if(isset($get_logged_user_details["username"]) && !empty($get_logged_user_details["username"]) && ($get_logged_user_details["status"] == 1)){
     	header("Location: /web/Dashboard.php");
     }
@@ -7,17 +15,35 @@
     // Registration is now handled via AJAX + email OTP (send-reg-otp.php / verify-reg-otp.php).
     // The block below is kept as a no-JS fallback; it will only fire if JavaScript is disabled.
     if(isset($_POST["register"])){
+        bc_validate_csrf();
+        if((int)($select_vendor_table['reg_otp_enabled']??1)===1){$_SESSION['product_purchase_response']='Email verification is required. Enable JavaScript to complete registration.';header('Location: Register.php');exit;}
+
     	$user = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["user"]))));
     	$pass = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["pass"])));
         $first = mysqli_real_escape_string($connection_server, trim(strip_tags(ucwords($_POST["first"]))));
     	$last = mysqli_real_escape_string($connection_server, trim(strip_tags(ucwords($_POST["last"]))));
         $other = mysqli_real_escape_string($connection_server, trim(strip_tags(ucwords($_POST["other"]))));
     	$email = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["email"]))));
-        $phone = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["phone"]))));
+        $country_raw = trim(strip_tags((string)($_POST["country"] ?? "NG")));
+        $country_info = function_exists('bc_world_country_lookup') ? bc_world_country_lookup($country_raw) : null;
+        $country = mysqli_real_escape_string($connection_server, $country_info ? $country_info['name'] : '');
+        $phone_raw = trim(strip_tags((string)($_POST["phone"] ?? "")));
+        $phone_norm = function_exists('bc_normalize_world_phone')
+            ? bc_normalize_world_phone($phone_raw, $country_info ? $country_info['code'] : $country_raw)
+            : (is_numeric($phone_raw) && strlen($phone_raw) == 11 ? $phone_raw : '');
+        $phone = mysqli_real_escape_string($connection_server, $phone_norm);
     	$address = mysqli_real_escape_string($connection_server, trim(strip_tags(ucwords($_POST["address"]))));
         $referral = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_GET["referral"] ?? ""))));
         
-        if(!empty($user) && !empty($pass) && !empty($first) && !empty($last) && !empty($email) && !empty($phone) && !empty($address)){
+        if(!empty($user) && !empty($pass) && !empty($first) && !empty($last) && !empty($email) && !empty($phone_raw) && !empty($address)){
+                    // When email verification is on, this legacy no-JS path must NOT create the
+                    // account: it used to insert straight into sas_users, which let a direct POST
+                    // skip the emailed code entirely. Send the visitor through the real flow.
+                    if (($select_vendor_table["reg_otp_enabled"] ?? 1) == 1) {
+                        $_SESSION["product_purchase_response"] = "Please verify your email address to finish creating your account.";
+                        header("Location: Register.php");
+                        exit();
+                    }
                     $vendor_id = $select_vendor_table["id"];
                     $check_user_details = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' && username='$user'");
                     
@@ -35,11 +61,15 @@
                     if(mysqli_num_rows($check_user_details) == 0){
                         if(!filter_var($user, FILTER_VALIDATE_EMAIL)){
                             if(filter_var($email, FILTER_VALIDATE_EMAIL)){
-                                if(is_numeric($phone) && (strlen($phone) == 11)){
-                                    $md5_pass = md5($pass);
-                                    $api_key = substr(str_shuffle("abdcefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ12345678901234567890"), 0, 50);
+                                if($country_info !== null && $phone !== ''){
+                                    // §29: bcrypt at rest (login still accepts legacy MD5).
+                                    $md5_pass = function_exists('bc_hash_password') ? bc_hash_password($pass) : md5($pass);
+                                    $api_key = bin2hex(random_bytes(25));
                                     $last_login = date('Y-m-d H:i:s.u');
-                                    mysqli_query($connection_server, "INSERT INTO sas_users (vendor_id, email, username, password, phone_number, balance, firstname, lastname, othername, home_address, referral_id, account_level, api_key, last_login, api_status, status) VALUES ('$vendor_id', '$email', '$user', '$md5_pass', '$phone', '0', '$first', '$last', '$other', '$address', '$referral_edited', '1', '$api_key', '$last_login', '2', '1')");
+                                    $has_country_col = function_exists('bc_ensure_user_country_column') && bc_ensure_user_country_column($connection_server);
+                                    $country_col_sql = $has_country_col ? ", country" : "";
+                                    $country_val_sql = $has_country_col ? ", '$country'" : "";
+                                    mysqli_query($connection_server, "INSERT INTO sas_users (vendor_id, email, username, password, phone_number, balance, firstname, lastname, othername, home_address{$country_col_sql}, referral_id, account_level, api_key, api_key_created_at, api_key_expires_at, last_login, api_status, status) VALUES ('$vendor_id', '$email', '$user', '$md5_pass', '$phone', '0', '$first', '$last', '$other', '$address'{$country_val_sql}, '$referral_edited', '1', '$api_key', NOW(), DATE_ADD(NOW(), INTERVAL 60 DAY), '$last_login', '2', '1')");
                                     
                                     // Email Beginning
                                     $reg_template_encoded_text_array = array("{firstname}" => $first, "{lastname}" => $last, "{username}" => $user, "{address}" => $address, "{email}" => $email, "{phone}" => $phone);
@@ -54,16 +84,22 @@
 
                                     // Log the user in immediately
                                     $_SESSION["user_session"] = $user;
-
+                                    bc_browser_binding_new_user($vendor_id,stripslashes($user));
+                                    if (function_exists('bc_auth_epoch_stamp')) bc_auth_epoch_stamp(); // §33 session epoch
                                     //Congratulations, Account Has Been Created Successfully.
                                     $json_response_array = array("desc" => "Congratulations, Account Has Been Created Successfully.");
                                     $json_response_encode = json_encode($json_response_array,true);
 
-                                    header("Location: SecurityPIN.php");
+                                    $new_u_q = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' AND username='$user' LIMIT 1");
+                                    $new_u_row = ($new_u_q && mysqli_num_rows($new_u_q) === 1) ? mysqli_fetch_assoc($new_u_q) : ['vendor_id' => $vendor_id, 'username' => $user, 'kyc_status' => 0];
+                                    $next_url = function_exists('bc_web_next_onboarding_url') ? bc_web_next_onboarding_url($connection_server, $new_u_row, $vendor_id) : '/web/SecurityPIN.php';
+                                    header("Location: " . $next_url);
                                     exit();
+                                }elseif($country_info === null){
+                                    $json_response_array = array("desc" => "Invalid Country selected");
+                                    $json_response_encode = json_encode($json_response_array,true);
                                 }else{
-                                    //Phone number should be 11 digit long
-                                    $json_response_array = array("desc" => "Phone number should be 11 digit long");
+                                    $json_response_array = array("desc" => "Invalid phone number. Enter a valid local or international number (e.g. +14155552671, +447911123456, or 08031234567)");
                                     $json_response_encode = json_encode($json_response_array,true);
                                 }
                             }else{
@@ -115,9 +151,9 @@
                                         $json_response_array = array("desc" => "Email Field Empty");
                                         $json_response_encode = json_encode($json_response_array,true);
                                     }else{
-                                    	if(empty($phone)){
+                                    	if(empty($phone_raw)){
                                     		//Phone Number Field Empty
-                                    		$json_response_array = array("desc" => "Home Address Field Empty");
+                                    		$json_response_array = array("desc" => "Phone Number Field Empty");
                                     		$json_response_encode = json_encode($json_response_array,true);
                                     	}else{
                                         	if(empty($address)){
@@ -142,141 +178,116 @@
     $check_user_referral_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' && username='$get_referral'"));
     
 ?>
-<!DOCTYPE html>
-<head>
-    <title>Register | <?php echo $get_all_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="<?php echo substr($get_all_site_details["site_desc"], 0, 160); ?>" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-        
-          <!-- Google Fonts -->
-  <link href="https://fonts.gstatic.com" rel="preconnect">
-  <link
-    href="https://fonts.googleapis.com/css?family=Open+Sans:300,300i,400,400i,600,600i,700,700i|Nunito:300,300i,400,400i,600,600i,700,700i|Poppins:300,300i,400,400i,500,500i,600,600i,700,700i"
-    rel="stylesheet">
-
-  <!-- Vendor CSS Files -->
-  <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-  <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-
-  <!-- Template Main CSS File -->
-  <link href="../assets-2/css/style.css" rel="stylesheet">
-<style>
-  body{
-    background-image: url('../asset/web-bg-image.jpg');
-    background-size: cover;
-    background-position: center center;
-    background-repeat: no-repeat;
-    background-attachment: fixed;
-  }
-</style>
-</head>
-<body>	
-    <div class="container d-flex justify-content-center align-items-center min-vh-100 py-5">
-        <div class="card shadow-lg border-0 rounded-4 overflow-hidden" style="max-width: 1000px; width: 100%;">
-            <div class="row g-0">
-                <div class="col-lg-4 d-none d-lg-flex flex-column justify-content-center align-items-center bg-primary p-5 text-white">
-                    <img src="<?php echo $web_http_host; ?>/uploaded-image/<?php echo str_replace(['.',':'],'-',$_SERVER['HTTP_HOST']).'_'; ?>logo.png" style="width: 100px; height: 100px; object-fit: contain;" class="rounded-circle bg-white p-2 mb-4 shadow"/>
-                    <h3 class="fw-bold">Join Us Today!</h3>
-                    <p class="text-center opacity-75">Create an account and start enjoying seamless fintech services at your fingertips.</p>
+<?php
+$bc_world_list = function_exists('bc_world_countries') ? bc_world_countries() : ['NG' => ['name' => 'Nigeria', 'dial' => '+234']];
+$bc_default_country = 'NG';
+if (function_exists('getCountryCodeFromIP') && !empty($_SERVER['REMOTE_ADDR'])) {
+    $detected_cc = strtoupper((string)getCountryCodeFromIP($_SERVER['REMOTE_ADDR']));
+    if (isset($bc_world_list[$detected_cc])) $bc_default_country = $detected_cc;
+}
+bc_plate_auth_head('Register | ' . $get_all_site_details["site_title"]);
+bc_plate_auth_top(array(
+    'icon'  => 'user',
+    'title' => 'Get started',
+    'sub'   => 'Fill in your details to create a secure account.',
+    'wide'  => true,
+));
+?>
+        <form method="post" action="">
+            <?php echo bc_csrf_field(); ?>
+            <div class="pk-auth__row">
+                <div class="pk-auth__field">
+                    <label class="pk-auth__label" for="user">Username</label>
+                    <input id="user" name="user" type="text" class="pk-auth__input" placeholder="e.g. johndoe" pattern="[a-zA-Z]{6,}" required>
                 </div>
-                <div class="col-lg-8 p-4 p-md-5 bg-white">
-                    <div class="text-center mb-4 d-lg-none">
-                        <img src="<?php echo $web_http_host; ?>/uploaded-image/<?php echo str_replace(['.',':'],'-',$_SERVER['HTTP_HOST']).'_'; ?>logo.png" style="width: 60px; height: 60px; object-fit: contain;" class="rounded-circle bg-light p-1 mb-3"/>
-                        <h4 class="fw-bold text-dark">Create Account</h4>
-                    </div>
-
-                    <h2 class="fw-bold text-dark mb-1 d-none d-lg-block">Get Started</h2>
-                    <p class="text-muted mb-4 d-none d-lg-block">Fill in your details to create a secure account</p>
-
-                    <form method="post" action="">
-                        <div class="row">
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label small fw-bold text-uppercase text-muted">Username</label>
-                                <input name="user" type="text" class="form-control bg-light border-0" placeholder="e.g. johndoe" pattern="[a-zA-Z]{6,}" required>
-                            </div>
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label small fw-bold text-uppercase text-muted">Phone Number</label>
-                                <input name="phone" type="text" class="form-control bg-light border-0" placeholder="080XXXXXXXX" pattern="[0-9]{11}" required>
-                            </div>
-                        </div>
-
-                        <div class="row">
-                            <div class="col-md-4 mb-3">
-                                <label class="form-label small fw-bold text-uppercase text-muted">First Name</label>
-                                <input name="first" type="text" class="form-control bg-light border-0" placeholder="First Name" required>
-                            </div>
-                            <div class="col-md-4 mb-3">
-                                <label class="form-label small fw-bold text-uppercase text-muted">Last Name</label>
-                                <input name="last" type="text" class="form-control bg-light border-0" placeholder="Last Name" required>
-                            </div>
-                            <div class="col-md-4 mb-3">
-                                <label class="form-label small fw-bold text-uppercase text-muted">Other Name</label>
-                                <input name="other" type="text" class="form-control bg-light border-0" placeholder="Optional">
-                            </div>
-                        </div>
-
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold text-uppercase text-muted">Email Address</label>
-                            <input name="email" type="email" class="form-control bg-light border-0" placeholder="name@example.com" required>
-                        </div>
-
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold text-uppercase text-muted">Residential Address</label>
-                            <input name="address" type="text" class="form-control bg-light border-0" placeholder="Full Address" required>
-                        </div>
-
-                        <div class="mb-4">
-                            <label class="form-label small fw-bold text-uppercase text-muted">Security Password</label>
-                            <div class="input-group">
-                                <span class="input-group-text bg-light border-0 border-end"><i class="bi bi-lock text-primary"></i></span>
-                                <input id="password-field" name="pass" type="password" class="form-control bg-light border-0" placeholder="At least 8 characters" required>
-                                <span class="input-group-text bg-light border-0 border-start" style="cursor: pointer;" onclick="togglePasswordVisibility('password-field', this)">
-                                    <i class="bi bi-eye text-muted"></i>
-                                </span>
-                            </div>
-                        </div>
-
-                        <?php if(!empty($check_user_referral_details["id"])){ ?>
-                        <div class="alert alert-info py-2 small mb-3">
-                            <i class="bi bi-info-circle me-2"></i> Referred by: <strong><?php echo ucwords($check_user_referral_details["firstname"]." ".$check_user_referral_details["lastname"]); ?></strong>
-                        </div>
-                        <?php } ?>
-
-        <button id="btn-create-account" name="register" type="submit" class="btn btn-primary btn-lg w-100 shadow-sm rounded-3 mb-4 py-3 fw-bold" data-no-lock>
-                            CREATE MY ACCOUNT
-                        </button>
-
-                        <div class="text-center">
-                            <span class="text-muted">Already have an account? </span>
-                            <a href="Login.php" class="fw-bold text-decoration-none">Sign In</a>
-                        </div>
-                    </form>
+                <div class="pk-auth__field">
+                    <label class="pk-auth__label" for="country">Country</label>
+                    <select id="country" name="country" class="pk-auth__input" required>
+                        <?php foreach ($bc_world_list as $cc_code => $cc_info): ?>
+                            <option value="<?php echo htmlspecialchars($cc_code, ENT_QUOTES, 'UTF-8'); ?>" data-dial="<?php echo htmlspecialchars($cc_info['dial'], ENT_QUOTES, 'UTF-8'); ?>" <?php echo $cc_code === $bc_default_country ? 'selected' : ''; ?>>
+                                <?php echo htmlspecialchars($cc_info['name'] . ' (' . $cc_info['dial'] . ')', ENT_QUOTES, 'UTF-8'); ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
                 </div>
             </div>
-        </div>
-    </div>
 
-  <script src="https://code.jquery.com/jquery-3.3.1.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11.0.16/dist/sweetalert2.all.min.js"></script>
+            <div class="pk-auth__field">
+                <label class="pk-auth__label" for="phone">Phone number <small id="phone-dial-hint" style="font-weight:500;color:var(--muted);">(include country code or local number, e.g. <?php echo htmlspecialchars($bc_world_list[$bc_default_country]['dial'] ?? '+234', ENT_QUOTES, 'UTF-8'); ?>...)</small></label>
+                <input id="phone" name="phone" type="tel" class="pk-auth__input" placeholder="e.g. <?php echo htmlspecialchars(($bc_world_list[$bc_default_country]['dial'] ?? '+234') . '8012345678', ENT_QUOTES, 'UTF-8'); ?>" pattern="\+?[0-9\s\-\(\)]{7,20}" title="Enter a valid local or international phone number (7–15 digits)" required>
+            </div>
 
-<?php if(isset($_SESSION["product_purchase_response"])){ ?>
+            <div class="pk-auth__row">
+                <div class="pk-auth__field">
+                    <label class="pk-auth__label" for="first">First name</label>
+                    <input id="first" name="first" type="text" class="pk-auth__input" placeholder="First name" required>
+                </div>
+                <div class="pk-auth__field">
+                    <label class="pk-auth__label" for="last">Last name</label>
+                    <input id="last" name="last" type="text" class="pk-auth__input" placeholder="Last name" required>
+                </div>
+                <div class="pk-auth__field">
+                    <label class="pk-auth__label" for="other">Other name</label>
+                    <input id="other" name="other" type="text" class="pk-auth__input" placeholder="Optional">
+                </div>
+            </div>
+
+            <div class="pk-auth__field">
+                <label class="pk-auth__label" for="email">Email address</label>
+                <input id="email" name="email" type="email" class="pk-auth__input" placeholder="name@example.com" required>
+            </div>
+
+            <div class="pk-auth__field">
+                <label class="pk-auth__label" for="address">Residential address</label>
+                <input id="address" name="address" type="text" class="pk-auth__input" placeholder="Full address" required>
+            </div>
+
+            <div class="pk-auth__field">
+                <label class="pk-auth__label" for="password-field">Security password</label>
+                <div style="position: relative;">
+                    <input id="password-field" name="pass" type="password" class="pk-auth__input"
+                           placeholder="At least 8 characters" required style="padding-right: 62px;">
+                    <button type="button" onclick="togglePasswordVisibility('password-field', this)"
+                            aria-label="Show password"
+                            style="position:absolute; right:8px; top:50%; transform:translateY(-50%);
+                                   border:0; background:transparent; color:var(--muted); font:inherit;
+                                   font-size:.8rem; font-weight:700; cursor:pointer;">Show</button>
+                </div>
+            </div>
+
+            <?php if(!empty($check_user_referral_details["id"])){ ?>
+                <div class="pk-auth__alert pk-auth__alert--info">
+                    <span><?php echo bc_plate_auth_icon('check', 18); ?></span>
+                    <span>Referred by <strong><?php echo htmlspecialchars(ucwords($check_user_referral_details["firstname"] . " " . $check_user_referral_details["lastname"])); ?></strong></span>
+                </div>
+            <?php } ?>
+
+            <div class="pk-auth__field">
+                <button id="btn-create-account" name="register" type="submit" class="pk-auth__btn" data-no-lock>
+                    Create my account
+                </button>
+            </div>
+
+            <p class="pk-auth__note">
+                Already have an account? <a class="pk-auth__link" href="Login.php">Sign in</a>
+            </p>
+        </form>
+
+  <script src="../assets-2/vendor/sweetalert2/sweetalert2.all.min.js" defer></script>
+
+<?php if(isset($_SESSION["product_purchase_response"])){
+    $reg_msg = (string)$_SESSION["product_purchase_response"];
+    $reg_is_err = (stripos($reg_msg, 'congratulations') === false && stripos($reg_msg, 'success') === false);
+?>
 
 <script>
-  Swal.fire ('Done!', '<?php echo htmlspecialchars($_SESSION["product_purchase_response"], ENT_QUOTES, 'UTF-8'); ?>', 'success') ;
-            //Swal.fire({ position:'top-end',type:'',title:'Oops', text: 'kindly fill all form', showConfirmButton:1,timer:2500 });
+  window.addEventListener('DOMContentLoaded', function () {
+    if (window.Swal) Swal.fire(<?php echo json_encode($reg_is_err ? 'Notice' : 'Done!'); ?>, <?php echo json_encode($reg_msg); ?>, <?php echo json_encode($reg_is_err ? 'error' : 'success'); ?>);
+  });
           setTimeout(() => {
                 fetch('/func/unset-product-response.php')
                     .then(response => response.text());
-            }, 1000); // 3 seconds
+            }, 1000);
 
 </script>
 
@@ -379,260 +390,38 @@
 </div>
 <!-- ──────────────────────────────────────────────────────────────────────── -->
 
+<script src="../asset/bc-registration-otp.js" defer></script>
+
+<script src="../jsfile/bc-custom-all.js" defer></script>
 <script>
 (function () {
-    // ── State ──────────────────────────────────────────────────────────────
-    var regForm        = document.querySelector('form[method="post"]');
-    var createBtn      = document.getElementById('btn-create-account');
-    var overlay        = document.getElementById('otp-overlay');
-    var digits         = Array.from(document.querySelectorAll('.otp-digit'));
-    var errBox         = document.getElementById('otp-error');
-    var successBox     = document.getElementById('otp-success');
-    var countdownEl    = document.getElementById('otp-countdown');
-    var verifyingEl    = document.getElementById('otp-verifying');
-    var resendBtn      = document.getElementById('otp-resend-btn');
-    var emailHint      = document.getElementById('otp-email-hint');
-    var countdownTimer = null;
-    var expiryTs       = 0;
-    var verifying      = false;
-
-    // ── Helpers ────────────────────────────────────────────────────────────
-    function showError(msg) {
-        errBox.textContent = msg;
-        errBox.style.display = 'block';
-        successBox.style.display = 'none';
-    }
-    function showSuccess(msg) {
-        successBox.textContent = msg;
-        successBox.style.display = 'block';
-        errBox.style.display = 'none';
-    }
-    function clearMessages() {
-        errBox.style.display = 'none';
-        successBox.style.display = 'none';
-    }
-    function getOTPValue() {
-        return digits.map(function(d){ return d.value; }).join('');
-    }
-    function clearDigits() {
-        digits.forEach(function(d){ d.value = ''; d.style.borderColor = '#dee2e6'; });
-    }
-    function startCountdown(seconds) {
-        clearInterval(countdownTimer);
-        expiryTs = Date.now() + seconds * 1000;
-        countdownTimer = setInterval(function() {
-            var remaining = Math.max(0, Math.round((expiryTs - Date.now()) / 1000));
-            var m = Math.floor(remaining / 60);
-            var s = remaining % 60;
-            countdownEl.textContent = m + ':' + (s < 10 ? '0' : '') + s;
-            if (remaining <= 0) {
-                clearInterval(countdownTimer);
-                showError('Code expired. Please request a new one.');
-                digits.forEach(function(d){ d.disabled = true; });
-            }
-        }, 500);
-    }
-
-    // ── Open / close modal ─────────────────────────────────────────────────
-    window.closeOtpModal = function() {
-        overlay.style.display = 'none';
-        clearInterval(countdownTimer);
-        clearDigits();
-        clearMessages();
-        verifying = false;
-        verifyingEl.style.display = 'none';
-        digits.forEach(function(d){ d.disabled = false; });
-        createBtn.disabled = false;
-        createBtn.textContent = 'CREATE MY ACCOUNT';
-    };
-
-    function openOtpModal(email) {
-        emailHint.textContent = 'A 6-digit code has been sent to ' + email;
-        clearDigits();
-        clearMessages();
-        verifyingEl.style.display = 'none';
-        digits.forEach(function(d){ d.disabled = false; });
-        overlay.style.display = 'flex';
-        startCountdown(600);
-        setTimeout(function(){ digits[0].focus(); }, 150);
-    }
-
-    // ── Digit-box keyboard behaviour ──────────────────────────────────────
-    digits.forEach(function(box, i) {
-        box.addEventListener('keydown', function(e) {
-            // Allow backspace to move to previous box
-            if (e.key === 'Backspace' && box.value === '' && i > 0) {
-                digits[i - 1].focus();
-                digits[i - 1].value = '';
-            }
+    const countrySelect = document.getElementById('country');
+    const phoneInput = document.getElementById('phone');
+    const dialHint = document.getElementById('phone-dial-hint');
+    if (countrySelect && phoneInput) {
+        countrySelect.addEventListener('change', function () {
+            const opt = countrySelect.options[countrySelect.selectedIndex];
+            const dial = opt ? (opt.getAttribute('data-dial') || '') : '';
+            if (dialHint && dial) dialHint.textContent = '(include country code or local number, e.g. ' + dial + '...)';
+            if (dial) phoneInput.placeholder = 'e.g. ' + dial + '123456789';
         });
-        box.addEventListener('input', function(e) {
-            // Keep only last typed digit (handles mobile paste of single char)
-            var val = box.value.replace(/\D/g, '');
-            box.value = val ? val.slice(-1) : '';
-            box.style.borderColor = box.value ? '#4154f1' : '#dee2e6';
-            clearMessages();
-
-            if (box.value && i < digits.length - 1) {
-                digits[i + 1].focus();
-            }
-            // Auto-verify when all 6 digits entered
-            if (getOTPValue().length === 6) {
-                verifyOTP();
-            }
-        });
-        // Handle paste of full 6-digit code on first box
-        box.addEventListener('paste', function(e) {
-            var pasted = (e.clipboardData || window.clipboardData).getData('text').replace(/\D/g, '');
-            if (pasted.length >= 6) {
-                e.preventDefault();
-                for (var j = 0; j < 6; j++) {
-                    digits[j].value = pasted[j] || '';
-                    digits[j].style.borderColor = digits[j].value ? '#4154f1' : '#dee2e6';
-                }
-                digits[5].focus();
-                verifyOTP();
-            }
-        });
-    });
-
-    // ── Send OTP (also called by Resend button) ────────────────────────────
-    window.sendOTP = function(isResend) {
-        var data = new FormData(regForm);
-        // Append referral if present in URL
-        var urlParams = new URLSearchParams(window.location.search);
-        if (urlParams.get('referral')) data.append('referral', urlParams.get('referral'));
-
-        if (!isResend) {
-            createBtn.disabled = true;
-            createBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status"></span>Sending code…';
-        } else {
-            resendBtn.disabled = true;
-            resendBtn.textContent = 'Sending…';
-            clearDigits();
-            clearMessages();
-            digits.forEach(function(d){ d.disabled = false; });
-        }
-
-        fetch('/web/api/send-reg-otp.php', { method: 'POST', body: data })
-            .then(function(r){ return r.json(); })
-            .then(function(res) {
-                if (isResend) {
-                    resendBtn.disabled = false;
-                    resendBtn.innerHTML = 'Didn\'t receive it? <strong>Resend OTP</strong>';
-                } else {
-                    createBtn.disabled = false;
-                    createBtn.textContent = 'CREATE MY ACCOUNT';
-                }
-
-                if (res.status === 'success') {
-                    var emailVal = document.querySelector('input[name="email"]').value.trim();
-                    openOtpModal(emailVal);
-                    if (isResend) {
-                        showSuccess('A new code has been sent.');
-                        startCountdown(600);
-                    }
-                } else if (res.status === 'immediate') {
-                    // Branch DG6.87: OTP disabled, account created immediately
-                    Swal.fire({
-                        title: 'Success!',
-                        text: res.message || 'Account created successfully!',
-                        icon: 'success',
-                        timer: 2000,
-                        showConfirmButton: false
-                    }).then(() => {
-                        window.location.href = res.redirect || 'SecurityPIN.php';
-                    });
-                } else {
-                    if (isResend) {
-                        showError(res.message || 'Failed to resend OTP.');
-                    } else {
-                        Swal.fire('Oops!', res.message || 'An error occurred.', 'error');
-                    }
-                }
-            })
-            .catch(function() {
-                if (isResend) {
-                    resendBtn.disabled = false;
-                    resendBtn.innerHTML = 'Didn\'t receive it? <strong>Resend OTP</strong>';
-                    showError('Network error. Please try again.');
-                } else {
-                    createBtn.disabled = false;
-                    createBtn.textContent = 'CREATE MY ACCOUNT';
-                    Swal.fire('Error', 'Network error. Please try again.', 'error');
-                }
-            });
-    };
-
-    // ── Verify OTP ────────────────────────────────────────────────────────
-    function verifyOTP() {
-        if (verifying) return;
-        var otp = getOTPValue();
-        if (otp.length !== 6) return;
-        verifying = true;
-        digits.forEach(function(d){ d.disabled = true; });
-        verifyingEl.style.display = 'block';
-        clearMessages();
-
-        var fd = new FormData();
-        fd.append('otp', otp);
-
-        fetch('/web/api/verify-reg-otp.php', { method: 'POST', body: fd })
-            .then(function(r){ return r.json(); })
-            .then(function(res) {
-                verifyingEl.style.display = 'none';
-                if (res.status === 'success') {
-                    // All digit boxes green, brief success message, then redirect
-                    digits.forEach(function(d){ d.style.borderColor = '#198754'; });
-                    showSuccess('✅ ' + (res.message || 'Account created!') + ' Redirecting…');
-                    clearInterval(countdownTimer);
-                    setTimeout(function(){
-                        window.location.href = res.redirect || 'SecurityPIN.php';
-                    }, 800);
-                } else {
-                    // Wrong OTP — shake boxes, clear, re-focus
-                    digits.forEach(function(d){
-                        d.style.borderColor = '#dc3545';
-                        d.disabled = false;
-                    });
-                    showError(res.message || 'Incorrect code. Please try again.');
-                    clearDigits();
-                    digits[0].focus();
-                    verifying = false;
-                }
-            })
-            .catch(function() {
-                verifyingEl.style.display = 'none';
-                digits.forEach(function(d){ d.disabled = false; });
-                showError('Network error. Please try again.');
-                verifying = false;
-            });
     }
-
-    // ── Intercept form submit ──────────────────────────────────────────────
-    regForm.addEventListener('submit', function(e) {
-        e.preventDefault();
-        sendOTP(false);
-    });
-
 })();
-</script>
-<script src="../jsfile/bc-custom-all.js"></script>
-<script src="../asset/pwa-handler.js"></script>
-<script>
-function togglePasswordVisibility(fieldId, iconElement) {
+function togglePasswordVisibility(fieldId, toggleElement) {
     const field = document.getElementById(fieldId);
-    const icon = iconElement.querySelector('i');
-    if (field.type === 'password') {
-        field.type = 'text';
-        icon.classList.remove('bi-eye');
-        icon.classList.add('bi-eye-slash');
-    } else {
-        field.type = 'password';
-        icon.classList.remove('bi-eye-slash');
-        icon.classList.add('bi-eye');
-    }
+    const label = toggleElement.getAttribute('aria-label') === 'Show password' ? 'Hide password' : 'Show password';
+    toggleElement.setAttribute('aria-label', label);
+    toggleElement.textContent = field.type === 'password' ? 'Hide' : 'Show';
+    field.type = field.type === 'password' ? 'text' : 'password';
+    field.focus();
 }
 </script>
-</body>
-</html>
+
+<?php
+bc_plate_auth_end(array(
+    'links' => array(
+        array('href' => 'Login.php', 'label' => 'Sign in'),
+        array('href' => 'PasswordRecovery.php', 'label' => 'Forgot password'),
+    ),
+));
+?>

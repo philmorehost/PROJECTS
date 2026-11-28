@@ -1,4 +1,6 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
     include("../func/bc-config.php");
         
     if(isset($_POST["buy-betting"])){
@@ -49,56 +51,33 @@
     }
     
 ?>
-<!DOCTYPE html>
-<head>
-    <title>Fund Betting | <?php echo $get_all_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="<?php echo substr($get_all_site_details["site_desc"], 0, 160); ?>" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-    
-                
-    <!-- Google Fonts -->
-  <link href="https://fonts.gstatic.com" rel="preconnect">
-  <link
-    href="https://fonts.googleapis.com/css?family=Open+Sans:300,300i,400,400i,600,600i,700,700i|Nunito:300,300i,400,400i,600,600i,700,700i|Poppins:300,300i,400,400i,500,500i,600,600i,700,700i"
-    rel="stylesheet">
-
-  <!-- Vendor CSS Files -->
-  <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-  <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-  <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-
-  <!-- Template Main CSS File -->
-  <link href="../assets-2/css/style.css" rel="stylesheet">
-
-</head>
-<body>
-    <?php include("../func/bc-header.php"); ?>  
-    
-	<div class="pagetitle">
-      <h1>FUND BETTING</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="#">Home</a></li>
-          <li class="breadcrumb-item active">Fund Betting</li>
-        </ol>
-      </nav>
-    </div><!-- End Page Title -->
+<?php
+// Plate app shell: one shared chrome for the signed-in console.
+include_once(__DIR__ . "/../func/bc-plate-app.php");
+bc_app_head("Fund Betting | " . ($get_all_site_details["site_title"]));
+?>
+<style data-pkx="page-redesign">
+/* Betting — fintech redesign (2026-11): shell bill card, carrier tiles, steps.
+   Automation (network auto-detection, plan filtering, proceed gating) is
+   jsfile/bc-custom-all.js, loaded by the shell; all ids/handlers are kept. */
+.pk-app__wrap .pk-bill{border-radius:22px!important}
+</style>
+<?php bc_app_sidebar(); ?>
+<?php bc_app_topbar(array("title" => "FUND BETTING", "crumb" => "Home / Fund Betting")); ?><!-- End Page Title -->
 
     <section class="section dashboard">
       <?php include("../func/service-header.php"); ?>
 
       <div class="row justify-content-center">
         <div class="col-lg-8">
-          <div class="card shadow-sm border-0 p-4">
-            <form method="post" action="">
+          <div class="card pk-bill shadow-sm border-0 overflow-hidden">
+                <div class="pk-bill__head">
+                    <span class="pk-bill__ic"><i class="bi bi-trophy"></i></span>
+                    <div><h5>Fund Betting Wallet</h5><p>Verify the customer first, then confirm the amount.</p></div>
+                    <div class="pk-bill__steps"><span class="">1 · Provider</span><span class="">2 · Verify Customer</span><span class="">3 · Confirm</span></div>
+                </div>
+
+            <form method="post" action="" class="p-4">
                 <?php if(!isset($_SESSION["customer_name"])){ ?>
                 <div class="carrier-grid d-flex flex-wrap justify-content-center gap-3 mb-4">
                     <img alt="msport" id="msport-lg" product-status="enabled" src="/asset/msport.jpg" onclick="tickBettingCarrier('msport'); resetBettingQuantity();" class="rounded-4 border p-2"/>
@@ -134,16 +113,16 @@
                 <?php }else{ ?>
                 <div class="text-center mb-4">
                   <img alt="<?php echo htmlspecialchars($_SESSION['customer_provider'], ENT_QUOTES, 'UTF-8'); ?>" id="<?php echo htmlspecialchars($_SESSION['customer_provider'], ENT_QUOTES, 'UTF-8'); ?>-lg" src="/asset/<?php echo htmlspecialchars($_SESSION['customer_provider'], ENT_QUOTES, 'UTF-8'); ?>.jpg" class="service-logo rounded-4 shadow-sm border mb-3" /><br/>
-                  <div class="bg-light p-3 rounded-4 border text-start">
-                      <div class="mb-2"><small class="text-muted text-uppercase fw-bold" style="font-size: 10px;">Customer Name</small><br><span class="fw-bold text-dark"><?php echo strtoupper($_SESSION['customer_name']); ?></span></div>
-                      <div class="mb-2"><small class="text-muted text-uppercase fw-bold" style="font-size: 10px;">Customer ID</small><br><span class="fw-bold text-dark"><?php echo htmlspecialchars($_SESSION['customer_id'], ENT_QUOTES, 'UTF-8'); ?></span></div>
-                      <div class="mb-0"><small class="text-muted text-uppercase fw-bold" style="font-size: 10px;">Amount To Fund</small><br><span class="h4 fw-bold text-success">₦<?php echo number_format($_SESSION['customer_amount'], 2); ?></span></div>
+                  <div class="pk-verify text-start">
+                      <div class="row-line"><span class="k">Customer Name</span><span class="v"><?php echo strtoupper($_SESSION['customer_name']); ?></span></div>
+                      <div class="row-line"><span class="k">Customer ID</span><span class="v"><?php echo htmlspecialchars($_SESSION['customer_id'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                      <div class="row-line"><span class="k">Amount To Fund</span><span class="v text-success">₦<?php echo number_format($_SESSION['customer_amount'], 2); ?></span></div>
                   </div>
                 </div>
                 <?php } ?>
 
                 <?php if(!isset($_SESSION["customer_name"])){ ?>
-                <button id="proceedBtn" name="verify-customer" type="submit" style="pointer-events: none;" class="btn btn-primary btn-lg w-100 shadow-sm" >
+                <button id="proceedBtn" name="verify-customer" type="submit" style="pointer-events: none;" class="btn btn-primary btn-lg w-100 shadow-sm rounded-pill fw-bold" >
                     VERIFY CUSTOMER
                 </button>
                 <?php }else{ ?>
@@ -154,10 +133,10 @@
                     <div class="form-text">Your account requires a transaction PIN for every purchase.</div>
                 </div>
                 <?php endif; ?>
-                <button name="buy-betting" type="submit" class="btn btn-primary btn-lg w-100 shadow-sm mb-3" >
+                <button name="buy-betting" type="submit" class="btn btn-primary btn-lg w-100 shadow-sm rounded-pill fw-bold mb-3" >
                     CONFIRM & FUND
                 </button>
-                <button name="reset-betting" type="submit" class="btn btn-outline-secondary w-100 border-0" >
+                <button name="reset-betting" type="submit" formnovalidate class="btn btn-outline-secondary w-100 border-0" >
                     Cancel and Start Over
                 </button>
                 <?php } ?>
@@ -172,7 +151,5 @@
   </section>
 
         <?php include("../func/short-trans.php"); ?>
-    <?php include("../func/bc-footer.php"); ?>
     
-</body>
-</html>
+	<?php bc_app_foot(); ?>

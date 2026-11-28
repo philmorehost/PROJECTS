@@ -1,6 +1,9 @@
 <?php
-session_start();
+require_once __DIR__ . '/../func/bc-secure-session.php';
+
+bc_secure_session_start();
 include("../func/bc-config.php");
+require_once __DIR__."/../func/bc-referral-coins.php";
 
 if(!isServiceEnabled('vtu_coins')) {
     header("Location: Dashboard.php");
@@ -33,64 +36,23 @@ while($row = mysqli_fetch_assoc($history_query)){
 
 // Handle form submission
 if (isset($_POST["convert-coins"])) {
-    $points_to_convert = (int) mysqli_real_escape_string($connection_server, $_POST["points"]);
-
-    // --- Validation ---
-    if ($points_to_convert <= 0) {
-        $_SESSION["product_purchase_response"] = "Invalid point amount entered.";
-    } elseif ($points_to_convert < $min_points_conversion) {
-        $_SESSION["product_purchase_response"] = "You must convert at least " . $min_points_conversion . " points.";
-    } elseif ($points_to_convert > $user_points_balance) {
-        $_SESSION["product_purchase_response"] = "Insufficient points balance.";
-    } else {
-        // --- Conversion Logic ---
-        $amount_in_naira = $points_to_convert / $points_conversion_rate;
-        $username = $get_logged_user_details["username"];
-
-        // Use prepared statements to prevent SQL injection
-        $query = "INSERT INTO sas_conversions (vendor_id, username, points, amount, status) VALUES (?, ?, ?, ?, 'pending')";
-        $stmt = mysqli_prepare($connection_server, $query);
-        mysqli_stmt_bind_param($stmt, "isid", $vendor_id, $username, $points_to_convert, $amount_in_naira);
-        if (mysqli_stmt_execute($stmt)) {
-            // Notify the vendor admin of the new conversion request
-            bc_send_admin_coin_conversion_email($vendor_id, $username, $points_to_convert, $amount_in_naira);
-            $_SESSION["product_purchase_response"] = "Conversion request for " . $points_to_convert . " points submitted successfully! It is pending admin approval.";
-        } else {
-            $_SESSION["product_purchase_response"] = "An error occurred. Please try again.";
-        }
-    }
+    bc_validate_csrf();
+    $raw = $_POST['points'] ?? '';
+    $points = preg_match('/^[1-9][0-9]{0,9}$/D', (string)$raw) ? (int)$raw : 0;
+    $r = bc_coin_conversion_change((int)$vendor_id, $username, $points);
+    $_SESSION['product_purchase_response'] = $r['message'];
+    if ($r['ok']) bc_send_admin_coin_conversion_email($vendor_id,$username,$r['points'],$r['amount']);
     header("Location: " . $_SERVER["REQUEST_URI"]);
     exit();
 }
 ?>
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Convert Coins | <?php echo $get_all_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <!-- Vendor CSS Files -->
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-    <!-- Template Main CSS File -->
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-</head>
-<body>
-    <?php include("../func/bc-header.php"); ?>
-
-    <div class="pagetitle">
-        <h1>CONVERT COINS</h1>
-        <nav>
-            <ol class="breadcrumb">
-                <li class="breadcrumb-item"><a href="#">Home</a></li>
-                <li class="breadcrumb-item active">Convert Coins</li>
-            </ol>
-        </nav>
-    </div><!-- End Page Title -->
+<?php
+// Plate app shell: one shared chrome for the signed-in console.
+include_once(__DIR__ . "/../func/bc-plate-app.php");
+bc_app_head("Convert Coins | " . ($get_all_site_details["site_title"]));
+?>
+<?php bc_app_sidebar(); ?>
+<?php bc_app_topbar(array("title" => "CONVERT COINS", "crumb" => "Home / Convert Coins")); ?><!-- End Page Title -->
 
     <section class="section dashboard">
         <?php include("../func/service-header.php"); ?>
@@ -115,7 +77,7 @@ if (isset($_POST["convert-coins"])) {
                         </div>
                     </div>
 
-                    <form method="post" action="">
+                    <form method="post" action=""><?php echo bc_csrf_field(); ?>
                         <div class="mb-3">
                             <label for="points" class="form-label small fw-bold text-uppercase">Points to Convert</label>
                             <input type="number" class="form-control form-control-lg fw-bold" id="points" name="points" placeholder="0" required onkeyup="calculateNairaValue()">
@@ -183,8 +145,6 @@ if (isset($_POST["convert-coins"])) {
         </div>
     </section>
 
-    <?php include("../func/bc-footer.php"); ?>
-
     <script>
         const pointsInput = document.getElementById('points');
         const nairaValueSpan = document.getElementById('naira-value');
@@ -213,5 +173,4 @@ if (isset($_POST["convert-coins"])) {
             }
         }
     </script>
-</body>
-</html>
+	<?php bc_app_foot(); ?>

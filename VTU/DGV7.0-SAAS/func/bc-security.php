@@ -1,4 +1,8 @@
 <?php
+require_once __DIR__.'/bc-compliance-policy.php';
+require_once __DIR__ . '/bc-secure-session.php';
+require_once __DIR__ . '/bc-login-binding.php';
+
 /**
  * bc-security.php — DGV6.90 AI Edition
  * Centralized Security Utilities
@@ -27,7 +31,7 @@ define('BC_SECURITY_LOADED', true);
  * Rotates every 2 hours for long-lived sessions.
  */
 function bc_generate_csrf_token(): string {
-    if (session_status() === PHP_SESSION_NONE) session_start();
+    if (session_status() === PHP_SESSION_NONE) bc_secure_session_start();
 
     $now = time();
     $rotate_interval = 7200; // 2 hours
@@ -63,7 +67,8 @@ function bc_validate_csrf(bool $json_response = false): void {
     $expected  = $_SESSION['_csrf_token'] ?? '';
 
     if (empty($submitted) || empty($expected) || !hash_equals($expected, $submitted)) {
-        if ($json_response) {
+        $wants_json = $json_response || (strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '')) === 'xmlhttprequest');
+        if ($wants_json) {
             header('Content-Type: application/json');
             http_response_code(403);
             echo json_encode(['status' => 'error', 'message' => 'Invalid security token. Please refresh the page and try again.']);
@@ -92,6 +97,10 @@ function bc_validate_csrf(bool $json_response = false): void {
 function bc_is_rate_limited(string $action, string $key, int $max = 5, int $window = 60): bool {
     global $connection_server;
     if (!$connection_server) return false;
+
+    // The table is created lazily: /web/api/* endpoints include bc-connect.php only, so the
+    // migration pass in bc-tables.php may never have run on this host.
+    bc_ensure_security_tables();
 
     $action_esc = mysqli_real_escape_string($connection_server, $action);
     $key_esc    = mysqli_real_escape_string($connection_server, $key);
@@ -184,7 +193,7 @@ function bc_sanitize_like(string $input): string {
  * This replaces the legacy cookie comparison vulnerability.
  */
 function bc_set_security_answer_session(string $answer): void {
-    if (session_status() === PHP_SESSION_NONE) session_start();
+    if (session_status() === PHP_SESSION_NONE) bc_secure_session_start();
     $_SESSION['_security_answer_hash'] = password_hash(strtolower(trim($answer)), PASSWORD_DEFAULT);
 }
 
@@ -192,7 +201,7 @@ function bc_set_security_answer_session(string $answer): void {
  * Verify the submitted security answer against the session hash.
  */
 function bc_verify_security_answer(string $submitted_answer): bool {
-    if (session_status() === PHP_SESSION_NONE) session_start();
+    if (session_status() === PHP_SESSION_NONE) bc_secure_session_start();
     $hash = $_SESSION['_security_answer_hash'] ?? '';
     if (empty($hash)) return false;
     return password_verify(strtolower(trim($submitted_answer)), $hash);
@@ -540,6 +549,483 @@ function bc_check_spending_anomaly(string $username, float $amount): bool {
 }
 
 
+
+// 5. ONE-TIME CODES (OTP) AND ONE-TIME LOGIN TOKENS
+//
+// Both are stored as SHA-256 hashes: a dump of these tables (or a backup that
+// leaks) can never be replayed as a credential. They are single-use, expire
+// quickly, and are scoped to one vendor + username + purpose.
+// ─────────────────────────────────────────────────────────────
+
+/** Ensure the user-login policy column exists without re-running unrelated migrations.
+ * Recheck after ALTER because another request may have added it concurrently. Never
+ * silently fall back to an unset vendor policy if the schema cannot be inspected.
+ */
+function bc_ensure_user_login_otp_column(): bool {
+    global $connection_server;
+    if (!$connection_server) return false;
+    static $ready = false;
+    if ($ready) return true;
+    $column = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_vendors LIKE 'user_login_otp_enabled'");
+    if (!$column) {
+        error_log('[DGV-OTP] Could not inspect the vendor login OTP policy column.');
+        return false;
+    }
+    if (mysqli_num_rows($column) === 0) {
+        @mysqli_query($connection_server, "ALTER TABLE sas_vendors ADD COLUMN user_login_otp_enabled TINYINT(1) NULL DEFAULT NULL");
+        $column = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_vendors LIKE 'user_login_otp_enabled'");
+    }
+    $ready = (bool)($column && mysqli_num_rows($column) > 0);
+    if (!$ready) error_log('[DGV-OTP] Could not migrate the vendor login OTP policy column.');
+    return $ready;
+}
+
+/**
+ * Creates the tables backing OTPs and one-time impersonation links.
+ * Called lazily so /web/api/* endpoints work even when the migrations page
+ * has never run on this host.
+ */
+function bc_ensure_security_tables(): void {
+    global $connection_server;
+    if (!$connection_server) return;
+    static $done = false;
+    if ($done) return;
+    $done = true;
+
+    mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_otp_codes (
+        id INT NOT NULL AUTO_INCREMENT,
+        vendor_id INT UNSIGNED NOT NULL,
+        username VARCHAR(225) NOT NULL,
+        purpose VARCHAR(60) NOT NULL,
+        code_hash CHAR(64) NOT NULL,
+        meta TEXT DEFAULT NULL,
+        attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        expires_at DATETIME NOT NULL,
+        used_at DATETIME DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY idx_otp_lookup (vendor_id, username, purpose),
+        KEY idx_otp_expiry (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_rate_limits (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        action VARCHAR(100) NOT NULL,
+        rate_key VARCHAR(150) NOT NULL,
+        attempted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_lookup (action, rate_key, attempted_at)
+    )");
+
+    mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_login_tokens (
+        id INT NOT NULL AUTO_INCREMENT,
+        token_hash CHAR(64) NOT NULL,
+        vendor_id INT UNSIGNED NOT NULL,
+        username VARCHAR(225) NOT NULL,
+        purpose VARCHAR(40) NOT NULL DEFAULT 'impersonate',
+        created_by VARCHAR(225) DEFAULT NULL,
+        ip_address VARCHAR(60) DEFAULT NULL,
+        expires_at DATETIME NOT NULL,
+        used_at DATETIME DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uniq_token_hash (token_hash),
+        KEY idx_token_lookup (vendor_id, username)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    // Registration that has been submitted but not yet proven by an emailed code.
+    // The mobile apps have no reliable cookie session, so the pending account has to live
+    // server-side; the client only ever holds the random token, never the data.
+    mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_registrations_pending (
+        id INT NOT NULL AUTO_INCREMENT,
+        token_hash CHAR(64) NOT NULL,
+        vendor_id INT UNSIGNED NOT NULL,
+        username VARCHAR(225) NOT NULL,
+        email VARCHAR(225) NOT NULL,
+        payload LONGTEXT NOT NULL,
+        attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+        expires_at DATETIME NOT NULL,
+        used_at DATETIME DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uniq_reg_token (token_hash),
+        KEY idx_reg_lookup (vendor_id, username)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    // API-only hosts do not load bc-tables.php; repair the policy column independently.
+    bc_ensure_user_login_otp_column();
+
+    // sas_users.email_verified is also written by /web/api/register.php, which reaches the DB
+    // through bc-connect.php only - bc-tables.php (where the column is normally migrated) is
+    // never loaded on that path. Without this, a fresh host answered the registration INSERT
+    // with "Unknown column 'email_verified'". Existing rows default to 1 so nobody is locked out.
+    $bc_user_column_exists = false;
+    $bc_cols_res = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_users LIKE 'email_verified'");
+    if ($bc_cols_res) {
+        $bc_user_column_exists = (mysqli_num_rows($bc_cols_res) > 0);
+    }
+    if (!$bc_user_column_exists) {
+        @mysqli_query($connection_server, "ALTER TABLE sas_users ADD COLUMN email_verified TINYINT(1) NOT NULL DEFAULT 1");
+    }
+}
+
+/**
+ * Stores a pending registration and emails a 6-digit code for it.
+ *
+ * @return array{token:string, otp:string} token is what the client sends back with the code.
+ */
+function bc_reg_pending_create(int $vendor_id, array $payload, string $purpose = 'register', int $ttl_seconds = 1800): array {
+    global $connection_server;
+    if (!$connection_server) return ['token' => '', 'otp' => ''];
+    bc_ensure_security_tables();
+
+    $username = (string)($payload['username'] ?? '');
+    $email    = (string)($payload['email'] ?? '');
+    if ($username === '' || $email === '') return ['token' => '', 'otp' => ''];
+
+    // Bind the payload to the vendor that created it: a token minted on vendor A must never be
+    // replayable on vendor B's host to create an account from A's submitted data.
+    $payload['vendor_id'] = (int)$vendor_id;
+
+    // One live registration per username: a resubmit supersedes the previous attempt.
+    $username_esc = mysqli_real_escape_string($connection_server, $username);
+    mysqli_query($connection_server, "UPDATE sas_registrations_pending SET used_at=NOW()
+        WHERE vendor_id='" . (int)$vendor_id . "' AND username='$username_esc' AND used_at IS NULL");
+
+    $token = bin2hex(random_bytes(32));
+    $hash  = hash('sha256', $token);
+    $email_esc = mysqli_real_escape_string($connection_server, $email);
+    $payload_json = mysqli_real_escape_string($connection_server, json_encode($payload));
+    $ttl_seconds = max(300, min(3600, $ttl_seconds));
+
+    mysqli_query($connection_server, "INSERT INTO sas_registrations_pending (token_hash, vendor_id, username, email, payload, expires_at)
+        VALUES ('$hash', '" . (int)$vendor_id . "', '$username_esc', '$email_esc', '$payload_json', DATE_ADD(NOW(), INTERVAL $ttl_seconds SECOND))");
+
+    $otp = bc_issue_otp($purpose, $username, $vendor_id, array('email' => $email), 600);
+    return ['token' => $token, 'otp' => $otp];
+}
+
+/** Looks up a live pending registration without consuming it. */
+function bc_reg_pending_get(string $token, string $purpose = 'register'): ?array {
+    global $connection_server;
+    if (!$connection_server) return null;
+    if (!preg_match('/^[a-f0-9]{64}$/i', $token)) return null;
+    bc_ensure_security_tables();
+
+    $hash = hash('sha256', $token);
+    $q = mysqli_query($connection_server, "SELECT * FROM sas_registrations_pending
+        WHERE token_hash='$hash' AND used_at IS NULL AND expires_at > NOW() LIMIT 1");
+    if (!$q || mysqli_num_rows($q) !== 1) return null;
+
+    $row = mysqli_fetch_assoc($q);
+    $payload = json_decode((string)$row['payload'], true);
+    if (!is_array($payload)) return null;
+    $row['payload_decoded'] = $payload;
+    return $row;
+}
+
+/** Re-sends a code for an existing pending registration. */
+function bc_reg_pending_resend(string $token, string $purpose = 'register'): string {
+    global $connection_server;
+    $row = bc_reg_pending_get($token, $purpose);
+    if (!$row) return '';
+    return bc_issue_otp($purpose, (string)$row['username'], (int)$row['vendor_id'], array('email' => $row['email']), 600);
+}
+
+/**
+ * Verifies the code for a pending registration, burns the token and returns the payload.
+ * Returns null on a wrong/expired code so the caller cannot accidentally create the account.
+ */
+function bc_reg_pending_consume(string $token, string $code, string $purpose = 'register', int $max_attempts = 5): ?array {
+    global $connection_server;
+    if (!$connection_server) return null;
+
+    $row = bc_reg_pending_get($token, $purpose);
+    if (!$row) return null;
+    if ((int)$row['attempts'] >= $max_attempts) return null;
+
+    if (!bc_verify_otp($purpose, (string)$row['username'], (int)$row['vendor_id'], $code)) {
+        mysqli_query($connection_server, "UPDATE sas_registrations_pending SET attempts=attempts+1 WHERE id='" . (int)$row['id'] . "'");
+        return null;
+    }
+
+    mysqli_query($connection_server, "UPDATE sas_registrations_pending SET used_at=NOW() WHERE id='" . (int)$row['id'] . "' AND used_at IS NULL");
+    if (mysqli_affected_rows($connection_server) !== 1) return null;
+
+    return $row['payload_decoded'];
+}
+
+/**
+ * Issues a numeric OTP for a purpose and returns the plaintext code.
+ * The plaintext is never stored — only its hash.
+ */
+function bc_issue_otp(string $purpose, string $username, int $vendor_id, array $meta = [], int $ttl_seconds = 600): string {
+    global $connection_server;
+    if (!$connection_server) return '';
+    bc_ensure_security_tables();
+
+    // Invalidate any earlier live code for the same scope: a user can only
+    // have one active code at a time, so an old email cannot be replayed.
+    $purpose_esc  = mysqli_real_escape_string($connection_server, $purpose);
+    $username_esc = mysqli_real_escape_string($connection_server, $username);
+    mysqli_query($connection_server, "UPDATE sas_otp_codes SET used_at=NOW()
+        WHERE vendor_id='" . (int)$vendor_id . "' AND username='$username_esc' AND purpose='$purpose_esc' AND used_at IS NULL");
+
+    $ttl_seconds = max(60, min(1800, $ttl_seconds));
+    $code = generateOTP(6);
+    $hash = hash('sha256', $code);
+    $meta_json = mysqli_real_escape_string($connection_server, json_encode($meta));
+
+    $inserted = mysqli_query($connection_server, "INSERT INTO sas_otp_codes (vendor_id, username, purpose, code_hash, meta, expires_at)
+        VALUES ('" . (int)$vendor_id . "', '$username_esc', '$purpose_esc', '$hash', '$meta_json', DATE_ADD(NOW(), INTERVAL $ttl_seconds SECOND))");
+
+    return $inserted ? $code : '';
+}
+
+/**
+ * Verifies and consumes an OTP. Wrong codes count against a hard attempt cap.
+ */
+function bc_verify_otp(string $purpose, string $username, int $vendor_id, string $code, int $max_attempts = 5): bool {
+    global $connection_server;
+    if (!$connection_server) return false;
+    bc_ensure_security_tables();
+
+    $code = preg_replace('/\D/', '', $code);
+    if (strlen($code) !== 6) return false;
+
+    $purpose_esc  = mysqli_real_escape_string($connection_server, $purpose);
+    $username_esc = mysqli_real_escape_string($connection_server, $username);
+
+    $row = null;
+    $q = mysqli_query($connection_server, "SELECT * FROM sas_otp_codes
+        WHERE vendor_id='" . (int)$vendor_id . "' AND username='$username_esc' AND purpose='$purpose_esc'
+          AND used_at IS NULL AND expires_at > NOW() AND attempts < " . (int)$max_attempts . "
+        ORDER BY id DESC LIMIT 1");
+    if ($q && mysqli_num_rows($q) === 1) {
+        $row = mysqli_fetch_assoc($q);
+    }
+    if (!$row) return false;
+
+    if (!hash_equals((string)$row['code_hash'], hash('sha256', $code))) {
+        mysqli_query($connection_server, "UPDATE sas_otp_codes SET attempts=attempts+1 WHERE id='" . (int)$row['id'] . "'");
+        bc_log_security_event('OTP_FAILED', $purpose, $username, 'Wrong code for OTP id ' . (int)$row['id']);
+        return false;
+    }
+
+    // Consume atomically: only one concurrent request can win.
+    mysqli_query($connection_server, "UPDATE sas_otp_codes SET used_at=NOW() WHERE id='" . (int)$row['id'] . "' AND used_at IS NULL");
+    if (mysqli_affected_rows($connection_server) !== 1) return false;
+
+    return true;
+}
+
+/** Returns the meta payload attached to the last consumed/live OTP, if any. */
+function bc_otp_meta(string $purpose, string $username, int $vendor_id): array {
+    global $connection_server;
+    if (!$connection_server) return [];
+    $purpose_esc  = mysqli_real_escape_string($connection_server, $purpose);
+    $username_esc = mysqli_real_escape_string($connection_server, $username);
+    $q = mysqli_query($connection_server, "SELECT meta FROM sas_otp_codes
+        WHERE vendor_id='" . (int)$vendor_id . "' AND username='$username_esc' AND purpose='$purpose_esc' AND used_at IS NOT NULL
+        ORDER BY id DESC LIMIT 1");
+    if ($q && ($r = mysqli_fetch_assoc($q))) {
+        $decoded = json_decode((string)$r['meta'], true);
+        return is_array($decoded) ? $decoded : [];
+    }
+    return [];
+}
+
+/** Removes expired OTP / token rows; safe to call from cron or a page load. */function bc_cleanup_security_tokens(): void {
+    global $connection_server;
+    if (!$connection_server) return;
+    bc_ensure_security_tables();
+    mysqli_query($connection_server, "DELETE FROM sas_otp_codes WHERE expires_at < DATE_SUB(NOW(), INTERVAL 1 DAY)");
+    mysqli_query($connection_server, "DELETE FROM sas_login_tokens WHERE expires_at < DATE_SUB(NOW(), INTERVAL 1 DAY)");
+}
+
+/**
+ * Mints a one-time login link token. Only the hash is stored, so the URL that
+ * travels through the super-admin's browser cannot be replayed from a log.
+ */
+function bc_create_login_token(string $username, int $vendor_id, string $purpose = 'impersonate', int $ttl_seconds = 120, string $created_by = ''): string {
+    global $connection_server;
+    if (!$connection_server) return '';
+    bc_ensure_security_tables();
+
+    $lookup = mysqli_real_escape_string($connection_server,$username);
+    $uq=mysqli_query($connection_server,"SELECT * FROM sas_users WHERE vendor_id='".(int)$vendor_id."' AND username='$lookup' LIMIT 1");
+    $account=$uq?mysqli_fetch_assoc($uq):null;
+    $token = bc_login_binding_issue('user',$account,$purpose);
+    if($token==='')return '';
+    $hash  = hash('sha256', $token);
+    $username_esc = mysqli_real_escape_string($connection_server, $username);
+    $purpose_esc  = mysqli_real_escape_string($connection_server, $purpose);
+    $created_esc  = mysqli_real_escape_string($connection_server, $created_by);
+    $ip_esc       = mysqli_real_escape_string($connection_server, $_SERVER['REMOTE_ADDR'] ?? '');
+    $ttl_seconds  = max(60, min(900, $ttl_seconds));
+
+    $inserted = mysqli_query($connection_server, "INSERT INTO sas_login_tokens (token_hash, vendor_id, username, purpose, created_by, ip_address, expires_at)
+        VALUES ('$hash', '" . (int)$vendor_id . "', '$username_esc', '$purpose_esc', '$created_esc', '$ip_esc', DATE_ADD(NOW(), INTERVAL $ttl_seconds SECOND))");
+
+    return $inserted ? $token : '';
+}
+
+/**
+ * Mints a one-time token that lets a super admin open a vendor's bc-admin.
+ * Replaces base64(email:base64(password)) in the URL - base64 is transport
+ * encoding, not protection, so that link handed out the vendor password.
+ */
+function bc_create_vendor_login_token(int $vendor_id, string $created_by = ''): string {
+    global $connection_server;
+    if (!$connection_server || $vendor_id <= 0) return '';
+    bc_ensure_security_tables();
+
+    $vq = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='" . (int)$vendor_id . "' LIMIT 1");
+    if (!$vq || mysqli_num_rows($vq) !== 1) return '';
+    $vrow = mysqli_fetch_assoc($vq);
+
+    $token = bc_login_binding_issue('vendor',$vrow,'vendor_admin');
+    if($token==='')return '';
+    $hash  = hash('sha256', $token);
+    $email_esc   = mysqli_real_escape_string($connection_server, (string)$vrow['email']);
+    $created_esc = mysqli_real_escape_string($connection_server, $created_by);
+    $ip_esc      = mysqli_real_escape_string($connection_server, $_SERVER['REMOTE_ADDR'] ?? '');
+
+    $inserted = mysqli_query($connection_server, "INSERT INTO sas_login_tokens (token_hash, vendor_id, username, purpose, created_by, ip_address, expires_at)
+        VALUES ('$hash', '" . (int)$vendor_id . "', '$email_esc', 'vendor_admin', '$created_esc', '$ip_esc', DATE_ADD(NOW(), INTERVAL 120 SECOND))");
+
+    return $inserted ? $token : '';
+}
+
+/** Validates and burns a vendor one-time login token. Returns the sas_vendors row, or null. */
+function bc_consume_vendor_login_token(string $token): ?array {
+    global $connection_server;
+    if (!$connection_server) return null;
+    if (!preg_match('/^[a-f0-9]{64}$/i', $token)) return null;
+    bc_ensure_security_tables();
+
+    $hash = hash('sha256', $token);
+    $q = mysqli_query($connection_server, "SELECT * FROM sas_login_tokens
+        WHERE token_hash='$hash' AND purpose='vendor_admin' AND used_at IS NULL AND expires_at > NOW() LIMIT 1");
+    if (!$q || mysqli_num_rows($q) !== 1) return null;
+    $row = mysqli_fetch_assoc($q);
+
+    mysqli_query($connection_server, "UPDATE sas_login_tokens SET used_at=NOW() WHERE id='" . (int)$row['id'] . "' AND used_at IS NULL");
+    if (mysqli_affected_rows($connection_server) !== 1) return null;
+
+    $vendor_id = (int)$row['vendor_id'];
+    $vq = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vendor_id' LIMIT 1");
+    if (!$vq || mysqli_num_rows($vq) !== 1) return null;
+
+    $vendor=mysqli_fetch_assoc($vq);
+    if(!bc_login_binding_valid($token,'vendor',$vendor,'vendor_admin'))return null;
+    bc_log_security_event('VENDOR_IMPERSONATION_LOGIN', 'vendor_admin', (string)$row['username'], 'By ' . (string)$row['created_by'] . ' from ' . (string)$row['ip_address']);
+    return $vendor;
+}
+
+/**
+ * Validates and burns a one-time login token. Returns the sas_users row, or null.
+ */
+function bc_consume_login_token(string $token, string $purpose = 'impersonate'): ?array {
+    global $connection_server;
+    if (!$connection_server) return null;
+    if (!preg_match('/^[a-f0-9]{64}$/i', $token)) return null;
+    bc_ensure_security_tables();
+
+    $hash        = hash('sha256', $token);
+    $purpose_esc = mysqli_real_escape_string($connection_server, $purpose);
+
+    $q = mysqli_query($connection_server, "SELECT * FROM sas_login_tokens
+        WHERE token_hash='$hash' AND purpose='$purpose_esc' AND used_at IS NULL AND expires_at > NOW() LIMIT 1");
+    if (!$q || mysqli_num_rows($q) !== 1) return null;
+    $row = mysqli_fetch_assoc($q);
+
+    mysqli_query($connection_server, "UPDATE sas_login_tokens SET used_at=NOW() WHERE id='" . (int)$row['id'] . "' AND used_at IS NULL");
+    if (mysqli_affected_rows($connection_server) !== 1) return null;
+
+    $vendor_id = (int)$row['vendor_id'];
+    $username  = mysqli_real_escape_string($connection_server, $row['username']);
+    $u = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' AND username='$username' LIMIT 1");
+    if (!$u || mysqli_num_rows($u) !== 1) return null;
+
+    $user = mysqli_fetch_assoc($u);
+    if(!bc_login_binding_valid($token,'user',$user,$purpose))return null;
+    bc_log_security_event('IMPERSONATION_LOGIN', $purpose, (string)$user['username'], 'By ' . (string)$row['created_by'] . ' from ' . (string)$row['ip_address']);
+    return $user;
+}
+
+/**
+ * Reads a one-time login token without consuming it. Used by the two-step app login, where
+ * the token is a challenge that must survive a wrong OTP so the user can retry.
+ */
+function bc_peek_login_token(string $token, string $purpose = 'user_login'): ?array {
+    global $connection_server;
+    if (!$connection_server) return null;
+    if (!preg_match('/^[a-f0-9]{64}$/i', $token)) return null;
+    bc_ensure_security_tables();
+
+    $hash        = hash('sha256', $token);
+    $purpose_esc = mysqli_real_escape_string($connection_server, $purpose);
+
+    $q = mysqli_query($connection_server, "SELECT * FROM sas_login_tokens
+        WHERE token_hash='$hash' AND purpose='$purpose_esc' AND used_at IS NULL AND expires_at > NOW() LIMIT 1");
+    if (!$q || mysqli_num_rows($q) !== 1) return null;
+    $row=mysqli_fetch_assoc($q);
+    $username=mysqli_real_escape_string($connection_server,(string)$row['username']);
+    $vid=(int)$row['vendor_id'];
+    $uq=mysqli_query($connection_server,"SELECT * FROM sas_users WHERE vendor_id='$vid' AND username='$username' LIMIT 1");
+    $user=$uq?mysqli_fetch_assoc($uq):null;
+    return bc_login_binding_valid($token,'user',$user,$purpose)?$row:null;
+}
+
+/** Marks a peeked login token as used. */
+function bc_burn_login_token(int $token_id): void {
+    global $connection_server;
+    if (!$connection_server || $token_id <= 0) return;
+    mysqli_query($connection_server, "UPDATE sas_login_tokens SET used_at=NOW() WHERE id='" . (int)$token_id . "' AND used_at IS NULL");
+}
+
+/**
+ * PIN verification with per-account throttling. Endpoints that move money must
+ * use this instead of calling verifyUserPIN() directly, otherwise a stolen
+ * session can brute-force the 4-digit PIN in a few hundred requests.
+ */
+function bc_verify_pin_secure(string $pin, array $user_details, string $context = 'transaction'): bool {
+    global $connection_server;
+
+    $username  = (string)($user_details['username'] ?? '');
+    $vendor_id = (int)($user_details['vendor_id'] ?? 0);
+    if ($username === '' || $vendor_id <= 0) return false;
+
+    $action  = 'pin_fail_' . preg_replace('/[^a-z0-9_]/i', '', $context);
+    $rate_key = $vendor_id . ':' . strtolower($username);
+
+    // Only WRONG PINs are counted, so a busy but legitimate user is never locked out.
+    if ($connection_server) {
+        bc_ensure_security_tables();
+        $action_esc = mysqli_real_escape_string($connection_server, $action);
+        $key_esc    = mysqli_real_escape_string($connection_server, $rate_key);
+        $window_start = time() - 300;
+        $q = mysqli_query($connection_server, "SELECT COUNT(*) AS cnt FROM sas_rate_limits
+            WHERE action='$action_esc' AND rate_key='$key_esc' AND attempted_at > FROM_UNIXTIME($window_start)");
+        $cnt = ($q && ($r = mysqli_fetch_assoc($q))) ? (int)$r['cnt'] : 0;
+        if ($cnt >= 5) {
+            bc_log_security_event('PIN_LOCKED', $context, $username, 'Too many wrong PIN attempts');
+            return false;
+        }
+    }
+
+    $ok = verifyUserPIN($pin, $user_details);
+    if (!$ok) {
+        if ($connection_server) {
+            $action_esc = mysqli_real_escape_string($connection_server, $action);
+            $key_esc    = mysqli_real_escape_string($connection_server, $rate_key);
+            mysqli_query($connection_server, "INSERT INTO sas_rate_limits (action, rate_key, attempted_at) VALUES ('$action_esc', '$key_esc', NOW())");
+        }
+        bc_log_security_event('PIN_FAILED', $context, $username, 'Wrong PIN');
+    }
+    return $ok;
+}
+
 // ── Password hashing ─────────────────────────────────────────────────────────────────────────────
 // Passwords are stored with password_hash() (bcrypt). Rows written by older releases hold a bare MD5
 // digest; bc_verify_password() still accepts those so nobody is locked out, and the caller re-saves
@@ -802,18 +1288,18 @@ if (!function_exists('bc_kyc_provider_verify')) {
         }
 
         if (empty($pending) && $manual_required === []) {
-            // Everything this vendor requires is something the provider just proved.
+            // §33: nothing is approved automatically any more. Every required
+            // item has been provided and provider-proved, so the account joins
+            // the admin review queue and waits for a human decision.
             mysqli_query($connection_server, "UPDATE sas_users SET
-                    kyc_status='2',
-                    kyc_approved_date=NOW(),
-                    kyc_reviewed_at=NOW(),
+                    kyc_status='1',
                     kyc_reject_reason=NULL,
                     kyc_refresh_required='0',
                     kyc_submitted_at=COALESCE(kyc_submitted_at, NOW())
                 WHERE id='$user_id' AND vendor_id='$vendor_id'");
-            $out['auto_approved'] = true;
-            $out['kyc_status'] = 2;
-            $out['message'] = 'Identity verified with ' . $who . ' - KYC approved automatically.';
+            $out['auto_approved'] = false;
+            $out['kyc_status'] = 1;
+            $out['message'] = 'Identity verified with ' . $who . '. All required items are complete - your submission is now waiting for admin review.';
             return $out;
         }
 
@@ -828,13 +1314,21 @@ if (!function_exists('bc_kyc_provider_verify')) {
         }
 
         $waiting = $manual_required !== [] ? $manual_required : $pending;
-        mysqli_query($connection_server, "UPDATE sas_users SET
-                kyc_status='1',
-                kyc_submitted_at=COALESCE(kyc_submitted_at, NOW())
-            WHERE id='$user_id' AND vendor_id='$vendor_id'");
-        $out['kyc_status'] = 1;
-        $out['message'] = 'Identity verified with ' . $who . '. Awaiting review for: '
-            . implode(', ', array_map('bc_kyc_check_label', $waiting)) . '.';
+        if (empty($pending)) {
+            // Complete: everything required has been provided; a person reviews it.
+            mysqli_query($connection_server, "UPDATE sas_users SET
+                    kyc_status='1',
+                    kyc_submitted_at=COALESCE(kyc_submitted_at, NOW())
+                WHERE id='$user_id' AND vendor_id='$vendor_id'");
+            $out['kyc_status'] = 1;
+            $out['message'] = 'Identity verified with ' . $who . '. Awaiting review for: '
+                . implode(', ', array_map('bc_kyc_check_label', $waiting)) . '.';
+        } else {
+            // §33: incomplete submissions never enter the review queue.
+            $out['kyc_status'] = $current;
+            $out['message'] = 'Identity verified with ' . $who . '. Still needed before review: '
+                . implode(', ', array_map('bc_kyc_check_label', $pending)) . '.';
+        }
         return $out;
     }
 }
@@ -866,6 +1360,7 @@ if (!function_exists('bc_kyc_effective_statuses')) {
         if (!$q) {
             // Unexpected schema: still collapse duplicates by name rather than return nothing.
             $q = @mysqli_query($connection_server, "SELECT verification_name, status FROM sas_kyc_verifications WHERE vendor_id='$vendor_id'");
+            if (!$q) throw new RuntimeException('KYC checks are unavailable.');
             while ($q && ($r = mysqli_fetch_assoc($q))) {
                 $name = (string)$r['verification_name'];
                 $on = ((int)$r['status'] === 1) ? 1 : 0;
@@ -878,6 +1373,27 @@ if (!function_exists('bc_kyc_effective_statuses')) {
             $out[(string)$r['verification_name']] = ((int)$r['enabled'] === 1) ? 1 : 0;
         }
         return $out;
+    }
+}
+
+
+if (!function_exists('bc_kyc_app_confinement_required')) {
+    /**
+     * §33: must this account be confined to the compliance flow in the App?
+     * True while forced KYC is on, the vendor requires at least one check,
+     * and the account is not approved (kyc_status 2). Under-review accounts
+     * stay confined while they wait for an admin decision.
+     */
+    function bc_kyc_app_confinement_required($user)
+    {
+        global $connection_server;
+        if (!is_array($user) || !($connection_server instanceof mysqli)) throw new RuntimeException('KYC policy is unavailable.');
+        if (bc_kyc_approval_current($user)) return false;
+        $vendor_id = (int)($user['vendor_id'] ?? 0);
+        if ($vendor_id <= 0 || !function_exists('isKYCEnforced')) throw new RuntimeException('KYC policy is unavailable.');
+        if (!isKYCEnforced($vendor_id)) return false;
+        $checks = bc_kyc_enabled_checks($connection_server, $vendor_id);
+        return !empty($checks);
     }
 }
 
@@ -899,6 +1415,61 @@ if (!function_exists('bc_kyc_enabled_checks')) {
 
 // ─── AI KYC Compliance Engine: decision storage & logging ───────────────────────────────────────────
 
+if (!function_exists('bc_kyc_ai_ensure_schema')) {
+    /**
+     * Lazily ensure KYC/KYB AI columns & audit table exist on live installations.
+     */
+    function bc_kyc_ai_ensure_schema($connection_server = null)
+    {
+        static $done = false;
+        if ($connection_server === null && isset($GLOBALS['connection_server'])) {
+            $connection_server = $GLOBALS['connection_server'];
+        }
+        if ($done || !$connection_server) return;
+        $done = true;
+
+        $q_v = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_vendors LIKE 'kyc_ai_enabled'");
+        if ($q_v && mysqli_num_rows($q_v) === 0) {
+            @mysqli_query($connection_server, "ALTER TABLE sas_vendors
+                ADD COLUMN `kyc_ai_enabled` TINYINT(1) NOT NULL DEFAULT 0,
+                ADD COLUMN `kyc_ai_auto_approve` TINYINT(1) NOT NULL DEFAULT 0,
+                ADD COLUMN `kyc_ai_billing` TINYINT(1) NOT NULL DEFAULT 0");
+        }
+
+        $q_u = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_users LIKE 'kyc_ai_status'");
+        if ($q_u && mysqli_num_rows($q_u) === 0) {
+            @mysqli_query($connection_server, "ALTER TABLE sas_users
+                ADD COLUMN `kyc_ai_status` VARCHAR(32) DEFAULT NULL,
+                ADD COLUMN `kyc_ai_reason` TEXT NULL,
+                ADD COLUMN `kyc_ai_confidence` INT NOT NULL DEFAULT 0,
+                ADD COLUMN `kyc_ai_decision` LONGTEXT NULL,
+                ADD COLUMN `kyc_ai_analyzed_at` DATETIME NULL,
+                ADD COLUMN `kyc_ai_tokens_used` INT NOT NULL DEFAULT 0");
+        }
+
+        @mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS `sas_kyc_ai_results` (
+            `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+            `vendor_id` INT NOT NULL DEFAULT 0,
+            `user_id` INT NOT NULL DEFAULT 0,
+            `username` VARCHAR(120) NOT NULL DEFAULT '',
+            `ai_status` VARCHAR(32) NOT NULL DEFAULT '',
+            `kyc_status` TINYINT(1) NOT NULL DEFAULT 0,
+            `decision_reason` TEXT NULL,
+            `confidence` INT NOT NULL DEFAULT 0,
+            `ai_provider` VARCHAR(64) NOT NULL DEFAULT '',
+            `ai_model` VARCHAR(120) NOT NULL DEFAULT '',
+            `tokens_used` INT NOT NULL DEFAULT 0,
+            `billing_markup` INT NOT NULL DEFAULT 0,
+            `total_tokens` INT NOT NULL DEFAULT 0,
+            `billed` TINYINT(1) NOT NULL DEFAULT 0,
+            `results_json` LONGTEXT NULL,
+            `duration_ms` INT NOT NULL DEFAULT 0,
+            `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            KEY `idx_vendor_user_status` (`vendor_id`, `user_id`, `ai_status`, `id`)
+        )");
+    }
+}
+
 if (!function_exists('bc_kyc_ai_store_result')) {
     /**
      * Store an AI KYC analysis result on the user row and optionally apply the decision.
@@ -912,6 +1483,7 @@ if (!function_exists('bc_kyc_ai_store_result')) {
      */
     function bc_kyc_ai_store_result($connection_server, $user_id, $vendor_id, $analysis, $auto_apply = false)
     {
+        bc_kyc_ai_ensure_schema($connection_server);
         $decision = $analysis['decision'] ?? [];
         $ai_status = $decision['status'] ?? 'error';
         $reason = $decision['reason'] ?? '';
@@ -1010,6 +1582,7 @@ if (!function_exists('bc_kyc_ai_get_decision')) {
      */
     function bc_kyc_ai_get_decision($connection_server, $user_id)
     {
+        bc_kyc_ai_ensure_schema($connection_server);
         $q = mysqli_query($connection_server, "SELECT kyc_ai_status, kyc_ai_reason, kyc_ai_confidence, kyc_ai_decision, kyc_ai_analyzed_at, kyc_ai_tokens_used FROM sas_users WHERE id='$user_id' LIMIT 1");
         if (!$q) return null;
         $row = mysqli_fetch_assoc($q);
@@ -1080,4 +1653,105 @@ if (!function_exists('bc_kyc_ai_check_satisfied')) {
     }
 }
 
+if (!function_exists('bc_kyb_ai_store_report')) {
+    /**
+     * Persist an AI KYB compliance review report & document rating for admin inspection.
+     */
+    function bc_kyb_ai_store_report($connection_server, int $user_id, int $vendor_id, string $username, array $report): bool
+    {
+        bc_kyc_ai_ensure_schema($connection_server);
+        $ai_status = (string)($report['ai_status'] ?? 'kyb_review');
+        if (strpos($ai_status, 'kyb_') !== 0) $ai_status = 'kyb_' . $ai_status;
+        $reason = (string)($report['reason'] ?? '');
+        $confidence = (int)($report['confidence'] ?? ($report['rating'] ?? 0));
+        $payload = json_encode($report, JSON_UNESCAPED_UNICODE);
 
+        $ok = @mysqli_query($connection_server, "INSERT INTO sas_kyc_ai_results (
+            vendor_id, user_id, username, ai_status, kyc_status, decision_reason, confidence,
+            ai_provider, ai_model, tokens_used, billing_markup, total_tokens, billed,
+            results_json, duration_ms
+        ) VALUES (
+            '" . (int)$vendor_id . "', '" . (int)$user_id . "',
+            '" . mysqli_real_escape_string($connection_server, $username) . "',
+            '" . mysqli_real_escape_string($connection_server, $ai_status) . "',
+            0,
+            '" . mysqli_real_escape_string($connection_server, $reason) . "',
+            '" . (int)$confidence . "',
+            '" . mysqli_real_escape_string($connection_server, (string)($report['provider'] ?? '')) . "',
+            '" . mysqli_real_escape_string($connection_server, (string)($report['model'] ?? '')) . "',
+            '" . (int)($report['tokens_used'] ?? 0) . "',
+            0, '" . (int)($report['tokens_used'] ?? 0) . "', 0,
+            '" . mysqli_real_escape_string($connection_server, (string)$payload) . "',
+            '" . (int)($report['duration_ms'] ?? 0) . "'
+        )");
+        return (bool)$ok;
+    }
+}
+
+if (!function_exists('bc_kyb_ai_get_report')) {
+    /**
+     * Fetch the latest AI KYB compliance review report for an applicant.
+     */
+    function bc_kyb_ai_get_report($connection_server, int $user_id, int $vendor_id): ?array
+    {
+        bc_kyc_ai_ensure_schema($connection_server);
+        $q = @mysqli_query($connection_server, "SELECT ai_status, decision_reason, confidence, ai_provider, ai_model, results_json, created_at
+            FROM sas_kyc_ai_results
+            WHERE user_id='" . (int)$user_id . "' AND vendor_id='" . (int)$vendor_id . "' AND ai_status LIKE 'kyb_%'
+            ORDER BY id DESC LIMIT 1");
+        if (!$q) return null;
+        $row = mysqli_fetch_assoc($q);
+        if (!$row) return null;
+        $decoded = json_decode((string)($row['results_json'] ?? ''), true);
+        if (!is_array($decoded)) $decoded = [];
+        $decoded['ai_status'] = $decoded['ai_status'] ?? $row['ai_status'];
+        $decoded['reason'] = $decoded['reason'] ?? ($row['decision_reason'] ?? '');
+        $decoded['confidence'] = (int)($decoded['confidence'] ?? ($row['confidence'] ?? 0));
+        $decoded['analyzed_at'] = $decoded['analyzed_at'] ?? ($row['created_at'] ?? '');
+        return $decoded;
+    }
+}
+
+// ─────────────────────────────────────────────────────────────
+
+// ───────────────────────── shared migration gate (§45) ─────────────────────────
+// bc-config.php (web), bc-admin-config.php and bc-spadmin-config.php share ONE
+// session + database marker for "schema migrations are done". They used to each
+// demand a different session value ('6.9.11-ai' vs '6.9.1' vs '2026.10.25-2'),
+// so crossing between the web console and the back offices re-ran the
+// 500+-statement migration file on every switch — a major page-load cost.
+// bc-tables.php keeps its own BC_TABLES_VERSION gate for real schema changes;
+// this layer only decides whether including it can be skipped entirely.
+if (!function_exists('bc_migration_versions')) {
+    function bc_migration_versions() {
+        return array('6.9.11-ai', '6.9.11-ai-login-otp-1');
+    }
+}
+if (!function_exists('bc_migrations_current')) {
+    /** True when this deployment's migrations already ran (session or DB stamp). */
+    function bc_migrations_current() {
+        $versions = bc_migration_versions();
+        if (isset($_SESSION['migrations_completed_version']) && in_array((string)$_SESSION['migrations_completed_version'], $versions, true)) {
+            return true;
+        }
+        global $connection_server;
+        if ($connection_server instanceof mysqli) {
+            $q = @mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='system_migration_version' LIMIT 1");
+            $v = ($q && ($r = mysqli_fetch_assoc($q))) ? (string)$r['option_value'] : '';
+            if (in_array($v, $versions, true)) {
+                $_SESSION['migrations_completed_version'] = '6.9.11-ai';
+                return true;
+            }
+        }
+        return false;
+    }
+}
+if (!function_exists('bc_migrations_mark_done')) {
+    function bc_migrations_mark_done() {
+        $_SESSION['migrations_completed_version'] = '6.9.11-ai';
+        global $connection_server;
+        if ($connection_server instanceof mysqli) {
+            @mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('system_migration_version', '6.9.11-ai') ON DUPLICATE KEY UPDATE option_value='6.9.11-ai'");
+        }
+    }
+}

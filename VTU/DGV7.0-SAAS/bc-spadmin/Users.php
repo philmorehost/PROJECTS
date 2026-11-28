@@ -1,4 +1,8 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
+header('Cache-Control: no-store, private');
+require_once __DIR__ . '/../func/bc-user-action-confirm.php';
     include("../func/bc-spadmin-config.php");
 
     // PHP 8.3 Stability: Fallback for undefined keys
@@ -18,7 +22,7 @@
         if($status != 'all') $where[] = "u.status='$status'";
         if($vid > 0) $where[] = "u.vendor_id='$vid'";
         if($where) $sql .= " WHERE " . implode(" AND ", $where);
-        
+
         $result = mysqli_query($connection_server, $sql);
         $sn = 1;
         while($row = mysqli_fetch_assoc($result)){
@@ -49,6 +53,73 @@
         exit();
     }
 
+    // §33/§10: user account actions (status / API status / permanent delete /
+    // "login as user") are POST + CSRF + step-up only. Activations, API
+    // enablement, deletes and impersonation need Security PIN +
+    // authenticator/email code for every action, including API disable.
+    $sec33_gate_ok = false;
+    if (isset($_POST['sec33_user_action']) || isset($_POST['sec33_send_code'])) {
+        $mode = (string)($_POST['sec33_user_action'] ?? '');
+        $status = (string)($_POST['sec33_status'] ?? '');
+        if (!in_array($mode, ['status', 'api', 'log', 'permanent'], true)
+            || ($mode === 'status' && !in_array($status, ['1', '2', '3'], true))
+            || ($mode === 'api' && !in_array($status, ['1', '2'], true))) {
+            http_response_code(400); exit('Invalid user action.');
+        }
+    }
+    if (isset($_POST['sec33_send_code'])) {
+        if (!function_exists('bc_validate_csrf')) { http_response_code(503); exit('Verification is unavailable.'); }
+        bc_validate_csrf();
+        try{$channels=bc_action_channels('sas_super_admin',$get_logged_spadmin_details);}catch(Throwable $e){$channels=['email'=>false];}
+        $sec33_send_err = !empty($channels['email']) && function_exists('bc_stepup_send_email_otp')
+            ? bc_stepup_send_email_otp(0, (string)$get_logged_spadmin_details['email'], (string)$get_logged_spadmin_details['email'], 'user_account_action', 'User Account Action')
+            : 'Verification is unavailable.';
+        bc_user_action_otp_ajax($sec33_send_err);
+        $_SESSION["product_purchase_response"] = $sec33_send_err === '' ? "Verification code sent to your email." : "Error: $sec33_send_err";
+        header("Location: " . bc_user_action_confirmation_url($_POST));
+        exit();
+    }
+    if (isset($_POST['sec33_user_action'])) {
+        if (!function_exists('bc_validate_csrf')) { http_response_code(503); exit('Verification is unavailable.'); }
+        bc_validate_csrf();
+        $sec33_mode = (string)$_POST['sec33_user_action'];
+        $sec33_status = (string)($_POST['sec33_status'] ?? '');
+        $sec33_factor = (string)($_POST['sec_factor'] ?? '');
+        $sec33_input = ['pin' => (string)($_POST['sec_pin'] ?? ''), 'otp_code' => $sec33_factor, 'totp_code' => $sec33_factor, 'factor_method'=>(string)($_POST['factor_method']??'auto')];
+        $sec33_err = function_exists('bc_stepup_spadmin_verify')
+            ? bc_stepup_spadmin_verify($get_logged_spadmin_details, $sec33_input, 'user_account_action')
+            : 'Verification is unavailable.';
+        if ($sec33_err !== '') {
+            $_SESSION["product_purchase_response"] = "Error: " . $sec33_err;
+            header("Location: " . bc_user_action_confirmation_url($_POST));
+            exit();
+        }
+        unset($_GET['account-status'], $_GET['account-api-status'], $_GET['account-log'], $_GET['login-as']);
+        unset($_POST['permanent-delete-user']); // Only the verified permanent mode may set this.
+        $sec33_gate_ok = true;
+        $GLOBALS['sec33_verified'] = true;
+        if (function_exists('bc_sec_audit')) bc_sec_audit(0, 'spadmin', (string)$get_logged_spadmin_details['email'], 'user_' . $sec33_mode . '_action', 'user:' . (string)($_POST['account-username'] ?? ''), $sec33_mode . ' ' . $sec33_status);
+        if ($sec33_mode === 'status') {
+            $_GET['account-status'] = $sec33_status;
+            $_GET['account-username'] = $_POST['account-username'] ?? '';
+            $_GET['vid'] = $_POST['vid'] ?? '';
+        } elseif ($sec33_mode === 'api') {
+            $_GET['account-api-status'] = $sec33_status;
+            $_GET['account-user-id'] = $_POST['account-user-id'] ?? '';
+            $_GET['account-username'] = $_POST['account-username'] ?? '';
+            $_GET['vid'] = $_POST['vid'] ?? '';
+        } elseif ($sec33_mode === 'log') {
+            $_GET['login-as'] = $_POST['account-user-id'] ?? '';
+        } elseif ($sec33_mode === 'permanent') {
+            $_POST['permanent-delete-user'] = '1';
+        }
+    }
+    if (!$sec33_gate_ok && (isset($_GET["account-status"]) || isset($_GET["account-api-status"]) || isset($_GET["login-as"]))) {
+        $_SESSION["product_purchase_response"] = "Error: that action now needs the secure confirmation form (PIN + authenticator code).";
+        header("Location: Users.php");
+        exit();
+    }
+
     // Action Handler
     if(isset($_GET["account-status"]) || isset($_GET["account-api-status"])){
         $status = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["account-status"] ?? $_GET["account-api-status"])));
@@ -56,18 +127,35 @@
         $vid = (int)$_GET["vid"];
         $column = isset($_GET["account-status"]) ? "status" : "api_status";
 
-        if(mysqli_query($connection_server, "UPDATE sas_users SET $column='$status' WHERE vendor_id='$vid' && username='$account_user'")){
-            $_SESSION["product_purchase_response"] = "User ".ucwords($account_user)." updated successfully";
+        $api_error='';
+        if ($column === 'api_status') {
+            require_once __DIR__ . '/../func/bc-user-api-status.php';
+            $saved=bc_user_api_status_save($connection_server,$vid,(int)($_GET['account-user-id']??0),$_GET['account-username']??'',$status,$api_error);
+        } else {
+            $saved=mysqli_query($connection_server, "UPDATE sas_users SET $column='$status' WHERE vendor_id='$vid' && username='$account_user'");
+        }
+        if($saved){
+            $_SESSION["product_purchase_response"] = $column === 'api_status' ? "API status confirmed saved. Existing KYC, tenant service and API-key expiry policies still apply." : "User ".ucwords($account_user)." updated successfully";
+        } else {
+            $_SESSION["product_purchase_response"] = "Error: ".($api_error !== '' ? $api_error : "User update failed. Please try again.");
         }
         header("Location: Users.php" . (isset($_GET['vid']) && is_numeric($_GET['vid']) ? "?vid=".(int)$_GET['vid'] : ""));
         exit();
     }
 
     if(isset($_POST["permanent-delete-user"])){
+        // §33: permanent deletion only via the step-up gate above.
+        if (empty($GLOBALS['sec33_verified'])) {
+            $_SESSION["product_purchase_response"] = "Error: permanent deletion needs the secure confirmation form (PIN + authenticator code).";
+            header("Location: Users.php");
+            exit();
+        }
         $account_user = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["account-username"])));
         $vid = (int)$_POST["vid"];
-        if(mysqli_query($connection_server, "DELETE FROM sas_users WHERE vendor_id='$vid' && username='$account_user' && status='3'")){
+        if(mysqli_query($connection_server, "DELETE FROM sas_users WHERE vendor_id='$vid' && username='$account_user' && status='3'") && mysqli_affected_rows($connection_server) > 0){
             $_SESSION["product_purchase_response"] = "User permanently deleted";
+        } else {
+            $_SESSION["product_purchase_response"] = "Error: user was not deleted. Archive the account first and try again.";
         }
         header("Location: Users.php?vid=".$vid);
         exit();
@@ -76,7 +164,7 @@
     // Login as User Redirect Logic
     if(isset($_GET["login-as"]) && is_numeric($_GET["login-as"])){
         $uid = (int)$_GET["login-as"];
-        $q = mysqli_query($connection_server, "SELECT u.username, v.website_url FROM sas_users u JOIN sas_vendors v ON u.vendor_id = v.id WHERE u.id='$uid' LIMIT 1");
+        $q = mysqli_query($connection_server, "SELECT u.username, u.vendor_id, v.website_url FROM sas_users u JOIN sas_vendors v ON u.vendor_id = v.id WHERE u.id='$uid' LIMIT 1");
         if($r = mysqli_fetch_assoc($q)){
             // Always hand the one-time login token over HTTPS, and keep only the host. Older rows store
             // website_url with an "http://" prefix, which used to put the impersonated session - and the
@@ -90,50 +178,48 @@
                 header("Location: Users.php");
                 exit();
             }
-            
-            // Generate a secure one-time login token
-            $token = bin2hex(random_bytes(16));
-            mysqli_query($connection_server, "UPDATE sas_users SET failed_pin_count=failed_pin_count+1, last_failed_pin=NOW() WHERE id='$uid'"); // Reuse column temporarily as token or use a real token table
-            // For now, use the same mechanism as bc-admin -> bc-spadmin but in reverse
-            // We'll redirect to the vendor's dashboard with a special param
-            header("Location: https://".$target_url."/web/Login.php?logAsUser=".rawurlencode($r['username'])."&auth=".md5($r['username'].date('Ymd')."SUPER_ADMIN_SECRET"));
+
+            // Generate a secure one-time login token. The previous link carried
+            // md5(username + YYYYMMDD + "SUPER_ADMIN_SECRET"), which anyone who saw the source or a
+            // single logged URL could recompute for any account, for the rest of the day. The token
+            // below is random, single-use and expires in two minutes; only its SHA-256 is stored.
+            $one_time_token = bc_create_login_token($r['username'], (int)$r['vendor_id'], 'impersonate', 120, (string)($get_logged_spadmin_details['email'] ?? 'superadmin'));
+            if ($one_time_token === '') {
+                $_SESSION["product_purchase_response"] = "Could not create a secure login link. Please try again.";
+                header("Location: Users.php");
+                exit();
+            }
+            header("Location: https://".$target_url."/web/Login.php?logAsToken=".rawurlencode($one_time_token));
             exit();
         }
     }
 ?>
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <title>Users Management | Super Admin</title>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
+<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Users Management | Super Admin", array("area" => "spadmin"));
+?>
+<style data-pkx="page-redesign">
+/* Modern fintech redesign layer (2026-11) */
+.pk-app__wrap .card{border-radius:20px}
+.pk-app__wrap .card-header{background:linear-gradient(135deg,color-mix(in srgb,var(--brand) 10%,var(--surface)),var(--surface));font-weight:800}
+.pk-app__wrap .table thead th{letter-spacing:.04em;text-transform:uppercase;font-size:.72rem}
+.pk-app__wrap .form-control,.pk-app__wrap .form-select{border-radius:12px}
+.pk-app__wrap .form-label{letter-spacing:.05em}
+.pk-app__wrap .btn{border-radius:12px;font-weight:700}
+.pk-app__wrap .badge{border-radius:999px}
+.pk-app__wrap .nav-pills .nav-link{border-radius:999px;font-weight:700}
+.pk-app__wrap .modal-content{border-radius:20px;overflow:hidden}
 
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
-</head>
-<body>
-    <?php include("../func/bc-spadmin-header.php"); ?>
-
-    <div class="pagetitle">
-      <h1>PLATFORM USERS</h1>
-      <nav>
-        <ol class="breadcrumb">
-          <li class="breadcrumb-item"><a href="Dashboard.php">Home</a></li>
-          <li class="breadcrumb-item active">Users</li>
-        </ol>
-      </nav>
-    </div>
+.pk-app__wrap .avatar,.pk-app__wrap .user-avatar{box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+</style>
+<link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
+<?php bc_adm_sidebar(array("area" => "spadmin")); ?>
+<?php bc_adm_topbar(array("area" => "spadmin", "title" => "PLATFORM USERS", "crumb" => "Home / Users")); ?>
 
     <section class="section dashboard">
       <?php
           $vid_filter = isset($_GET["vid"]) ? (int)$_GET["vid"] : 0;
           $stats_vendor_stmt = ($vid_filter > 0) ? " WHERE vendor_id='$vid_filter'" : "";
-          $stats_q = mysqli_query($connection_server, "SELECT 
+          $stats_q = mysqli_query($connection_server, "SELECT
               COUNT(*) as total,
               COALESCE(SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END), 0) as active,
               COALESCE(SUM(CASE WHEN status = 2 THEN 1 ELSE 0 END), 0) as blocked,
@@ -291,7 +377,7 @@
         const urlParams = new URLSearchParams(window.location.search);
         const vid = urlParams.get('vid');
         if(vid) document.getElementById("user-vendor-filter").value = vid;
-        
+
         fetchUsers(1);
 
         let searchTimeout = null;
@@ -306,7 +392,7 @@
         const status = document.getElementById("user-status-filter").value;
         const vid = document.getElementById("user-vendor-filter").value;
         const body = document.getElementById("user-table-body");
-        
+
         document.getElementById("export-vid").value = vid;
 
         body.innerHTML = `<tr><td colspan="6" class="text-center py-5"><div class="spinner-border text-primary"></div></td></tr>`;
@@ -337,7 +423,7 @@
         users.forEach((u, i) => {
             const sn = ((currentPage - 1) * 10) + (i + 1);
             const statusBadge = (u.status == '1') ? '<span class="badge bg-success">Active</span>' : (u.status == '2' ? '<span class="badge bg-warning">Blocked</span>' : '<span class="badge bg-danger">Deleted</span>');
-            
+
             html += `
                 <tr>
                     <td class="ps-4 fw-bold">${sn}</td>
@@ -362,7 +448,7 @@
                             <button class="btn btn-sm btn-light border dropdown-toggle" data-bs-toggle="dropdown">Manage</button>
                             <ul class="dropdown-menu dropdown-menu-end shadow border-0">
                                 <li><a class="dropdown-item py-2" href="UserEdit.php?userID=${u.id}"><i class="bi bi-pencil me-2 text-primary"></i> Edit Profile</a></li>
-                                <li><a class="dropdown-item py-2" href="Users.php?login-as=${u.id}"><i class="bi bi-box-arrow-in-right me-2 text-info"></i> Login as User</a></li>
+                                <li><button class="dropdown-item py-2" onclick="sec33OpenUserModal('log', '', '${u.id}', '${u.username}', '${u.vid}', 'Login as User?', 'Login as @${u.username}? Security PIN + verification code required. Audited.', 'Yes, login')"><i class="bi bi-box-arrow-in-right me-2 text-info"></i> Login as User</button></li>
                                 <li><a class="dropdown-item py-2" href="UserTransactions.php?searchq=${u.username}&vid=${u.vid}"><i class="bi bi-list-ul me-2 text-dark"></i> View Transactions</a></li>
                                 <li><a class="dropdown-item py-2" href="ShareFund.php?target=user&username=${u.username}&vid=${u.vid}"><i class="bi bi-plus-circle me-2 text-success"></i> Fund Wallet</a></li>
                                 <li><hr class="dropdown-divider"></li>
@@ -384,7 +470,7 @@
         let html = '';
         if (p.current_page > 1) html += `<button class="btn btn-outline-primary btn-sm" onclick="fetchUsers(${p.current_page - 1})">Prev</button>`;
         for (let i = 1; i <= p.total_pages; i++) {
-            if(i > 5 && i < p.total_pages) continue; 
+            if(i > 5 && i < p.total_pages) continue;
             html += `<button class="btn btn-sm ${i === p.current_page ? 'btn-primary' : 'btn-outline-primary'}" onclick="fetchUsers(${i})">${i}</button>`;
         }
         if (p.current_page < p.total_pages) html += `<button class="btn btn-outline-primary btn-sm" onclick="fetchUsers(${p.current_page + 1})">Next</button>`;
@@ -399,42 +485,37 @@
     }
 
     function updateStatus(status, user, vid) {
-        Swal.fire({
-            title: 'Change Account Status?',
-            text: `Are you sure you want to update status for @${user}?`,
-            icon: 'warning',
-            showCancelButton: true,
-            confirmButtonText: 'Yes, update'
-        }).then((result) => {
-            if (result.isConfirmed) window.location.href = `Users.php?account-status=${status}&account-username=${user}&vid=${vid}`;
-        });
+        sec33OpenUserModal('status', status, '', user, vid, 'Change Account Status?', `Update status for @${user}? Security PIN + verification code required. Audited.`, 'Yes, update');
     }
 
     function updateAPI(user, vid, enabled) {
         const status = enabled ? 1 : 2;
-        window.location.href = `Users.php?account-api-status=${status}&account-username=${user}&vid=${vid}`;
+        sec33OpenUserModal('api', String(status), '', user, vid, (enabled ? 'Enable' : 'Disable') + ' API?', `Change API access for @${user}? Security PIN + verification code required. Audited.`, 'Confirm');
     }
 
     function permanentlyDelete(user, vid) {
-        Swal.fire({
-            title: 'PERMANENT DELETE?',
-            text: `This will erase @${user} from the database forever!`,
-            icon: 'error',
-            showCancelButton: true,
-            confirmButtonColor: '#d33',
-            confirmButtonText: 'YES, DELETE FOREVER'
-        }).then((result) => {
-            if (result.isConfirmed) {
-                const form = document.createElement('form');
-                form.method = 'POST';
-                form.innerHTML = `<input type="hidden" name="permanent-delete-user" value="1"><input type="hidden" name="account-username" value="${user}"><input type="hidden" name="vid" value="${vid}">`;
-                document.body.appendChild(form);
-                form.submit();
-            }
-        });
+        sec33OpenUserModal('permanent', '', '', user, vid, 'PERMANENT DELETE?', `This will erase @${user} from the database forever! Security PIN + verification code required. Audited.`, 'YES, DELETE FOREVER');
     }
     </script>
 
-    <?php include("../func/bc-spadmin-footer.php"); ?>
-</body>
-</html>
+
+
+
+
+    <script>
+    function sec33OpenUserModal(mode, status, id, username, vid, title, text, btn) {
+        // A full document avoids modal clipping, unsupported dialog APIs and stale shell CSS.
+        const query = new URLSearchParams({ mode: mode, status: status || '', id: id || '', username: username || '', vid: vid || '' });
+        window.location.assign('UserAction.php?' + query.toString());
+    }
+
+    <?php $sec33_draft = $_SESSION['sec33_user_draft'] ?? null; unset($_SESSION['sec33_user_draft']); ?>
+    const sec33Draft = <?php echo json_encode($sec33_draft, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+    if (sec33Draft) {
+        sec33OpenUserModal(sec33Draft.sec33_user_action, sec33Draft.sec33_status,
+            sec33Draft['account-user-id'], sec33Draft['account-username'], sec33Draft.vid,
+            'Verify user action', 'Confirm ' + sec33Draft.sec33_user_action + ' for @' + sec33Draft['account-username'] + '. Enter your Security PIN and verification code.', 'Confirm');
+    }
+    </script>
+
+<?php bc_adm_foot(array("area" => "spadmin")); ?>

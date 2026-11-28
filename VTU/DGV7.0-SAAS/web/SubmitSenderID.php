@@ -1,4 +1,6 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../func/bc-secure-session.php';
+ bc_secure_session_start();
 include("../func/bc-config.php");
 
 // ── Trivial / banned one-liner messages ────────────────────────────────────
@@ -40,7 +42,8 @@ function isTrivialMessage($msg)
 
 // ── Auto-submit function to upstream API ─────────────────────────────────────
 function auto_submit_sender_id_to_api($connection_server, $vendor_id, $s_id, $s_msg) {
-    $log_file = $_SERVER['DOCUMENT_ROOT'] . '/sender_id_debug.log';
+    // SECURITY: this used to append to /sender_id_debug.log in the document root, which was
+    // downloadable and contained provider responses. Keep diagnostics in the server error log only.
     $log_data = date('Y-m-d H:i:s') . " - Submitting SenderID '$s_id' for Vendor '$vendor_id'\n";
 
     // PhilmoreSMS
@@ -57,8 +60,8 @@ function auto_submit_sender_id_to_api($connection_server, $vendor_id, $s_id, $s_
             curl_setopt($pms_ch, CURLOPT_POSTFIELDS, $pms_post);
             curl_setopt($pms_ch, CURLOPT_RETURNTRANSFER, true);
             curl_setopt($pms_ch, CURLOPT_TIMEOUT, 15);
-            curl_setopt($pms_ch, CURLOPT_SSL_VERIFYHOST, false);
-            curl_setopt($pms_ch, CURLOPT_SSL_VERIFYPEER, false);
+            curl_setopt($pms_ch, CURLOPT_SSL_VERIFYHOST, 2);
+            curl_setopt($pms_ch, CURLOPT_SSL_VERIFYPEER, true);
             curl_setopt($pms_ch, CURLOPT_HTTPHEADER, array('Content-Type: application/x-www-form-urlencoded'));
             $response = curl_exec($pms_ch);
             $err = curl_error($pms_ch);
@@ -88,8 +91,8 @@ function auto_submit_sender_id_to_api($connection_server, $vendor_id, $s_id, $s_
             curl_setopt($kudi_ch, CURLOPT_POSTFIELDS, $kudi_post);
             curl_setopt($kudi_ch, CURLOPT_RETURNTRANSFER, true);
             curl_setopt($kudi_ch, CURLOPT_TIMEOUT, 15);
-            curl_setopt($kudi_ch, CURLOPT_SSL_VERIFYHOST, false);
-            curl_setopt($kudi_ch, CURLOPT_SSL_VERIFYPEER, false);
+            curl_setopt($kudi_ch, CURLOPT_SSL_VERIFYHOST, 2);
+            curl_setopt($kudi_ch, CURLOPT_SSL_VERIFYPEER, true);
             curl_setopt($kudi_ch, CURLOPT_HTTPHEADER, array('Content-Type: application/x-www-form-urlencoded'));
             $response = curl_exec($kudi_ch);
             $err = curl_error($kudi_ch);
@@ -104,7 +107,7 @@ function auto_submit_sender_id_to_api($connection_server, $vendor_id, $s_id, $s_
         $log_data .= "KudiSMS not active or not found in sas_apis for this vendor.\n";
     }
     
-    file_put_contents($log_file, $log_data . "\n", FILE_APPEND);
+    if (!empty($log_data)) { error_log('[SENDERID] ' . str_replace("\n", ' | ', trim($log_data))); }
 }
 
 // ── Handle Edit Sender ID (user — only Pending/Rejected) ──────────────────
@@ -201,49 +204,14 @@ if (isset($_POST["submit-sender-id"])) {
 }
 
 ?>
-<!DOCTYPE html>
+<?php
+// Plate app shell: one shared chrome for the signed-in console.
+include_once(__DIR__ . "/../func/bc-plate-app.php");
+bc_app_head("Sender ID | " . ($get_all_site_details["site_title"]));
+?>
 
-<head>
-    <title>Sender ID | <?php echo $get_all_site_details["site_title"]; ?></title>
-    <meta charset="UTF-8" />
-    <meta name="description" content="<?php echo substr($get_all_site_details["site_desc"], 0, 160); ?>" />
-    <meta http-equiv="Content-Type" content="text/html; " />
-    <meta name="theme-color" content="black" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="stylesheet" href="<?php echo $css_style_template_location; ?>">
-    <link rel="stylesheet" href="/cssfile/bc-style.css">
-    <meta name="author" content="Philmore Codes">
-    <meta name="dc.creator" content="Philmore Codes">
-
-    <!-- Google Fonts -->
-    <link href="https://fonts.gstatic.com" rel="preconnect">
-    <link
-        href="https://fonts.googleapis.com/css?family=Open+Sans:300,300i,400,400i,600,600i,700,700i|Nunito:300,300i,400,400i,600,600i,700,700i|Poppins:300,300i,400,400i,500,500i,600,600i,700,700i"
-        rel="stylesheet">
-
-    <!-- Vendor CSS Files -->
-    <link href="../assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="../assets-2/vendor/boxicons/css/boxicons.min.css" rel="stylesheet">
-    <link href="../assets-2/vendor/remixicon/remixicon.css" rel="stylesheet">
-
-    <!-- Template Main CSS File -->
-    <link href="../assets-2/css/style.css" rel="stylesheet">
-
-</head>
-
-<body>
-    <?php include("../func/bc-header.php"); ?>
-
-    <div class="pagetitle">
-        <h1>SUBMIT SENDER ID</h1>
-        <nav>
-            <ol class="breadcrumb">
-                <li class="breadcrumb-item"><a href="#">Home</a></li>
-                <li class="breadcrumb-item active">Submit Sender ID</li>
-            </ol>
-        </nav>
-    </div><!-- End Page Title -->
+<?php bc_app_sidebar(); ?>
+<?php bc_app_topbar(array("title" => "SUBMIT SENDER ID", "crumb" => "Home / Submit Sender ID")); ?><!-- End Page Title -->
 
     <section class="section dashboard">
         <?php include("../func/service-header.php"); ?>
@@ -417,8 +385,6 @@ if (isset($_POST["submit-sender-id"])) {
         </div>
     </div>
 
-    <?php include("../func/bc-footer.php"); ?>
-
     <script>
         function openEditModal(senderId, sampleMsg) {
             document.getElementById('edit-sender-id-display').value = senderId.toUpperCase();
@@ -442,7 +408,4 @@ if (isset($_POST["submit-sender-id"])) {
             updateCounter('new-sample-msg', 'new-msg-counter');
         });
     </script>
-
-</body>
-
-</html>
+	<?php bc_app_foot(); ?>

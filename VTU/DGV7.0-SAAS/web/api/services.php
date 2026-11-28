@@ -1,4 +1,6 @@
-<?php session_start();
+<?php
+require_once __DIR__ . '/../../func/bc-secure-session.php';
+ bc_secure_session_start();
 header("Content-Type: application/json");
 include_once("../../func/bc-connect.php");
 
@@ -7,14 +9,14 @@ if (empty($input)) {
     $input = $_REQUEST;
 }
 
-$api_key = mysqli_real_escape_string($connection_server, trim(strip_tags($input["api_key"] ?? '')));
+$vendor_id = resolveVendorID();
+$api_key = mysqli_real_escape_string($connection_server, bc_fintech_api_credential(trim(strip_tags($input["api_key"] ?? '')), $vendor_id));
 
 if (empty($api_key)) {
     echo json_encode(["status" => "error", "message" => "API Key is required"]);
     exit;
 }
 
-$vendor_id = resolveVendorID();
 $get_vendor = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vendor_id' AND status=1 LIMIT 1"));
 if (!$get_vendor) {
     echo json_encode(["status" => "error", "message" => "Vendor not found"]);
@@ -27,6 +29,10 @@ if (mysqli_num_rows($check_user) != 1) {
     exit;
 }
 $user = mysqli_fetch_assoc($check_user);
+if ((int)($user['status'] ?? 0) !== 1 || !empty($user['is_blocked'])) {
+    echo json_encode(["status" => "error", "message" => "Account is not active"]);
+    exit;
+}
 $acc_level = $user['account_level'];
 $acc_table = [1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values"][$acc_level];
 
@@ -35,7 +41,8 @@ $all_possible_services = [
     'data', 'airtime', 'cable', 'electric', 'betting', 'exam', 'bulk_sms',
     'data_card', 'print_data', 'print_airtime', 'print_cable', 'print_electric',
     'print_exam', 'print_betting', 'recharge_card', 'bank_transfer', 'payout',
-    'virtual_card', 'gift_card', 'crypto_hub', 'nin_card', 'bvn_verify'
+    'virtual_card', 'gift_card', 'crypto_hub', 'nin_card', 'bvn_verify',
+    'intl_transfer', 'tuition', 'esim', 'pos_request', 'referral', 'vtu_coins'
 ];
 $services = [];
 foreach ($all_possible_services as $s_name) {
@@ -125,17 +132,9 @@ if (in_array('gift_card', $services)) {
 }
 
 if (in_array('virtual_card', $services)) {
-    $v_products = [];
-    $q_v = mysqli_query($connection_server, "SELECT g.* FROM sas_global_virtual_card_products g JOIN sas_vendor_virtual_card_products v ON g.chimoney_product_id = v.chimoney_product_id WHERE v.vendor_id='$vendor_id' AND v.status=1");
-    while ($p = mysqli_fetch_assoc($q_v)) {
-        $v_products[] = [
-            "id" => $p['chimoney_product_id'],
-            "name" => $p['name'],
-            "logo" => $p['logo_url'],
-            "currency" => $p['currency']
-        ];
-    }
-    $response_data['plans']['virtual_card'] = $v_products;
+    // Section 39: virtual cards are issued on demand through the Flutterwave
+    // gateway; there is no third-party product catalogue to list any more.
+    $response_data['plans']['virtual_card'] = [];
 }
 
 echo json_encode($response_data);
