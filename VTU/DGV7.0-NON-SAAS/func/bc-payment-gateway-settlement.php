@@ -884,9 +884,35 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
 
     function bc_pg_http_json($method, $url, array $headers = [], $body = null, $timeout = 30)
     {
+        $transport = $GLOBALS['bc_pg_http_transport'] ?? null;
+        if (is_callable($transport)) {
+            $resp = $transport(strtoupper((string)$method), (string)$url, $headers, $body, (int)$timeout);
+            if (!is_array($resp)) {
+                return ['ok' => false, 'http_code' => 0, 'error' => 'invalid_test_transport', 'json' => null, 'raw' => ''];
+            }
+            $raw = (string)($resp['raw'] ?? '');
+            $json = isset($resp['json']) && is_array($resp['json']) ? $resp['json'] : json_decode($raw, true);
+            $code = (int)($resp['http_code'] ?? 0);
+            return [
+                'ok' => array_key_exists('ok', $resp) ? (bool)$resp['ok'] : ($code >= 200 && $code < 300),
+                'http_code' => $code,
+                'error' => (string)($resp['error'] ?? ''),
+                'json' => is_array($json) ? $json : null,
+                'raw' => $raw,
+            ];
+        }
         if (!function_exists('curl_init')) {
             return ['ok' => false, 'http_code' => 0, 'error' => 'curl_unavailable', 'json' => null, 'raw' => ''];
         }
+        $has_accept = false;
+        $has_expect = false;
+        foreach ($headers as $h) {
+            if (stripos((string)$h, 'accept:') === 0) $has_accept = true;
+            if (stripos((string)$h, 'expect:') === 0) $has_expect = true;
+        }
+        if (!$has_accept) $headers[] = 'Accept: application/json';
+        if (!$has_expect) $headers[] = 'Expect:';
+
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $url);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
@@ -894,6 +920,7 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
         curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_USERAGENT, 'FintechFlow-PaymentGateway/1.0');
         curl_setopt($ch, CURLOPT_CUSTOMREQUEST, strtoupper($method));
         if (!empty($headers)) {
             curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
@@ -920,11 +947,79 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
 
     function bc_pg_scheme_host()
     {
-        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443);
+        $xfp = strtolower(trim((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')));
+        $cfv = (string)($_SERVER['HTTP_CF_VISITOR'] ?? '');
+        $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443)
+            || ($xfp === 'https')
+            || (stripos($cfv, '"https"') !== false);
         $scheme = $https ? 'https' : 'http';
         $host = trim((string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
         $host = preg_replace('/[^A-Za-z0-9.:-]/', '', $host);
         return $scheme . '://' . ($host !== '' ? $host : 'localhost');
+    }
+
+    function bc_pg_normalize_flutterwave_secret($secret)
+    {
+        $sec = trim((string)$secret);
+        $sec = preg_replace('/^Bearer\s+/i', '', $sec);
+        return trim((string)$sec);
+    }
+
+    function bc_pg_flutterwave_init_checkout($raw_secret, array $payload, $target_label = 'user')
+    {
+        $sec = bc_pg_normalize_flutterwave_secret($raw_secret);
+        if ($sec === '') {
+            return ['ok' => false, 'code' => 'GATEWAY_UNCONFIGURED', 'message' => 'Flutterwave secret key is not configured.'];
+        }
+        if (stripos($sec, 'FLWPUBK') === 0) {
+            return ['ok' => false, 'code' => 'GATEWAY_MISCONFIGURED', 'message' => 'Flutterwave Public Key was entered in the Secret Key field. Save your Flutterwave Secret Key (FLWSECK...) in Payment Gateways.'];
+        }
+
+        $cust = is_array($payload['customer'] ?? null) ? $payload['customer'] : [];
+        $email = trim((string)($cust['email'] ?? ''));
+        $name = trim((string)($cust['name'] ?? ''));
+        $phone = preg_replace('/[^0-9+]/', '', trim((string)($cust['phonenumber'] ?? '')));
+        $clean_customer = [
+            'email' => $email !== '' ? $email : 'customer@wallet.local',
+            'name' => $name !== '' ? $name : ($email !== '' ? $email : 'Customer'),
+        ];
+        if ($phone !== '' && strlen($phone) >= 7) {
+            $clean_customer['phonenumber'] = $phone;
+        }
+        $payload['customer'] = $clean_customer;
+        if (isset($payload['amount'])) {
+            $payload['amount'] = round((float)$payload['amount'], 2);
+        }
+
+        $res = bc_pg_http_json('POST', 'https://api.flutterwave.com/v3/payments', [
+            'Authorization: Bearer ' . $sec,
+            'Content-Type: application/json',
+        ], $payload);
+
+        $link = trim((string)($res['json']['data']['link'] ?? ''));
+        if (!empty($res['ok']) && ($res['json']['status'] ?? '') === 'success' && $link !== '') {
+            return ['ok' => true, 'link' => $link];
+        }
+
+        $http_code = (int)($res['http_code'] ?? 0);
+        $curl_err = trim((string)($res['error'] ?? ''));
+        $flw_msg = trim(preg_replace('/\s+/', ' ', strip_tags((string)($res['json']['message'] ?? ''))));
+        if (strlen($flw_msg) > 180) {
+            $flw_msg = substr($flw_msg, 0, 177) . '...';
+        }
+        error_log('[Flutterwave Checkout Init][' . $target_label . '] ref=' . ($payload['tx_ref'] ?? '') . ' http=' . $http_code . ' curl_err=' . $curl_err . ' flw_msg=' . $flw_msg);
+
+        if ($flw_msg !== '') {
+            $msg = 'Could not initialize Flutterwave checkout: ' . $flw_msg;
+        } elseif ($curl_err !== '') {
+            $msg = 'Could not initialize Flutterwave checkout: Unable to reach Flutterwave (' . $curl_err . ').';
+        } elseif ($http_code > 0) {
+            $msg = 'Could not initialize Flutterwave checkout (HTTP ' . $http_code . '). Please try again.';
+        } else {
+            $msg = 'Could not initialize Flutterwave checkout. Please try again.';
+        }
+        return ['ok' => false, 'code' => 'GATEWAY_INIT_FAILED', 'message' => $msg];
     }
 
     function bc_pg_init_gateway_checkout($db, $vendor_id, array $user_row, $provider, $credit_amount_ngn, $scheme_host = '', $preferred_ref = '', $apply_fee_on_top = true)
@@ -1088,9 +1183,6 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
         }
 
         if ($provider === 'flutterwave') {
-            if ($sec === '') {
-                return ['ok' => false, 'code' => 'GATEWAY_UNCONFIGURED', 'message' => 'Aggregator (Provider) secret key is not configured.'];
-            }
             $payload = [
                 'tx_ref' => $ref,
                 'amount' => $charge_amount,
@@ -1110,14 +1202,14 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
                     'vendor_markup' => $vendor_markup,
                     'fee_on_top' => $apply_fee_on_top ? 1 : 0,
                 ],
+                'customizations' => [
+                    'title' => 'Wallet Funding',
+                    'description' => 'Fund wallet (' . $ref . ')',
+                ],
             ];
-            $res = bc_pg_http_json('POST', 'https://api.flutterwave.com/v3/payments', [
-                'Authorization: Bearer ' . $sec,
-                'Content-Type: application/json',
-            ], $payload);
-            $link = trim((string)($res['json']['data']['link'] ?? ''));
-            if (empty($res['ok']) || ($res['json']['status'] ?? '') !== 'success' || $link === '') {
-                return ['ok' => false, 'code' => 'GATEWAY_INIT_FAILED', 'message' => 'Could not initialize Aggregator (Provider) checkout. Please try again.'];
+            $flw_init = bc_pg_flutterwave_init_checkout($sec, $payload, 'user');
+            if (empty($flw_init['ok'])) {
+                return $flw_init;
             }
             return [
                 'ok' => true,
@@ -1131,7 +1223,7 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
                 'gateway_fee' => $gateway_fee,
                 'vendor_markup' => $vendor_markup,
                 'fee_mode' => $fee_mode,
-                'authorization_url' => $link,
+                'authorization_url' => $flw_init['link'],
             ];
         }
 
@@ -1393,9 +1485,6 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
         }
 
         if ($provider === 'flutterwave') {
-            if ($sec === '') {
-                return ['ok' => false, 'code' => 'GATEWAY_UNCONFIGURED', 'message' => 'Flutterwave secret key is not configured.'];
-            }
             $payload = [
                 'tx_ref' => $ref,
                 'amount' => $charge_amount,
@@ -1422,13 +1511,9 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
                     'description' => 'Fund vendor wallet (' . $ref . ')',
                 ],
             ];
-            $res = bc_pg_http_json('POST', 'https://api.flutterwave.com/v3/payments', [
-                'Authorization: Bearer ' . $sec,
-                'Content-Type: application/json',
-            ], $payload);
-            $link = trim((string)($res['json']['data']['link'] ?? ''));
-            if (empty($res['ok']) || ($res['json']['status'] ?? '') !== 'success' || $link === '') {
-                return ['ok' => false, 'code' => 'GATEWAY_INIT_FAILED', 'message' => 'Could not initialize Flutterwave checkout. Please try again.'];
+            $flw_init = bc_pg_flutterwave_init_checkout($sec, $payload, 'vendor');
+            if (empty($flw_init['ok'])) {
+                return $flw_init;
             }
             return [
                 'ok' => true,
@@ -1442,7 +1527,7 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
                 'gateway_fee' => $gateway_fee,
                 'vendor_markup' => $vendor_markup,
                 'fee_mode' => $fee_mode,
-                'authorization_url' => $link,
+                'authorization_url' => $flw_init['link'],
             ];
         }
 
@@ -1790,7 +1875,11 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
         }
 
         if ($provider === 'flutterwave') {
-            if ($sec === '') return ['ok' => false, 'code' => 'GATEWAY_UNCONFIGURED', 'message' => 'Aggregator (Provider) secret key missing.'];
+            $flw_sec = bc_pg_normalize_flutterwave_secret($sec);
+            if ($flw_sec === '') return ['ok' => false, 'code' => 'GATEWAY_UNCONFIGURED', 'message' => 'Flutterwave secret key missing.'];
+            if (stripos($flw_sec, 'FLWPUBK') === 0) {
+                return ['ok' => false, 'code' => 'GATEWAY_MISCONFIGURED', 'message' => 'Flutterwave Public Key was entered in the Secret Key field. Save your Flutterwave Secret Key (FLWSECK...) in Payment Gateways.'];
+            }
             $tx_id = trim((string)($extra['transaction_id'] ?? ''));
             if ($tx_id !== '' && ctype_digit($tx_id)) {
                 $url = 'https://api.flutterwave.com/v3/transactions/' . rawurlencode($tx_id) . '/verify';
@@ -1798,16 +1887,22 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
                 $url = 'https://api.flutterwave.com/v3/transactions/verify_by_reference?tx_ref=' . rawurlencode($reference);
             }
             $res = bc_pg_http_json('GET', $url, [
-                'Authorization: Bearer ' . $sec,
+                'Authorization: Bearer ' . $flw_sec,
                 'Content-Type: application/json',
             ]);
             $data = $res['json']['data'] ?? null;
             if (empty($res['ok']) || ($res['json']['status'] ?? '') !== 'success' || !is_array($data)) {
-                return ['ok' => false, 'code' => 'VERIFY_FAILED', 'message' => 'Unable to verify Aggregator (Provider) transaction.'];
+                $flw_vmsg = trim(preg_replace('/\s+/', ' ', strip_tags((string)($res['json']['message'] ?? ''))));
+                error_log('[Flutterwave Verify] ref=' . $reference . ' http=' . (int)($res['http_code'] ?? 0) . ' err=' . ($res['error'] ?? '') . ' msg=' . $flw_vmsg);
+                return ['ok' => false, 'code' => 'VERIFY_FAILED', 'message' => $flw_vmsg !== '' ? ('Unable to verify Flutterwave transaction: ' . $flw_vmsg) : 'Unable to verify Flutterwave transaction.'];
+            }
+            $verified_tx_ref = trim((string)($data['tx_ref'] ?? ''));
+            if ($verified_tx_ref !== '' && strcasecmp($verified_tx_ref, $reference) !== 0) {
+                return ['ok' => false, 'code' => 'REFERENCE_MISMATCH', 'message' => 'Verified Flutterwave transaction reference mismatch.'];
             }
             $st = strtolower((string)($data['status'] ?? ''));
             if (!in_array($st, ['successful', 'success'], true)) {
-                return ['ok' => false, 'code' => 'NOT_PAID', 'message' => 'Aggregator (Provider) payment is not completed yet.'];
+                return ['ok' => false, 'code' => 'NOT_PAID', 'message' => 'Flutterwave payment is not completed yet.'];
             }
             if (strtoupper((string)($data['currency'] ?? 'NGN')) !== 'NGN') {
                 return ['ok' => false, 'code' => 'CURRENCY_MISMATCH', 'message' => 'Only NGN transactions are supported.'];
@@ -1824,7 +1919,7 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
             return [
                 'ok' => ($credit > 0),
                 'provider' => 'flutterwave',
-                'canonical_reference' => bc_pg_sanitize_reference((string)($data['tx_ref'] ?? $reference)) ?: $reference,
+                'canonical_reference' => bc_pg_sanitize_reference($verified_tx_ref !== '' ? $verified_tx_ref : $reference) ?: $reference,
                 'event_id' => (string)($data['id'] ?? $reference),
                 'gross_amount' => $gross,
                 'credit_amount' => $credit,

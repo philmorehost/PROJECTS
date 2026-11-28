@@ -149,6 +149,13 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                         if ($each_secret_key === '')  $each_secret_key  = $existing_sa_gateway_row['secret_key'] ?? '';
                         if ($each_encrypt_key === '') $each_encrypt_key = $existing_sa_gateway_row['encrypt_key'] ?? '';
 
+                        if ($each_gateway_name === 'flutterwave') {
+                            $each_secret_key = mysqli_real_escape_string($connection_server, bc_pg_normalize_flutterwave_secret($each_secret_key));
+                            if (stripos($each_secret_key, 'FLWPUBK') === 0) {
+                                $gateway_key_warnings[] = "FLUTTERWAVE Secret Key starts with FLWPUBK (that is a Public Key) — paste your Flutterwave Secret Key (FLWSECK...) instead.";
+                            }
+                        }
+
                         // A gateway with no secret key cannot take a single payment, so never let a save
                         // switch it ON. Keep the previous status and say what is missing.
                         if ($each_gateway_status == "1" && $each_secret_key === '') {
