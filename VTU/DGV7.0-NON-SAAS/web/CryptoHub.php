@@ -789,7 +789,13 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
                                         if (!is_array($meta)) $meta = [];
                                         $s = (string)$row['status'];
                                         $c = ($s === '1') ? 'success' : (($s === '2') ? 'warning' : 'danger');
-                                        $txt = ($s === '1') ? 'Completed' : (($s === '2') ? 'Pending Review' : 'Rejected');
+                                        $txt = ($s === '1')
+                                            ? 'Completed'
+                                            : (($s === '2')
+                                                ? 'Pending Review'
+                                                : (!empty($meta['crypto_refunded'])
+                                                    ? 'Cancelled · Crypto Refunded'
+                                                    : (!empty($meta['refunded']) ? 'Cancelled · NGN Refunded' : 'Cancelled')));
                                         $ngnVal = (float)($meta['ngn_amount'] ?? $meta['net_ngn'] ?? 0);
                                         $typeLabel = strtoupper(str_replace('_', ' ', (string)$row['type']));
                                 ?>

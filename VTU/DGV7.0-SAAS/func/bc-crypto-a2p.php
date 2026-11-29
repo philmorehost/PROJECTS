@@ -1051,7 +1051,9 @@ if (!function_exists('bc_crypto_a2p_admin_resolve')) {
                 $db->rollback();
                 return ['ok' => false, 'message' => 'Order not found.'];
             }
-            if ((string)$row['status'] !== '2') {
+            $curStatus = (string)$row['status'];
+            $isCancelRefundAction = in_array($action, ['reject_a2p_buy', 'cancel_refund_p2a_sell'], true);
+            if ($curStatus === '0' || ($curStatus !== '2' && !($isCancelRefundAction && $curStatus === '1'))) {
                 $db->rollback();
                 return ['ok' => false, 'message' => 'This order has already been processed.'];
             }
@@ -1102,14 +1104,69 @@ if (!function_exists('bc_crypto_a2p_admin_resolve')) {
             }
 
             if ($action === 'reject_a2p_buy' && $row['type'] === 'a2p_buy') {
-                $reason = substr(trim(strip_tags((string)($extra['reason'] ?? 'Rejected by Admin'))), 0, 200);
-                if ($reason === '') $reason = 'Rejected by Admin';
+                if (!empty($meta['refunded'])) {
+                    $db->rollback();
+                    return ['ok' => false, 'message' => 'This order has already been cancelled and refunded.'];
+                }
+                $reason = substr(trim(strip_tags((string)($extra['reason'] ?? ''))), 0, 200);
+                if ($reason === '') {
+                    $db->rollback();
+                    return ['ok' => false, 'message' => 'Please provide a cancellation reason.'];
+                }
+
+                // Lock sas_users first (consistent lock ordering) before crypto wallet checks.
+                $uRow = null;
+                if ($ngnAmount > 0) {
+                    $uq = $db->prepare('SELECT id, balance FROM sas_users WHERE vendor_id=? AND username=? LIMIT 1 FOR UPDATE');
+                    $uq->bind_param('is', $vid, $username);
+                    $uq->execute();
+                    $uRow = $uq->get_result()->fetch_assoc();
+                    $uq->close();
+                    if (!$uRow) {
+                        $db->rollback();
+                        return ['ok' => false, 'message' => 'User account not found for Naira refund.'];
+                    }
+                }
+
+                // Completed external Buy orders already sent crypto on-chain and cannot be clawed back automatically.
+                if ($curStatus === '1' && ($meta['delivery_mode'] ?? 'external') !== 'internal') {
+                    $db->rollback();
+                    return ['ok' => false, 'message' => 'Cannot cancel & refund NGN: crypto was already delivered to an external wallet address.'];
+                }
+
+                // If an already-fulfilled internal Buy order is cancelled, claw back the credited crypto first.
+                if ($curStatus === '1' && ($meta['delivery_mode'] ?? 'external') === 'internal' && $cryptoAmount > 0) {
+                    $wq = $db->prepare('SELECT balance FROM sas_user_crypto_wallets WHERE vendor_id=? AND username=? AND currency_code=? LIMIT 1 FOR UPDATE');
+                    $wq->bind_param('iss', $vid, $username, $asset);
+                    $wq->execute();
+                    $wRow = $wq->get_result()->fetch_assoc();
+                    $wq->close();
+                    if (!$wRow || (float)$wRow['balance'] < $cryptoAmount) {
+                        $db->rollback();
+                        return ['ok' => false, 'message' => "Cannot cancel & refund NGN: user has already spent or swapped the credited $asset balance."];
+                    }
+                    $sqlAmt = sprintf('%.18F', $cryptoAmount);
+                    $debW = $db->prepare("UPDATE sas_user_crypto_wallets SET balance = balance - $sqlAmt, ledger_balance = ledger_balance - $sqlAmt WHERE vendor_id=? AND username=? AND currency_code=? AND balance >= $sqlAmt");
+                    $debW->bind_param('iss', $vid, $username, $asset);
+                    $debW->execute();
+                    if ($debW->affected_rows !== 1) {
+                        $debW->close();
+                        $db->rollback();
+                        return ['ok' => false, 'message' => "Unable to reverse credited $asset wallet balance."];
+                    }
+                    $debW->close();
+                    $meta['crypto_reversed'] = true;
+                }
+
                 $meta['reject_reason'] = $reason;
                 $meta['refunded'] = true;
+                $meta['refund_currency'] = 'NGN';
+                $meta['cancelled_by'] = (string)$adminEmail;
+                $meta['cancelled_at'] = gmdate('Y-m-d H:i:s') . ' UTC';
                 $metaJson = json_encode($meta);
 
-                $up = $db->prepare("UPDATE sas_crypto_transactions SET status='0', metadata=? WHERE id=? AND vendor_id=? AND status='2'");
-                $up->bind_param('sii', $metaJson, $row['id'], $vid);
+                $up = $db->prepare("UPDATE sas_crypto_transactions SET status='0', metadata=? WHERE id=? AND vendor_id=? AND status=?");
+                $up->bind_param('siis', $metaJson, $row['id'], $vid, $curStatus);
                 $up->execute();
                 if ($up->affected_rows !== 1) {
                     $up->close();
@@ -1118,32 +1175,25 @@ if (!function_exists('bc_crypto_a2p_admin_resolve')) {
                 }
                 $up->close();
 
-                if ($ngnAmount > 0) {
-                    $uq = $db->prepare('SELECT id, balance FROM sas_users WHERE vendor_id=? AND username=? LIMIT 1 FOR UPDATE');
-                    $uq->bind_param('is', $vid, $username);
-                    $uq->execute();
-                    $uRow = $uq->get_result()->fetch_assoc();
-                    $uq->close();
-                    if ($uRow) {
-                        $balBefore = (float)$uRow['balance'];
-                        $balAfter = round($balBefore + $ngnAmount, 2);
-                        $cr = $db->prepare('UPDATE sas_users SET balance = balance + ? WHERE id=? AND vendor_id=?');
-                        $cr->bind_param('dii', $ngnAmount, $uRow['id'], $vid);
-                        $cr->execute();
-                        $cr->close();
+                if ($ngnAmount > 0 && $uRow) {
+                    $balBefore = (float)$uRow['balance'];
+                    $balAfter = round($balBefore + $ngnAmount, 2);
+                    $cr = $db->prepare('UPDATE sas_users SET balance = balance + ? WHERE id=? AND vendor_id=?');
+                    $cr->bind_param('dii', $ngnAmount, $uRow['id'], $vid);
+                    $cr->execute();
+                    $cr->close();
 
-                        $refRefund = $ref . '_RFND';
-                        $prod = $asset;
-                        $txType = 'Crypto Buy Refund';
-                        $desc = "Refund for rejected A2P Buy $ref ($reason)";
-                        $mode = 'web';
-                        $stOk = 1;
-                        $host = function_exists('bc_safe_host_sql') ? bc_safe_host_sql($db) : '';
-                        $txIns = $db->prepare('INSERT INTO sas_transactions (vendor_id, product_unique_id, type_alternative, reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status, date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())');
-                        $txIns->bind_param('issssddddsssi', $vid, $prod, $txType, $refRefund, $username, $ngnAmount, $ngnAmount, $balBefore, $balAfter, $desc, $mode, $host, $stOk);
-                        $txIns->execute();
-                        $txIns->close();
-                    }
+                    $refRefund = $ref . '_RFND';
+                    $prod = $asset;
+                    $txType = 'Crypto Buy Refund';
+                    $desc = "Refund for cancelled A2P Buy $ref ($reason)";
+                    $mode = 'web';
+                    $stOk = 1;
+                    $host = function_exists('bc_safe_host_sql') ? bc_safe_host_sql($db) : '';
+                    $txIns = $db->prepare('INSERT INTO sas_transactions (vendor_id, product_unique_id, type_alternative, reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status, date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())');
+                    $txIns->bind_param('issssddddsssi', $vid, $prod, $txType, $refRefund, $username, $ngnAmount, $ngnAmount, $balBefore, $balAfter, $desc, $mode, $host, $stOk);
+                    $txIns->execute();
+                    $txIns->close();
                 }
 
                 $utx = $db->prepare('UPDATE sas_transactions SET status=3 WHERE vendor_id=? AND reference=?');
@@ -1152,7 +1202,7 @@ if (!function_exists('bc_crypto_a2p_admin_resolve')) {
                 $utx->close();
 
                 $db->commit();
-                return ['ok' => true, 'message' => "Buy order $ref rejected and ₦" . number_format($ngnAmount, 2) . " refunded to @$username."];
+                return ['ok' => true, 'message' => "Buy order $ref cancelled and ₦" . number_format($ngnAmount, 2) . " refunded to @$username."];
             }
 
             if ($action === 'approve_p2a_sell' && $row['type'] === 'p2a_sell') {
@@ -1203,10 +1253,118 @@ if (!function_exists('bc_crypto_a2p_admin_resolve')) {
                 return ['ok' => true, 'message' => "Sell order $ref verified and ₦" . number_format($ngnAmount, 2) . " credited to @$username."];
             }
 
-            if ($action === 'reject_p2a_sell' && $row['type'] === 'p2a_sell') {
-                $reason = substr(trim(strip_tags((string)($extra['reason'] ?? 'Rejected by Admin'))), 0, 200);
-                if ($reason === '') $reason = 'Rejected by Admin';
+            if ($action === 'cancel_refund_p2a_sell' && $row['type'] === 'p2a_sell') {
+                if (!empty($meta['crypto_refunded'])) {
+                    $db->rollback();
+                    return ['ok' => false, 'message' => 'Cryptocurrency has already been refunded for this sell order.'];
+                }
+                $reason = substr(trim(strip_tags((string)($extra['reason'] ?? ''))), 0, 200);
+                if ($reason === '') {
+                    $db->rollback();
+                    return ['ok' => false, 'message' => 'Please provide a cancellation reason.'];
+                }
+
+                // If NGN was already settled on a completed Sell order, reverse NGN payout atomically first.
+                if ($curStatus === '1' && $ngnAmount > 0) {
+                    $uq = $db->prepare('SELECT id, balance FROM sas_users WHERE vendor_id=? AND username=? LIMIT 1 FOR UPDATE');
+                    $uq->bind_param('is', $vid, $username);
+                    $uq->execute();
+                    $uRow = $uq->get_result()->fetch_assoc();
+                    $uq->close();
+                    if (!$uRow || (float)$uRow['balance'] < $ngnAmount) {
+                        $db->rollback();
+                        return ['ok' => false, 'message' => 'Cannot cancel & refund crypto: user Naira balance is insufficient to reverse the ₦' . number_format($ngnAmount, 2) . ' payout.'];
+                    }
+                    $balBefore = (float)$uRow['balance'];
+                    $balAfter = round($balBefore - $ngnAmount, 2);
+                    $deb = $db->prepare('UPDATE sas_users SET balance = balance - ? WHERE id=? AND vendor_id=? AND balance >= ?');
+                    $deb->bind_param('diid', $ngnAmount, $uRow['id'], $vid, $ngnAmount);
+                    $deb->execute();
+                    if ($deb->affected_rows !== 1) {
+                        $deb->close();
+                        $db->rollback();
+                        return ['ok' => false, 'message' => 'Unable to reverse Naira settlement for this sell order.'];
+                    }
+                    $deb->close();
+
+                    $refRev = $ref . '_REV';
+                    $prod = $asset;
+                    $txType = 'Crypto Sell Reversal';
+                    $desc = "NGN reversed for cancelled P2A Sell $ref ($reason)";
+                    $mode = 'web';
+                    $stOk = 1;
+                    $host = function_exists('bc_safe_host_sql') ? bc_safe_host_sql($db) : '';
+                    $txIns = $db->prepare('INSERT INTO sas_transactions (vendor_id, product_unique_id, type_alternative, reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status, date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())');
+                    $txIns->bind_param('issssddddsssi', $vid, $prod, $txType, $refRev, $username, $ngnAmount, $ngnAmount, $balBefore, $balAfter, $desc, $mode, $host, $stOk);
+                    $txIns->execute();
+                    $txIns->close();
+
+                    $utx = $db->prepare('UPDATE sas_transactions SET status=3 WHERE vendor_id=? AND reference=?');
+                    $utx->bind_param('is', $vid, $ref);
+                    $utx->execute();
+                    $utx->close();
+                }
+
                 $meta['reject_reason'] = $reason;
+                $meta['crypto_refunded'] = true;
+                $meta['refund_currency'] = $asset;
+                $meta['refund_destination'] = 'crypto_wallet';
+                $meta['cancelled_by'] = (string)$adminEmail;
+                $meta['cancelled_at'] = gmdate('Y-m-d H:i:s') . ' UTC';
+                $metaJson = json_encode($meta);
+
+                $up = $db->prepare("UPDATE sas_crypto_transactions SET status='0', metadata=? WHERE id=? AND vendor_id=? AND status=?");
+                $up->bind_param('siis', $metaJson, $row['id'], $vid, $curStatus);
+                $up->execute();
+                if ($up->affected_rows !== 1) {
+                    $up->close();
+                    $db->rollback();
+                    return ['ok' => false, 'message' => 'Order state changed concurrently.'];
+                }
+                $up->close();
+
+                if ($cryptoAmount > 0) {
+                    $insW = $db->prepare('INSERT IGNORE INTO sas_user_crypto_wallets (vendor_id, username, currency_code) VALUES (?,?,?)');
+                    $insW->bind_param('iss', $vid, $username, $asset);
+                    $insW->execute();
+                    $insW->close();
+
+                    $sqlAmt = sprintf('%.18F', $cryptoAmount);
+                    $cw = $db->prepare("UPDATE sas_user_crypto_wallets SET balance = balance + $sqlAmt, ledger_balance = ledger_balance + $sqlAmt WHERE vendor_id=? AND username=? AND currency_code=?");
+                    $cw->bind_param('iss', $vid, $username, $asset);
+                    $cw->execute();
+                    if ($cw->affected_rows !== 1) {
+                        $cw->close();
+                        $db->rollback();
+                        return ['ok' => false, 'message' => "Unable to credit $asset refund to user's CryptoHub wallet."];
+                    }
+                    $cw->close();
+                }
+
+                $db->commit();
+                $amtDisp = rtrim(rtrim(sprintf('%.8f', $cryptoAmount), '0'), '.') ?: '0';
+                return ['ok' => true, 'message' => "Sell order $ref cancelled and $amtDisp $asset refunded to @$username's CryptoHub wallet."];
+            }
+
+            if ($action === 'reject_p2a_sell' && $row['type'] === 'p2a_sell') {
+                $reason = substr(trim(strip_tags((string)($extra['reason'] ?? ''))), 0, 200);
+                if ($reason === '') {
+                    $db->rollback();
+                    return ['ok' => false, 'message' => 'Please provide a cancellation reason.'];
+                }
+                $isInternal = (($meta['sell_source'] ?? 'external') === 'internal');
+                $meta['reject_reason'] = $reason;
+                $meta['cancelled_by'] = (string)$adminEmail;
+                $meta['cancelled_at'] = gmdate('Y-m-d H:i:s') . ' UTC';
+                if ($isInternal) {
+                    if (!empty($meta['crypto_refunded'])) {
+                        $db->rollback();
+                        return ['ok' => false, 'message' => 'Cryptocurrency has already been refunded for this sell order.'];
+                    }
+                    $meta['crypto_refunded'] = true;
+                    $meta['refund_currency'] = $asset;
+                    $meta['refund_destination'] = 'crypto_wallet';
+                }
                 $metaJson = json_encode($meta);
 
                 $up = $db->prepare("UPDATE sas_crypto_transactions SET status='0', metadata=? WHERE id=? AND vendor_id=? AND status='2'");
@@ -1219,16 +1377,23 @@ if (!function_exists('bc_crypto_a2p_admin_resolve')) {
                 }
                 $up->close();
 
-                if (($meta['sell_source'] ?? 'external') === 'internal' && $cryptoAmount > 0) {
+                if ($isInternal && $cryptoAmount > 0) {
+                    $insW = $db->prepare('INSERT IGNORE INTO sas_user_crypto_wallets (vendor_id, username, currency_code) VALUES (?,?,?)');
+                    $insW->bind_param('iss', $vid, $username, $asset);
+                    $insW->execute();
+                    $insW->close();
                     $sqlAmt = sprintf('%.18F', $cryptoAmount);
                     $cw = $db->prepare("UPDATE sas_user_crypto_wallets SET balance = balance + $sqlAmt, ledger_balance = ledger_balance + $sqlAmt WHERE vendor_id=? AND username=? AND currency_code=?");
                     $cw->bind_param('iss', $vid, $username, $asset);
                     $cw->execute();
                     $cw->close();
+                    $db->commit();
+                    $amtDisp = rtrim(rtrim(sprintf('%.8f', $cryptoAmount), '0'), '.') ?: '0';
+                    return ['ok' => true, 'message' => "Sell order $ref cancelled and $amtDisp $asset refunded to @$username's CryptoHub wallet."];
                 }
 
                 $db->commit();
-                return ['ok' => true, 'message' => "Sell order $ref rejected."];
+                return ['ok' => true, 'message' => "Sell order $ref cancelled (no wallet refund applied)."];
             }
 
             $db->rollback();

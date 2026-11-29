@@ -54,7 +54,11 @@ a2p_chk(strpos($webSrc, 'Markup: +') === false && strpos($webSrc, 'Spread: -') =
 
 $admSrc = file_get_contents($root . '/DGV7.0-SAAS/bc-admin/CryptoHub.php');
 a2p_chk(strpos($admSrc, 'approve_a2p_buy') !== false && strpos($admSrc, 'reject_a2p_buy') !== false, 'admin CryptoHub handles A2P Buy fulfillment & refund');
-a2p_chk(strpos($admSrc, 'approve_p2a_sell') !== false && strpos($admSrc, 'reject_p2a_sell') !== false, 'admin CryptoHub handles P2A Sell settlement & reject');
+a2p_chk(strpos($admSrc, 'approve_p2a_sell') !== false && strpos($admSrc, 'reject_p2a_sell') !== false && strpos($admSrc, 'cancel_refund_p2a_sell') !== false, 'admin CryptoHub handles P2A Sell settlement, cancel, and crypto refund');
+a2p_chk(strpos($admSrc, "'reject_withdrawal'") !== false && strpos($admSrc, "'cancel_refund_p2a_sell'") !== false, 'admin CryptoHub enforces step-up 2FA on all cancel & refund actions');
+$a2pSrc = file_get_contents($root . '/DGV7.0-SAAS/func/bc-crypto-a2p.php');
+a2p_chk(strpos($a2pSrc, "action === 'cancel_refund_p2a_sell'") !== false && strpos($a2pSrc, "'refund_destination'] = 'crypto_wallet'") !== false, 'A2P desk supports secured cancel & crypto wallet refund');
+a2p_chk(strpos($a2pSrc, "Please provide a cancellation reason.") !== false && strpos($a2pSrc, "crypto_reversed") !== false, 'A2P desk requires cancellation reason and guards completed-order reversals');
 a2p_chk(strpos($admSrc, 'save_a2p_config') !== false && strpos($admSrc, 'buy_markup_pct') !== false && strpos($admSrc, 'sell_markdown_pct') !== false, 'admin CryptoHub configures rates, markups, and deposit addresses');
 a2p_chk(strpos($admSrc, 'bc_stepup_admin_verify') !== false && strpos($admSrc, 'bc_sec_audit') !== false, 'admin CryptoHub enforces step-up 2FA and audit logs');
 a2p_chk(strpos($admSrc, 'CryptoPolicies.php') === false && strpos($admSrc, 'CryptoCustody.php') === false, 'admin CryptoHub drops irrelevant V2/Bybit policy links');
