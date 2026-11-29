@@ -355,6 +355,60 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
     transform: translateY(-1px);
     color: var(--brand-ink);
 }
+.pk-app__wrap .ch-guide-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1.5px solid color-mix(in srgb, var(--brand) 38%, var(--line));
+    background: color-mix(in srgb, var(--brand) 8%, var(--surface));
+    color: var(--brand-ink, var(--ink));
+    font-size: .8rem;
+    font-weight: 700;
+    padding: 7px 14px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.pk-app__wrap .ch-guide-toggle:hover,
+.pk-app__wrap .ch-guide-toggle[aria-expanded="true"] {
+    background: var(--brand);
+    border-color: var(--brand);
+    color: var(--brand-fg, #fff);
+}
+.pk-app__wrap .ch-guide-toggle .ch-guide-chev {
+    transition: transform .18s ease;
+}
+.pk-app__wrap .ch-guide-toggle[aria-expanded="true"] .ch-guide-chev {
+    transform: rotate(180deg);
+}
+.pk-app__wrap .ch-guide-panel {
+    background: var(--wash);
+    border: 1.5px solid color-mix(in srgb, var(--brand) 28%, var(--line));
+    border-radius: 16px;
+    padding: 1rem 1.15rem;
+}
+.pk-app__wrap .ch-guide-panel[hidden] { display: none !important; }
+.pk-app__wrap .ch-guide-step {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: .8rem .95rem;
+    transition: border-color .2s ease, box-shadow .2s ease;
+}
+.pk-app__wrap .ch-guide-step.is-highlighted {
+    border-color: var(--brand);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 16%, transparent);
+}
+.pk-app__wrap .ch-tx-helper {
+    margin-top: .45rem;
+    padding: .6rem .75rem;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--brand) 7%, var(--wash));
+    border: 1px solid color-mix(in srgb, var(--brand) 26%, var(--line));
+    font-size: .76rem;
+    line-height: 1.42;
+    color: var(--ink);
+}
 @media (max-width: 575.98px) {
     .pk-app__wrap .ch-hero { padding: 1.2rem; border-radius: 18px; }
     .pk-app__wrap .ch-tab { font-size: .8rem; padding: 9px 4px; }
@@ -407,7 +461,7 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
             <div class="col-lg-5 text-lg-end">
                 <div class="bg-white bg-opacity-10 p-3 rounded-4 border border-white border-opacity-20 text-start d-inline-block w-100" style="max-width: 360px;">
                     <div class="small fw-bold mb-1"><i class="bi bi-arrow-right-circle me-1"></i> How Withdrawals Work</div>
-                    <div class="small opacity-90 mb-3">Sell or swap your crypto into Naira (`NGN`), then withdraw locally or abroad in one click:</div>
+                    <div class="small opacity-90 mb-3">Sell or swap your crypto into Naira (NGN), then withdraw locally or abroad in one click:</div>
                     <div class="d-flex flex-wrap gap-2">
                         <a href="SendFund.php" class="btn btn-light btn-sm rounded-pill px-3 fw-bold text-primary">
                             <i class="bi bi-bank me-1"></i> Local Bank (Send Fund)
@@ -481,16 +535,71 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
     <div class="row g-4">
         <div class="col-lg-8">
             <div class="ch-desk-card p-3 p-md-4 mb-4">
-                <div class="ch-tabs mb-4" role="tablist" aria-label="CryptoHub Desk">
-                    <button type="button" class="ch-tab <?php echo $activeTab === 'buy' ? 'is-active' : ''; ?>" data-ch-tab="buy" onclick="switchDeskTab('buy')">
-                        <i class="bi bi-bag-plus"></i> Buy
+                <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                    <div class="ch-tabs flex-grow-1" role="tablist" aria-label="CryptoHub Desk">
+                        <button type="button" class="ch-tab <?php echo $activeTab === 'buy' ? 'is-active' : ''; ?>" data-ch-tab="buy" onclick="switchDeskTab('buy')">
+                            <i class="bi bi-bag-plus"></i> Buy
+                        </button>
+                        <button type="button" class="ch-tab <?php echo $activeTab === 'sell' ? 'is-active' : ''; ?>" data-ch-tab="sell" onclick="switchDeskTab('sell')">
+                            <i class="bi bi-cash-coin"></i> Sell
+                        </button>
+                        <button type="button" class="ch-tab <?php echo $activeTab === 'swap' ? 'is-active' : ''; ?>" data-ch-tab="swap" onclick="switchDeskTab('swap')">
+                            <i class="bi bi-arrow-left-right"></i> Swap
+                        </button>
+                    </div>
+                    <button type="button" class="ch-guide-toggle" id="chGuideToggleBtn" aria-expanded="false" aria-controls="chGuidePanel" onclick="toggleTransactionGuide()">
+                        <i class="bi bi-journal-text"></i>
+                        <span id="chGuideToggleLabel">Read Transaction Guide</span>
+                        <i class="bi bi-chevron-down ch-guide-chev"></i>
                     </button>
-                    <button type="button" class="ch-tab <?php echo $activeTab === 'sell' ? 'is-active' : ''; ?>" data-ch-tab="sell" onclick="switchDeskTab('sell')">
-                        <i class="bi bi-cash-coin"></i> Sell
-                    </button>
-                    <button type="button" class="ch-tab <?php echo $activeTab === 'swap' ? 'is-active' : ''; ?>" data-ch-tab="swap" onclick="switchDeskTab('swap')">
-                        <i class="bi bi-arrow-left-right"></i> Swap
-                    </button>
+                </div>
+
+                <!-- Collapsible Transaction Guide & Instructions -->
+                <div class="ch-guide-panel mb-4" id="chGuidePanel" hidden>
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                        <div>
+                            <h6 class="fw-bold mb-0"><i class="bi bi-compass text-primary me-1"></i> CryptoHub Transaction Guide &amp; Instructions</h6>
+                            <small class="text-muted">Follow these steps carefully before submitting a Buy, Sell, or Swap order.</small>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="toggleTransactionGuide(false)">Hide Guide</button>
+                    </div>
+
+                    <div class="row g-2">
+                        <div class="col-12">
+                            <div class="ch-guide-step" id="chGuideSellStep">
+                                <div class="fw-bold small text-success mb-1"><i class="bi bi-cash-coin me-1"></i> How to Sell Crypto &amp; Copy Your Blockchain TX Hash</div>
+                                <ol class="small mb-1 ps-3">
+                                    <li>Select the <strong>Cryptocurrency &amp; Network</strong> you want to sell and choose <strong>External Wallet</strong> (or choose <em>My CryptoHub Wallet Balance</em> if selling coin already stored here).</li>
+                                    <li>Copy the <strong>Admin Receiving Address</strong> shown in the Sell box and send your coin to that address using the <strong>exact matching network</strong> (e.g. TRC-20, BEP-20, BTC).</li>
+                                    <li>Open the <strong>sending wallet or exchange</strong> you transferred the coin from (such as Binance, Trust Wallet, Coinbase, MetaMask, or OKX), open your transfer/withdrawal history, and <strong>copy the Transaction Hash / TXID</strong>.</li>
+                                    <li>Return here, <strong>paste that copied TX Hash / TXID</strong> into the <strong>Blockchain TX Hash / Reference</strong> field, enter your Transaction PIN, and click <strong>Submit Sell Order</strong>.</li>
+                                </ol>
+                                <div class="small text-muted">
+                                    <strong>Important:</strong> Do <em>not</em> paste your wallet address in the TX Hash field. If you sell from your internal CryptoHub wallet balance, no TX Hash is required.
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="ch-guide-step h-100" id="chGuideBuyStep">
+                                <div class="fw-bold small text-primary mb-1"><i class="bi bi-bag-plus me-1"></i> How to Buy Crypto</div>
+                                <ul class="small mb-0 ps-3">
+                                    <li>Ensure your Naira (NGN) wallet is funded.</li>
+                                    <li>Pick your coin/network and choose <strong>External Wallet Address</strong> (paste your exact receiving address) or <strong>My CryptoHub Wallet</strong>.</li>
+                                    <li>Enter amount &amp; Transaction PIN, then submit. Admin verifies and delivers your crypto.</li>
+                                </ul>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="ch-guide-step h-100" id="chGuideSwapStep">
+                                <div class="fw-bold small text-info mb-1"><i class="bi bi-arrow-left-right me-1"></i> Swap &amp; Naira Withdrawals</div>
+                                <ul class="small mb-0 ps-3">
+                                    <li><strong>Instant Swap</strong> converts between your CryptoHub wallet and Naira (NGN) immediately.</li>
+                                    <li>Once credited in Naira, withdraw anytime via <strong>Send Fund</strong> (Local Bank) or <strong>Intl Transfer</strong>.</li>
+                                    <li>Cancelled orders are securely refunded to your Naira or CryptoHub wallet.</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- TAB 1: BUY CRYPTO (A2P) -->
@@ -646,8 +755,17 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
                                 <div class="form-text" id="sellWalletAvail"></div>
                             </div>
                             <div class="col-md-6" id="sellTxWrap">
-                                <label class="form-label small fw-bold">Blockchain TX Hash / Reference</label>
-                                <input type="text" name="tx_hash" id="sellTxHash" class="form-control font-monospace" placeholder="Paste TXID after sending">
+                                <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                                    <label class="form-label small fw-bold mb-0">Blockchain TX Hash / Reference</label>
+                                    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-bold" style="font-size:.74rem;" onclick="openTransactionGuide('sell')">
+                                        <i class="bi bi-question-circle me-1"></i>How to get TX Hash?
+                                    </button>
+                                </div>
+                                <input type="text" name="tx_hash" id="sellTxHash" class="form-control font-monospace" placeholder="Copy TX Hash / TXID from your sending wallet &amp; paste here">
+                                <div class="ch-tx-helper" id="sellTxGuideHint">
+                                    <i class="bi bi-info-circle-fill text-primary me-1"></i>
+                                    <strong>Copy from where you sent the coin:</strong> After sending to the Admin Address above, open your transfer details in your sending wallet/exchange (e.g. Binance, Trust Wallet, MetaMask, Coinbase), copy the <strong>TX Hash / TXID</strong>, and paste it here.
+                                </div>
                             </div>
 
                             <div class="col-12">
@@ -662,7 +780,7 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
                                         <strong id="sellRatePreview">—</strong>
                                     </div>
                                     <div class="d-flex justify-content-between pt-2 border-top">
-                                        <span class="small fw-bold">Payout to Your Naira (`NGN`) Wallet</span>
+                                        <span class="small fw-bold">Payout to Your Naira (NGN) Wallet</span>
                                         <strong class="text-success" id="sellNgnPreview">₦0.00</strong>
                                     </div>
                                 </div>
@@ -686,7 +804,7 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                         <div>
                             <h6 class="fw-bold mb-0">Instant Wallet Swap</h6>
-                            <small class="text-muted">Convert between your CryptoHub wallets and your Naira (`NGN`) wallet instantaneously.</small>
+                            <small class="text-muted">Convert between your CryptoHub wallets and your Naira (NGN) wallet instantaneously.</small>
                         </div>
                         <span class="badge bg-info bg-opacity-10 text-info rounded-pill px-3 py-2">
                             Swap Fee: <?php echo number_format((float)$a2pCfg['swap_fee_pct'], 2); ?>%
@@ -974,6 +1092,28 @@ function switchDeskTab(tab) {
         if (btn) btn.classList.toggle('is-active', t === tab);
         if (panel) panel.hidden = (t !== tab);
     });
+}
+
+function toggleTransactionGuide(forceOpen) {
+    const panel = document.getElementById('chGuidePanel');
+    const btn = document.getElementById('chGuideToggleBtn');
+    const lbl = document.getElementById('chGuideToggleLabel');
+    if (!panel || !btn) return;
+    const isOpen = (typeof forceOpen === 'boolean') ? forceOpen : panel.hidden;
+    panel.hidden = !isOpen;
+    btn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    if (lbl) lbl.textContent = isOpen ? 'Hide Transaction Guide' : 'Read Transaction Guide';
+}
+
+function openTransactionGuide(section) {
+    toggleTransactionGuide(true);
+    const map = { sell: 'chGuideSellStep', buy: 'chGuideBuyStep', swap: 'chGuideSwapStep' };
+    document.querySelectorAll('.ch-guide-step').forEach(el => el.classList.remove('is-highlighted'));
+    const target = document.getElementById(map[section] || 'chGuidePanel');
+    if (target) {
+        if (target.classList.contains('ch-guide-step')) target.classList.add('is-highlighted');
+        target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
 }
 
 function selectCryptoAsset(code) {
