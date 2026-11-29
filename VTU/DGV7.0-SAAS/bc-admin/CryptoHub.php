@@ -93,19 +93,20 @@ if (isset($_POST['save_a2p_config'])) {
 if (isset($_POST['action'])) {
     if (function_exists('bc_validate_csrf')) bc_validate_csrf();
     $act = (string)($_POST['action'] ?? '');
-    $stepupActions = ['approve_withdrawal', 'approve_a2p_buy', 'reject_a2p_buy', 'approve_p2a_sell', 'reject_p2a_sell'];
+    $returnTab = in_array(($_POST['return_tab'] ?? ''), ['desk', 'rates', 'logs'], true) ? $_POST['return_tab'] : '';
+    $stepupActions = ['approve_withdrawal', 'reject_withdrawal', 'approve_a2p_buy', 'reject_a2p_buy', 'approve_p2a_sell', 'reject_p2a_sell', 'cancel_refund_p2a_sell'];
     if (in_array($act, $stepupActions, true) && function_exists('bc_stepup_admin_verify')) {
         $stepup_err = bc_stepup_admin_verify($get_logged_admin_details, $_POST, 'crypto_withdrawal_approve');
         if ($stepup_err !== '') {
             $_SESSION['product_purchase_response'] = "Error: $stepup_err";
-            header("Location: CryptoHub.php?tab=" . urlencode($activeAdminTab));
+            header("Location: CryptoHub.php?tab=" . urlencode($returnTab !== '' ? $returnTab : $activeAdminTab));
             exit();
         }
     }
 
     $ref = mysqli_real_escape_string($connection_server, (string)($_POST['reference'] ?? ''));
 
-    if (in_array($act, ['approve_a2p_buy', 'reject_a2p_buy', 'approve_p2a_sell', 'reject_p2a_sell'], true)) {
+    if (in_array($act, ['approve_a2p_buy', 'reject_a2p_buy', 'approve_p2a_sell', 'reject_p2a_sell', 'cancel_refund_p2a_sell'], true)) {
         $res = bc_crypto_a2p_admin_resolve($connection_server, $vid, $adminEmail, $act, (string)($_POST['reference'] ?? ''), [
             'tx_hash' => $_POST['tx_hash'] ?? '',
             'reason' => $_POST['reason'] ?? '',
@@ -115,7 +116,7 @@ if (isset($_POST['action'])) {
             bc_sec_audit($vid, 'admin', $adminEmail, $act, (string)($_POST['reference'] ?? ''), $res['message']);
         }
         $_SESSION['product_purchase_response'] = ($res['ok'] ? '' : 'Error: ') . $res['message'];
-        header("Location: CryptoHub.php?tab=desk");
+        header("Location: CryptoHub.php?tab=" . urlencode($returnTab !== '' ? $returnTab : 'desk'));
         exit();
     }
 
@@ -342,9 +343,9 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
                                         </div>
                                         <div class="d-flex gap-1 mt-1">
                                             <button type="submit" name="action" value="approve_a2p_buy" class="btn btn-success btn-sm rounded-pill px-3">Mark Fulfilled</button>
-                                            <button type="submit" name="action" value="reject_a2p_buy" class="btn btn-outline-danger btn-sm rounded-pill px-3" onclick="return confirmRejection(this)">Reject &amp; Refund</button>
+                                            <button type="submit" name="action" value="reject_a2p_buy" class="btn btn-outline-danger btn-sm rounded-pill px-3" onclick="return confirmRejection(this)">Cancel &amp; Refund NGN</button>
                                         </div>
-                                        <input type="text" name="reason" class="form-control form-control-sm mt-1" placeholder="Rejection reason (required to reject)">
+                                        <input type="text" name="reason" class="form-control form-control-sm mt-1" placeholder="Cancellation reason (required to cancel/refund)">
                                     </form>
                                 </td>
                             </tr>
@@ -414,11 +415,16 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
                                             <input type="text" name="otp_code" class="form-control form-control-sm" maxlength="6" inputmode="numeric" placeholder="2FA code" style="max-width:95px;" required>
                                             <input type="hidden" name="totp_code" value="">
                                         </div>
-                                        <div class="d-flex gap-1 mt-1">
+                                        <div class="d-flex flex-wrap gap-1 mt-1">
                                             <button type="submit" name="action" value="approve_p2a_sell" class="btn btn-success btn-sm rounded-pill px-3">Credit ₦<?php echo number_format($ngnDue, 0); ?></button>
-                                            <button type="submit" name="action" value="reject_p2a_sell" class="btn btn-outline-danger btn-sm rounded-pill px-3" onclick="return confirmRejection(this)">Reject</button>
+                                            <?php if (($meta['sell_source'] ?? 'external') === 'internal'): ?>
+                                                <button type="submit" name="action" value="cancel_refund_p2a_sell" class="btn btn-outline-danger btn-sm rounded-pill px-3" onclick="return confirmRejection(this)">Cancel &amp; Refund Crypto</button>
+                                            <?php else: ?>
+                                                <button type="submit" name="action" value="cancel_refund_p2a_sell" class="btn btn-outline-warning btn-sm rounded-pill px-3" onclick="return confirmRejection(this)">Cancel &amp; Refund Crypto</button>
+                                                <button type="submit" name="action" value="reject_p2a_sell" class="btn btn-outline-danger btn-sm rounded-pill px-3" onclick="return confirmRejection(this)">Cancel (Not Received)</button>
+                                            <?php endif; ?>
                                         </div>
-                                        <input type="text" name="reason" class="form-control form-control-sm mt-1" placeholder="Rejection reason (required to reject)">
+                                        <input type="text" name="reason" class="form-control form-control-sm mt-1" placeholder="Cancellation reason (required to cancel/refund)">
                                     </form>
                                 </td>
                             </tr>
@@ -614,13 +620,13 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
                                         <?php echo $csrfHtml; ?>
                                         <input type="hidden" name="reference" value="<?php echo htmlspecialchars((string)$row['reference'], ENT_QUOTES, 'UTF-8'); ?>">
                                         <div class="d-flex gap-1">
-                                            <input type="password" name="pin" class="form-control form-control-sm" maxlength="4" inputmode="numeric" placeholder="PIN" style="font-size:0.65rem; max-width:70px;">
-                                            <input type="text" name="otp_code" class="form-control form-control-sm" maxlength="6" inputmode="numeric" placeholder="2FA code" style="font-size:0.65rem; max-width:90px;">
+                                            <input type="password" name="pin" class="form-control form-control-sm" maxlength="4" inputmode="numeric" placeholder="PIN" style="font-size:0.65rem; max-width:70px;" required>
+                                            <input type="text" name="otp_code" class="form-control form-control-sm" maxlength="6" inputmode="numeric" placeholder="2FA code" style="font-size:0.65rem; max-width:90px;" required>
                                             <input type="hidden" name="totp_code" value="">
                                         </div>
                                         <div class="d-flex gap-1">
                                             <button type="submit" name="action" value="approve_withdrawal" class="btn btn-success btn-sm rounded-pill px-3" style="font-size:0.7rem;">Approve</button>
-                                            <button type="submit" name="action" value="reject_withdrawal" class="btn btn-outline-danger btn-sm rounded-pill px-3" style="font-size:0.7rem;" onclick="return confirmRejection(this)">Reject</button>
+                                            <button type="submit" name="action" value="reject_withdrawal" class="btn btn-outline-danger btn-sm rounded-pill px-3" style="font-size:0.7rem;" onclick="return confirmRejection(this)">Cancel &amp; Refund</button>
                                         </div>
                                         <input type="text" name="reason" class="form-control form-control-sm mt-1" placeholder="Reason for rejection" style="font-size:0.65rem;">
                                     </form>
@@ -642,6 +648,7 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
         <div class="card shadow-sm border-0 rounded-4">
             <div class="card-header bg-white py-3 border-0">
                 <h6 class="fw-bold mb-0">Audit Log: CryptoHub Activity</h6>
+                <small class="text-muted">Completed Buy/Sell orders can also be securely cancelled &amp; refunded below using PIN + 2FA.</small>
             </div>
             <div class="card-body p-0">
                 <div class="table-responsive">
@@ -651,30 +658,70 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
                                 <th class="ps-4 border-0">User / Ref</th>
                                 <th class="border-0">Operation</th>
                                 <th class="border-0">Asset &amp; Amount</th>
-                                <th class="pe-4 border-0">Status</th>
+                                <th class="border-0">Status</th>
+                                <th class="pe-4 border-0">Cancel &amp; Refund (PIN + 2FA)</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php if ($transactions):
                                 mysqli_data_seek($transactions, 0);
                                 while ($row = mysqli_fetch_assoc($transactions)):
+                                    $rowMeta = json_decode((string)($row['metadata'] ?? ''), true);
+                                    if (!is_array($rowMeta)) $rowMeta = [];
+                                    $s = (string)$row['status'];
+                                    $rowType = (string)$row['type'];
                             ?>
                             <tr>
                                 <td class="ps-4">
                                     <div class="fw-bold">@<?php echo htmlspecialchars((string)$row['username'], ENT_QUOTES, 'UTF-8'); ?></div>
                                     <div class="text-muted font-monospace" style="font-size:0.68rem;"><?php echo htmlspecialchars((string)$row['reference'], ENT_QUOTES, 'UTF-8'); ?></div>
                                 </td>
-                                <td class="text-uppercase fw-bold text-muted" style="font-size:0.7rem;"><?php echo htmlspecialchars(str_replace('_', ' ', (string)$row['type']), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td class="text-uppercase fw-bold text-muted" style="font-size:0.7rem;"><?php echo htmlspecialchars(str_replace('_', ' ', $rowType), ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td>
                                     <span class="fw-bold"><?php echo (float)$row['amount']; ?> <?php echo htmlspecialchars((string)$row['currency_code'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <?php if (!empty($rowMeta['ngn_amount'])): ?>
+                                        <div class="text-muted" style="font-size:0.68rem;">₦<?php echo number_format((float)$rowMeta['ngn_amount'], 2); ?></div>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <?php
+                                        $c = ($s == '1') ? 'success' : (($s == '2') ? 'warning' : 'danger');
+                                        $txt = ($s == '1') ? 'Success' : (($s == '2') ? 'Pending' : (!empty($rowMeta['crypto_refunded']) ? 'Cancelled (Crypto Refunded)' : (!empty($rowMeta['refunded']) ? 'Cancelled (NGN Refunded)' : 'Rejected')));
+                                        echo "<span class='badge bg-$c bg-opacity-10 text-$c rounded-pill' style='font-size:0.7rem;'>$txt</span>";
+                                        if (!empty($rowMeta['reject_reason'])) {
+                                            echo "<div class='text-muted mt-1' style='font-size:0.66rem;'>" . htmlspecialchars((string)$rowMeta['reject_reason'], ENT_QUOTES, 'UTF-8') . "</div>";
+                                        }
+                                    ?>
                                 </td>
                                 <td class="pe-4">
                                     <?php
-                                        $s = (string)$row['status'];
-                                        $c = ($s == '1') ? 'success' : (($s == '2') ? 'warning' : 'danger');
-                                        $txt = ($s == '1') ? 'Success' : (($s == '2') ? 'Pending' : 'Rejected');
-                                        echo "<span class='badge bg-$c bg-opacity-10 text-$c rounded-pill' style='font-size:0.7rem;'>$txt</span>";
+                                        $canCancelCompleted = ($s === '1') && (
+                                            $rowType === 'p2a_sell'
+                                            || ($rowType === 'a2p_buy' && ($rowMeta['delivery_mode'] ?? 'external') === 'internal')
+                                        );
                                     ?>
+                                    <?php if ($canCancelCompleted): ?>
+                                        <form method="post" class="d-flex flex-column gap-1" style="min-width: 215px;">
+                                            <?php echo $csrfHtml; ?>
+                                            <input type="hidden" name="reference" value="<?php echo htmlspecialchars((string)$row['reference'], ENT_QUOTES, 'UTF-8'); ?>">
+                                            <input type="hidden" name="return_tab" value="logs">
+                                            <div class="d-flex gap-1">
+                                                <input type="password" name="pin" class="form-control form-control-sm" maxlength="4" inputmode="numeric" placeholder="PIN" style="font-size:0.65rem; max-width:65px;" required>
+                                                <input type="text" name="otp_code" class="form-control form-control-sm" maxlength="6" inputmode="numeric" placeholder="2FA code" style="font-size:0.65rem; max-width:85px;" required>
+                                                <input type="hidden" name="totp_code" value="">
+                                            </div>
+                                            <input type="text" name="reason" class="form-control form-control-sm" placeholder="Cancel &amp; refund reason" style="font-size:0.65rem;">
+                                            <?php if ($rowType === 'a2p_buy'): ?>
+                                                <button type="submit" name="action" value="reject_a2p_buy" class="btn btn-outline-danger btn-sm rounded-pill px-2" style="font-size:0.68rem;" onclick="return confirmRejection(this)">Cancel &amp; Refund NGN</button>
+                                            <?php else: ?>
+                                                <button type="submit" name="action" value="cancel_refund_p2a_sell" class="btn btn-outline-danger btn-sm rounded-pill px-2" style="font-size:0.68rem;" onclick="return confirmRejection(this)">Cancel &amp; Refund Crypto</button>
+                                            <?php endif; ?>
+                                        </form>
+                                    <?php elseif ($s === '1' && $rowType === 'a2p_buy'): ?>
+                                        <span class="text-muted" style="font-size:0.68rem;">External On-Chain Fulfilled</span>
+                                    <?php else: ?>
+                                        <span class="text-muted" style="font-size:0.7rem;">—</span>
+                                    <?php endif; ?>
                                 </td>
                             </tr>
                             <?php endwhile; endif; ?>
@@ -693,11 +740,12 @@ function confirmRejection(btn) {
     const form = btn.closest('form');
     const reason = (form?.querySelector('input[name="reason"]')?.value || '').trim();
     if (!reason) {
-        if (window.Swal) Swal.fire('Required', 'Please provide a reason for rejection.', 'warning');
-        else alert('Please provide a reason for rejection.');
+        if (window.Swal) Swal.fire('Required', 'Please provide a cancellation/refund reason.', 'warning');
+        else alert('Please provide a cancellation/refund reason.');
         return false;
     }
-    return confirm('Are you sure you want to reject this order?');
+    const label = (btn?.textContent || '').trim() || 'cancel and refund this order';
+    return confirm('Are you sure you want to ' + label.toLowerCase() + '?');
 }
 </script>
 
