@@ -96,9 +96,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $secret_key = generateApiKey('sk_live_');
                         $test_pk    = generateApiKey('pk_test_');
                         $test_sk    = generateApiKey('sk_test_');
+                        $enc_sk     = payhub_encrypt_secret($secret_key);
+                        $enc_tsk    = payhub_encrypt_secret($test_sk);
+                        $sk_hash    = hash('sha256', $secret_key);
+                        $tsk_hash   = hash('sha256', $test_sk);
 
-                        $stmt = $db->prepare("INSERT INTO users (email, password_hash, full_name, business_name, public_key, secret_key, test_public_key, test_secret_key, role, is_test_mode, require_payout_review, api_access_enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'merchant', 1, 1, 1)");
-                        if ($stmt->execute([$email, $pending['password_hash'], $pending['full_name'], $pending['business_name'], $public_key, $secret_key, $test_pk, $test_sk])) {
+                        $stmt = $db->prepare("INSERT INTO users (email, password_hash, full_name, business_name, public_key, secret_key, secret_key_hash, test_public_key, test_secret_key, test_secret_key_hash, role, is_test_mode, require_payout_review, api_access_enabled, payout_api_enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'merchant', 1, 1, 1, 0)");
+                        if ($stmt->execute([$email, $pending['password_hash'], $pending['full_name'], $pending['business_name'], $public_key, $enc_sk, $sk_hash, $test_pk, $enc_tsk, $tsk_hash])) {
                             $newUserId = (int)$db->lastInsertId();
                             log_security_event('merchant_registered', "New merchant account registered: {$email}", 'info', $newUserId);
                             unset($_SESSION['pending_registration']);
@@ -155,6 +159,7 @@ $pending_email = htmlspecialchars($_SESSION['pending_registration']['email'] ?? 
     <style>
         body { font-family: 'Inter', sans-serif; }
     </style>
+    <script defer src="assets/js/upload-shield.js"></script>
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex">
     <!-- Left Side - Form -->

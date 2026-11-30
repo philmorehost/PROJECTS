@@ -24,6 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             'automated_payouts_enabled',
             'merchant_api_enabled',
             'payout_api_enabled',
+            'force_merchant_security_setup',
             'allow_custom_api_payout_bank',
             'smtp_pass',
             'smtp_password',

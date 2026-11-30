@@ -32,6 +32,7 @@ PAYHUB/logs/*.log
 PAYHUB/**/*.log
 PAYHUB/**/error_log
 PAYHUB/includes/config.php
+PAYHUB/includes/.vault.key
 PAYHUB/install/installed.lock
 
 # Local PHP-wasm test harness (installed, never committed)

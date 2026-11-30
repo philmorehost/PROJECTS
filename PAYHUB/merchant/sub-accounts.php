@@ -30,10 +30,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $sk = generateApiKey('sk_live_');
             $testPk = generateApiKey('pk_test_');
             $testSk = generateApiKey('sk_test_');
+            $encSk = payhub_encrypt_secret($sk);
+            $encTestSk = payhub_encrypt_secret($testSk);
+            $skHash = hash('sha256', $sk);
+            $tskHash = hash('sha256', $testSk);
 
             try {
-                $stmt = $db->prepare("INSERT INTO users (email, business_name, password_hash, public_key, secret_key, test_public_key, test_secret_key, parent_id, role, is_test_mode, require_payout_review, api_access_enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'merchant', 1, 1, 1)");
-                $stmt->execute([$email, $biz_name, $password, $pk, $sk, $testPk, $testSk, $user['id']]);
+                $stmt = $db->prepare("INSERT INTO users (email, business_name, password_hash, public_key, secret_key, secret_key_hash, test_public_key, test_secret_key, test_secret_key_hash, parent_id, role, is_test_mode, require_payout_review, api_access_enabled, payout_api_enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'merchant', 1, 1, 1, 0)");
+                $stmt->execute([$email, $biz_name, $password, $pk, $encSk, $skHash, $testPk, $encTestSk, $tskHash, $user['id']]);
                 $success_msg = "Sub-account created successfully! It must complete compliance before going live.";
             } catch (Exception $e) {
                 error_log("Sub-account creation error: " . $e->getMessage());

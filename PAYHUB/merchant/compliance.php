@@ -32,63 +32,62 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 
         $allowed_mime_map = [
             'image/jpeg' => 'jpg',
-            'image/jpg'  => 'jpg',
             'image/png'  => 'png',
             'image/webp' => 'webp',
             'application/pdf' => 'pdf'
         ];
 
+        $uploadsDir = dirname(__DIR__) . '/uploads';
         foreach ($files_to_handle as $field) {
             if (isset($_FILES[$field]) && $_FILES[$field]['error'] === UPLOAD_ERR_OK) {
-                $tmp_name = $_FILES[$field]['tmp_name'];
-                $file_size = $_FILES[$field]['size'];
-
-                // Max file size: 5MB
-                if ($file_size > 5 * 1024 * 1024) {
-                    $upload_errors[] = ucfirst(str_replace('_', ' ', $field)) . " exceeds maximum allowed size of 5MB.";
+                $avUploadErr = null;
+                $savedKycFile = secure_upload_file(
+                    $_FILES[$field],
+                    $uploadsDir,
+                    $field . '_' . (int)$user['id'],
+                    $allowed_mime_map,
+                    5 * 1024 * 1024,
+                    $avUploadErr
+                );
+                if ($savedKycFile === null) {
+                    $upload_errors[] = ucfirst(str_replace('_', ' ', $field)) . ': ' . ($avUploadErr ?: 'Rejected by Antivirus/Antimalware scanner.');
                     continue;
                 }
-
-                $finfo = finfo_open(FILEINFO_MIME_TYPE);
-                $mime = finfo_file($finfo, $tmp_name);
-                finfo_close($finfo);
-
-                if (!array_key_exists($mime, $allowed_mime_map)) {
-                    $upload_errors[] = ucfirst(str_replace('_', ' ', $field)) . " file format is invalid. Only JPG, PNG, WEBP and PDF files are allowed.";
-                    continue;
-                }
-
-                $ext = $allowed_mime_map[$mime];
-                $filename = $field . '_' . $user['id'] . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
-
-                if (!is_dir('../uploads')) {
-                    mkdir('../uploads', 0755, true);
-                }
-
-                $target = '../uploads/' . $filename;
-                if (strpos($mime, 'image/') === 0 && $ext !== 'pdf') {
-                    resize_and_optimize_image($tmp_name, $target);
-                } else {
-                    move_uploaded_file($tmp_name, $target);
-                }
-                $uploads[$field . '_path'] = $filename;
+                $uploads[$field . '_path'] = $savedKycFile;
             } elseif (empty($user[$field . '_path'])) {
                 $upload_errors[] = ucfirst(str_replace('_', ' ', $field)) . " is required.";
             }
         }
 
-        // Handle Base64 Liveliness Snapshot
+        // Handle Base64 Liveliness Snapshot with Antivirus + Content Disarm & Reconstruction (CDR)
         if (!empty($_POST['liveliness_image'])) {
             $data = (string)$_POST['liveliness_image'];
             if (strlen($data) <= 7 * 1024 * 1024 && preg_match('/^data:image\/(jpeg|jpg|png|webp);base64,/', $data, $type)) {
                 $data = substr($data, strpos($data, ',') + 1);
-                $ext = strtolower($type[1]) === 'jpeg' ? 'jpg' : strtolower($type[1]);
+                $rawSub = strtolower($type[1]);
+                $ext = ($rawSub === 'jpeg' || $rawSub === 'jpg') ? 'jpg' : $rawSub;
+                $expectedMime = ($ext === 'jpg') ? 'image/jpeg' : ('image/' . $ext);
                 $decoded = base64_decode($data, true);
-                if ($decoded !== false && strlen($decoded) <= 5 * 1024 * 1024 && @getimagesizefromstring($decoded) !== false && strpos($decoded, '<?') === false) {
-                    $filename = 'liveliness_' . (int)$user['id'] . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
-                    if (!is_dir('../uploads')) mkdir('../uploads', 0755, true);
-                    file_put_contents('../uploads/' . $filename, $decoded);
-                    $uploads['liveliness_path'] = $filename;
+                if ($decoded !== false && strlen($decoded) <= 5 * 1024 * 1024) {
+                    $avSnap = payhub_antimalware_scan_bytes($decoded, $expectedMime, 'liveliness.' . $ext);
+                    if (!$avSnap['clean']) {
+                        log_security_event('malware_upload_blocked', 'Antivirus blocked liveliness image payload: ' . $avSnap['signature'], 'critical', (int)$user['id']);
+                        $upload_errors[] = 'Liveliness Capture: ' . $avSnap['reason'];
+                    } elseif (@getimagesizefromstring($decoded) !== false) {
+                        if (!is_dir($uploadsDir)) {
+                            @mkdir($uploadsDir, 0755, true);
+                        }
+                        $tmpSnap = tempnam(sys_get_temp_dir(), 'ph_kyc_');
+                        if ($tmpSnap !== false && @file_put_contents($tmpSnap, $decoded) !== false) {
+                            $filename = 'liveliness_' . (int)$user['id'] . '_' . bin2hex(random_bytes(10)) . '.' . $ext;
+                            $destSnap = $uploadsDir . '/' . $filename;
+                            if (payhub_reconstruct_clean_image($tmpSnap, $destSnap, $expectedMime)) {
+                                @chmod($destSnap, 0644);
+                                $uploads['liveliness_path'] = $filename;
+                            }
+                            @unlink($tmpSnap);
+                        }
+                    }
                 }
             }
         }
