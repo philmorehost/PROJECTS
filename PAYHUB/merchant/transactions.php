@@ -14,51 +14,49 @@ $db = Database::connect();
 
 // Handle Refund Action
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'refund') {
-    $txId = (int)$_POST['transaction_id'];
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        $error_msg = "Invalid security token. Please refresh and try again.";
+    } elseif (!empty($_SESSION['admin_id'])) {
+        $error_msg = "Refund initiation is disabled during admin impersonation.";
+    } else {
+        $txId = (int)$_POST['transaction_id'];
 
-    $stmt = $db->prepare("SELECT * FROM transactions WHERE id = ? AND user_id = ? AND status = 'success'");
-    $stmt->execute([$txId, $user['id']]);
-    $tx = $stmt->fetch();
+        $stmt = $db->prepare("SELECT * FROM transactions WHERE id = ? AND user_id = ? AND status = 'success'");
+        $stmt->execute([$txId, $user['id']]);
+        $tx = $stmt->fetch();
 
-    if ($tx) {
-        // Perform Refund via Paystack API.
-        // The transaction's OWN mode picks the Paystack key: passing nothing let
-        // paystack_call fall back to the merchant's account-wide flag, so refunding a
-        // sandbox payment could hit the LIVE Paystack API.
-        $refund_res = paystack_call('refund', 'POST', [
-            'transaction' => $tx['gateway_reference'] ?: $tx['reference'],
-            'amount' => $tx['amount'] * 100
-        ], (bool)$tx['is_test']);
+        if ($tx) {
+            $refund_res = paystack_call('refund', 'POST', [
+                'transaction' => $tx['gateway_reference'] ?: $tx['reference'],
+                'amount' => (int)round(((float)$tx['amount']) * 100)
+            ], (bool)$tx['is_test']);
 
-        if ($refund_res && $refund_res['status']) {
-            ensure_payment_schema();
-            $db->beginTransaction();
-            try {
-                // Reverse the credit through the shared, idempotent reversal path. It debits
-                // on the same basis as a gateway-initiated refund and records the reversal, so
-                // when Paystack also reports refund.processed the merchant is not debited twice.
-                $credited = (float)$tx['settled_amount'] > 0 ? (float)$tx['settled_amount'] : (float)$tx['amount'];
-                $refund_ref = 'refund:local:' . ($refund_res['data']['id'] ?? ($refund_res['data']['reference'] ?? $tx['reference']));
-                $reversal = record_transaction_reversal($txId, $refund_ref, $credited, 'refund');
+            if ($refund_res && $refund_res['status']) {
+                ensure_payment_schema();
+                $db->beginTransaction();
+                try {
+                    $credited = (float)$tx['settled_amount'] > 0 ? (float)$tx['settled_amount'] : (float)$tx['amount'];
+                    $refund_ref = 'refund:local:' . ($refund_res['data']['id'] ?? ($refund_res['data']['reference'] ?? $tx['reference']));
+                    $reversal = record_transaction_reversal($txId, $refund_ref, $credited, 'refund');
 
-                $db->commit();
+                    $db->commit();
 
-                if ($reversal['applied']) {
-                    $success_msg = "Refund processed successfully!";
-                } else {
-                    // Paystack refunded but our ledger already reflected it (or the charge was
-                    // never credited). Never debit twice - surface it for a human instead.
-                    $error_msg = "Paystack processed the refund, but no ledger debit was needed (" . $reversal['reason'] . "). Please verify the merchant balance.";
+                    if ($reversal['applied']) {
+                        $success_msg = "Refund processed successfully!";
+                    } else {
+                        $error_msg = "Paystack processed the refund, but no ledger debit was needed (" . $reversal['reason'] . "). Please verify the merchant balance.";
+                    }
+                } catch (Exception $e) {
+                    $db->rollBack();
+                    error_log("Merchant refund error (tx {$txId}): " . $e->getMessage());
+                    $error_msg = "Database error while recording refund reversal.";
                 }
-            } catch (Exception $e) {
-                $db->rollBack();
-                $error_msg = "Database Error: " . $e->getMessage();
+            } else {
+                $error_msg = "Paystack Refund Failed: " . ($refund_res['message'] ?? 'Unknown Error');
             }
         } else {
-            $error_msg = "Paystack Refund Failed: " . ($refund_res['message'] ?? 'Unknown Error');
+            $error_msg = "Invalid transaction or already refunded.";
         }
-    } else {
-        $error_msg = "Invalid transaction or already refunded.";
     }
 }
 
@@ -89,7 +87,7 @@ include '../includes/dashboard-head.php';
             </div></section>
             <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div class="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"><div><h2 class="font-bold text-slate-900">Payment activity</h2><p class="mt-1 text-xs text-slate-500">Select a payment to review its complete details and processing timeline.</p></div><span class="w-fit rounded-full px-3 py-1 text-[10px] font-extrabold uppercase tracking-widest" :class="mode === 'test' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'" x-text="mode + ' mode'"></span></div>
                 <div x-show="error" x-cloak class="m-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700" x-text="error"></div><div class="overflow-x-auto"><table class="w-full min-w-[850px] text-left"><thead class="bg-slate-50 text-[10px] font-extrabold uppercase tracking-wider text-slate-400"><tr><th class="px-5 py-3">Date / Reference</th><th class="px-5 py-3">Customer</th><th class="px-5 py-3">Amount</th><th class="px-5 py-3">Fee</th><th class="px-5 py-3">Net settled</th><th class="px-5 py-3">Status</th><th class="px-5 py-3">Action</th></tr></thead><tbody class="divide-y divide-slate-100">
-                    <template x-for="tx in transactions" :key="tx.id"><tr @click="openTransaction(tx)" @keydown.enter="openTransaction(tx)" tabindex="0" role="button" class="cursor-pointer transition hover:bg-indigo-50/40 focus:bg-indigo-50/50"><td class="px-5 py-4"><span class="block whitespace-nowrap text-sm font-semibold text-slate-800" x-text="date(tx.created_at)"></span><span class="mt-1 block font-mono text-[11px] text-slate-400" x-text="tx.reference"></span></td><td class="px-5 py-4"><span class="block max-w-[230px] truncate text-sm font-semibold text-slate-800" x-text="tx.customer_name || 'Customer'"></span><span class="mt-1 block max-w-[230px] truncate text-xs text-slate-400" x-text="tx.customer_email || '—'"></span></td><td class="px-5 py-4 whitespace-nowrap text-sm font-bold text-slate-900" x-text="currency(tx.amount)"></td><td class="px-5 py-4 whitespace-nowrap text-sm text-rose-600" x-text="currency(tx.fee_amount)"></td><td class="px-5 py-4 whitespace-nowrap text-sm font-semibold text-emerald-700" x-text="currency(tx.settled_amount)"></td><td class="px-5 py-4"><span class="rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase" :class="statusClass(tx.status)" x-text="tx.status"></span></td><td class="px-5 py-4"><div class="flex items-center gap-2"><button @click.stop="openTransaction(tx)" class="rounded-lg p-2 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600" title="View full details"><i data-lucide="arrow-up-right" class="h-4 w-4"></i></button><form x-show="tx.status === 'success'" method="POST" @click.stop @submit="return confirm('Are you sure you want to request a refund for this payment?')" class="inline"><input type="hidden" name="action" value="refund"><input type="hidden" name="transaction_id" :value="tx.id"><button type="submit" class="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="Refund transaction"><i data-lucide="undo-2" class="h-4 w-4"></i></button></form></div></td></tr></template>
+                    <template x-for="tx in transactions" :key="tx.id"><tr @click="openTransaction(tx)" @keydown.enter="openTransaction(tx)" tabindex="0" role="button" class="cursor-pointer transition hover:bg-indigo-50/40 focus:bg-indigo-50/50"><td class="px-5 py-4"><span class="block whitespace-nowrap text-sm font-semibold text-slate-800" x-text="date(tx.created_at)"></span><span class="mt-1 block font-mono text-[11px] text-slate-400" x-text="tx.reference"></span></td><td class="px-5 py-4"><span class="block max-w-[230px] truncate text-sm font-semibold text-slate-800" x-text="tx.customer_name || 'Customer'"></span><span class="mt-1 block max-w-[230px] truncate text-xs text-slate-400" x-text="tx.customer_email || '—'"></span></td><td class="px-5 py-4 whitespace-nowrap text-sm font-bold text-slate-900" x-text="currency(tx.amount)"></td><td class="px-5 py-4 whitespace-nowrap text-sm text-rose-600" x-text="currency(tx.fee_amount)"></td><td class="px-5 py-4 whitespace-nowrap text-sm font-semibold text-emerald-700" x-text="currency(tx.settled_amount)"></td><td class="px-5 py-4"><span class="rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase" :class="statusClass(tx.status)" x-text="tx.status"></span></td><td class="px-5 py-4"><div class="flex items-center gap-2"><button @click.stop="openTransaction(tx)" class="rounded-lg p-2 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600" title="View full details"><i data-lucide="arrow-up-right" class="h-4 w-4"></i></button><form x-show="tx.status === 'success'" method="POST" @click.stop @submit="return confirm('Are you sure you want to request a refund for this payment?')" class="inline"><input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>"><input type="hidden" name="action" value="refund"><input type="hidden" name="transaction_id" :value="tx.id"><button type="submit" class="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600" title="Refund transaction"><i data-lucide="undo-2" class="h-4 w-4"></i></button></form></div></td></tr></template>
                     <template x-if="!loading && transactions.length === 0"><tr><td colspan="7" class="px-5 py-16 text-center"><i data-lucide="search-x" class="mx-auto mb-3 h-8 w-8 text-slate-300"></i><p class="font-semibold text-slate-700">No transactions found</p><p class="mt-1 text-sm text-slate-400">Try another date range or search term.</p></td></tr></template><template x-if="loading && transactions.length === 0"><tr><td colspan="7" class="px-5 py-14 text-center text-sm text-slate-400">Loading your transactions…</td></tr></template>
                 </tbody></table></div><footer class="flex flex-col gap-3 border-t border-slate-100 bg-slate-50/70 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"><p class="text-xs text-slate-500">Showing <b class="text-slate-800" x-text="pagination.from"></b>–<b class="text-slate-800" x-text="pagination.to"></b> of <b class="text-slate-800" x-text="number(pagination.total)"></b> transactions</p><div class="flex items-center gap-2"><span class="mr-2 text-xs text-slate-400" x-text="'Page ' + pagination.current_page + ' of ' + pagination.total_pages"></span><button @click="changePage(-1)" :disabled="page <= 1 || loading" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold disabled:opacity-40">Previous</button><button @click="changePage(1)" :disabled="page >= pagination.total_pages || loading" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold disabled:opacity-40">Next</button></div></footer>
             </section>

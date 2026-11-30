@@ -79,24 +79,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 
         // Handle Base64 Liveliness Snapshot
         if (!empty($_POST['liveliness_image'])) {
-            $data = $_POST['liveliness_image'];
-            if (preg_match('/^data:image\/(jpeg|jpg|png|webp);base64,/', $data, $type)) {
+            $data = (string)$_POST['liveliness_image'];
+            if (strlen($data) <= 7 * 1024 * 1024 && preg_match('/^data:image\/(jpeg|jpg|png|webp);base64,/', $data, $type)) {
                 $data = substr($data, strpos($data, ',') + 1);
                 $ext = strtolower($type[1]) === 'jpeg' ? 'jpg' : strtolower($type[1]);
-                $data = base64_decode($data);
-                if ($data !== false) {
-                    $filename = 'liveliness_' . $user['id'] . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
+                $decoded = base64_decode($data, true);
+                if ($decoded !== false && strlen($decoded) <= 5 * 1024 * 1024 && @getimagesizefromstring($decoded) !== false && strpos($decoded, '<?') === false) {
+                    $filename = 'liveliness_' . (int)$user['id'] . '_' . bin2hex(random_bytes(8)) . '.' . $ext;
                     if (!is_dir('../uploads')) mkdir('../uploads', 0755, true);
-                    file_put_contents('../uploads/' . $filename, $data);
+                    file_put_contents('../uploads/' . $filename, $decoded);
                     $uploads['liveliness_path'] = $filename;
                 }
             }
         }
 
         if (!empty($upload_errors)) {
-            $error_msg = implode('<br>', $upload_errors);
+            $error_msg = implode('<br>', array_map(fn($e) => htmlspecialchars((string)$e, ENT_QUOTES, 'UTF-8'), $upload_errors));
         } else {
             try {
+                $allowedUploadCols = ['utility_bill_path', 'id_card_path', 'liveliness_path'];
                 $sql = "UPDATE users SET
                     business_type = 'Starter',
                     id_type = ?,
@@ -109,7 +110,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                 $params = [$id_type, $needs_expiry ? $id_expiry : null, $bvn, $address, $country];
 
                 foreach ($uploads as $col => $val) {
-                    $sql .= ", $col = ?";
+                    if (!in_array($col, $allowedUploadCols, true)) {
+                        continue;
+                    }
+                    $sql .= ", `{$col}` = ?";
                     $params[] = $val;
                 }
 

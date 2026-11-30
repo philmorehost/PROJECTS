@@ -29,6 +29,10 @@ secure_updates/
 LM/*.log
 LM/storage/logs/*.log
 PAYHUB/logs/*.log
+PAYHUB/**/*.log
+PAYHUB/**/error_log
+PAYHUB/includes/config.php
+PAYHUB/install/installed.lock
 
 # Local PHP-wasm test harness (installed, never committed)
 VTU/tests/harness/node_modules/

@@ -4,7 +4,11 @@ require_once 'functions.php';
 $user = getAuthUser();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'toggle_env') {
-    $new_mode = (int)$_POST['is_test'];
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        http_response_code(403);
+        exit('Invalid security token.');
+    }
+    $new_mode = (int)$_POST['is_test'] === 1 ? 1 : 0;
     
     if ($new_mode === 0 && (int)$user['is_kyc_verified'] !== 1) {
         if (!headers_sent()) {
@@ -35,6 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         </button>
         <?php if ($user['role'] !== 'admin'): ?>
             <form method="POST" class="hidden md:flex items-center gap-3 px-3 py-1.5 bg-slate-50 border border-slate-100 rounded-2xl">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="action" value="toggle_env">
                 <input type="hidden" name="is_test" value="<?php echo $user['is_test_mode'] ? '0' : '1'; ?>">
                 <div class="flex items-center gap-2">
@@ -99,6 +104,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                             foreach ($accounts as $acc):
                             ?>
                                 <form method="POST" action="<?php echo BASE_URL; ?>merchant/sub-accounts.php">
+                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                                     <input type="hidden" name="action" value="switch_account">
                                     <input type="hidden" name="sub_id" value="<?php echo $acc['id']; ?>">
                                     <button type="submit" class="w-full text-left px-4 py-2 text-sm <?php echo $acc['id'] == $user['id'] ? 'text-indigo-600 font-bold bg-indigo-50' : 'text-slate-600 hover:bg-slate-50'; ?> transition-colors">

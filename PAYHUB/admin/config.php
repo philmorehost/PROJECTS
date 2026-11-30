@@ -14,18 +14,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
         $error_msg = "Invalid security token";
     } elseif ($_POST['action'] === 'update_config') {
-        $key = sanitize($_POST['key']);
-        $value = $_POST['value'];
+        $key = preg_replace('/[^a-zA-Z0-9_.-]/', '', (string)($_POST['key'] ?? ''));
+        $value = (string)($_POST['value'] ?? '');
+        $stepupProtectedKeys = [
+            'paystack_secret_key',
+            'paystack_test_secret_key',
+            'paystack_public_key',
+            'paystack_test_public_key',
+            'automated_payouts_enabled',
+            'merchant_api_enabled',
+            'payout_api_enabled',
+            'allow_custom_api_payout_bank',
+            'smtp_pass',
+            'smtp_password',
+        ];
 
-        $stmt = $db->prepare("INSERT INTO config (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
-        $stmt->execute([$key, $value]);
-        $success_msg = "Configuration updated: $key";
+        if ($key === '') {
+            $error_msg = 'Invalid configuration key.';
+        } elseif (in_array(strtolower($key), $stepupProtectedKeys, true)) {
+            $error_msg = "Security-critical setting '{$key}' must be updated via API & Gateway Manager or Cron Manager with PIN + Authenticator verification.";
+        } else {
+            $stmt = $db->prepare("INSERT INTO config (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
+            $stmt->execute([$key, $value]);
+            $success_msg = "Configuration updated: " . htmlspecialchars($key, ENT_QUOTES, 'UTF-8');
+            log_security_event('admin_config_updated', "Updated config key: {$key}", 'info', (int)$user['id']);
 
-        // Activity Notification
-        sendEmail($user['email'], "System Config Changed: $key", "<p>The system configuration for <strong>$key</strong> has been updated to: <code>$value</code></p><p>Changed by: {$user['email']}</p>");
-        // Flush migration cache if key is sys_db_version
-        if ($key === 'sys_db_version') {
-            ensure_critical_tables();
+            $safeKeyHtml = htmlspecialchars($key, ENT_QUOTES, 'UTF-8');
+            $safeValHtml = preg_match('/secret|password|pass|private_key/i', $key) ? '[REDACTED]' : htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+            @sendEmail($user['email'], "System Config Changed: {$key}", "<p>The system configuration for <strong>{$safeKeyHtml}</strong> has been updated to: <code>{$safeValHtml}</code></p>");
+            if ($key === 'sys_db_version') {
+                ensure_critical_tables();
+            }
         }
     } elseif ($_POST['action'] === 'update_support_whatsapp') {
         $rawNumber = trim((string)($_POST['support_whatsapp_number'] ?? ''));
@@ -48,34 +67,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         }
     } elseif ($_POST['action'] === 'update_logo') {
         if (isset($_FILES['site_logo']) && $_FILES['site_logo']['error'] === UPLOAD_ERR_OK) {
-            $ext = pathinfo($_FILES['site_logo']['name'], PATHINFO_EXTENSION);
-            $logo_name = 'logo_' . time() . '.' . $ext;
-            $upload_path = '../uploads/' . $logo_name;
-
-            if (!is_dir('../uploads')) mkdir('../uploads');
-
-            if (move_uploaded_file($_FILES['site_logo']['tmp_name'], $upload_path)) {
+            $uploadErr = null;
+            $logo_name = secure_upload_file(
+                $_FILES['site_logo'],
+                dirname(__DIR__) . '/uploads',
+                'logo',
+                ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'],
+                2 * 1024 * 1024,
+                $uploadErr
+            );
+            if ($logo_name !== null) {
                 $stmt = $db->prepare("INSERT INTO config (`key`, `value`) VALUES ('site_logo', ?) ON DUPLICATE KEY UPDATE `value` = ?");
                 $stmt->execute([$logo_name, $logo_name]);
                 $success_msg = "Site logo updated successfully.";
             } else {
-                $error_msg = "Failed to upload logo.";
+                $error_msg = $uploadErr ?: "Failed to upload logo.";
             }
         }
     } elseif ($_POST['action'] === 'update_profile') {
-        $email = sanitize($_POST['email']);
-        $name = sanitize($_POST['business_name']);
+        $email = strtolower(trim((string)($_POST['email'] ?? '')));
+        $name = sanitize($_POST['business_name'] ?? '');
+        $currentPassword = (string)($_POST['current_password'] ?? '');
+        $newPassword = (string)($_POST['password'] ?? '');
 
-        if (!empty($_POST['password'])) {
-            $pass = password_hash($_POST['password'], PASSWORD_DEFAULT);
-            $stmt = $db->prepare("UPDATE users SET email = ?, business_name = ?, password_hash = ? WHERE id = ?");
-            $stmt->execute([$email, $name, $pass, $user['id']]);
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $error_msg = "Please provide a valid email address.";
+        } elseif (!password_verify($currentPassword, (string)$user['password_hash'])) {
+            $error_msg = "Current password is required to update admin profile credentials.";
+        } elseif ($newPassword !== '' && ($pwErr = validate_strong_password($newPassword)) !== null) {
+            $error_msg = $pwErr;
         } else {
-            $stmt = $db->prepare("UPDATE users SET email = ?, business_name = ? WHERE id = ?");
-            $stmt->execute([$email, $name, $user['id']]);
+            if ($newPassword !== '') {
+                $pass = password_hash($newPassword, PASSWORD_DEFAULT);
+                $stmt = $db->prepare("UPDATE users SET email = ?, business_name = ?, password_hash = ? WHERE id = ?");
+                $stmt->execute([$email, $name, $pass, $user['id']]);
+                log_security_event('admin_password_changed', 'Admin updated password from Platform Config.', 'warning', (int)$user['id']);
+            } else {
+                $stmt = $db->prepare("UPDATE users SET email = ?, business_name = ? WHERE id = ?");
+                $stmt->execute([$email, $name, $user['id']]);
+            }
+            $freshStmt = $db->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
+            $freshStmt->execute([$user['id']]);
+            $freshAdmin = $freshStmt->fetch(PDO::FETCH_ASSOC);
+            if ($freshAdmin) {
+                establish_authenticated_session($freshAdmin);
+            }
+            $success_msg = "Admin profile updated successfully.";
+            $user = getAuthUser();
         }
-        $success_msg = "Admin profile updated successfully.";
-        $user = getAuthUser();
     }
 }
 
@@ -271,10 +310,10 @@ include '../includes/dashboard-head.php';
                                         <?php foreach ($group['items'] as $c): ?>
                                             <?php
                                                 $keyText = (string)$c['key'];
-                                                $secretSetting = (bool)preg_match('/secret|password|private_key/i', $keyText);
+                                                $secretSetting = (bool)preg_match('/secret|password|pass|private_key/i', $keyText);
                                                 $displayValue = $secretSetting && !empty($c['value']) ? '••••••••••••' : ($c['value'] !== '' ? $c['value'] : 'Not set');
                                                 $keyJson = htmlspecialchars(json_encode($keyText), ENT_QUOTES, 'UTF-8');
-                                                $valueJson = htmlspecialchars(json_encode((string)$c['value']), ENT_QUOTES, 'UTF-8');
+                                                $valueJson = $secretSetting ? '""' : htmlspecialchars(json_encode((string)$c['value']), ENT_QUOTES, 'UTF-8');
                                             ?>
                                             <article x-show="!searchQuery || <?php echo htmlspecialchars(json_encode(strtolower($keyText)), ENT_QUOTES, 'UTF-8'); ?>.includes(searchQuery.toLowerCase())" class="flex items-center gap-3 p-3 rounded-xl border border-slate-100 hover:border-indigo-200 hover:bg-indigo-50/40 transition-colors">
                                                 <div class="min-w-0 flex-1"><p class="text-[10px] font-bold uppercase tracking-wider text-slate-400"><?php echo htmlspecialchars($keyText, ENT_QUOTES, 'UTF-8'); ?></p><p class="mt-1 text-sm text-slate-800 font-mono break-all"><?php echo htmlspecialchars((string)$displayValue, ENT_QUOTES, 'UTF-8'); ?></p></div>
@@ -326,6 +365,10 @@ include '../includes/dashboard-head.php';
                             <div>
                                 <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Email Address</label>
                                 <input type="email" name="email" value="<?php echo $user['email']; ?>" required class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Current Password (Required)</label>
+                                <input type="password" name="current_password" required class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm">
                             </div>
                             <div>
                                 <label class="block text-xs font-bold text-slate-500 uppercase mb-2">New Password (leave blank to keep current)</label>

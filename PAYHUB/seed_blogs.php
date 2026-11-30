@@ -1,9 +1,12 @@
 <?php
-require_once 'includes/config.php';
+require_once __DIR__ . '/includes/functions.php';
+if (PHP_SAPI !== 'cli' && !isAdmin()) {
+    http_response_code(403);
+    exit('Forbidden.');
+}
 
 try {
-    $pdo = new PDO("mysql:host=".DB_HOST.";dbname=".DB_NAME, DB_USER, DB_PASS);
-    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $pdo = Database::connect();
 
     // Ensure the featured_image column exists before inserting
     try {

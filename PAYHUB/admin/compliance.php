@@ -69,7 +69,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         } catch (Exception $e) {
             if ($db->inTransaction()) $db->rollBack();
             error_log("KYC Processing Crash (ID: $merchantId): " . $e->getMessage());
-            $error_msg = "Critical error during processing: " . $e->getMessage();
+            $error_msg = "Critical error during compliance processing. Please check system logs.";
         }
         }
     }
@@ -79,7 +79,7 @@ $success_msg = isset($_GET['success']) ? "Compliance processed successfully." : 
 
 // Pagination
 $limit = 20;
-$page = isset($_GET['page']) ? (int)$_GET['page'] : 1;
+$page = max(1, isset($_GET['page']) ? (int)$_GET['page'] : 1);
 $offset = ($page - 1) * $limit;
 
 $status_filter = isset($_GET['status_filter']) ? (int)$_GET['status_filter'] : 2; // Default to '2' (Submitted / Pending Review)

@@ -47,12 +47,12 @@ include 'includes/header.php';
 
                     <?php if (!empty($post['featured_image'])): ?>
                         <div class="mb-12 rounded-[2.5rem] overflow-hidden shadow-2xl">
-                            <img src="uploads/<?php echo $post['featured_image']; ?>" alt="<?php echo $post['title']; ?>" class="w-full h-auto">
+                            <img src="uploads/<?php echo htmlspecialchars(basename((string)$post['featured_image']), ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars((string)$post['title'], ENT_QUOTES, 'UTF-8'); ?>" class="w-full h-auto">
                         </div>
                     <?php endif; ?>
 
                     <div class="prose prose-lg max-w-none text-slate-600 leading-relaxed space-y-6">
-                        <?php echo nl2br($post['content']); ?>
+                        <?php echo nl2br(sanitize_rich_html((string)$post['content'])); ?>
                     </div>
 
                     <div class="mt-20 pt-12 border-t border-slate-100">

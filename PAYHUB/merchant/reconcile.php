@@ -15,15 +15,17 @@ $error_msg = '';
 $results = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'reconcile') {
-    $channel = $_POST['channel'] ?? 'all';
-    $date = $_POST['date'] ?? date('Y-m-d');
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        $error_msg = "Invalid security token. Please refresh and try again.";
+    } else {
+        $channel = $_POST['channel'] ?? 'all';
+        $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($_POST['date'] ?? '')) ? (string)$_POST['date'] : date('Y-m-d');
 
-    // Fetch Transactions from Paystack
-    $from = $date . 'T00:00:00Z';
-    $to = $date . 'T23:59:59Z';
-    $params = "from=" . urlencode($from) . "&to=" . urlencode($to) . "&status=success";
+        $from = $date . 'T00:00:00Z';
+        $to = $date . 'T23:59:59Z';
+        $params = "from=" . urlencode($from) . "&to=" . urlencode($to) . "&status=success";
 
-    $response = paystack_call("transaction?" . $params, 'GET');
+        $response = paystack_call("transaction?" . $params, 'GET', [], (bool)$user['is_test_mode']);
 
     if ($response && $response['status']) {
         $remote_txs = $response['data'];
@@ -109,7 +111,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                         $results[] = ['reference' => $ref, 'amount' => $amount, 'status' => 'Reconciled'];
                     } catch (Exception $e) {
                         $db->rollBack();
-                        $results[] = ['reference' => $ref, 'amount' => $amount, 'status' => 'Error: ' . $e->getMessage()];
+                        error_log("Merchant reconcile error ({$ref}): " . $e->getMessage());
+                        $results[] = ['reference' => $ref, 'amount' => $amount, 'status' => 'Error processing reconciliation'];
                     }
                 } else {
                     $results[] = ['reference' => $ref, 'amount' => $rtx['amount']/100, 'status' => 'Already recorded'];
@@ -118,7 +121,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         }
         $success_msg = $reconciled_count > 0 ? "Successfully reconciled $reconciled_count transaction(s)." : "No missing transactions found.";
     } else {
-        $error_msg = "Gateway Error: " . ($response['message'] ?? 'Unknown error');
+        $error_msg = "Gateway Error: " . htmlspecialchars((string)($response['message'] ?? 'Unknown error'), ENT_QUOTES, 'UTF-8');
+    }
     }
 }
 
@@ -149,6 +153,7 @@ include '../includes/dashboard-head.php';
 
                 <div class="bg-white p-8 rounded-[2rem] border border-slate-200 shadow-sm mb-8">
                     <form method="POST" class="space-y-6">
+                        <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                         <input type="hidden" name="action" value="reconcile">
                         <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div>

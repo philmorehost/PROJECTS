@@ -172,6 +172,27 @@ function run_migrations() {
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE KEY uniq_reversal_reference (reversal_reference),
                 KEY idx_tx (transaction_id)
+            ) ENGINE=InnoDB",
+            'password_reset_tokens' => "CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                token_hash CHAR(64) NOT NULL UNIQUE,
+                expires_at DATETIME NOT NULL,
+                used TINYINT DEFAULT 0,
+                ip_address VARCHAR(64) DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_user_expires (user_id, expires_at)
+            ) ENGINE=InnoDB",
+            'security_audit_logs' => "CREATE TABLE IF NOT EXISTS security_audit_logs (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                actor_user_id INT DEFAULT NULL,
+                event_type VARCHAR(64) NOT NULL,
+                severity VARCHAR(16) DEFAULT 'info',
+                ip_address VARCHAR(64) DEFAULT NULL,
+                user_agent VARCHAR(255) DEFAULT NULL,
+                details TEXT,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_event_created (event_type, created_at)
             ) ENGINE=InnoDB"
         ];
 
@@ -192,7 +213,9 @@ function run_migrations() {
                 'is_deleted' => "TINYINT DEFAULT 0",
                 'parent_id' => "INT DEFAULT NULL",
                 'kyc_notes' => "TEXT",
-                'require_payout_review' => "TINYINT DEFAULT 0",
+                'require_payout_review' => "TINYINT DEFAULT 1",
+                'api_access_enabled' => "TINYINT DEFAULT 1",
+                'api_key_rotated_at' => "DATETIME DEFAULT NULL",
                 'is_test_mode' => "TINYINT DEFAULT 1",
                 'payout_method' => "ENUM('manual', 'automated') DEFAULT 'manual'",
                 'settlement_currency' => "ENUM('NGN', 'USD') DEFAULT 'NGN'",
@@ -306,7 +329,8 @@ function run_migrations() {
         echo "Migrations completed successfully.<br>";
 
     } catch (Exception $e) {
-        echo "Migration Fatal Error: " . $e->getMessage() . "<br>";
+        error_log('[PayHub Migrate] ' . $e->getMessage());
+        echo "Migration Fatal Error: " . htmlspecialchars($e->getMessage(), ENT_QUOTES, 'UTF-8') . "<br>";
     }
 }
 

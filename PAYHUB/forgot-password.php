@@ -2,18 +2,57 @@
 // php-version/forgot-password.php
 require_once 'includes/functions.php';
 
-$error = '';
-$success = false;
-$email = '';
+$success_msg = '';
+$error_msg = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $email = $_POST['email'] ?? '';
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $error = 'Please enter a valid email address';
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        $error_msg = "Invalid security token. Please reload the page and try again.";
     } else {
-        // In a real app, we'd check if email exists and send a token
-        // For this demo, we'll just show success
-        $success = true;
+        $email = strtolower(trim((string)($_POST['email'] ?? '')));
+        $ip = getClientIp();
+
+        if (security_rate_limit_exceeded('pwd_reset_ip', $ip, 10, 3600)) {
+            $error_msg = "Too many password recovery attempts. Please try again later.";
+        } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $error_msg = "Please enter a valid email address.";
+        } else {
+            security_rate_limit_record('pwd_reset_ip', $ip);
+            ensure_security_guard_table();
+            $db = Database::connect();
+            $stmt = $db->prepare("SELECT id, email, business_name, is_deleted FROM users WHERE email = ? LIMIT 1");
+            $stmt->execute([$email]);
+            $user = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            if ($user && (int)($user['is_deleted'] ?? 0) === 0 && email_send_allowed($email, 'password_reset')) {
+                // Invalidate previous unused reset tokens for this user
+                $db->prepare("UPDATE password_reset_tokens SET used = 1 WHERE user_id = ? AND used = 0")
+                   ->execute([(int)$user['id']]);
+
+                $rawToken = bin2hex(random_bytes(32));
+                $tokenHash = hash('sha256', $rawToken);
+                $expiresAt = date('Y-m-d H:i:s', time() + 1800); // 30 minutes
+
+                $ins = $db->prepare("INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, used, ip_address) VALUES (?, ?, ?, 0, ?)");
+                $ins->execute([(int)$user['id'], $tokenHash, $expiresAt, substr($ip, 0, 64)]);
+
+                $resetUrl = BASE_URL . "reset-password.php?token=" . rawurlencode($rawToken);
+                $safeResetUrl = htmlspecialchars($resetUrl, ENT_QUOTES, 'UTF-8');
+                $siteName = htmlspecialchars((string)getConfig('site_name', 'Payhub'), ENT_QUOTES, 'UTF-8');
+                $body = "
+                    <h2 style='color:#0f172a;margin:0 0 12px'>Password Reset Request</h2>
+                    <p style='color:#475569;margin:0 0 20px'>We received a request to reset your {$siteName} password. Click the secure button below within 30 minutes to set a new password:</p>
+                    <p style='margin:0 0 24px'>
+                        <a href='{$safeResetUrl}' style='display:inline-block;padding:14px 26px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:12px;font-weight:700;'>Reset Password</a>
+                    </p>
+                    <p style='color:#94a3b8;font-size:13px;margin:0'>If you did not request this reset, you can safely ignore this email — your password will remain unchanged.</p>";
+                @sendEmail($email, "Password Reset Instructions - " . getConfig('site_name', 'Payhub'), $body);
+                log_security_event('password_reset_requested', "Password reset link issued for user #{$user['id']}", 'info', (int)$user['id']);
+            }
+
+            // Always return identical message to prevent account enumeration
+            $success_msg = "If an account exists with this email, you will receive password reset instructions shortly.";
+        }
     }
 }
 ?>
@@ -24,77 +63,63 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Forgot Password - Payhub</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lucide-static@0.321.0/font/lucide.min.css">
-    <style>
-        body { font-family: 'Inter', sans-serif; }
-    </style>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>body { font-family: 'Inter', sans-serif; }</style>
 </head>
-<body class="bg-slate-50 text-slate-900 min-h-screen flex items-center justify-center p-8">
-    <?php if ($success): ?>
-        <div class="max-w-md w-full bg-white p-10 rounded-[2.5rem] shadow-xl shadow-slate-200/50 border border-slate-100 text-center">
-            <div class="w-20 h-20 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-8">
-                <i class="lucide-check-circle-2 text-emerald-600 w-10 h-10"></i>
-            </div>
-            <h1 class="text-3xl font-bold text-slate-900 mb-4">Check your email</h1>
-            <p class="text-slate-500 mb-8 leading-relaxed">
-                We've sent a password reset link to <span class="font-bold text-slate-900"><?php echo htmlspecialchars($email); ?></span>. Please check your inbox and follow the instructions.
-            </p>
-            <a href="login.php" class="inline-flex items-center gap-2 text-indigo-600 font-bold hover:text-indigo-700">
-                Back to login <i class="lucide-arrow-right w-5 h-5"></i>
-            </a>
-        </div>
-    <?php else: ?>
-        <div class="max-w-md w-full">
-            <div class="text-center mb-10">
-                <a href="index.php" class="inline-flex items-center gap-2 mb-8">
+<body class="bg-slate-50 text-slate-900 min-h-screen flex items-center justify-center p-4">
+    <div class="max-w-md w-full">
+        <div class="text-center mb-10">
+            <a href="index.php" class="inline-flex items-center gap-2 mb-6">
+                <?php $logo = getConfig('site_logo'); ?>
+                <?php if ($logo): ?>
+                    <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars((string)$logo, ENT_QUOTES, 'UTF-8'); ?>" alt="Logo" class="h-12 object-contain">
+                <?php else: ?>
                     <div class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center">
-                        <i class="lucide-credit-card text-white w-6 h-6"></i>
-                    </div>
-                    <span class="text-2xl font-bold tracking-tight text-slate-900">Payhub</span>
-                </a>
-                <h1 class="text-3xl font-bold text-slate-900">Forgot password?</h1>
-                <p class="text-slate-500 mt-2">No worries, we'll send you reset instructions.</p>
-            </div>
-
-            <div class="bg-white p-8 rounded-[2.5rem] shadow-xl shadow-slate-200/50 border border-slate-100">
-                <?php if ($error): ?>
-                    <div class="mb-6 p-4 bg-red-50 text-red-600 rounded-2xl text-sm font-medium border border-red-100">
-                        <?php echo $error; ?>
+                        <i data-lucide="credit-card" class="text-white w-6 h-6"></i>
                     </div>
                 <?php endif; ?>
-                
-                <form method="POST" class="space-y-6">
-                    <div>
-                        <label class="block text-sm font-bold text-slate-700 mb-2">Email Address</label>
-                        <div class="relative">
-                            <i class="lucide-mail absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5"></i>
-                            <input 
-                                type="email" 
-                                name="email"
-                                required
-                                value="<?php echo htmlspecialchars($email); ?>"
-                                class="w-full pl-12 pr-4 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                                placeholder="name@company.com"
-                            >
-                        </div>
-                    </div>
+                <span class="text-2xl font-bold tracking-tight text-slate-900"><?php echo htmlspecialchars((string)getConfig('site_name', 'Payhub'), ENT_QUOTES, 'UTF-8'); ?></span>
+            </a>
+            <h1 class="text-2xl font-bold text-slate-900">Reset your password</h1>
+            <p class="text-slate-500 mt-2">Enter your email and we'll send you a secure recovery link</p>
+        </div>
 
-                    <button 
-                        type="submit" 
-                        class="w-full bg-indigo-600 text-white py-4 rounded-2xl font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-200 flex items-center justify-center gap-2"
-                    >
-                        Send Reset Link
-                    </button>
-                </form>
-
-                <div class="mt-8 text-center">
-                    <a href="login.php" class="text-slate-500 hover:text-slate-700 text-sm font-medium">
-                        Wait, I remember my password! <span class="text-indigo-600 font-bold">Log in</span>
-                    </a>
+        <div class="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-xl shadow-slate-200/50">
+            <?php if ($success_msg): ?>
+                <div class="mb-6 p-4 bg-emerald-50 text-emerald-700 rounded-2xl border border-emerald-100 text-sm font-medium">
+                    <?php echo htmlspecialchars($success_msg, ENT_QUOTES, 'UTF-8'); ?>
                 </div>
+            <?php endif; ?>
+            <?php if ($error_msg): ?>
+                <div class="mb-6 p-4 bg-rose-50 text-rose-700 rounded-2xl border border-rose-100 text-sm font-medium">
+                    <?php echo htmlspecialchars($error_msg, ENT_QUOTES, 'UTF-8'); ?>
+                </div>
+            <?php endif; ?>
+
+            <form method="POST" class="space-y-6">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                <div>
+                    <label class="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Email Address</label>
+                    <div class="relative">
+                        <i data-lucide="mail" class="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2"></i>
+                        <input type="email" name="email" required placeholder="name@company.com" class="w-full pl-12 pr-4 py-4 bg-slate-50 border border-slate-200 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all">
+                    </div>
+                </div>
+                <button type="submit" class="w-full bg-indigo-600 text-white py-4 rounded-2xl font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100 flex items-center justify-center gap-2">
+                    Send Reset Link
+                    <i data-lucide="arrow-right" class="w-5 h-5"></i>
+                </button>
+            </form>
+
+            <div class="mt-8 pt-8 border-t border-slate-100 text-center">
+                <a href="login.php" class="text-sm font-bold text-indigo-600 hover:text-indigo-700 flex items-center justify-center gap-2">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                    Back to Sign In
+                </a>
             </div>
         </div>
-    <?php endif; ?>
+    </div>
+    <script>lucide.createIcons();</script>
 </body>
 </html>

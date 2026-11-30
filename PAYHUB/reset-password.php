@@ -1,26 +1,81 @@
 <?php
 // php-version/reset-password.php
 require_once 'includes/functions.php';
+require_once 'includes/totp.php';
 
-$token = $_GET['token'] ?? '';
-$error = '';
-$success = false;
+ensure_security_guard_table();
+$db = Database::connect();
 
-if (!$token) {
-    // In a real app, we'd validate the token against the database
+$rawToken = trim((string)($_GET['token'] ?? ($_POST['token'] ?? '')));
+$success_msg = '';
+$error_msg = '';
+$tokenRow = null;
+$targetUser = null;
+
+if (preg_match('/^[a-f0-9]{64}$/', $rawToken)) {
+    $tokenHash = hash('sha256', $rawToken);
+    $now = date('Y-m-d H:i:s');
+    $stmt = $db->prepare("SELECT * FROM password_reset_tokens WHERE token_hash = ? AND used = 0 AND expires_at > ? LIMIT 1");
+    $stmt->execute([$tokenHash, $now]);
+    $tokenRow = $stmt->fetch(PDO::FETCH_ASSOC);
+    if ($tokenRow) {
+        $uStmt = $db->prepare("SELECT * FROM users WHERE id = ? AND COALESCE(is_deleted, 0) = 0 LIMIT 1");
+        $uStmt->execute([(int)$tokenRow['user_id']]);
+        $targetUser = $uStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $password = $_POST['password'] ?? '';
-    $confirm_password = $_POST['confirm_password'] ?? '';
+$adminRequiresPin = $targetUser && ($targetUser['role'] ?? '') === 'admin' && !empty($targetUser['security_pin']);
+$userRequiresTotp = $targetUser && !empty($targetUser['two_factor_enabled']) && !empty($targetUser['two_factor_secret']);
 
-    if ($password !== $confirm_password) {
-        $error = 'Passwords do not match';
-    } elseif (strlen($password) < 6) {
-        $error = 'Password must be at least 6 characters';
+if (!$tokenRow || !$targetUser) {
+    $error_msg = "This password reset link is invalid or has expired. Please request a new reset link.";
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        $error_msg = "Invalid security token. Please reload and try again.";
+    } elseif (security_rate_limit_exceeded('pwd_reset_verify', (string)$targetUser['email'], 5, 900)) {
+        $error_msg = "Too many failed verification attempts. Please wait 15 minutes.";
     } else {
-        // In a real app, we'd update the password in the database for the user associated with the token
-        $success = true;
+        $pass = (string)($_POST['password'] ?? '');
+        $confirm = (string)($_POST['confirm_password'] ?? '');
+        $pin = trim((string)($_POST['security_pin'] ?? ''));
+        $totp = preg_replace('/\s+/', '', (string)($_POST['totp_code'] ?? ''));
+
+        $pwErr = validate_strong_password($pass);
+        if ($pwErr !== null) {
+            $error_msg = $pwErr;
+        } elseif ($pass !== $confirm) {
+            $error_msg = "Passwords do not match.";
+        } elseif ($adminRequiresPin && (!preg_match('/^\d{4}$/', $pin) || !password_verify($pin, (string)$targetUser['security_pin']))) {
+            security_rate_limit_record('pwd_reset_verify', (string)$targetUser['email']);
+            $error_msg = "Invalid 4-digit Admin Security PIN.";
+        } elseif ($userRequiresTotp && (!preg_match('/^\d{6}$/', $totp) || !TOTP::verifyCode((string)$targetUser['two_factor_secret'], $totp))) {
+            security_rate_limit_record('pwd_reset_verify', (string)$targetUser['email']);
+            $error_msg = "Invalid 6-digit Google Authenticator code.";
+        } else {
+            $db->beginTransaction();
+            try {
+                $consume = $db->prepare("UPDATE password_reset_tokens SET used = 1 WHERE id = ? AND used = 0");
+                $consume->execute([(int)$tokenRow['id']]);
+                if ($consume->rowCount() !== 1) {
+                    throw new RuntimeException('Reset token was already used.');
+                }
+
+                $newHash = password_hash($pass, PASSWORD_DEFAULT);
+                $db->prepare("UPDATE users SET password_hash = ? WHERE id = ?")
+                   ->execute([$newHash, (int)$targetUser['id']]);
+                $db->commit();
+
+                security_rate_limit_clear('login_fail_email', (string)$targetUser['email']);
+                security_rate_limit_clear('pwd_reset_verify', (string)$targetUser['email']);
+                log_security_event('password_reset_completed', "Password reset completed for user #{$targetUser['id']}; all sessions invalidated.", 'warning', (int)$targetUser['id']);
+                @sendEmail((string)$targetUser['email'], 'Security Alert: Your Password Was Reset', '<p>Your PayHub password was reset and all active sessions have been signed out. If you did not perform this reset, contact support immediately.</p>');
+                $success_msg = "Your password has been updated and all previous sessions have been signed out.";
+            } catch (\Throwable $e) {
+                if ($db->inTransaction()) $db->rollBack();
+                $error_msg = "This reset link has already been used or expired.";
+            }
+        }
     }
 }
 ?>
@@ -29,96 +84,82 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Reset Password - Payhub</title>
+    <title>Set New Password - Payhub</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lucide-static@0.321.0/font/lucide.min.css">
-    <style>
-        body { font-family: 'Inter', sans-serif; }
-    </style>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>body { font-family: 'Inter', sans-serif; }</style>
 </head>
-<body class="bg-slate-50 text-slate-900 min-h-screen flex items-center justify-center p-8">
-    <?php if ($success): ?>
-        <div class="max-w-md w-full bg-white p-10 rounded-[2.5rem] shadow-xl shadow-slate-200/50 border border-slate-100 text-center">
-            <div class="w-20 h-20 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-8">
-                <i class="lucide-check-circle-2 text-emerald-600 w-10 h-10"></i>
-            </div>
-            <h1 class="text-3xl font-bold text-slate-900 mb-4">Password reset!</h1>
-            <p class="text-slate-500 mb-8 leading-relaxed">
-                Your password has been successfully reset. You can now log in with your new password.
-            </p>
-            <a href="login.php" class="w-full bg-indigo-600 text-white py-4 rounded-2xl font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-200 flex items-center justify-center gap-2">
-                Log in now <i class="lucide-arrow-right w-5 h-5"></i>
-            </a>
-        </div>
-    <?php elseif (!$token): ?>
-        <div class="max-w-md w-full bg-white p-10 rounded-[2.5rem] shadow-xl shadow-slate-200/50 border border-slate-100 text-center">
-            <h1 class="text-3xl font-bold text-slate-900 mb-4">Invalid Link</h1>
-            <p class="text-slate-500 mb-8 leading-relaxed">
-                This password reset link is invalid or has expired.
-            </p>
-            <a href="forgot-password.php" class="text-indigo-600 font-bold hover:text-indigo-700">
-                Request a new link
-            </a>
-        </div>
-    <?php else: ?>
-        <div class="max-w-md w-full">
-            <div class="text-center mb-10">
-                <a href="index.php" class="inline-flex items-center gap-2 mb-8">
+<body class="bg-slate-50 text-slate-900 min-h-screen flex items-center justify-center p-4">
+    <div class="max-w-md w-full">
+        <div class="text-center mb-10">
+            <a href="index.php" class="inline-flex items-center gap-2 mb-6">
+                <?php $logo = getConfig('site_logo'); ?>
+                <?php if ($logo): ?>
+                    <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars((string)$logo, ENT_QUOTES, 'UTF-8'); ?>" alt="Logo" class="h-12 object-contain">
+                <?php else: ?>
                     <div class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center">
-                        <i class="lucide-credit-card text-white w-6 h-6"></i>
-                    </div>
-                    <span class="text-2xl font-bold tracking-tight text-slate-900">Payhub</span>
-                </a>
-                <h1 class="text-3xl font-bold text-slate-900">Reset password</h1>
-                <p class="text-slate-500 mt-2">Enter your new password below.</p>
-            </div>
-
-            <div class="bg-white p-8 rounded-[2.5rem] shadow-xl shadow-slate-200/50 border border-slate-100">
-                <?php if ($error): ?>
-                    <div class="mb-6 p-4 bg-red-50 text-red-600 rounded-2xl text-sm font-medium border border-red-100">
-                        <?php echo $error; ?>
+                        <i data-lucide="credit-card" class="text-white w-6 h-6"></i>
                     </div>
                 <?php endif; ?>
-                
-                <form method="POST" class="space-y-6">
-                    <div>
-                        <label class="block text-sm font-bold text-slate-700 mb-2">New Password</label>
-                        <div class="relative">
-                            <i class="lucide-lock absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5"></i>
-                            <input 
-                                type="password" 
-                                name="password"
-                                required
-                                class="w-full pl-12 pr-4 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                                placeholder="••••••••"
-                            >
-                        </div>
-                    </div>
+                <span class="text-2xl font-bold tracking-tight text-slate-900"><?php echo htmlspecialchars((string)getConfig('site_name', 'Payhub'), ENT_QUOTES, 'UTF-8'); ?></span>
+            </a>
+            <h1 class="text-2xl font-bold text-slate-900">Set new password</h1>
+            <p class="text-slate-500 mt-2">Choose a strong password (8+ chars, upper, lower, number/symbol)</p>
+        </div>
 
-                    <div>
-                        <label class="block text-sm font-bold text-slate-700 mb-2">Confirm New Password</label>
-                        <div class="relative">
-                            <i class="lucide-lock absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5"></i>
-                            <input 
-                                type="password" 
-                                name="confirm_password"
-                                required
-                                class="w-full pl-12 pr-4 py-4 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                                placeholder="••••••••"
-                            >
-                        </div>
+        <div class="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-xl shadow-slate-200/50">
+            <?php if ($success_msg): ?>
+                <div class="mb-6 p-4 bg-emerald-50 text-emerald-700 rounded-2xl border border-emerald-100 text-sm font-medium">
+                    <?php echo htmlspecialchars($success_msg, ENT_QUOTES, 'UTF-8'); ?>
+                </div>
+                <a href="login.php" class="w-full bg-slate-900 text-white py-4 rounded-2xl font-bold hover:bg-slate-800 transition-all shadow-lg flex items-center justify-center gap-2">
+                    Sign In Now
+                </a>
+            <?php elseif (!$tokenRow || !$targetUser): ?>
+                <div class="mb-6 p-4 bg-rose-50 text-rose-700 rounded-2xl border border-rose-100 text-sm font-medium">
+                    <?php echo htmlspecialchars($error_msg, ENT_QUOTES, 'UTF-8'); ?>
+                </div>
+                <a href="forgot-password.php" class="w-full bg-indigo-600 text-white py-4 rounded-2xl font-bold hover:bg-indigo-700 transition-all flex items-center justify-center gap-2">
+                    Request New Reset Link
+                </a>
+            <?php else: ?>
+                <?php if ($error_msg): ?>
+                    <div class="mb-6 p-4 bg-red-50 text-red-700 rounded-2xl border border-red-100 text-sm font-medium">
+                        <?php echo htmlspecialchars($error_msg, ENT_QUOTES, 'UTF-8'); ?>
                     </div>
+                <?php endif; ?>
 
-                    <button 
-                        type="submit" 
-                        class="w-full bg-indigo-600 text-white py-4 rounded-2xl font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-200 flex items-center justify-center gap-2"
-                    >
-                        Reset Password
+                <form method="POST" class="space-y-5">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="hidden" name="token" value="<?php echo htmlspecialchars($rawToken, ENT_QUOTES, 'UTF-8'); ?>">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">New Password</label>
+                        <input type="password" name="password" minlength="8" required placeholder="••••••••" class="w-full px-4 py-4 bg-slate-50 border border-slate-200 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Confirm Password</label>
+                        <input type="password" name="confirm_password" minlength="8" required placeholder="••••••••" class="w-full px-4 py-4 bg-slate-50 border border-slate-200 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all">
+                    </div>
+                    <?php if ($adminRequiresPin): ?>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Admin 4-Digit Security PIN</label>
+                            <input type="password" name="security_pin" inputmode="numeric" maxlength="4" pattern="\d{4}" required placeholder="••••" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-center font-mono text-xl font-bold tracking-[0.4em]">
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($userRequiresTotp): ?>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Google Authenticator Code</label>
+                            <input type="text" name="totp_code" inputmode="numeric" maxlength="6" pattern="\d{6}" required placeholder="000000" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-center font-mono text-xl font-bold tracking-[0.4em]">
+                        </div>
+                    <?php endif; ?>
+                    <button type="submit" class="w-full bg-indigo-600 text-white py-4 rounded-2xl font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100">
+                        Update Password
                     </button>
                 </form>
-            </div>
+            <?php endif; ?>
         </div>
-    <?php endif; ?>
+    </div>
+    <script>lucide.createIcons();</script>
 </body>
 </html>

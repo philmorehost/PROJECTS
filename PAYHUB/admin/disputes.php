@@ -11,12 +11,16 @@ $db = Database::connect();
 
 // Handle Actions
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
-    if ($_POST['action'] === 'adjudicate') {
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        $error_msg = "Invalid security token.";
+    } elseif ($_POST['action'] === 'adjudicate') {
         $disputeId = (int)$_POST['dispute_id'];
-        $status = sanitize($_POST['status']);
-        $stmt = $db->prepare("UPDATE disputes SET status = ? WHERE id = ?");
-        $stmt->execute([$status, $disputeId]);
-        $success_msg = "Dispute marked as $status.";
+        $status = sanitize($_POST['status'] ?? '');
+        if (in_array($status, ['won', 'lost'], true)) {
+            $stmt = $db->prepare("UPDATE disputes SET status = ? WHERE id = ?");
+            $stmt->execute([$status, $disputeId]);
+            $success_msg = "Dispute marked as " . htmlspecialchars($status, ENT_QUOTES, 'UTF-8') . ".";
+        }
     }
 }
 
@@ -72,11 +76,13 @@ include '../includes/dashboard-head.php';
                                         <?php if ($d['status'] === 'open'): ?>
                                             <div class="flex gap-2">
                                                 <form method="POST">
+                                                    <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                                                     <input type="hidden" name="action" value="adjudicate">
                                                     <input type="hidden" name="dispute_id" value="<?php echo $d['id']; ?>">
                                                     <button type="submit" name="status" value="won" class="text-emerald-600 hover:underline text-xs font-bold">Mark Won</button>
                                                 </form>
                                                 <form method="POST">
+                                                    <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                                                     <input type="hidden" name="action" value="adjudicate">
                                                     <input type="hidden" name="dispute_id" value="<?php echo $d['id']; ?>">
                                                     <button type="submit" name="status" value="lost" class="text-red-600 hover:underline text-xs font-bold">Mark Lost</button>

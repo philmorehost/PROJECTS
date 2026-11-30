@@ -97,9 +97,18 @@ if (in_array($event_type, ['transfer_success', 'transfer_failed', 'transfer_reve
 
     $db->beginTransaction();
     try {
-        $stmt = $db->prepare("SELECT * FROM payouts WHERE status_details LIKE ? FOR UPDATE");
-        $stmt->execute(['%' . $match . '%']);
-        $payout = $stmt->fetch(PDO::FETCH_ASSOC);
+        $payout = null;
+        if ($transferReference !== '') {
+            $stmt = $db->prepare("SELECT * FROM payouts WHERE gateway_reference = ? FOR UPDATE");
+            $stmt->execute([$transferReference]);
+            $payout = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
+        if (!$payout) {
+            $escapedMatch = strtr($match, ['\\' => '\\\\', '%' => '\\%', '_' => '\\_']);
+            $stmt = $db->prepare("SELECT * FROM payouts WHERE status_details LIKE ? ESCAPE '\\\\' FOR UPDATE");
+            $stmt->execute(['%' . $escapedMatch . '%']);
+            $payout = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+        }
         if (!$payout) {
             $db->rollBack();
             http_response_code(200);

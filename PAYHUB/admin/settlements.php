@@ -14,7 +14,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') ==
 
 if (!isLoggedIn() || !isAdmin()) redirect('../login.php');
 
-$user = getAuthUser();
+$user = getAuthUser(true);
 $pageTitle = 'Settlements - Admin Hub';
 $db = Database::connect();
 
@@ -22,105 +22,10 @@ $hasSecurityPin = !empty($user['security_pin']);
 $hasGoogleAuth = !empty($user['two_factor_enabled']) && !empty($user['two_factor_secret']);
 $maskedAdminEmail = mask_email_address((string)($user['email'] ?? ''));
 
-// AJAX endpoint: send a single-use Email OTP scoped to a pending manual payout approval
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'send_payout_otp') {
-    header('Content-Type: application/json; charset=UTF-8');
-
-    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
-        http_response_code(403);
-        echo json_encode(['status' => false, 'message' => 'Your session security token expired. Refresh the page and try again.']);
-        exit;
-    }
-
-    if (!$hasSecurityPin) {
-        http_response_code(400);
-        echo json_encode(['status' => false, 'message' => 'Configure your 4-digit Security PIN in Security Settings before approving payouts.']);
-        exit;
-    }
-
-    if (payout_approval_locked_out((string)$user['email'])) {
-        http_response_code(429);
-        echo json_encode(['status' => false, 'message' => 'Too many failed security verification attempts. Please wait 15 minutes before trying again.']);
-        exit;
-    }
-
-    $otpPayoutId = filter_var($_POST['payout_id'] ?? null, FILTER_VALIDATE_INT);
-    if (!$otpPayoutId || $otpPayoutId <= 0) {
-        http_response_code(400);
-        echo json_encode(['status' => false, 'message' => 'Invalid payout request selected.']);
-        exit;
-    }
-
-    $payoutLookup = $db->prepare("SELECT p.id, p.amount, p.net_amount, p.bank_name, p.account_number, p.status, u.business_name FROM payouts p JOIN users u ON p.user_id = u.id WHERE p.id = ? LIMIT 1");
-    $payoutLookup->execute([$otpPayoutId]);
-    $targetPayout = $payoutLookup->fetch(PDO::FETCH_ASSOC);
-
-    if (!$targetPayout || ($targetPayout['status'] ?? '') !== 'pending') {
-        http_response_code(400);
-        echo json_encode(['status' => false, 'message' => 'This payout is no longer pending. Refresh the queue.']);
-        exit;
-    }
-
-    $nowTs = time();
-    $lastSentMap = $_SESSION['payout_otp_last_sent'] ?? [];
-    $lastSentAt = (int)($lastSentMap[$otpPayoutId] ?? 0);
-    if ($lastSentAt > 0 && ($nowTs - $lastSentAt) < 20) {
-        $waitSec = 20 - ($nowTs - $lastSentAt);
-        http_response_code(429);
-        echo json_encode([
-            'status' => false,
-            'message' => "Please wait {$waitSec}s before requesting another code.",
-            'cooldown' => $waitSec
-        ]);
-        exit;
-    }
-
-    $hourlyHistory = array_values(array_filter(
-        (array)($_SESSION['payout_otp_hourly'] ?? []),
-        static fn($ts) => is_int($ts) && ($nowTs - $ts) < 3600
-    ));
-    if (count($hourlyHistory) >= 15) {
-        http_response_code(429);
-        echo json_encode(['status' => false, 'message' => 'Hourly OTP dispatch limit reached. Please wait before requesting more codes.']);
-        exit;
-    }
-
-    $netPayoutVal = (float)($targetPayout['net_amount'] ?: $targetPayout['amount']);
-    $bankSummary = trim(($targetPayout['bank_name'] ?? '') . ' • ' . ($targetPayout['account_number'] ?? ''), ' •');
-    $sent = generate_and_send_otp(
-        (string)$user['email'],
-        'payout_approval_' . (int)$otpPayoutId,
-        [
-            'payout_id' => (int)$otpPayoutId,
-            'amount_formatted' => formatCurrency($netPayoutVal),
-            'merchant_name' => (string)($targetPayout['business_name'] ?? 'Merchant'),
-            'bank_summary' => $bankSummary
-        ]
-    );
-
-    if (!$sent) {
-        http_response_code(500);
-        echo json_encode(['status' => false, 'message' => 'Could not send verification email. Check SMTP settings and try again.']);
-        exit;
-    }
-
-    $lastSentMap[$otpPayoutId] = $nowTs;
-    $_SESSION['payout_otp_last_sent'] = $lastSentMap;
-    $hourlyHistory[] = $nowTs;
-    $_SESSION['payout_otp_hourly'] = $hourlyHistory;
-
-    echo json_encode([
-        'status' => true,
-        'message' => 'Verification code sent to ' . $maskedAdminEmail . '. Valid for 10 minutes.',
-        'cooldown' => 30
-    ]);
-    exit;
-}
-
 $reopenModal = false;
 $reopenPayout = null;
 $reopenDetails = '';
-$reopenAuthMethod = $hasGoogleAuth ? 'totp' : 'email_otp';
+$reopenAuthMethod = 'totp';
 $modalError = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'process_payout') {
@@ -130,12 +35,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'proce
     $status = $decision === 'approve' ? 'processed' : 'declined';
     $refundFunds = $decision !== 'cancel_keep';
 
-    $postedMethod = (string)($_POST['auth_method'] ?? '');
     if ($decision === 'approve') {
         $reopenDetails = $details;
-        $reopenAuthMethod = ($hasGoogleAuth && $postedMethod === 'totp')
-            ? 'totp'
-            : (($postedMethod === 'email_otp' || !$hasGoogleAuth) ? 'email_otp' : 'totp');
     }
 
     if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
@@ -145,27 +46,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'proce
     } else {
         $securityVerifiedLabel = '';
 
-        // Enforce Security PIN + Second Factor (Google Authenticator if activated, or Email OTP) on manual approval
+        // STRICT SECURITY REQUIREMENT: Payout approvals ALWAYS require BOTH 4-digit Security PIN AND 6-digit Google Authenticator TOTP
         if ($decision === 'approve') {
             $securityPin = trim((string)($_POST['security_pin'] ?? ''));
             $authCode = preg_replace('/\s+/', '', (string)($_POST['auth_code'] ?? ''));
-            $authMethod = $postedMethod !== '' ? $postedMethod : ($hasGoogleAuth ? 'totp' : 'email_otp');
 
             if (!$hasSecurityPin) {
-                $error_msg = 'Security PIN required: Set your 4-digit Security PIN in Security Settings before approving manual payouts.';
-            } elseif (payout_approval_locked_out((string)$user['email'])) {
-                $error_msg = 'Too many failed security verification attempts. Please wait 15 minutes before trying again.';
-            } elseif (!in_array($authMethod, ['totp', 'email_otp'], true)) {
-                $error_msg = 'Select a valid second-factor verification method.';
-            } elseif ($authMethod === 'totp' && !$hasGoogleAuth) {
-                $error_msg = 'Google Authenticator is not enabled on your account. Verify using Email OTP instead.';
-                $reopenAuthMethod = 'email_otp';
-            } elseif (!preg_match('/^\d{4}$/', $securityPin)) {
-                $error_msg = 'Enter your 4-digit Security PIN to authorize this payout.';
-            } elseif (!preg_match('/^\d{6}$/', $authCode)) {
-                $error_msg = 'Enter the 6-digit ' . ($authMethod === 'totp' ? 'Google Authenticator' : 'Email OTP') . ' code.';
+                $error_msg = 'Security PIN required: Configure your 4-digit Security PIN in Security Settings before approving payouts.';
+            } elseif (!$hasGoogleAuth) {
+                $error_msg = 'Google Authenticator required: Enable Google Authenticator 2FA in Security Settings before approving payouts.';
             } else {
-                // Pre-check that the payout is still pending before consuming a single-use OTP
+                // Pre-check that the payout is still pending before verifying TOTP slot
                 $pendingCheck = $db->prepare("SELECT status FROM payouts WHERE id = ? LIMIT 1");
                 $pendingCheck->execute([$payoutId]);
                 $pendingRow = $pendingCheck->fetch(PDO::FETCH_ASSOC);
@@ -174,29 +65,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'proce
                     $error_msg = 'Payout request was not found. Refresh the list and try again.';
                 } elseif (($pendingRow['status'] ?? '') !== 'pending') {
                     $error_msg = 'This payout is no longer pending and cannot be processed again.';
-                } elseif (!password_verify($securityPin, (string)$user['security_pin'])) {
-                    record_payout_approval_failure((string)$user['email']);
-                    $error_msg = 'Invalid Security PIN. Payout was not approved.';
-                } elseif ($authMethod === 'totp') {
-                    $gauth = new \Sonata\GoogleAuthenticator\GoogleAuthenticator();
-                    $replayKey = (int)$user['id'] . ':' . $authCode;
-                    if (($_SESSION['last_used_payout_totp'] ?? '') === $replayKey) {
-                        $error_msg = 'This Google Authenticator code was just used. Wait for the next 6-digit code and try again.';
-                    } elseif (!$gauth->checkCode((string)$user['two_factor_secret'], $authCode)) {
-                        record_payout_approval_failure((string)$user['email']);
-                        $error_msg = 'Invalid Google Authenticator code. Payout was not approved.';
-                    } else {
-                        $_SESSION['last_used_payout_totp'] = $replayKey;
-                        clear_payout_approval_failures((string)$user['email']);
-                        $securityVerifiedLabel = 'PIN + Google Auth';
-                    }
                 } else {
-                    if (!verify_otp((string)$user['email'], $authCode, 'payout_approval_' . (int)$payoutId)) {
-                        record_payout_approval_failure((string)$user['email']);
-                        $error_msg = 'Invalid or expired Email OTP code. Request a fresh code and try again.';
+                    $stepup = verify_admin_stepup($user, $securityPin, $authCode, true);
+                    if (!$stepup['ok']) {
+                        $error_msg = $stepup['error'];
                     } else {
-                        clear_payout_approval_failures((string)$user['email']);
-                        $securityVerifiedLabel = 'PIN + Email OTP';
+                        $securityVerifiedLabel = 'PIN + Google Auth';
+                        log_security_event('payout_approved', "Admin #{$user['id']} approved payout #{$payoutId} with PIN + Google Authenticator.", 'warning', (int)$user['id']);
                     }
                 }
             }
@@ -211,6 +86,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'proce
                     $modalError = $error_msg;
                 }
             }
+        } else {
+            log_security_event('payout_cancelled', "Admin #{$user['id']} cancelled payout #{$payoutId} ({$decision}).", 'info', (int)$user['id']);
         }
 
         if (empty($error_msg)) {
@@ -544,17 +421,21 @@ include '../includes/dashboard-head.php';
                         </div>
                     </template>
 
-                    <?php if (!$hasSecurityPin): ?>
+                    <?php if (!$hasSecurityPin || !$hasGoogleAuth): ?>
                         <div class="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
                             <div class="flex items-start gap-2.5">
-                                <i data-lucide="lock" class="mt-0.5 h-4 w-4 shrink-0 text-amber-700"></i>
-                                <div>
-                                    <p class="font-bold">Security PIN required before approving payouts</p>
-                                    <p class="mt-1 leading-relaxed text-amber-800">Manual payout approvals require your 4-digit Security PIN plus <?php echo $hasGoogleAuth ? 'Google Authenticator or Email OTP' : 'an Email OTP code'; ?>. Configure your Security PIN first.</p>
+                                <i data-lucide="shield-alert" class="mt-0.5 h-4 w-4 shrink-0 text-amber-700"></i>
+                                <div class="space-y-2">
+                                    <p class="font-bold">Mandatory Payout Approval Factors Required</p>
+                                    <p class="leading-relaxed text-amber-800">Approving any payout strictly requires both your 4-digit Security PIN and Google Authenticator 2FA.</p>
+                                    <ul class="space-y-1 font-semibold">
+                                        <li><?php echo $hasSecurityPin ? '✔ 4-Digit Security PIN configured' : '✘ 4-Digit Security PIN not yet set'; ?></li>
+                                        <li><?php echo $hasGoogleAuth ? '✔ Google Authenticator active' : '✘ Google Authenticator 2FA not yet enabled'; ?></li>
+                                    </ul>
                                 </div>
                             </div>
                             <a href="security.php" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-slate-800">
-                                <span>Open Security Settings</span>
+                                <span>Configure in Security Settings</span>
                             </a>
                         </div>
                     <?php else: ?>
@@ -563,7 +444,6 @@ include '../includes/dashboard-head.php';
                             <input type="hidden" name="decision" value="approve">
                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="payout_id" :value="payout.id">
-                            <input type="hidden" name="auth_method" :value="authMethod">
 
                             <label class="block">
                                 <span class="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-500">Internal note</span>
@@ -572,9 +452,9 @@ include '../includes/dashboard-head.php';
 
                             <div class="space-y-4 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4">
                                 <div class="flex items-center justify-between gap-2">
-                                    <span class="text-xs font-extrabold uppercase tracking-wider text-indigo-900">Security verification</span>
+                                    <span class="text-xs font-extrabold uppercase tracking-wider text-indigo-900">Mandatory Dual-Factor Approval</span>
                                     <span class="rounded-full bg-indigo-100 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700">
-                                        PIN + <span x-text="authMethod === 'totp' ? 'Google Auth' : 'Email OTP'"></span>
+                                        PIN + Google Authenticator
                                     </span>
                                 </div>
 
@@ -595,50 +475,11 @@ include '../includes/dashboard-head.php';
                                     >
                                 </label>
 
-                                <!-- Factor 2: Google Authenticator (if activated) or Email OTP -->
-                                <div class="space-y-2.5">
-                                    <div class="flex items-center justify-between gap-2">
-                                        <span class="text-xs font-bold text-slate-700">2. Second-Factor Code</span>
-                                        <?php if ($hasGoogleAuth): ?>
-                                            <div class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
-                                                <button
-                                                    type="button"
-                                                    @click="switchMethod('totp')"
-                                                    :class="authMethod === 'totp' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'"
-                                                    class="rounded-md px-2.5 py-1 transition-colors"
-                                                >Google Auth</button>
-                                                <button
-                                                    type="button"
-                                                    @click="switchMethod('email_otp')"
-                                                    :class="authMethod === 'email_otp' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'"
-                                                    class="rounded-md px-2.5 py-1 transition-colors"
-                                                >Email OTP</button>
-                                            </div>
-                                        <?php endif; ?>
-                                    </div>
-
-                                    <!-- Email OTP Send Bar (shown when Email OTP is active) -->
-                                    <div x-show="authMethod === 'email_otp'" class="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
-                                        <div class="flex flex-wrap items-center justify-between gap-2">
-                                            <p class="text-[11px] text-slate-600">
-                                                Send a 6-digit code to <strong class="text-slate-800"><?php echo htmlspecialchars($maskedAdminEmail, ENT_QUOTES, 'UTF-8'); ?></strong>
-                                            </p>
-                                            <button
-                                                type="button"
-                                                @click="sendEmailOtp()"
-                                                :disabled="sendingOtp || otpCooldown > 0"
-                                                class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-                                            >
-                                                <span x-text="sendingOtp ? 'Sending…' : (otpCooldown > 0 ? 'Resend in ' + otpCooldown + 's' : (otpSentOnce ? 'Resend OTP' : 'Send Email OTP'))"></span>
-                                            </button>
-                                        </div>
-                                        <template x-if="otpMessage">
-                                            <p :class="otpStatusOk ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : 'text-rose-700 bg-rose-50 border-rose-200'" class="rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold" x-text="otpMessage"></p>
-                                        </template>
-                                    </div>
-
-                                    <p x-show="authMethod === 'totp'" class="text-[11px] text-slate-500">
-                                        Open your Google Authenticator app and enter the current 6-digit code.
+                                <!-- Factor 2: Mandatory Google Authenticator 6-digit TOTP -->
+                                <div class="space-y-1.5">
+                                    <span class="block text-xs font-bold text-slate-700">2. Google Authenticator Code (6 Digits)</span>
+                                    <p class="text-[11px] text-slate-500">
+                                        Open your Google Authenticator app and enter the live 6-digit verification code.
                                     </p>
 
                                     <input
@@ -650,14 +491,14 @@ include '../includes/dashboard-head.php';
                                         pattern="\d{6}"
                                         autocomplete="one-time-code"
                                         required
-                                        :placeholder="authMethod === 'totp' ? '6-digit Authenticator code' : '6-digit Email OTP code'"
+                                        placeholder="000000"
                                         class="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-center font-mono text-lg font-bold tracking-[0.4em] text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
                                     >
                                 </div>
                             </div>
 
                             <button type="submit" class="w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition-colors hover:bg-emerald-700">
-                                Verify &amp; Send Payout
+                                Verify Google Auth &amp; Send Payout
                             </button>
                         </form>
                     <?php endif; ?>

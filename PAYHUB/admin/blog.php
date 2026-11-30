@@ -11,31 +11,48 @@ $db = Database::connect();
 
 // Handle Actions
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
-    if ($_POST['action'] === 'publish' || $_POST['action'] === 'edit') {
-        $title = sanitize($_POST['title']);
-        $slug = sanitize($_POST['slug']);
-        $content = $_POST['content'];
-        $meta_title = sanitize($_POST['meta_title']);
-        $meta_desc = sanitize($_POST['meta_description']);
-        $meta_keys = sanitize($_POST['meta_keywords']);
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        $error_msg = "Invalid security token. Please refresh and try again.";
+    } elseif ($_POST['action'] === 'publish' || $_POST['action'] === 'edit') {
+        $title = sanitize($_POST['title'] ?? '');
+        $slug = preg_replace('/[^a-z0-9-]/', '', strtolower(trim((string)($_POST['slug'] ?? ''))));
+        $content = sanitize_rich_html((string)($_POST['content'] ?? ''));
+        $meta_title = sanitize($_POST['meta_title'] ?? '');
+        $meta_desc = sanitize($_POST['meta_description'] ?? '');
+        $meta_keys = sanitize($_POST['meta_keywords'] ?? '');
         $excerpt = substr(strip_tags($content), 0, 150) . '...';
 
-        $featured_image = $_POST['current_image'] ?? '';
+        $featured_image = basename((string)($_POST['current_image'] ?? ''));
+        $uploadFailed = false;
         if (isset($_FILES['featured_image']) && $_FILES['featured_image']['error'] === UPLOAD_ERR_OK) {
-            $ext = pathinfo($_FILES['featured_image']['name'], PATHINFO_EXTENSION);
-            $featured_image = 'blog_' . time() . '.' . $ext;
-            move_uploaded_file($_FILES['featured_image']['tmp_name'], '../uploads/' . $featured_image);
+            $uploadErr = null;
+            $savedImg = secure_upload_file(
+                $_FILES['featured_image'],
+                dirname(__DIR__) . '/uploads',
+                'blog',
+                ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'],
+                5 * 1024 * 1024,
+                $uploadErr
+            );
+            if ($savedImg === null) {
+                $error_msg = $uploadErr ?: 'Invalid featured image upload.';
+                $uploadFailed = true;
+            } else {
+                $featured_image = $savedImg;
+            }
         }
 
-        if ($_POST['action'] === 'publish') {
-            $stmt = $db->prepare("INSERT INTO blog_posts (title, slug, content, excerpt, author_id, featured_image, meta_title, meta_description, meta_keywords) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-            $stmt->execute([$title, $slug, $content, $excerpt, $user['id'], $featured_image, $meta_title, $meta_desc, $meta_keys]);
-            $success_msg = "Blog post published successfully.";
-        } else {
-            $id = (int)$_POST['post_id'];
-            $stmt = $db->prepare("UPDATE blog_posts SET title = ?, slug = ?, content = ?, excerpt = ?, featured_image = ?, meta_title = ?, meta_description = ?, meta_keywords = ? WHERE id = ?");
-            $stmt->execute([$title, $slug, $content, $excerpt, $featured_image, $meta_title, $meta_desc, $meta_keys, $id]);
-            $success_msg = "Blog post updated.";
+        if (!$uploadFailed) {
+            if ($_POST['action'] === 'publish') {
+                $stmt = $db->prepare("INSERT INTO blog_posts (title, slug, content, excerpt, author_id, featured_image, meta_title, meta_description, meta_keywords) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                $stmt->execute([$title, $slug, $content, $excerpt, $user['id'], $featured_image, $meta_title, $meta_desc, $meta_keys]);
+                $success_msg = "Blog post published successfully.";
+            } else {
+                $id = (int)$_POST['post_id'];
+                $stmt = $db->prepare("UPDATE blog_posts SET title = ?, slug = ?, content = ?, excerpt = ?, featured_image = ?, meta_title = ?, meta_description = ?, meta_keywords = ? WHERE id = ?");
+                $stmt->execute([$title, $slug, $content, $excerpt, $featured_image, $meta_title, $meta_desc, $meta_keys, $id]);
+                $success_msg = "Blog post updated.";
+            }
         }
     } elseif ($_POST['action'] === 'delete') {
         $id = (int)$_POST['post_id'];
@@ -98,6 +115,7 @@ include '../includes/dashboard-head.php';
                                                 <i data-lucide="edit" class="w-4 h-4"></i>
                                             </button>
                                             <form method="POST" onsubmit="return confirm('Delete this post?');" class="inline">
+                                                <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                                                 <input type="hidden" name="action" value="delete">
                                                 <input type="hidden" name="post_id" value="<?php echo $p['id']; ?>">
                                                 <button type="submit" class="text-rose-500 hover:text-rose-700">
@@ -125,6 +143,7 @@ include '../includes/dashboard-head.php';
                 </div>
                 <div class="p-8">
                     <form method="POST" enctype="multipart/form-data" class="space-y-6" x-data="{ title: '', slug: '' }">
+                        <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                         <input type="hidden" name="action" value="publish">
                         <div class="grid md:grid-cols-2 gap-6">
                             <div>
@@ -178,6 +197,7 @@ include '../includes/dashboard-head.php';
                 </div>
                 <div class="p-8">
                     <form method="POST" enctype="multipart/form-data" class="space-y-6">
+                        <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                         <input type="hidden" name="action" value="edit">
                         <input type="hidden" name="post_id" :value="editingPost.id">
                         <input type="hidden" name="current_image" :value="editingPost.featured_image">

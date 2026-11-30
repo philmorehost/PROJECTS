@@ -1,10 +1,10 @@
 <?php
 // php-version/login.php
 require_once 'includes/functions.php';
-require_once 'includes/db.php';
+require_once 'includes/totp.php';
 
 if (isLoggedIn()) {
-    redirect('merchant/dashboard.php');
+    redirect(isAdmin() ? 'admin/index.php' : 'merchant/dashboard.php');
 }
 
 // Allow clearing the pending login state
@@ -15,73 +15,96 @@ if (isset($_GET['clear_session'])) {
 
 $error = '';
 $step = 'credentials'; // 'credentials' | 'otp' | '2fa'
+$clientIp = getClientIp();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
         $error = 'Invalid security token. Please try again.';
     } else {
-        $action = $_POST['action'] ?? 'verify_credentials';
+        $action = (string)($_POST['action'] ?? 'verify_credentials');
 
         if ($action === 'verify_credentials') {
-            $email    = sanitize($_POST['email'] ?? '');
-            $password = $_POST['password'] ?? '';
+            $email    = strtolower(trim((string)($_POST['email'] ?? '')));
+            $password = (string)($_POST['password'] ?? '');
 
-            $db   = Database::connect();
-            $stmt = $db->prepare("SELECT * FROM users WHERE email = ?");
-            $stmt->execute([$email]);
-            $user = $stmt->fetch();
+            if (
+                security_rate_limit_exceeded('login_fail_email', $email, 5, 900)
+                || security_rate_limit_exceeded('login_fail_ip', $clientIp, 15, 900)
+            ) {
+                $error = "Too many failed login attempts. Please wait 15 minutes before trying again.";
+            } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') {
+                $error = "Invalid email or password.";
+            } else {
+                $db   = Database::connect();
+                $stmt = $db->prepare("SELECT * FROM users WHERE email = ? LIMIT 1");
+                $stmt->execute([$email]);
+                $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
-            if ($user && password_verify($password, $user['password_hash'])) {
-                if ($user['is_suspended']) {
+                if (!$user || !password_verify($password, (string)$user['password_hash'])) {
+                    security_rate_limit_record('login_fail_email', $email);
+                    security_rate_limit_record('login_fail_ip', $clientIp);
+                    log_security_event('login_failed', "Failed password login for {$email}", 'warning', $user ? (int)$user['id'] : null);
+                    $error = "Invalid email or password.";
+                } elseif ((int)($user['is_deleted'] ?? 0) === 1) {
+                    $error = "Invalid email or password.";
+                } elseif ((int)($user['is_suspended'] ?? 0) === 1) {
+                    log_security_event('login_blocked_suspended', "Suspended account #{$user['id']} attempted login.", 'warning', (int)$user['id']);
                     $error = "Your account has been suspended. Please contact support.";
+                } elseif (!email_send_allowed((string)$user['email'], 'login')) {
+                    $error = "Too many verification codes requested recently. Please wait before trying again.";
                 } else {
-                    // Store pending login in session and send OTP
-                    $_SESSION['pending_login_user_id'] = $user['id'];
-                    $_SESSION['pending_login_role']    = $user['role'];
+                    security_rate_limit_clear('login_fail_email', $email);
+                    $_SESSION['pending_login_user_id'] = (int)$user['id'];
+                    $_SESSION['pending_login_role']    = (string)$user['role'];
 
-                    if (generate_and_send_otp($email, 'login')) {
-                        $_SESSION['pending_login_email'] = $email;
+                    if (generate_and_send_otp((string)$user['email'], 'login')) {
+                        $_SESSION['pending_login_email'] = (string)$user['email'];
                         $step = 'otp';
                     } else {
                         $error = 'Failed to send verification email. Please try again.';
                         unset($_SESSION['pending_login_user_id'], $_SESSION['pending_login_role']);
                     }
                 }
-            } else {
-                $error = "Invalid email or password.";
             }
         } elseif ($action === 'verify_otp') {
-            $otp = trim($_POST['otp'] ?? '');
+            $otp = trim((string)($_POST['otp'] ?? ''));
 
             if (empty($_SESSION['pending_login_user_id']) || empty($_SESSION['pending_login_email'])) {
                 $error = 'Session expired. Please log in again.';
             } else {
-                $email = $_SESSION['pending_login_email'];
+                $email = (string)$_SESSION['pending_login_email'];
 
                 if (verify_otp($email, $otp, 'login')) {
                     $db = Database::connect();
-                    $stmt = $db->prepare("SELECT two_factor_enabled FROM users WHERE id = ?");
-                    $stmt->execute([$_SESSION['pending_login_user_id']]);
-                    $user_data = $stmt->fetch();
+                    $stmt = $db->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
+                    $stmt->execute([(int)$_SESSION['pending_login_user_id']]);
+                    $user_data = $stmt->fetch(PDO::FETCH_ASSOC);
 
-                    if ($_SESSION['pending_login_role'] === 'admin' && $user_data['two_factor_enabled']) {
-                        $_SESSION['pending_2fa_user_id'] = $_SESSION['pending_login_user_id'];
-                        $_SESSION['pending_2fa_role']    = $_SESSION['pending_login_role'];
-                        $_SESSION['pending_2fa_email']   = $_SESSION['pending_login_email'];
+                    if (!$user_data || (int)($user_data['is_deleted'] ?? 0) === 1 || (int)($user_data['is_suspended'] ?? 0) === 1) {
                         unset($_SESSION['pending_login_user_id'], $_SESSION['pending_login_role'], $_SESSION['pending_login_email']);
-                        $step = '2fa';
+                        $error = 'Account is unavailable or suspended.';
+                        $step = 'credentials';
                     } else {
-                        session_regenerate_id(true);
-                        $_SESSION['user_id'] = $_SESSION['pending_login_user_id'];
-                        $_SESSION['role']    = $_SESSION['pending_login_role'];
-                        $logged_email = $_SESSION['pending_login_email'];
-                        unset($_SESSION['pending_login_user_id'], $_SESSION['pending_login_role'], $_SESSION['pending_login_email']);
+                        $needs2fa = (!empty($user_data['two_factor_enabled']) && !empty($user_data['two_factor_secret']))
+                            || (($user_data['role'] ?? '') === 'admin' && !empty($user_data['security_pin']));
 
-                        if ($_SESSION['role'] === 'admin') {
-                            sendEmail($logged_email, "New Admin Login Alert", "<p>A new login was detected on your admin account at " . date('Y-m-d H:i:s') . ". If this wasn't you, please secure your account.</p>");
-                            redirect('admin/index.php');
+                        if ($needs2fa) {
+                            $_SESSION['pending_2fa_user_id'] = (int)$user_data['id'];
+                            $_SESSION['pending_2fa_role']    = (string)$user_data['role'];
+                            $_SESSION['pending_2fa_email']   = (string)$user_data['email'];
+                            unset($_SESSION['pending_login_user_id'], $_SESSION['pending_login_role'], $_SESSION['pending_login_email']);
+                            $step = '2fa';
                         } else {
-                            redirect('merchant/dashboard.php');
+                            unset($_SESSION['pending_login_user_id'], $_SESSION['pending_login_role'], $_SESSION['pending_login_email']);
+                            establish_authenticated_session($user_data);
+                            log_security_event('login_success', "Authenticated login completed ({$user_data['role']}).", 'info', (int)$user_data['id']);
+
+                            if ($user_data['role'] === 'admin') {
+                                @sendEmail($user_data['email'], "New Admin Login Alert", "<p>A new login was detected on your admin account from IP <strong>" . htmlspecialchars($clientIp, ENT_QUOTES, 'UTF-8') . "</strong> at " . date('Y-m-d H:i:s') . ".</p>");
+                                redirect('admin/index.php');
+                            } else {
+                                redirect('merchant/dashboard.php');
+                            }
                         }
                     }
                 } else {
@@ -90,48 +113,73 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
         } elseif ($action === 'verify_2fa') {
-            $code = trim($_POST['2fa_code'] ?? '');
+            $code = preg_replace('/\s+/', '', (string)($_POST['2fa_code'] ?? ''));
             if (empty($_SESSION['pending_2fa_user_id'])) {
                 $error = 'Session expired. Please log in again.';
                 $step = 'credentials';
             } else {
                 $db = Database::connect();
-                $stmt = $db->prepare("SELECT * FROM users WHERE id = ?");
-                $stmt->execute([$_SESSION['pending_2fa_user_id']]);
-                $user = $stmt->fetch();
+                $stmt = $db->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
+                $stmt->execute([(int)$_SESSION['pending_2fa_user_id']]);
+                $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
-                require_once 'vendor/autoload.php';
-                $gauth = new \Sonata\GoogleAuthenticator\GoogleAuthenticator();
-
-
-            $pin = $_POST['security_pin'] ?? '';
-            $pin_ok = true;
-            if (!empty($user['security_pin'])) {
-                $pin_ok = password_verify($pin, $user['security_pin']);
-            }
-
-            if (!$pin_ok) {
-                $error = 'Invalid Security PIN.';
-                $step = '2fa';
-            } elseif ($gauth->checkCode($user['two_factor_secret'], $code)) {
-                    session_regenerate_id(true);
-                    $_SESSION['user_id'] = $_SESSION['pending_2fa_user_id'];
-                    $_SESSION['role']    = $_SESSION['pending_2fa_role'];
-                    $logged_email = $_SESSION['pending_2fa_email'];
+                if (!$user || (int)($user['is_deleted'] ?? 0) === 1 || (int)($user['is_suspended'] ?? 0) === 1) {
                     unset($_SESSION['pending_2fa_user_id'], $_SESSION['pending_2fa_role'], $_SESSION['pending_2fa_email']);
-
-                    sendEmail($logged_email, "New Admin Login Alert", "<p>A new login was detected on your admin account at " . date('Y-m-d H:i:s') . ". If this wasn't you, please secure your account.</p>");
-                    redirect('admin/index.php');
-                } else {
-                    $error = 'Invalid 2FA code. Please try again.';
+                    $error = 'Account is unavailable or suspended.';
+                    $step = 'credentials';
+                } elseif (security_rate_limit_exceeded('login_2fa_fail', (string)$user['email'], 5, 900)) {
+                    $error = 'Too many failed two-factor attempts. Please wait 15 minutes.';
                     $step = '2fa';
+                } else {
+                    $pin = trim((string)($_POST['security_pin'] ?? ''));
+                    $needPin = (($user['role'] ?? '') === 'admin' && !empty($user['security_pin']));
+                    $needTotp = (!empty($user['two_factor_enabled']) && !empty($user['two_factor_secret']));
+
+                    $pin_ok = !$needPin || (preg_match('/^\d{4}$/', $pin) && password_verify($pin, (string)$user['security_pin']));
+                    $totp_ok = true;
+                    if ($needTotp) {
+                        $replaySlot = (int)floor(time() / 30);
+                        $lastLoginTotp = $_SESSION['last_used_login_totp'] ?? null;
+                        $replayed = is_array($lastLoginTotp) && ($lastLoginTotp['code'] ?? '') === $code && (int)($lastLoginTotp['slot'] ?? 0) >= ($replaySlot - 1);
+                        $totp_ok = !$replayed && preg_match('/^\d{6}$/', $code) && TOTP::verifyCode((string)$user['two_factor_secret'], $code);
+                    }
+
+                    if (!$pin_ok) {
+                        security_rate_limit_record('login_2fa_fail', (string)$user['email']);
+                        log_security_event('login_2fa_failed', 'Invalid Security PIN at login.', 'warning', (int)$user['id']);
+                        $error = 'Invalid Security PIN.';
+                        $step = '2fa';
+                    } elseif (!$totp_ok) {
+                        security_rate_limit_record('login_2fa_fail', (string)$user['email']);
+                        log_security_event('login_2fa_failed', 'Invalid Google Authenticator code at login.', 'warning', (int)$user['id']);
+                        $error = 'Invalid or already-used Authenticator code.';
+                        $step = '2fa';
+                    } else {
+                        if ($needTotp) {
+                            $_SESSION['last_used_login_totp'] = ['code' => $code, 'slot' => (int)floor(time() / 30)];
+                        }
+                        security_rate_limit_clear('login_2fa_fail', (string)$user['email']);
+                        unset($_SESSION['pending_2fa_user_id'], $_SESSION['pending_2fa_role'], $_SESSION['pending_2fa_email']);
+                        establish_authenticated_session($user);
+                        log_security_event('login_success_2fa', "2FA login completed ({$user['role']}).", 'info', (int)$user['id']);
+
+                        if ($user['role'] === 'admin') {
+                            @sendEmail($user['email'], "New Admin Login Alert", "<p>A new 2FA-verified login was detected on your admin account from IP <strong>" . htmlspecialchars($clientIp, ENT_QUOTES, 'UTF-8') . "</strong> at " . date('Y-m-d H:i:s') . ".</p>");
+                            redirect('admin/index.php');
+                        } else {
+                            redirect('merchant/dashboard.php');
+                        }
+                    }
                 }
             }
         } elseif ($action === 'resend_otp') {
             if (empty($_SESSION['pending_login_email'])) {
                 $error = 'Session expired. Please log in again.';
+            } elseif (!email_send_allowed((string)$_SESSION['pending_login_email'], 'login')) {
+                $error = 'Too many resend requests. Please wait before trying again.';
+                $step = 'otp';
             } else {
-                $email = $_SESSION['pending_login_email'];
+                $email = (string)$_SESSION['pending_login_email'];
                 if (generate_and_send_otp($email, 'login')) {
                     $step = 'otp';
                 } else {
@@ -219,7 +267,7 @@ if ($pending_user_id) {
                 <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                 <input type="hidden" name="action" value="verify_2fa">
                 <div>
-                    <?php if (!empty($pending_user['security_pin'])): ?>
+                    <?php if (($pending_user['role'] ?? '') === 'admin' && !empty($pending_user['security_pin'])): ?>
                         <label class="block text-sm font-bold text-slate-700 mb-2">Security PIN</label>
                         <input
                             type="password"
@@ -231,17 +279,19 @@ if ($pending_user_id) {
                             placeholder="0000"
                         >
                     <?php endif; ?>
-                    <label class="block text-sm font-bold text-slate-700 mb-2">Authenticator Code</label>
-                    <input
-                        type="text"
-                        name="2fa_code"
-                        required
-                        maxlength="6"
-                        pattern="\d{6}"
-                        autofocus
-                        class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-center text-2xl tracking-[0.5em] font-bold"
-                        placeholder="000000"
-                    >
+                    <?php if (!empty($pending_user['two_factor_enabled']) && !empty($pending_user['two_factor_secret'])): ?>
+                        <label class="block text-sm font-bold text-slate-700 mb-2">Authenticator Code</label>
+                        <input
+                            type="text"
+                            name="2fa_code"
+                            required
+                            maxlength="6"
+                            pattern="\d{6}"
+                            autofocus
+                            class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-center text-2xl tracking-[0.5em] font-bold"
+                            placeholder="000000"
+                        >
+                    <?php endif; ?>
                 </div>
 
                 <button

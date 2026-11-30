@@ -13,30 +13,36 @@ $success_msg = '';
 $error_msg = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'create_plan') {
-    $name = sanitize($_POST['plan_name']);
-    $amount = (float)$_POST['amount'];
-    $interval = sanitize($_POST['interval']);
-    $description = sanitize($_POST['description']);
-
-    // 1. Create Plan on Paystack
-    $paystack_res = paystack_call('plan', 'POST', [
-        'name' => $name,
-        'amount' => $amount * 100,
-        'interval' => $interval,
-        'description' => $description
-    ]);
-
-    if ($paystack_res && $paystack_res['status']) {
-        $plan_code = $paystack_res['data']['plan_code'];
-        // Store in DB
-        $stmt = $db->prepare("INSERT INTO subscriptions (user_id, plan_name, amount, `interval`, description, plan_code, status) VALUES (?, ?, ?, ?, ?, ?, 'active')");
-        if ($stmt->execute([$user['id'], $name, $amount, $interval, $description, $plan_code])) {
-            $success_msg = "Subscription plan created and synced with Paystack!";
-        } else {
-            $error_msg = "Plan created on Paystack but failed to save locally.";
-        }
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        $error_msg = "Invalid security token. Please refresh and try again.";
     } else {
-        $error_msg = "Failed to create plan on Paystack: " . ($paystack_res['message'] ?? 'Unknown error');
+        $name = sanitize($_POST['plan_name'] ?? '');
+        $amount = round((float)($_POST['amount'] ?? 0), 2);
+        $interval = sanitize($_POST['interval'] ?? '');
+        $description = sanitize($_POST['description'] ?? '');
+
+        if ($amount <= 0 || !in_array($interval, ['daily', 'weekly', 'monthly', 'quarterly', 'annually'], true)) {
+            $error_msg = "Invalid plan amount or billing interval.";
+        } else {
+            $paystack_res = paystack_call('plan', 'POST', [
+                'name' => $name,
+                'amount' => (int)round($amount * 100),
+                'interval' => $interval,
+                'description' => $description
+            ], (bool)$user['is_test_mode']);
+
+            if ($paystack_res && $paystack_res['status']) {
+                $plan_code = $paystack_res['data']['plan_code'];
+                $stmt = $db->prepare("INSERT INTO subscriptions (user_id, plan_name, amount, `interval`, description, plan_code, status) VALUES (?, ?, ?, ?, ?, ?, 'active')");
+                if ($stmt->execute([$user['id'], $name, $amount, $interval, $description, $plan_code])) {
+                    $success_msg = "Subscription plan created and synced with Paystack!";
+                } else {
+                    $error_msg = "Plan created on Paystack but failed to save locally.";
+                }
+            } else {
+                $error_msg = "Failed to create plan on Paystack: " . htmlspecialchars((string)($paystack_res['message'] ?? 'Unknown error'), ENT_QUOTES, 'UTF-8');
+            }
+        }
     }
 }
 
@@ -115,6 +121,7 @@ include '../includes/dashboard-head.php';
                 </div>
                 <div class="p-8">
                     <form method="POST" class="space-y-4">
+                        <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                         <input type="hidden" name="action" value="create_plan">
                         <div>
                             <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Plan Name</label>

@@ -13,17 +13,34 @@ $success_msg = '';
 $error_msg = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'upload_evidence') {
-    $disputeId = (int)$_POST['dispute_id'];
-
-    if (isset($_FILES['evidence']) && $_FILES['evidence']['error'] === UPLOAD_ERR_OK) {
-        $ext = pathinfo($_FILES['evidence']['name'], PATHINFO_EXTENSION);
-        $filename = 'evidence_' . $disputeId . '_' . time() . '.' . $ext;
-        if (!is_dir('../uploads')) mkdir('../uploads');
-        move_uploaded_file($_FILES['evidence']['tmp_name'], '../uploads/' . $filename);
-
-        $stmt = $db->prepare("UPDATE disputes SET evidence_path = ? WHERE id = ? AND user_id = ?");
-        $stmt->execute([$filename, $disputeId, $user['id']]);
-        $success_msg = "Evidence uploaded successfully!";
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        $error_msg = "Invalid security token. Please refresh and try again.";
+    } else {
+        $disputeId = (int)($_POST['dispute_id'] ?? 0);
+        $ownCheck = $db->prepare("SELECT id FROM disputes WHERE id = ? AND user_id = ? AND status = 'open' LIMIT 1");
+        $ownCheck->execute([$disputeId, $user['id']]);
+        if (!$ownCheck->fetch()) {
+            $error_msg = "Dispute not found or already closed.";
+        } elseif (isset($_FILES['evidence']) && $_FILES['evidence']['error'] === UPLOAD_ERR_OK) {
+            $uploadErr = null;
+            $filename = secure_upload_file(
+                $_FILES['evidence'],
+                dirname(__DIR__) . '/uploads',
+                'evidence_' . $disputeId,
+                ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'application/pdf' => 'pdf'],
+                5 * 1024 * 1024,
+                $uploadErr
+            );
+            if ($filename !== null) {
+                $stmt = $db->prepare("UPDATE disputes SET evidence_path = ? WHERE id = ? AND user_id = ?");
+                $stmt->execute([$filename, $disputeId, $user['id']]);
+                $success_msg = "Evidence uploaded successfully!";
+            } else {
+                $error_msg = $uploadErr ?: "Failed to upload evidence.";
+            }
+        } else {
+            $error_msg = "Please select a valid PDF, JPG, PNG, or WEBP file (max 5MB).";
+        }
     }
 }
 
@@ -39,8 +56,11 @@ include '../includes/dashboard-head.php';
         <?php include '../includes/topbar.php'; ?>
         <div class="flex-1 overflow-y-auto p-4 sm:p-8">
             <div class="max-w-6xl mx-auto">
+                <?php if ($error_msg): ?>
+                    <div class="mb-6 p-4 bg-rose-50 text-rose-700 rounded-2xl border border-rose-100 font-medium"><?php echo htmlspecialchars($error_msg, ENT_QUOTES, 'UTF-8'); ?></div>
+                <?php endif; ?>
                 <?php if ($success_msg): ?>
-                    <div class="mb-6 p-4 bg-emerald-50 text-emerald-700 rounded-2xl border border-emerald-100 font-medium"><?php echo $success_msg; ?></div>
+                    <div class="mb-6 p-4 bg-emerald-50 text-emerald-700 rounded-2xl border border-emerald-100 font-medium"><?php echo htmlspecialchars($success_msg, ENT_QUOTES, 'UTF-8'); ?></div>
                 <?php endif; ?>
 
                 <div class="mb-8">
@@ -115,6 +135,7 @@ include '../includes/dashboard-head.php';
                 <div class="p-8">
                     <p class="text-sm text-slate-500 mb-6">Provide proof of service delivery or product shipment for transaction <span class="font-bold text-slate-900" x-text="selectedDispute?.transaction_ref"></span></p>
                     <form method="POST" enctype="multipart/form-data" class="space-y-6">
+                        <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                         <input type="hidden" name="action" value="upload_evidence">
                         <input type="hidden" name="dispute_id" :value="selectedDispute?.id">
                         <div class="p-8 border-2 border-dashed border-slate-200 rounded-3xl text-center relative hover:border-indigo-400 transition-all bg-slate-50/50">

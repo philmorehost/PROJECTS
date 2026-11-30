@@ -102,18 +102,18 @@ include 'includes/header.php';
 function payInvoice() {
     const paystack = new PaystackPop();
     paystack.newTransaction({
-        key: '<?php echo $inv['is_test_mode'] ? getConfig('paystack_test_public_key') : getConfig('paystack_public_key'); ?>',
-        email: '<?php echo $inv['customer_email']; ?>',
-        amount: <?php echo $inv['amount'] * 100; ?>,
-        reference: 'INV_<?php echo $inv['reference']; ?>_' + Math.floor(Math.random() * 1000000),
+        key: <?php echo json_encode((string)($inv['is_test_mode'] ? getConfig('paystack_test_public_key') : getConfig('paystack_public_key'))); ?>,
+        email: <?php echo json_encode((string)$inv['customer_email']); ?>,
+        amount: <?php echo (int)round(((float)$inv['amount']) * 100); ?>,
+        reference: <?php echo json_encode('INV_' . (string)$inv['reference'] . '_'); ?> + Math.floor(Math.random() * 1000000),
         metadata: {
-            invoice_id: <?php echo $inv['id']; ?>,
+            invoice_id: <?php echo (int)$inv['id']; ?>,
             custom_fields: [
-                { display_name: "Invoice Reference", variable_name: "invoice_ref", value: "<?php echo $inv['reference']; ?>" }
+                { display_name: "Invoice Reference", variable_name: "invoice_ref", value: <?php echo json_encode((string)$inv['reference']); ?> }
             ]
         },
         onSuccess: function(response){
-            window.location.href = "verify.php?reference=" + response.reference;
+            window.location.href = "verify.php?reference=" + encodeURIComponent(response.reference);
         },
         onCancel: function(){
             alert('Payment cancelled');

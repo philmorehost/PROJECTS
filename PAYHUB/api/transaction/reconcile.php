@@ -4,32 +4,21 @@ require_once '../../includes/functions.php';
 
 header('Content-Type: application/json');
 
-$headers = getallheaders();
-$auth = $headers['Authorization'] ?? $headers['authorization'] ?? '';
-
-if (!$auth || strpos($auth, 'Bearer ') !== 0) {
-    http_response_code(401);
-    echo json_encode(['status' => false, 'message' => 'Unauthorized']);
-    exit;
-}
-
-$sk = str_replace('Bearer ', '', $auth);
+$apiAuth = authenticate_merchant_api_request();
+$user = $apiAuth['user'];
+$sk = $apiAuth['secret_key'];
 $db = Database::connect();
-$stmt = $db->prepare("SELECT * FROM users WHERE secret_key = ? OR test_secret_key = ?");
-$stmt->execute([$sk, $sk]);
-$user = $stmt->fetch();
-
-if (!$user) {
-    http_response_code(401);
-    echo json_encode(['status' => false, 'message' => 'Invalid Secret Key']);
-    exit;
-}
 
 ensure_payment_schema();
 
 // Handle input
 $input = get_api_input();
 $date = sanitize($input['date'] ?? date('Y-m-d'));
+if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+    http_response_code(400);
+    echo json_encode(['status' => false, 'message' => 'Invalid date format. Expected YYYY-MM-DD']);
+    exit;
+}
 $channel = sanitize($input['channel'] ?? 'all');
 
 $from = $date . 'T00:00:00Z';

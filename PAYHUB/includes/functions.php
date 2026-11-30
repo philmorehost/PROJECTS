@@ -5,11 +5,17 @@ require_once __DIR__ . "/webhook-initial.php";
 require_once __DIR__ . "/debug-log.php";
 
 if (session_status() === PHP_SESSION_NONE) {
+    ini_set('session.use_strict_mode', '1');
+    ini_set('session.use_only_cookies', '1');
+    ini_set('session.cookie_httponly', '1');
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https')
+        || ((int)($_SERVER['SERVER_PORT'] ?? 0) === 443);
     session_set_cookie_params([
         'lifetime' => 0,
         'path' => '/',
         'domain' => '',
-        'secure' => true,
+        'secure' => $isHttps,
         'httponly' => true,
         'samesite' => 'Lax'
     ]);
@@ -17,18 +23,22 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 // Security Headers
-$isCheckoutEmbed = (strpos($_SERVER['SCRIPT_NAME'] ?? '', 'checkout.php') !== false) && (isset($_GET['embed']) && $_GET['embed'] === '1');
-if (!$isCheckoutEmbed) {
-    header("X-Frame-Options: SAMEORIGIN");
+if (!headers_sent()) {
+    $isCheckoutEmbed = (strpos($_SERVER['SCRIPT_NAME'] ?? '', 'checkout.php') !== false) && (isset($_GET['embed']) && $_GET['embed'] === '1');
+    if (!$isCheckoutEmbed) {
+        header("X-Frame-Options: SAMEORIGIN");
+    }
+    header("X-Content-Type-Options: nosniff");
+    header("X-XSS-Protection: 1; mode=block");
+    header("Referrer-Policy: strict-origin-when-cross-origin");
+    header("Permissions-Policy: camera=(self), microphone=(), geolocation=()");
 }
-header("X-Content-Type-Options: nosniff");
-header("X-XSS-Protection: 1; mode=block");
-header("Referrer-Policy: strict-origin-when-cross-origin");
 
-// Define base path
+// Define base path and sanitize HTTP_HOST against Host-header injection
 define('BASE_PATH', dirname(__DIR__) . '/');
-$protocol = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http";
-$host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+$protocol = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https')) ? "https" : "http";
+$rawHost = trim((string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
+$host = preg_match('/^[A-Za-z0-9.-]+(?::\d{1,5})?$/', $rawHost) ? $rawHost : 'localhost';
 $script_name = $_SERVER['SCRIPT_NAME'] ?? '/';
 $base_dir = str_replace(basename($script_name), '', $script_name);
 // Ensure we get the root of the php-version directory by stripping subfolders
@@ -57,7 +67,7 @@ function ensure_critical_tables() {
     if (!isInstalled()) return;
 
     // Quick version check to avoid redundant DB calls on every request
-    $version = '1.2.4';
+    $version = '1.2.5';
     if (getConfig('sys_db_version') === $version) return;
 
     try {
@@ -79,7 +89,10 @@ function ensure_critical_tables() {
             'blog_posts' => "CREATE TABLE IF NOT EXISTS blog_posts (id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(255), content TEXT, author VARCHAR(100), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
             'webhook_logs' => "CREATE TABLE IF NOT EXISTS webhook_logs (id INT AUTO_INCREMENT PRIMARY KEY, transaction_id INT NOT NULL, status ENUM('success', 'failed') DEFAULT 'failed', attempt_count INT DEFAULT 0, last_attempt_at TIMESTAMP NULL, payload TEXT, response TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, KEY idx_webhook_transaction (transaction_id)) ENGINE=InnoDB",
             'staff_roles' => "CREATE TABLE IF NOT EXISTS staff_roles (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, role VARCHAR(50), permissions TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
-            'otp_codes' => "CREATE TABLE IF NOT EXISTS otp_codes (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(255) NOT NULL, otp_code VARCHAR(6) NOT NULL, purpose VARCHAR(64) NOT NULL, expires_at DATETIME NOT NULL, used TINYINT DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_email_purpose (email, purpose)) ENGINE=InnoDB"
+            'otp_codes' => "CREATE TABLE IF NOT EXISTS otp_codes (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(255) NOT NULL, otp_code VARCHAR(6) NOT NULL, purpose VARCHAR(64) NOT NULL, expires_at DATETIME NOT NULL, used TINYINT DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_email_purpose (email, purpose)) ENGINE=InnoDB",
+            'password_reset_tokens' => "CREATE TABLE IF NOT EXISTS password_reset_tokens (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE, expires_at DATETIME NOT NULL, used TINYINT DEFAULT 0, ip_address VARCHAR(64) DEFAULT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_user_expires (user_id, expires_at)) ENGINE=InnoDB",
+            'security_audit_logs' => "CREATE TABLE IF NOT EXISTS security_audit_logs (id INT AUTO_INCREMENT PRIMARY KEY, actor_user_id INT DEFAULT NULL, event_type VARCHAR(64) NOT NULL, severity VARCHAR(16) DEFAULT 'info', ip_address VARCHAR(64) DEFAULT NULL, user_agent VARCHAR(255) DEFAULT NULL, details TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX idx_event_created (event_type, created_at)) ENGINE=InnoDB",
+            'security_rate_limits' => "CREATE TABLE IF NOT EXISTS security_rate_limits (id INT AUTO_INCREMENT PRIMARY KEY, scope VARCHAR(64) NOT NULL, identifier VARCHAR(255) NOT NULL, ip_address VARCHAR(64) NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_scope_ident (scope, identifier, created_at), INDEX idx_scope_ip (scope, ip_address, created_at)) ENGINE=InnoDB"
         ];
         foreach ($essential_tables as $sql) { $db->exec($sql); }
 
@@ -130,7 +143,12 @@ function ensure_critical_tables() {
                 'two_factor_enabled' => "TINYINT DEFAULT 0",
                 'security_pin' => "VARCHAR(255)",
                 'phone_number' => "VARCHAR(50)",
-                'settlement_currency' => "VARCHAR(10) DEFAULT 'NGN'"
+                'settlement_currency' => "VARCHAR(10) DEFAULT 'NGN'",
+                'require_payout_review' => "TINYINT DEFAULT 1",
+                'api_access_enabled' => "TINYINT DEFAULT 1",
+                'api_key_rotated_at' => "DATETIME DEFAULT NULL",
+                'test_public_key' => "VARCHAR(255)",
+                'test_secret_key' => "VARCHAR(255)"
             ],
             'transactions' => [
                 'customer_email' => "VARCHAR(255)",
@@ -258,6 +276,27 @@ function ensure_critical_tables() {
             error_log("Support Schema Fix Error: " . $e->getMessage());
         }
 
+        // Seed safe security defaults and heal any merchant rows missing live/test API keys
+        try {
+            $db->exec("INSERT IGNORE INTO config (`key`, `value`) VALUES
+                ('global_payout_review', '1'),
+                ('merchant_api_enabled', '1'),
+                ('payout_api_enabled', '1'),
+                ('allow_custom_api_payout_bank', '0'),
+                ('max_single_payout_amount', '50000000')");
+            $missingKeyRows = $db->query("SELECT id, public_key, secret_key, test_public_key, test_secret_key FROM users WHERE role = 'merchant' AND (secret_key IS NULL OR secret_key = '' OR test_secret_key IS NULL OR test_secret_key = '')")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($missingKeyRows as $mkRow) {
+                $pk = !empty($mkRow['public_key']) ? $mkRow['public_key'] : ('pk_live_' . bin2hex(random_bytes(16)));
+                $sk = !empty($mkRow['secret_key']) ? $mkRow['secret_key'] : ('sk_live_' . bin2hex(random_bytes(16)));
+                $tpk = !empty($mkRow['test_public_key']) ? $mkRow['test_public_key'] : ('pk_test_' . bin2hex(random_bytes(16)));
+                $tsk = !empty($mkRow['test_secret_key']) ? $mkRow['test_secret_key'] : ('sk_test_' . bin2hex(random_bytes(16)));
+                $db->prepare("UPDATE users SET public_key = ?, secret_key = ?, test_public_key = ?, test_secret_key = ? WHERE id = ?")
+                   ->execute([$pk, $sk, $tpk, $tsk, (int)$mkRow['id']]);
+            }
+        } catch (\Throwable $e) {
+            error_log("[PayHub] Security defaults migration warning: " . $e->getMessage());
+        }
+
         // Set version flag to skip future checks until next code update
         $stmt = $db->prepare("INSERT INTO config (`key`, `value`) VALUES ('sys_db_version', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
         $stmt->execute([$version]);
@@ -272,12 +311,36 @@ function isInstalled() {
     return file_exists(__DIR__ . '/config.php');
 }
 
+function establish_authenticated_session(array $user, array $extra = []): void {
+    if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
+        @session_regenerate_id(true);
+    }
+    $_SESSION['user_id'] = (int)$user['id'];
+    $_SESSION['role'] = (string)($user['role'] ?? 'merchant');
+    $_SESSION['pwd_sig'] = substr(hash('sha256', (string)($user['password_hash'] ?? '')), 0, 24);
+    $_SESSION['ua_sig'] = substr(hash('sha256', (string)($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 24);
+    $_SESSION['last_activity'] = time();
+    foreach ($extra as $k => $v) {
+        $_SESSION[$k] = $v;
+    }
+    $GLOBALS['__payhub_auth_user_cache'] = null;
+}
+
+function invalidate_current_session(): void {
+    $_SESSION = [];
+    $GLOBALS['__payhub_auth_user_cache'] = false;
+}
+
 function isLoggedIn() {
-    return isset($_SESSION['user_id']);
+    if (!isset($_SESSION['user_id']) || (int)$_SESSION['user_id'] <= 0) {
+        return false;
+    }
+    return getAuthUser() !== null;
 }
 
 function isAdmin() {
-    return isset($_SESSION['role']) && $_SESSION['role'] === 'admin';
+    $u = getAuthUser();
+    return $u !== null && ($u['role'] ?? '') === 'admin';
 }
 
 function redirect($path) {
@@ -390,13 +453,67 @@ function generateApiKey($prefix) {
     return $prefix . bin2hex(random_bytes(16));
 }
 
-function getAuthUser() {
-    if (!isLoggedIn()) return null;
+function getAuthUser(bool $forceRefresh = false) {
+    if (!isset($_SESSION['user_id']) || (int)$_SESSION['user_id'] <= 0) {
+        return null;
+    }
+    $sessionUserId = (int)$_SESSION['user_id'];
+    if (
+        !$forceRefresh
+        && array_key_exists('__payhub_auth_user_cache', $GLOBALS)
+        && is_array($GLOBALS['__payhub_auth_user_cache'])
+        && (int)($GLOBALS['__payhub_auth_user_cache']['id'] ?? 0) === $sessionUserId
+    ) {
+        return $GLOBALS['__payhub_auth_user_cache'];
+    }
     try {
         $db = Database::connect();
-        $stmt = $db->prepare("SELECT * FROM users WHERE id = ?");
-        $stmt->execute([$_SESSION['user_id']]);
-        return $stmt->fetch();
+        $stmt = $db->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
+        $stmt->execute([$sessionUserId]);
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$user) {
+            invalidate_current_session();
+            return null;
+        }
+        if ((int)($user['is_deleted'] ?? 0) === 1 || (int)($user['is_suspended'] ?? 0) === 1) {
+            invalidate_current_session();
+            return null;
+        }
+
+        // Enforce session idle timeout (30 min for admin, 60 min for merchant)
+        $maxIdle = (($user['role'] ?? '') === 'admin') ? 1800 : 3600;
+        if (isset($_SESSION['last_activity']) && (time() - (int)$_SESSION['last_activity']) > $maxIdle) {
+            invalidate_current_session();
+            return null;
+        }
+        $_SESSION['last_activity'] = time();
+
+        // Verify password-hash signature so password changes/resets instantly revoke stolen sessions
+        $expectedPwdSig = substr(hash('sha256', (string)($user['password_hash'] ?? '')), 0, 24);
+        $isImpersonating = isset($_SESSION['admin_id']) && (int)$_SESSION['admin_id'] > 0 && (int)$_SESSION['admin_id'] !== $sessionUserId;
+        if (!$isImpersonating && isset($_SESSION['pwd_sig']) && is_string($_SESSION['pwd_sig'])) {
+            if (!hash_equals($_SESSION['pwd_sig'], $expectedPwdSig)) {
+                invalidate_current_session();
+                return null;
+            }
+        } elseif (!$isImpersonating) {
+            $_SESSION['pwd_sig'] = $expectedPwdSig;
+        }
+
+        // If impersonating, verify the underlying admin account is still active and has role='admin'
+        if ($isImpersonating) {
+            $admStmt = $db->prepare("SELECT id, role, is_deleted, is_suspended FROM users WHERE id = ? LIMIT 1");
+            $admStmt->execute([(int)$_SESSION['admin_id']]);
+            $adm = $admStmt->fetch(PDO::FETCH_ASSOC);
+            if (!$adm || ($adm['role'] ?? '') !== 'admin' || (int)($adm['is_deleted'] ?? 0) === 1 || (int)($adm['is_suspended'] ?? 0) === 1) {
+                invalidate_current_session();
+                return null;
+            }
+        }
+
+        $_SESSION['role'] = (string)($user['role'] ?? 'merchant');
+        $GLOBALS['__payhub_auth_user_cache'] = $user;
+        return $user;
     } catch (\Throwable $e) {
         return null;
     }
@@ -406,21 +523,32 @@ function sanitize($data) {
     if (is_array($data)) {
         return array_map('sanitize', $data);
     }
-    return htmlspecialchars(strip_tags(trim($data)));
+    return htmlspecialchars(strip_tags(trim((string)$data)), ENT_QUOTES, 'UTF-8');
 }
 
 /**
- * Returns the best-effort client IP address (Cloudflare/proxy aware).
+ * Returns the client IP address without trusting spoofable X-Forwarded-For headers from untrusted peers.
  */
 function getClientIp() {
-    $candidates = ['HTTP_CF_CONNECTING_IP', 'HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'REMOTE_ADDR'];
-    foreach ($candidates as $key) {
-        if (!empty($_SERVER[$key])) {
-            $ip = trim(explode(',', $_SERVER[$key])[0]);
-            if (filter_var($ip, FILTER_VALIDATE_IP)) {
-                return $ip;
+    $remote = trim((string)($_SERVER['REMOTE_ADDR'] ?? ''));
+    if ($remote !== '' && filter_var($remote, FILTER_VALIDATE_IP)) {
+        $isPrivateOrLoopback = !filter_var(
+            $remote,
+            FILTER_VALIDATE_IP,
+            FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
+        );
+        // Only inspect proxy headers when behind a local/private reverse proxy OR explicitly configured
+        if ($isPrivateOrLoopback || (isInstalled() && getConfig('trust_proxy_headers', '0') === '1')) {
+            foreach (['HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR'] as $key) {
+                if (!empty($_SERVER[$key])) {
+                    $candidate = trim(explode(',', (string)$_SERVER[$key])[0]);
+                    if (filter_var($candidate, FILTER_VALIDATE_IP)) {
+                        return $candidate;
+                    }
+                }
             }
         }
+        return $remote;
     }
     return '0.0.0.0';
 }
@@ -467,17 +595,31 @@ function is_burner_email($email) {
  * Lazy-create the email abuse guard table.
  */
 function ensure_email_guard_table() {
+    static $ready = false;
+    if ($ready) return;
     try {
         $db = Database::connect();
-        $db->exec("CREATE TABLE IF NOT EXISTS email_guard_log (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            email VARCHAR(255) NOT NULL,
-            ip VARCHAR(45) NOT NULL,
-            purpose VARCHAR(32) NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            INDEX idx_email_guard_email (email, purpose, created_at),
-            INDEX idx_email_guard_ip (ip, purpose, created_at)
-        ) ENGINE=InnoDB");
+        $driver = strtolower((string)$db->getAttribute(PDO::ATTR_DRIVER_NAME));
+        if ($driver === 'sqlite') {
+            $db->exec("CREATE TABLE IF NOT EXISTS email_guard_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL,
+                ip TEXT NOT NULL,
+                purpose TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )");
+        } elseif (!$db->inTransaction()) {
+            $db->exec("CREATE TABLE IF NOT EXISTS email_guard_log (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                email VARCHAR(255) NOT NULL,
+                ip VARCHAR(45) NOT NULL,
+                purpose VARCHAR(64) NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_email_guard_email (email, purpose, created_at),
+                INDEX idx_email_guard_ip (ip, purpose, created_at)
+            ) ENGINE=InnoDB");
+        }
+        $ready = true;
     } catch (\Throwable $e) {
         // Non-fatal: fall back to allowing the request if the table can't be created.
     }
@@ -492,25 +634,27 @@ function email_send_allowed($email, $purpose) {
     try {
         $db  = Database::connect();
         $ip  = getClientIp();
-        $key = strtolower(trim($email));
+        $key = strtolower(trim((string)$email));
+        $cutoff = date('Y-m-d H:i:s', time() - 3600);
+        $now = date('Y-m-d H:i:s');
         $stmt = $db->prepare(
             "SELECT COUNT(*) FROM email_guard_log
-             WHERE email = ? AND purpose = ? AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR)"
+             WHERE email = ? AND purpose = ? AND created_at > ?"
         );
-        $stmt->execute([$key, $purpose]);
+        $stmt->execute([$key, $purpose, $cutoff]);
         if ((int)$stmt->fetchColumn() >= 3) {
             return false;
         }
         $stmt = $db->prepare(
             "SELECT COUNT(*) FROM email_guard_log
-             WHERE ip = ? AND purpose = ? AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR)"
+             WHERE ip = ? AND purpose = ? AND created_at > ?"
         );
-        $stmt->execute([$ip, $purpose]);
+        $stmt->execute([$ip, $purpose, $cutoff]);
         if ((int)$stmt->fetchColumn() >= 6) {
             return false;
         }
-        $stmt = $db->prepare("INSERT INTO email_guard_log (email, ip, purpose) VALUES (?, ?, ?)");
-        $stmt->execute([$key, $ip, $purpose]);
+        $stmt = $db->prepare("INSERT INTO email_guard_log (email, ip, purpose, created_at) VALUES (?, ?, ?, ?)");
+        $stmt->execute([$key, $ip, $purpose, $now]);
         return true;
     } catch (\Throwable $e) {
         return true; // Never block legitimate signups because of a DB hiccup.
@@ -558,7 +702,11 @@ function csrf_token() {
 }
 
 function verify_csrf_token($token) {
-    return isset($_SESSION['csrf_token']) && hash_equals($_SESSION['csrf_token'], $token);
+    return is_string($token)
+        && $token !== ''
+        && isset($_SESSION['csrf_token'])
+        && is_string($_SESSION['csrf_token'])
+        && hash_equals($_SESSION['csrf_token'], $token);
 }
 
 function getConfig($key, $default = '') {
@@ -1965,6 +2113,9 @@ function trigger_merchant_webhook($transactionId) {
             if ($signature === '') {
                 $res = false; $code = 0;
                 $curlErr = 'Webhook signing refused: check mode-specific merchant key and payload domain.';
+            } elseif (safe_webhook_url((string)$tx['webhook_url'], true) === '') {
+                $res = false; $code = 0;
+                $curlErr = 'Webhook delivery blocked: unsafe or non-HTTPS destination URL.';
             } else {
                 $initialClaim = payhub_claim_initial_webhook($db, $tx, $body);
                 $ch = curl_init();
@@ -2008,17 +2159,32 @@ function trigger_merchant_webhook($transactionId) {
 
 function log_ledger_entry($userId, $amount, $type, $category, $desc, $is_test = false) {
     $db = Database::connect();
-    $stmt = $db->prepare("SELECT wallet_balance FROM users WHERE id = ?");
-    $stmt->execute([$userId]);
-    $current = (float)$stmt->fetch()['wallet_balance'];
+    $amount = round(abs((float)$amount), 2);
+    $userId = (int)$userId;
 
     if ($is_test) {
+        $stmt = $db->prepare("SELECT wallet_balance FROM users WHERE id = ?");
+        $stmt->execute([$userId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        $current = $row ? (float)$row['wallet_balance'] : 0.0;
         $stmt = $db->prepare("INSERT INTO ledger (user_id, amount, type, category, description, balance_after) VALUES (?, ?, ?, ?, ?, ?)");
         return $stmt->execute([$userId, $amount, $type, $category, "[TEST] " . $desc, $current]);
     }
 
-    $newBalance = ($type === 'credit') ? ($current + $amount) : ($current - $amount);
-    $db->prepare("UPDATE users SET wallet_balance = ? WHERE id = ?")->execute([$newBalance, $userId]);
+    // Atomic balance mutation to prevent concurrent read-modify-write race conditions
+    if ($type === 'credit') {
+        $db->prepare("UPDATE users SET wallet_balance = wallet_balance + ? WHERE id = ?")
+           ->execute([$amount, $userId]);
+    } else {
+        $db->prepare("UPDATE users SET wallet_balance = wallet_balance - ? WHERE id = ?")
+           ->execute([$amount, $userId]);
+    }
+
+    $stmt = $db->prepare("SELECT wallet_balance FROM users WHERE id = ?");
+    $stmt->execute([$userId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    $newBalance = $row ? (float)$row['wallet_balance'] : 0.0;
+
     $stmt = $db->prepare("INSERT INTO ledger (user_id, amount, type, category, description, balance_after) VALUES (?, ?, ?, ?, ?, ?)");
     return $stmt->execute([$userId, $amount, $type, $category, $desc, $newBalance]);
 }
@@ -2168,6 +2334,20 @@ function generate_and_send_otp($email, $purpose, array $context = []) {
                 {$detailsHtml}
                 <div style='font-size:36px;font-weight:700;letter-spacing:10px;color:#4f46e5;background:#eef2ff;padding:20px 30px;border-radius:12px;text-align:center;margin:0 0 24px'>{$otp}</div>
                 <p style='color:#94a3b8;font-size:13px;margin:0'>Never share this code. If you did not initiate this manual payout approval, update your admin password and Security PIN immediately.</p>";
+        } elseif ($purpose === 'merchant_payout_request') {
+            $subject = "Payout request verification code - {$site_name}";
+            $body = "
+                <h2 style='color:#1e293b;margin:0 0 12px'>Confirm Your Payout Request</h2>
+                <p style='color:#475569;margin:0 0 24px'>Enter this 6-digit verification code together with your account password to submit your payout request. It expires in 10 minutes.</p>
+                <div style='font-size:36px;font-weight:700;letter-spacing:10px;color:#4f46e5;background:#eef2ff;padding:20px 30px;border-radius:12px;text-align:center;margin:0 0 24px'>{$otp}</div>
+                <p style='color:#94a3b8;font-size:13px;margin:0'>If you did not initiate a payout request, change your password immediately.</p>";
+        } elseif ($purpose === 'merchant_settings_change') {
+            $subject = "Settlement & Security Settings verification code - {$site_name}";
+            $body = "
+                <h2 style='color:#1e293b;margin:0 0 12px'>Confirm Account Settings Update</h2>
+                <p style='color:#475569;margin:0 0 24px'>Enter this 6-digit verification code together with your password to update your settlement bank or webhook URL. It expires in 10 minutes.</p>
+                <div style='font-size:36px;font-weight:700;letter-spacing:10px;color:#4f46e5;background:#eef2ff;padding:20px 30px;border-radius:12px;text-align:center;margin:0 0 24px'>{$otp}</div>
+                <p style='color:#94a3b8;font-size:13px;margin:0'>If you did not request this change, rotate your password and API keys immediately.</p>";
         } else {
             $subject = "Your {$site_name} verification code";
             $label   = $purpose === 'registration' ? 'complete your registration' : 'log in to your account';
@@ -2186,29 +2366,50 @@ function generate_and_send_otp($email, $purpose, array $context = []) {
 }
 
 /**
- * Verifies an OTP for the given email and purpose.
- * Returns true if valid, false otherwise. Marks OTP as used on success.
+ * Verifies an OTP for the given email and purpose with brute-force protection.
+ * Invalidates active OTPs after 5 failed attempts.
  */
 function verify_otp($email, $otp, $purpose) {
     ensure_otp_schema();
+    $emailNorm = strtolower(trim((string)$email));
     $otp = preg_replace('/\s+/', '', (string)$otp);
-    if (!preg_match('/^\d{6}$/', $otp)) {
+    if ($emailNorm === '' || !preg_match('/^\d{6}$/', $otp)) {
         return false;
     }
+
+    $rateScope = 'otp_fail:' . substr((string)$purpose, 0, 48);
+    if (
+        security_rate_limit_exceeded($rateScope, $emailNorm, 5, 900)
+        || security_rate_limit_exceeded('otp_fail_ip', getClientIp(), 15, 900)
+    ) {
+        return false;
+    }
+
     try {
         $db = Database::connect();
         $now = date('Y-m-d H:i:s');
         $stmt = $db->prepare(
-            "SELECT id FROM otp_codes
-             WHERE email = ? AND otp_code = ? AND purpose = ? AND used = 0 AND expires_at > ?
+            "SELECT id, otp_code FROM otp_codes
+             WHERE email = ? AND purpose = ? AND used = 0 AND expires_at > ?
              ORDER BY id DESC LIMIT 1"
         );
-        $stmt->execute([$email, $otp, $purpose, $now]);
-        $row = $stmt->fetch();
-        if ($row) {
+        $stmt->execute([$email, $purpose, $now]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($row && hash_equals((string)$row['otp_code'], $otp)) {
             $upd = $db->prepare("UPDATE otp_codes SET used = 1 WHERE id = ? AND used = 0");
             $upd->execute([$row['id']]);
-            return $upd->rowCount() > 0;
+            if ($upd->rowCount() > 0) {
+                security_rate_limit_clear($rateScope, $emailNorm);
+                return true;
+            }
+        }
+
+        security_rate_limit_record($rateScope, $emailNorm);
+        security_rate_limit_record('otp_fail_ip', getClientIp());
+        if (security_rate_limit_exceeded($rateScope, $emailNorm, 5, 900)) {
+            // Burn any active OTP for this email/purpose so 6-digit brute-force is impossible
+            $db->prepare("UPDATE otp_codes SET used = 1 WHERE email = ? AND purpose = ? AND used = 0")
+               ->execute([$email, $purpose]);
         }
         return false;
     } catch (\Throwable $e) {
@@ -2217,7 +2418,7 @@ function verify_otp($email, $otp, $purpose) {
 }
 
 /**
- * Guard manual payout security PIN / 2FA verification against brute-force attempts.
+ * Ensure dedicated security_rate_limits and security_audit_logs tables exist (MySQL & SQLite compatible).
  */
 function ensure_security_guard_table(): void {
     static $ready = false;
@@ -2226,22 +2427,62 @@ function ensure_security_guard_table(): void {
         $db = Database::connect();
         $driver = strtolower((string)$db->getAttribute(PDO::ATTR_DRIVER_NAME));
         if ($driver === 'sqlite') {
-            $db->exec("CREATE TABLE IF NOT EXISTS email_guard_log (
+            $db->exec("CREATE TABLE IF NOT EXISTS security_rate_limits (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                email TEXT NOT NULL,
+                scope TEXT NOT NULL,
+                identifier TEXT NOT NULL,
                 ip_address TEXT NOT NULL,
-                purpose TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )");
+            $db->exec("CREATE TABLE IF NOT EXISTS security_audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                actor_user_id INTEGER DEFAULT NULL,
+                event_type TEXT NOT NULL,
+                severity TEXT DEFAULT 'info',
+                ip_address TEXT DEFAULT NULL,
+                user_agent TEXT DEFAULT NULL,
+                details TEXT,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )");
+            $db->exec("CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                expires_at DATETIME NOT NULL,
+                used INTEGER DEFAULT 0,
+                ip_address TEXT DEFAULT NULL,
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )");
         } elseif (!$db->inTransaction()) {
-            $db->exec("CREATE TABLE IF NOT EXISTS email_guard_log (
+            $db->exec("CREATE TABLE IF NOT EXISTS security_rate_limits (
                 id INT AUTO_INCREMENT PRIMARY KEY,
-                email VARCHAR(255) NOT NULL,
+                scope VARCHAR(64) NOT NULL,
+                identifier VARCHAR(255) NOT NULL,
                 ip_address VARCHAR(64) NOT NULL,
-                purpose VARCHAR(50) NOT NULL,
                 created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                INDEX idx_email_window (email, created_at),
-                INDEX idx_ip_window (ip_address, created_at)
+                INDEX idx_scope_ident (scope, identifier, created_at),
+                INDEX idx_scope_ip (scope, ip_address, created_at)
+            ) ENGINE=InnoDB");
+            $db->exec("CREATE TABLE IF NOT EXISTS security_audit_logs (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                actor_user_id INT DEFAULT NULL,
+                event_type VARCHAR(64) NOT NULL,
+                severity VARCHAR(16) DEFAULT 'info',
+                ip_address VARCHAR(64) DEFAULT NULL,
+                user_agent VARCHAR(255) DEFAULT NULL,
+                details TEXT,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_event_created (event_type, created_at)
+            ) ENGINE=InnoDB");
+            $db->exec("CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                token_hash CHAR(64) NOT NULL UNIQUE,
+                expires_at DATETIME NOT NULL,
+                used TINYINT DEFAULT 0,
+                ip_address VARCHAR(64) DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_user_expires (user_id, expires_at)
             ) ENGINE=InnoDB");
         }
         $ready = true;
@@ -2250,42 +2491,411 @@ function ensure_security_guard_table(): void {
     }
 }
 
-function payout_approval_locked_out(string $email, int $maxFailures = 5, int $windowSeconds = 900): bool {
+function security_rate_limit_exceeded(string $scope, string $identifier, int $maxAttempts, int $windowSeconds = 900): bool {
     ensure_security_guard_table();
     try {
         $db = Database::connect();
         $cutoff = date('Y-m-d H:i:s', time() - $windowSeconds);
-        $stmt = $db->prepare("SELECT COUNT(*) FROM email_guard_log WHERE email = ? AND purpose = 'payout_auth_fail' AND created_at > ?");
-        $stmt->execute([strtolower(trim($email)), $cutoff]);
-        return (int)$stmt->fetchColumn() >= $maxFailures;
+        $stmt = $db->prepare("SELECT COUNT(*) FROM security_rate_limits WHERE scope = ? AND identifier = ? AND created_at > ?");
+        $stmt->execute([substr($scope, 0, 64), strtolower(trim($identifier)), $cutoff]);
+        return (int)$stmt->fetchColumn() >= $maxAttempts;
     } catch (\Throwable $e) {
-        error_log("Payout Lockout Check Error: " . $e->getMessage());
+        error_log("Rate Limit Check Error: " . $e->getMessage());
         return false;
     }
 }
 
-function record_payout_approval_failure(string $email): void {
+function security_rate_limit_record(string $scope, string $identifier): void {
     ensure_security_guard_table();
     try {
         $db = Database::connect();
-        $ip = substr((string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'), 0, 64);
+        $ip = substr(getClientIp(), 0, 64);
         $now = date('Y-m-d H:i:s');
-        $stmt = $db->prepare("INSERT INTO email_guard_log (email, ip_address, purpose, created_at) VALUES (?, ?, 'payout_auth_fail', ?)");
-        $stmt->execute([strtolower(trim($email)), $ip, $now]);
+        $stmt = $db->prepare("INSERT INTO security_rate_limits (scope, identifier, ip_address, created_at) VALUES (?, ?, ?, ?)");
+        $stmt->execute([substr($scope, 0, 64), strtolower(trim($identifier)), $ip, $now]);
     } catch (\Throwable $e) {
-        error_log("Payout Failure Record Error: " . $e->getMessage());
+        error_log("Rate Limit Record Error: " . $e->getMessage());
     }
 }
 
-function clear_payout_approval_failures(string $email): void {
+function security_rate_limit_clear(string $scope, string $identifier): void {
     ensure_security_guard_table();
     try {
         $db = Database::connect();
-        $stmt = $db->prepare("DELETE FROM email_guard_log WHERE email = ? AND purpose = 'payout_auth_fail'");
-        $stmt->execute([strtolower(trim($email))]);
+        $stmt = $db->prepare("DELETE FROM security_rate_limits WHERE scope = ? AND identifier = ?");
+        $stmt->execute([substr($scope, 0, 64), strtolower(trim($identifier))]);
     } catch (\Throwable $e) {
-        error_log("Payout Failure Clear Error: " . $e->getMessage());
+        error_log("Rate Limit Clear Error: " . $e->getMessage());
     }
+}
+
+function payout_approval_locked_out(string $email, int $maxFailures = 5, int $windowSeconds = 900): bool {
+    return security_rate_limit_exceeded('payout_auth_fail', $email, $maxFailures, $windowSeconds);
+}
+
+function record_payout_approval_failure(string $email): void {
+    security_rate_limit_record('payout_auth_fail', $email);
+}
+
+function clear_payout_approval_failures(string $email): void {
+    security_rate_limit_clear('payout_auth_fail', $email);
+}
+
+function log_security_event(string $eventType, string $details, string $severity = 'info', ?int $actorUserId = null): void {
+    ensure_security_guard_table();
+    try {
+        $db = Database::connect();
+        if ($actorUserId === null && isset($_SESSION['user_id'])) {
+            $actorUserId = (int)$_SESSION['user_id'];
+        }
+        $ip = substr(getClientIp(), 0, 64);
+        $ua = substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
+        $now = date('Y-m-d H:i:s');
+        $stmt = $db->prepare("INSERT INTO security_audit_logs (actor_user_id, event_type, severity, ip_address, user_agent, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
+        $stmt->execute([$actorUserId, substr($eventType, 0, 64), substr($severity, 0, 16), $ip, $ua, $details, $now]);
+    } catch (\Throwable $e) {
+        error_log("Security Audit Log Error: " . $e->getMessage());
+    }
+}
+
+/**
+ * Validates strong password policy across registration, staff creation, and password resets.
+ */
+function validate_strong_password(string $password): ?string {
+    if (strlen($password) < 8) {
+        return "Password must be at least 8 characters long.";
+    }
+    if (strlen($password) > 128) {
+        return "Password must not exceed 128 characters.";
+    }
+    if (!preg_match('/[A-Z]/', $password) || !preg_match('/[a-z]/', $password) || !preg_match('/[0-9\W_]/', $password)) {
+        return "Password must contain at least one uppercase letter, one lowercase letter, and one number or symbol.";
+    }
+    return null;
+}
+
+/**
+ * Verifies Admin Security PIN + Google Authenticator TOTP (with replay & brute-force lockout protection).
+ */
+function verify_admin_stepup(array $adminUser, string $pin, ?string $totpCode = null, bool $requireTotp = true): array {
+    $email = strtolower(trim((string)($adminUser['email'] ?? '')));
+    if (payout_approval_locked_out($email)) {
+        return ['ok' => false, 'error' => 'Too many failed security verification attempts. Please wait 15 minutes before trying again.'];
+    }
+
+    if (empty($adminUser['security_pin'])) {
+        return ['ok' => false, 'error' => 'Configure a 4-digit Security PIN in Admin Security Settings before performing this action.'];
+    }
+
+    $hasTotp = !empty($adminUser['two_factor_enabled']) && !empty($adminUser['two_factor_secret']);
+    if ($requireTotp && !$hasTotp) {
+        return ['ok' => false, 'error' => 'Google Authenticator 2FA is mandatory for this action. Enable Google Authenticator in Admin Security Settings first.'];
+    }
+
+    $pin = trim($pin);
+    if (!preg_match('/^\d{4}$/', $pin) || !password_verify($pin, (string)$adminUser['security_pin'])) {
+        record_payout_approval_failure($email);
+        log_security_event('admin_stepup_failed', 'Invalid Security PIN entered.', 'warning', (int)($adminUser['id'] ?? 0));
+        return ['ok' => false, 'error' => 'Invalid 4-digit Security PIN.'];
+    }
+
+    if ($requireTotp || $hasTotp) {
+        $cleanTotp = preg_replace('/\s+/', '', (string)$totpCode);
+        if (!preg_match('/^\d{6}$/', $cleanTotp)) {
+            record_payout_approval_failure($email);
+            return ['ok' => false, 'error' => 'Enter a valid 6-digit Google Authenticator code.'];
+        }
+        $replaySlot = (int)floor(time() / 30);
+        $lastUsed = $_SESSION['last_used_admin_totp'] ?? null;
+        if (is_array($lastUsed) && ($lastUsed['code'] ?? '') === $cleanTotp && (int)($lastUsed['slot'] ?? 0) >= ($replaySlot - 1)) {
+            record_payout_approval_failure($email);
+            return ['ok' => false, 'error' => 'This Google Authenticator code was just used. Wait for the next 6-digit code and try again.'];
+        }
+        require_once __DIR__ . '/totp.php';
+        if (!TOTP::verifyCode((string)$adminUser['two_factor_secret'], $cleanTotp)) {
+            record_payout_approval_failure($email);
+            log_security_event('admin_stepup_failed', 'Invalid Google Authenticator TOTP code entered.', 'warning', (int)($adminUser['id'] ?? 0));
+            return ['ok' => false, 'error' => 'Invalid or expired Google Authenticator code.'];
+        }
+        $_SESSION['last_used_admin_totp'] = ['code' => $cleanTotp, 'slot' => $replaySlot];
+    }
+
+    clear_payout_approval_failures($email);
+    return ['ok' => true, 'error' => ''];
+}
+
+/**
+ * Centralized Merchant API authentication & kill-switch enforcement for all /api/* endpoints.
+ */
+function authenticate_merchant_api_request(array $options = []): array {
+    $requirePayoutApi = !empty($options['require_payout_api']);
+    $allowUnverifiedLive = !empty($options['allow_unverified_live']);
+    $ip = getClientIp();
+
+    // 1. Global Merchant API Kill-Switch (Admin controlled)
+    if (getConfig('merchant_api_enabled', '1') !== '1') {
+        log_security_event('api_blocked_global', 'API request rejected because global merchant_api_enabled is OFF.', 'warning');
+        http_response_code(403);
+        echo json_encode([
+            'status' => false,
+            'code' => 'MERCHANT_API_DISABLED',
+            'message' => 'Merchant API access is currently disabled by platform administration.'
+        ]);
+        exit;
+    }
+
+    // 2. Dedicated Payout API Kill-Switch (Admin controlled)
+    if ($requirePayoutApi && getConfig('payout_api_enabled', '1') !== '1') {
+        log_security_event('payout_api_blocked', 'Payout API request rejected because payout_api_enabled is OFF.', 'warning');
+        http_response_code(403);
+        echo json_encode([
+            'status' => false,
+            'code' => 'PAYOUT_API_DISABLED',
+            'message' => 'API payout initiation is disabled by platform administration. Request payouts from the Merchant Dashboard.'
+        ]);
+        exit;
+    }
+
+    // 3. Per-IP brute-force protection against invalid API keys
+    if (security_rate_limit_exceeded('api_auth_fail', $ip, 20, 900)) {
+        http_response_code(429);
+        echo json_encode(['status' => false, 'message' => 'Too many failed API authentication attempts. Try again later.']);
+        exit;
+    }
+
+    // 4. Extract Authorization header cleanly & enforce strict sk_(live|test)_ format (blocks empty Bearer "")
+    $headers = function_exists('getallheaders') ? getallheaders() : [];
+    $auth = '';
+    if (is_array($headers)) {
+        foreach ($headers as $hName => $hVal) {
+            if (strcasecmp((string)$hName, 'Authorization') === 0) {
+                $auth = (string)$hVal;
+                break;
+            }
+        }
+    }
+    if ($auth === '') {
+        $auth = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ''));
+    }
+
+    if (!preg_match('/^\s*Bearer\s+(sk_(live|test)_[A-Za-z0-9]{20,128})\s*$/', $auth, $matches)) {
+        security_rate_limit_record('api_auth_fail', $ip);
+        http_response_code(401);
+        echo json_encode(['status' => false, 'message' => 'Unauthorized: Valid Merchant Secret Key required']);
+        exit;
+    }
+
+    $sk = $matches[1];
+    $keyMode = strtolower($matches[2]);
+    $isTestKey = ($keyMode === 'test');
+
+    // 5. Lookup merchant strictly (role='merchant', non-deleted) and verify key with constant-time hash_equals
+    $db = Database::connect();
+    $stmt = $db->prepare("SELECT * FROM users WHERE role = 'merchant' AND COALESCE(is_deleted, 0) = 0 AND (secret_key = ? OR test_secret_key = ?) LIMIT 2");
+    $stmt->execute([$sk, $sk]);
+    $candidates = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+    $merchant = null;
+    foreach ($candidates as $cand) {
+        $liveKey = (string)($cand['secret_key'] ?? '');
+        $testKey = (string)($cand['test_secret_key'] ?? '');
+        if (!$isTestKey && $liveKey !== '' && hash_equals($liveKey, $sk)) {
+            $merchant = $cand;
+            break;
+        }
+        if ($isTestKey && $testKey !== '' && hash_equals($testKey, $sk)) {
+            $merchant = $cand;
+            break;
+        }
+    }
+
+    if (!$merchant) {
+        security_rate_limit_record('api_auth_fail', $ip);
+        log_security_event('api_invalid_key', 'Invalid or revoked API key presented from IP ' . $ip, 'warning');
+        http_response_code(401);
+        echo json_encode(['status' => false, 'message' => 'Invalid API Key']);
+        exit;
+    }
+
+    // 6. Account suspension & per-merchant API switch enforcement
+    if ((int)($merchant['is_suspended'] ?? 0) === 1) {
+        http_response_code(403);
+        echo json_encode(['status' => false, 'message' => 'Account is suspended']);
+        exit;
+    }
+
+    if ((int)($merchant['api_access_enabled'] ?? 1) !== 1) {
+        log_security_event('api_blocked_merchant', 'Blocked API call for merchant #' . $merchant['id'] . ' (api_access_enabled=0)', 'warning', (int)$merchant['id']);
+        http_response_code(403);
+        echo json_encode([
+            'status' => false,
+            'code' => 'MERCHANT_API_REVOKED',
+            'message' => 'API access is disabled for your merchant account. Contact support.'
+        ]);
+        exit;
+    }
+
+    // 7. Live API keys strictly require KYC verification
+    if (!$isTestKey && !$allowUnverifiedLive && (int)($merchant['is_kyc_verified'] ?? 0) !== 1) {
+        http_response_code(403);
+        echo json_encode([
+            'status' => false,
+            'code' => 'KYC_REQUIRED',
+            'message' => 'Live API operations require approved KYC compliance.'
+        ]);
+        exit;
+    }
+
+    return [
+        'user' => $merchant,
+        'is_test' => $isTestKey,
+        'secret_key' => $sk,
+    ];
+}
+
+/**
+ * Validates merchant webhook URLs against SSRF (blocks loopback, private, link-local, metadata IPs).
+ */
+function safe_webhook_url(string $url, bool $requireHttps = true): string {
+    $url = trim($url);
+    if ($url === '' || strlen($url) > 255 || preg_match('/[\x00-\x20\x7f]/', $url)) {
+        return '';
+    }
+    $parts = parse_url($url);
+    if (!$parts || empty($parts['scheme']) || empty($parts['host'])) {
+        return '';
+    }
+    $scheme = strtolower((string)$parts['scheme']);
+    if ($requireHttps && $scheme !== 'https') {
+        return '';
+    }
+    if (!$requireHttps && !in_array($scheme, ['http', 'https'], true)) {
+        return '';
+    }
+    if (isset($parts['user']) || isset($parts['pass'])) {
+        return '';
+    }
+
+    $host = strtolower(trim((string)$parts['host'], '[]'));
+    if (
+        $host === 'localhost'
+        || str_ends_with($host, '.localhost')
+        || str_ends_with($host, '.local')
+        || str_ends_with($host, '.internal')
+        || $host === 'metadata.google.internal'
+    ) {
+        return '';
+    }
+
+    // Direct IP literal check
+    if (filter_var($host, FILTER_VALIDATE_IP)) {
+        if (!filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            return '';
+        }
+        return $url;
+    }
+
+    // Best-effort DNS resolution check against private/reserved IP targets
+    if (function_exists('gethostbynamel')) {
+        $resolved = @gethostbynamel($host);
+        if (is_array($resolved)) {
+            foreach ($resolved as $ip) {
+                if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                    return '';
+                }
+            }
+        }
+    }
+
+    return $url;
+}
+
+/**
+ * Secure file upload helper: enforces finfo real MIME detection, strict canonical extensions,
+ * file size limits, and cryptographically random filenames (blocking .php / polyglot RCE).
+ */
+function secure_upload_file(
+    array $file,
+    string $destDir,
+    string $prefix = 'upload',
+    array $allowedMimes = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'application/pdf' => 'pdf'],
+    int $maxBytes = 5242880
+): array {
+    if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+        return ['ok' => false, 'error' => 'File upload failed or no file was selected.'];
+    }
+    $size = (int)($file['size'] ?? 0);
+    if ($size <= 0 || $size > $maxBytes) {
+        $mb = round($maxBytes / 1048576, 1);
+        return ['ok' => false, 'error' => "File size must be between 1 byte and {$mb} MB."];
+    }
+
+    $tmpPath = (string)($file['tmp_name'] ?? '');
+    if ($tmpPath === '' || !is_file($tmpPath) || (PHP_SAPI !== 'cli' && !is_uploaded_file($tmpPath))) {
+        return ['ok' => false, 'error' => 'Invalid uploaded file stream.'];
+    }
+
+    $origName = (string)($file['name'] ?? '');
+    if (preg_match('/\.(php\d*|phtml|phar|cgi|pl|py|sh|asp|aspx|jsp|htaccess|shtml)(\.|$)/i', $origName)) {
+        log_security_event('malicious_upload_blocked', 'Blocked executable upload filename: ' . $origName, 'critical');
+        return ['ok' => false, 'error' => 'Executable file types are strictly prohibited.'];
+    }
+
+    $mime = '';
+    if (function_exists('finfo_open')) {
+        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+        if ($finfo) {
+            $mime = strtolower((string)finfo_file($finfo, $tmpPath));
+            finfo_close($finfo);
+        }
+    }
+    if ($mime === '' && function_exists('mime_content_type')) {
+        $mime = strtolower((string)@mime_content_type($tmpPath));
+    }
+
+    if (!isset($allowedMimes[$mime])) {
+        return ['ok' => false, 'error' => 'Unsupported or unsafe file format (' . htmlspecialchars($mime ?: 'unknown', ENT_QUOTES, 'UTF-8') . ').'];
+    }
+
+    // Extra validation for raster images
+    if (strpos($mime, 'image/') === 0 && function_exists('getimagesize')) {
+        $imgInfo = @getimagesize($tmpPath);
+        if (!$imgInfo || empty($imgInfo[0]) || empty($imgInfo[1])) {
+            return ['ok' => false, 'error' => 'Uploaded file is not a valid image.'];
+        }
+    }
+
+    // Reject embedded PHP tags inside uploaded file head
+    $headChunk = (string)@file_get_contents($tmpPath, false, null, 0, 4096);
+    if (stripos($headChunk, '<?php') !== false || stripos($headChunk, '<?=') !== false || stripos($headChunk, '<script') !== false) {
+        log_security_event('malicious_upload_blocked', 'Blocked file containing embedded script tags: ' . $origName, 'critical');
+        return ['ok' => false, 'error' => 'File rejected by security scanner.'];
+    }
+
+    if (!is_dir($destDir) && !@mkdir($destDir, 0755, true)) {
+        return ['ok' => false, 'error' => 'Upload storage directory is unavailable.'];
+    }
+
+    $safePrefix = preg_replace('/[^A-Za-z0-9_-]/', '', $prefix) ?: 'file';
+    $ext = $allowedMimes[$mime];
+    $filename = $safePrefix . '_' . bin2hex(random_bytes(12)) . '.' . $ext;
+    $targetPath = rtrim($destDir, '/\\') . '/' . $filename;
+
+    $moved = (PHP_SAPI === 'cli' && !is_uploaded_file($tmpPath))
+        ? @copy($tmpPath, $targetPath)
+        : @move_uploaded_file($tmpPath, $targetPath);
+
+    if (!$moved) {
+        return ['ok' => false, 'error' => 'Could not save uploaded file.'];
+    }
+    @chmod($targetPath, 0644);
+
+    return [
+        'ok' => true,
+        'filename' => $filename,
+        'path' => $targetPath,
+        'mime' => $mime,
+    ];
 }
 
 function sendEmail($to, $subject, $body, array $options = []) {
