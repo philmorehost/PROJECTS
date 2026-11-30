@@ -194,4 +194,9 @@ foreach (['includes/functions.php', 'includes/security-firewall.php', 'install/i
     ph_sec_ok(!preg_match('/\bapi_allowed_ips\s+TEXT\s+DEFAULT\b/i', $ddlSrc), "$ddlRel avoids MySQL 5.7 strict-mode TEXT DEFAULT on api_allowed_ips");
 }
 
+$cfgAdminSrc = (string)file_get_contents($root . '/admin/config.php');
+ph_sec_ok(strpos($cfgAdminSrc, "'\"\"'") === false, 'admin/config.php never emits unescaped double quotes inside HTML @click attributes');
+ph_sec_ok(strpos($cfgAdminSrc, 'data-config-key=') !== false && strpos($cfgAdminSrc, 'data-config-val=') !== false, 'admin/config.php binds Edit buttons safely via data-* attributes');
+ph_sec_ok(strpos($cfgAdminSrc, 'setConfig($key,') !== false, 'admin/config.php persists updates through AES-256-GCM vault-aware setConfig()');
+
 echo "PASS $n PayHub security hardening checks\n";

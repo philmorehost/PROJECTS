@@ -133,7 +133,7 @@ include '../includes/dashboard-head.php';
                                     <p class="font-bold text-slate-900 text-sm mb-1"><?php echo $t['name']; ?></p>
                                     <p class="text-xs text-slate-500 mb-4"><?php echo $t['subject']; ?></p>
                                     <div class="flex gap-2">
-                                        <button @click="editingTpl = <?php echo htmlspecialchars(json_encode($t)); ?>; showEditTpl = true;" class="text-[10px] font-bold text-indigo-600 bg-white border border-slate-200 px-3 py-1 rounded-lg">Edit</button>
+                                        <button type="button" @click="editingTpl = <?php echo htmlspecialchars((string)json_encode($t, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE), ENT_QUOTES, 'UTF-8'); ?>; showEditTpl = true;" class="text-[10px] font-bold text-indigo-600 bg-white border border-slate-200 px-3 py-1 rounded-lg">Edit</button>
                                         <form method="POST" onsubmit="return confirm('Delete template?');" class="inline">
                                             <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                                             <input type="hidden" name="action" value="delete_template">

@@ -97,7 +97,7 @@ include '../includes/dashboard-head.php';
                                         </td>
                                         <td class="px-6 py-4">
                                             <?php if ($d['status'] === 'open'): ?>
-                                                <button @click="selectedDispute = <?php echo htmlspecialchars(json_encode($d)); ?>; showUpload = true" class="text-indigo-600 hover:text-indigo-800 font-bold text-xs flex items-center gap-1">
+                                                <button type="button" @click="selectedDispute = <?php echo htmlspecialchars((string)json_encode($d, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE), ENT_QUOTES, 'UTF-8'); ?>; showUpload = true" class="text-indigo-600 hover:text-indigo-800 font-bold text-xs flex items-center gap-1">
                                                     <i data-lucide="upload" class="w-3 h-3"></i> <?php echo $d['evidence_path'] ? 'Update Evidence' : 'Add Evidence'; ?>
                                                 </button>
                                             <?php else: ?>

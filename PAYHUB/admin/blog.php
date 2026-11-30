@@ -111,7 +111,7 @@ include '../includes/dashboard-head.php';
                                     <td class="hidden sm:table-cell px-6 py-4 text-sm text-slate-500"><?php echo date('M d, Y', strtotime($p['created_at'])); ?></td>
                                     <td class="px-4 sm:px-6 py-4">
                                         <div class="flex items-center gap-3">
-                                            <button @click="editingPost = <?php echo htmlspecialchars(json_encode($p)); ?>; showEdit = true;" class="text-indigo-600 hover:text-indigo-800 transition-colors">
+                                            <button type="button" @click="editingPost = <?php echo htmlspecialchars((string)json_encode($p, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_INVALID_UTF8_SUBSTITUTE), ENT_QUOTES, 'UTF-8'); ?>; showEdit = true;" class="text-indigo-600 hover:text-indigo-800 transition-colors">
                                                 <i data-lucide="edit" class="w-4 h-4"></i>
                                             </button>
                                             <form method="POST" onsubmit="return confirm('Delete this post?');" class="inline">

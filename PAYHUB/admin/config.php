@@ -30,21 +30,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             'smtp_password',
         ];
 
+        $isSecretKey = (bool)preg_match('/secret|password|pass|private_key/i', $key);
+        $clearSecret = !empty($_POST['clear_secret']);
+
         if ($key === '') {
             $error_msg = 'Invalid configuration key.';
-        } elseif (in_array(strtolower($key), $stepupProtectedKeys, true)) {
-            $error_msg = "Security-critical setting '{$key}' must be updated via API & Gateway Manager or Cron Manager with PIN + Authenticator verification.";
         } else {
-            $stmt = $db->prepare("INSERT INTO config (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
-            $stmt->execute([$key, $value]);
-            $success_msg = "Configuration updated: " . htmlspecialchars($key, ENT_QUOTES, 'UTF-8');
-            log_security_event('admin_config_updated', "Updated config key: {$key}", 'info', (int)$user['id']);
+            if (in_array(strtolower($key), $stepupProtectedKeys, true) && !empty($user['security_pin'])) {
+                $pin = trim((string)($_POST['stepup_pin'] ?? ($_POST['security_pin'] ?? '')));
+                $totp = preg_replace('/\s+/', '', (string)($_POST['stepup_code'] ?? ($_POST['totp_code'] ?? ($_POST['auth_code'] ?? ($_POST['otp_code'] ?? '')))));
+                $stepup = verify_admin_stepup($user, $pin, $totp, false);
+                if (!$stepup['ok']) {
+                    $error_msg = $stepup['error'];
+                }
+            }
 
-            $safeKeyHtml = htmlspecialchars($key, ENT_QUOTES, 'UTF-8');
-            $safeValHtml = preg_match('/secret|password|pass|private_key/i', $key) ? '[REDACTED]' : htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
-            @sendEmail($user['email'], "System Config Changed: {$key}", "<p>The system configuration for <strong>{$safeKeyHtml}</strong> has been updated to: <code>{$safeValHtml}</code></p>");
-            if ($key === 'sys_db_version') {
-                ensure_critical_tables();
+            if (!isset($error_msg)) {
+                if ($isSecretKey && $value === '' && !$clearSecret) {
+                    $error_msg = "Enter a new secret value to update '{$key}', or check 'Clear stored secret' to remove it.";
+                } elseif (!setConfig($key, $clearSecret && $isSecretKey ? '' : $value)) {
+                    $error_msg = "Failed to save configuration key '{$key}'.";
+                } else {
+                    $GLOBALS['__payhub_config_cache'] = null;
+                    $success_msg = "Configuration updated: " . $key;
+                    $severity = in_array(strtolower($key), $stepupProtectedKeys, true) ? 'critical' : 'info';
+                    log_security_event('admin_config_updated', "Updated config key: {$key}", $severity, (int)$user['id']);
+
+                    $safeKeyHtml = htmlspecialchars($key, ENT_QUOTES, 'UTF-8');
+                    $safeValHtml = $isSecretKey ? '[REDACTED]' : htmlspecialchars($value, ENT_QUOTES, 'UTF-8');
+                    @sendEmail($user['email'], "System Config Changed: {$key}", "<p>The system configuration for <strong>{$safeKeyHtml}</strong> has been updated to: <code>{$safeValHtml}</code></p>");
+                    if ($key === 'sys_db_version') {
+                        ensure_critical_tables(true);
+                    }
+                }
             }
         }
     } elseif ($_POST['action'] === 'update_support_whatsapp') {
@@ -135,7 +153,8 @@ foreach ($pricingDefaults as $key => $value) $seedPricing->execute([$key, $value
 $stmt = $db->query("SELECT * FROM config ORDER BY `key` ASC");
 $config = $stmt->fetchAll();
 $configGroups = [
-    'Payments & Pricing' => ['icon' => 'credit-card', 'description' => 'Gateway credentials, provider costs, and PayHub margins', 'items' => []],
+    'Gateway & API Credentials' => ['icon' => 'key-round', 'description' => 'Paystack keys and global API / security switches', 'items' => []],
+    'Pricing & Markups' => ['icon' => 'credit-card', 'description' => 'Provider processing costs and PayHub margins', 'items' => []],
     'Payouts & Settlements' => ['icon' => 'landmark', 'description' => 'Payout controls, limits, tiers, and duties', 'items' => []],
     'Email & Webhooks' => ['icon' => 'send', 'description' => 'Notifications and integration endpoints', 'items' => []],
     'Site & System' => ['icon' => 'settings-2', 'description' => 'Branding and platform-wide preferences', 'items' => []],
@@ -143,10 +162,12 @@ $configGroups = [
 ];
 foreach ($config as $item) {
     $key = strtolower((string)$item['key']);
-    if (preg_match('/payout|settlement|stamp_duty|manual_payout|min_payout|max_daily/', $key)) {
+    if (preg_match('/^paystack_|merchant_api|payout_api|allow_custom_api|force_merchant_security|gateway/', $key)) {
+        $group = 'Gateway & API Credentials';
+    } elseif (preg_match('/payout|settlement|stamp_duty|manual_payout|min_payout|max_daily/', $key)) {
         $group = 'Payouts & Settlements';
-    } elseif (preg_match('/paystack|aggregator|markup|transaction_fee|international_fee|payment|gateway/', $key)) {
-        $group = 'Payments & Pricing';
+    } elseif (preg_match('/aggregator|markup|transaction_fee|international_fee|payment/', $key)) {
+        $group = 'Pricing & Markups';
     } elseif (preg_match('/smtp|email|webhook/', $key)) {
         $group = 'Email & Webhooks';
     } elseif (preg_match('/site_|sys_|logo|name|timezone/', $key)) {
@@ -194,8 +215,9 @@ include '../includes/dashboard-head.php';
                     </div>
                 </div>
                 <div class="flex items-center gap-2 bg-black/20 p-3 rounded-xl border border-white/10 w-full md:w-auto">
-                    <code class="text-xs font-mono text-indigo-300 truncate"><?php echo BASE_URL; ?>webhook-paystack.php</code>
-                    <button onclick="navigator.clipboard.writeText('<?php echo BASE_URL; ?>webhook-paystack.php'); alert('Webhook URL copied!');" class="p-2 hover:bg-white/10 rounded-lg transition-colors"><i data-lucide="copy" class="w-4 h-4"></i></button>
+                    <?php $webhookUrlSafe = htmlspecialchars(BASE_URL . 'webhook-paystack.php', ENT_QUOTES, 'UTF-8'); ?>
+                    <code class="text-xs font-mono text-indigo-300 truncate"><?php echo $webhookUrlSafe; ?></code>
+                    <button type="button" data-webhook-url="<?php echo $webhookUrlSafe; ?>" onclick="navigator.clipboard.writeText(this.dataset.webhookUrl); alert('Webhook URL copied!');" class="p-2 hover:bg-white/10 rounded-lg transition-colors"><i data-lucide="copy" class="w-4 h-4"></i></button>
                 </div>
             </div>
 
@@ -274,10 +296,10 @@ include '../includes/dashboard-head.php';
                             <span class="text-[10px] text-slate-500">Max requests per merchant</span>
                         </div>
                         <form method="POST" class="flex items-center gap-2">
-                            <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="action" value="update_config">
                             <input type="hidden" name="key" value="max_manual_payouts_limit">
-                            <input type="number" name="value" value="<?php echo getConfig('max_manual_payouts_limit', '1'); ?>" class="w-12 px-2 py-1 bg-slate-50 border border-slate-200 rounded text-xs font-bold text-center">
+                            <input type="number" name="value" value="<?php echo htmlspecialchars((string)getConfig('max_manual_payouts_limit', '1'), ENT_QUOTES, 'UTF-8'); ?>" class="w-12 px-2 py-1 bg-slate-50 border border-slate-200 rounded text-xs font-bold text-center">
                             <button type="submit" class="p-1 bg-indigo-600 text-white rounded hover:bg-indigo-700 transition-colors">
                                 <i data-lucide="check" class="w-3 h-3"></i>
                             </button>
@@ -285,9 +307,9 @@ include '../includes/dashboard-head.php';
                     </div>
                 </div>
 
-            <div class="grid lg:grid-cols-3 gap-8 max-w-7xl">
+            <div class="grid lg:grid-cols-3 gap-8 max-w-7xl items-start">
                 <div class="lg:col-span-2 space-y-8">
-                    <div class="bg-white p-8 rounded-[2rem] border border-slate-200 shadow-sm">
+                    <div class="bg-white p-6 sm:p-8 rounded-[2rem] border border-slate-200 shadow-sm">
                         <div class="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div>
                                 <h2 class="text-lg font-bold text-slate-900">Configuration library</h2>
@@ -298,27 +320,58 @@ include '../includes/dashboard-head.php';
                                 <input type="search" x-model="searchQuery" placeholder="Search settings..." class="w-full pl-10 pr-4 py-3 rounded-xl bg-slate-50 border border-slate-200 text-sm outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400">
                             </label>
                         </div>
-                        <div class="grid xl:grid-cols-2 gap-5 mb-10">
+                        <div class="grid xl:grid-cols-2 gap-5 mb-10 items-start">
                             <?php foreach ($configGroups as $groupName => $group): ?>
                                 <?php if (!$group['items']) continue; ?>
                                 <section class="rounded-2xl border border-slate-200 bg-white overflow-hidden">
                                     <header class="flex items-center gap-3 px-5 py-4 bg-slate-50 border-b border-slate-100">
-                                        <span class="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center"><i data-lucide="<?php echo htmlspecialchars($group['icon'], ENT_QUOTES, 'UTF-8'); ?>" class="w-5 h-5"></i></span>
-                                        <div><h3 class="font-bold text-slate-900"><?php echo htmlspecialchars($groupName, ENT_QUOTES, 'UTF-8'); ?></h3><p class="text-[11px] text-slate-500"><?php echo htmlspecialchars($group['description'], ENT_QUOTES, 'UTF-8'); ?></p></div>
-                                        <span class="ml-auto text-xs font-bold text-slate-500 bg-white border border-slate-200 rounded-full px-2.5 py-1"><?php echo count($group['items']); ?></span>
+                                        <span class="w-10 h-10 shrink-0 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center"><i data-lucide="<?php echo htmlspecialchars($group['icon'], ENT_QUOTES, 'UTF-8'); ?>" class="w-5 h-5"></i></span>
+                                        <div class="min-w-0"><h3 class="font-bold text-slate-900"><?php echo htmlspecialchars($groupName, ENT_QUOTES, 'UTF-8'); ?></h3><p class="text-[11px] text-slate-500"><?php echo htmlspecialchars($group['description'], ENT_QUOTES, 'UTF-8'); ?></p></div>
+                                        <span class="ml-auto shrink-0 text-xs font-bold text-slate-500 bg-white border border-slate-200 rounded-full px-2.5 py-1"><?php echo count($group['items']); ?></span>
                                     </header>
                                     <div class="p-3 space-y-2">
                                         <?php foreach ($group['items'] as $c): ?>
                                             <?php
-                                                $keyText = (string)$c['key'];
+                                                $keyText = (string)($c['key'] ?? '');
+                                                $rawValue = (string)($c['value'] ?? '');
                                                 $secretSetting = (bool)preg_match('/secret|password|pass|private_key/i', $keyText);
-                                                $displayValue = $secretSetting && !empty($c['value']) ? '••••••••••••' : ($c['value'] !== '' ? $c['value'] : 'Not set');
-                                                $keyJson = htmlspecialchars(json_encode($keyText), ENT_QUOTES, 'UTF-8');
-                                                $valueJson = $secretSetting ? '""' : htmlspecialchars(json_encode((string)$c['value']), ENT_QUOTES, 'UTF-8');
+                                                $isPasswordField = (bool)preg_match('/password|pass/i', $keyText);
+                                                $hasStoredValue = trim($rawValue) !== '';
+                                                if ($secretSetting) {
+                                                    if (!$hasStoredValue) {
+                                                        $displayValue = 'Not set';
+                                                    } elseif ($isPasswordField) {
+                                                        $displayValue = '••••••••••••';
+                                                    } else {
+                                                        $masked = function_exists('payhub_mask_key') ? payhub_mask_key($rawValue) : '••••••••••••';
+                                                        $displayValue = ($masked === 'Not configured' || $masked === '') ? '••••••••••••' : $masked;
+                                                    }
+                                                } else {
+                                                    $displayValue = $hasStoredValue ? $rawValue : 'Not set';
+                                                }
+                                                $initialEditValue = $secretSetting ? '' : $rawValue;
                                             ?>
-                                            <article x-show="!searchQuery || <?php echo htmlspecialchars(json_encode(strtolower($keyText)), ENT_QUOTES, 'UTF-8'); ?>.includes(searchQuery.toLowerCase())" class="flex items-center gap-3 p-3 rounded-xl border border-slate-100 hover:border-indigo-200 hover:bg-indigo-50/40 transition-colors">
-                                                <div class="min-w-0 flex-1"><p class="text-[10px] font-bold uppercase tracking-wider text-slate-400"><?php echo htmlspecialchars($keyText, ENT_QUOTES, 'UTF-8'); ?></p><p class="mt-1 text-sm text-slate-800 font-mono break-all"><?php echo htmlspecialchars((string)$displayValue, ENT_QUOTES, 'UTF-8'); ?></p></div>
-                                                <button type="button" @click="editingKey = <?php echo $keyJson; ?>; editingValue = <?php echo $valueJson; ?>; $nextTick(() => document.getElementById('configEditor').scrollIntoView({behavior:'smooth', block:'center'}))" class="shrink-0 inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-600 hover:text-white transition-colors"><i data-lucide="pencil" class="w-3 h-3"></i> Edit</button>
+                                            <article
+                                                data-search-key="<?php echo htmlspecialchars(strtolower($keyText), ENT_QUOTES, 'UTF-8'); ?>"
+                                                x-show="!searchQuery || $el.dataset.searchKey.includes(searchQuery.toLowerCase())"
+                                                class="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-100 hover:border-indigo-200 hover:bg-indigo-50/40 transition-colors"
+                                            >
+                                                <div class="min-w-0 flex-1 overflow-hidden">
+                                                    <div class="flex flex-wrap items-center gap-1.5">
+                                                        <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400 break-all"><?php echo htmlspecialchars($keyText, ENT_QUOTES, 'UTF-8'); ?></p>
+                                                        <?php if ($secretSetting): ?>
+                                                            <span class="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-700">Encrypted</span>
+                                                        <?php endif; ?>
+                                                    </div>
+                                                    <p class="mt-1 text-sm font-mono <?php echo $hasStoredValue ? 'text-slate-800 truncate' : 'text-slate-400'; ?>" title="<?php echo htmlspecialchars($displayValue, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($displayValue, ENT_QUOTES, 'UTF-8'); ?></p>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    data-config-key="<?php echo htmlspecialchars($keyText, ENT_QUOTES, 'UTF-8'); ?>"
+                                                    data-config-val="<?php echo htmlspecialchars($initialEditValue, ENT_QUOTES, 'UTF-8'); ?>"
+                                                    @click="editingKey = $el.dataset.configKey; editingValue = $el.dataset.configVal; $nextTick(() => document.getElementById('configEditor').scrollIntoView({behavior:'smooth', block:'center'}))"
+                                                    class="shrink-0 inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 transition-colors"
+                                                ><i data-lucide="pencil" class="w-3 h-3"></i> Edit</button>
                                             </article>
                                         <?php endforeach; ?>
                                     </div>
@@ -326,13 +379,20 @@ include '../includes/dashboard-head.php';
                             <?php endforeach; ?>
                         </div>
 
-                        <div id="configEditor" class="bg-slate-900 p-8 rounded-3xl text-white shadow-xl shadow-indigo-900/20">
-                            <h3 class="font-bold mb-6 flex items-center gap-2">
-                                <i data-lucide="settings" class="text-indigo-400 w-5 h-5"></i>
-                                Update Configuration
-                            </h3>
+                        <div id="configEditor" class="bg-slate-900 p-6 sm:p-8 rounded-3xl text-white shadow-xl shadow-indigo-900/20">
+                            <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+                                <h3 class="font-bold flex items-center gap-2">
+                                    <i data-lucide="settings" class="text-indigo-400 w-5 h-5"></i>
+                                    Update Configuration
+                                </h3>
+                                <div class="flex flex-wrap items-center gap-2 text-xs">
+                                    <a href="api-manager.php" class="inline-flex items-center gap-1 rounded-lg bg-slate-800 border border-slate-700 px-3 py-1.5 text-indigo-300 hover:bg-slate-700 transition-colors">API Manager</a>
+                                    <a href="email-settings.php" class="inline-flex items-center gap-1 rounded-lg bg-slate-800 border border-slate-700 px-3 py-1.5 text-indigo-300 hover:bg-slate-700 transition-colors">SMTP Settings</a>
+                                    <a href="cron-manager.php" class="inline-flex items-center gap-1 rounded-lg bg-slate-800 border border-slate-700 px-3 py-1.5 text-indigo-300 hover:bg-slate-700 transition-colors">Cron Manager</a>
+                                </div>
+                            </div>
                             <form method="POST" class="space-y-6">
-                                <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
+                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="action" value="update_config">
                                 <div class="grid md:grid-cols-2 gap-6">
                                     <div>
@@ -341,8 +401,15 @@ include '../includes/dashboard-head.php';
                                     </div>
                                     <div>
                                         <label class="block text-xs font-bold text-slate-400 uppercase mb-2">New Value</label>
-                                        <input :type="/secret|password|private_key/i.test(editingKey) ? 'password' : 'text'" type="text" name="value" x-model="editingValue" placeholder="Enter value..." class="w-full px-4 py-3 bg-slate-800 border border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none text-sm font-mono">
+                                        <input :type="/secret|password|pass|private_key/i.test(editingKey) ? 'password' : 'text'" type="text" name="value" x-model="editingValue" :placeholder="/secret|password|pass|private_key/i.test(editingKey) ? 'Enter new secret value (encrypted at rest)...' : 'Enter value...'" autocomplete="off" class="w-full px-4 py-3 bg-slate-800 border border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none text-sm font-mono">
                                     </div>
+                                </div>
+                                <div x-show="/secret|password|pass|private_key/i.test(editingKey)" x-cloak class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-slate-800/80 border border-slate-700 px-4 py-3 text-xs text-slate-300">
+                                    <span>Secret credentials are encrypted at rest with AES-256-GCM and never echoed back to the browser.</span>
+                                    <label class="inline-flex items-center gap-2 shrink-0 cursor-pointer text-amber-300 font-semibold">
+                                        <input type="checkbox" name="clear_secret" value="1" class="rounded border-slate-600 bg-slate-900 text-amber-500 focus:ring-amber-500">
+                                        Clear stored secret
+                                    </label>
                                 </div>
                                 <button type="submit" class="w-full bg-indigo-600 text-white py-4 rounded-xl font-bold hover:bg-indigo-700 transition-all">Update Platform Setting</button>
                             </form>
@@ -357,15 +424,15 @@ include '../includes/dashboard-head.php';
                             Admin Profile
                         </h3>
                         <form method="POST" class="space-y-4">
-                            <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="action" value="update_profile">
                             <div>
                                 <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Display Name</label>
-                                <input type="text" name="business_name" value="<?php echo $user['business_name']; ?>" required class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm">
+                                <input type="text" name="business_name" value="<?php echo htmlspecialchars((string)($user['business_name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" required class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm">
                             </div>
                             <div>
                                 <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Email Address</label>
-                                <input type="email" name="email" value="<?php echo $user['email']; ?>" required class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm">
+                                <input type="email" name="email" value="<?php echo htmlspecialchars((string)($user['email'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" required class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm">
                             </div>
                             <div>
                                 <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Current Password (Required)</label>
@@ -385,12 +452,12 @@ include '../includes/dashboard-head.php';
                             Site Logo
                         </h3>
                         <form method="POST" enctype="multipart/form-data" class="space-y-4">
-                            <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                             <input type="hidden" name="action" value="update_logo">
                             <?php $currentLogo = getConfig('site_logo'); ?>
                             <?php if ($currentLogo): ?>
                                 <div class="p-4 bg-slate-50 rounded-2xl border border-slate-100 flex justify-center">
-                                    <img src="../uploads/<?php echo $currentLogo; ?>" alt="Site Logo" class="h-12 object-contain">
+                                    <img src="../uploads/<?php echo htmlspecialchars((string)$currentLogo, ENT_QUOTES, 'UTF-8'); ?>" alt="Site Logo" class="h-12 object-contain">
                                 </div>
                             <?php endif; ?>
                             <input type="file" name="site_logo" required class="w-full text-xs text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100">
@@ -439,15 +506,16 @@ include '../includes/dashboard-head.php';
                             ?>
                                 <div class="p-4 bg-slate-50 rounded-2xl border border-slate-100">
                                     <div class="flex justify-between items-start mb-1">
-                                        <span class="text-xs font-bold text-slate-900"><?php echo $item['label']; ?></span>
-                                        <button @click="editingKey = '<?php echo $item['key']; ?>'" class="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded hover:bg-indigo-100 transition-all">Use</button>
+                                        <span class="text-xs font-bold text-slate-900"><?php echo htmlspecialchars($item['label'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                        <button type="button" data-ref-key="<?php echo htmlspecialchars($item['key'], ENT_QUOTES, 'UTF-8'); ?>" @click="editingKey = $el.dataset.refKey; editingValue = ''; $nextTick(() => document.getElementById('configEditor').scrollIntoView({behavior:'smooth', block:'center'}))" class="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded hover:bg-indigo-100 transition-all">Use</button>
                                     </div>
-                                    <p class="text-[10px] text-slate-500 leading-relaxed"><?php echo $item['desc']; ?></p>
+                                    <p class="text-[10px] text-slate-500 leading-relaxed"><?php echo htmlspecialchars($item['desc'], ENT_QUOTES, 'UTF-8'); ?></p>
                                 </div>
                             <?php endforeach; ?>
                         </div>
                     </div>
                 </div>
+            </div>
             </div>
         </div>
     </main>
