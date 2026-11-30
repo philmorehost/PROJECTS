@@ -11,7 +11,9 @@ $db = Database::connect();
 
 // Handle Actions
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
-    if ($_POST['action'] === 'edit_role') {
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        $error_msg = "Invalid security token.";
+    } elseif ($_POST['action'] === 'edit_role') {
         $id = (int)$_POST['role_id'];
         $name = sanitize($_POST['role_name']);
         $perms = json_encode($_POST['permissions'] ?? []);
@@ -31,29 +33,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $success_msg = "Staff role deleted.";
         }
     } elseif ($_POST['action'] === 'add_staff') {
-        $email = sanitize($_POST['email']);
-        $full_name = sanitize($_POST['full_name']);
-        $password = password_hash($_POST['password'], PASSWORD_DEFAULT);
+        $email = strtolower(trim((string)($_POST['email'] ?? '')));
+        $full_name = sanitize($_POST['full_name'] ?? '');
+        $rawPw = (string)($_POST['password'] ?? '');
         $role_id = (int)$_POST['role_id'];
-
-        $stmt = $db->prepare("INSERT INTO staff_users (email, full_name, password_hash, role_id) VALUES (?, ?, ?, ?)");
-        $stmt->execute([$email, $full_name, $password, $role_id]);
-        $success_msg = "Staff member added successfully.";
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $error_msg = "Invalid staff email address.";
+        } elseif (($pwErr = validate_strong_password($rawPw)) !== null) {
+            $error_msg = $pwErr;
+        } else {
+            $password = password_hash($rawPw, PASSWORD_DEFAULT);
+            $stmt = $db->prepare("INSERT INTO staff_users (email, full_name, password_hash, role_id) VALUES (?, ?, ?, ?)");
+            $stmt->execute([$email, $full_name, $password, $role_id]);
+            $success_msg = "Staff member added successfully.";
+        }
     } elseif ($_POST['action'] === 'edit_staff') {
         $id = (int)$_POST['staff_id'];
-        $email = sanitize($_POST['email']);
-        $full_name = sanitize($_POST['full_name']);
+        $email = strtolower(trim((string)($_POST['email'] ?? '')));
+        $full_name = sanitize($_POST['full_name'] ?? '');
         $role_id = (int)$_POST['role_id'];
+        $rawPw = (string)($_POST['password'] ?? '');
 
-        if (!empty($_POST['password'])) {
-            $password = password_hash($_POST['password'], PASSWORD_DEFAULT);
-            $stmt = $db->prepare("UPDATE staff_users SET email = ?, full_name = ?, password_hash = ?, role_id = ? WHERE id = ?");
-            $stmt->execute([$email, $full_name, $password, $role_id, $id]);
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $error_msg = "Invalid staff email address.";
+        } elseif ($rawPw !== '' && ($pwErr = validate_strong_password($rawPw)) !== null) {
+            $error_msg = $pwErr;
         } else {
-            $stmt = $db->prepare("UPDATE staff_users SET email = ?, full_name = ?, role_id = ? WHERE id = ?");
-            $stmt->execute([$email, $full_name, $role_id, $id]);
+            if ($rawPw !== '') {
+                $password = password_hash($rawPw, PASSWORD_DEFAULT);
+                $stmt = $db->prepare("UPDATE staff_users SET email = ?, full_name = ?, password_hash = ?, role_id = ? WHERE id = ?");
+                $stmt->execute([$email, $full_name, $password, $role_id, $id]);
+            } else {
+                $stmt = $db->prepare("UPDATE staff_users SET email = ?, full_name = ?, role_id = ? WHERE id = ?");
+                $stmt->execute([$email, $full_name, $role_id, $id]);
+            }
+            $success_msg = "Staff member updated successfully.";
         }
-        $success_msg = "Staff member updated successfully.";
     } elseif ($_POST['action'] === 'delete_staff') {
         $id = (int)$_POST['staff_id'];
         $stmt = $db->prepare("DELETE FROM staff_users WHERE id = ?");
@@ -143,6 +158,7 @@ include '../includes/dashboard-head.php';
                                                 <i data-lucide="edit-2" class="w-4 h-4"></i>
                                             </button>
                                             <form method="POST" onsubmit="return confirm('Delete this staff member?');" class="inline">
+                                                <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                                                 <input type="hidden" name="action" value="delete_staff">
                                                 <input type="hidden" name="staff_id" value="<?php echo $s['id']; ?>">
                                                 <button type="submit" class="text-slate-400 hover:text-red-600">
@@ -175,6 +191,7 @@ include '../includes/dashboard-head.php';
                                     <i data-lucide="edit-2" class="w-4 h-4"></i>
                                 </button>
                                 <form method="POST" onsubmit="return confirm('Delete this role?');" class="inline">
+                                    <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                                     <input type="hidden" name="action" value="delete_role">
                                     <input type="hidden" name="role_id" value="<?php echo $r['id']; ?>">
                                     <button type="submit" class="text-slate-400 hover:text-red-600">

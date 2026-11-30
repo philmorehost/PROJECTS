@@ -1,14 +1,43 @@
 <?php
 // php-version/merchant/payouts.php
 require_once '../includes/functions.php';
+require_once '../includes/totp.php';
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && ($_POST['action'] ?? '') === 'send_payout_otp' && !isLoggedIn()) {
+    http_response_code(401);
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode(['status' => false, 'message' => 'Session expired. Please sign in again.']);
+    exit;
+}
 
 if (!isLoggedIn()) {
     redirect('../login.php');
 }
 requireCompliance();
 
-$user = getAuthUser();
+$user = getAuthUser(true);
 $db = Database::connect();
+$merchantHas2fa = !empty($user['two_factor_enabled']) && !empty($user['two_factor_secret']);
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'send_payout_otp') {
+    header('Content-Type: application/json; charset=UTF-8');
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        http_response_code(403);
+        echo json_encode(['status' => false, 'message' => 'Invalid security token. Reload and try again.']);
+        exit;
+    }
+    if (!email_send_allowed((string)$user['email'], 'merchant_payout_request')) {
+        http_response_code(429);
+        echo json_encode(['status' => false, 'message' => 'Too many OTP emails requested. Please wait before requesting another code.']);
+        exit;
+    }
+    $ok = generate_and_send_otp((string)$user['email'], 'merchant_payout_request');
+    echo json_encode([
+        'status' => (bool)$ok,
+        'message' => $ok ? ('6-digit code sent to ' . mask_email_address((string)$user['email'])) : 'Could not send verification email. Try again shortly.'
+    ]);
+    exit;
+}
 
 $success_msg = '';
 $error_msg = '';
@@ -17,10 +46,11 @@ $manualPayoutGlobalEnabled = getConfig('manual_payout_enabled', '1') === '1';
 $payoutServiceEnabled = getConfig('payout_enabled', '1') === '1';
 
 // Fetch 24h Payout Limit stats for display and validation
-$max_daily = (int)getConfig('max_manual_payouts_limit', '1');
-$stmt = $db->prepare("SELECT COUNT(*) as daily_count FROM payouts WHERE user_id = ? AND request_date >= DATE_SUB(NOW(), INTERVAL 24 HOUR)");
-$stmt->execute([$user['id']]);
-$daily_count = $stmt->fetch()['daily_count'];
+$max_daily = max(1, (int)getConfig('max_manual_payouts_limit', '1'));
+$cutoff24h = date('Y-m-d H:i:s', time() - 86400);
+$stmt = $db->prepare("SELECT COUNT(*) as daily_count FROM payouts WHERE user_id = ? AND request_date >= ?");
+$stmt->execute([$user['id'], $cutoff24h]);
+$daily_count = (int)$stmt->fetch()['daily_count'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
@@ -81,48 +111,118 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                         <p>Time: " . date('Y-m-d H:i:s') . "</p>
                     ");
                 } else {
-                    $amount = (float)$_POST['amount'];
+                    $rawAmount = $_POST['amount'] ?? null;
+                    $currentPassword = (string)($_POST['current_password'] ?? '');
+                    $otpOrTotp = preg_replace('/\s+/', '', (string)($_POST['verification_code'] ?? ''));
+                    $amount = is_numeric($rawAmount) ? round((float)$rawAmount, 2) : 0.0;
                     $min_payout = (float)getConfig('min_payout_amount', '1000');
+                    $max_payout = (float)getConfig('max_single_payout_amount', '50000000');
 
-                    if ($amount < $min_payout) {
+                    if (!empty($_SESSION['admin_id']) && (int)$_SESSION['admin_id'] !== (int)$user['id']) {
+                        $error_msg = "Payouts cannot be requested while impersonating a merchant account.";
+                    } elseif (security_rate_limit_exceeded('merchant_payout_auth', (string)$user['email'], 5, 900)) {
+                        $error_msg = "Too many failed payout verification attempts. Please wait 15 minutes.";
+                    } elseif (!is_finite($amount) || $amount < $min_payout) {
                         $error_msg = "Minimum payout amount is " . formatCurrency($min_payout);
+                    } elseif ($max_payout > 0 && $amount > $max_payout) {
+                        $error_msg = "Maximum single payout amount is " . formatCurrency($max_payout);
+                    } elseif ((int)($user['is_kyc_verified'] ?? 0) !== 1) {
+                        $error_msg = "Approved KYC compliance is required before requesting payouts.";
+                    } elseif (!password_verify($currentPassword, (string)$user['password_hash'])) {
+                        security_rate_limit_record('merchant_payout_auth', (string)$user['email']);
+                        $error_msg = "Incorrect account password. Payout request was rejected.";
+                    } elseif (!preg_match('/^\d{6}$/', $otpOrTotp)) {
+                        $error_msg = "Enter a valid 6-digit verification code.";
                     } else {
-                        $fee = calculate_payout_fee($amount);
-                        $total_deduction = $amount + $fee;
+                        $codeValid = $merchantHas2fa
+                            ? TOTP::verifyCode((string)$user['two_factor_secret'], $otpOrTotp)
+                            : verify_otp((string)$user['email'], $otpOrTotp, 'merchant_payout_request');
 
-                        if ($total_deduction > $user['wallet_balance']) {
-                            $error_msg = "Insufficient balance. You need " . formatCurrency($total_deduction) . " (Amount + Fees) but your balance is " . formatCurrency($user['wallet_balance']);
-                        } elseif ($amount > 0) {
-                            if ($user['settlement_bank'] && $user['settlement_account_number']) {
-                                $db->beginTransaction();
-                                try {
-                                    $stmt = $db->prepare("INSERT INTO payouts (user_id, amount, fee_amount, net_amount, bank_name, account_number, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')");
-                                    $stmt->execute([$user['id'], $total_deduction, $fee, $amount, $user['settlement_bank'], $user['settlement_account_number']]);
+                        if (!$codeValid) {
+                            security_rate_limit_record('merchant_payout_auth', (string)$user['email']);
+                            $error_msg = $merchantHas2fa
+                                ? "Invalid Google Authenticator code."
+                                : "Invalid or expired 6-digit Email OTP code. Click 'Send OTP' to request a fresh code.";
+                        } elseif (empty($user['settlement_bank']) || empty($user['settlement_account_number'])) {
+                            $error_msg = "Please set up your settlement bank details in settings first.";
+                        } else {
+                            security_rate_limit_clear('merchant_payout_auth', (string)$user['email']);
+                            $fee = round((float)calculate_payout_fee($amount), 2);
+                            $total_deduction = round($amount + $fee, 2);
 
-                                    log_ledger_entry($user['id'], $total_deduction, 'debit', 'payout', "Payout request (Net: ".formatCurrency($amount).") to " . $user['settlement_bank']);
+                            $db->beginTransaction();
+                            try {
+                                // Lock merchant row FOR UPDATE to eliminate race-condition double withdrawals
+                                $lockStmt = $db->prepare("SELECT * FROM users WHERE id = ? FOR UPDATE");
+                                $lockStmt->execute([$user['id']]);
+                                $lockedMerchant = $lockStmt->fetch(PDO::FETCH_ASSOC);
 
-                                    $db->commit();
-                                    $success_msg = "Payout request submitted successfully.";
+                                $cntStmt = $db->prepare("SELECT COUNT(*) FROM payouts WHERE user_id = ? AND request_date >= ?");
+                                $cntStmt->execute([$user['id'], date('Y-m-d H:i:s', time() - 86400)]);
+                                $lockedDailyCount = (int)$cntStmt->fetchColumn();
 
-                                    // Activity Notification
-                                    sendEmail($user['email'], "Payout Requested", "
-                                        <p>A new payout request has been submitted from your dashboard.</p>
-                                        <ul>
-                                            <li><strong>Amount:</strong> " . formatCurrency($amount) . "</li>
-                                            <li><strong>Fee:</strong> " . formatCurrency($fee) . "</li>
-                                            <li><strong>Net Amount:</strong> " . formatCurrency($amount) . "</li>
-                                            <li><strong>Bank:</strong> " . $user['settlement_bank'] . "</li>
-                                            <li><strong>Account:</strong> " . $user['settlement_account_number'] . "</li>
-                                        </ul>
-                                    ");
-                                    $user = getAuthUser();
-                                    $daily_count++;
-                                } catch (Exception $e) {
-                                    $db->rollBack();
-                                    $error_msg = "Transaction failed: " . $e->getMessage();
+                                if (!$lockedMerchant || (int)$lockedMerchant['is_suspended'] === 1 || (int)$lockedMerchant['is_test_mode'] === 1) {
+                                    throw new RuntimeException('Account is ineligible for live payouts.');
                                 }
-                            } else {
-                                $error_msg = "Please set up your settlement bank details in settings first.";
+                                if ($lockedDailyCount >= $max_daily) {
+                                    throw new RuntimeException("You have reached the 24-hour limit of {$max_daily} manual payout request(s).");
+                                }
+                                if ((float)$lockedMerchant['wallet_balance'] < $total_deduction) {
+                                    throw new RuntimeException("Insufficient balance. You need " . formatCurrency($total_deduction) . " (Amount + Fees) but your balance is " . formatCurrency((float)$lockedMerchant['wallet_balance']));
+                                }
+
+                                $reference = 'PO_' . bin2hex(random_bytes(8));
+                                log_ledger_entry($user['id'], $total_deduction, 'debit', 'payout', "Payout request ({$reference} | Net: " . formatCurrency($amount) . ") to " . $lockedMerchant['settlement_bank'], false);
+
+                                $balCheck = $db->prepare("SELECT wallet_balance FROM users WHERE id = ?");
+                                $balCheck->execute([$user['id']]);
+                                if ((float)$balCheck->fetchColumn() < -0.001) {
+                                    throw new RuntimeException('Insufficient wallet balance.');
+                                }
+
+                                $stmt = $db->prepare("INSERT INTO payouts (user_id, amount, fee_amount, net_amount, bank_name, account_number, status, status_details, gateway_reference) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)");
+                                $stmt->execute([
+                                    $user['id'],
+                                    $total_deduction,
+                                    $fee,
+                                    $amount,
+                                    $lockedMerchant['settlement_bank'],
+                                    $lockedMerchant['settlement_account_number'],
+                                    'Merchant Dashboard Request — Awaiting Admin Security PIN & Google Authenticator Approval',
+                                    $reference
+                                ]);
+                                $newPayoutId = (int)$db->lastInsertId();
+
+                                $db->commit();
+                                log_security_event('merchant_payout_requested', "Merchant #{$user['id']} requested payout #{$newPayoutId} ({$reference}) for net " . formatCurrency($amount), 'warning', (int)$user['id']);
+                                $success_msg = "Payout request submitted and queued for administrator Google Authenticator approval.";
+
+                                $safeBank = htmlspecialchars((string)$lockedMerchant['settlement_bank'], ENT_QUOTES, 'UTF-8');
+                                $safeAcc = htmlspecialchars((string)$lockedMerchant['settlement_account_number'], ENT_QUOTES, 'UTF-8');
+                                $safeBiz = htmlspecialchars((string)($lockedMerchant['business_name'] ?? $lockedMerchant['email']), ENT_QUOTES, 'UTF-8');
+                                @sendEmail($user['email'], "Payout Requested ({$reference})", "
+                                    <p>A new payout request has been submitted from your dashboard and awaits security approval.</p>
+                                    <ul>
+                                        <li><strong>Reference:</strong> {$reference}</li>
+                                        <li><strong>Net Amount:</strong> " . formatCurrency($amount) . "</li>
+                                        <li><strong>Fee:</strong> " . formatCurrency($fee) . "</li>
+                                        <li><strong>Bank:</strong> {$safeBank}</li>
+                                        <li><strong>Account:</strong> {$safeAcc}</li>
+                                    </ul>
+                                ");
+                                @notifyAdmins(
+                                    "Action Required: Payout Request #{$newPayoutId} (" . formatCurrency($amount) . ")",
+                                    "<p>Merchant <strong>{$safeBiz}</strong> submitted payout request <strong>#{$newPayoutId}</strong> ({$reference}) for <strong>" . formatCurrency($amount) . "</strong> to {$safeBank} ({$safeAcc}).</p><p>Approve with your Security PIN and Google Authenticator in <a href='" . htmlspecialchars(BASE_URL . 'admin/settlements.php', ENT_QUOTES, 'UTF-8') . "'>Settlements</a>.</p>"
+                                );
+                                $user = getAuthUser(true);
+                                $daily_count++;
+                            } catch (\RuntimeException $re) {
+                                if ($db->inTransaction()) $db->rollBack();
+                                $error_msg = $re->getMessage();
+                            } catch (\Throwable $e) {
+                                if ($db->inTransaction()) $db->rollBack();
+                                error_log('[PayHub Merchant Payout] ' . $e->getMessage());
+                                $error_msg = "Payout request could not be completed. Please try again.";
                             }
                         }
                     }
@@ -300,6 +400,27 @@ include '../includes/dashboard-head.php';
                                     <span class='font-bold text-indigo-600'>₦<span x-text='(parseFloat(amount) + fee).toFixed(2)'></span></span>
                                 </div>
                                 <p class='text-[10px] text-slate-400 leading-tight'>Fees are inclusive of NIBSS charges and statutory Stamp Duty where applicable.</p>
+                            </div>
+
+                            <!-- Mandatory Password + OTP / 2FA Verification on Merchant Payout -->
+                            <div class="p-4 bg-indigo-50/50 rounded-2xl border border-indigo-100 space-y-3" x-data="{ sending: false, otpNotice: '' }">
+                                <p class="text-[11px] font-bold uppercase tracking-wider text-indigo-800">Security Verification Required</p>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-600 mb-1">Current Password</label>
+                                    <input type="password" name="current_password" required autocomplete="current-password" placeholder="Enter your account password" class="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:border-indigo-500">
+                                </div>
+                                <div>
+                                    <div class="flex items-center justify-between mb-1">
+                                        <label class="block text-xs font-bold text-slate-600"><?php echo $merchantHas2fa ? 'Google Authenticator Code' : '6-Digit Email OTP'; ?></label>
+                                        <?php if (!$merchantHas2fa): ?>
+                                            <button type="button" :disabled="sending" @click="sending = true; otpNotice = ''; fetch('payouts.php', { method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'action=send_payout_otp&csrf_token=<?php echo urlencode(csrf_token()); ?>' }).then(r => r.json()).then(d => { otpNotice = d.message || ''; sending = false; }).catch(() => { otpNotice = 'Failed to send OTP.'; sending = false; });" class="text-[11px] font-bold text-indigo-600 hover:underline disabled:opacity-50">
+                                                <span x-text="sending ? 'Sending...' : 'Send Email OTP'"></span>
+                                            </button>
+                                        <?php endif; ?>
+                                    </div>
+                                    <input type="text" name="verification_code" inputmode="numeric" maxlength="6" pattern="\d{6}" required placeholder="000000" class="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-center font-mono text-lg font-bold tracking-[0.4em] outline-none focus:border-indigo-500">
+                                    <p x-show="otpNotice" x-text="otpNotice" class="mt-1 text-[11px] font-semibold text-indigo-700"></p>
+                                </div>
                             </div>
 
                             <button 

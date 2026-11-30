@@ -15,7 +15,7 @@ try{
     // Configuration only: no sessions, schema migrations, provider calls or application bootstrap.
     require __DIR__.'/../includes/config.php';
     $db=new PDO('mysql:host='.DB_HOST.';dbname='.DB_NAME.';charset=utf8mb4',DB_USER,DB_PASS,[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false,PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
-    $query=$db->prepare('SELECT transaction_id FROM webhook_outbox WHERE transaction_id>? ORDER BY transaction_id LIMIT '.$limit);$query->execute([$after]);$ids=$query->fetchAll(PDO::FETCH_COLUMN);
+    $query=$db->prepare('SELECT transaction_id FROM webhook_outbox WHERE transaction_id>? ORDER BY transaction_id LIMIT '.(int)$limit);$query->execute([$after]);$ids=$query->fetchAll(PDO::FETCH_COLUMN);
     foreach($ids as $id){
         try{$status=payhub_recover_outbox($db,(int)$id,$send);}catch(Throwable $e){$status='unavailable_or_requires_review';}
         echo json_encode(['transaction_id'=>(int)$id,'status'=>$status],JSON_THROW_ON_ERROR)."\n";

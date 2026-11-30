@@ -128,9 +128,13 @@ jobs:
           php -l PAYHUB/admin/webhooks.php
           php -l PAYHUB/api-reference.php
           php -l PAYHUB/tests/payhub_dva_reconcile_contract_test.php
+          php -l PAYHUB/tests/payhub_security_hardening_test.php
+          find PAYHUB -name '*.php' -not -path 'PAYHUB/vendor/*' -print0 | xargs -0 -n1 php -l
           php -l VTU/tests/payhub_paired_stack_mysql_test.php
           php -l VTU/DGV7.0-SAAS/func/bc-payhub-deposits.php
           php -l VTU/DGV7.0-NON-SAAS/func/bc-payhub-deposits.php
+      - name: PayHub platform security hardening regressions
+        run: php PAYHUB/tests/payhub_security_hardening_test.php
       - name: Exact-mode signing regression matrix (no network)
         run: php PAYHUB/tests/webhook_signing_test.php
       - name: Review input policy (no database or network)

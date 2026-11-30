@@ -242,9 +242,10 @@ $role = $_SESSION['role'] ?? 'merchant';
         <?php endif; ?>
     </nav>
 
-    <?php if (isset($_SESSION['admin_user_id'])): ?>
+    <?php if (isset($_SESSION['admin_id']) || isset($_SESSION['admin_user_id'])): ?>
         <div class="p-4 border-t border-indigo-100 bg-indigo-50">
             <form method="POST" action="<?php echo BASE_URL; ?>admin/merchants.php">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                 <input type="hidden" name="action" value="exit_impersonation">
                 <button type="submit" class="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold text-indigo-700 hover:bg-indigo-100 transition-all">
                     <i data-lucide="shield-off" class="w-5 h-5"></i>

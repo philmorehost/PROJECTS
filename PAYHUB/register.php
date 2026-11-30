@@ -3,7 +3,7 @@
 require_once 'includes/functions.php';
 
 if (isLoggedIn()) {
-    redirect('merchant/dashboard.php');
+    redirect(isAdmin() ? 'admin/index.php' : 'merchant/dashboard.php');
 }
 
 // Allow user to restart from step 1
@@ -14,51 +14,49 @@ if (isset($_GET['clear_session'])) {
 
 $error = '';
 $step = 'form'; // 'form' | 'otp'
+$clientIp = getClientIp();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
         $error = 'Invalid security token. Please try again.';
+    } elseif (getConfig('registration_enabled', '1') !== '1') {
+        $error = 'New merchant registrations are temporarily closed.';
     } else {
-        $action = $_POST['action'] ?? 'send_otp';
+        $action = (string)($_POST['action'] ?? 'send_otp');
 
         if ($action === 'send_otp') {
-            $email         = sanitize($_POST['email'] ?? '');
-            $password      = $_POST['password'] ?? '';
+            $email         = strtolower(trim((string)($_POST['email'] ?? '')));
+            $password      = (string)($_POST['password'] ?? '');
             $full_name     = sanitize($_POST['full_name'] ?? '');
             $business_name = sanitize($_POST['business_name'] ?? '');
 
             // Anti-bot guards: hidden honeypot field must be empty,
             // and the form can't be legitimately submitted within 3s of render.
-            if (!empty($_POST['company_url']) || (isset($_SESSION['register_form_ts']) && (time() - (int)$_SESSION['register_form_ts']) < 3)) {
+            if (!empty($_POST['company_url']) || !isset($_SESSION['register_form_ts']) || (time() - (int)$_SESSION['register_form_ts']) < 3) {
                 log_email_abuse($email ?: 'unknown', 'REGISTER_HONEYPOT_BLOCK');
-                // Fake success so the bot learns nothing.
-                $_SESSION['pending_registration'] = [
-                    'email'         => 'blocked@invalid.local',
-                    'password_hash' => password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT),
-                    'full_name'     => 'Blocked',
-                    'business_name' => 'Blocked',
-                ];
-                $step = 'otp';
-            } elseif (is_burner_email($email)) {
+                $error = 'Unable to process registration right now. Please reload the page and try again.';
+            } elseif (security_rate_limit_exceeded('register_ip', $clientIp, 10, 3600)) {
+                $error = 'Too many registration attempts from your network. Please try again later.';
+            } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL) || is_burner_email($email)) {
                 $error = 'Please use a valid, deliverable email address.';
                 log_email_abuse($email, 'REGISTER_BURNER_EMAIL');
-            } elseif (strlen($password) < 6) {
-                $error = 'Password must be at least 6 characters';
+            } elseif (($pwPolicyErr = validate_strong_password($password)) !== null) {
+                $error = $pwPolicyErr;
             } elseif (empty($full_name)) {
                 $error = 'Full name is required';
             } elseif (empty($business_name)) {
                 $error = 'Business name is required';
             } else {
+                security_rate_limit_record('register_ip', $clientIp);
                 $db   = Database::connect();
-                $stmt = $db->prepare("SELECT id FROM users WHERE email = ?");
+                $stmt = $db->prepare("SELECT id FROM users WHERE email = ? LIMIT 1");
                 $stmt->execute([$email]);
                 if ($stmt->fetch()) {
-                    $error = 'Email already registered';
+                    $error = 'Unable to register with this email address. If you already have an account, please sign in.';
                 } elseif (!email_send_allowed($email, 'registration')) {
                     $error = 'Too many verification attempts. Please try again later.';
                     log_email_abuse($email, 'REGISTER_RATE_LIMITED');
                 } else {
-                    // Store pending registration in session
                     $_SESSION['pending_registration'] = [
                         'email'         => $email,
                         'password_hash' => password_hash($password, PASSWORD_DEFAULT),
@@ -75,28 +73,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
         } elseif ($action === 'verify_otp') {
-            $otp = trim($_POST['otp'] ?? '');
+            $otp = trim((string)($_POST['otp'] ?? ''));
 
             if (empty($_SESSION['pending_registration'])) {
                 $error = 'Session expired. Please start over.';
             } else {
                 $pending = $_SESSION['pending_registration'];
-                $email   = $pending['email'];
+                $email   = (string)($pending['email'] ?? '');
 
-                if (verify_otp($email, $otp, 'registration')) {
+                if ($email === '' || $email === 'blocked@invalid.local') {
+                    unset($_SESSION['pending_registration']);
+                    $error = 'Invalid registration session. Please start over.';
+                } elseif (verify_otp($email, $otp, 'registration')) {
                     $db         = Database::connect();
-                    $public_key = generateApiKey('pk_live_');
-                    $secret_key = generateApiKey('sk_live_');
-                    $test_pk    = generateApiKey('pk_test_');
-                    $test_sk    = generateApiKey('sk_test_');
-
-                    $stmt = $db->prepare("INSERT INTO users (email, password_hash, full_name, business_name, public_key, secret_key, test_public_key, test_secret_key, role) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'merchant')");
-                    if ($stmt->execute([$email, $pending['password_hash'], $pending['full_name'], $pending['business_name'], $public_key, $secret_key, $test_pk, $test_sk])) {
+                    $dupCheck = $db->prepare("SELECT id FROM users WHERE email = ? LIMIT 1");
+                    $dupCheck->execute([$email]);
+                    if ($dupCheck->fetch()) {
                         unset($_SESSION['pending_registration']);
-                        redirect('login.php?registered=1');
+                        $error = 'An account with this email already exists. Please sign in.';
                     } else {
-                        $error = 'Registration failed. Please try again.';
-                        $step  = 'otp';
+                        $public_key = generateApiKey('pk_live_');
+                        $secret_key = generateApiKey('sk_live_');
+                        $test_pk    = generateApiKey('pk_test_');
+                        $test_sk    = generateApiKey('sk_test_');
+
+                        $stmt = $db->prepare("INSERT INTO users (email, password_hash, full_name, business_name, public_key, secret_key, test_public_key, test_secret_key, role, is_test_mode, require_payout_review, api_access_enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'merchant', 1, 1, 1)");
+                        if ($stmt->execute([$email, $pending['password_hash'], $pending['full_name'], $pending['business_name'], $public_key, $secret_key, $test_pk, $test_sk])) {
+                            $newUserId = (int)$db->lastInsertId();
+                            log_security_event('merchant_registered', "New merchant account registered: {$email}", 'info', $newUserId);
+                            unset($_SESSION['pending_registration']);
+                            redirect('login.php?registered=1');
+                        } else {
+                            $error = 'Registration failed. Please try again.';
+                            $step  = 'otp';
+                        }
                     }
                 } else {
                     $error = 'Invalid or expired verification code. Please try again.';
@@ -109,6 +119,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif (!email_send_allowed($_SESSION['pending_registration']['email'], 'registration')) {
                 $error = 'Too many verification attempts. Please try again later.';
                 log_email_abuse($_SESSION['pending_registration']['email'], 'REGISTER_RESEND_RATE_LIMITED');
+                $step = 'otp';
             } else {
                 $email = $_SESSION['pending_registration']['email'];
                 if (generate_and_send_otp($email, 'registration')) {

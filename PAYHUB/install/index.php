@@ -4,28 +4,78 @@
  * This file handles the multi-stage installation process for cPanel.
  */
 
-session_start();
+ini_set('session.use_strict_mode', '1');
+ini_set('session.cookie_httponly', '1');
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+if (empty($_SESSION['install_csrf_token'])) {
+    $_SESSION['install_csrf_token'] = bin2hex(random_bytes(32));
+}
+
 $stage = isset($_GET['stage']) ? (int)$_GET['stage'] : 1;
+$configPath = __DIR__ . '/../includes/config.php';
+$lockPath = __DIR__ . '/installed.lock';
+
+// Hard installer lock: block access whenever installed.lock exists, or when config.php exists
+// unless we are completing Stage 3/4 of the exact session that just created config.php AND zero admins exist.
+$installerLocked = is_file($lockPath);
+if (!$installerLocked && is_file($configPath)) {
+    if ($stage === 4 && !empty($_SESSION['installer_completed_just_now'])) {
+        unset($_SESSION['installer_completed_just_now']);
+    } elseif ($stage === 3 && !empty($_SESSION['installer_stage2_authorized'])) {
+        require_once $configPath;
+        try {
+            $checkPdo = new PDO("mysql:host=" . DB_HOST . ";dbname=" . DB_NAME . ";charset=utf8mb4", DB_USER, DB_PASS, [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            ]);
+            $adminCount = (int)$checkPdo->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn();
+            if ($adminCount > 0) {
+                @file_put_contents($lockPath, date('c') . "\n");
+                $installerLocked = true;
+            }
+        } catch (Throwable $LockEx) {
+            $installerLocked = true;
+        }
+    } else {
+        $installerLocked = true;
+    }
+}
+
+if ($installerLocked) {
+    http_response_code(403);
+    exit('PayHub installer is locked because this installation is already configured.');
+}
+
 $error = '';
 $success = '';
 
 // Stage 2: Handle Database Connection & Schema
 if ($stage === 2 && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    $host = $_POST['db_host'];
-    $name = $_POST['db_name'];
-    $user = $_POST['db_user'];
-    $pass = $_POST['db_pass'];
+    $csrf = (string)($_POST['csrf_token'] ?? '');
+    $host = trim((string)($_POST['db_host'] ?? ''));
+    $name = trim((string)($_POST['db_name'] ?? ''));
+    $user = trim((string)($_POST['db_user'] ?? ''));
+    $pass = (string)($_POST['db_pass'] ?? '');
 
-    try {
-        $pdo = new PDO("mysql:host=$host", $user, $pass);
-        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        
-        // Create database if not exists
-        $pdo->exec("CREATE DATABASE IF NOT EXISTS `$name` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
-        $pdo->exec("USE `$name`");
+    if ($csrf === '' || !hash_equals($_SESSION['install_csrf_token'], $csrf)) {
+        $error = "Invalid security token. Please refresh and try again.";
+    } elseif (!preg_match('/^[A-Za-z0-9._:-]{1,128}$/', $host)) {
+        $error = "Invalid database host.";
+    } elseif (!preg_match('/^[A-Za-z0-9_]{1,64}$/', $name)) {
+        $error = "Invalid database name. Use letters, numbers, and underscores only.";
+    } else {
+        try {
+            $pdo = new PDO("mysql:host=$host;charset=utf8mb4", $user, $pass, [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            ]);
+            
+            // Create database if not exists ($name strictly validated as [A-Za-z0-9_]{1,64})
+            $pdo->exec("CREATE DATABASE IF NOT EXISTS `$name` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+            $pdo->exec("USE `$name`");
 
-        // Create Tables
-        $sql = "
+            // Create Tables
+            $sql = "
             CREATE TABLE IF NOT EXISTS users (
                 id INT AUTO_INCREMENT PRIMARY KEY,
                 email VARCHAR(255) UNIQUE NOT NULL,
@@ -37,6 +87,8 @@ if ($stage === 2 && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 wallet_balance DECIMAL(15, 2) DEFAULT 0.00,
                 public_key VARCHAR(255) UNIQUE,
                 secret_key VARCHAR(255) UNIQUE,
+                test_public_key VARCHAR(255) UNIQUE,
+                test_secret_key VARCHAR(255) UNIQUE,
                 is_kyc_verified TINYINT DEFAULT 0,
                 kyc_notes TEXT,
                 is_suspended TINYINT DEFAULT 0,
@@ -50,7 +102,9 @@ if ($stage === 2 && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 fee_percentage DECIMAL(5, 2),
                 fee_flat DECIMAL(15, 2),
                 webhook_url VARCHAR(255),
-                require_payout_review TINYINT DEFAULT 0,
+                require_payout_review TINYINT DEFAULT 1,
+                api_access_enabled TINYINT DEFAULT 1,
+                api_key_rotated_at DATETIME DEFAULT NULL,
                 parent_id INT DEFAULT NULL,
                 is_deleted TINYINT DEFAULT 0,
                 id_type VARCHAR(100),
@@ -320,6 +374,29 @@ if ($stage === 2 && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 INDEX idx_email_purpose (email, purpose)
             ) ENGINE=InnoDB;
 
+            CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                token_hash CHAR(64) NOT NULL UNIQUE,
+                expires_at DATETIME NOT NULL,
+                used TINYINT DEFAULT 0,
+                ip_address VARCHAR(64) DEFAULT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_user_expires (user_id, expires_at)
+            ) ENGINE=InnoDB;
+
+            CREATE TABLE IF NOT EXISTS security_audit_logs (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                actor_user_id INT DEFAULT NULL,
+                event_type VARCHAR(64) NOT NULL,
+                severity VARCHAR(16) DEFAULT 'info',
+                ip_address VARCHAR(64) DEFAULT NULL,
+                user_agent VARCHAR(255) DEFAULT NULL,
+                details TEXT,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_event_created (event_type, created_at)
+            ) ENGINE=InnoDB;
+
             INSERT INTO blog_posts (title, slug, content, excerpt) VALUES
             ('Getting Started with Payhub Integration', 'getting-started-integration', 'Our APIs are designed to be simple, powerful, and easy to integrate...', 'Learn how to start with Payhub.'),
             ('Understanding Transaction Fees', 'understanding-fees', 'Payhub charges 1.5% + NGN 100 for local transactions...', 'A guide to Payhub pricing.'),
@@ -350,7 +427,11 @@ if ($stage === 2 && $_SERVER['REQUEST_METHOD'] === 'POST') {
             ('payout_markup_percent', '0'),
             ('payout_fee', '50'),
             ('min_payout_amount', '1000'),
+            ('max_single_payout_amount', '50000000'),
             ('global_payout_review', '1'),
+            ('merchant_api_enabled', '1'),
+            ('payout_api_enabled', '1'),
+            ('allow_custom_api_payout_bank', '0'),
             ('paystack_secret_key', ''),
             ('paystack_public_key', ''),
             ('smtp_host', ''),
@@ -362,48 +443,78 @@ if ($stage === 2 && $_SERVER['REQUEST_METHOD'] === 'POST') {
             ('site_name', 'Payhub'),
             ('site_logo', '');
         ";
-        $pdo->exec($sql);
+            $pdo->exec($sql);
 
-        require_once __DIR__ . '/schema-autoheal.php';
-        $phMig = payhub_install_apply_migrations($pdo, __DIR__);
-        if (empty($phMig['ok'])) {
-            throw new PDOException('PayHub schema migration failed: ' . ($phMig['error'] ?? ($phMig['code'] ?? 'unknown')));
+            require_once __DIR__ . '/schema-autoheal.php';
+            $phMig = payhub_install_apply_migrations($pdo, __DIR__);
+            if (empty($phMig['ok'])) {
+                throw new PDOException('PayHub schema migration failed: ' . ($phMig['error'] ?? ($phMig['code'] ?? 'unknown')));
+            }
+
+            // Save Config File safely with var_export
+            $config_content = "<?php\n";
+            $config_content .= "define('DB_HOST', " . var_export($host, true) . ");\n";
+            $config_content .= "define('DB_NAME', " . var_export($name, true) . ");\n";
+            $config_content .= "define('DB_USER', " . var_export($user, true) . ");\n";
+            $config_content .= "define('DB_PASS', " . var_export($pass, true) . ");\n";
+            
+            file_put_contents($configPath, $config_content);
+            @chmod($configPath, 0640);
+            $_SESSION['installer_stage2_authorized'] = true;
+            
+            header("Location: ?stage=3");
+            exit;
+        } catch (PDOException $e) {
+            error_log('[PayHub Installer] Database setup error: ' . $e->getMessage());
+            $error = "Database connection or schema initialization failed. Please verify your database credentials.";
         }
-
-        // Save Config File
-        $config_content = "<?php\n";
-        $config_content .= "define('DB_HOST', '$host');\n";
-        $config_content .= "define('DB_NAME', '$name');\n";
-        $config_content .= "define('DB_USER', '$user');\n";
-        $config_content .= "define('DB_PASS', '$pass');\n";
-        
-        file_put_contents('../includes/config.php', $config_content);
-        
-        header("Location: ?stage=3");
-        exit;
-    } catch (PDOException $e) {
-        $error = "Database Error: " . $e->getMessage();
     }
 }
 
 // Stage 3: Handle Admin Setup
 if ($stage === 3 && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    require '../includes/config.php';
-    $email = $_POST['admin_email'];
-    $pass = password_hash($_POST['admin_pass'], PASSWORD_DEFAULT);
-    $name = $_POST['admin_name'];
+    $csrf = (string)($_POST['csrf_token'] ?? '');
+    $email = trim((string)($_POST['admin_email'] ?? ''));
+    $raw_pass = (string)($_POST['admin_pass'] ?? '');
+    $name = trim((string)($_POST['admin_name'] ?? ''));
 
-    try {
-        $pdo = new PDO("mysql:host=".DB_HOST.";dbname=".DB_NAME, DB_USER, DB_PASS);
-        $stmt = $pdo->prepare("INSERT INTO users (email, password_hash, full_name, role) VALUES (?, ?, ?, 'admin')");
-        $stmt->execute([$email, $pass, $name]);
-        $cfgStmt = $pdo->prepare("INSERT INTO config (`key`, `value`) VALUES ('admin_email', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
-        $cfgStmt->execute([trim((string)$email)]);
-        
-        header("Location: ?stage=4");
-        exit;
-    } catch (PDOException $e) {
-        $error = "Admin Setup Error: " . $e->getMessage();
+    if ($csrf === '' || !hash_equals($_SESSION['install_csrf_token'], $csrf) || empty($_SESSION['installer_stage2_authorized'])) {
+        $error = "Unauthorized installation session.";
+    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $error = "Please provide a valid Administrator email address.";
+    } elseif (strlen($raw_pass) < 8 || !preg_match('/[A-Z]/', $raw_pass) || !preg_match('/[a-z]/', $raw_pass) || !preg_match('/[0-9\W_]/', $raw_pass)) {
+        $error = "Administrator password must be at least 8 characters and include uppercase, lowercase, and a number or symbol.";
+    } else {
+        require_once $configPath;
+        $pass = password_hash($raw_pass, PASSWORD_DEFAULT);
+
+        try {
+            $pdo = new PDO("mysql:host=".DB_HOST.";dbname=".DB_NAME.";charset=utf8mb4", DB_USER, DB_PASS, [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_EMULATE_PREPARES => false,
+            ]);
+            $existingAdmins = (int)$pdo->query("SELECT COUNT(*) FROM users WHERE role = 'admin'")->fetchColumn();
+            if ($existingAdmins > 0) {
+                @file_put_contents($lockPath, date('c') . "\n");
+                http_response_code(403);
+                exit('Administrator already exists. Installation locked.');
+            }
+
+            $stmt = $pdo->prepare("INSERT INTO users (email, password_hash, full_name, role) VALUES (?, ?, ?, 'admin')");
+            $stmt->execute([$email, $pass, $name]);
+            $cfgStmt = $pdo->prepare("INSERT INTO config (`key`, `value`) VALUES ('admin_email', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
+            $cfgStmt->execute([$email]);
+
+            @file_put_contents($lockPath, date('c') . "\n");
+            unset($_SESSION['installer_stage2_authorized']);
+            $_SESSION['installer_completed_just_now'] = true;
+            
+            header("Location: ?stage=4");
+            exit;
+        } catch (PDOException $e) {
+            error_log('[PayHub Installer] Admin setup error: ' . $e->getMessage());
+            $error = "Administrator setup failed. Please check error logs.";
+        }
     }
 }
 
@@ -442,7 +553,7 @@ foreach($requirements as $r) if(!$r['status']) $all_met = false;
         <div class="p-8">
             <?php if ($error): ?>
                 <div class="bg-rose-50 border border-rose-100 text-rose-600 p-4 rounded-2xl mb-6 text-sm font-medium">
-                    <?php echo $error; ?>
+                    <?php echo htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?>
                 </div>
             <?php endif; ?>
 
@@ -473,6 +584,7 @@ foreach($requirements as $r) if(!$r['status']) $all_met = false;
 
             <?php elseif ($stage === 2): ?>
                 <form method="POST" class="space-y-6">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['install_csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
                     <h2 class="text-2xl font-bold text-slate-900">Database Setup</h2>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div class="space-y-1">
@@ -499,6 +611,7 @@ foreach($requirements as $r) if(!$r['status']) $all_met = false;
 
             <?php elseif ($stage === 3): ?>
                 <form method="POST" class="space-y-6">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['install_csrf_token'], ENT_QUOTES, 'UTF-8'); ?>">
                     <h2 class="text-2xl font-bold text-slate-900">Admin Account</h2>
                     <div class="space-y-4">
                         <div class="space-y-1">

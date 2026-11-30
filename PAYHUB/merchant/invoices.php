@@ -13,19 +13,29 @@ $success_msg = '';
 $error_msg = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'create_invoice') {
-    $customer_name = sanitize($_POST['customer_name']);
-    $customer_email = sanitize($_POST['customer_email']);
-    $amount = (float)$_POST['amount'];
-    $due_date = sanitize($_POST['due_date']);
-    $description = sanitize($_POST['description']);
-    $ref = 'INV-' . strtoupper(bin2hex(random_bytes(4)));
-
-    $is_test = $user['is_test_mode'];
-    $stmt = $db->prepare("INSERT INTO invoices (user_id, reference, customer_name, customer_email, amount, due_date, description, status, is_test_mode) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)");
-    if ($stmt->execute([$user['id'], $ref, $customer_name, $customer_email, $amount, $due_date, $description, $is_test])) {
-        $success_msg = "Invoice created successfully!";
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        $error_msg = "Invalid security token. Please refresh and try again.";
     } else {
-        $error_msg = "Failed to create invoice.";
+        $customer_name = sanitize($_POST['customer_name'] ?? '');
+        $customer_email = strtolower(trim((string)($_POST['customer_email'] ?? '')));
+        $amount = round((float)($_POST['amount'] ?? 0), 2);
+        $due_date = sanitize($_POST['due_date'] ?? '');
+        $description = sanitize($_POST['description'] ?? '');
+        $ref = 'INV-' . strtoupper(bin2hex(random_bytes(6)));
+
+        if (!filter_var($customer_email, FILTER_VALIDATE_EMAIL)) {
+            $error_msg = "Please provide a valid customer email.";
+        } elseif ($amount <= 0 || $amount > 100000000) {
+            $error_msg = "Invoice amount must be between NGN 1.00 and NGN 100,000,000.00.";
+        } else {
+            $is_test = $user['is_test_mode'];
+            $stmt = $db->prepare("INSERT INTO invoices (user_id, reference, customer_name, customer_email, amount, due_date, description, status, is_test_mode) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)");
+            if ($stmt->execute([$user['id'], $ref, $customer_name, $customer_email, $amount, $due_date, $description, $is_test])) {
+                $success_msg = "Invoice created successfully!";
+            } else {
+                $error_msg = "Failed to create invoice.";
+            }
+        }
     }
 }
 
@@ -125,6 +135,7 @@ include '../includes/dashboard-head.php';
                 </div>
                 <div class="p-8">
                     <form method="POST" class="space-y-4">
+                        <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                         <input type="hidden" name="action" value="create_invoice">
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div>

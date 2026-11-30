@@ -20,12 +20,16 @@ $accounts = $stmt->fetchAll();
 
 // Handle Admin Actions
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'delete_account') {
-    $accId = (int)$_POST['account_id'];
-    $stmt = $db->prepare("DELETE FROM virtual_accounts WHERE id = ?");
-    $stmt->execute([$accId]);
-    $success_msg = "Virtual account record deleted.";
-    $stmt = $db->query("SELECT v.*, u.business_name, u.email as merchant_email FROM virtual_accounts v JOIN users u ON v.user_id = u.id ORDER BY v.created_at DESC");
-    $accounts = $stmt->fetchAll();
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        $error_msg = "Invalid security token.";
+    } else {
+        $accId = (int)$_POST['account_id'];
+        $stmt = $db->prepare("DELETE FROM virtual_accounts WHERE id = ?");
+        $stmt->execute([$accId]);
+        $success_msg = "Virtual account record deleted.";
+        $stmt = $db->query("SELECT v.*, u.business_name, u.email as merchant_email FROM virtual_accounts v JOIN users u ON v.user_id = u.id ORDER BY v.created_at DESC");
+        $accounts = $stmt->fetchAll();
+    }
 }
 
 include '../includes/dashboard-head.php';
@@ -80,6 +84,7 @@ include '../includes/dashboard-head.php';
                                     <td class="hidden md:table-cell px-6 py-4 text-xs text-slate-400"><?php echo (isset($a['created_at']) && $a['created_at']) ? date('M d, Y', strtotime($a['created_at'])) : 'Recently'; ?></td>
                                     <td class="px-4 sm:px-6 py-4 text-right">
                                         <form method="POST" class="inline" onsubmit="return confirm('Delete this record?');">
+                                            <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                                             <input type="hidden" name="action" value="delete_account">
                                             <input type="hidden" name="account_id" value="<?php echo $a['id']; ?>">
                                             <button type="submit" class="text-red-400 hover:text-red-600 transition-colors"><i data-lucide="trash-2" class="w-4 h-4"></i></button>

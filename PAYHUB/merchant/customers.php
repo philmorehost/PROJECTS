@@ -11,31 +11,37 @@ $pageTitle = 'Customer Directory - Payhub';
 $db = Database::connect();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
-    if ($_POST['action'] === 'add_customer') {
-        $email = sanitize($_POST['email']);
-        $name = sanitize($_POST['full_name']);
-        $phone = sanitize($_POST['phone']);
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        $error_msg = "Invalid security token. Please refresh and try again.";
+    } elseif ($_POST['action'] === 'add_customer') {
+        $email = strtolower(trim((string)($_POST['email'] ?? '')));
+        $name = sanitize($_POST['full_name'] ?? '');
+        $phone = sanitize($_POST['phone'] ?? '');
 
-        try {
-            $stmt = $db->prepare("INSERT INTO customers (user_id, full_name, email, phone) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE full_name = VALUES(full_name), phone = VALUES(phone)");
-            $stmt->execute([$user['id'], $name, $email, $phone]);
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $error_msg = "Please enter a valid customer email address.";
+        } else {
+            try {
+                $stmt = $db->prepare("INSERT INTO customers (user_id, full_name, email, phone) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE full_name = VALUES(full_name), phone = VALUES(phone)");
+                $stmt->execute([$user['id'], $name, $email, $phone]);
 
-            // Attempt to generate Virtual Account immediately
-            $va_res = ensure_virtual_account($user['id'], $email, [
-                'full_name' => $name,
-                'phone' => $phone
-            ]);
+                $va_res = ensure_virtual_account($user['id'], $email, [
+                    'full_name' => $name,
+                    'phone' => $phone
+                ]);
 
-            if ($va_res['status']) {
-                $success_msg = "Customer added and Virtual Account generated!";
-            } else {
-                $success_msg = "Customer added but VA could not be generated: " . $va_res['message'];
+                if ($va_res['status']) {
+                    $success_msg = "Customer added and Virtual Account generated!";
+                } else {
+                    $success_msg = "Customer added, VA status: " . htmlspecialchars((string)($va_res['message'] ?? 'unavailable'), ENT_QUOTES, 'UTF-8');
+                }
+            } catch (Exception $e) {
+                error_log("Customer add error (user {$user['id']}): " . $e->getMessage());
+                $error_msg = "Unable to add customer right now.";
             }
-        } catch (Exception $e) {
-            $error_msg = "Error: " . $e->getMessage();
         }
     } elseif ($_POST['action'] === 'sync_customers') {
-        $res = paystack_call('customer', 'GET');
+        $res = paystack_call('customer', 'GET', [], (bool)$user['is_test_mode']);
         if ($res && $res['status']) {
             $synced = 0;
             foreach ($res['data'] as $c) {
@@ -108,6 +114,7 @@ include '../includes/dashboard-head.php';
                     </div>
                     <div class="flex gap-3">
                         <form method="POST" class="inline">
+                            <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                             <input type="hidden" name="action" value="sync_customers">
                             <button type="submit" class="bg-white border border-slate-200 text-slate-700 px-6 py-3 rounded-xl font-bold flex items-center gap-2 hover:bg-slate-50 transition-all shadow-sm">
                                 <i data-lucide="refresh-cw" class="w-5 h-5"></i> Sync from Paystack
@@ -160,6 +167,7 @@ include '../includes/dashboard-head.php';
                                                 <div class="text-[10px] text-slate-400 font-bold uppercase"><?php echo $c['bank_name']; ?></div>
                                             <?php else: ?>
                                                 <form method="POST" class="inline">
+                                                    <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                                                     <input type="hidden" name="action" value="generate_va">
                                                     <input type="hidden" name="email" value="<?php echo $c['email']; ?>">
                                                     <button type="submit" class="text-[10px] font-bold text-indigo-600 hover:text-indigo-700 uppercase tracking-widest border border-indigo-100 px-2 py-1 rounded-lg bg-indigo-50/50">Generate VA</button>
@@ -172,6 +180,7 @@ include '../includes/dashboard-head.php';
                                             <div class="flex items-center gap-2" x-data="{ editing: false, fullName: '<?php echo addslashes($c['full_name']); ?>', phone: '<?php echo addslashes($c['phone']); ?>' }">
                                                 <button @click="editing = true" class="p-2 text-slate-400 hover:text-indigo-600 transition-colors"><i data-lucide="edit-3" class="w-4 h-4"></i></button>
                                                 <form method="POST" class="inline" onsubmit="return confirm('Are you sure you want to remove this customer?');">
+                                                    <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                                                     <input type="hidden" name="action" value="delete_customer">
                                                     <input type="hidden" name="customer_id" value="<?php echo $c['id']; ?>">
                                                     <button type="submit" class="p-2 text-slate-400 hover:text-red-600 transition-colors"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
@@ -188,6 +197,7 @@ include '../includes/dashboard-head.php';
                                                         </div>
                                                         <div class="p-8">
                                                             <form method="POST" class="space-y-4 text-left">
+                                                                <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                                                                 <input type="hidden" name="action" value="edit_customer">
                                                                 <input type="hidden" name="customer_id" value="<?php echo $c['id']; ?>">
                                                                 <div>
@@ -234,6 +244,7 @@ include '../includes/dashboard-head.php';
             </div>
             <div class="p-8">
                 <form method="POST" class="space-y-4">
+                    <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                     <input type="hidden" name="action" value="add_customer">
                     <div>
                         <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Full Name</label>

@@ -6,6 +6,12 @@ require_once '../../includes/functions.php';
 
 header('Content-Type: application/json');
 
+if (getConfig('merchant_api_enabled', '1') !== '1') {
+    http_response_code(403);
+    echo json_encode(['status' => false, 'message' => 'Merchant API access is currently disabled by platform administration.']);
+    exit;
+}
+
 $db = Database::connect();
 ensure_payment_schema();
 

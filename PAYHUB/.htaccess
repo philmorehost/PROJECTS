@@ -1,5 +1,12 @@
-# Block direct HTTP access to logs, SQL migrations, CLI tools, tests, and dependency manifests
-<FilesMatch "\.(log|sql|md|lock|json)$">
+# Harden PayHub webroot against direct access to logs, migrations, CLI tools, and internal includes
+Options -Indexes
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+<FilesMatch "(^error_log$|\.(log|sql|md|lock|env|bak|old|orig|swp|ini|sh|phar)$|^seed_blogs\.php$)">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -11,5 +18,6 @@
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteRule ^(logs|bin|install|tests|includes)/ - [F,L]
+    RewriteRule ^(logs|bin|tests|includes)(/|$) - [F,L]
+    RewriteRule ^install/.*\.(sql|lock)$ - [F,L]
 </IfModule>

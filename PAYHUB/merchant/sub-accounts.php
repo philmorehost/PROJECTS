@@ -11,30 +11,44 @@ $pageTitle = 'Sub-accounts - Payhub';
 $db = Database::connect();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
-    if ($_POST['action'] === 'create_subaccount' && $user['parent_id'] === null) {
-        $email = sanitize($_POST['email']);
-        $biz_name = sanitize($_POST['business_name']);
-        $password = password_hash($_POST['password'], PASSWORD_DEFAULT);
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        $error_msg = "Invalid security token. Please refresh and try again.";
+    } elseif (!empty($_SESSION['admin_id'])) {
+        $error_msg = "Sub-account modifications are disabled during admin impersonation.";
+    } elseif ($_POST['action'] === 'create_subaccount' && $user['parent_id'] === null) {
+        $email = strtolower(trim((string)($_POST['email'] ?? '')));
+        $biz_name = sanitize($_POST['business_name'] ?? '');
+        $rawPassword = (string)($_POST['password'] ?? '');
 
-        $pk = generateApiKey('pk_live_');
-        $sk = generateApiKey('sk_live_');
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $error_msg = "Please provide a valid contact email.";
+        } elseif (($pwErr = validate_strong_password($rawPassword)) !== null) {
+            $error_msg = $pwErr;
+        } else {
+            $password = password_hash($rawPassword, PASSWORD_DEFAULT);
+            $pk = generateApiKey('pk_live_');
+            $sk = generateApiKey('sk_live_');
+            $testPk = generateApiKey('pk_test_');
+            $testSk = generateApiKey('sk_test_');
 
-        try {
-            $stmt = $db->prepare("INSERT INTO users (email, business_name, password_hash, public_key, secret_key, parent_id, role) VALUES (?, ?, ?, ?, ?, ?, 'merchant')");
-            $stmt->execute([$email, $biz_name, $password, $pk, $sk, $user['id']]);
-            $success_msg = "Sub-account created successfully! It must complete compliance before going live.";
-        } catch (Exception $e) {
-            $error_msg = "Creation failed: " . $e->getMessage();
+            try {
+                $stmt = $db->prepare("INSERT INTO users (email, business_name, password_hash, public_key, secret_key, test_public_key, test_secret_key, parent_id, role, is_test_mode, require_payout_review, api_access_enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'merchant', 1, 1, 1)");
+                $stmt->execute([$email, $biz_name, $password, $pk, $sk, $testPk, $testSk, $user['id']]);
+                $success_msg = "Sub-account created successfully! It must complete compliance before going live.";
+            } catch (Exception $e) {
+                error_log("Sub-account creation error: " . $e->getMessage());
+                $error_msg = "Sub-account creation failed (email may already exist).";
+            }
         }
     } elseif ($_POST['action'] === 'switch_account') {
         $targetId = (int)$_POST['sub_id'];
         $mainId = $user['parent_id'] ?: $user['id'];
 
-        // Security check: is it the main account or a sub-account of the same main account?
-        $stmt = $db->prepare("SELECT id FROM users WHERE id = ? AND (id = ? OR parent_id = ?)");
+        $stmt = $db->prepare("SELECT * FROM users WHERE id = ? AND (id = ? OR parent_id = ?) AND role = 'merchant' AND COALESCE(is_suspended, 0) = 0 AND COALESCE(is_deleted, 0) = 0 LIMIT 1");
         $stmt->execute([$targetId, $mainId, $mainId]);
-        if ($stmt->fetch()) {
-            $_SESSION['user_id'] = $targetId;
+        $targetAcc = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($targetAcc) {
+            establish_authenticated_session($targetAcc);
             redirect('dashboard.php');
         }
     }
@@ -83,6 +97,7 @@ include '../includes/dashboard-head.php';
                         <h3 class="font-bold text-xl text-slate-900 mb-1"><?php echo $acc['business_name']; ?></h3>
                         <p class="text-sm text-slate-400 mb-8"><?php echo $acc['email']; ?></p>
                         <form method="POST">
+                            <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                             <input type="hidden" name="action" value="switch_account">
                             <input type="hidden" name="sub_id" value="<?php echo $acc['id']; ?>">
                             <button type="submit" class="w-full py-3 bg-slate-50 text-slate-600 font-bold rounded-xl hover:bg-indigo-600 hover:text-white transition-all text-sm">Switch to Account</button>

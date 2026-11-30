@@ -157,10 +157,10 @@ function payhub_run_automated_payouts($adminTriggered = false) {
         echo "Today is a weekend or fixed public holiday. No payouts today.\n";
         return ['status' => 'skipped', 'summary' => 'Weekend or fixed public holiday.'];
     }
-    if (getConfig('payout_enabled', '1') !== '1') {
-        payhub_cron_finish($cronRunId, 'skipped', 'Global payout service is disabled.');
-        echo "Global payout service is disabled.\n";
-        return ['status' => 'skipped', 'summary' => 'Global payout service is disabled.'];
+    if (getConfig('payout_enabled', '1') !== '1' || getConfig('automated_payouts_enabled', '1') !== '1') {
+        payhub_cron_finish($cronRunId, 'skipped', 'Automated or global payout service is disabled.');
+        echo "Automated or global payout service is disabled.\n";
+        return ['status' => 'skipped', 'summary' => 'Automated or global payout service is disabled.'];
     }
 
     $db = Database::connect();
@@ -196,8 +196,8 @@ if ($adminTriggered) {
     $reviewHeld = (int)$reviewStmt->fetchColumn();
     if ($reviewHeld > 0) payhub_cron_log($cronRunId, 'warning', 'Admin trigger excluded merchants awaiting payout review', ['count' => $reviewHeld]);
 }
-$stmt = $db->prepare("SELECT id FROM users WHERE role = 'merchant' AND payout_method = 'automated'
-    AND payout_method_status = 'active' AND is_test_mode = 0 AND wallet_balance >= ? AND is_suspended = 0 $reviewFilter ORDER BY id");
+$stmt = $db->prepare("SELECT id FROM users WHERE role = 'merchant' AND COALESCE(is_deleted, 0) = 0 AND is_kyc_verified = 1 AND payout_method = 'automated'
+    AND payout_method_status = 'active' AND is_test_mode = 0 AND wallet_balance >= ? AND is_suspended = 0 AND COALESCE(require_payout_review, 0) = 0 ORDER BY id");
 $stmt->execute([$minimum]);
 $merchantIds = $stmt->fetchAll(PDO::FETCH_COLUMN);
 echo "Automated payout run " . date('Y-m-d H:i:s T') . ': eligible merchants=' . count($merchantIds) . "\n";

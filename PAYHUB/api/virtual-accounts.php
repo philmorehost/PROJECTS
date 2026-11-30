@@ -4,27 +4,10 @@ require_once '../includes/functions.php';
 
 header('Content-Type: application/json');
 
-$headers = getallheaders();
-$auth = $headers['Authorization'] ?? $headers['authorization'] ?? '';
-$secret_key = str_replace('Bearer ', '', $auth);
-
-if (!$secret_key) {
-    http_response_code(401);
-    echo json_encode(['status' => false, 'message' => 'Unauthorized: Missing API Key']);
-    exit;
-}
-
+$apiAuth = authenticate_merchant_api_request();
+$merchant = $apiAuth['user'];
+$secret_key = $apiAuth['secret_key'];
 $db = Database::connect();
-// Check both live and test keys
-$stmt = $db->prepare("SELECT * FROM users WHERE secret_key = ? OR test_secret_key = ?");
-$stmt->execute([$secret_key, $secret_key]);
-$merchant = $stmt->fetch();
-
-if (!$merchant) {
-    http_response_code(401);
-    echo json_encode(['status' => false, 'message' => 'Unauthorized: Invalid API Key']);
-    exit;
-}
 
 ensure_payment_schema();
 
@@ -43,6 +26,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $reconciled = [];
     $recent_transactions = [];
     if ($account_number && $date) {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+            http_response_code(400);
+            echo json_encode(['status' => false, 'message' => 'Invalid date format. Expected YYYY-MM-DD']);
+            exit;
+        }
         $from = $date . 'T00:00:00Z';
         $to = $date . 'T23:59:59Z';
         $params = "from=" . urlencode($from) . "&to=" . urlencode($to) . "&status=success";

@@ -4,35 +4,24 @@ require_once '../../includes/functions.php';
 
 header('Content-Type: application/json');
 
-$headers = getallheaders();
-$auth = $headers['Authorization'] ?? $headers['authorization'] ?? '';
-
-if (!$auth || strpos($auth, 'Bearer ') !== 0) {
-    http_response_code(401);
-    echo json_encode(['status' => false, 'message' => 'Unauthorized']);
-    exit;
-}
-
-$sk = str_replace('Bearer ', '', $auth);
+$apiAuth = authenticate_merchant_api_request();
+$user = $apiAuth['user'];
+$sk = $apiAuth['secret_key'];
 $db = Database::connect();
-$stmt = $db->prepare("SELECT id FROM users WHERE secret_key = ? OR test_secret_key = ?");
-$stmt->execute([$sk, $sk]);
-$user = $stmt->fetch();
-
-if (!$user) {
-    http_response_code(401);
-    echo json_encode(['status' => false, 'message' => 'Invalid Secret Key']);
-    exit;
-}
 
 $input = get_api_input();
 
 $email = sanitize($input['email'] ?? '');
-$rawAmount = (float)($input['amount'] ?? 0);
+$rawAmount = is_numeric($input['amount'] ?? 0) ? (float)$input['amount'] : -1;
 $amountUnit = strtolower(trim((string)($input['amount_unit'] ?? ($input['currency_unit'] ?? ''))));
 // Preserve historical Naira behavior by default (e.g. VTU sends 100 / 101.6), while
 // supporting explicit kobo/minor units when callers specify amount_unit=kobo.
-$amount = in_array($amountUnit, ['kobo', 'minor'], true) ? round($rawAmount / 100, 2) : $rawAmount;
+$amount = in_array($amountUnit, ['kobo', 'minor'], true) ? round($rawAmount / 100, 2) : round($rawAmount, 2);
+if (!is_finite($amount) || $amount < 0) {
+    http_response_code(400);
+    echo json_encode(['status' => false, 'message' => 'Invalid amount']);
+    exit;
+}
 $name = sanitize($input['name'] ?? '');
 $phone = sanitize($input['phone'] ?? '');
 $metaArray = normalize_metadata_array($input['metadata'] ?? '');
