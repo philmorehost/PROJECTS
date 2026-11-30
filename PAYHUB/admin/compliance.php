@@ -136,7 +136,12 @@ include '../includes/dashboard-head.php';
               submitKYC(status) {
                   this.processing = true;
                   document.getElementById('kycStatus').value = status;
-                  document.getElementById('kycForm').submit();
+                  const f = document.getElementById('kycForm');
+                  if (typeof f.requestSubmit === 'function') {
+                      f.requestSubmit();
+                  } else {
+                      f.submit();
+                  }
               }
           }">
         <?php include '../includes/topbar.php'; ?>

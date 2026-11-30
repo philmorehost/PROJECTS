@@ -122,7 +122,11 @@ $role = $_SESSION['role'] ?? 'merchant';
             </a>
             <a href="<?php echo BASE_URL; ?>admin/security.php" class="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'security.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
                 <i data-lucide="shield-check" class="w-5 h-5"></i>
-                Security
+                Security Settings
+            </a>
+            <a href="<?php echo BASE_URL; ?>admin/security-logs.php" class="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'security-logs.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
+                <i data-lucide="shield-alert" class="w-5 h-5"></i>
+                Security Monitor &amp; Firewall
             </a>
         <?php else: ?>
             <?php $is_verified = (int)($user['is_kyc_verified'] ?? 0) === 1; ?>
@@ -238,6 +242,15 @@ $role = $_SESSION['role'] ?? 'merchant';
                     Settings
                 </div>
                 <?php if (!$is_verified): ?><i data-lucide="lock" class="w-4 h-4 text-slate-400"></i><?php endif; ?>
+            </a>
+            <a href="<?php echo BASE_URL; ?>merchant/security.php" class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'security.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
+                <div class="flex items-center gap-3">
+                    <i data-lucide="shield-check" class="w-5 h-5"></i>
+                    Security PIN &amp; 2FA
+                </div>
+                <?php if (!has_completed_security_setup($user)): ?>
+                    <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
+                <?php endif; ?>
             </a>
         <?php endif; ?>
     </nav>

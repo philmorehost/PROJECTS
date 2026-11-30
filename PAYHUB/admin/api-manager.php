@@ -30,12 +30,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $action = (string)($_POST['action'] ?? 'update_keys');
 
-        // All gateway & global API switches require Security PIN (+ Google Auth when configured)
-        if (in_array($action, ['update_keys', 'update_test_keys', 'toggle_global_api', 'toggle_payout_api', 'revoke_all_merchant_keys'], true)) {
-            $pin = trim((string)($_POST['security_pin'] ?? ''));
-            $totp = preg_replace('/\s+/', '', (string)($_POST['auth_code'] ?? ''));
+        // All gateway & global API switches require Security PIN (+ Google Auth / Email OTP)
+        if (in_array($action, ['update_keys', 'update_test_keys', 'toggle_global_api', 'toggle_payout_api', 'toggle_force_merchant_security', 'revoke_all_merchant_keys'], true)) {
+            $pin = trim((string)($_POST['stepup_pin'] ?? ($_POST['security_pin'] ?? '')));
+            $totp = preg_replace('/\s+/', '', (string)($_POST['stepup_code'] ?? ($_POST['auth_code'] ?? '')));
             if ($hasPin) {
-                $stepup = verify_admin_stepup($user, $pin, $totp, $has2fa);
+                $stepup = verify_admin_stepup($user, $pin, $totp, false);
                 if (!$stepup['ok']) {
                     $error_msg = $stepup['error'];
                 }
@@ -77,10 +77,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif ($action === 'toggle_payout_api') {
                 $enable = ((string)($_POST['enable'] ?? '0') === '1') ? '1' : '0';
                 setConfig('payout_api_enabled', $enable);
-                log_security_event('payout_api_toggled', 'Admin set payout_api_enabled=' . $enable, 'critical', (int)$user['id']);
+                log_security_event('payout_api_toggled', 'Admin set global payout_api_enabled=' . $enable, 'critical', (int)$user['id']);
                 $success_msg = $enable === '1'
-                    ? 'Merchant Payout API endpoint enabled (requests still require Admin Google Authenticator approval).'
-                    : 'Merchant Payout API endpoint (/api/payout/initialize.php) has been TURNED OFF.';
+                    ? 'Global Payout API endpoint enabled (only merchants explicitly enabled for Payout API can initiate queued requests).'
+                    : 'Global Payout API (/api/payout/initialize.php) has been DISABLED. Website payment collection APIs remain active.';
+            } elseif ($action === 'toggle_force_merchant_security') {
+                $enable = ((string)($_POST['enable'] ?? '0') === '1') ? '1' : '0';
+                setConfig('force_merchant_security_setup', $enable);
+                log_security_event('force_merchant_security_toggled', 'Admin set force_merchant_security_setup=' . $enable, 'critical', (int)$user['id']);
+                $success_msg = $enable === '1'
+                    ? 'Mandatory Security PIN + 2FA Setup is now ENFORCED for all merchants. Unconfigured accounts cannot perform actions or use APIs until setup is completed.'
+                    : 'Global Mandatory Merchant Security Setup enforcement turned OFF.';
             } elseif ($action === 'toggle_merchant_api') {
                 $merchantId = (int)($_POST['merchant_id'] ?? 0);
                 $enable = ((int)($_POST['enable'] ?? 0) === 1) ? 1 : 0;
@@ -89,20 +96,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                        ->execute([$enable, $merchantId]);
                     log_security_event('merchant_api_toggled', "Admin set api_access_enabled={$enable} for merchant #{$merchantId}", 'warning', (int)$user['id']);
                     $success_msg = $enable === 1
-                        ? "API access re-enabled for merchant #{$merchantId}."
-                        : "API access turned OFF for merchant #{$merchantId}.";
+                        ? "Payment API access re-enabled for merchant #{$merchantId}."
+                        : "All API access turned OFF for merchant #{$merchantId}.";
+                }
+            } elseif ($action === 'toggle_merchant_payout_api') {
+                $merchantId = (int)($_POST['merchant_id'] ?? 0);
+                $enable = ((int)($_POST['enable'] ?? 0) === 1) ? 1 : 0;
+                if ($merchantId > 0) {
+                    $db->prepare("UPDATE users SET payout_api_enabled = ? WHERE id = ? AND role = 'merchant'")
+                       ->execute([$enable, $merchantId]);
+                    log_security_event('merchant_payout_api_toggled', "Admin set payout_api_enabled={$enable} for merchant #{$merchantId}", 'warning', (int)$user['id']);
+                    $success_msg = $enable === 1
+                        ? "Payout via API enabled for merchant #{$merchantId}."
+                        : "Payout via API DISABLED for merchant #{$merchantId} (website payment collection API remains unaffected).";
+                }
+            } elseif ($action === 'toggle_merchant_force_setup') {
+                $merchantId = (int)($_POST['merchant_id'] ?? 0);
+                $enable = ((int)($_POST['enable'] ?? 0) === 1) ? 1 : 0;
+                if ($merchantId > 0) {
+                    $db->prepare("UPDATE users SET force_security_setup = ? WHERE id = ? AND role = 'merchant'")
+                       ->execute([$enable, $merchantId]);
+                    log_security_event('merchant_force_security_toggled', "Admin set force_security_setup={$enable} for merchant #{$merchantId}", 'info', (int)$user['id']);
+                    $success_msg = $enable === 1
+                        ? "Mandatory Security PIN + 2FA setup enforced for merchant #{$merchantId}."
+                        : "Per-merchant mandatory security setup flag cleared for merchant #{$merchantId}.";
                 }
             } elseif ($action === 'rotate_merchant_keys') {
                 $merchantId = (int)($_POST['merchant_id'] ?? 0);
                 if ($merchantId > 0) {
-                    $pk = 'pk_live_' . bin2hex(random_bytes(16));
-                    $sk = 'sk_live_' . bin2hex(random_bytes(16));
-                    $tpk = 'pk_test_' . bin2hex(random_bytes(16));
-                    $tsk = 'sk_test_' . bin2hex(random_bytes(16));
-                    $db->prepare("UPDATE users SET public_key = ?, secret_key = ?, test_public_key = ?, test_secret_key = ?, api_key_rotated_at = NOW() WHERE id = ? AND role = 'merchant'")
-                       ->execute([$pk, $sk, $tpk, $tsk, $merchantId]);
-                    log_security_event('admin_rotated_merchant_keys', "Admin forcibly rotated API keys for merchant #{$merchantId}", 'critical', (int)$user['id']);
-                    $success_msg = "All Live & Test API keys for merchant #{$merchantId} have been revoked and rotated.";
+                    rotate_merchant_api_keys_encrypted($merchantId, $db);
+                    log_security_event('admin_rotated_merchant_keys', "Admin forcibly rotated encrypted API keys for merchant #{$merchantId}", 'critical', (int)$user['id']);
+                    $success_msg = "All Live & Test API keys for merchant #{$merchantId} have been revoked and rotated in the AES-256 vault.";
                 }
             }
         }
@@ -114,9 +138,10 @@ $pk = (string)getConfig('paystack_public_key', '');
 $tsk = (string)getConfig('paystack_test_secret_key', '');
 $tpk = (string)getConfig('paystack_test_public_key', '');
 $merchantApiEnabled = (getConfig('merchant_api_enabled', '1') === '1');
-$payoutApiEnabled = (getConfig('payout_api_enabled', '1') === '1');
+$payoutApiEnabled = (getConfig('payout_api_enabled', '0') === '1');
+$forceMerchantSec = (getConfig('force_merchant_security_setup', '0') === '1');
 
-$merchantsStmt = $db->query("SELECT id, business_name, email, is_kyc_verified, is_suspended, COALESCE(api_access_enabled, 1) AS api_access_enabled, api_key_rotated_at FROM users WHERE role = 'merchant' AND COALESCE(is_deleted, 0) = 0 ORDER BY id DESC");
+$merchantsStmt = $db->query("SELECT id, business_name, email, is_kyc_verified, is_suspended, security_pin, two_factor_enabled, two_factor_secret, COALESCE(email_otp_2fa_enabled, 0) AS email_otp_2fa_enabled, COALESCE(force_security_setup, 0) AS force_security_setup, COALESCE(api_access_enabled, 1) AS api_access_enabled, COALESCE(payout_api_enabled, 0) AS payout_api_enabled, api_key_rotated_at FROM users WHERE role = 'merchant' AND COALESCE(is_deleted, 0) = 0 ORDER BY id DESC");
 $merchants = $merchantsStmt->fetchAll(PDO::FETCH_ASSOC);
 
 include '../includes/dashboard-head.php';
@@ -213,18 +238,42 @@ include '../includes/dashboard-head.php';
                                 </div>
                             <?php endif; ?>
                             <button type="submit" class="w-full py-3 rounded-xl font-bold text-sm transition-all <?php echo $payoutApiEnabled ? 'bg-amber-600 text-white hover:bg-amber-700' : 'bg-indigo-600 text-white hover:bg-indigo-700'; ?>">
-                                <?php echo $payoutApiEnabled ? 'Turn OFF Payout API Endpoint' : 'Enable Payout API Endpoint'; ?>
+                                <?php echo $payoutApiEnabled ? 'Disable Payout via API Globally' : 'Enable Payout via API Globally'; ?>
                             </button>
                         </form>
                     </div>
                 </div>
 
-                <!-- Per-Merchant API Access Controls -->
+                <!-- Force Merchant Security PIN + 2FA Setup Policy Card -->
+                <div class="bg-white p-6 rounded-3xl border <?php echo $forceMerchantSec ? 'border-indigo-300 bg-indigo-50/30' : 'border-slate-200'; ?> shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6">
+                    <div class="space-y-1">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-extrabold uppercase tracking-wider text-indigo-600">Mandatory Account Security Policy</span>
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase <?php echo $forceMerchantSec ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'; ?>">
+                                <?php echo $forceMerchantSec ? 'Enforced Globally' : 'Optional / Per-Merchant'; ?>
+                            </span>
+                        </div>
+                        <h3 class="text-lg font-bold text-slate-900">Force Security PIN + Google Auth / Email OTP Setup for All Merchants</h3>
+                        <p class="text-xs text-slate-500 max-w-2xl leading-relaxed">
+                            When enabled, any merchant who has not configured their 4-digit Security PIN + 2FA cannot perform portal functions, make changes, or run API calls until setup is completed. Merchants who have completed setup continue receiving website payments without interruption.
+                        </p>
+                    </div>
+                    <form method="POST" class="shrink-0">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                        <input type="hidden" name="action" value="toggle_force_merchant_security">
+                        <input type="hidden" name="enable" value="<?php echo $forceMerchantSec ? '0' : '1'; ?>">
+                        <button type="submit" class="px-6 py-3.5 rounded-xl font-bold text-sm transition-all <?php echo $forceMerchantSec ? 'bg-slate-900 text-white hover:bg-slate-800' : 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-lg shadow-indigo-600/20'; ?>">
+                            <?php echo $forceMerchantSec ? 'Turn OFF Global Forced Setup' : 'Force PIN + 2FA Setup for All Merchants'; ?>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Per-Merchant API & Payout API Access Controls -->
                 <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
                     <div class="px-6 py-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                         <div>
-                            <h3 class="font-bold text-slate-900">Per-Merchant API Access Control</h3>
-                            <p class="text-xs text-slate-500">Disable API access or rotate compromised API keys for individual merchants without suspending their dashboard login.</p>
+                            <h3 class="font-bold text-slate-900">Per-Merchant API, Payout API &amp; Security Gate Control</h3>
+                            <p class="text-xs text-slate-500">Disable Payout via API per merchant (keeping website payment collection active), toggle full API access, force PIN+2FA setup, or rotate keys.</p>
                         </div>
                         <span class="text-xs font-bold text-slate-400"><?php echo count($merchants); ?> Merchant(s)</span>
                     </div>
@@ -233,52 +282,77 @@ include '../includes/dashboard-head.php';
                             <thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                                 <tr>
                                     <th class="px-6 py-3.5">Merchant</th>
-                                    <th class="px-6 py-3.5">KYC / Account</th>
-                                    <th class="px-6 py-3.5">API Status</th>
-                                    <th class="px-6 py-3.5">Last Key Rotation</th>
-                                    <th class="px-6 py-3.5 text-right">Actions</th>
+                                    <th class="px-6 py-3.5">Security PIN + 2FA</th>
+                                    <th class="px-6 py-3.5">Payment API</th>
+                                    <th class="px-6 py-3.5">Payout via API</th>
+                                    <th class="px-6 py-3.5 text-right">Controls</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100 text-sm">
                                 <?php foreach ($merchants as $m): ?>
-                                    <?php $mApiOn = ((int)$m['api_access_enabled'] === 1); ?>
+                                    <?php
+                                        $mApiOn = ((int)$m['api_access_enabled'] === 1);
+                                        $mPayoutApiOn = ((int)$m['payout_api_enabled'] === 1);
+                                        $mSecReady = has_completed_security_setup($m);
+                                        $mForceSec = ((int)$m['force_security_setup'] === 1);
+                                    ?>
                                     <tr class="hover:bg-slate-50/60">
                                         <td class="px-6 py-4">
                                             <div class="font-bold text-slate-900"><?php echo htmlspecialchars((string)($m['business_name'] ?: 'Merchant #' . $m['id']), ENT_QUOTES, 'UTF-8'); ?></div>
                                             <div class="text-xs text-slate-500"><?php echo htmlspecialchars((string)$m['email'], ENT_QUOTES, 'UTF-8'); ?></div>
                                         </td>
                                         <td class="px-6 py-4 text-xs">
-                                            <span class="px-2 py-0.5 rounded-full font-bold <?php echo (int)$m['is_kyc_verified'] === 1 ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'; ?>">
-                                                <?php echo (int)$m['is_kyc_verified'] === 1 ? 'KYC Verified' : 'Unverified'; ?>
+                                            <span class="px-2.5 py-0.5 rounded-full font-bold <?php echo $mSecReady ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'; ?>">
+                                                <?php echo $mSecReady ? 'PIN + 2FA Ready' : 'Not Configured'; ?>
                                             </span>
-                                            <?php if (!empty($m['is_suspended'])): ?>
-                                                <span class="ml-1 px-2 py-0.5 rounded-full font-bold bg-rose-100 text-rose-700">Suspended</span>
+                                            <?php if ($forceMerchantSec || $mForceSec): ?>
+                                                <span class="ml-1 px-2 py-0.5 rounded-full font-bold bg-indigo-100 text-indigo-700">Forced</span>
                                             <?php endif; ?>
                                         </td>
                                         <td class="px-6 py-4">
                                             <span class="px-2.5 py-1 rounded-full text-[11px] font-bold uppercase <?php echo ($mApiOn && $merchantApiEnabled) ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'; ?>">
-                                                <?php echo !$merchantApiEnabled ? 'Blocked (Global OFF)' : ($mApiOn ? 'API Enabled' : 'API Disabled'); ?>
+                                                <?php echo !$merchantApiEnabled ? 'Global OFF' : ($mApiOn ? 'Payments ON' : 'API OFF'); ?>
                                             </span>
                                         </td>
-                                        <td class="px-6 py-4 text-xs text-slate-500">
-                                            <?php echo !empty($m['api_key_rotated_at']) ? htmlspecialchars((string)$m['api_key_rotated_at'], ENT_QUOTES, 'UTF-8') : 'Original'; ?>
+                                        <td class="px-6 py-4">
+                                            <span class="px-2.5 py-1 rounded-full text-[11px] font-bold uppercase <?php echo ($mPayoutApiOn && $payoutApiEnabled) ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' : 'bg-amber-50 text-amber-800 border border-amber-200'; ?>">
+                                                <?php echo !$payoutApiEnabled ? 'Disabled Globally' : ($mPayoutApiOn ? 'Payout API ON' : 'Payout API OFF'); ?>
+                                            </span>
                                         </td>
                                         <td class="px-6 py-4 text-right">
-                                            <div class="inline-flex items-center gap-2">
+                                            <div class="inline-flex flex-wrap justify-end items-center gap-1.5">
+                                                <form method="POST" class="inline">
+                                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                                    <input type="hidden" name="action" value="toggle_merchant_payout_api">
+                                                    <input type="hidden" name="merchant_id" value="<?php echo (int)$m['id']; ?>">
+                                                    <input type="hidden" name="enable" value="<?php echo $mPayoutApiOn ? '0' : '1'; ?>">
+                                                    <button type="submit" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all <?php echo $mPayoutApiOn ? 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100' : 'bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100'; ?>">
+                                                        <?php echo $mPayoutApiOn ? 'Disable Payout API' : 'Allow Payout API'; ?>
+                                                    </button>
+                                                </form>
                                                 <form method="POST" class="inline">
                                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                                                     <input type="hidden" name="action" value="toggle_merchant_api">
                                                     <input type="hidden" name="merchant_id" value="<?php echo (int)$m['id']; ?>">
                                                     <input type="hidden" name="enable" value="<?php echo $mApiOn ? '0' : '1'; ?>">
-                                                    <button type="submit" class="px-3 py-1.5 rounded-xl text-xs font-bold transition-all <?php echo $mApiOn ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100' : 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'; ?>">
+                                                    <button type="submit" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all <?php echo $mApiOn ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100' : 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'; ?>">
                                                         <?php echo $mApiOn ? 'Turn OFF API' : 'Turn ON API'; ?>
+                                                    </button>
+                                                </form>
+                                                <form method="POST" class="inline">
+                                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                                    <input type="hidden" name="action" value="toggle_merchant_force_setup">
+                                                    <input type="hidden" name="merchant_id" value="<?php echo (int)$m['id']; ?>">
+                                                    <input type="hidden" name="enable" value="<?php echo $mForceSec ? '0' : '1'; ?>">
+                                                    <button type="submit" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-all">
+                                                        <?php echo $mForceSec ? 'Unforce Setup' : 'Force PIN+2FA'; ?>
                                                     </button>
                                                 </form>
                                                 <form method="POST" class="inline" onsubmit="return confirm('Revoke and rotate all Live and Test API keys for this merchant immediately?');">
                                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                                                     <input type="hidden" name="action" value="rotate_merchant_keys">
                                                     <input type="hidden" name="merchant_id" value="<?php echo (int)$m['id']; ?>">
-                                                    <button type="submit" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition-all">
+                                                    <button type="submit" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-900 text-white hover:bg-slate-800 transition-all">
                                                         Revoke Keys
                                                     </button>
                                                 </form>

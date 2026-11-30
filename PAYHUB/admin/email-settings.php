@@ -31,16 +31,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         if ($invalidAdminEmail) {
             $error_msg = 'Enter a valid Admin Notification Email address (separate multiple addresses with commas).';
         } else {
-            $keys = ['smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from', 'admin_email'];
+            $keys = ['smtp_host', 'smtp_port', 'smtp_user', 'smtp_from', 'admin_email'];
             foreach ($keys as $key) {
                 $val = trim((string)($_POST[$key] ?? ''));
-                if ($key === 'smtp_pass') {
-                    $val = (string)($_POST[$key] ?? '');
-                }
-                $stmt = $db->prepare("INSERT INTO config (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
-                $stmt->execute([$key, $val]);
+                setConfig($key, $val);
             }
-            $success_msg = 'Email and admin notification settings updated successfully.';
+            $newSmtpPass = (string)($_POST['smtp_pass'] ?? '');
+            if ($newSmtpPass !== '') {
+                setConfig('smtp_pass', $newSmtpPass);
+            }
+            log_security_event('admin_smtp_updated', 'Admin updated SMTP and notification email configuration.', 'warning', (int)$user['id']);
+            $success_msg = 'Email and admin notification settings updated securely (SMTP password encrypted at rest).';
         }
     }
 }
@@ -100,8 +101,8 @@ include '../includes/dashboard-head.php';
                             <input type="text" name="smtp_user" value="<?php echo htmlspecialchars((string)getConfig('smtp_user'), ENT_QUOTES, 'UTF-8'); ?>" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/20">
                         </div>
                         <div>
-                            <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Password</label>
-                            <input type="password" name="smtp_pass" value="<?php echo htmlspecialchars((string)getConfig('smtp_pass'), ENT_QUOTES, 'UTF-8'); ?>" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/20">
+                            <label class="block text-xs font-bold text-slate-500 uppercase mb-2">SMTP Password (Vault Encrypted)</label>
+                            <input type="password" name="smtp_pass" value="" autocomplete="new-password" placeholder="<?php echo getConfig('smtp_pass') !== '' ? '•••••••••••••••• (saved in vault — leave blank to keep)' : 'Enter SMTP password'; ?>" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/20">
                         </div>
                     </div>
                     <div>

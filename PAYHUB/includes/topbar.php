@@ -132,3 +132,4 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         Test mode reporting &mdash; the figures below are sandbox transactions only and are not part of live GTV
     </div>
 <?php endif; ?>
+<?php include_once __DIR__ . '/stepup-modal.php'; ?>

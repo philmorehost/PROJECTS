@@ -1,5 +1,8 @@
 <?php
 // php-version/includes/functions.php
+require_once __DIR__ . "/crypto-vault.php";
+require_once __DIR__ . "/antimalware.php";
+require_once __DIR__ . "/security-firewall.php";
 require_once __DIR__ . "/webhook-signing.php";
 require_once __DIR__ . "/webhook-initial.php";
 require_once __DIR__ . "/debug-log.php";
@@ -67,7 +70,7 @@ function ensure_critical_tables() {
     if (!isInstalled()) return;
 
     // Quick version check to avoid redundant DB calls on every request
-    $version = '1.2.5';
+    $version = '1.3.0';
     if (getConfig('sys_db_version') === $version) return;
 
     try {
@@ -92,7 +95,9 @@ function ensure_critical_tables() {
             'otp_codes' => "CREATE TABLE IF NOT EXISTS otp_codes (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(255) NOT NULL, otp_code VARCHAR(6) NOT NULL, purpose VARCHAR(64) NOT NULL, expires_at DATETIME NOT NULL, used TINYINT DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_email_purpose (email, purpose)) ENGINE=InnoDB",
             'password_reset_tokens' => "CREATE TABLE IF NOT EXISTS password_reset_tokens (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE, expires_at DATETIME NOT NULL, used TINYINT DEFAULT 0, ip_address VARCHAR(64) DEFAULT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_user_expires (user_id, expires_at)) ENGINE=InnoDB",
             'security_audit_logs' => "CREATE TABLE IF NOT EXISTS security_audit_logs (id INT AUTO_INCREMENT PRIMARY KEY, actor_user_id INT DEFAULT NULL, event_type VARCHAR(64) NOT NULL, severity VARCHAR(16) DEFAULT 'info', ip_address VARCHAR(64) DEFAULT NULL, user_agent VARCHAR(255) DEFAULT NULL, details TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX idx_event_created (event_type, created_at)) ENGINE=InnoDB",
-            'security_rate_limits' => "CREATE TABLE IF NOT EXISTS security_rate_limits (id INT AUTO_INCREMENT PRIMARY KEY, scope VARCHAR(64) NOT NULL, identifier VARCHAR(255) NOT NULL, ip_address VARCHAR(64) NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_scope_ident (scope, identifier, created_at), INDEX idx_scope_ip (scope, ip_address, created_at)) ENGINE=InnoDB"
+            'security_rate_limits' => "CREATE TABLE IF NOT EXISTS security_rate_limits (id INT AUTO_INCREMENT PRIMARY KEY, scope VARCHAR(64) NOT NULL, identifier VARCHAR(255) NOT NULL, ip_address VARCHAR(64) NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_scope_ident (scope, identifier, created_at), INDEX idx_scope_ip (scope, ip_address, created_at)) ENGINE=InnoDB",
+            'security_blocks' => "CREATE TABLE IF NOT EXISTS security_blocks (id INT AUTO_INCREMENT PRIMARY KEY, block_type VARCHAR(16) NOT NULL, target_value VARCHAR(255) NOT NULL, reason VARCHAR(255) NOT NULL, threat_score INT DEFAULT 100, hit_count INT DEFAULT 1, sample_ips TEXT DEFAULT NULL, device_hash VARCHAR(64) DEFAULT NULL, is_active TINYINT DEFAULT 1, expires_at DATETIME DEFAULT NULL, unblocked_by INT DEFAULT NULL, unblocked_at DATETIME DEFAULT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, INDEX idx_active_type (is_active, block_type), INDEX idx_target (target_value)) ENGINE=InnoDB",
+            'security_device_sightings' => "CREATE TABLE IF NOT EXISTS security_device_sightings (id BIGINT AUTO_INCREMENT PRIMARY KEY, device_hash VARCHAR(64) NOT NULL, ip_address VARCHAR(64) NOT NULL, subnet_pool VARCHAR(64) NOT NULL, user_id INT DEFAULT NULL, event_type VARCHAR(64) NOT NULL, risk_weight INT NOT NULL DEFAULT 10, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_dev_created (device_hash, created_at), INDEX idx_pool_created (subnet_pool, created_at), INDEX idx_ip_created (ip_address, created_at)) ENGINE=InnoDB"
         ];
         foreach ($essential_tables as $sql) { $db->exec($sql); }
 
@@ -146,9 +151,15 @@ function ensure_critical_tables() {
                 'settlement_currency' => "VARCHAR(10) DEFAULT 'NGN'",
                 'require_payout_review' => "TINYINT DEFAULT 1",
                 'api_access_enabled' => "TINYINT DEFAULT 1",
+                'payout_api_enabled' => "TINYINT DEFAULT 0",
+                'email_otp_2fa_enabled' => "TINYINT DEFAULT 0",
+                'force_security_setup' => "TINYINT DEFAULT 0",
                 'api_key_rotated_at' => "DATETIME DEFAULT NULL",
-                'test_public_key' => "VARCHAR(255)",
-                'test_secret_key' => "VARCHAR(255)"
+                'api_allowed_ips' => "TEXT DEFAULT NULL",
+                'secret_key_hash' => "CHAR(64) DEFAULT NULL",
+                'test_secret_key_hash' => "CHAR(64) DEFAULT NULL",
+                'test_public_key' => "VARCHAR(512)",
+                'test_secret_key' => "VARCHAR(512)"
             ],
             'transactions' => [
                 'customer_email' => "VARCHAR(255)",
@@ -276,22 +287,61 @@ function ensure_critical_tables() {
             error_log("Support Schema Fix Error: " . $e->getMessage());
         }
 
-        // Seed safe security defaults and heal any merchant rows missing live/test API keys
+        // Seed safe security defaults, widen secret_key columns for AES-256-GCM ciphertext, and encrypt secrets at rest
+        try {
+            $db->exec("ALTER TABLE users MODIFY COLUMN secret_key VARCHAR(512) NULL, MODIFY COLUMN test_secret_key VARCHAR(512) NULL");
+        } catch (\Throwable $e) {}
+
         try {
             $db->exec("INSERT IGNORE INTO config (`key`, `value`) VALUES
                 ('global_payout_review', '1'),
                 ('merchant_api_enabled', '1'),
-                ('payout_api_enabled', '1'),
+                ('payout_api_enabled', '0'),
+                ('force_merchant_security_setup', '0'),
                 ('allow_custom_api_payout_bank', '0'),
                 ('max_single_payout_amount', '50000000')");
-            $missingKeyRows = $db->query("SELECT id, public_key, secret_key, test_public_key, test_secret_key FROM users WHERE role = 'merchant' AND (secret_key IS NULL OR secret_key = '' OR test_secret_key IS NULL OR test_secret_key = '')")->fetchAll(PDO::FETCH_ASSOC);
-            foreach ($missingKeyRows as $mkRow) {
-                $pk = !empty($mkRow['public_key']) ? $mkRow['public_key'] : ('pk_live_' . bin2hex(random_bytes(16)));
-                $sk = !empty($mkRow['secret_key']) ? $mkRow['secret_key'] : ('sk_live_' . bin2hex(random_bytes(16)));
-                $tpk = !empty($mkRow['test_public_key']) ? $mkRow['test_public_key'] : ('pk_test_' . bin2hex(random_bytes(16)));
-                $tsk = !empty($mkRow['test_secret_key']) ? $mkRow['test_secret_key'] : ('sk_test_' . bin2hex(random_bytes(16)));
-                $db->prepare("UPDATE users SET public_key = ?, secret_key = ?, test_public_key = ?, test_secret_key = ? WHERE id = ?")
-                   ->execute([$pk, $sk, $tpk, $tsk, (int)$mkRow['id']]);
+
+            // Encrypt platform gateway & SMTP secrets at rest in config
+            foreach (['paystack_secret_key', 'paystack_test_secret_key', 'smtp_pass'] as $secCfgKey) {
+                $cfgRow = $db->prepare("SELECT `value` FROM config WHERE `key` = ? LIMIT 1");
+                $cfgRow->execute([$secCfgKey]);
+                $rawCfgVal = $cfgRow->fetchColumn();
+                if (is_string($rawCfgVal) && $rawCfgVal !== '' && !payhub_is_encrypted_secret($rawCfgVal)) {
+                    $db->prepare("UPDATE config SET `value` = ? WHERE `key` = ?")
+                       ->execute([payhub_encrypt_secret($rawCfgVal), $secCfgKey]);
+                }
+            }
+
+            // Heal missing merchant API keys, populate SHA-256 blind indexes, and encrypt merchant secret keys at rest
+            $mRows = $db->query("SELECT id, public_key, secret_key, test_public_key, test_secret_key, secret_key_hash, test_secret_key_hash FROM users WHERE role = 'merchant'")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($mRows as $mkRow) {
+                $pk = !empty($mkRow['public_key']) ? (string)$mkRow['public_key'] : ('pk_live_' . bin2hex(random_bytes(16)));
+                $plainSk = !empty($mkRow['secret_key']) ? payhub_decrypt_secret((string)$mkRow['secret_key']) : ('sk_live_' . bin2hex(random_bytes(16)));
+                if ($plainSk === '') {
+                    $plainSk = 'sk_live_' . bin2hex(random_bytes(16));
+                }
+                $tpk = !empty($mkRow['test_public_key']) ? (string)$mkRow['test_public_key'] : ('pk_test_' . bin2hex(random_bytes(16)));
+                $plainTsk = !empty($mkRow['test_secret_key']) ? payhub_decrypt_secret((string)$mkRow['test_secret_key']) : ('sk_test_' . bin2hex(random_bytes(16)));
+                if ($plainTsk === '') {
+                    $plainTsk = 'sk_test_' . bin2hex(random_bytes(16));
+                }
+
+                $skHash = hash('sha256', $plainSk);
+                $tskHash = hash('sha256', $plainTsk);
+                $encSk = payhub_encrypt_secret($plainSk);
+                $encTsk = payhub_encrypt_secret($plainTsk);
+
+                if (
+                    $pk !== (string)($mkRow['public_key'] ?? '')
+                    || $tpk !== (string)($mkRow['test_public_key'] ?? '')
+                    || !payhub_is_encrypted_secret((string)($mkRow['secret_key'] ?? ''))
+                    || !payhub_is_encrypted_secret((string)($mkRow['test_secret_key'] ?? ''))
+                    || ($mkRow['secret_key_hash'] ?? '') !== $skHash
+                    || ($mkRow['test_secret_key_hash'] ?? '') !== $tskHash
+                ) {
+                    $db->prepare("UPDATE users SET public_key = ?, secret_key = ?, secret_key_hash = ?, test_public_key = ?, test_secret_key = ?, test_secret_key_hash = ? WHERE id = ?")
+                       ->execute([$pk, $encSk, $skHash, $tpk, $encTsk, $tskHash, (int)$mkRow['id']]);
+                }
             }
         } catch (\Throwable $e) {
             error_log("[PayHub] Security defaults migration warning: " . $e->getMessage());
@@ -431,11 +481,21 @@ function requireCompliance() {
     if (!$user) {
         redirect(BASE_URL . 'login.php');
     }
+
+    $current_page = basename($_SERVER['PHP_SELF'] ?? '');
+
+    // Mandatory Security PIN + 2FA Setup Gate (takes precedence over everything when forced by Admin)
+    if (merchant_security_setup_forced($user) && !has_completed_security_setup($user)) {
+        if (!in_array($current_page, ['security.php', 'logout.php'], true)) {
+            $_SESSION['security_setup_notice'] = 'Mandatory Security Upgrade: Configure your 4-digit Security PIN and Google Authenticator / Email OTP 2FA to unlock your account and API.';
+            redirect(BASE_URL . 'merchant/security.php?setup_required=1');
+        }
+        return;
+    }
     
     // If merchant is not approved (is_kyc_verified != 1)
     if ((int)$user['is_kyc_verified'] !== 1) {
-        $current_page = basename($_SERVER['PHP_SELF']);
-        $allowed_pages = ['compliance.php', 'tickets.php', 'logout.php'];
+        $allowed_pages = ['compliance.php', 'security.php', 'tickets.php', 'logout.php'];
         
         if (!in_array($current_page, $allowed_pages)) {
             $_SESSION['compliance_notice'] = "Mandatory Compliance Required: Please complete your verification to access full portal features.";
@@ -709,16 +769,72 @@ function verify_csrf_token($token) {
         && hash_equals($_SESSION['csrf_token'], $token);
 }
 
+function payhub_is_secret_config_key(string $key): bool {
+    return in_array(strtolower(trim($key)), [
+        'paystack_secret_key',
+        'paystack_test_secret_key',
+        'smtp_pass',
+        'smtp_password',
+    ], true);
+}
+
 function getConfig($key, $default = '') {
     try {
         $db = Database::connect();
         $stmt = $db->prepare("SELECT `value` FROM config WHERE `key` = ?");
         $stmt->execute([$key]);
         $row = $stmt->fetch();
-        return $row ? $row['value'] : $default;
+        if (!$row) {
+            return $default;
+        }
+        $val = (string)($row['value'] ?? '');
+        if ($val !== '' && (payhub_is_secret_config_key((string)$key) || payhub_is_encrypted_secret($val))) {
+            return payhub_decrypt_secret($val);
+        }
+        return $val;
     } catch (\Throwable $e) {
         return $default;
     }
+}
+
+function setConfig(string $key, ?string $value): bool {
+    try {
+        $db = Database::connect();
+        $storeVal = (string)($value ?? '');
+        if ($storeVal !== '' && payhub_is_secret_config_key($key)) {
+            $storeVal = payhub_encrypt_secret($storeVal);
+        }
+        $stmt = $db->prepare("INSERT INTO config (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
+        return $stmt->execute([$key, $storeVal]);
+    } catch (\Throwable $e) {
+        error_log("setConfig error [{$key}]: " . $e->getMessage());
+        return false;
+    }
+}
+
+/**
+ * Generates and stores encrypted + SHA-256 indexed live & test API keys for a merchant account.
+ */
+function rotate_merchant_api_keys_encrypted(int $merchantId, ?PDO $db = null): array {
+    $db = $db ?? Database::connect();
+    $pk = generateApiKey('pk_live_');
+    $sk = generateApiKey('sk_live_');
+    $tpk = generateApiKey('pk_test_');
+    $tsk = generateApiKey('sk_test_');
+    $encSk = payhub_encrypt_secret($sk);
+    $encTsk = payhub_encrypt_secret($tsk);
+    $skHash = hash('sha256', $sk);
+    $tskHash = hash('sha256', $tsk);
+
+    $stmt = $db->prepare("UPDATE users SET public_key = ?, secret_key = ?, secret_key_hash = ?, test_public_key = ?, test_secret_key = ?, test_secret_key_hash = ?, api_key_rotated_at = NOW() WHERE id = ? AND role = 'merchant'");
+    $stmt->execute([$pk, $encSk, $skHash, $tpk, $encTsk, $tskHash, $merchantId]);
+
+    return [
+        'public_key' => $pk,
+        'secret_key' => $sk,
+        'test_public_key' => $tpk,
+        'test_secret_key' => $tsk,
+    ];
 }
 
 /** Store cron heartbeats in the database so the admin can verify execution. */
@@ -948,11 +1064,21 @@ function paystack_call($endpoint, $method = 'GET', $data = [], $is_test = null) 
 
     if ($response === false) return ['status' => false, 'message' => 'CURL error'];
 
-    // Log the API call
+    // Log the API call with sensitive gateway/token fields scrubbed
     try {
         $db = Database::connect();
+        $scrubbedReq = $data;
+        if (is_array($scrubbedReq)) {
+            foreach (['otp', 'pin', 'secret_key', 'authorization', 'account_number'] as $sensField) {
+                if (isset($scrubbedReq[$sensField]) && is_string($scrubbedReq[$sensField])) {
+                    $scrubbedReq[$sensField] = '[REDACTED]';
+                }
+            }
+        }
+        $safeResp = preg_replace('/("authorization_code"\s*:\s*")[^"]+(")/i', '$1[REDACTED]$2', (string)$response);
+        $safeResp = preg_replace('/(sk_(?:live|test)_[A-Za-z0-9]+)/', '[REDACTED_KEY]', (string)$safeResp);
         $stmt = $db->prepare("INSERT INTO api_logs (endpoint, method, payload, response, status_code) VALUES (?, ?, ?, ?, ?)");
-        $stmt->execute([$endpoint, $method, json_encode($data), $response, (int)$http_code]);
+        $stmt->execute([$endpoint, $method, json_encode($scrubbedReq), $safeResp, (int)$http_code]);
     } catch (\Throwable $t) {}
 
     $result = json_decode($response, true);
@@ -2556,6 +2682,138 @@ function log_security_event(string $eventType, string $details, string $severity
     } catch (\Throwable $e) {
         error_log("Security Audit Log Error: " . $e->getMessage());
     }
+
+    // Feed attack/failure signals into the Automated IP + Computer System + IP-Pool Firewall
+    if (function_exists('payhub_record_threat_signal')) {
+        if ($severity === 'critical') {
+            payhub_record_threat_signal($eventType, $details, 120, $actorUserId);
+        } elseif ($severity === 'warning' && preg_match('/(failed|invalid|malicious|malware|brute|takeover|csrf|exploit|unauthorized)/i', $eventType)) {
+            payhub_record_threat_signal($eventType, $details, 20, $actorUserId);
+        }
+    }
+}
+
+/**
+ * Returns true if the user has configured BOTH a 4-digit Security PIN AND a second factor
+ * (Google Authenticator TOTP or verified Email OTP 2FA).
+ */
+function has_completed_security_setup(array $user): bool {
+    if (empty($user['security_pin'])) {
+        return false;
+    }
+    $hasTotp = !empty($user['two_factor_enabled']) && !empty($user['two_factor_secret']);
+    $hasEmailOtp = !empty($user['email_otp_2fa_enabled']);
+    return $hasTotp || $hasEmailOtp;
+}
+
+/**
+ * Returns true when mandatory Security PIN + 2FA setup is enforced globally or specifically on this merchant.
+ */
+function merchant_security_setup_forced(array $merchant): bool {
+    if (($merchant['role'] ?? 'merchant') !== 'merchant') {
+        return false;
+    }
+    return getConfig('force_merchant_security_setup', '0') === '1'
+        || (int)($merchant['force_security_setup'] ?? 0) === 1;
+}
+
+/**
+ * Unified Step-Up Security Verification for ALL Merchant & Admin actions:
+ * Verifies 4-digit Security PIN + (6-digit Google Authenticator TOTP OR 6-digit Email OTP).
+ * Set $requireTotpOnly = true for ultra-critical admin operations like live payout disbursement.
+ */
+function verify_user_stepup(array $user, string $pin, ?string $code = null, bool $requireTotpOnly = false): array {
+    $userId = (int)($user['id'] ?? 0);
+    $email = strtolower(trim((string)($user['email'] ?? '')));
+    $pin = trim($pin);
+    $cleanCode = preg_replace('/\s+/', '', (string)$code);
+
+    // Same-request idempotence: if the central portal guard already verified this exact (user, pin, code) in this HTTP request, avoid double-consuming single-use codes
+    $prev = $GLOBALS['__payhub_stepup_verified_request'] ?? null;
+    if (
+        is_array($prev)
+        && (int)($prev['user_id'] ?? 0) === $userId
+        && hash_equals((string)($prev['pin'] ?? ''), $pin)
+        && hash_equals((string)($prev['code'] ?? ''), $cleanCode)
+        && (!$requireTotpOnly || ($prev['method'] ?? '') === 'totp')
+    ) {
+        return ['ok' => true, 'error' => '', 'method' => $prev['method'] ?? 'totp'];
+    }
+
+    if (payout_approval_locked_out($email)) {
+        return ['ok' => false, 'error' => 'Too many failed security verification attempts. Please wait 15 minutes before trying again.'];
+    }
+
+    if (empty($user['security_pin'])) {
+        $setupPath = (($user['role'] ?? '') === 'admin') ? 'Admin Security Settings' : 'Merchant Security Center';
+        return ['ok' => false, 'error' => "Configure your 4-digit Security PIN in {$setupPath} before performing actions."];
+    }
+
+    if (!preg_match('/^\d{4}$/', $pin) || !password_verify($pin, (string)$user['security_pin'])) {
+        record_payout_approval_failure($email);
+        $ev = (($user['role'] ?? '') === 'admin') ? 'admin_stepup_failed' : 'user_stepup_failed';
+        log_security_event($ev, 'Invalid 4-digit Security PIN entered during action step-up.', 'warning', $userId);
+        return ['ok' => false, 'error' => 'Invalid 4-digit Security PIN.'];
+    }
+
+    $hasTotp = !empty($user['two_factor_enabled']) && !empty($user['two_factor_secret']);
+    if ($requireTotpOnly && !$hasTotp) {
+        return ['ok' => false, 'error' => 'Google Authenticator 2FA is mandatory for this action. Enable Google Authenticator in Security Settings first.'];
+    }
+
+    if (!preg_match('/^\d{6}$/', $cleanCode)) {
+        record_payout_approval_failure($email);
+        return ['ok' => false, 'error' => 'Enter a valid 6-digit Google Authenticator or Email OTP code.'];
+    }
+
+    $verifiedMethod = '';
+
+    // 1. Try Google Authenticator TOTP if enabled on the account
+    if ($hasTotp) {
+        require_once __DIR__ . '/totp.php';
+        $replaySlot = (int)floor(time() / 30);
+        $lastUsed = $_SESSION['last_used_stepup_totp_' . $userId] ?? null;
+        if (is_array($lastUsed) && ($lastUsed['code'] ?? '') === $cleanCode && (int)($lastUsed['slot'] ?? 0) >= ($replaySlot - 1)) {
+            if ($requireTotpOnly) {
+                record_payout_approval_failure($email);
+                return ['ok' => false, 'error' => 'This Google Authenticator code was just used. Wait for the next 6-digit code and try again.'];
+            }
+        } elseif (TOTP::verifyCode((string)$user['two_factor_secret'], $cleanCode)) {
+            $_SESSION['last_used_stepup_totp_' . $userId] = ['code' => $cleanCode, 'slot' => $replaySlot];
+            $verifiedMethod = 'totp';
+        }
+    }
+
+    // 2. Try Email OTP when TOTP wasn't used and $requireTotpOnly is false
+    if ($verifiedMethod === '' && !$requireTotpOnly) {
+        foreach (['action_stepup', 'merchant_payout_request', 'merchant_settings_change'] as $otpPurpose) {
+            if (verify_otp((string)$user['email'], $cleanCode, $otpPurpose)) {
+                $verifiedMethod = 'email_otp';
+                break;
+            }
+        }
+    }
+
+    if ($verifiedMethod === '') {
+        record_payout_approval_failure($email);
+        $ev = (($user['role'] ?? '') === 'admin') ? 'admin_stepup_failed' : 'user_stepup_failed';
+        log_security_event($ev, 'Invalid or expired 6-digit 2FA / Email OTP code entered during action step-up.', 'warning', $userId);
+        return [
+            'ok' => false,
+            'error' => $requireTotpOnly
+                ? 'Invalid or expired Google Authenticator code.'
+                : 'Invalid or expired 6-digit Google Authenticator / Email OTP verification code.',
+        ];
+    }
+
+    clear_payout_approval_failures($email);
+    $GLOBALS['__payhub_stepup_verified_request'] = [
+        'user_id' => $userId,
+        'pin' => $pin,
+        'code' => $cleanCode,
+        'method' => $verifiedMethod,
+    ];
+    return ['ok' => true, 'error' => '', 'method' => $verifiedMethod];
 }
 
 /**
@@ -2575,62 +2833,27 @@ function validate_strong_password(string $password): ?string {
 }
 
 /**
- * Verifies Admin Security PIN + Google Authenticator TOTP (with replay & brute-force lockout protection).
+ * Verifies Admin Security PIN + Google Authenticator TOTP / Email OTP (delegates to unified verify_user_stepup).
+ * Payout approvals pass $requireTotp = true to strictly enforce Google Authenticator TOTP.
  */
-function verify_admin_stepup(array $adminUser, string $pin, ?string $totpCode = null, bool $requireTotp = true): array {
-    $email = strtolower(trim((string)($adminUser['email'] ?? '')));
-    if (payout_approval_locked_out($email)) {
-        return ['ok' => false, 'error' => 'Too many failed security verification attempts. Please wait 15 minutes before trying again.'];
-    }
-
-    if (empty($adminUser['security_pin'])) {
-        return ['ok' => false, 'error' => 'Configure a 4-digit Security PIN in Admin Security Settings before performing this action.'];
-    }
-
-    $hasTotp = !empty($adminUser['two_factor_enabled']) && !empty($adminUser['two_factor_secret']);
-    if ($requireTotp && !$hasTotp) {
-        return ['ok' => false, 'error' => 'Google Authenticator 2FA is mandatory for this action. Enable Google Authenticator in Admin Security Settings first.'];
-    }
-
-    $pin = trim($pin);
-    if (!preg_match('/^\d{4}$/', $pin) || !password_verify($pin, (string)$adminUser['security_pin'])) {
-        record_payout_approval_failure($email);
-        log_security_event('admin_stepup_failed', 'Invalid Security PIN entered.', 'warning', (int)($adminUser['id'] ?? 0));
-        return ['ok' => false, 'error' => 'Invalid 4-digit Security PIN.'];
-    }
-
-    if ($requireTotp || $hasTotp) {
-        $cleanTotp = preg_replace('/\s+/', '', (string)$totpCode);
-        if (!preg_match('/^\d{6}$/', $cleanTotp)) {
-            record_payout_approval_failure($email);
-            return ['ok' => false, 'error' => 'Enter a valid 6-digit Google Authenticator code.'];
-        }
-        $replaySlot = (int)floor(time() / 30);
-        $lastUsed = $_SESSION['last_used_admin_totp'] ?? null;
-        if (is_array($lastUsed) && ($lastUsed['code'] ?? '') === $cleanTotp && (int)($lastUsed['slot'] ?? 0) >= ($replaySlot - 1)) {
-            record_payout_approval_failure($email);
-            return ['ok' => false, 'error' => 'This Google Authenticator code was just used. Wait for the next 6-digit code and try again.'];
-        }
-        require_once __DIR__ . '/totp.php';
-        if (!TOTP::verifyCode((string)$adminUser['two_factor_secret'], $cleanTotp)) {
-            record_payout_approval_failure($email);
-            log_security_event('admin_stepup_failed', 'Invalid Google Authenticator TOTP code entered.', 'warning', (int)($adminUser['id'] ?? 0));
-            return ['ok' => false, 'error' => 'Invalid or expired Google Authenticator code.'];
-        }
-        $_SESSION['last_used_admin_totp'] = ['code' => $cleanTotp, 'slot' => $replaySlot];
-    }
-
-    clear_payout_approval_failures($email);
-    return ['ok' => true, 'error' => ''];
+function verify_admin_stepup(array $adminUser, string $pin, ?string $totpCode = null, bool $requireTotp = false): array {
+    return verify_user_stepup($adminUser, $pin, $totpCode, $requireTotp);
 }
 
 /**
  * Centralized Merchant API authentication & kill-switch enforcement for all /api/* endpoints.
+ * Payment collection APIs (/api/transaction/*, /api/virtual-accounts.php) require zero extra parameters
+ * from compliant merchants so existing merchant websites continue receiving payments seamlessly.
  */
 function authenticate_merchant_api_request(array $options = []): array {
     $requirePayoutApi = !empty($options['require_payout_api']);
     $allowUnverifiedLive = !empty($options['allow_unverified_live']);
     $ip = getClientIp();
+
+    // 0. Automated IP / CIDR Pool / Computer Device Firewall check
+    if (function_exists('payhub_enforce_firewall')) {
+        payhub_enforce_firewall();
+    }
 
     // 1. Global Merchant API Kill-Switch (Admin controlled)
     if (getConfig('merchant_api_enabled', '1') !== '1') {
@@ -2644,14 +2867,14 @@ function authenticate_merchant_api_request(array $options = []): array {
         exit;
     }
 
-    // 2. Dedicated Payout API Kill-Switch (Admin controlled)
-    if ($requirePayoutApi && getConfig('payout_api_enabled', '1') !== '1') {
-        log_security_event('payout_api_blocked', 'Payout API request rejected because payout_api_enabled is OFF.', 'warning');
+    // 2. Global Payout API Kill-Switch (Admin controlled — never affects payment collection APIs)
+    if ($requirePayoutApi && getConfig('payout_api_enabled', '0') !== '1') {
+        log_security_event('payout_api_blocked', 'Payout API request rejected because global payout_api_enabled is OFF.', 'warning');
         http_response_code(403);
         echo json_encode([
             'status' => false,
             'code' => 'PAYOUT_API_DISABLED',
-            'message' => 'API payout initiation is disabled by platform administration. Request payouts from the Merchant Dashboard.'
+            'message' => 'API payout initiation is disabled globally by platform administration. Request payouts from the Merchant Dashboard.'
         ]);
         exit;
     }
@@ -2680,6 +2903,7 @@ function authenticate_merchant_api_request(array $options = []): array {
 
     if (!preg_match('/^\s*Bearer\s+(sk_(live|test)_[A-Za-z0-9]{20,128})\s*$/', $auth, $matches)) {
         security_rate_limit_record('api_auth_fail', $ip);
+        log_security_event('api_invalid_key', 'Missing or malformed Merchant Bearer token from IP ' . $ip, 'warning');
         http_response_code(401);
         echo json_encode(['status' => false, 'message' => 'Unauthorized: Valid Merchant Secret Key required']);
         exit;
@@ -2688,17 +2912,18 @@ function authenticate_merchant_api_request(array $options = []): array {
     $sk = $matches[1];
     $keyMode = strtolower($matches[2]);
     $isTestKey = ($keyMode === 'test');
+    $skHash = hash('sha256', $sk);
 
-    // 5. Lookup merchant strictly (role='merchant', non-deleted) and verify key with constant-time hash_equals
+    // 5. Lookup merchant via SHA-256 blind index (with legacy fallback) and verify decrypted key via constant-time hash_equals
     $db = Database::connect();
-    $stmt = $db->prepare("SELECT * FROM users WHERE role = 'merchant' AND COALESCE(is_deleted, 0) = 0 AND (secret_key = ? OR test_secret_key = ?) LIMIT 2");
-    $stmt->execute([$sk, $sk]);
+    $stmt = $db->prepare("SELECT * FROM users WHERE role = 'merchant' AND COALESCE(is_deleted, 0) = 0 AND (secret_key_hash = ? OR test_secret_key_hash = ? OR secret_key = ? OR test_secret_key = ?) LIMIT 3");
+    $stmt->execute([$skHash, $skHash, $sk, $sk]);
     $candidates = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
     $merchant = null;
     foreach ($candidates as $cand) {
-        $liveKey = (string)($cand['secret_key'] ?? '');
-        $testKey = (string)($cand['test_secret_key'] ?? '');
+        $liveKey = payhub_decrypt_secret((string)($cand['secret_key'] ?? ''));
+        $testKey = payhub_decrypt_secret((string)($cand['test_secret_key'] ?? ''));
         if (!$isTestKey && $liveKey !== '' && hash_equals($liveKey, $sk)) {
             $merchant = $cand;
             break;
@@ -2717,7 +2942,7 @@ function authenticate_merchant_api_request(array $options = []): array {
         exit;
     }
 
-    // 6. Account suspension & per-merchant API switch enforcement
+    // 6. Account suspension & per-merchant API switches
     if ((int)($merchant['is_suspended'] ?? 0) === 1) {
         http_response_code(403);
         echo json_encode(['status' => false, 'message' => 'Account is suspended']);
@@ -2733,6 +2958,55 @@ function authenticate_merchant_api_request(array $options = []): array {
             'message' => 'API access is disabled for your merchant account. Contact support.'
         ]);
         exit;
+    }
+
+    // 6b. Per-Merchant Payout API Switch (blocks ONLY /api/payout/* while keeping payment collection APIs working)
+    if ($requirePayoutApi && (int)($merchant['payout_api_enabled'] ?? 0) !== 1) {
+        log_security_event('payout_api_blocked_merchant', 'Blocked Payout API call for merchant #' . $merchant['id'] . ' (payout_api_enabled=0)', 'info', (int)$merchant['id']);
+        http_response_code(403);
+        echo json_encode([
+            'status' => false,
+            'code' => 'MERCHANT_PAYOUT_API_DISABLED',
+            'message' => 'Payout via API is disabled for your merchant account. Please initiate payouts from your Merchant Dashboard.'
+        ]);
+        exit;
+    }
+
+    // 6c. Admin-Forced Security PIN + 2FA Setup Gate:
+    //     When forced by Admin and the merchant has NOT set up their Security PIN + Google Auth/Email OTP,
+    //     their API stops working until they complete setup in the Merchant Security Center.
+    //     Once completed, their website's payment-receiving API works seamlessly with zero extra parameters.
+    if (merchant_security_setup_forced($merchant) && !has_completed_security_setup($merchant)) {
+        http_response_code(403);
+        echo json_encode([
+            'status' => false,
+            'code' => 'SECURITY_SETUP_REQUIRED',
+            'message' => 'Action Required: Please sign in to your Merchant Dashboard and complete Security PIN + 2FA setup to reactivate API operations.'
+        ]);
+        exit;
+    }
+
+    // 6d. Optional Per-Merchant Server IP / CIDR Allowlist (when configured by the merchant)
+    $allowedIpsRaw = trim((string)($merchant['api_allowed_ips'] ?? ''));
+    if ($allowedIpsRaw !== '' && !in_array($ip, ['127.0.0.1', '::1'], true)) {
+        $ipAllowed = false;
+        foreach (preg_split('/[\s,;]+/', $allowedIpsRaw) ?: [] as $rule) {
+            $rule = trim($rule);
+            if ($rule !== '' && payhub_ip_in_cidr($ip, $rule)) {
+                $ipAllowed = true;
+                break;
+            }
+        }
+        if (!$ipAllowed) {
+            log_security_event('api_ip_allowlist_blocked', "Blocked API request for merchant #{$merchant['id']} from non-allowlisted IP {$ip}", 'warning', (int)$merchant['id']);
+            http_response_code(403);
+            echo json_encode([
+                'status' => false,
+                'code' => 'API_IP_NOT_ALLOWLISTED',
+                'message' => 'API request denied: server IP is not in your configured API IP allowlist.'
+            ]);
+            exit;
+        }
     }
 
     // 7. Live API keys strictly require KYC verification
@@ -2811,36 +3085,37 @@ function safe_webhook_url(string $url, bool $requireHttps = true): string {
 }
 
 /**
- * Secure file upload helper: enforces finfo real MIME detection, strict canonical extensions,
- * file size limits, and cryptographically random filenames (blocking .php / polyglot RCE).
+ * Secure file upload helper: enforces finfo real MIME detection, deep Antivirus/Antimalware inspection,
+ * Content Disarm & Reconstruction (CDR) pixel re-encoding for images, strict canonical extensions,
+ * file size limits, and cryptographically random filenames (blocking .php / virus / polyglot RCE).
  */
 function secure_upload_file(
     array $file,
     string $destDir,
     string $prefix = 'upload',
     array $allowedMimes = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp', 'application/pdf' => 'pdf'],
-    int $maxBytes = 5242880
-): array {
+    int $maxBytes = 5242880,
+    ?string &$errorOut = null
+): ?string {
+    $errorOut = null;
     if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-        return ['ok' => false, 'error' => 'File upload failed or no file was selected.'];
+        $errorOut = 'File upload failed or no file was selected.';
+        return null;
     }
     $size = (int)($file['size'] ?? 0);
     if ($size <= 0 || $size > $maxBytes) {
         $mb = round($maxBytes / 1048576, 1);
-        return ['ok' => false, 'error' => "File size must be between 1 byte and {$mb} MB."];
+        $errorOut = "File size must be between 1 byte and {$mb} MB.";
+        return null;
     }
 
     $tmpPath = (string)($file['tmp_name'] ?? '');
     if ($tmpPath === '' || !is_file($tmpPath) || (PHP_SAPI !== 'cli' && !is_uploaded_file($tmpPath))) {
-        return ['ok' => false, 'error' => 'Invalid uploaded file stream.'];
+        $errorOut = 'Invalid uploaded file stream.';
+        return null;
     }
 
     $origName = (string)($file['name'] ?? '');
-    if (preg_match('/\.(php\d*|phtml|phar|cgi|pl|py|sh|asp|aspx|jsp|htaccess|shtml)(\.|$)/i', $origName)) {
-        log_security_event('malicious_upload_blocked', 'Blocked executable upload filename: ' . $origName, 'critical');
-        return ['ok' => false, 'error' => 'Executable file types are strictly prohibited.'];
-    }
-
     $mime = '';
     if (function_exists('finfo_open')) {
         $finfo = finfo_open(FILEINFO_MIME_TYPE);
@@ -2852,28 +3127,42 @@ function secure_upload_file(
     if ($mime === '' && function_exists('mime_content_type')) {
         $mime = strtolower((string)@mime_content_type($tmpPath));
     }
-
-    if (!isset($allowedMimes[$mime])) {
-        return ['ok' => false, 'error' => 'Unsupported or unsafe file format (' . htmlspecialchars($mime ?: 'unknown', ENT_QUOTES, 'UTF-8') . ').'];
+    if ($mime === 'image/jpg') {
+        $mime = 'image/jpeg';
     }
 
-    // Extra validation for raster images
+    if (!isset($allowedMimes[$mime])) {
+        @unlink($tmpPath);
+        $errorOut = 'Unsupported or unsafe file format (' . htmlspecialchars($mime ?: 'unknown', ENT_QUOTES, 'UTF-8') . ').';
+        return null;
+    }
+
+    // Deep Server-Side Antivirus / Antimalware Scan BEFORE writing to disk
+    $avScan = payhub_antimalware_scan_file($tmpPath, $mime, $origName);
+    if (!$avScan['clean']) {
+        @unlink($tmpPath);
+        log_security_event(
+            'malware_upload_blocked',
+            'Antivirus blocked infected upload (' . $avScan['signature'] . ') in "' . substr($origName, 0, 120) . '": ' . $avScan['reason'],
+            'critical'
+        );
+        $errorOut = $avScan['reason'];
+        return null;
+    }
+
+    // Extra structural validation for raster images
     if (strpos($mime, 'image/') === 0 && function_exists('getimagesize')) {
         $imgInfo = @getimagesize($tmpPath);
         if (!$imgInfo || empty($imgInfo[0]) || empty($imgInfo[1])) {
-            return ['ok' => false, 'error' => 'Uploaded file is not a valid image.'];
+            @unlink($tmpPath);
+            $errorOut = 'Uploaded file is not a valid image.';
+            return null;
         }
     }
 
-    // Reject embedded PHP tags inside uploaded file head
-    $headChunk = (string)@file_get_contents($tmpPath, false, null, 0, 4096);
-    if (stripos($headChunk, '<?php') !== false || stripos($headChunk, '<?=') !== false || stripos($headChunk, '<script') !== false) {
-        log_security_event('malicious_upload_blocked', 'Blocked file containing embedded script tags: ' . $origName, 'critical');
-        return ['ok' => false, 'error' => 'File rejected by security scanner.'];
-    }
-
     if (!is_dir($destDir) && !@mkdir($destDir, 0755, true)) {
-        return ['ok' => false, 'error' => 'Upload storage directory is unavailable.'];
+        $errorOut = 'Upload storage directory is unavailable.';
+        return null;
     }
 
     $safePrefix = preg_replace('/[^A-Za-z0-9_-]/', '', $prefix) ?: 'file';
@@ -2881,21 +3170,22 @@ function secure_upload_file(
     $filename = $safePrefix . '_' . bin2hex(random_bytes(12)) . '.' . $ext;
     $targetPath = rtrim($destDir, '/\\') . '/' . $filename;
 
-    $moved = (PHP_SAPI === 'cli' && !is_uploaded_file($tmpPath))
-        ? @copy($tmpPath, $targetPath)
-        : @move_uploaded_file($tmpPath, $targetPath);
+    // Content Disarm & Reconstruction (CDR) for images strips 100% of EXIF, metadata chunks, and steganographic trailers
+    if (strpos($mime, 'image/') === 0) {
+        $saved = payhub_reconstruct_clean_image($tmpPath, $targetPath, $mime);
+    } else {
+        $saved = (PHP_SAPI === 'cli' && !is_uploaded_file($tmpPath))
+            ? @copy($tmpPath, $targetPath)
+            : @move_uploaded_file($tmpPath, $targetPath);
+    }
 
-    if (!$moved) {
-        return ['ok' => false, 'error' => 'Could not save uploaded file.'];
+    if (!$saved) {
+        @unlink($tmpPath);
+        $errorOut = 'Could not save uploaded file securely.';
+        return null;
     }
     @chmod($targetPath, 0644);
-
-    return [
-        'ok' => true,
-        'filename' => $filename,
-        'path' => $targetPath,
-        'mime' => $mime,
-    ];
+    return $filename;
 }
 
 function sendEmail($to, $subject, $body, array $options = []) {
@@ -3238,3 +3528,87 @@ function notifySupportTicketAdmins(array $ticketData) {
         return false;
     }
 }
+
+/**
+ * Portal-wide Security Guard:
+ *  1. Enforces the Automated IP / CIDR Pool / Computer Device Firewall on every request.
+ *  2. Enforces Admin-Forced Security PIN + 2FA setup lockdown across ALL merchant pages (even those that don't call requireCompliance).
+ *  3. Enforces Security PIN + Google Authenticator / Email OTP step-up on ALL state-changing POST actions
+ *     across ALL Admin and Merchant portal pages.
+ */
+function payhub_enforce_portal_security_guard(): void {
+    if (PHP_SAPI === 'cli' || !isInstalled()) {
+        return;
+    }
+
+    payhub_enforce_firewall();
+
+    $scriptPath = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? ''));
+    $scriptBase = basename($scriptPath);
+    $isAdminArea = (strpos($scriptPath, '/admin/') !== false);
+    $isMerchantArea = (strpos($scriptPath, '/merchant/') !== false);
+
+    if (!$isAdminArea && !$isMerchantArea) {
+        return;
+    }
+
+    $authUser = getAuthUser();
+    if (!$authUser) {
+        return;
+    }
+
+    $postAction = (string)($_POST['action'] ?? '');
+
+    // Allow impersonating admin to exit back to their admin session cleanly
+    if ($isAdminArea && $scriptBase === 'merchants.php' && $postAction === 'exit_impersonation') {
+        return;
+    }
+
+    // 1. Forced Merchant Security Setup Lockdown:
+    //    Blocks ALL portal navigation & changes until Security PIN + Google Auth / Email OTP are configured.
+    if (($authUser['role'] ?? '') === 'merchant' && merchant_security_setup_forced($authUser) && !has_completed_security_setup($authUser)) {
+        if ($scriptBase !== 'security.php') {
+            $_SESSION['security_setup_notice'] = 'Mandatory Security Upgrade: Configure your 4-digit Security PIN and Google Authenticator / Email OTP 2FA to unlock your account and API.';
+            redirect(BASE_URL . 'merchant/security.php?setup_required=1');
+        }
+    }
+
+    // 2. Universal Step-Up Verification on ALL Admin & Merchant POST Actions
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+        return;
+    }
+
+    // Read-only / OTP-dispatch / initial-enrollment exemptions
+    if ($isAdminArea && $scriptBase === 'reporting-mode.php') {
+        return;
+    }
+    if (in_array($postAction, ['send_payout_otp', 'send_settings_otp', 'send_stepup_otp', 'send_email_2fa_setup_otp'], true)) {
+        return;
+    }
+    if ($scriptBase === 'security.php' && !has_completed_security_setup($authUser)) {
+        return;
+    }
+
+    if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
+        log_security_event('csrf_failed', "Blocked POST with invalid CSRF token on {$scriptBase}", 'warning', (int)$authUser['id']);
+        $GLOBALS['__payhub_stepup_flash_error'] = 'Security session token expired or invalid. Please reload the page and try again.';
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_POST = [];
+        $_FILES = [];
+        return;
+    }
+
+    $pin = trim((string)($_POST['stepup_pin'] ?? ($_POST['security_pin'] ?? '')));
+    $code = trim((string)($_POST['stepup_code'] ?? ($_POST['totp_code'] ?? ($_POST['auth_code'] ?? ($_POST['otp_code'] ?? '')))));
+
+    $stepCheck = verify_user_stepup($authUser, $pin, $code, false);
+    if (!$stepCheck['ok']) {
+        $GLOBALS['__payhub_stepup_flash_error'] = $stepCheck['error'];
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_POST = [];
+        $_FILES = [];
+    }
+}
+
+payhub_enforce_portal_security_guard();
+

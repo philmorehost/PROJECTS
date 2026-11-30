@@ -62,6 +62,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $stmt->execute([$status, $merchantId]);
             log_security_event('merchant_api_toggled', "Admin set api_access_enabled={$status} for merchant #{$merchantId}", 'warning', (int)$user['id']);
             $success_msg = $status ? "Merchant API access enabled." : "Merchant API access turned OFF.";
+        } elseif ($_POST['action'] === 'toggle_payout_api') {
+            $status = (int)($_POST['status'] ?? 0) === 1 ? 1 : 0;
+            $stmt = $db->prepare("UPDATE users SET payout_api_enabled = ? WHERE id = ? AND role = 'merchant'");
+            $stmt->execute([$status, $merchantId]);
+            log_security_event('merchant_payout_api_toggled', "Admin set payout_api_enabled={$status} for merchant #{$merchantId}", 'warning', (int)$user['id']);
+            $success_msg = $status ? "Payout via API enabled for merchant." : "Payout via API disabled for merchant (payment collection API unaffected).";
+        } elseif ($_POST['action'] === 'toggle_force_security_setup') {
+            $status = (int)($_POST['status'] ?? 0) === 1 ? 1 : 0;
+            $stmt = $db->prepare("UPDATE users SET force_security_setup = ? WHERE id = ? AND role = 'merchant'");
+            $stmt->execute([$status, $merchantId]);
+            log_security_event('merchant_force_security_toggled', "Admin set force_security_setup={$status} for merchant #{$merchantId}", 'info', (int)$user['id']);
+            $success_msg = $status ? "Mandatory Security PIN + 2FA setup enforced for merchant." : "Per-merchant mandatory security setup flag cleared.";
         } elseif ($_POST['action'] === 'update_fees') {
             $percent = $_POST['fee_percentage'] === '' ? null : (float)$_POST['fee_percentage'];
             $flat = $_POST['fee_flat'] === '' ? null : (float)$_POST['fee_flat'];
@@ -208,7 +220,11 @@ include '../includes/dashboard-head.php';
             csrf.type = 'hidden'; csrf.name = 'csrf_token'; csrf.value = '<?php echo csrf_token(); ?>';
             form.appendChild(action); form.appendChild(merchantId); form.appendChild(csrf);
             document.body.appendChild(form);
-            form.submit();
+            if (typeof form.requestSubmit === 'function') {
+                form.requestSubmit();
+            } else {
+                form.submit();
+            }
         }
     }">
         <?php include '../includes/topbar.php'; ?>
@@ -305,8 +321,18 @@ include '../includes/dashboard-head.php';
                                                 <input type="hidden" name="action" value="toggle_api_access">
                                                 <input type="hidden" name="merchant_id" value="<?php echo (int)$m['id']; ?>">
                                                 <input type="hidden" name="status" value="<?php echo $apiEnabledRow ? 0 : 1; ?>">
-                                                <button type="submit" class="px-2.5 py-1 rounded-xl text-[10px] font-bold transition-all <?php echo $apiEnabledRow ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'; ?>" title="Toggle Merchant API Access">
+                                                <button type="submit" class="px-2.5 py-1 rounded-xl text-[10px] font-bold transition-all <?php echo $apiEnabledRow ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'; ?>" title="Toggle Merchant Payment API Access">
                                                     <?php echo $apiEnabledRow ? 'API: ON' : 'API: OFF'; ?>
+                                                </button>
+                                            </form>
+                                            <?php $payoutApiRow = ((int)($m['payout_api_enabled'] ?? 0) === 1); ?>
+                                            <form method="POST" class="inline">
+                                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                                <input type="hidden" name="action" value="toggle_payout_api">
+                                                <input type="hidden" name="merchant_id" value="<?php echo (int)$m['id']; ?>">
+                                                <input type="hidden" name="status" value="<?php echo $payoutApiRow ? 0 : 1; ?>">
+                                                <button type="submit" class="px-2.5 py-1 rounded-xl text-[10px] font-bold transition-all <?php echo $payoutApiRow ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-500'; ?>" title="Toggle Payout via API for this merchant">
+                                                    <?php echo $payoutApiRow ? 'Payout API: ON' : 'Payout API: OFF'; ?>
                                                 </button>
                                             </form>
                                         </div>

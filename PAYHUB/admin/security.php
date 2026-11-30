@@ -132,9 +132,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $success = 'Admin password updated and all other active sessions have been revoked.';
                 @sendEmail($user['email'], 'Admin Password Changed', '<p>Your administrator password was just changed and all other active sessions were signed out.</p>');
             }
+        } elseif ($action === 'toggle_force_merchant_security') {
+            $stepPin = trim((string)($_POST['stepup_pin'] ?? ($_POST['security_pin'] ?? '')));
+            $stepCode = trim((string)($_POST['stepup_code'] ?? ($_POST['totp_code'] ?? '')));
+            $stepCheck = verify_admin_stepup($user, $stepPin, $stepCode, false);
+            if (!$stepCheck['ok']) {
+                $error = $stepCheck['error'];
+            } else {
+                $enable = ((string)($_POST['enable'] ?? '0') === '1') ? '1' : '0';
+                setConfig('force_merchant_security_setup', $enable);
+                log_security_event('force_merchant_security_toggled', 'Admin set force_merchant_security_setup=' . $enable, 'critical', (int)$user['id']);
+                $success = $enable === '1'
+                    ? 'Mandatory Security PIN + 2FA Setup is now ENFORCED for all merchants.'
+                    : 'Global Mandatory Merchant Security Setup enforcement turned OFF.';
+            }
         }
     }
 }
+
+$forceMerchantSec = (getConfig('force_merchant_security_setup', '0') === '1');
 
 // Generate & session-bind 2FA secret when not yet enabled
 $new_secret = '';
@@ -318,6 +334,30 @@ include '../includes/dashboard-head.php';
                         <div class="flex items-end">
                             <button type="submit" class="w-full bg-slate-900 text-white py-3 px-6 rounded-xl font-bold hover:bg-slate-800 transition-all">Rotate Password</button>
                         </div>
+                    </form>
+                </div>
+
+                <!-- Mandatory Merchant Security PIN + 2FA Enforcement Policy -->
+                <div class="bg-white p-8 rounded-[2rem] border <?php echo $forceMerchantSec ? 'border-indigo-300 bg-indigo-50/20' : 'border-slate-200'; ?> shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6">
+                    <div class="space-y-1.5">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs font-extrabold uppercase tracking-wider text-indigo-600">Platform Merchant Policy</span>
+                            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase <?php echo $forceMerchantSec ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'; ?>">
+                                <?php echo $forceMerchantSec ? 'Enforced Globally' : 'Off'; ?>
+                            </span>
+                        </div>
+                        <h3 class="font-bold text-slate-900 text-lg">Force Security PIN + Google Auth / Email OTP Setup for All Merchants</h3>
+                        <p class="text-xs text-slate-500 max-w-2xl leading-relaxed">
+                            When enabled, merchants who have not configured their 4-digit Security PIN + 2FA are locked to the Security Setup screen and their API stops until setup is finished. Compliant merchants continue receiving website payments seamlessly.
+                        </p>
+                    </div>
+                    <form method="POST" class="shrink-0">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                        <input type="hidden" name="action" value="toggle_force_merchant_security">
+                        <input type="hidden" name="enable" value="<?php echo $forceMerchantSec ? '0' : '1'; ?>">
+                        <button type="submit" class="px-6 py-3.5 rounded-xl font-bold text-sm transition-all <?php echo $forceMerchantSec ? 'bg-slate-900 text-white hover:bg-slate-800' : 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-lg shadow-indigo-600/20'; ?>">
+                            <?php echo $forceMerchantSec ? 'Disable Forced Merchant Setup' : 'Force PIN + 2FA for All Merchants'; ?>
+                        </button>
                     </form>
                 </div>
             </div>
