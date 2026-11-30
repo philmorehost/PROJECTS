@@ -39,6 +39,7 @@ $error_msg = '';
 
 // Handle Actions (ALL require valid CSRF token)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+    try {
     if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
         $error_msg = "Invalid security token. Please refresh the page and try again.";
     } else {
@@ -181,17 +182,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             }
         }
     }
+    } catch (\Throwable $postErr) {
+        ensure_critical_tables(true);
+        error_log('[PayHub Admin Merchants POST] ' . $postErr->getMessage());
+        $error_msg = 'Action could not be completed due to a database schema sync. Please try once more.';
+    }
 }
 
-$tab = $_GET['tab'] ?? 'active';
-if ($tab === 'deleted') {
-    $stmt = $db->query("SELECT m.*, p.business_name as parent_name FROM users m LEFT JOIN users p ON m.parent_id = p.id WHERE m.role = 'merchant' AND m.is_deleted = 1 ORDER BY m.created_at DESC");
-} elseif ($tab === 'pending_switches') {
-    $stmt = $db->query("SELECT m.*, p.business_name as parent_name FROM users m LEFT JOIN users p ON m.parent_id = p.id WHERE m.role = 'merchant' AND m.payout_method_status = 'pending_switch' AND m.is_deleted = 0 ORDER BY m.created_at DESC");
-} else {
-    $stmt = $db->query("SELECT m.*, p.business_name as parent_name FROM users m LEFT JOIN users p ON m.parent_id = p.id WHERE m.role = 'merchant' AND m.is_deleted = 0 ORDER BY m.created_at DESC");
+$tab = (string)($_GET['tab'] ?? 'active');
+$merchants = [];
+$runMerchantTabQuery = static function (PDO $dbConn, string $activeTab): array {
+    if ($activeTab === 'deleted') {
+        $stmt = $dbConn->query("SELECT m.*, p.business_name as parent_name FROM users m LEFT JOIN users p ON m.parent_id = p.id WHERE m.role = 'merchant' AND COALESCE(m.is_deleted, 0) = 1 ORDER BY m.created_at DESC");
+    } elseif ($activeTab === 'pending_switches') {
+        $stmt = $dbConn->query("SELECT m.*, p.business_name as parent_name FROM users m LEFT JOIN users p ON m.parent_id = p.id WHERE m.role = 'merchant' AND m.payout_method_status = 'pending_switch' AND COALESCE(m.is_deleted, 0) = 0 ORDER BY m.created_at DESC");
+    } else {
+        $stmt = $dbConn->query("SELECT m.*, p.business_name as parent_name FROM users m LEFT JOIN users p ON m.parent_id = p.id WHERE m.role = 'merchant' AND COALESCE(m.is_deleted, 0) = 0 ORDER BY m.created_at DESC");
+    }
+    return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
+};
+
+try {
+    $merchants = $runMerchantTabQuery($db, $tab);
+} catch (\Throwable $queryErr) {
+    ensure_critical_tables(true);
+    try {
+        $merchants = $runMerchantTabQuery($db, $tab);
+    } catch (\Throwable $fallbackErr) {
+        error_log('[PayHub Admin Merchants Query] ' . $fallbackErr->getMessage());
+        try {
+            $rawAll = $db->query("SELECT * FROM users WHERE role = 'merchant' ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($rawAll as $row) {
+                $row['parent_name'] = null;
+                $isDel = ((int)($row['is_deleted'] ?? 0) === 1);
+                $isPendingSwitch = (((string)($row['payout_method_status'] ?? 'active')) === 'pending_switch');
+                if ($tab === 'deleted' && $isDel) {
+                    $merchants[] = $row;
+                } elseif ($tab === 'pending_switches' && !$isDel && $isPendingSwitch) {
+                    $merchants[] = $row;
+                } elseif ($tab !== 'deleted' && $tab !== 'pending_switches' && !$isDel) {
+                    $merchants[] = $row;
+                }
+            }
+        } catch (\Throwable $innerErr) {
+            $merchants = [];
+        }
+    }
 }
-$merchants = $stmt->fetchAll();
 
 include '../includes/dashboard-head.php';
 ?>
@@ -338,32 +375,34 @@ include '../includes/dashboard-head.php';
                                         </div>
                                     </td>
                                     <td class="hidden xl:table-cell px-6 py-4 text-sm">
-                                        <?php if ($m['fee_percentage'] !== null): ?>
-                                            <span class="text-indigo-600 font-bold"><?php echo $m['fee_percentage']; ?>% + <?php echo $m['fee_flat']; ?></span>
+                                        <?php if (($m['fee_percentage'] ?? null) !== null): ?>
+                                            <span class="text-indigo-600 font-bold"><?php echo htmlspecialchars((string)$m['fee_percentage'], ENT_QUOTES, 'UTF-8'); ?>% + <?php echo htmlspecialchars((string)($m['fee_flat'] ?? 0), ENT_QUOTES, 'UTF-8'); ?></span>
                                         <?php else: ?>
                                             <span class="text-slate-400 italic">Global Default</span>
                                         <?php endif; ?>
-                                        <button @click="showFees = true; merchantId = <?php echo $m['id']; ?>; feePercentage = '<?php echo $m['fee_percentage']; ?>'; feeFlat = '<?php echo $m['fee_flat']; ?>'; merchantName = '<?php echo addslashes($m['business_name']); ?>'" class="ml-2 text-slate-300 hover:text-indigo-600"><i data-lucide="percent" class="w-3 h-3"></i></button>
+                                        <button @click="showFees = true; merchantId = <?php echo (int)$m['id']; ?>; feePercentage = '<?php echo htmlspecialchars((string)($m['fee_percentage'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>'; feeFlat = '<?php echo htmlspecialchars((string)($m['fee_flat'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>'; merchantName = '<?php echo htmlspecialchars(addslashes((string)($m['business_name'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>'" class="ml-2 text-slate-300 hover:text-indigo-600"><i data-lucide="percent" class="w-3 h-3"></i></button>
                                     </td>
+                                    <?php if ($tab === 'pending_switches'): ?>
+                                        <td class="px-6 py-4">
+                                            <span class="text-[10px] font-bold text-amber-600 uppercase">Switching to <?php echo htmlspecialchars(ucfirst((string)($m['pending_payout_method'] ?? 'manual')), ENT_QUOTES, 'UTF-8'); ?></span>
+                                        </td>
+                                    <?php endif; ?>
                                     <td class="px-6 py-4">
                                         <div class="flex items-center gap-3">
                                             <?php if ($tab === 'pending_switches'): ?>
-                                                <div class="flex flex-col gap-2">
-                                                    <span class="text-[10px] font-bold text-amber-600 uppercase">Switching to <?php echo ucfirst($m['pending_payout_method']); ?></span>
-                                                    <div class="flex gap-2">
-                                                        <form method="POST" class="inline">
-                                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
-                                                            <input type="hidden" name="action" value="approve_payout_switch">
-                                                            <input type="hidden" name="merchant_id" value="<?php echo (int)$m['id']; ?>">
-                                                            <button type="submit" class="px-3 py-1 bg-emerald-100 text-emerald-700 rounded-lg text-[10px] font-bold hover:bg-emerald-200 transition-all">Approve</button>
-                                                        </form>
-                                                        <form method="POST" class="inline">
-                                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
-                                                            <input type="hidden" name="action" value="reject_payout_switch">
-                                                            <input type="hidden" name="merchant_id" value="<?php echo (int)$m['id']; ?>">
-                                                            <button type="submit" class="px-3 py-1 bg-rose-100 text-rose-700 rounded-lg text-[10px] font-bold hover:bg-rose-200 transition-all">Reject</button>
-                                                        </form>
-                                                    </div>
+                                                <div class="flex gap-2">
+                                                    <form method="POST" class="inline">
+                                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                                        <input type="hidden" name="action" value="approve_payout_switch">
+                                                        <input type="hidden" name="merchant_id" value="<?php echo (int)$m['id']; ?>">
+                                                        <button type="submit" class="px-3 py-1 bg-emerald-100 text-emerald-700 rounded-lg text-[10px] font-bold hover:bg-emerald-200 transition-all">Approve</button>
+                                                    </form>
+                                                    <form method="POST" class="inline">
+                                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                                        <input type="hidden" name="action" value="reject_payout_switch">
+                                                        <input type="hidden" name="merchant_id" value="<?php echo (int)$m['id']; ?>">
+                                                        <button type="submit" class="px-3 py-1 bg-rose-100 text-rose-700 rounded-lg text-[10px] font-bold hover:bg-rose-200 transition-all">Reject</button>
+                                                    </form>
                                                 </div>
                                             <?php elseif ($tab === 'active'): ?>
                                                 <button @click="showEdit = true; merchantId = <?php echo (int)$m['id']; ?>; merchantName = '<?php echo htmlspecialchars(addslashes((string)$m['business_name']), ENT_QUOTES, 'UTF-8'); ?>'; merchantEmail = '<?php echo htmlspecialchars(addslashes((string)$m['email']), ENT_QUOTES, 'UTF-8'); ?>'" class="p-2 bg-slate-50 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all" title="Edit Details">

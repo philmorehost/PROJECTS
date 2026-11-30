@@ -1,5 +1,7 @@
 <?php
-require_once __DIR__ . '/config.php';
+if (file_exists(__DIR__ . '/config.php')) {
+    require_once __DIR__ . '/config.php';
+}
 
 class Database {
     private static $pdo = null;
@@ -7,18 +9,33 @@ class Database {
 
     public static function connect() {
         if (self::$pdo === null) {
+            if (!file_exists(__DIR__ . '/config.php')) {
+                if (PHP_SAPI !== 'cli' && !headers_sent()) {
+                    $base = defined('BASE_URL') ? BASE_URL : '/';
+                    header('Location: ' . $base . 'install/index.php');
+                    exit;
+                }
+                throw new RuntimeException('PayHub database is not configured yet.');
+            }
+            require_once __DIR__ . '/config.php';
+
             try {
-                $dsn = "mysql:host=" . DB_HOST . ";dbname=" . DB_NAME . ";charset=utf8mb4";
-                self::$pdo = new PDO($dsn, DB_USER, DB_PASS, [
+                $dsn = 'mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4';
+                $opts = [
                     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-                    PDO::ATTR_EMULATE_PREPARES => false,
-                    PDO::ATTR_STRINGIFY_FETCHES => false,
-                ]);
+                    PDO::ATTR_EMULATE_PREPARES => true,
+                ];
+                if (defined('PDO::MYSQL_ATTR_USE_BUFFERED_QUERY')) {
+                    $opts[PDO::MYSQL_ATTR_USE_BUFFERED_QUERY] = true;
+                }
+                self::$pdo = new PDO($dsn, DB_USER, DB_PASS, $opts);
             } catch (PDOException $e) {
                 error_log('[PayHub DB] Connection failed: ' . $e->getMessage());
-                http_response_code(503);
-                die("Service temporarily unavailable.");
+                if (PHP_SAPI !== 'cli' && !headers_sent()) {
+                    http_response_code(503);
+                }
+                die('Service temporarily unavailable.');
             }
         }
 
@@ -32,22 +49,37 @@ class Database {
 
     private static function autoHealSchema(PDO $pdo): void {
         try {
-            $appliedCount = 0;
-            $check = $pdo->query("SHOW TABLES LIKE 'schema_migrations'");
-            if ($check && $check->fetchColumn()) {
-                $cntStmt = $pdo->query("SELECT COUNT(*) FROM schema_migrations WHERE filename LIKE '20261118_%'");
-                $appliedCount = (int)$cntStmt->fetchColumn();
+            $needsHeal = false;
+            try {
+                $chk = $pdo->query('SELECT COUNT(*) FROM schema_migrations_applied');
+                $appliedCount = $chk ? (int)$chk->fetchColumn() : 0;
+                if ($chk) {
+                    $chk->closeCursor();
+                }
+                if ($appliedCount < 7) {
+                    $needsHeal = true;
+                }
+            } catch (Throwable $probeErr) {
+                $needsHeal = true;
             }
-            if ($appliedCount < 7) {
+
+            if ($needsHeal) {
                 $helper = __DIR__ . '/../install/schema-autoheal.php';
                 if (is_file($helper)) {
                     require_once $helper;
-                    $autoPdo = new PDO("mysql:host=" . DB_HOST . ";dbname=" . DB_NAME . ";charset=utf8mb4", DB_USER, DB_PASS, [
-                        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-                        PDO::ATTR_EMULATE_PREPARES => true,
-                    ]);
-                    payhub_install_apply_migrations($autoPdo);
+                    if (function_exists('payhub_install_apply_migrations')) {
+                        $healOpts = [
+                            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                            PDO::ATTR_EMULATE_PREPARES => true,
+                        ];
+                        if (defined('PDO::MYSQL_ATTR_USE_BUFFERED_QUERY')) {
+                            $healOpts[PDO::MYSQL_ATTR_USE_BUFFERED_QUERY] = true;
+                        }
+                        $autoPdo = new PDO('mysql:host=' . DB_HOST . ';dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, $healOpts);
+                        payhub_install_apply_migrations($autoPdo);
+                        $autoPdo = null;
+                    }
                 }
             }
         } catch (Throwable $e) {
@@ -55,4 +87,3 @@ class Database {
         }
     }
 }
-?>

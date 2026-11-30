@@ -19,7 +19,12 @@ function payhub_validate_alert_sink_url($url) {
     if (strtolower((string)($parts['scheme'] ?? '')) !== 'https') return null;
     if (isset($parts['user']) || isset($parts['pass'])) return null;
     $host = strtolower((string)($parts['host'] ?? ''));
-    if ($host === '' || $host === 'localhost' || str_ends_with($host, '.local') || str_ends_with($host, '.internal')) {
+    if (
+        $host === ''
+        || $host === 'localhost'
+        || substr($host, -6) === '.local'
+        || substr($host, -9) === '.internal'
+    ) {
         return null;
     }
     if (filter_var($host, FILTER_VALIDATE_IP)) {

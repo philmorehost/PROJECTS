@@ -21,9 +21,26 @@ $root = dirname(__DIR__);
 
 // Load standalone security engines for live behavioral assertions
 require_once $root . '/includes/crypto-vault.php';
+require_once $root . '/includes/totp.php';
 require_once $root . '/includes/webhook-signing.php';
 require_once $root . '/includes/antimalware.php';
 require_once $root . '/includes/security-firewall.php';
+
+// =========================================================================
+// 0. Live RFC 6238 TOTP Engine & Include Integrity Regression Tests
+// =========================================================================
+$totpSecret = TOTP::generateSecret(16);
+ph_sec_ok(strlen($totpSecret) === 16 && preg_match('/^[A-Z2-7]{16}$/', $totpSecret) === 1, 'TOTP::generateSecret creates valid Base32 secret');
+$fixedSlice = 58000000;
+$codeNow = TOTP::getCode($totpSecret, $fixedSlice);
+ph_sec_ok(preg_match('/^\d{6}$/', $codeNow) === 1, 'TOTP::getCode produces 6-digit RFC 6238 code');
+ph_sec_ok(TOTP::verifyCode($totpSecret, $codeNow, 1, $fixedSlice) === true, 'TOTP::verifyCode accepts matching current-window code');
+ph_sec_ok(TOTP::verifyCode($totpSecret, $codeNow, 1, $fixedSlice + 1) === true, 'TOTP::verifyCode accepts +1 clock-skew window');
+ph_sec_ok(TOTP::verifyCode($totpSecret, '000000', 0, $fixedSlice) === ($codeNow === '000000'), 'TOTP::verifyCode rejects invalid code');
+$otpAuthUri = TOTP::getOtpAuthUrl('merchant@payhub.com.ng', $totpSecret, 'PayHub');
+ph_sec_ok(strpos($otpAuthUri, 'otpauth://totp/') === 0 && strpos($otpAuthUri, $totpSecret) !== false, 'TOTP::getOtpAuthUrl builds standard otpauth URI');
+$qrUrl = TOTP::getQRCodeUrl('merchant@payhub.com.ng', $totpSecret, 'PayHub');
+ph_sec_ok(strpos($qrUrl, 'https://') === 0, 'TOTP::getQRCodeUrl returns HTTPS QR image URL');
 
 // =========================================================================
 // 1. Live Cryptographic Vault & Webhook Signing Compatibility Tests
@@ -159,5 +176,22 @@ foreach (['error_log', 'merchant/error_log', 'admin/error_log', 'api/transaction
 }
 $uploadsHt = (string)file_get_contents($root . '/uploads/.htaccess');
 ph_sec_ok(strpos($uploadsHt, 'php_flag engine off') !== false, 'uploads/.htaccess disables script execution');
+
+// =========================================================================
+// 7. HTTP 500 Regression Guards (Missing includes, MySQL 5.7 strict DDL, helpers)
+// =========================================================================
+ph_sec_ok(is_file($root . '/includes/totp.php'), 'includes/totp.php exists for all TOTP-protected pages');
+ph_sec_ok(strpos($fnSrc, 'function sanitize_rich_html(') !== false, 'sanitize_rich_html defined for blog and email marketing pages');
+ph_sec_ok(strpos($fnSrc, 'function calculate_payout_fees(') !== false, 'calculate_payout_fees defined for API payout initialization');
+
+$dbFileSrc = (string)file_get_contents($root . '/includes/db.php');
+ph_sec_ok(strpos($dbFileSrc, 'schema_migrations_applied') !== false, 'Database::autoHealSchema queries canonical schema_migrations_applied table');
+ph_sec_ok(strpos($dbFileSrc, 'PDO::ATTR_EMULATE_PREPARES => true') !== false, 'Database::connect enables buffered/emulated prepares compatible with SHOW statements');
+
+foreach (['includes/functions.php', 'includes/security-firewall.php', 'install/index.php'] as $ddlRel) {
+    $ddlSrc = (string)file_get_contents($root . '/' . $ddlRel);
+    ph_sec_ok(!preg_match('/\bsample_ips\s+TEXT\s+DEFAULT\b/i', $ddlSrc), "$ddlRel avoids MySQL 5.7 strict-mode TEXT DEFAULT on sample_ips");
+    ph_sec_ok(!preg_match('/\bapi_allowed_ips\s+TEXT\s+DEFAULT\b/i', $ddlSrc), "$ddlRel avoids MySQL 5.7 strict-mode TEXT DEFAULT on api_allowed_ips");
+}
 
 echo "PASS $n PayHub security hardening checks\n";

@@ -68,6 +68,76 @@ try {
     $res2 = payhub_install_apply_migrations($pdo);
     ph_mysql_heal_check(($res2['ok'] ?? false) === true && count($res2['skipped'] ?? []) === 7 && count($res2['applied'] ?? []) === 0, 'second run skips all 7 migrations');
 
+    // End-to-end live MySQL test of ensure_critical_tables() + newly updated Admin/Merchant page SQL queries
+    // under strict SQL_MODE (including STRICT_TRANS_TABLES, NO_ZERO_DATE) on a legacy pre-1.3.1 database.
+    $dbLegacy = $dbName . '_legacy';
+    $admin->exec("CREATE DATABASE `$dbLegacy` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    try {
+        $legPdo = new PDO("mysql:host=127.0.0.1;port=3306;dbname=$dbLegacy;charset=utf8mb4", 'root', 'disposable-ci-only', $opts);
+        $legPdo->exec("SET SESSION sql_mode = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'");
+        $dummyGatewayKey = 'sk' . '_test_' . bin2hex(random_bytes(8));
+        $dummyMerchKey = 'sk' . '_test_' . bin2hex(random_bytes(8));
+        $legPdo->exec("CREATE TABLE config (`key` VARCHAR(100) PRIMARY KEY, `value` TEXT) ENGINE=InnoDB");
+        $insCfg = $legPdo->prepare("INSERT INTO config (`key`, `value`) VALUES ('sys_db_version', '1.3.0'), ('paystack_secret_key', ?)");
+        $insCfg->execute([$dummyGatewayKey]);
+        $legPdo->exec("CREATE TABLE users (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            email VARCHAR(191) UNIQUE NOT NULL,
+            password_hash VARCHAR(255) NOT NULL,
+            business_name VARCHAR(255),
+            role ENUM('admin', 'merchant') DEFAULT 'merchant',
+            public_key VARCHAR(191) UNIQUE,
+            secret_key VARCHAR(191) UNIQUE,
+            wallet_balance DECIMAL(15,2) DEFAULT 0.00,
+            is_kyc_verified TINYINT DEFAULT 1,
+            is_suspended TINYINT DEFAULT 0,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB");
+        $insUsr = $legPdo->prepare("INSERT INTO users (email, password_hash, business_name, role, public_key, secret_key) VALUES ('m1@example.com', 'hash', 'Acme NG', 'merchant', 'pk_test_old1', ?)");
+        $insUsr->execute([$dummyMerchKey]);
+
+        // Run isolated CLI bootstrap of PAYHUB/includes/functions.php pointed at $dbLegacy
+        $cfgPath = __DIR__ . '/../includes/config.php';
+        $origCfg = file_exists($cfgPath) ? file_get_contents($cfgPath) : null;
+        file_put_contents($cfgPath, "<?php\ndefine('DB_HOST', '127.0.0.1');\ndefine('DB_NAME', " . var_export($dbLegacy, true) . ");\ndefine('DB_USER', 'root');\ndefine('DB_PASS', 'disposable-ci-only');\n");
+        try {
+            $runnerCode = 'require ' . var_export(__DIR__ . '/../includes/functions.php', true) . ';
+                $expectedKey = ' . var_export($dummyGatewayKey, true) . ';
+                $db = Database::connect();
+                $r1 = $db->query("SELECT m.*, p.business_name as parent_name FROM users m LEFT JOIN users p ON m.parent_id = p.id WHERE m.role = \'merchant\' AND m.payout_method_status = \'pending_switch\' AND COALESCE(m.is_deleted, 0) = 0 ORDER BY m.created_at DESC")->fetchAll();
+                $r2 = $db->query("SELECT id, business_name, email, COALESCE(email_otp_2fa_enabled, 0) AS email_otp_2fa_enabled, COALESCE(force_security_setup, 0) AS force_security_setup, COALESCE(api_access_enabled, 1) AS api_access_enabled, COALESCE(payout_api_enabled, 0) AS payout_api_enabled, api_key_rotated_at FROM users WHERE role = \'merchant\' AND COALESCE(is_deleted, 0) = 0")->fetchAll();
+                $r3 = $db->query("SELECT * FROM security_blocks WHERE is_active = 1 LIMIT 10")->fetchAll();
+                $ver = getConfig("sys_db_version");
+                $decCfg = getConfig("paystack_secret_key");
+                $cleanHtml = sanitize_rich_html("<p onclick=\"evil()\">Safe</p><script>alert(1)</script><a href=\"javascript:alert(2)\">x</a>");
+                $pFees = calculate_payout_fees(5000);
+                $totpSec = TOTP::generateSecret(16);
+                $totpOk = TOTP::verifyCode($totpSec, TOTP::getCode($totpSec));
+                if ($ver !== "1.3.1" || $decCfg !== $expectedKey || count($r2) !== 1 || !$totpOk || strpos($cleanHtml, "<script") !== false || strpos($cleanHtml, "onclick") !== false || !isset($pFees["total"])) {
+                    fwrite(STDERR, "Subprocess assertion failed: ver=$ver decCfg=$decCfg cleanHtml=$cleanHtml\n");
+                    exit(1);
+                }
+                echo "SUBPROCESS_OK";
+            ';
+            $cmd = escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($runnerCode) . ' 2>&1';
+            $subOut = [];
+            $subCode = 0;
+            exec($cmd, $subOut, $subCode);
+            $joinedOut = implode("\n", $subOut);
+            @unlink(__DIR__ . '/../includes/.vault.key');
+            ph_mysql_heal_check($subCode === 0 && strpos($joinedOut, 'SUBPROCESS_OK') !== false, 'live legacy MySQL upgrade + admin/merchants.php + admin/api-manager.php + security_blocks + TOTP + sanitize_rich_html succeed: ' . $joinedOut);
+        } finally {
+            if ($origCfg !== null) {
+                file_put_contents($cfgPath, $origCfg);
+            } else {
+                @unlink($cfgPath);
+            }
+            @unlink(__DIR__ . '/../includes/.vault.key');
+        }
+    } finally {
+        $admin->exec("DROP DATABASE IF EXISTS `$dbLegacy`");
+    }
+
     echo "PASS $n PayHub live MySQL schema auto-heal checks\n";
 } finally {
     $admin->exec("DROP DATABASE IF EXISTS `$dbName`");
