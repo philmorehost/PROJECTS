@@ -304,15 +304,27 @@ function run_migrations() {
         ];
 
         foreach ($tables as $table => $columns) {
+            if (!preg_match('/^[A-Za-z0-9_]+$/', $table)) {
+                continue;
+            }
             try {
-                $stmt = $db->prepare("SHOW TABLES LIKE ?");
-                $stmt->execute([$table]);
-                if ($stmt->fetch()) {
+                $stmt = $db->query("SHOW TABLES LIKE " . $db->quote($table));
+                $tableExists = $stmt ? (bool)$stmt->fetchColumn() : false;
+                if ($stmt) {
+                    $stmt->closeCursor();
+                }
+                if ($tableExists) {
                     foreach ($columns as $col => $def) {
+                        if (!preg_match('/^[A-Za-z0-9_]+$/', $col)) {
+                            continue;
+                        }
                         try {
-                            $stmtCol = $db->prepare("SHOW COLUMNS FROM `$table` LIKE ?");
-                            $stmtCol->execute([$col]);
-                            if (!$stmtCol->fetch()) {
+                            $stmtCol = $db->query("SHOW COLUMNS FROM `$table` LIKE " . $db->quote($col));
+                            $colExists = $stmtCol ? (bool)$stmtCol->fetch() : false;
+                            if ($stmtCol) {
+                                $stmtCol->closeCursor();
+                            }
+                            if (!$colExists) {
                                 $db->exec("ALTER TABLE `$table` ADD COLUMN `$col` $def");
                                 echo "Added column $col to table $table<br>";
                             }

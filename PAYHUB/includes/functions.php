@@ -1,6 +1,27 @@
 <?php
 // php-version/includes/functions.php
+if (!function_exists('str_starts_with')) {
+    function str_starts_with(string $haystack, string $needle): bool {
+        return $needle === '' || strncmp($haystack, $needle, strlen($needle)) === 0;
+    }
+}
+if (!function_exists('str_ends_with')) {
+    function str_ends_with(string $haystack, string $needle): bool {
+        if ($needle === '') {
+            return true;
+        }
+        $len = strlen($needle);
+        return strlen($haystack) >= $len && substr($haystack, -$len) === $needle;
+    }
+}
+if (!function_exists('str_contains')) {
+    function str_contains(string $haystack, string $needle): bool {
+        return $needle === '' || strpos($haystack, $needle) !== false;
+    }
+}
+
 require_once __DIR__ . "/crypto-vault.php";
+require_once __DIR__ . "/totp.php";
 require_once __DIR__ . "/antimalware.php";
 require_once __DIR__ . "/security-firewall.php";
 require_once __DIR__ . "/webhook-signing.php";
@@ -14,14 +35,18 @@ if (session_status() === PHP_SESSION_NONE) {
     $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
         || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https')
         || ((int)($_SERVER['SERVER_PORT'] ?? 0) === 443);
-    session_set_cookie_params([
-        'lifetime' => 0,
-        'path' => '/',
-        'domain' => '',
-        'secure' => $isHttps,
-        'httponly' => true,
-        'samesite' => 'Lax'
-    ]);
+    if (PHP_VERSION_ID >= 70300) {
+        session_set_cookie_params([
+            'lifetime' => 0,
+            'path' => '/',
+            'domain' => '',
+            'secure' => $isHttps,
+            'httponly' => true,
+            'samesite' => 'Lax'
+        ]);
+    } else {
+        session_set_cookie_params(0, '/; SameSite=Lax', '', $isHttps, true);
+    }
     session_start();
 }
 
@@ -66,44 +91,64 @@ use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\Exception;
 
 // Lightweight auto-migration for critical table stability
-function ensure_critical_tables() {
+function ensure_critical_tables(bool $forceHeal = false) {
     if (!isInstalled()) return;
 
-    // Quick version check to avoid redundant DB calls on every request
-    $version = '1.3.0';
-    if (getConfig('sys_db_version') === $version) return;
+    // Quick version check to avoid redundant DB calls on every request once verified
+    $version = '1.3.1';
+    if (!$forceHeal && getConfig('sys_db_version') === $version) return;
 
     try {
         $db = Database::connect();
+        if ($db->inTransaction()) {
+            return;
+        }
+
+        // Upgrade legacy COMPACT row-format tables to DYNAMIC first so 30+ utf8mb4 columns never hit InnoDB's 8126-byte limit
+        try {
+            $db->exec("ALTER TABLE `users` ROW_FORMAT=DYNAMIC");
+        } catch (\Throwable $e) {
+            // Non-fatal if users table does not exist yet or engine ignores ROW_FORMAT
+        }
+
         $essential_tables = [
             'config' => "CREATE TABLE IF NOT EXISTS config (`key` VARCHAR(100) PRIMARY KEY, `value` TEXT, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB",
             'api_logs' => "CREATE TABLE IF NOT EXISTS api_logs (id INT AUTO_INCREMENT PRIMARY KEY, endpoint VARCHAR(255), method VARCHAR(10), payload TEXT, response TEXT, status_code INT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
-            'users' => "CREATE TABLE IF NOT EXISTS users (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(255) UNIQUE NOT NULL, password_hash VARCHAR(255) NOT NULL, business_name VARCHAR(255), role ENUM('admin', 'merchant') DEFAULT 'merchant', wallet_balance DECIMAL(15, 2) DEFAULT 0.00, is_kyc_verified TINYINT DEFAULT 0, is_suspended TINYINT DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
-            'virtual_accounts' => "CREATE TABLE IF NOT EXISTS virtual_accounts (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, bank_name VARCHAR(255), account_number VARCHAR(50), account_name VARCHAR(255), customer_email VARCHAR(255), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
+            'users' => "CREATE TABLE IF NOT EXISTS users (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(191) UNIQUE NOT NULL, password_hash VARCHAR(255) NOT NULL, business_name VARCHAR(255), role ENUM('admin', 'merchant') DEFAULT 'merchant', wallet_balance DECIMAL(15, 2) DEFAULT 0.00, is_kyc_verified TINYINT DEFAULT 0, is_suspended TINYINT DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB ROW_FORMAT=DYNAMIC",
+            'virtual_accounts' => "CREATE TABLE IF NOT EXISTS virtual_accounts (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, bank_name VARCHAR(255), account_number VARCHAR(50), account_name VARCHAR(255), customer_email VARCHAR(191), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
             'transactions' => "CREATE TABLE IF NOT EXISTS transactions (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, reference VARCHAR(100) UNIQUE, amount DECIMAL(15,2), status VARCHAR(20) DEFAULT 'pending', customer_email VARCHAR(255), payment_method VARCHAR(50) DEFAULT 'card', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
             'ledger' => "CREATE TABLE IF NOT EXISTS ledger (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, amount DECIMAL(15, 2), type ENUM('credit', 'debit'), category VARCHAR(50), description TEXT, balance_after DECIMAL(15, 2), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
             'disputes' => "CREATE TABLE IF NOT EXISTS disputes (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, transaction_id INT, reason TEXT, status ENUM('open', 'won', 'lost') DEFAULT 'open', evidence_path VARCHAR(255), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
-            'customers' => "CREATE TABLE IF NOT EXISTS customers (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, full_name VARCHAR(255), email VARCHAR(255), phone VARCHAR(50), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY `merchant_customer` (`user_id`, `email`)) ENGINE=InnoDB",
+            'customers' => "CREATE TABLE IF NOT EXISTS customers (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, full_name VARCHAR(255), email VARCHAR(191), phone VARCHAR(50), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY `merchant_customer` (`user_id`, `email`)) ENGINE=InnoDB",
             'transaction_timeline' => "CREATE TABLE IF NOT EXISTS transaction_timeline (id INT AUTO_INCREMENT PRIMARY KEY, transaction_id INT, event_type VARCHAR(50), description TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
-            'payouts' => "CREATE TABLE IF NOT EXISTS payouts (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, amount DECIMAL(15,2), status ENUM('pending', 'processing', 'completed', 'failed') DEFAULT 'pending', reference VARCHAR(100), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
+            'payouts' => "CREATE TABLE IF NOT EXISTS payouts (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, amount DECIMAL(15,2), status VARCHAR(20) DEFAULT 'pending', reference VARCHAR(100), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
             'subscriptions' => "CREATE TABLE IF NOT EXISTS subscriptions (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, customer_email VARCHAR(255), plan_name VARCHAR(100), amount DECIMAL(15,2), status VARCHAR(20), next_billing_date DATE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
-            'tickets' => "CREATE TABLE IF NOT EXISTS tickets (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NULL, guest_email VARCHAR(255) NULL, is_registered TINYINT DEFAULT 1, subject VARCHAR(255), message TEXT, status ENUM('open', 'processing', 'resolved', 'closed') DEFAULT 'open', priority ENUM('low', 'medium', 'high', 'critical') DEFAULT 'medium', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
+            'tickets' => "CREATE TABLE IF NOT EXISTS tickets (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NULL, guest_email VARCHAR(255) NULL, is_registered TINYINT DEFAULT 1, subject VARCHAR(255), message TEXT, status VARCHAR(20) DEFAULT 'open', priority ENUM('low', 'medium', 'high', 'critical') DEFAULT 'medium', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
             'ticket_messages' => "CREATE TABLE IF NOT EXISTS ticket_messages (id INT AUTO_INCREMENT PRIMARY KEY, ticket_id INT, user_id INT NULL, message TEXT, is_admin TINYINT DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
-            'blog_posts' => "CREATE TABLE IF NOT EXISTS blog_posts (id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(255), content TEXT, author VARCHAR(100), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
+            'blog_posts' => "CREATE TABLE IF NOT EXISTS blog_posts (id INT AUTO_INCREMENT PRIMARY KEY, title VARCHAR(255), slug VARCHAR(191), content TEXT, excerpt TEXT, author_id INT DEFAULT NULL, author VARCHAR(100), featured_image VARCHAR(255), meta_title VARCHAR(255), meta_description TEXT, meta_keywords VARCHAR(255), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
             'webhook_logs' => "CREATE TABLE IF NOT EXISTS webhook_logs (id INT AUTO_INCREMENT PRIMARY KEY, transaction_id INT NOT NULL, status ENUM('success', 'failed') DEFAULT 'failed', attempt_count INT DEFAULT 0, last_attempt_at TIMESTAMP NULL, payload TEXT, response TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, KEY idx_webhook_transaction (transaction_id)) ENGINE=InnoDB",
-            'staff_roles' => "CREATE TABLE IF NOT EXISTS staff_roles (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, role VARCHAR(50), permissions TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
-            'otp_codes' => "CREATE TABLE IF NOT EXISTS otp_codes (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(255) NOT NULL, otp_code VARCHAR(6) NOT NULL, purpose VARCHAR(64) NOT NULL, expires_at DATETIME NOT NULL, used TINYINT DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_email_purpose (email, purpose)) ENGINE=InnoDB",
+            'staff_roles' => "CREATE TABLE IF NOT EXISTS staff_roles (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, name VARCHAR(100), role VARCHAR(50), permissions TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
+            'staff_users' => "CREATE TABLE IF NOT EXISTS staff_users (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(191) UNIQUE NOT NULL, full_name VARCHAR(255), password_hash VARCHAR(255) NOT NULL, role_id INT DEFAULT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB",
+            'otp_codes' => "CREATE TABLE IF NOT EXISTS otp_codes (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(191) NOT NULL, otp_code VARCHAR(6) NOT NULL, purpose VARCHAR(64) NOT NULL, expires_at DATETIME NOT NULL, used TINYINT DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_email_purpose (email, purpose)) ENGINE=InnoDB",
             'password_reset_tokens' => "CREATE TABLE IF NOT EXISTS password_reset_tokens (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE, expires_at DATETIME NOT NULL, used TINYINT DEFAULT 0, ip_address VARCHAR(64) DEFAULT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_user_expires (user_id, expires_at)) ENGINE=InnoDB",
-            'security_audit_logs' => "CREATE TABLE IF NOT EXISTS security_audit_logs (id INT AUTO_INCREMENT PRIMARY KEY, actor_user_id INT DEFAULT NULL, event_type VARCHAR(64) NOT NULL, severity VARCHAR(16) DEFAULT 'info', ip_address VARCHAR(64) DEFAULT NULL, user_agent VARCHAR(255) DEFAULT NULL, details TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX idx_event_created (event_type, created_at)) ENGINE=InnoDB",
-            'security_rate_limits' => "CREATE TABLE IF NOT EXISTS security_rate_limits (id INT AUTO_INCREMENT PRIMARY KEY, scope VARCHAR(64) NOT NULL, identifier VARCHAR(255) NOT NULL, ip_address VARCHAR(64) NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_scope_ident (scope, identifier, created_at), INDEX idx_scope_ip (scope, ip_address, created_at)) ENGINE=InnoDB",
-            'security_blocks' => "CREATE TABLE IF NOT EXISTS security_blocks (id INT AUTO_INCREMENT PRIMARY KEY, block_type VARCHAR(16) NOT NULL, target_value VARCHAR(255) NOT NULL, reason VARCHAR(255) NOT NULL, threat_score INT DEFAULT 100, hit_count INT DEFAULT 1, sample_ips TEXT DEFAULT NULL, device_hash VARCHAR(64) DEFAULT NULL, is_active TINYINT DEFAULT 1, expires_at DATETIME DEFAULT NULL, unblocked_by INT DEFAULT NULL, unblocked_at DATETIME DEFAULT NULL, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, INDEX idx_active_type (is_active, block_type), INDEX idx_target (target_value)) ENGINE=InnoDB",
-            'security_device_sightings' => "CREATE TABLE IF NOT EXISTS security_device_sightings (id BIGINT AUTO_INCREMENT PRIMARY KEY, device_hash VARCHAR(64) NOT NULL, ip_address VARCHAR(64) NOT NULL, subnet_pool VARCHAR(64) NOT NULL, user_id INT DEFAULT NULL, event_type VARCHAR(64) NOT NULL, risk_weight INT NOT NULL DEFAULT 10, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_dev_created (device_hash, created_at), INDEX idx_pool_created (subnet_pool, created_at), INDEX idx_ip_created (ip_address, created_at)) ENGINE=InnoDB"
+            'security_audit_logs' => "CREATE TABLE IF NOT EXISTS security_audit_logs (id INT AUTO_INCREMENT PRIMARY KEY, actor_user_id INT DEFAULT NULL, event_type VARCHAR(64) NOT NULL, severity VARCHAR(16) DEFAULT 'info', ip_address VARCHAR(64) DEFAULT NULL, user_agent VARCHAR(255) DEFAULT NULL, details TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_event_created (event_type, created_at)) ENGINE=InnoDB",
+            'security_rate_limits' => "CREATE TABLE IF NOT EXISTS security_rate_limits (id INT AUTO_INCREMENT PRIMARY KEY, scope VARCHAR(48) NOT NULL, identifier VARCHAR(128) NOT NULL, ip_address VARCHAR(64) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_scope_ident (scope, identifier, created_at), INDEX idx_scope_ip (scope, ip_address, created_at)) ENGINE=InnoDB",
+            'security_blocks' => "CREATE TABLE IF NOT EXISTS security_blocks (id INT AUTO_INCREMENT PRIMARY KEY, block_type VARCHAR(16) NOT NULL, target_value VARCHAR(191) NOT NULL, reason VARCHAR(255) NOT NULL, threat_score INT DEFAULT 100, hit_count INT DEFAULT 1, sample_ips TEXT, device_hash VARCHAR(64) DEFAULT NULL, is_active TINYINT DEFAULT 1, expires_at DATETIME DEFAULT NULL, unblocked_by INT DEFAULT NULL, unblocked_at DATETIME DEFAULT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, INDEX idx_active_type (is_active, block_type), INDEX idx_target (target_value)) ENGINE=InnoDB",
+            'security_device_sightings' => "CREATE TABLE IF NOT EXISTS security_device_sightings (id BIGINT AUTO_INCREMENT PRIMARY KEY, device_hash VARCHAR(64) NOT NULL, ip_address VARCHAR(64) NOT NULL, subnet_pool VARCHAR(64) NOT NULL, user_id INT DEFAULT NULL, event_type VARCHAR(64) NOT NULL, risk_weight INT NOT NULL DEFAULT 10, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_dev_created (device_hash, created_at), INDEX idx_pool_created (subnet_pool, created_at), INDEX idx_ip_created (ip_address, created_at)) ENGINE=InnoDB"
         ];
-        foreach ($essential_tables as $sql) { $db->exec($sql); }
+        foreach ($essential_tables as $tblName => $sql) {
+            try {
+                $db->exec($sql);
+            } catch (\Throwable $tblErr) {
+                error_log("[PayHub Schema] Table {$tblName} DDL warning: " . $tblErr->getMessage());
+            }
+        }
 
-        // Ensure critical columns exist
+        // Ensure critical columns exist (zero TEXT DEFAULT clauses for MySQL 5.7 strict-mode compatibility)
         $cols = [
             'users' => [
+                'public_key' => "VARCHAR(191)",
+                'secret_key' => "VARCHAR(512)",
                 'is_deleted' => "TINYINT DEFAULT 0",
                 'settlement_bank' => "VARCHAR(100)",
                 'settlement_account_number' => "VARCHAR(50)",
@@ -155,10 +200,10 @@ function ensure_critical_tables() {
                 'email_otp_2fa_enabled' => "TINYINT DEFAULT 0",
                 'force_security_setup' => "TINYINT DEFAULT 0",
                 'api_key_rotated_at' => "DATETIME DEFAULT NULL",
-                'api_allowed_ips' => "TEXT DEFAULT NULL",
+                'api_allowed_ips' => "TEXT",
                 'secret_key_hash' => "CHAR(64) DEFAULT NULL",
                 'test_secret_key_hash' => "CHAR(64) DEFAULT NULL",
-                'test_public_key' => "VARCHAR(512)",
+                'test_public_key' => "VARCHAR(191)",
                 'test_secret_key' => "VARCHAR(512)"
             ],
             'transactions' => [
@@ -196,13 +241,28 @@ function ensure_critical_tables() {
             ]
         ];
         foreach ($cols as $table => $columns) {
-            foreach ($columns as $col => $def) {
-                try {
-                    $cCheck = $db->query("SHOW COLUMNS FROM `$table` LIKE '$col'")->fetch();
-                    if (!$cCheck) {
-                        $db->exec("ALTER TABLE `$table` ADD `$col` $def");
+            $existingMap = [];
+            try {
+                $colStmt = $db->query("SHOW COLUMNS FROM `$table`");
+                if ($colStmt) {
+                    foreach ($colStmt->fetchAll(PDO::FETCH_COLUMN, 0) as $existingCol) {
+                        $existingMap[strtolower((string)$existingCol)] = true;
                     }
-                } catch (\Throwable $e) {}
+                    $colStmt->closeCursor();
+                }
+            } catch (\Throwable $e) {
+                continue;
+            }
+
+            foreach ($columns as $col => $def) {
+                if (!isset($existingMap[strtolower($col)])) {
+                    try {
+                        $db->exec("ALTER TABLE `$table` ADD COLUMN `$col` $def");
+                        $existingMap[strtolower($col)] = true;
+                    } catch (\Throwable $addErr) {
+                        error_log("[PayHub Schema] ALTER TABLE {$table} ADD {$col} warning: " . $addErr->getMessage());
+                    }
+                }
             }
         }
 
@@ -289,8 +349,16 @@ function ensure_critical_tables() {
 
         // Seed safe security defaults, widen secret_key columns for AES-256-GCM ciphertext, and encrypt secrets at rest
         try {
-            $db->exec("ALTER TABLE users MODIFY COLUMN secret_key VARCHAR(512) NULL, MODIFY COLUMN test_secret_key VARCHAR(512) NULL");
-        } catch (\Throwable $e) {}
+            $db->exec("ALTER TABLE users MODIFY COLUMN secret_key VARCHAR(512) NULL");
+        } catch (\Throwable $e) {
+            // If legacy UNIQUE index restricts utf8mb4 key width to 767 bytes, VARCHAR(191) still fits enc:v1: (~99 chars)
+            try { $db->exec("ALTER TABLE users MODIFY COLUMN secret_key VARCHAR(191) NULL"); } catch (\Throwable $e2) {}
+        }
+        try {
+            $db->exec("ALTER TABLE users MODIFY COLUMN test_secret_key VARCHAR(512) NULL");
+        } catch (\Throwable $e) {
+            try { $db->exec("ALTER TABLE users MODIFY COLUMN test_secret_key VARCHAR(191) NULL"); } catch (\Throwable $e2) {}
+        }
 
         try {
             $db->exec("INSERT IGNORE INTO config (`key`, `value`) VALUES
@@ -347,9 +415,31 @@ function ensure_critical_tables() {
             error_log("[PayHub] Security defaults migration warning: " . $e->getMessage());
         }
 
-        // Set version flag to skip future checks until next code update
-        $stmt = $db->prepare("INSERT INTO config (`key`, `value`) VALUES ('sys_db_version', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
-        $stmt->execute([$version]);
+        // Verify required columns are present before locking sys_db_version so partial migrations always self-heal
+        $verifiedCols = [];
+        try {
+            $vStmt = $db->query("SHOW COLUMNS FROM `users`");
+            if ($vStmt) {
+                foreach ($vStmt->fetchAll(PDO::FETCH_COLUMN, 0) as $vc) {
+                    $verifiedCols[strtolower((string)$vc)] = true;
+                }
+                $vStmt->closeCursor();
+            }
+        } catch (\Throwable $e) {}
+
+        $requiredUserCols = ['is_deleted', 'payout_method_status', 'api_access_enabled', 'payout_api_enabled', 'email_otp_2fa_enabled', 'force_security_setup', 'secret_key_hash', 'test_secret_key_hash'];
+        $allVerified = true;
+        foreach ($requiredUserCols as $reqCol) {
+            if (!isset($verifiedCols[$reqCol])) {
+                $allVerified = false;
+                break;
+            }
+        }
+
+        if ($allVerified) {
+            $stmt = $db->prepare("INSERT INTO config (`key`, `value`) VALUES ('sys_db_version', ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
+            $stmt->execute([$version]);
+        }
 
     } catch (\Throwable $e) {
         error_log("Critical Table Migration Error: " . $e->getMessage());
@@ -584,6 +674,48 @@ function sanitize($data) {
         return array_map('sanitize', $data);
     }
     return htmlspecialchars(strip_tags(trim((string)$data)), ENT_QUOTES, 'UTF-8');
+}
+
+/**
+ * Sanitizes rich HTML content (blog posts & email campaigns) by stripping active script/embed tags,
+ * inline event handlers (on*=), and dangerous URI schemes (javascript:, vbscript:, data:text/html).
+ */
+function sanitize_rich_html(string $html): string {
+    if ($html === '') {
+        return '';
+    }
+    // Strip active/executable containers including their inner content
+    $clean = preg_replace('#<\s*(script|iframe|object|embed|applet|meta|link|style|form|base)\b[^>]*>.*?<\s*/\s*\1\s*>#is', '', $html) ?? $html;
+    $clean = preg_replace('#<\s*/?\s*(script|iframe|object|embed|applet|meta|link|style|form|base|input|button|textarea|select)\b[^>]*>#is', '', $clean) ?? $clean;
+
+    $allowedTags = '<p><br><b><strong><i><em><u><s><ul><ol><li><h1><h2><h3><h4><h5><h6><a><blockquote><code><pre><img><table><thead><tbody><tr><th><td><span><div><hr><figure><figcaption><sub><sup>';
+    $clean = strip_tags($clean, $allowedTags);
+
+    // Strip inline event handlers (onload=, onerror=, onclick=, etc.)
+    $clean = preg_replace('/\s+on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $clean) ?? $clean;
+
+    // Neutralize javascript:, vbscript:, and data:text/html URIs in href/src attributes
+    $clean = preg_replace_callback(
+        '/\b(href|src)\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i',
+        static function (array $m): string {
+            $attr = $m[1];
+            $rawVal = trim($m[2], "\"' \t\r\n");
+            $decoded = html_entity_decode($rawVal, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $norm = preg_replace('/[\x00-\x20]+/', '', strtolower($decoded)) ?? '';
+            if (
+                strpos($norm, 'javascript:') === 0
+                || strpos($norm, 'vbscript:') === 0
+                || strpos($norm, 'data:text/html') === 0
+                || strpos($norm, 'data:application/') === 0
+            ) {
+                return $attr . '="#"';
+            }
+            return $m[0];
+        },
+        $clean
+    ) ?? $clean;
+
+    return $clean;
 }
 
 /**
@@ -1386,6 +1518,14 @@ function calculate_payout_fee($amount) {
     return round($transferFee + $stampDuty + $payhubMargin, 2);
 }
 
+/**
+ * Structured payout fee helper returning ['total' => float] for API & portal callers.
+ */
+function calculate_payout_fees($amount): array {
+    $total = round((float)calculate_payout_fee((float)$amount), 2);
+    return ['total' => $total];
+}
+
 /* =============================================================================
  * PAYMENT AMOUNT INTEGRITY
  * =============================================================================
@@ -1479,9 +1619,12 @@ function ensure_column($table, $column, $definition) {
 
     try {
         $db = Database::connect();
-        $stmt = $db->prepare("SHOW COLUMNS FROM `$table` LIKE ?");
-        $stmt->execute([$column]);
-        if ($stmt->fetch()) return $cache[$key] = true;
+        $stmt = $db->query("SHOW COLUMNS FROM `$table` LIKE " . $db->quote($column));
+        $found = $stmt ? (bool)$stmt->fetch() : false;
+        if ($stmt) {
+            $stmt->closeCursor();
+        }
+        if ($found) return $cache[$key] = true;
 
         // MySQL implicitly commits on DDL, so an ALTER issued inside an open transaction
         // would release a fulfilment claim early and break the exactly-once guarantee.
@@ -1611,9 +1754,12 @@ function ensure_table($table, $ddl) {
 
     try {
         $db = Database::connect();
-        $stmt = $db->prepare("SHOW TABLES LIKE ?");
-        $stmt->execute([$table]);
-        if ($stmt->fetch()) return $cache[$table] = true;
+        $stmt = $db->query("SHOW TABLES LIKE " . $db->quote($table));
+        $found = $stmt ? (bool)$stmt->fetch() : false;
+        if ($stmt) {
+            $stmt->closeCursor();
+        }
+        if ($found) return $cache[$table] = true;
 
         if ($db->inTransaction()) {
             error_log("[PayHub] ensure_table($table) skipped: DDL refused inside an open transaction.");
@@ -2582,10 +2728,10 @@ function ensure_security_guard_table(): void {
         } elseif (!$db->inTransaction()) {
             $db->exec("CREATE TABLE IF NOT EXISTS security_rate_limits (
                 id INT AUTO_INCREMENT PRIMARY KEY,
-                scope VARCHAR(64) NOT NULL,
-                identifier VARCHAR(255) NOT NULL,
+                scope VARCHAR(48) NOT NULL,
+                identifier VARCHAR(128) NOT NULL,
                 ip_address VARCHAR(64) NOT NULL,
-                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 INDEX idx_scope_ident (scope, identifier, created_at),
                 INDEX idx_scope_ip (scope, ip_address, created_at)
             ) ENGINE=InnoDB");
@@ -2597,7 +2743,7 @@ function ensure_security_guard_table(): void {
                 ip_address VARCHAR(64) DEFAULT NULL,
                 user_agent VARCHAR(255) DEFAULT NULL,
                 details TEXT,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 INDEX idx_event_created (event_type, created_at)
             ) ENGINE=InnoDB");
             $db->exec("CREATE TABLE IF NOT EXISTS password_reset_tokens (

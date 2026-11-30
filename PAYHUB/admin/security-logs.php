@@ -115,13 +115,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// Fetch live KPIs & tables
+// Fetch live KPIs & tables (resilient to partial migrations)
 $nowStr = date('Y-m-d H:i:s');
 $since24h = date('Y-m-d H:i:s', time() - 86400);
 
-$activeBlocksStmt = $db->prepare("SELECT * FROM security_blocks WHERE is_active = 1 AND (expires_at IS NULL OR expires_at > ?) ORDER BY id DESC LIMIT 150");
-$activeBlocksStmt->execute([$nowStr]);
-$activeBlocks = $activeBlocksStmt->fetchAll(PDO::FETCH_ASSOC);
+$activeBlocks = [];
+try {
+    $activeBlocksStmt = $db->prepare("SELECT * FROM security_blocks WHERE is_active = 1 AND (expires_at IS NULL OR expires_at > ?) ORDER BY id DESC LIMIT 150");
+    $activeBlocksStmt->execute([$nowStr]);
+    $activeBlocks = $activeBlocksStmt->fetchAll(PDO::FETCH_ASSOC);
+} catch (\Throwable $e) {
+    ensure_critical_tables(true);
+    try {
+        $activeBlocksStmt = $db->prepare("SELECT * FROM security_blocks WHERE is_active = 1 AND (expires_at IS NULL OR expires_at > ?) ORDER BY id DESC LIMIT 150");
+        $activeBlocksStmt->execute([$nowStr]);
+        $activeBlocks = $activeBlocksStmt->fetchAll(PDO::FETCH_ASSOC);
+    } catch (\Throwable $e2) {
+        error_log('[PayHub Security Logs Blocks] ' . $e2->getMessage());
+        $activeBlocks = [];
+    }
+}
 
 $countIpBlocks = 0;
 $countCidrBlocks = 0;
@@ -132,38 +145,58 @@ foreach ($activeBlocks as $b) {
     elseif ($b['block_type'] === 'device') $countDeviceBlocks++;
 }
 
-$suspendedUsers = $db->query("SELECT id, email, business_name, role, created_at FROM users WHERE COALESCE(is_suspended, 0) = 1 AND COALESCE(is_deleted, 0) = 0 ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+$suspendedUsers = [];
+try {
+    $suspendedUsers = $db->query("SELECT id, email, business_name, role, created_at FROM users WHERE COALESCE(is_suspended, 0) = 1 AND COALESCE(is_deleted, 0) = 0 ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+} catch (\Throwable $e) {
+    try {
+        $suspendedUsers = $db->query("SELECT id, email, business_name, role, created_at FROM users WHERE is_suspended = 1 ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+    } catch (\Throwable $e2) {
+        $suspendedUsers = [];
+    }
+}
 
-$malwareCountStmt = $db->prepare("SELECT COUNT(*) FROM security_audit_logs WHERE event_type LIKE '%malware%' OR event_type LIKE '%malicious_upload%'");
-$malwareCountStmt->execute();
-$malwareBlockedTotal = (int)$malwareCountStmt->fetchColumn();
+$malwareBlockedTotal = 0;
+$alerts24h = 0;
+try {
+    $malwareCountStmt = $db->prepare("SELECT COUNT(*) FROM security_audit_logs WHERE event_type LIKE '%malware%' OR event_type LIKE '%malicious_upload%'");
+    $malwareCountStmt->execute();
+    $malwareBlockedTotal = (int)$malwareCountStmt->fetchColumn();
 
-$crit24hStmt = $db->prepare("SELECT COUNT(*) FROM security_audit_logs WHERE severity IN ('critical', 'warning') AND created_at >= ?");
-$crit24hStmt->execute([$since24h]);
-$alerts24h = (int)$crit24hStmt->fetchColumn();
+    $crit24hStmt = $db->prepare("SELECT COUNT(*) FROM security_audit_logs WHERE severity IN ('critical', 'warning') AND created_at >= ?");
+    $crit24hStmt->execute([$since24h]);
+    $alerts24h = (int)$crit24hStmt->fetchColumn();
+} catch (\Throwable $e) {
+    error_log('[PayHub Security Logs KPIs] ' . $e->getMessage());
+}
 
 // Audit log filter
 $severityFilter = (string)($_GET['severity'] ?? '');
 $searchQuery = trim((string)($_GET['q'] ?? ''));
+$auditLogs = [];
 
-$logSql = "SELECT l.*, u.email AS actor_email, u.business_name AS actor_business
-           FROM security_audit_logs l
-           LEFT JOIN users u ON l.actor_user_id = u.id
-           WHERE 1=1";
-$logParams = [];
-if (in_array($severityFilter, ['critical', 'warning', 'info'], true)) {
-    $logSql .= " AND l.severity = ?";
-    $logParams[] = $severityFilter;
+try {
+    $logSql = "SELECT l.*, u.email AS actor_email, u.business_name AS actor_business
+               FROM security_audit_logs l
+               LEFT JOIN users u ON l.actor_user_id = u.id
+               WHERE 1=1";
+    $logParams = [];
+    if (in_array($severityFilter, ['critical', 'warning', 'info'], true)) {
+        $logSql .= " AND l.severity = ?";
+        $logParams[] = $severityFilter;
+    }
+    if ($searchQuery !== '') {
+        $logSql .= " AND (l.event_type LIKE ? OR l.ip_address LIKE ? OR l.details LIKE ? OR u.email LIKE ?)";
+        $like = '%' . $searchQuery . '%';
+        array_push($logParams, $like, $like, $like, $like);
+    }
+    $logSql .= " ORDER BY l.id DESC LIMIT 200";
+    $logsStmt = $db->prepare($logSql);
+    $logsStmt->execute($logParams);
+    $auditLogs = $logsStmt->fetchAll(PDO::FETCH_ASSOC);
+} catch (\Throwable $e) {
+    error_log('[PayHub Security Audit Logs] ' . $e->getMessage());
 }
-if ($searchQuery !== '') {
-    $logSql .= " AND (l.event_type LIKE ? OR l.ip_address LIKE ? OR l.details LIKE ? OR u.email LIKE ?)";
-    $like = '%' . $searchQuery . '%';
-    array_push($logParams, $like, $like, $like, $like);
-}
-$logSql .= " ORDER BY l.id DESC LIMIT 200";
-$logsStmt = $db->prepare($logSql);
-$logsStmt->execute($logParams);
-$auditLogs = $logsStmt->fetchAll(PDO::FETCH_ASSOC);
 
 include '../includes/dashboard-head.php';
 ?>

@@ -93,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
         }
 
         if (!empty($upload_errors)) {
-            $error_msg = implode('<br>', array_map(fn($e) => htmlspecialchars((string)$e, ENT_QUOTES, 'UTF-8'), $upload_errors));
+            $error_msg = implode('<br>', array_map(static function ($e) { return htmlspecialchars((string)$e, ENT_QUOTES, 'UTF-8'); }, $upload_errors));
         } else {
             try {
                 $allowedUploadCols = ['utility_bill_path', 'id_card_path', 'liveliness_path'];

@@ -141,8 +141,34 @@ $merchantApiEnabled = (getConfig('merchant_api_enabled', '1') === '1');
 $payoutApiEnabled = (getConfig('payout_api_enabled', '0') === '1');
 $forceMerchantSec = (getConfig('force_merchant_security_setup', '0') === '1');
 
-$merchantsStmt = $db->query("SELECT id, business_name, email, is_kyc_verified, is_suspended, security_pin, two_factor_enabled, two_factor_secret, COALESCE(email_otp_2fa_enabled, 0) AS email_otp_2fa_enabled, COALESCE(force_security_setup, 0) AS force_security_setup, COALESCE(api_access_enabled, 1) AS api_access_enabled, COALESCE(payout_api_enabled, 0) AS payout_api_enabled, api_key_rotated_at FROM users WHERE role = 'merchant' AND COALESCE(is_deleted, 0) = 0 ORDER BY id DESC");
-$merchants = $merchantsStmt->fetchAll(PDO::FETCH_ASSOC);
+$merchants = [];
+$apiMgrSql = "SELECT id, business_name, email, is_kyc_verified, is_suspended, security_pin, two_factor_enabled, two_factor_secret, COALESCE(email_otp_2fa_enabled, 0) AS email_otp_2fa_enabled, COALESCE(force_security_setup, 0) AS force_security_setup, COALESCE(api_access_enabled, 1) AS api_access_enabled, COALESCE(payout_api_enabled, 0) AS payout_api_enabled, api_key_rotated_at FROM users WHERE role = 'merchant' AND COALESCE(is_deleted, 0) = 0 ORDER BY id DESC";
+try {
+    $merchantsStmt = $db->query($apiMgrSql);
+    $merchants = $merchantsStmt ? $merchantsStmt->fetchAll(PDO::FETCH_ASSOC) : [];
+} catch (\Throwable $apiMgrErr) {
+    ensure_critical_tables(true);
+    try {
+        $merchantsStmt = $db->query($apiMgrSql);
+        $merchants = $merchantsStmt ? $merchantsStmt->fetchAll(PDO::FETCH_ASSOC) : [];
+    } catch (\Throwable $apiMgrFallbackErr) {
+        error_log('[PayHub API Manager Query] ' . $apiMgrFallbackErr->getMessage());
+        try {
+            $rawRows = $db->query("SELECT * FROM users WHERE role = 'merchant' ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($rawRows as $r) {
+                if ((int)($r['is_deleted'] ?? 0) === 1) continue;
+                $r['email_otp_2fa_enabled'] = (int)($r['email_otp_2fa_enabled'] ?? 0);
+                $r['force_security_setup'] = (int)($r['force_security_setup'] ?? 0);
+                $r['api_access_enabled'] = (int)($r['api_access_enabled'] ?? 1);
+                $r['payout_api_enabled'] = (int)($r['payout_api_enabled'] ?? 0);
+                $r['api_key_rotated_at'] = $r['api_key_rotated_at'] ?? null;
+                $merchants[] = $r;
+            }
+        } catch (\Throwable $inner) {
+            $merchants = [];
+        }
+    }
+}
 
 include '../includes/dashboard-head.php';
 ?>

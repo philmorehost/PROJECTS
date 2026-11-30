@@ -101,13 +101,17 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             $mac = hash_hmac('sha256', $validToken, payhub_master_key());
             $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
                 || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https');
-            @setcookie($cookieName, $validToken . '.' . $mac, [
-                'expires'  => time() + 31536000,
-                'path'     => '/',
-                'secure'   => $isHttps,
-                'httponly' => true,
-                'samesite' => 'Lax',
-            ]);
+            if (PHP_VERSION_ID >= 70300) {
+                @setcookie($cookieName, $validToken . '.' . $mac, [
+                    'expires'  => time() + 31536000,
+                    'path'     => '/',
+                    'secure'   => $isHttps,
+                    'httponly' => true,
+                    'samesite' => 'Lax',
+                ]);
+            } else {
+                @setcookie($cookieName, $validToken . '.' . $mac, time() + 31536000, '/; SameSite=Lax', '', $isHttps, true);
+            }
             $_COOKIE[$cookieName] = $validToken . '.' . $mac;
         }
 
@@ -140,38 +144,68 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             if ($db->inTransaction()) {
                 return;
             }
-            $db->exec("CREATE TABLE IF NOT EXISTS security_blocks (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                block_type VARCHAR(16) NOT NULL,
-                target_value VARCHAR(255) NOT NULL,
-                reason VARCHAR(255) NOT NULL,
-                threat_score INT DEFAULT 100,
-                hit_count INT DEFAULT 1,
-                sample_ips TEXT DEFAULT NULL,
-                device_hash VARCHAR(64) DEFAULT NULL,
-                is_active TINYINT DEFAULT 1,
-                expires_at DATETIME DEFAULT NULL,
-                unblocked_by INT DEFAULT NULL,
-                unblocked_at DATETIME DEFAULT NULL,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                INDEX idx_active_type (is_active, block_type),
-                INDEX idx_target (target_value)
-            ) ENGINE=InnoDB");
+            $driver = strtolower((string)$db->getAttribute(PDO::ATTR_DRIVER_NAME));
+            if ($driver === 'sqlite') {
+                $db->exec("CREATE TABLE IF NOT EXISTS security_blocks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    block_type TEXT NOT NULL,
+                    target_value TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    threat_score INTEGER DEFAULT 100,
+                    hit_count INTEGER DEFAULT 1,
+                    sample_ips TEXT,
+                    device_hash TEXT,
+                    is_active INTEGER DEFAULT 1,
+                    expires_at DATETIME,
+                    unblocked_by INTEGER,
+                    unblocked_at DATETIME,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                )");
+                $db->exec("CREATE TABLE IF NOT EXISTS security_device_sightings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    device_hash TEXT NOT NULL,
+                    ip_address TEXT NOT NULL,
+                    subnet_pool TEXT NOT NULL,
+                    user_id INTEGER,
+                    event_type TEXT NOT NULL,
+                    risk_weight INTEGER NOT NULL DEFAULT 10,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )");
+            } else {
+                $db->exec("CREATE TABLE IF NOT EXISTS security_blocks (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    block_type VARCHAR(16) NOT NULL,
+                    target_value VARCHAR(191) NOT NULL,
+                    reason VARCHAR(255) NOT NULL,
+                    threat_score INT DEFAULT 100,
+                    hit_count INT DEFAULT 1,
+                    sample_ips TEXT,
+                    device_hash VARCHAR(64) DEFAULT NULL,
+                    is_active TINYINT DEFAULT 1,
+                    expires_at DATETIME DEFAULT NULL,
+                    unblocked_by INT DEFAULT NULL,
+                    unblocked_at DATETIME DEFAULT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    INDEX idx_active_type (is_active, block_type),
+                    INDEX idx_target (target_value)
+                ) ENGINE=InnoDB");
 
-            $db->exec("CREATE TABLE IF NOT EXISTS security_device_sightings (
-                id BIGINT AUTO_INCREMENT PRIMARY KEY,
-                device_hash VARCHAR(64) NOT NULL,
-                ip_address VARCHAR(64) NOT NULL,
-                subnet_pool VARCHAR(64) NOT NULL,
-                user_id INT DEFAULT NULL,
-                event_type VARCHAR(64) NOT NULL,
-                risk_weight INT NOT NULL DEFAULT 10,
-                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                INDEX idx_dev_created (device_hash, created_at),
-                INDEX idx_pool_created (subnet_pool, created_at),
-                INDEX idx_ip_created (ip_address, created_at)
-            ) ENGINE=InnoDB");
+                $db->exec("CREATE TABLE IF NOT EXISTS security_device_sightings (
+                    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                    device_hash VARCHAR(64) NOT NULL,
+                    ip_address VARCHAR(64) NOT NULL,
+                    subnet_pool VARCHAR(64) NOT NULL,
+                    user_id INT DEFAULT NULL,
+                    event_type VARCHAR(64) NOT NULL,
+                    risk_weight INT NOT NULL DEFAULT 10,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    INDEX idx_dev_created (device_hash, created_at),
+                    INDEX idx_pool_created (subnet_pool, created_at),
+                    INDEX idx_ip_created (ip_address, created_at)
+                ) ENGINE=InnoDB");
+            }
             $ready = true;
         } catch (\Throwable $e) {
             error_log('[PayHub firewall] Schema init warning: ' . $e->getMessage());
