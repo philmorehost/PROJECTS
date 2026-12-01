@@ -190,7 +190,9 @@ setVendorOption(42, 'festive_enabled_json', json_encode(array('christmas' => 1, 
 fchk(bc_festive_is_enabled_for('christmas', 42) === true, 'vendor explicit ON overrides superadmin OFF');
 fchk(strpos(bc_festive_render_public_stage(42, array('timestamp' => strtotime('2026-12-25 12:00:00'))), 'bc-festive--christmas') !== false, 'vendor ON renders Christmas');
 fchk(bc_festive_is_enabled_for('valentine', 42) === false, 'vendor OFF disables Valentine for that vendor');
-fchk(bc_festive_render_public_stage(42, array('timestamp' => strtotime('2026-02-14 12:00:00'))) === '', 'vendor OFF suppresses Valentine public stage');
+fchk(bc_festive_render_public_stage(42, array('timestamp' => strtotime('2025-02-14 12:00:00'))) === '', 'vendor OFF suppresses Valentine public stage when no other celebration overlaps');
+$valFallback2026 = bc_festive_render_public_stage(42, array('timestamp' => strtotime('2026-02-14 12:00:00')));
+fchk(strpos($valFallback2026, 'bc-festive--valentine') === false && strpos($valFallback2026, 'bc-festive--ramadan') !== false, 'vendor OFF suppresses Valentine on overlapping 2026-02-14 and falls back to enabled Ramadan');
 fchk(bc_festive_is_enabled_for('valentine', 43) === true, 'vendor 42 toggling Valentine OFF does not affect vendor 43');
 
 // Overlapping windows: disabling Eid al-Fitr on 2026-03-19 falls back cleanly to Ramadan
