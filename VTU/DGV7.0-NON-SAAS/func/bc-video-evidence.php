@@ -30,7 +30,7 @@ function bc_video_evidence_metadata_valid($metadata) {
                 return false;
             }
             $pts=(float)$pts;$span=(float)$span;
-            if(!is_finite($pts)||!is_finite($span)||$pts< -1||$pts>10||$span<0||$span>1){
+            if(!is_finite($pts)||!is_finite($span)||$pts< -1||$pts>10||$span<0||$span>3){
                 bc_video_evidence_last_error('Video duration must be between 1 and 9 seconds.');
                 return false;
             }
@@ -156,10 +156,14 @@ function bc_video_evidence_inspect($tmp,$mime) {
     if ($binary !== '' && $can_proc) {
         $metadata=bc_video_evidence_probe(bc_video_evidence_command($binary,$mime,$path));
         if (is_array($metadata)) {
-            if(!isset($metadata['format']['duration'])||$metadata['format']['duration']==='N/A'){
+            $raw_dur = $metadata['format']['duration'] ?? null;
+            if($raw_dur === null || $raw_dur === 'N/A' || (is_numeric($raw_dur) && (float)$raw_dur <= 0)){
                 $clock=bc_video_evidence_probe(bc_video_evidence_command($binary,$mime,$path,true));
-                if(is_array($clock)){
-                    $metadata['packets']=$clock['packets']??null;
+                if(is_array($clock) && !empty($clock['packets'])){
+                    $metadata['packets']=$clock['packets'];
+                    if ($raw_dur !== null && $raw_dur !== 'N/A' && (float)$raw_dur <= 0) {
+                        unset($metadata['format']['duration']);
+                    }
                 }
             }
             if (bc_video_evidence_metadata_valid($metadata)) {
@@ -373,11 +377,20 @@ function bc_video_evidence_parse_webm($data) {
             $cluster_count++;
             $cp = $pos;
             $cluster_ts = null;
+            $cluster_has_pts = false;
+            $seg_top_ids = [0x1F43B675, 0x1C53BB6B, 0x1941A469, 0x1043A770, 0x1254C367, 0x114D9B74, 0x1549A966, 0x1654AE6B];
             // Read Cluster Timestamp + SimpleBlock/BlockGroup relative timestamps
-            while ($cp < $elem_end && count($packets) < 3500) {
+            while ($cp < $elem_end) {
+                $sub_start = $cp;
                 $cid = bc_ve_ebml_read_id($data, $cp, $elem_end);
                 $csz = bc_ve_ebml_read_size($data, $cp, $elem_end);
-                if ($cid === null || $csz === null || $csz < 0 || $cp + $csz > $elem_end) break;
+                if ($cid === null || $csz === null) break;
+                if ($sz < 0 && in_array($cid, $seg_top_ids, true)) {
+                    // Reached the next top-level Segment child after an unknown-size Cluster.
+                    $elem_end = $sub_start;
+                    break;
+                }
+                if ($csz < 0 || $cp + $csz > $elem_end) break;
                 if ($cid === 0xE7) {
                     $cluster_ts = bc_ve_ebml_uint(substr($data, $cp, $csz));
                 } elseif ($cid === 0xA3 && $cluster_ts !== null && $csz >= 4) { // SimpleBlock
@@ -387,7 +400,13 @@ function bc_video_evidence_parse_webm($data) {
                         $rel = unpack('n', substr($data, $bp, 2))[1];
                         if ($rel >= 0x8000) $rel -= 0x10000;
                         $pts_sec = (($cluster_ts + $rel) * $timecode_scale) / 1000000000.0;
-                        $packets[] = ['pts_time' => sprintf('%.4f', $pts_sec), 'duration_time' => '0.033'];
+                        $pkt = ['pts_time' => sprintf('%.4f', $pts_sec), 'duration_time' => '0.033'];
+                        if (count($packets) < 3500) {
+                            $packets[] = $pkt;
+                        } else {
+                            $packets[count($packets) - 1] = $pkt;
+                        }
+                        $cluster_has_pts = true;
                     }
                 } elseif ($cid === 0xA0 && $cluster_ts !== null) { // BlockGroup -> Block (0xA1)
                     $gp = $cp; $gend = $cp + $csz;
@@ -402,7 +421,13 @@ function bc_video_evidence_parse_webm($data) {
                                 $rel = unpack('n', substr($data, $bp, 2))[1];
                                 if ($rel >= 0x8000) $rel -= 0x10000;
                                 $pts_sec = (($cluster_ts + $rel) * $timecode_scale) / 1000000000.0;
-                                $packets[] = ['pts_time' => sprintf('%.4f', $pts_sec), 'duration_time' => '0.033'];
+                                $pkt = ['pts_time' => sprintf('%.4f', $pts_sec), 'duration_time' => '0.033'];
+                                if (count($packets) < 3500) {
+                                    $packets[] = $pkt;
+                                } else {
+                                    $packets[count($packets) - 1] = $pkt;
+                                }
+                                $cluster_has_pts = true;
                             }
                         }
                         $gp += $gsz;
@@ -410,14 +435,18 @@ function bc_video_evidence_parse_webm($data) {
                 }
                 $cp += $csz;
             }
-            if ($cluster_ts !== null && empty($packets)) {
+            if ($cluster_ts !== null && !$cluster_has_pts) {
                 $pts_sec = ($cluster_ts * $timecode_scale) / 1000000000.0;
-                $packets[] = ['pts_time' => sprintf('%.4f', $pts_sec), 'duration_time' => '0.033'];
+                $pkt = ['pts_time' => sprintf('%.4f', $pts_sec), 'duration_time' => '0.033'];
+                if (count($packets) < 3500) {
+                    $packets[] = $pkt;
+                } else {
+                    $packets[count($packets) - 1] = $pkt;
+                }
             }
         }
 
-        if ($sz < 0) {
-            // Unknown-size Cluster (common in MediaRecorder live streams): stop outer loop after scanning it
+        if ($sz < 0 && $elem_end >= $seg_end) {
             break;
         }
         $pos = $elem_end;
@@ -461,16 +490,22 @@ function bc_video_evidence_parse_mp4($data) {
     $len = strlen($data);
     $top = bc_ve_mp4_boxes($data, 0, $len);
     $has_ftyp = false; $has_mdat = false; $moov_box = null;
+    $moof_boxes = [];
     foreach ($top as $b) {
         if ($b['type'] === 'ftyp') $has_ftyp = true;
         elseif ($b['type'] === 'mdat' && ($b['end'] - $b['start']) > 32) $has_mdat = true;
         elseif ($b['type'] === 'moov') $moov_box = $b;
+        elseif ($b['type'] === 'moof') $moof_boxes[] = $b;
     }
     if (!$has_ftyp || !$moov_box || !$has_mdat) {
         bc_video_evidence_last_error('Not a valid MP4/MOV video container.');
         return false;
     }
     $duration = null;
+    $mvhd_ts = 0;
+    $mehd_dur = null;
+    $trex_default_dur = [];
+    $track_ts = [];
     $streams = [];
     $mp4_codec_map = [
         'avc1' => 'h264', 'avc3' => 'h264', 'hvc1' => 'hevc', 'hev1' => 'hevc',
@@ -485,20 +520,43 @@ function bc_video_evidence_parse_mp4($data) {
                 $ver = ord($data[$s]);
                 if ($ver === 0 && $mb['end'] - $s >= 20) {
                     $m = unpack('Nts/Ndur', substr($data, $s + 12, 8));
-                    if ($m['ts'] > 0) $duration = $m['dur'] / $m['ts'];
+                    $mvhd_ts = (int)$m['ts'];
+                    if ($m['ts'] > 0 && $m['dur'] > 0) $duration = $m['dur'] / $m['ts'];
                 } elseif ($ver === 1 && $mb['end'] - $s >= 32) {
                     $ts = unpack('N', substr($data, $s + 20, 4))[1];
                     $d = unpack('N2', substr($data, $s + 24, 8));
                     $dur = ($d[1] * 4294967296.0) + $d[2];
-                    if ($ts > 0) $duration = $dur / $ts;
+                    $mvhd_ts = (int)$ts;
+                    if ($ts > 0 && $dur > 0) $duration = $dur / $ts;
+                }
+            }
+        } elseif ($mb['type'] === 'mvex') {
+            foreach (bc_ve_mp4_boxes($data, $mb['start'], $mb['end']) as $mxb) {
+                if ($mxb['type'] === 'mehd' && $mxb['end'] - $mxb['start'] >= 8) {
+                    $s = $mxb['start'];
+                    $ver = ord($data[$s]);
+                    if ($ver === 0 && $mxb['end'] - $s >= 8) {
+                        $mehd_dur = (float)unpack('N', substr($data, $s + 4, 4))[1];
+                    } elseif ($ver === 1 && $mxb['end'] - $s >= 12) {
+                        $d = unpack('N2', substr($data, $s + 4, 8));
+                        $mehd_dur = ($d[1] * 4294967296.0) + $d[2];
+                    }
+                } elseif ($mxb['type'] === 'trex' && $mxb['end'] - $mxb['start'] >= 24) {
+                    $s = $mxb['start'];
+                    $tx = unpack('Ntid/Nidx/Ndur', substr($data, $s + 4, 12));
+                    if ($tx['dur'] > 0) $trex_default_dur[(int)$tx['tid']] = (int)$tx['dur'];
                 }
             }
         } elseif ($mb['type'] === 'trak') {
-            $tw = 0; $th = 0; $handler = ''; $cname = ''; $tdur = null;
+            $tid = 0; $tw = 0; $th = 0; $handler = ''; $cname = ''; $tdur = null; $mdhd_ts = 0;
             foreach (bc_ve_mp4_boxes($data, $mb['start'], $mb['end']) as $tb) {
                 if ($tb['type'] === 'tkhd') {
                     $s = $tb['start'];
                     $ver = ($tb['end'] - $s >= 1) ? ord($data[$s]) : 0;
+                    $tidoff = ($ver === 1) ? 20 : 12;
+                    if ($tb['end'] - $s >= $tidoff + 4) {
+                        $tid = (int)unpack('N', substr($data, $s + $tidoff, 4))[1];
+                    }
                     $woff = ($ver === 1) ? 88 : 76;
                     if ($tb['end'] - $s >= $woff + 8) {
                         $wh = unpack('nw/nwf/nh/nhf', substr($data, $s + $woff, 8));
@@ -512,11 +570,14 @@ function bc_video_evidence_parse_mp4($data) {
                                 $ver = ord($data[$s]);
                                 if ($ver === 0) {
                                     $m = unpack('Nts/Ndur', substr($data, $s + 12, 8));
-                                    if ($m['ts'] > 0) $tdur = $m['dur'] / $m['ts'];
+                                    $mdhd_ts = (int)$m['ts'];
+                                    if ($m['ts'] > 0 && $m['dur'] > 0) $tdur = $m['dur'] / $m['ts'];
                                 } elseif ($ver === 1 && $mdb['end'] - $s >= 32) {
                                     $ts = unpack('N', substr($data, $s + 20, 4))[1];
                                     $d = unpack('N2', substr($data, $s + 24, 8));
-                                    if ($ts > 0) $tdur = (($d[1] * 4294967296.0) + $d[2]) / $ts;
+                                    $dur = ($d[1] * 4294967296.0) + $d[2];
+                                    $mdhd_ts = (int)$ts;
+                                    if ($ts > 0 && $dur > 0) $tdur = $dur / $ts;
                                 }
                             }
                         } elseif ($mdb['type'] === 'hdlr') {
@@ -542,6 +603,7 @@ function bc_video_evidence_parse_mp4($data) {
                     }
                 }
             }
+            if ($tid > 0 && $mdhd_ts > 0) $track_ts[$tid] = $mdhd_ts;
             if ($handler === 'vide') {
                 $st = ['codec_type' => 'video', 'codec_name' => $cname, 'width' => $tw, 'height' => $th];
                 if ($tdur !== null) $st['duration'] = sprintf('%.4f', $tdur);
@@ -554,6 +616,83 @@ function bc_video_evidence_parse_mp4($data) {
                 $streams[] = ['codec_type' => 'data', 'codec_name' => $handler === 'tmcd' ? 'tmcd' : 'bin_data'];
             }
         }
+    }
+
+    // Fragmented MP4 (fMP4, e.g. Safari/iOS MediaRecorder): mvhd.duration is 0 and media lives in moof/mdat pairs.
+    if (($duration === null || $duration <= 0) && $moof_boxes) {
+        $frag_sum = [];
+        $frag_min_dt = [];
+        $frag_max_end = [];
+        foreach ($moof_boxes as $mfb) {
+            foreach (bc_ve_mp4_boxes($data, $mfb['start'], $mfb['end']) as $trb) {
+                if ($trb['type'] !== 'traf') continue;
+                $tid = 0; $def_dur = 0; $tfdt = null; $trun_dur = 0;
+                foreach (bc_ve_mp4_boxes($data, $trb['start'], $trb['end']) as $cb) {
+                    $s = $cb['start']; $e = $cb['end'];
+                    if ($cb['type'] === 'tfhd' && $e - $s >= 8) {
+                        $flags = unpack('N', substr($data, $s, 4))[1] & 0xFFFFFF;
+                        $tid = (int)unpack('N', substr($data, $s + 4, 4))[1];
+                        $off = $s + 8;
+                        if ($flags & 0x000001) $off += 8; // base_data_offset
+                        if ($flags & 0x000002) $off += 4; // sample_description_index
+                        if (($flags & 0x000008) && $off + 4 <= $e) {
+                            $def_dur = (int)unpack('N', substr($data, $off, 4))[1];
+                            $off += 4;
+                        }
+                    } elseif ($cb['type'] === 'tfdt' && $e - $s >= 8) {
+                        $ver = ord($data[$s]);
+                        if ($ver === 0) {
+                            $tfdt = (float)unpack('N', substr($data, $s + 4, 4))[1];
+                        } elseif ($ver === 1 && $e - $s >= 12) {
+                            $d = unpack('N2', substr($data, $s + 4, 8));
+                            $tfdt = ($d[1] * 4294967296.0) + $d[2];
+                        }
+                    } elseif ($cb['type'] === 'trun' && $e - $s >= 8) {
+                        $flags = unpack('N', substr($data, $s, 4))[1] & 0xFFFFFF;
+                        $count = (int)unpack('N', substr($data, $s + 4, 4))[1];
+                        $off = $s + 8;
+                        if ($flags & 0x000001) $off += 4; // data_offset
+                        if ($flags & 0x000004) $off += 4; // first_sample_flags
+                        $per_dur = ($flags & 0x000100) ? 4 : 0;
+                        $per_sz  = ($flags & 0x000200) ? 4 : 0;
+                        $per_flg = ($flags & 0x000400) ? 4 : 0;
+                        $per_cto = ($flags & 0x000800) ? 4 : 0;
+                        $stride = $per_dur + $per_sz + $per_flg + $per_cto;
+                        $d_fallback = $def_dur > 0 ? $def_dur : ($trex_default_dur[$tid] ?? 0);
+                        if ($per_dur) {
+                            $limit = min($count, 8192);
+                            for ($i = 0; $i < $limit && $off + $stride <= $e; $i++) {
+                                $trun_dur += (float)unpack('N', substr($data, $off, 4))[1];
+                                $off += $stride;
+                            }
+                        } elseif ($d_fallback > 0) {
+                            $trun_dur += (float)$count * (float)$d_fallback;
+                        }
+                    }
+                }
+                if ($tid > 0 && $trun_dur > 0) {
+                    $frag_sum[$tid] = ($frag_sum[$tid] ?? 0.0) + $trun_dur;
+                    if ($tfdt !== null) {
+                        $frag_min_dt[$tid] = isset($frag_min_dt[$tid]) ? min($frag_min_dt[$tid], $tfdt) : $tfdt;
+                        $frag_max_end[$tid] = isset($frag_max_end[$tid]) ? max($frag_max_end[$tid], $tfdt + $trun_dur) : ($tfdt + $trun_dur);
+                    }
+                }
+            }
+        }
+        $best_frag_sec = 0.0;
+        foreach ($frag_sum as $tid => $sum_ticks) {
+            $tts = $track_ts[$tid] ?? $mvhd_ts;
+            if ($tts <= 0) continue;
+            $span_sec = $sum_ticks / $tts;
+            if (isset($frag_min_dt[$tid], $frag_max_end[$tid]) && $frag_max_end[$tid] > $frag_min_dt[$tid]) {
+                $span_sec = max($span_sec, ($frag_max_end[$tid] - $frag_min_dt[$tid]) / $tts);
+            }
+            if ($span_sec > $best_frag_sec) $best_frag_sec = $span_sec;
+        }
+        if ($best_frag_sec > 0) $duration = $best_frag_sec;
+    }
+    if (($duration === null || $duration <= 0) && $mehd_dur !== null && $mehd_dur > 0 && $mvhd_ts > 0) {
+        $duration = $mehd_dur / $mvhd_ts;
     }
 
     return [

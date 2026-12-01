@@ -155,7 +155,7 @@ $decisionPass = bc_kyc_ai_make_decision([
     ],
     'liveliness_video' => [
         'status' => 'success', 'face_detected' => true, 'is_live_video' => true,
-        'face_matches_id' => true, 'face_match_score' => 91, 'movement_detected' => true,
+        'face_matches_id' => true, 'face_match_score' => 91, 'movement_detected' => true, 'mouth_opened' => true,
         'doc_rating' => 91, 'confidence' => 90,
     ],
     'proof_of_address' => [
@@ -167,6 +167,18 @@ $decisionPass = bc_kyc_ai_make_decision([
 
 kchk($decisionPass['status'] === 'approve', 'valid matching KYC checks produce approve recommendation');
 kchk($decisionPass['overall_rating'] >= 90 && $decisionPass['overall_grade'] === 'A', 'valid matching KYC gets Grade A overall rating');
+
+$closedMouthRate = bc_kyc_ai_rate_document('liveliness_video', [
+    'status' => 'success',
+    'face_detected' => true,
+    'is_live_video' => true,
+    'face_matches_id' => true,
+    'face_match_score' => 92,
+    'movement_detected' => true,
+    'mouth_opened' => false,
+    'doc_rating' => 88,
+]);
+kchk($closedMouthRate['verdict'] === 'review' && $closedMouthRate['score'] <= 40, 'closed mouth video rated for review');
 
 // 13. KYB rating helper check
 $kybRate = bc_kyc_ai_rate_document('kyb_document', [

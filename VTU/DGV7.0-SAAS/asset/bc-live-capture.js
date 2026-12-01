@@ -8,10 +8,14 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
     const oval = box.querySelector('[data-face-oval]');
     const pill = box.querySelector('[data-prompt-pill]');
     const micBar = box.querySelector('[data-mic-bar]');
+    const mouthBadge = box.querySelector('[data-mouth-badge]');
     const start = box.querySelector('[data-camera-start]'), shot = box.querySelector('[data-camera-shot]');
     const reset = box.querySelector('[data-camera-reset]'), status = box.querySelector('[role=status]');
-    let stream, recorder, timer, countdownTimer, detectTimer, micRaf, audioCtx, url, generation = 0, busy = false;
-    let goodFrames = 0, spokeDetected = false, peakMic = 0;
+    let stream, recorder, timer, countdownTimer, detectTimer, micRaf, audioCtx, speechRec, url, generation = 0, busy = false;
+    let goodFrames = 0, spokeDetected = false, peakMic = 0, speechFrames = 0, noiseFloor = 0, noiseSamples = 0;
+    let mouthOpenedDetected = false, mouthFrames = 0, faceEverSeen = false, saidHiDetected = false;
+    let minOpenRows = 99, maxOpenRows = 0, minDarkRatio = 1, maxDarkRatio = 0, peakMouthMotion = 0, prevMouthLuma = null;
+    let recStartAt = 0, firstChunkAt = 0;
 
     const hasPixelInspect = () => {
         try {
@@ -21,14 +25,23 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
         } catch (e) { return false; }
     };
 
+    const resetLivenessState = () => {
+        goodFrames = 0; spokeDetected = false; peakMic = 0; speechFrames = 0; noiseFloor = 0; noiseSamples = 0;
+        mouthOpenedDetected = false; mouthFrames = 0; faceEverSeen = false; saidHiDetected = false;
+        minOpenRows = 99; maxOpenRows = 0; minDarkRatio = 1; maxDarkRatio = 0; peakMouthMotion = 0; prevMouthLuma = null;
+        recStartAt = 0; firstChunkAt = 0;
+    };
+
     const stopMonitors = () => {
         clearInterval(detectTimer); detectTimer = null;
         clearInterval(countdownTimer); countdownTimer = null;
         if (micRaf) { cancelAnimationFrame(micRaf); micRaf = null; }
         if (audioCtx) { try { audioCtx.close(); } catch (e) {} audioCtx = null; }
+        if (speechRec) { try { speechRec.stop(); } catch (e) {} speechRec = null; }
         if (overlay) overlay.hidden = true;
         if (oval) oval.style.borderColor = 'rgba(255,255,255,0.85)';
         if (micBar) micBar.style.width = '8%';
+        if (mouthBadge) { mouthBadge.textContent = 'Mouth: waiting'; mouthBadge.style.color = '#fbbf24'; }
     };
 
     const stopTracks = () => {
@@ -51,7 +64,7 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
         if (recorder && recorder.state !== 'inactive') {
             try { recorder.stop(); } catch (e) {}
         }
-        stopTracks(); input.value = ''; busy = false; goodFrames = 0; spokeDetected = false; peakMic = 0;
+        stopTracks(); input.value = ''; busy = false; resetLivenessState();
         if (url) { URL.revokeObjectURL(url); url = null; }
         if (stage) stage.hidden = true;
         image.hidden = preview.hidden = true; preview.removeAttribute('src'); preview.controls = false;
@@ -71,7 +84,10 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
             image.src = url; image.hidden = false; preview.hidden = true;
         }
         busy = false; reset.hidden = false;
-        status.textContent = 'Captured (' + Math.ceil(blob.size / 1024) + ' KB).' + (moving && spokeDetected ? ' Audio voice detected.' : '') + ' Review, retake if needed, then submit for review.';
+        const extra = moving
+            ? ((mouthOpenedDetected ? ' Mouth open detected.' : '') + (spokeDetected ? (saidHiDetected ? ' "HI" voice detected.' : ' Audio voice detected.') : ''))
+            : '';
+        status.textContent = 'Captured (' + Math.ceil(blob.size / 1024) + ' KB).' + extra + ' Review, retake if needed, then submit for review.';
         box.dispatchEvent(new CustomEvent('bc:capture-complete', {
             bubbles: true,
             detail: { kind: moving ? 'video' : 'photo', name: input.name || '', file: input.files[0] || null }
@@ -85,19 +101,21 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
 
     // Real-browser frame quality & face-in-oval checker (gracefully no-ops in headless JSDOM mocks)
     const inspectFrameQuality = async (videoEl) => {
-        if (!hasPixelInspect() || !videoEl.videoWidth || !videoEl.videoHeight) return { ok: true, reason: '' };
+        if (!hasPixelInspect() || !videoEl.videoWidth || !videoEl.videoHeight) return { ok: true, reason: '', faceBox: null };
         try {
+            let faceBox = null;
             if (typeof window.FaceDetector === 'function') {
                 const detector = new window.FaceDetector({ fastMode: true, maxDetectedFaces: 2 });
                 const faces = await detector.detect(videoEl);
-                if (!faces || faces.length === 0) return { ok: false, reason: 'No face detected — position your face inside the oval.' };
-                if (faces.length > 1) return { ok: false, reason: 'Multiple faces detected — only one person should be in frame.' };
+                if (!faces || faces.length === 0) return { ok: false, reason: 'No face detected — position your face inside the oval.', faceBox: null };
+                if (faces.length > 1) return { ok: false, reason: 'Multiple faces detected — only one person should be in frame.', faceBox: null };
                 const bb = faces[0].boundingBox;
+                faceBox = bb;
                 const cx = (bb.x + bb.width / 2) / videoEl.videoWidth;
                 const cy = (bb.y + bb.height / 2) / videoEl.videoHeight;
                 const sizeRatio = bb.width / videoEl.videoWidth;
-                if (sizeRatio < 0.16) return { ok: false, reason: 'Move closer so your face fills the oval.' };
-                if (cx < 0.22 || cx > 0.78 || cy < 0.18 || cy > 0.82) return { ok: false, reason: 'Center your face inside the oval.' };
+                if (sizeRatio < 0.16) return { ok: false, reason: 'Move closer so your face fills the oval.', faceBox: null };
+                if (cx < 0.22 || cx > 0.78 || cy < 0.18 || cy > 0.82) return { ok: false, reason: 'Center your face inside the oval.', faceBox: null };
             }
 
             const w = 64, h = 48;
@@ -134,15 +152,95 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
             const bgMean = bgCnt ? bgSum / bgCnt : mean;
             const skinRatio = cnt ? skinCnt / cnt : 0;
 
-            if (mean < 42) return { ok: false, reason: 'Too dark — move to a brighter area and try again.' };
-            if (mean > 236) return { ok: false, reason: 'Too bright / washed out — avoid direct glare behind or on you.' };
-            if (edge < 6.0) return { ok: false, reason: 'Image too blurry or camera covered — hold steady and try again.' };
+            if (mean < 42) return { ok: false, reason: 'Too dark — move to a brighter area and try again.', faceBox };
+            if (mean > 236) return { ok: false, reason: 'Too bright / washed out — avoid direct glare behind or on you.', faceBox };
+            if (edge < 6.0) return { ok: false, reason: 'Image too blurry or camera covered — hold steady and try again.', faceBox };
             if (typeof window.FaceDetector !== 'function' && skinRatio < 0.14 && Math.abs(mean - bgMean) < 6) {
-                return { ok: false, reason: 'Face not clearly framed — look directly into the center oval.' };
+                return { ok: false, reason: 'Face not clearly framed — look directly into the center oval.', faceBox };
             }
-            return { ok: true, reason: '' };
+            return { ok: true, reason: '', faceBox };
         } catch (e) {
-            return { ok: true, reason: '' };
+            return { ok: true, reason: '', faceBox: null };
+        }
+    };
+
+    // Inspect mouth-region aperture and lip motion during live "HI" video recording
+    const inspectMouthOpening = (videoEl, faceBox) => {
+        if (!hasPixelInspect() || !videoEl.videoWidth || !videoEl.videoHeight) return { mouthOpenNow: true };
+        try {
+            const vw = videoEl.videoWidth, vh = videoEl.videoHeight;
+            let sx, sy, sw, sh;
+            if (faceBox && faceBox.width > 0 && faceBox.height > 0) {
+                sx = Math.max(0, faceBox.x + faceBox.width * 0.25);
+                sy = Math.max(0, faceBox.y + faceBox.height * 0.60);
+                sw = Math.min(vw - sx, faceBox.width * 0.50);
+                sh = Math.min(vh - sy, faceBox.height * 0.28);
+            } else {
+                sx = vw * 0.36;
+                sy = vh * 0.50;
+                sw = vw * 0.28;
+                sh = vh * 0.22;
+            }
+            if (sw < 12 || sh < 8) return { mouthOpenNow: false };
+
+            const mw = 24, mh = 18;
+            const c = document.createElement('canvas'); c.width = mw; c.height = mh;
+            const ctx = c.getContext('2d');
+            ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, mw, mh);
+            const d = ctx.getImageData(0, 0, mw, mh).data;
+
+            const luma = new Float32Array(mw * mh);
+            const sorted = [];
+            for (let i = 0; i < mw * mh; i++) {
+                const idx = i * 4;
+                const l = 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
+                luma[i] = l;
+                sorted.push(l);
+            }
+            sorted.sort((a, b) => a - b);
+            const refLuma = sorted[Math.floor(sorted.length * 0.78)] || 0;
+            if (refLuma < 25) return { mouthOpenNow: false };
+
+            const darkThreshold = refLuma * 0.56;
+            let darkCount = 0, openRows = 0;
+            const xStart = 4, xEnd = 20, yStart = 3, yEnd = 15;
+            for (let y = yStart; y < yEnd; y++) {
+                let rowDark = 0;
+                for (let x = xStart; x < xEnd; x++) {
+                    if (luma[y * mw + x] < darkThreshold) {
+                        darkCount++;
+                        rowDark++;
+                    }
+                }
+                if (rowDark >= 3) openRows++;
+            }
+            const darkRatio = darkCount / ((xEnd - xStart) * (yEnd - yStart));
+
+            let motion = 0;
+            if (prevMouthLuma && prevMouthLuma.length === luma.length) {
+                let diff = 0;
+                for (let i = 0; i < luma.length; i++) diff += Math.abs(luma[i] - prevMouthLuma[i]);
+                motion = diff / luma.length;
+            }
+            prevMouthLuma = luma;
+
+            mouthFrames++;
+            if (openRows < minOpenRows) minOpenRows = openRows;
+            if (openRows > maxOpenRows) maxOpenRows = openRows;
+            if (darkRatio < minDarkRatio) minDarkRatio = darkRatio;
+            if (darkRatio > maxDarkRatio) maxDarkRatio = darkRatio;
+            if (motion > peakMouthMotion) peakMouthMotion = motion;
+
+            if (mouthFrames >= 3 && peakMouthMotion >= 3.5 && (
+                (maxOpenRows - minOpenRows >= 2) ||
+                (maxDarkRatio - minDarkRatio >= 0.045 && maxOpenRows >= 2) ||
+                (maxOpenRows >= 3 && peakMouthMotion >= 4.2)
+            )) {
+                mouthOpenedDetected = true;
+            }
+            return { mouthOpenNow: openRows >= 2 };
+        } catch (e) {
+            return { mouthOpenNow: false };
         }
     };
 
@@ -204,8 +302,16 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
                     const dev = Math.abs(buf[i] - 128);
                     if (dev > maxDev) maxDev = dev;
                 }
+                if (noiseSamples < 6) {
+                    noiseFloor = noiseSamples === 0 ? maxDev : Math.min(12, (noiseFloor * noiseSamples + maxDev) / (noiseSamples + 1));
+                    noiseSamples++;
+                }
                 if (maxDev > peakMic) peakMic = maxDev;
-                if (maxDev >= 6) spokeDetected = true;
+                const thresh = Math.max(6, Math.round(noiseFloor + 3.5));
+                if (maxDev >= thresh) speechFrames++;
+                if ((speechFrames >= 3 && peakMic >= 7) || (speechFrames >= 2 && peakMic >= 14)) {
+                    spokeDetected = true;
+                }
                 if (micBar) {
                     const pct = Math.min(100, Math.max(8, Math.round((maxDev / 48) * 100)));
                     micBar.style.width = pct + '%';
@@ -215,12 +321,36 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
             };
             micRaf = requestAnimationFrame(tickMic);
         } catch (e) {}
+
+        // Optional Web Speech API confirmation for "HI" (non-blocking helper)
+        try {
+            const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (SR) {
+                speechRec = new SR();
+                speechRec.lang = 'en-US';
+                speechRec.interimResults = true;
+                speechRec.maxAlternatives = 3;
+                speechRec.onresult = (ev) => {
+                    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+                        for (let j = 0; j < ev.results[i].length; j++) {
+                            const t = String(ev.results[i][j].transcript || '').trim();
+                            if (/\b(hi|high|hey|hello|hai|eye)\b/i.test(t)) {
+                                saidHiDetected = true;
+                                spokeDetected = true;
+                            }
+                        }
+                    }
+                };
+                speechRec.onerror = () => {};
+                speechRec.start();
+            }
+        } catch (e) {}
     };
 
     const openStream = async () => {
         const attempts = [
             moving
-                ? {video:{facingMode:{ideal:'user'},width:{ideal:480,max:960},height:{ideal:360,max:960},frameRate:{ideal:15,max:20}},audio:true}
+                ? {video:{facingMode:{ideal:'user'},width:{ideal:480,max:960},height:{ideal:360,max:720},frameRate:{ideal:15,max:15}},audio:true}
                 : {video:{facingMode:{ideal:'user'},width:{ideal:640,max:960},height:{ideal:480,max:960},frameRate:{ideal:15,max:20}},audio:false},
             {video:{facingMode:{ideal:'user'}},audio:moving},
             {video:true,audio:moving}
@@ -285,7 +415,7 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
                 return;
             }
 
-            // Guided "Say the word HI" live video + audio recorder
+            // Guided "Open mouth & say the word HI" live video + audio recorder
             startMicMeter(s);
             const candidates = [
                 'video/webm;codecs=vp8,opus',
@@ -304,35 +434,121 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
             }
             recorder.ondataavailable = e => {
                 if (!e.data || !e.data.size) return;
+                if (!firstChunkAt) firstChunkAt = Date.now();
+                if (total + e.data.size > 3 * 1024 * 1024) {
+                    oversized = true;
+                    stop();
+                    return;
+                }
                 total += e.data.size;
-                if (total > 3 * 1024 * 1024) { oversized = true; stop(); }
-                else chunks.push(e.data);
+                chunks.push(e.data);
+                if (total >= 2600 * 1024 && (Date.now() - firstChunkAt) >= 1500) {
+                    stop();
+                }
             };
             recorder.onerror = () => { if (epoch === generation) fail(new Error('Recording failed.')); };
             recorder.onstop = () => {
                 if (epoch !== generation) { stopTracks(); return; }
                 clearTimeout(timer);
+                const recElapsed = Date.now() - (firstChunkAt || recStartAt || Date.now());
+                const realCamera = hasPixelInspect() && preview.videoWidth > 0;
+                const hadFace = faceEverSeen, hadMouth = mouthOpenedDetected, hadVoice = spokeDetected, hadFrames = mouthFrames;
                 stopTracks();
                 try {
                     if (oversized) throw new Error('Video too large.');
+                    if (realCamera && recStartAt > 0 && recElapsed < 1000) {
+                        throw new Error('Video recording was too short (' + (recElapsed / 1000).toFixed(1) + 's). Hold steady for at least 3 seconds and say "HI".');
+                    }
+                    if (realCamera && hadFrames >= 3) {
+                        if (!hadFace) throw new Error('Face was not clearly visible inside the oval. Center your face and try again.');
+                        if (!hadMouth && !hadVoice) throw new Error('Please open your mouth clearly and say "HI" aloud while looking at the camera.');
+                        if (!hadMouth) throw new Error('Mouth opening not detected — open your mouth clearly as you say "HI".');
+                        if (!hadVoice) throw new Error('No voice detected — please speak clearly and say "HI" aloud into your microphone.');
+                    }
                     const resolvedType = (recorder && recorder.mimeType ? recorder.mimeType : mime).split(';')[0] || 'video/webm';
                     attach(new Blob(chunks, { type: resolvedType }), resolvedType.includes('mp4') ? 'mp4' : 'webm');
                 } catch (e) { fail(e); }
             };
+
+            recStartAt = Date.now();
             recorder.start(250);
+
             let secsLeft = 4;
+            let lastFaceWarn = '';
             const updateRecLabel = () => {
-                const msg = 'Recording (' + secsLeft + 's): Look at the camera & say the word "HI"!';
+                let msg;
+                if (mouthOpenedDetected && spokeDetected) {
+                    msg = saidHiDetected
+                        ? 'Great! "HI" & mouth movement confirmed — finishing...'
+                        : 'Mouth & voice confirmed — finishing recording...';
+                } else if (lastFaceWarn) {
+                    msg = lastFaceWarn;
+                } else if (spokeDetected && !mouthOpenedDetected) {
+                    msg = 'Recording (' + secsLeft + 's): Open your mouth clearly as you say "HI"!';
+                } else if (mouthOpenedDetected && !spokeDetected) {
+                    msg = 'Recording (' + secsLeft + 's): Mouth open! Now say "HI" aloud!';
+                } else {
+                    msg = 'Recording (' + secsLeft + 's): Open your mouth & say "HI" aloud!';
+                }
                 if (pill) pill.textContent = msg;
-                if (oval) oval.style.borderColor = spokeDetected ? '#10b981' : '#38bdf8';
+                if (oval) {
+                    oval.style.borderColor = (mouthOpenedDetected && spokeDetected)
+                        ? '#10b981'
+                        : (lastFaceWarn ? '#f59e0b' : '#38bdf8');
+                }
+                if (mouthBadge) {
+                    mouthBadge.textContent = mouthOpenedDetected ? 'Mouth: open ✓' : 'Mouth: open to say HI';
+                    mouthBadge.style.color = mouthOpenedDetected ? '#34d399' : '#fbbf24';
+                }
                 status.textContent = msg;
             };
             updateRecLabel();
+
+            if (hasPixelInspect()) {
+                let vChecking = false;
+                detectTimer = setInterval(async () => {
+                    if (epoch !== generation || !busy || vChecking) return;
+                    vChecking = true;
+                    const faceRes = await inspectFrameQuality(preview);
+                    if (faceRes.ok) {
+                        faceEverSeen = true;
+                        lastFaceWarn = '';
+                    } else {
+                        lastFaceWarn = faceRes.reason;
+                    }
+                    inspectMouthOpening(preview, faceRes.faceBox);
+                    vChecking = false;
+                    if (epoch === generation && busy) updateRecLabel();
+                }, 130);
+            }
+
             countdownTimer = setInterval(() => {
-                secsLeft = Math.max(0, secsLeft - 1);
-                if (secsLeft > 0) updateRecLabel();
-            }, 1000);
-            timer = setTimeout(stop, 4200);
+                const elapsed = Date.now() - (firstChunkAt || recStartAt);
+                const targetTotal = (mouthOpenedDetected && spokeDetected) ? 4200 : 6000;
+                secsLeft = Math.max(1, Math.ceil((targetTotal - elapsed) / 1000));
+                updateRecLabel();
+            }, 500);
+
+            const scheduleStopCheck = (delay) => {
+                timer = setTimeout(() => {
+                    if (epoch !== generation || !busy) return;
+                    if (!hasPixelInspect() || !preview.videoWidth) {
+                        stop();
+                        return;
+                    }
+                    const elapsed = Date.now() - (firstChunkAt || recStartAt);
+                    if (elapsed < 3200) {
+                        scheduleStopCheck(250);
+                        return;
+                    }
+                    if ((mouthOpenedDetected && spokeDetected) || elapsed >= 6000) {
+                        stop();
+                        return;
+                    }
+                    scheduleStopCheck(250);
+                }, delay);
+            };
+            scheduleStopCheck(4200);
         } catch (e) { if (epoch === generation) fail(e); }
     });
 
