@@ -95,7 +95,7 @@ function ensure_critical_tables(bool $forceHeal = false) {
     if (!isInstalled()) return;
 
     // Quick version check to avoid redundant DB calls on every request once verified
-    $version = '1.3.1';
+    $version = '1.3.2';
     if (!$forceHeal && getConfig('sys_db_version') === $version) return;
 
     try {
@@ -369,43 +369,65 @@ function ensure_critical_tables(bool $forceHeal = false) {
                 ('allow_custom_api_payout_bank', '0'),
                 ('max_single_payout_amount', '50000000')");
 
-            // Encrypt platform gateway & SMTP secrets at rest in config
+            // Encrypt platform gateway & SMTP secrets at rest using the permanent config.php-bound master key
             foreach (['paystack_secret_key', 'paystack_test_secret_key', 'smtp_pass'] as $secCfgKey) {
                 $cfgRow = $db->prepare("SELECT `value` FROM config WHERE `key` = ? LIMIT 1");
                 $cfgRow->execute([$secCfgKey]);
                 $rawCfgVal = $cfgRow->fetchColumn();
-                if (is_string($rawCfgVal) && $rawCfgVal !== '' && !payhub_is_encrypted_secret($rawCfgVal)) {
-                    $db->prepare("UPDATE config SET `value` = ? WHERE `key` = ?")
-                       ->execute([payhub_encrypt_secret($rawCfgVal), $secCfgKey]);
+                if (is_string($rawCfgVal) && $rawCfgVal !== '') {
+                    $migratedVal = payhub_reencrypt_to_primary($rawCfgVal);
+                    if ($migratedVal !== '' && $migratedVal !== $rawCfgVal) {
+                        $db->prepare("UPDATE config SET `value` = ? WHERE `key` = ?")
+                           ->execute([$migratedVal, $secCfgKey]);
+                    }
                 }
             }
 
-            // Heal missing merchant API keys, populate SHA-256 blind indexes, and encrypt merchant secret keys at rest
+            // Heal missing merchant API keys, populate SHA-256 blind indexes, and migrate merchant secret keys onto primary vault key
+            // NEVER overwrite an existing secret_key_hash if an older volatile .vault.key ciphertext is unreadable (it self-heals on next API call)
             $mRows = $db->query("SELECT id, public_key, secret_key, test_public_key, test_secret_key, secret_key_hash, test_secret_key_hash FROM users WHERE role = 'merchant'")->fetchAll(PDO::FETCH_ASSOC);
             foreach ($mRows as $mkRow) {
                 $pk = !empty($mkRow['public_key']) ? (string)$mkRow['public_key'] : ('pk_live_' . bin2hex(random_bytes(16)));
-                $plainSk = !empty($mkRow['secret_key']) ? payhub_decrypt_secret((string)$mkRow['secret_key']) : ('sk_live_' . bin2hex(random_bytes(16)));
-                if ($plainSk === '') {
-                    $plainSk = 'sk_live_' . bin2hex(random_bytes(16));
-                }
                 $tpk = !empty($mkRow['test_public_key']) ? (string)$mkRow['test_public_key'] : ('pk_test_' . bin2hex(random_bytes(16)));
-                $plainTsk = !empty($mkRow['test_secret_key']) ? payhub_decrypt_secret((string)$mkRow['test_secret_key']) : ('sk_test_' . bin2hex(random_bytes(16)));
-                if ($plainTsk === '') {
-                    $plainTsk = 'sk_test_' . bin2hex(random_bytes(16));
+
+                $existingRawSk = (string)($mkRow['secret_key'] ?? '');
+                $existingSkHash = (string)($mkRow['secret_key_hash'] ?? '');
+                $plainSk = $existingRawSk !== '' ? payhub_decrypt_secret($existingRawSk) : '';
+                if ($plainSk !== '') {
+                    $skHash = hash('sha256', $plainSk);
+                    $encSk = payhub_reencrypt_to_primary($existingRawSk);
+                } elseif ($existingRawSk === '' && $existingSkHash === '') {
+                    $plainSk = 'sk_live_' . bin2hex(random_bytes(16));
+                    $skHash = hash('sha256', $plainSk);
+                    $encSk = payhub_encrypt_secret($plainSk);
+                } else {
+                    // Preserve existing secret_key + secret_key_hash intact for SHA-256 verification & automatic self-healing
+                    $encSk = $existingRawSk;
+                    $skHash = $existingSkHash;
                 }
 
-                $skHash = hash('sha256', $plainSk);
-                $tskHash = hash('sha256', $plainTsk);
-                $encSk = payhub_encrypt_secret($plainSk);
-                $encTsk = payhub_encrypt_secret($plainTsk);
+                $existingRawTsk = (string)($mkRow['test_secret_key'] ?? '');
+                $existingTskHash = (string)($mkRow['test_secret_key_hash'] ?? '');
+                $plainTsk = $existingRawTsk !== '' ? payhub_decrypt_secret($existingRawTsk) : '';
+                if ($plainTsk !== '') {
+                    $tskHash = hash('sha256', $plainTsk);
+                    $encTsk = payhub_reencrypt_to_primary($existingRawTsk);
+                } elseif ($existingRawTsk === '' && $existingTskHash === '') {
+                    $plainTsk = 'sk_test_' . bin2hex(random_bytes(16));
+                    $tskHash = hash('sha256', $plainTsk);
+                    $encTsk = payhub_encrypt_secret($plainTsk);
+                } else {
+                    $encTsk = $existingRawTsk;
+                    $tskHash = $existingTskHash;
+                }
 
                 if (
                     $pk !== (string)($mkRow['public_key'] ?? '')
                     || $tpk !== (string)($mkRow['test_public_key'] ?? '')
-                    || !payhub_is_encrypted_secret((string)($mkRow['secret_key'] ?? ''))
-                    || !payhub_is_encrypted_secret((string)($mkRow['test_secret_key'] ?? ''))
-                    || ($mkRow['secret_key_hash'] ?? '') !== $skHash
-                    || ($mkRow['test_secret_key_hash'] ?? '') !== $tskHash
+                    || $encSk !== $existingRawSk
+                    || $encTsk !== $existingRawTsk
+                    || $existingSkHash !== $skHash
+                    || $existingTskHash !== $tskHash
                 ) {
                     $db->prepare("UPDATE users SET public_key = ?, secret_key = ?, secret_key_hash = ?, test_public_key = ?, test_secret_key = ?, test_secret_key_hash = ? WHERE id = ?")
                        ->execute([$pk, $encSk, $skHash, $tpk, $encTsk, $tskHash, (int)$mkRow['id']]);
@@ -910,6 +932,32 @@ function payhub_is_secret_config_key(string $key): bool {
     ], true);
 }
 
+/**
+ * Inspects whether a secret config key is empty, readable, or encrypted with an orphaned key.
+ * Returns 'ok' | 'empty' | 'unreadable_ciphertext'.
+ */
+function payhub_secret_health_status(string $key): string {
+    try {
+        $db = Database::connect();
+        $stmt = $db->prepare("SELECT `value` FROM config WHERE `key` = ? LIMIT 1");
+        $stmt->execute([$key]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            return 'empty';
+        }
+        $raw = trim((string)($row['value'] ?? ''));
+        if ($raw === '') {
+            return 'empty';
+        }
+        if (payhub_is_encrypted_secret($raw)) {
+            return payhub_decrypt_secret($raw) !== '' ? 'ok' : 'unreadable_ciphertext';
+        }
+        return 'ok';
+    } catch (\Throwable $e) {
+        return 'empty';
+    }
+}
+
 function getConfig($key, $default = '') {
     try {
         $db = Database::connect();
@@ -933,6 +981,9 @@ function setConfig(string $key, ?string $value): bool {
     try {
         $db = Database::connect();
         $storeVal = (string)($value ?? '');
+        if (preg_match('/^(paystack_(?:test_)?(?:secret|public)_key)$/i', trim($key))) {
+            $storeVal = trim($storeVal);
+        }
         if ($storeVal !== '' && payhub_is_secret_config_key($key)) {
             $storeVal = payhub_encrypt_secret($storeVal);
         }
@@ -1158,27 +1209,41 @@ function paystack_call($endpoint, $method = 'GET', $data = [], $is_test = null) 
      * callers treat a failed call as "unverified", and every fulfilment path already
      * refuses to credit an unverified payment.
      */
-    $secret_key = $is_test ? getConfig('paystack_test_secret_key') : getConfig('paystack_secret_key');
-    if (!$secret_key) {
-        error_log('[PayHub] paystack_call refused: no ' . ($is_test ? 'test' : 'live') . ' Paystack secret key configured.');
-        return ['status' => false, 'message' => 'Paystack ' . ($is_test ? 'test' : 'live') . ' secret key is not configured'];
+    $cfgKeyName = $is_test ? 'paystack_test_secret_key' : 'paystack_secret_key';
+    $secret_key = trim((string)getConfig($cfgKeyName));
+    if ($secret_key === '') {
+        $health = payhub_secret_health_status($cfgKeyName);
+        if ($health === 'unreadable_ciphertext') {
+            $msg = 'Paystack ' . ($is_test ? 'test' : 'live') . ' secret key needs to be re-saved in API Manager (vault key changed across deployment)';
+        } else {
+            $msg = 'Paystack ' . ($is_test ? 'test' : 'live') . ' secret key is not configured';
+        }
+        error_log('[PayHub] paystack_call refused: ' . $msg);
+        return ['status' => false, 'message' => $msg, '_key_status' => $health];
     }
 
-    $url = "https://api.paystack.co/" . $endpoint;
+    $url = "https://api.paystack.co/" . ltrim((string)$endpoint, '/');
     $headers = [
         "Authorization: Bearer " . $secret_key,
-        "Content-Type: application/json"
+        "Accept: application/json",
     ];
+    if ($method !== 'GET') {
+        $headers[] = "Content-Type: application/json";
+    }
 
     $ch = curl_init();
     curl_setopt($ch, CURLOPT_URL, $url);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+    curl_setopt($ch, CURLOPT_USERAGENT, 'PayHub-Gateway/1.3');
+    if (defined('CURL_IPRESOLVE_V4')) {
+        curl_setopt($ch, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+    }
     // Cron and request handlers must not wait forever on a stalled gateway connection.
     // A bounded timeout lets expiry reconciliation reach its final state even when
     // Paystack is unavailable; callers still treat timed-out lookups as unverified.
-    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 5);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 12);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 8);
+    curl_setopt($ch, CURLOPT_TIMEOUT, 20);
 
     if ($method === 'POST') {
         curl_setopt($ch, CURLOPT_POST, true);
@@ -1192,9 +1257,14 @@ function paystack_call($endpoint, $method = 'GET', $data = [], $is_test = null) 
 
     $response = curl_exec($ch);
     $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curl_err = curl_error($ch);
     curl_close($ch);
 
-    if ($response === false) return ['status' => false, 'message' => 'CURL error'];
+    if ($response === false) {
+        $errDetail = $curl_err !== '' ? ('Gateway connection error: ' . $curl_err) : 'CURL error';
+        error_log('[PayHub] paystack_call transport failure [' . $endpoint . ']: ' . $errDetail);
+        return ['status' => false, 'message' => $errDetail];
+    }
 
     // Log the API call with sensitive gateway/token fields scrubbed
     try {
@@ -3070,13 +3140,38 @@ function authenticate_merchant_api_request(array $options = []): array {
     foreach ($candidates as $cand) {
         $liveKey = payhub_decrypt_secret((string)($cand['secret_key'] ?? ''));
         $testKey = payhub_decrypt_secret((string)($cand['test_secret_key'] ?? ''));
-        if (!$isTestKey && $liveKey !== '' && hash_equals($liveKey, $sk)) {
-            $merchant = $cand;
-            break;
-        }
-        if ($isTestKey && $testKey !== '' && hash_equals($testKey, $sk)) {
-            $merchant = $cand;
-            break;
+        $storedLiveHash = strtolower(trim((string)($cand['secret_key_hash'] ?? '')));
+        $storedTestHash = strtolower(trim((string)($cand['test_secret_key_hash'] ?? '')));
+
+        if (!$isTestKey) {
+            if ($liveKey !== '' && hash_equals($liveKey, $sk)) {
+                $merchant = $cand;
+                break;
+            }
+            if ($liveKey === '' && strlen($storedLiveHash) === 64 && hash_equals($storedLiveHash, $skHash)) {
+                // Verified via 256-bit SHA-256 blind index; self-heal ciphertext under permanent vault key
+                $reEnc = payhub_encrypt_secret($sk);
+                try {
+                    $db->prepare("UPDATE users SET secret_key = ? WHERE id = ?")->execute([$reEnc, (int)$cand['id']]);
+                    $cand['secret_key'] = $reEnc;
+                } catch (\Throwable $e) {}
+                $merchant = $cand;
+                break;
+            }
+        } else {
+            if ($testKey !== '' && hash_equals($testKey, $sk)) {
+                $merchant = $cand;
+                break;
+            }
+            if ($testKey === '' && strlen($storedTestHash) === 64 && hash_equals($storedTestHash, $skHash)) {
+                $reEnc = payhub_encrypt_secret($sk);
+                try {
+                    $db->prepare("UPDATE users SET test_secret_key = ? WHERE id = ?")->execute([$reEnc, (int)$cand['id']]);
+                    $cand['test_secret_key'] = $reEnc;
+                } catch (\Throwable $e) {}
+                $merchant = $cand;
+                break;
+            }
         }
     }
 

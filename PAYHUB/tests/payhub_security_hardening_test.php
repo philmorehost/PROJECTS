@@ -59,9 +59,25 @@ $webhookBody = json_encode(['event' => 'charge.success', 'data' => ['domain' => 
 $sigPlain = payhub_merchant_webhook_signature($webhookBody, ['secret_key' => $sampleLiveSk, 'test_secret_key' => ''], 0);
 $sigEnc = payhub_merchant_webhook_signature($webhookBody, ['secret_key' => $encLiveSk, 'test_secret_key' => ''], 0);
 ph_sec_ok($sigPlain !== '' && hash_equals($sigPlain, $sigEnc), 'webhook signing produces identical HMAC for encrypted-at-rest and plaintext keys');
+ph_sec_ok(!file_exists($root . '/includes/.vault.key'), 'vault never creates volatile includes/.vault.key inside web tree');
 
-// Clean up any auto-created local test vault key in workspace so git stays clean
-@unlink($root . '/includes/.vault.key');
+// Verify legacy .vault.key ciphertexts decrypt via candidate keyring AND migrate cleanly onto permanent primary key
+$legacyVaultHex = bin2hex(random_bytes(32));
+$legacyVaultPath = $root . '/includes/.vault.key';
+file_put_contents($legacyVaultPath, $legacyVaultHex . "\n");
+try {
+    $legacyDerivedKey = hash_hkdf('sha256', hex2bin($legacyVaultHex), 32, 'payhub-secret-vault-v1');
+    $legIv = random_bytes(12);
+    $legTag = '';
+    $legCipher = openssl_encrypt($sampleLiveSk, 'aes-256-gcm', $legacyDerivedKey, OPENSSL_RAW_DATA, $legIv, $legTag, 'payhub-v1', 16);
+    $legacyStored = 'enc:v1:' . base64_encode($legIv . $legTag . $legCipher);
+    ph_sec_ok(payhub_decrypt_secret($legacyStored) === $sampleLiveSk, 'multi-keyring decrypts legacy .vault.key ciphertext');
+    $migratedStored = payhub_reencrypt_to_primary($legacyStored);
+    @unlink($legacyVaultPath);
+    ph_sec_ok(payhub_decrypt_secret($migratedStored) === $sampleLiveSk, 're-encrypted primary ciphertext survives .vault.key deletion across deploys');
+} finally {
+    @unlink($legacyVaultPath);
+}
 
 // =========================================================================
 // 2. Live Antivirus / Antimalware Engine Tests (Server + Pre-Upload JS)

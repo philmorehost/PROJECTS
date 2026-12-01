@@ -113,7 +113,7 @@ try {
                 $pFees = calculate_payout_fees(5000);
                 $totpSec = TOTP::generateSecret(16);
                 $totpOk = TOTP::verifyCode($totpSec, TOTP::getCode($totpSec));
-                if ($ver !== "1.3.1" || $decCfg !== $expectedKey || count($r2) !== 1 || !$totpOk || strpos($cleanHtml, "<script") !== false || strpos($cleanHtml, "onclick") !== false || !isset($pFees["total"])) {
+                if ($ver !== "1.3.2" || $decCfg !== $expectedKey || count($r2) !== 1 || !$totpOk || strpos($cleanHtml, "<script") !== false || strpos($cleanHtml, "onclick") !== false || !isset($pFees["total"])) {
                     fwrite(STDERR, "Subprocess assertion failed: ver=$ver decCfg=$decCfg cleanHtml=$cleanHtml\n");
                     exit(1);
                 }

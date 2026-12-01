@@ -137,6 +137,10 @@ $sk = (string)getConfig('paystack_secret_key', '');
 $pk = (string)getConfig('paystack_public_key', '');
 $tsk = (string)getConfig('paystack_test_secret_key', '');
 $tpk = (string)getConfig('paystack_test_public_key', '');
+$skHealth = function_exists('payhub_secret_health_status') ? payhub_secret_health_status('paystack_secret_key') : ($sk !== '' ? 'ok' : 'empty');
+$liveGatewayCheck = $sk !== '' ? paystack_call('balance', 'GET', [], false) : ['status' => false, 'message' => ($skHealth === 'unreadable_ciphertext' ? 'Paystack live secret key needs to be re-saved once below to bind to your permanent server config vault.' : 'Paystack live secret key is not configured yet.')];
+$liveGatewayOk = is_array($liveGatewayCheck) && !empty($liveGatewayCheck['status']);
+$liveGatewayMsg = $liveGatewayOk ? 'Connected to Paystack Live API' : (string)($liveGatewayCheck['message'] ?? 'Paystack connection check failed');
 $merchantApiEnabled = (getConfig('merchant_api_enabled', '1') === '1');
 $payoutApiEnabled = (getConfig('payout_api_enabled', '0') === '1');
 $forceMerchantSec = (getConfig('force_merchant_security_setup', '0') === '1');
@@ -202,6 +206,23 @@ include '../includes/dashboard-head.php';
                         <?php echo htmlspecialchars($error_msg, ENT_QUOTES, 'UTF-8'); ?>
                     </div>
                 <?php endif; ?>
+
+                <div class="p-5 rounded-3xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 <?php echo $liveGatewayOk ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-950'; ?>">
+                    <div class="flex items-start gap-3">
+                        <span class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl <?php echo $liveGatewayOk ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-200/70 text-amber-800'; ?>">
+                            <i data-lucide="<?php echo $liveGatewayOk ? 'check-circle-2' : 'alert-triangle'; ?>" class="w-5 h-5"></i>
+                        </span>
+                        <div>
+                            <p class="font-bold text-sm"><?php echo $liveGatewayOk ? 'Paystack Live Gateway Connected' : 'Paystack Live Gateway Attention Required'; ?></p>
+                            <p class="text-xs mt-0.5 opacity-90"><?php echo htmlspecialchars($liveGatewayMsg, ENT_QUOTES, 'UTF-8'); ?></p>
+                        </div>
+                    </div>
+                    <?php if (!$liveGatewayOk): ?>
+                        <a href="#livePaystackCredentials" class="shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white hover:bg-amber-700 transition-colors">
+                            Update Live Key Below &darr;
+                        </a>
+                    <?php endif; ?>
+                </div>
 
                 <!-- Global Merchant API Kill-Switches -->
                 <div class="grid md:grid-cols-2 gap-6">
@@ -394,7 +415,7 @@ include '../includes/dashboard-head.php';
                 <!-- Masked Paystack Gateway Credentials -->
                 <div class="grid md:grid-cols-2 gap-8">
                     <!-- Live Keys -->
-                    <div class="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm">
+                    <div id="livePaystackCredentials" class="bg-white p-8 rounded-3xl border border-slate-200 shadow-sm">
                         <div class="flex items-center gap-3 mb-6">
                             <div class="w-10 h-10 bg-indigo-50 rounded-xl flex items-center justify-center text-indigo-600">
                                 <i data-lucide="shield-check" class="w-5 h-5"></i>
