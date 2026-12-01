@@ -681,6 +681,7 @@ if (!function_exists('bc_festive_resolve_active')) {
                     $fest_copy['peak_ts'] = $peak_ts;
                     $fest_copy['window_label'] = date('M j', $start_ts) . ' – ' . date('M j, Y', $end_ts);
                     $fest_copy['peak_dist'] = abs($ts - $peak_ts);
+                    $fest_copy['effective_priority'] = $fest['priority'] + ($fest_copy['peak_dist'] <= 86400 ? 10 : 0);
                     $matches[] = $fest_copy;
                     break;
                 }
@@ -692,6 +693,9 @@ if (!function_exists('bc_festive_resolve_active')) {
         }
 
         usort($matches, function ($a, $b) {
+            if ($a['effective_priority'] !== $b['effective_priority']) {
+                return ($b['effective_priority'] <=> $a['effective_priority']);
+            }
             if ($a['priority'] !== $b['priority']) {
                 return ($b['priority'] <=> $a['priority']);
             }
