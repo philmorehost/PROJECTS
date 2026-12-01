@@ -1,0 +1,343 @@
+/* ============================================================================
+   Automated Worldwide Festive Celebrations — Kinetic Canvas & Preview Runtime
+   ============================================================================ */
+(function () {
+    'use strict';
+
+    var prefersReduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    function createParticleEngine(stage) {
+        var canvas = stage.querySelector('.bc-festive-canvas');
+        if (!canvas || !canvas.getContext || prefersReduced) return null;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+
+        var mode = stage.getAttribute('data-bc-particle') || 'stardust';
+        var c1 = stage.getAttribute('data-bc-c1') || '#287BFF';
+        var c2 = stage.getAttribute('data-bc-c2') || '#10B981';
+        var c3 = stage.getAttribute('data-bc-c3') || '#FBBF24';
+        var palette = [c1, c2, c3, '#FFFFFF'];
+
+        var particles = [];
+        var bursts = [];
+        var width = 0;
+        var height = 0;
+        var rafId = 0;
+        var destroyed = false;
+
+        function resize() {
+            var rect = stage.getBoundingClientRect();
+            width = Math.max(320, Math.floor(rect.width || window.innerWidth || 1000));
+            height = Math.max(76, Math.floor(rect.height || 90));
+            var dpr = Math.min(window.devicePixelRatio || 1, 2);
+            canvas.width = width * dpr;
+            canvas.height = height * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        function spawnParticle(initial) {
+            var color = palette[Math.floor(Math.random() * palette.length)];
+            var rising = (mode === 'embers' || mode === 'fireworks');
+            var x = Math.random() * width;
+            var y = initial ? Math.random() * height : (rising ? height + 8 : -8);
+            var vx = (Math.random() - 0.5) * (mode === 'petals' ? 1.1 : 0.65);
+            var vy = rising ? -(0.45 + Math.random() * 1.1) : (0.35 + Math.random() * 0.95);
+            var size = mode === 'snowfall' ? (1.8 + Math.random() * 2.8) : (1.5 + Math.random() * 3.0);
+            return {
+                x: x,
+                y: y,
+                vx: vx,
+                vy: vy,
+                size: size,
+                alpha: 0.4 + Math.random() * 0.55,
+                phase: Math.random() * Math.PI * 2,
+                rot: Math.random() * Math.PI * 2,
+                vrot: (Math.random() - 0.5) * 0.08,
+                color: color
+            };
+        }
+
+        function initParticles() {
+            particles = [];
+            var count = Math.min(44, Math.max(18, Math.floor(width / 32)));
+            for (var i = 0; i < count; i++) {
+                particles.push(spawnParticle(true));
+            }
+        }
+
+        function emitBurst(cx, cy) {
+            for (var i = 0; i < 16; i++) {
+                var angle = (Math.PI * 2 * i) / 16 + Math.random() * 0.25;
+                var speed = 1.2 + Math.random() * 2.4;
+                bursts.push({
+                    x: cx,
+                    y: cy,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    life: 1.0,
+                    size: 1.8 + Math.random() * 2.2,
+                    color: palette[i % palette.length]
+                });
+            }
+        }
+
+        function step() {
+            if (destroyed) return;
+            ctx.clearRect(0, 0, width, height);
+
+            for (var i = 0; i < particles.length; i++) {
+                var p = particles[i];
+                p.phase += 0.03;
+                p.x += p.vx + Math.sin(p.phase) * (mode === 'petals' ? 0.55 : 0.25);
+                p.y += p.vy;
+                p.rot += p.vrot;
+
+                if (p.y < -14 || p.y > height + 14 || p.x < -20 || p.x > width + 20) {
+                    particles[i] = spawnParticle(false);
+                    continue;
+                }
+
+                ctx.save();
+                ctx.globalAlpha = p.alpha * (0.72 + 0.28 * Math.sin(p.phase * 1.4));
+                ctx.fillStyle = p.color;
+                ctx.translate(p.x, p.y);
+                ctx.rotate(p.rot);
+
+                if (mode === 'goldconfetti' || mode === 'fireworks') {
+                    ctx.fillRect(-p.size, -p.size * 0.5, p.size * 2, p.size);
+                } else if (mode === 'petals') {
+                    ctx.beginPath();
+                    ctx.ellipse(0, 0, p.size * 1.35, p.size * 0.72, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    ctx.beginPath();
+                    ctx.arc(0, 0, p.size * 0.75, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+
+            for (var j = bursts.length - 1; j >= 0; j--) {
+                var b = bursts[j];
+                b.x += b.vx;
+                b.y += b.vy;
+                b.vy += 0.04;
+                b.life -= 0.028;
+                if (b.life <= 0) {
+                    bursts.splice(j, 1);
+                    continue;
+                }
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, b.life);
+                ctx.fillStyle = b.color;
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, b.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            rafId = window.requestAnimationFrame(step);
+        }
+
+        resize();
+        initParticles();
+        step();
+
+        var pill = stage.querySelector('.bc-festive-pill');
+        var onPillHover = function () {
+            emitBurst(width * 0.5, height * 0.5);
+        };
+        if (pill) {
+            pill.addEventListener('mouseenter', onPillHover);
+        }
+
+        window.addEventListener('resize', resize);
+
+        return {
+            burst: function () { emitBurst(width * 0.5, height * 0.5); },
+            destroy: function () {
+                destroyed = true;
+                if (rafId) window.cancelAnimationFrame(rafId);
+                window.removeEventListener('resize', resize);
+                if (pill) pill.removeEventListener('mouseenter', onPillHover);
+            }
+        };
+    }
+
+    function bindStage(stage) {
+        if (!stage) return null;
+        var slug = stage.getAttribute('data-bc-festive') || '';
+        var isPreview = stage.classList.contains('bc-festive-mode--preview');
+        if (!isPreview && slug && window.sessionStorage) {
+            try {
+                if (window.sessionStorage.getItem('bc_festive_hide_' + slug) === '1') {
+                    stage.classList.add('is-hidden');
+                    return null;
+                }
+            } catch (e) {}
+        }
+
+        var closeBtn = stage.querySelector('[data-bc-festive-close]');
+        if (closeBtn) {
+            closeBtn.addEventListener('click', function () {
+                stage.classList.add('is-hidden');
+                if (slug && window.sessionStorage) {
+                    try {
+                        window.sessionStorage.setItem('bc_festive_hide_' + slug, '1');
+                    } catch (e) {}
+                }
+            });
+        }
+
+        return createParticleEngine(stage);
+    }
+
+    function initAdminControlCenter() {
+        var mount = document.getElementById('bcfLivePreviewMount');
+        var catalog = window.BC_FESTIVE_ADMIN_CATALOG;
+        var svgs = window.BC_FESTIVE_MOTIF_SVGS || {};
+        if (!mount || !catalog) return;
+
+        var activeEngine = null;
+        var currentSlug = (mount.querySelector('.bc-festive-stage') || {}).getAttribute
+            ? mount.querySelector('.bc-festive-stage').getAttribute('data-bc-festive')
+            : 'christmas';
+        var currentDesign = (mount.querySelector('.bc-festive-stage') || {}).getAttribute
+            ? mount.querySelector('.bc-festive-stage').getAttribute('data-bc-design')
+            : 'design_1';
+
+        function esc(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function motifSvg(key) {
+            return svgs[key] || svgs.star || '';
+        }
+
+        function renderPreview(slug, design) {
+            var fest = catalog[slug];
+            if (!fest) return;
+            currentSlug = slug;
+            currentDesign = design;
+
+            if (activeEngine && activeEngine.destroy) {
+                activeEngine.destroy();
+                activeEngine = null;
+            }
+
+            var c1 = (fest.palette && fest.palette[0]) || '#287BFF';
+            var c2 = (fest.palette && fest.palette[1]) || '#10B981';
+            var c3 = (fest.palette && fest.palette[2]) || '#FBBF24';
+            var motifs = fest.motifs || ['star', 'diamond', 'sparkburst', 'ribbon'];
+
+            var layerHtml = '';
+            if (design === 'design_1') {
+                var meds = '';
+                for (var i = 0; i < 8; i++) {
+                    meds += '<span class="bc-festive-medallion bc-festive-medallion--' + ((i % 3) + 1) + '" style="--idx:' + i + '"><span class="bc-festive-medallion-spin">' + motifSvg(motifs[i % motifs.length]) + '</span></span>';
+                }
+                layerHtml = '<div class="bc-festive-aurora" aria-hidden="true"><span class="bc-festive-aurora-wave bc-festive-aurora-wave--a"></span><span class="bc-festive-aurora-wave bc-festive-aurora-wave--b"></span></div><div class="bc-festive-orbit-track" aria-hidden="true">' + meds + '</div>';
+            } else if (design === 'design_2') {
+                var lans = '';
+                for (var k = 0; k < 7; k++) {
+                    lans += '<div class="bc-festive-lantern bc-festive-lantern--' + ((k % 3) + 1) + '" style="--idx:' + k + '"><span class="bc-festive-lantern-thread"></span><div class="bc-festive-lantern-glass"><span class="bc-festive-lantern-core"></span><span class="bc-festive-lantern-glyph">' + motifSvg(motifs[k % motifs.length]) + '</span></div></div>';
+                }
+                layerHtml = '<div class="bc-festive-lantern-sky" aria-hidden="true">' + lans + '</div>';
+            } else {
+                var bars = '';
+                for (var b = 0; b < 24; b++) {
+                    bars += '<span class="bc-festive-wave-bar" style="--b:' + b + '"></span>';
+                }
+                var seq = '';
+                for (var m = 0; m < motifs.length; m++) {
+                    seq += '<span class="bc-festive-crest">' + motifSvg(motifs[m]) + '</span><span class="bc-festive-crest-sep">' + esc(fest.tagline) + '</span>';
+                }
+                layerHtml = '<div class="bc-festive-prism-wave" aria-hidden="true"><div class="bc-festive-wave-bars">' + bars + '</div><div class="bc-festive-carousel-track"><div class="bc-festive-carousel-seq">' + seq + '</div><div class="bc-festive-carousel-seq">' + seq + '</div></div></div>';
+            }
+
+            mount.innerHTML =
+                '<div class="bc-festive-stage bc-festive--' + esc(slug) + ' bc-festive--' + esc(design) + ' bc-festive-mode--preview"' +
+                ' data-bc-festive="' + esc(slug) + '"' +
+                ' data-bc-design="' + esc(design) + '"' +
+                ' data-bc-particle="' + esc(fest.particle) + '"' +
+                ' data-bc-c1="' + esc(c1) + '" data-bc-c2="' + esc(c2) + '" data-bc-c3="' + esc(c3) + '"' +
+                ' style="--bcf-c1:' + esc(c1) + ';--bcf-c2:' + esc(c2) + ';--bcf-c3:' + esc(c3) + ';">' +
+                '<canvas class="bc-festive-canvas" aria-hidden="true"></canvas>' +
+                layerHtml +
+                '<div class="bc-festive-hud"><div class="bc-festive-pill">' +
+                '<span class="bc-festive-pill-icon" aria-hidden="true">' + motifSvg(motifs[0]) + '</span>' +
+                '<span class="bc-festive-pill-copy"><strong class="bc-festive-pill-title">' + esc(fest.headline) + '</strong>' +
+                '<span class="bc-festive-pill-meta">' + esc(fest.region) + ' · ' + esc(fest.subline) + '</span></span>' +
+                '</div></div></div>';
+
+            var titleEl = document.getElementById('bcfPreviewTitle');
+            var designEl = document.getElementById('bcfPreviewDesignLabel');
+            if (titleEl) titleEl.textContent = fest.name;
+            if (designEl && fest.designs && fest.designs[design]) {
+                designEl.textContent = fest.designs[design].name;
+            }
+
+            var newStage = mount.querySelector('.bc-festive-stage');
+            activeEngine = bindStage(newStage);
+            if (activeEngine && activeEngine.burst) {
+                activeEngine.burst();
+            }
+        }
+
+        var initialStage = mount.querySelector('.bc-festive-stage');
+        if (initialStage) {
+            activeEngine = bindStage(initialStage);
+        }
+
+        document.querySelectorAll('[data-bcf-preview-slug]').forEach(function (btn) {
+            btn.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                var slug = btn.getAttribute('data-bcf-preview-slug');
+                var design = btn.getAttribute('data-bcf-preview-design') || 'design_1';
+                renderPreview(slug, design);
+                mount.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'center' });
+            });
+        });
+
+        document.querySelectorAll('[data-bcf-stage-design]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                renderPreview(currentSlug, btn.getAttribute('data-bcf-stage-design'));
+            });
+        });
+
+        document.querySelectorAll('#bcfFestiveForm input[type="radio"]').forEach(function (radio) {
+            radio.addEventListener('change', function () {
+                var card = radio.closest('.bcf-fest-card');
+                if (card) {
+                    card.querySelectorAll('.bcf-design-opt').forEach(function (opt) {
+                        opt.classList.remove('is-selected');
+                    });
+                    var parentOpt = radio.closest('.bcf-design-opt');
+                    if (parentOpt) parentOpt.classList.add('is-selected');
+                }
+                var m = String(radio.name || '').match(/^designs\[([^\]]+)\]$/);
+                if (m && radio.value !== 'default') {
+                    renderPreview(m[1], radio.value);
+                }
+            });
+        });
+    }
+
+    function boot() {
+        var stages = document.querySelectorAll('.bc-festive-stage:not(.bc-festive-mode--preview)');
+        for (var i = 0; i < stages.length; i++) {
+            bindStage(stages[i]);
+        }
+        initAdminControlCenter();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+    } else {
+        boot();
+    }
+})();

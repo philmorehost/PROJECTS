@@ -181,6 +181,9 @@ $h = $web_http_host . '/bc-spadmin/';
     <div class="col-md-4 px-md-2">
       <?php spa_card('cart3','#198754','Cart / Orders','View and manage your own orders and subscriptions.',$h.'Cart.php'); ?>
     </div>
+    <div class="col-md-4 ps-md-2">
+      <?php spa_card('stars','#e11d48','Festive Celebrations','Set platform default cinematic designs for automated worldwide festive celebrations.',$h.'FestiveCelebrations.php','Automated','sm-tag-info'); ?>
+    </div>
   </div>
 </div>
 

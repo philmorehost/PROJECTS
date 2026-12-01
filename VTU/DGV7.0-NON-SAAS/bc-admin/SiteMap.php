@@ -205,6 +205,7 @@ $h = $web_http_host . '/bc-admin/';
     <div class="col-md-4 pe-md-2">
       <?php adm_card('toggles','#dc3545','Service Control Center','Enable or disable individual services platform-wide. Disabled services are hidden from users.',$h.'ServiceControl.php','Critical','sm-tag-warn'); ?>
       <?php adm_card('gear','#0d6efd','Account Settings','Manage your admin profile, logo, colors, and platform info.',$h.'AccountSettings.php'); ?>
+      <?php adm_card('stars','#e11d48','Festive Celebrations','Choose among 3 live-action cinematic designs per automated global festival.',$h.'FestiveCelebrations.php','Automated','sm-tag-info'); ?>
     </div>
     <div class="col-md-4 px-md-2">
       <?php adm_card('credit-card','#198754','Payment Gateway','Configure payment gateway keys (Paystack, Flutterwave, etc.).',$h.'PaymentGateway.php'); ?>
