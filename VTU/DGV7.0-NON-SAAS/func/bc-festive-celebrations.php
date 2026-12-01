@@ -145,23 +145,23 @@ if (!function_exists('bc_festive_catalog')) {
                 'schedule_note' => 'Auto-activates in the last week of November (Nov 24 – Dec 26)',
                 'priority' => 95,
                 'particle' => 'snowfall',
-                'palette' => array('#0F766E', '#E11D48', '#FBBF24'),
+                'palette' => array('#0B2622', '#4E34C9', '#F3D08A'),
                 'motifs' => array('snowflake', 'star', 'gift', 'bell'),
                 'designs' => array(
                     'design_1' => array(
-                        'name' => 'Northern Aurora Ribbon & Crystal Orbit',
-                        'effect' => 'Aurora Glow · Wave · 3D Rolling Snowflakes',
-                        'summary' => 'Flowing evergreen-crimson northern lights ribbon with 3D spinning crystal snowflakes & star medallions.',
+                        'name' => 'Nordic Solstice — Draped Bulbs, Floating Santa & Snowfall',
+                        'effect' => 'Draped Rope & Teardrop Bulbs · Floating Santa & Glowing Gift Sack · Snowfall',
+                        'summary' => 'Scalloped twine & rope garland with warm glowing teardrop bulbs, floating Santa carrying a pulsing radiant gift sack, and falling snow.',
                     ),
                     'design_2' => array(
-                        'name' => 'Frosted Celestial Lanterns & Snow Mist',
-                        'effect' => 'Floating Lanterns · Pulse Bloom · Drifting Snow',
-                        'summary' => 'Translucent star-cut glass lanterns swaying in 3D depth above live falling snow crystals.',
+                        'name' => 'Cinematic Christmas — 3-Sided Flag Garlands, Santa Baubles & Illuminated Tree',
+                        'effect' => '3-Sided Flag String Lights · Hanging Santa Baubles · Illuminated Tree · Bokeh Snow',
+                        'summary' => 'Top, left & right scalloped flag-bulb garlands, suspended crimson & gold Father Christmas baubles, glowing 4-tier Christmas tree, and 3-layer bokeh snow.',
                     ),
                     'design_3' => array(
-                        'name' => 'Velvet Holiday Wave & Rolling Prism Crests',
-                        'effect' => 'Kinetic Ribbon · Rolling Crests · Spark Burst',
-                        'summary' => 'Continuous gliding ruby-gold ribbon marquee with rolling holiday crests and shimmering frost bursts.',
+                        'name' => 'Cinematic Holiday — 18-Flag Catenary Garland, Spark Mascot & Bokeh Snow',
+                        'effect' => '18-Flag Catenary String Lights · Santa-Hat Star Mascot · Depth Bokeh Snow',
+                        'summary' => 'Royal indigo ambient blooms, 18 glowing circular country-flag bulbs on a 6-swag silver wire, animated Spark star mascot in a Santa hat, and depth-of-field snow.',
                     ),
                 ),
             ),
@@ -862,6 +862,513 @@ if (!function_exists('bc_festive_motif_svg')) {
     }
 }
 
+if (!function_exists('bc_festive_xmas_flag_catalog')) {
+    /**
+     * Exact inline SVG country flags from Christmas Design 2 & Design 3.
+     */
+    function bc_festive_xmas_flag_catalog() {
+        $top = array(
+            array('code' => 'NGN', 'name' => 'Nigeria', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="12" height="36" x="0" fill="#008751"/><rect width="12" height="36" x="12" fill="#ffffff"/><rect width="12" height="36" x="24" fill="#008751"/></svg>'),
+            array('code' => 'USD', 'name' => 'United States', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="#b22234"/><path d="M0 5h36M0 11h36M0 17h36M0 23h36M0 29h36" stroke="#fff" stroke-width="2.6"/><rect width="18" height="19" fill="#3c3b6e"/><circle cx="5" cy="5" r="1" fill="#fff"/><circle cx="11" cy="5" r="1" fill="#fff"/><circle cx="8" cy="9" r="1" fill="#fff"/><circle cx="5" cy="13" r="1" fill="#fff"/><circle cx="11" cy="13" r="1" fill="#fff"/></svg>'),
+            array('code' => 'GBP', 'name' => 'United Kingdom', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="#012169"/><path d="M0 0L36 36M36 0L0 36" stroke="#fff" stroke-width="6"/><path d="M0 0L36 36M36 0L0 36" stroke="#c8102e" stroke-width="2.5"/><path d="M18 0v36M0 18h36" stroke="#fff" stroke-width="10"/><path d="M18 0v36M0 18h36" stroke="#c8102e" stroke-width="6"/></svg>'),
+            array('code' => 'EUR', 'name' => 'European Union', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="#003399"/><g fill="#ffcc00"><circle cx="18" cy="8" r="1.4"/><circle cx="18" cy="28" r="1.4"/><circle cx="8" cy="18" r="1.4"/><circle cx="28" cy="18" r="1.4"/><circle cx="11" cy="11" r="1.4"/><circle cx="25" cy="11" r="1.4"/><circle cx="11" cy="25" r="1.4"/><circle cx="25" cy="25" r="1.4"/></g></svg>'),
+            array('code' => 'CAD', 'name' => 'Canada', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="9" height="36" x="0" fill="#d80621"/><rect width="18" height="36" x="9" fill="#ffffff"/><rect width="9" height="36" x="27" fill="#d80621"/><path d="M18 10l2 5h4l-3 3 1 5-4-2.5L14 23l1-5-3-3h4z" fill="#d80621"/></svg>'),
+            array('code' => 'GHS', 'name' => 'Ghana', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="12" y="0" fill="#ce1126"/><rect width="36" height="12" y="12" fill="#fcd116"/><rect width="36" height="12" y="24" fill="#006b3f"/><polygon points="18,13 19.5,17 23.5,17 20.2,19.3 21.4,23 18,20.7 14.6,23 15.8,19.3 12.5,17 16.5,17" fill="#000"/></svg>'),
+            array('code' => 'KES', 'name' => 'Kenya', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="11" y="0" fill="#000"/><rect width="36" height="14" y="11" fill="#bb0000"/><rect width="36" height="11" y="25" fill="#006600"/><path d="M0 11h36M0 25h36" stroke="#fff" stroke-width="2"/><ellipse cx="18" cy="18" rx="4" ry="7" fill="#bb0000" stroke="#fff" stroke-width="1.2"/></svg>'),
+            array('code' => 'ZAR', 'name' => 'South Africa', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="18" y="0" fill="#e03c31"/><rect width="36" height="18" y="18" fill="#001489"/><path d="M0 0L16 18L0 36" fill="#000"/><path d="M0 4L14 18L0 32M14 18H36" fill="none" stroke="#fff" stroke-width="7"/><path d="M0 4L14 18L0 32M14 18H36" fill="none" stroke="#007749" stroke-width="4.5"/></svg>'),
+            array('code' => 'AED', 'name' => 'UAE', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="26" height="12" x="10" y="0" fill="#00732f"/><rect width="26" height="12" x="10" y="12" fill="#ffffff"/><rect width="26" height="12" x="10" y="24" fill="#000000"/><rect width="10" height="36" x="0" fill="#ff0000"/></svg>'),
+            array('code' => 'RWF', 'name' => 'Rwanda', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="18" y="0" fill="#00a1de"/><rect width="36" height="9" y="18" fill="#fad201"/><rect width="36" height="9" y="27" fill="#20603d"/><circle cx="26" cy="9" r="3.2" fill="#fad201"/></svg>'),
+            array('code' => 'INR', 'name' => 'India', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="12" y="0" fill="#ff9933"/><rect width="36" height="12" y="12" fill="#ffffff"/><rect width="36" height="12" y="24" fill="#138808"/><circle cx="18" cy="18" r="4" fill="none" stroke="#000080" stroke-width="1.4"/></svg>'),
+            array('code' => 'AUD', 'name' => 'Australia', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="#00008b"/><rect width="18" height="18" fill="#012169"/><path d="M9 0v18M0 9h18" stroke="#fff" stroke-width="4"/><path d="M9 0v18M0 9h18" stroke="#e4002b" stroke-width="2"/><circle cx="27" cy="11" r="1.6" fill="#fff"/><circle cx="25" cy="24" r="1.8" fill="#fff"/><circle cx="9" cy="27" r="2.2" fill="#fff"/></svg>'),
+            array('code' => 'SGD', 'name' => 'Singapore', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="18" y="0" fill="#ef3340"/><rect width="36" height="18" y="18" fill="#ffffff"/><circle cx="11" cy="9" r="4.5" fill="#fff"/><circle cx="13" cy="9" r="3.8" fill="#ef3340"/></svg>'),
+            array('code' => 'CHF', 'name' => 'Switzerland', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="#d52b1e"/><path d="M18 8v20M8 18h20" stroke="#ffffff" stroke-width="6"/></svg>'),
+            array('code' => 'EGP', 'name' => 'Egypt', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="12" y="0" fill="#ce1126"/><rect width="36" height="12" y="12" fill="#ffffff"/><rect width="36" height="12" y="24" fill="#000000"/><circle cx="18" cy="18" r="2.6" fill="#c09300"/></svg>'),
+            array('code' => 'TZS', 'name' => 'Tanzania', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><polygon points="0,0 36,0 0,36" fill="#1eb53a"/><polygon points="36,0 36,36 0,36" fill="#00a3dd"/><path d="M0 36L36 0" stroke="#fcd116" stroke-width="9"/><path d="M0 36L36 0" stroke="#000000" stroke-width="5.5"/></svg>'),
+        );
+        $extra_top = array(
+            array('code' => 'CNY', 'name' => 'China', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="#de2910"/><polygon points="10,7 11.5,11.5 16,11.5 12.3,14 13.7,18.5 10,15.8 6.3,18.5 7.7,14 4,11.5 8.5,11.5" fill="#ffde00"/></svg>'),
+            array('code' => 'UGX', 'name' => 'Uganda', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="6" y="0" fill="#000"/><rect width="36" height="6" y="6" fill="#fcdc04"/><rect width="36" height="6" y="12" fill="#d90000"/><rect width="36" height="6" y="18" fill="#000"/><rect width="36" height="6" y="24" fill="#fcdc04"/><rect width="36" height="6" y="30" fill="#d90000"/><circle cx="18" cy="18" r="4.5" fill="#fff"/></svg>'),
+        );
+        $left = array(
+            array('code' => 'BRL', 'name' => 'Brazil', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="#009c3b"/><polygon points="18,4 32,18 18,32 4,18" fill="#ffdf00"/><circle cx="18" cy="18" r="6.5" fill="#002776"/></svg>'),
+            array('code' => 'EUR', 'name' => 'Germany', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="12" y="0" fill="#000000"/><rect width="36" height="12" y="12" fill="#dd0000"/><rect width="36" height="12" y="24" fill="#ffce00"/></svg>'),
+            array('code' => 'EUR', 'name' => 'France', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="12" height="36" x="0" fill="#002395"/><rect width="12" height="36" x="12" fill="#ffffff"/><rect width="12" height="36" x="24" fill="#ed2939"/></svg>'),
+            array('code' => 'JPY', 'name' => 'Japan', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="#ffffff"/><circle cx="18" cy="18" r="7.5" fill="#bc002d"/></svg>'),
+            $extra_top[1],
+            array('code' => 'JMD', 'name' => 'Jamaica', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="#009b3a"/><polygon points="0,0 18,18 0,36" fill="#000"/><polygon points="36,0 18,18 36,36" fill="#000"/><path d="M0 0L36 36M36 0L0 36" stroke="#fed100" stroke-width="5"/></svg>'),
+            array('code' => 'SEK', 'name' => 'Sweden', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="#006aa7"/><rect width="5" height="36" x="11" fill="#fecc02"/><rect width="36" height="5" y="15.5" fill="#fecc02"/></svg>'),
+        );
+        $right = array(
+            $extra_top[0],
+            array('code' => 'EUR', 'name' => 'Italy', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="12" height="36" x="0" fill="#009246"/><rect width="12" height="36" x="12" fill="#ffffff"/><rect width="12" height="36" x="24" fill="#ce2b37"/></svg>'),
+            array('code' => 'EUR', 'name' => 'Spain', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="9" y="0" fill="#aa151b"/><rect width="36" height="18" y="9" fill="#f1bf00"/><rect width="36" height="9" y="27" fill="#aa151b"/></svg>'),
+            array('code' => 'KRW', 'name' => 'South Korea', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="#ffffff"/><path d="M18 11a7 7 0 0 1 0 14 3.5 3.5 0 0 1 0-7 3.5 3.5 0 0 0 0-7z" fill="#cd2e3a"/><path d="M18 25a7 7 0 0 1 0-14 3.5 3.5 0 0 1 0 7 3.5 3.5 0 0 0 0 7z" fill="#0047a0"/></svg>'),
+            array('code' => 'MXN', 'name' => 'Mexico', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="12" height="36" x="0" fill="#006847"/><rect width="12" height="36" x="12" fill="#ffffff"/><rect width="12" height="36" x="24" fill="#ce1126"/><circle cx="18" cy="18" r="2.8" fill="#8c6239"/></svg>'),
+            array('code' => 'EUR', 'name' => 'Ireland', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="12" height="36" x="0" fill="#169b62"/><rect width="12" height="36" x="12" fill="#ffffff"/><rect width="12" height="36" x="24" fill="#ff883e"/></svg>'),
+            array('code' => 'NOK', 'name' => 'Norway', 'svg' => '<svg viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" fill="#ba0c2f"/><rect width="7" height="36" x="10" fill="#ffffff"/><rect width="36" height="7" y="14.5" fill="#ffffff"/><rect width="4" height="36" x="11.5" fill="#00205b"/><rect width="36" height="4" y="16" fill="#00205b"/></svg>'),
+        );
+        return array(
+            'top_16' => $top,
+            'top_18' => array_merge(array_slice($top, 0, 14), array($extra_top[0]), array_slice($top, 14), array($extra_top[1])),
+            'left_7' => $left,
+            'right_7' => $right,
+        );
+    }
+}
+
+if (!function_exists('bc_festive_render_christmas_layers')) {
+    /**
+     * Exact HTML/SVG visual layers for Christmas Design 1, Design 2 & Design 3.
+     */
+    function bc_festive_render_christmas_layers($festival, $design, $mode) {
+        $flags = bc_festive_xmas_flag_catalog();
+        $headline = $festival['headline'] ?? 'Merry Christmas & Season’s Greetings';
+        $subline = $festival['subline'] ?? '';
+        ob_start();
+        if ($design === 'design_1'):
+            // DESIGN 1: Nordic Solstice — Draped Rope & Bulbs, Floating Santa with Glowing Gift Pack, Snowfall
+            $bulb_themes = array('gold', 'crimson', 'emerald', 'ice');
+            $bulb_count = 18;
+            ?>
+            <div class="bc-xmas1-ambient" aria-hidden="true">
+                <span class="bc-xmas1-ambient-emerald"></span>
+                <span class="bc-xmas1-ambient-gold"></span>
+            </div>
+
+            <div class="bc-xmas1-garland" aria-label="Draped Rope and Christmas Light Bulbs">
+                <svg class="bc-xmas1-rope" viewBox="0 0 1440 66" preserveAspectRatio="none" aria-hidden="true">
+                    <path d="M -20 8 Q 126 48, 272 8 Q 418 48, 564 8 Q 710 48, 856 8 Q 1002 48, 1148 8 Q 1294 48, 1460 8" fill="none" stroke="rgba(243, 208, 138, 0.55)" stroke-width="1.8" stroke-linecap="round"/>
+                    <path d="M -20 8 Q 126 48, 272 8 Q 418 48, 564 8 Q 710 48, 856 8 Q 1002 48, 1148 8 Q 1294 48, 1460 8" fill="none" stroke="rgba(255, 255, 255, 0.25)" stroke-width="1" stroke-dasharray="4 5" stroke-linecap="round"/>
+                </svg>
+                <div class="bc-xmas1-bulbs">
+                    <?php for ($i = 0; $i < $bulb_count; $i++):
+                        $norm = ($i + 0.5) / $bulb_count;
+                        $x_pct = $norm * 100;
+                        $seg = $norm * 5;
+                        $t = $seg - floor($seg);
+                        $y_px = (1 - $t) * (1 - $t) * 8 + 2 * (1 - $t) * $t * 48 + $t * $t * 8;
+                        $tone = $bulb_themes[$i % 4];
+                    ?>
+                    <div class="bulb-unit bulb-tone--<?php echo $tone; ?>"
+                         style="left:<?php echo number_format($x_pct, 2); ?>%;top:<?php echo number_format($y_px - 1, 2); ?>px;--bulb-dur:<?php echo number_format(3.3 + ($i % 4) * 0.45, 2); ?>s;--bulb-delay:<?php echo number_format(-($i * 0.32), 2); ?>s;--sway-dur:<?php echo number_format(3.8 + ($i % 3) * 0.5, 2); ?>s;--sway-delay:<?php echo number_format(-($i * 0.25), 2); ?>s;">
+                        <span class="bulb-cap"></span>
+                        <span class="bulb-lamp"></span>
+                    </div>
+                    <?php endfor; ?>
+                </div>
+            </div>
+
+            <aside class="bc-xmas1-santa" data-bcx-santa="1" aria-label="Floating Santa Claus with Glowing Gifts">
+                <button type="button" class="bc-xmas1-santa-close" data-bcx-close-santa="1" aria-label="Close Floating Santa" title="Close Santa">&#10005;</button>
+                <div class="santa-float-bob">
+                    <svg viewBox="0 0 210 245" aria-hidden="true">
+                        <defs>
+                            <radialGradient id="bcx1SantaSuit" cx="35%" cy="30%" r="70%">
+                                <stop offset="0%" stop-color="#ff5a5f"/>
+                                <stop offset="55%" stop-color="#dc2626"/>
+                                <stop offset="100%" stop-color="#7f1d1d"/>
+                            </radialGradient>
+                            <linearGradient id="bcx1GreenSack" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#22c55e"/>
+                                <stop offset="55%" stop-color="#15803d"/>
+                                <stop offset="100%" stop-color="#052e16"/>
+                            </linearGradient>
+                            <linearGradient id="bcx1GoldBox" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#fef08a"/>
+                                <stop offset="50%" stop-color="#f59e0b"/>
+                                <stop offset="100%" stop-color="#b45309"/>
+                            </linearGradient>
+                            <radialGradient id="bcx1GiftHalo" cx="50%" cy="50%" r="50%">
+                                <stop offset="0%" stop-color="#fef08a" stop-opacity="0.65"/>
+                                <stop offset="55%" stop-color="#fbbf24" stop-opacity="0.22"/>
+                                <stop offset="100%" stop-color="#fbbf24" stop-opacity="0"/>
+                            </radialGradient>
+                        </defs>
+                        <g class="gift-glow-pack">
+                            <circle cx="96" cy="118" r="76" fill="url(#bcx1GiftHalo)"/>
+                            <path d="M24 92 C14 115, 18 158, 46 168 C74 176, 102 156, 106 124 C108 102, 86 84, 58 82 C40 81, 29 84, 24 92 Z" fill="url(#bcx1GreenSack)" stroke="#86efac" stroke-width="1.4"/>
+                            <ellipse cx="64" cy="90" rx="34" ry="11" fill="#166534" stroke="#bbf7d0" stroke-width="1.2"/>
+                            <path d="M46 124 L26 176 L37 180 L57 128 Z" fill="#dc2626"/>
+                            <path d="M43 132 L54 136 M39 143 L50 147 M35 154 L46 158 M31 165 L42 169" stroke="#22c55e" stroke-width="4"/>
+                            <path d="M58 128 L44 184 L55 187 L69 131 Z" fill="#16a34a"/>
+                            <path d="M55 137 L66 140 M52 148 L63 151 M49 159 L60 162 M46 170 L57 173" stroke="#ef4444" stroke-width="4"/>
+                            <polygon points="66,34 70,45 82,46 73,53 76,65 66,58 56,65 59,53 50,46 62,45" fill="#fde047" stroke="#fef9c3" stroke-width="1.2"/>
+                            <path d="M36 78 L42 54 C44 45, 56 46, 55 56" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round"/>
+                            <path d="M36 78 L42 54 C44 45, 56 46, 55 56" fill="none" stroke="#ef4444" stroke-width="5.5" stroke-dasharray="5 5" stroke-linecap="round"/>
+                            <g transform="translate(68, 72)">
+                                <circle cx="-6" cy="-7" r="4" fill="#b45309"/><circle cx="6" cy="-7" r="4" fill="#b45309"/>
+                                <circle cx="0" cy="0" r="8.5" fill="#d97706"/><circle cx="0" cy="13" r="9.5" fill="#b45309"/>
+                                <circle cx="-3" cy="-1" r="1.3" fill="#1e1b4b"/><circle cx="3" cy="-1" r="1.3" fill="#1e1b4b"/>
+                                <circle cx="0" cy="1.8" r="2" fill="#451a03"/><path d="M-5 11 L5 11 L0 15 Z" fill="#ef4444"/>
+                            </g>
+                            <g transform="translate(114, 106)">
+                                <rect x="0" y="10" width="48" height="44" rx="5" fill="url(#bcx1GoldBox)" stroke="#fef9c3" stroke-width="1.5"/>
+                                <rect x="-2" y="4" width="52" height="9" rx="3" fill="#fde047" stroke="#fef9c3" stroke-width="1"/>
+                                <rect x="20" y="4" width="8" height="50" fill="#dc2626"/><rect x="0" y="28" width="48" height="7" fill="#ef4444"/>
+                                <path d="M24 4 C14 -6, 7 2, 24 5 C41 2, 34 -6, 24 4 Z" fill="#ef4444" stroke="#fecaca" stroke-width="1"/>
+                                <circle cx="24" cy="4" r="3.5" fill="#b91c1c"/>
+                            </g>
+                        </g>
+                        <path d="M92 195 L88 224 C88 229, 106 230, 108 223 L109 196 Z" fill="#451a03" stroke="#92400e" stroke-width="1.2"/>
+                        <path d="M126 195 L132 224 C134 230, 152 228, 150 221 L143 195 Z" fill="#451a03" stroke="#92400e" stroke-width="1.2"/>
+                        <rect x="93" y="208" width="10" height="6" rx="1.5" fill="#fbbf24"/><rect x="133" y="208" width="10" height="6" rx="1.5" fill="#fbbf24"/>
+                        <path d="M88 168 L86 198 L112 198 L116 178 L122 198 L146 198 L140 168 Z" fill="url(#bcx1SantaSuit)"/>
+                        <rect x="83" y="191" width="31" height="9" rx="4.5" fill="#f8fafc"/><rect x="118" y="191" width="31" height="9" rx="4.5" fill="#f8fafc"/>
+                        <path d="M76 108 C72 135, 76 165, 82 175 L148 175 C152 158, 148 128, 138 108 Z" fill="url(#bcx1SantaSuit)"/>
+                        <rect x="78" y="152" width="68" height="10" rx="2" fill="#1e293b"/>
+                        <rect x="104" y="150" width="14" height="14" rx="2.5" fill="none" stroke="#fbbf24" stroke-width="3"/>
+                        <rect x="74" y="168" width="76" height="9" rx="4.5" fill="#f8fafc"/>
+                        <path d="M84 116 C68 124, 96 138, 116 136" fill="none" stroke="#dc2626" stroke-width="15" stroke-linecap="round"/>
+                        <circle cx="116" cy="136" r="9.5" fill="#dc2626" stroke="#f8fafc" stroke-width="3"/>
+                        <path d="M138 116 C158 124, 168 134, 158 142" fill="none" stroke="#dc2626" stroke-width="15" stroke-linecap="round"/>
+                        <circle cx="158" cy="142" r="9.5" fill="#dc2626" stroke="#f8fafc" stroke-width="3"/>
+                        <circle cx="114" cy="78" r="21" fill="#fed7aa"/>
+                        <circle cx="101" cy="83" r="4" fill="#fb7185" opacity="0.55"/><circle cx="127" cy="83" r="4" fill="#fb7185" opacity="0.55"/>
+                        <circle cx="114" cy="82" r="3.8" fill="#f87171"/>
+                        <circle cx="106" cy="75" r="2.3" fill="#0f172a"/><circle cx="122" cy="75" r="2.3" fill="#0f172a"/>
+                        <circle cx="106.8" cy="74.2" r="0.8" fill="#ffffff"/><circle cx="122.8" cy="74.2" r="0.8" fill="#ffffff"/>
+                        <path d="M107 88 Q114 95 121 88 Z" fill="#991b1b"/>
+                        <path d="M91 83 C88 106, 101 120, 114 120 C127 120, 140 106, 137 83 C129 88, 99 88, 91 83 Z" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+                        <path d="M96 86 C103 80, 112 83, 114 86 C116 83, 125 80, 132 86 C126 91, 117 89, 114 87 C111 89, 102 91, 96 86 Z" fill="#ffffff"/>
+                        <circle cx="114" cy="82" r="3.8" fill="#f87171"/>
+                        <path d="M90 65 C94 34, 132 30, 146 58 C136 58, 132 62, 134 66 Z" fill="url(#bcx1SantaSuit)"/>
+                        <rect x="88" y="59" width="52" height="10" rx="5" fill="#ffffff"/>
+                        <circle cx="148" cy="59" r="7.5" fill="#ffffff"/>
+                    </svg>
+                </div>
+            </aside>
+
+            <div class="bc-festive-hud bc-xmas-hud">
+                <div class="bc-festive-pill bc-xmas-pill" title="<?php echo bc_festive_e($subline); ?>">
+                    <span class="bc-xmas-dot" aria-hidden="true"></span>
+                    <span class="bc-festive-pill-copy">
+                        <strong class="bc-festive-pill-title"><?php echo bc_festive_e($headline); ?></strong>
+                        <span class="bc-festive-pill-meta">Nordic Solstice · Season’s Greetings</span>
+                    </span>
+                    <div class="bc-xmas-actions">
+                        <button type="button" class="bc-xmas-btn" data-bcx-toggle-gifts="1">Gifts: Glow Wave</button>
+                        <button type="button" class="bc-xmas-btn" data-bcx-toggle-santa="1">Hide Santa</button>
+                        <button type="button" class="bc-xmas-btn" data-bcx-toggle-dim="1">Candlelight Dim</button>
+                    </div>
+                    <?php if ($mode !== 'preview'): ?>
+                        <button type="button" class="bc-festive-close" aria-label="Hide celebration banner" data-bc-festive-close="1">&times;</button>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <?php
+        elseif ($design === 'design_2'):
+            // DESIGN 2: Cinematic Christmas — 3-Sided Country Flag String Lights, Hanging Father Christmas Baubles & Illuminated Tree
+            $top16 = $flags['top_16'];
+            $left7 = $flags['left_7'];
+            $right7 = $flags['right_7'];
+            ?>
+            <div class="bc-xmas2-blooms" aria-hidden="true">
+                <span class="ambient-bloom bloom-top-right"></span>
+                <span class="ambient-bloom bloom-bottom-left"></span>
+                <span class="volumetric-ray"></span>
+            </div>
+
+            <div class="bc-xmas2-top-garland" aria-label="Horizontal Country Flag String Lights">
+                <svg class="bc-xmas-wire-svg" viewBox="0 0 1440 82" preserveAspectRatio="none" aria-hidden="true">
+                    <defs>
+                        <filter id="bcx2GarlandGlow" x="-10%" y="-20%" width="120%" height="140%">
+                            <feGaussianBlur stdDeviation="2" result="blur"/>
+                            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                        </filter>
+                    </defs>
+                    <path d="M 0 10 Q 144 60, 288 10 Q 432 60, 576 10 Q 720 60, 864 10 Q 1008 60, 1152 10 Q 1296 60, 1440 10" fill="none" stroke="rgba(255, 255, 255, 0.56)" stroke-width="1.6" filter="url(#bcx2GarlandGlow)"/>
+                </svg>
+                <div class="bc-xmas2-top-layer" data-bcx-flag-layer="top">
+                    <?php $cnt = count($top16); foreach ($top16 as $idx => $c):
+                        $norm = ($idx + 0.5) / $cnt;
+                        $phase = fmod($norm * 5, 1.0);
+                        $y_px = 10 + sin($phase * M_PI) * 25;
+                    ?>
+                    <div class="ornament-node" data-bcx-idx="<?php echo $idx; ?>"
+                         style="left:<?php echo number_format($norm * 100, 2); ?>%;top:<?php echo number_format($y_px - 1, 2); ?>px;--cycle-dur:4.2s;--cycle-delay:<?php echo number_format(-($idx * 0.36), 2); ?>s;--sway-dur:<?php echo number_format(4.2 + ($idx % 4) * 0.5, 2); ?>s;--sway-delay:<?php echo number_format(-($idx * 0.35), 2); ?>s;">
+                        <span class="ornament-cap"></span>
+                        <span class="ornament-bulb"><?php echo $c['svg']; ?></span>
+                        <span class="ornament-tooltip tooltip-bottom"><?php echo bc_festive_e($c['code'] . ' • ' . $c['name']); ?></span>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+
+            <aside class="bc-xmas2-left-garland" aria-label="Left Vertical Country Flag Lights">
+                <svg class="bc-xmas-wire-svg" viewBox="0 0 72 480" preserveAspectRatio="none" aria-hidden="true">
+                    <path d="M 22 0 Q 52 80, 22 160 Q 52 240, 22 320 Q 52 400, 22 480" fill="none" stroke="rgba(255, 255, 255, 0.45)" stroke-width="1.5"/>
+                </svg>
+                <div class="bc-xmas2-side-layer" data-bcx-flag-layer="left">
+                    <?php $lcnt = count($left7); foreach ($left7 as $idx => $c):
+                        $norm_y = ($idx + 0.5) / $lcnt;
+                        $phase = fmod($norm_y * 3, 1.0);
+                        $x_px = 22 + sin($phase * M_PI) * 16;
+                    ?>
+                    <div class="ornament-node" data-bcx-idx="<?php echo $idx + 4; ?>"
+                         style="left:<?php echo number_format($x_px, 2); ?>px;top:<?php echo number_format($norm_y * 100, 2); ?>%;--cycle-dur:4.2s;--cycle-delay:<?php echo number_format(-(($idx + 4) * 0.36), 2); ?>s;--sway-dur:<?php echo number_format(4.5 + ($idx % 3) * 0.6, 2); ?>s;--sway-delay:<?php echo number_format(-($idx * 0.45), 2); ?>s;">
+                        <span class="ornament-cap"></span>
+                        <span class="ornament-bulb"><?php echo $c['svg']; ?></span>
+                        <span class="ornament-tooltip tooltip-right"><?php echo bc_festive_e($c['code'] . ' • ' . $c['name']); ?></span>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+            </aside>
+
+            <aside class="bc-xmas2-right-garland" aria-label="Right Vertical Country Flag Lights">
+                <svg class="bc-xmas-wire-svg" viewBox="0 0 72 480" preserveAspectRatio="none" aria-hidden="true">
+                    <path d="M 50 0 Q 20 80, 50 160 Q 20 240, 50 320 Q 20 400, 50 480" fill="none" stroke="rgba(255, 255, 255, 0.45)" stroke-width="1.5"/>
+                </svg>
+                <div class="bc-xmas2-side-layer" data-bcx-flag-layer="right">
+                    <?php $rcnt = count($right7); foreach ($right7 as $idx => $c):
+                        $norm_y = ($idx + 0.5) / $rcnt;
+                        $phase = fmod($norm_y * 3, 1.0);
+                        $x_px = 50 - sin($phase * M_PI) * 16;
+                    ?>
+                    <div class="ornament-node" data-bcx-idx="<?php echo $idx + 11; ?>"
+                         style="left:<?php echo number_format($x_px, 2); ?>px;top:<?php echo number_format($norm_y * 100, 2); ?>%;--cycle-dur:4.2s;--cycle-delay:<?php echo number_format(-(($idx + 11) * 0.36), 2); ?>s;--sway-dur:<?php echo number_format(4.5 + ($idx % 3) * 0.6, 2); ?>s;--sway-delay:<?php echo number_format(-($idx * 0.45), 2); ?>s;">
+                        <span class="ornament-cap"></span>
+                        <span class="ornament-bulb"><?php echo $c['svg']; ?></span>
+                        <span class="ornament-tooltip tooltip-left"><?php echo bc_festive_e($c['code'] . ' • ' . $c['name']); ?></span>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+            </aside>
+
+            <!-- Hanging Left Crimson Father Christmas Bauble -->
+            <div class="bc-xmas2-bauble bc-xmas2-bauble--left santa-bauble-swing-1" aria-hidden="true">
+                <svg width="78" height="126" viewBox="0 0 78 126">
+                    <defs>
+                        <radialGradient id="bcx2CrimsonBauble" cx="35%" cy="30%" r="70%">
+                            <stop offset="0%" stop-color="#ff6b6b"/><stop offset="45%" stop-color="#dc2626"/>
+                            <stop offset="85%" stop-color="#991b1b"/><stop offset="100%" stop-color="#450a0a"/>
+                        </radialGradient>
+                        <linearGradient id="bcx2GoldCap" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" stop-color="#b45309"/><stop offset="50%" stop-color="#fde68a"/><stop offset="100%" stop-color="#92400e"/>
+                        </linearGradient>
+                        <clipPath id="bcx2SantaClipLeft"><circle cx="39" cy="82" r="24"/></clipPath>
+                    </defs>
+                    <line x1="39" y1="0" x2="39" y2="44" stroke="rgba(254,240,138,0.75)" stroke-width="1.5"/>
+                    <path d="M39 42 C30 35, 25 43, 39 45 C53 43, 48 35, 39 42 Z" fill="#f59e0b"/>
+                    <rect x="32" y="44" width="14" height="7" rx="2" fill="url(#bcx2GoldCap)"/>
+                    <circle cx="39" cy="82" r="32" fill="url(#bcx2CrimsonBauble)" stroke="rgba(254,240,138,0.45)" stroke-width="1.5"/>
+                    <circle cx="39" cy="82" r="25" fill="#1e1b4b" stroke="#fbbf24" stroke-width="1.6"/>
+                    <g clip-path="url(#bcx2SantaClipLeft)">
+                        <circle cx="39" cy="82" r="24" fill="#2e1a7a"/>
+                        <circle cx="25" cy="70" r="1.2" fill="#fff" opacity="0.8"/>
+                        <circle cx="53" cy="72" r="1.4" fill="#fff" opacity="0.8"/>
+                        <circle cx="23" cy="86" r="1" fill="#fde68a" opacity="0.8"/>
+                        <path d="M18 106 C20 94, 58 94, 60 106 Z" fill="#dc2626"/>
+                        <rect x="36" y="95" width="6" height="11" fill="#ffffff"/>
+                        <circle cx="39" cy="81" r="10" fill="#fed7aa"/>
+                        <circle cx="35.5" cy="79" r="1.3" fill="#1e1b4b"/><circle cx="42.5" cy="79" r="1.3" fill="#1e1b4b"/>
+                        <circle cx="33" cy="82.5" r="2.2" fill="#fb7185" opacity="0.65"/><circle cx="45" cy="82.5" r="2.2" fill="#fb7185" opacity="0.65"/>
+                        <path d="M28 82 C27 95, 34 101, 39 101 C44 101, 51 95, 50 82 C46 86, 32 86, 28 82 Z" fill="#ffffff"/>
+                        <path d="M32 84 Q39 81 46 84 Q43 87 39 85 Q35 87 32 84 Z" fill="#f8fafc"/>
+                        <circle cx="39" cy="81.5" r="2.1" fill="#f87171"/>
+                        <path d="M29 73 C31 61, 47 60, 52 70 C48 70, 47 72, 48 74 Z" fill="#ef4444"/>
+                        <rect x="28" y="71" width="22" height="4.5" rx="2.2" fill="#ffffff"/><circle cx="53" cy="70" r="3.2" fill="#ffffff"/>
+                    </g>
+                    <ellipse cx="28" cy="68" rx="6" ry="10" transform="rotate(-28 28 68)" fill="rgba(255,255,255,0.35)"/>
+                </svg>
+            </div>
+
+            <!-- Hanging Right Royal Gold Father Christmas Bauble -->
+            <div class="bc-xmas2-bauble bc-xmas2-bauble--right santa-bauble-swing-2" aria-hidden="true">
+                <svg width="84" height="136" viewBox="0 0 84 136">
+                    <defs>
+                        <radialGradient id="bcx2GoldBauble" cx="35%" cy="28%" r="70%">
+                            <stop offset="0%" stop-color="#fef08a"/><stop offset="45%" stop-color="#f59e0b"/>
+                            <stop offset="85%" stop-color="#b45309"/><stop offset="100%" stop-color="#78350f"/>
+                        </radialGradient>
+                        <clipPath id="bcx2SantaClipRight"><circle cx="42" cy="88" r="25"/></clipPath>
+                    </defs>
+                    <line x1="42" y1="0" x2="42" y2="48" stroke="rgba(255,255,255,0.75)" stroke-width="1.5"/>
+                    <path d="M42 46 C32 39, 27 47, 42 49 C57 47, 52 39, 42 46 Z" fill="#ef4444"/>
+                    <rect x="35" y="48" width="14" height="7" rx="2" fill="#fde68a"/>
+                    <circle cx="42" cy="88" r="34" fill="url(#bcx2GoldBauble)" stroke="rgba(255,255,255,0.65)" stroke-width="1.5"/>
+                    <circle cx="42" cy="88" r="26" fill="#064e3b" stroke="#ffffff" stroke-width="1.6"/>
+                    <g clip-path="url(#bcx2SantaClipRight)">
+                        <circle cx="42" cy="88" r="25" fill="#065f46"/>
+                        <circle cx="28" cy="75" r="1.3" fill="#fde047"/><circle cx="56" cy="77" r="1.3" fill="#fde047"/>
+                        <path d="M20 113 C23 100, 61 100, 64 113 Z" fill="#dc2626"/>
+                        <circle cx="42" cy="87" r="10.5" fill="#fed7aa"/>
+                        <circle cx="38" cy="85" r="1.4" fill="#1e1b4b"/>
+                        <path d="M44 85 Q46.5 83.2 49 85" fill="none" stroke="#1e1b4b" stroke-width="1.5" stroke-linecap="round"/>
+                        <circle cx="35.5" cy="88.5" r="2.2" fill="#fb7185" opacity="0.65"/><circle cx="48.5" cy="88.5" r="2.2" fill="#fb7185" opacity="0.65"/>
+                        <path d="M30 88 C29 102, 36 108, 42 108 C48 108, 55 102, 54 88 C49 92, 35 92, 30 88 Z" fill="#ffffff"/>
+                        <circle cx="42" cy="87.5" r="2.2" fill="#ef4444"/>
+                        <path d="M31 78 C33 65, 50 64, 56 75 C51 75, 50 77, 51 79 Z" fill="#dc2626"/>
+                        <rect x="30" y="76" width="24" height="4.8" rx="2.4" fill="#ffffff"/><circle cx="57" cy="75" r="3.4" fill="#ffffff"/>
+                    </g>
+                    <ellipse cx="30" cy="73" rx="6" ry="10.5" transform="rotate(-28 30 73)" fill="rgba(255,255,255,0.4)"/>
+                </svg>
+            </div>
+
+            <!-- Illuminated Cinematic Christmas Tree -->
+            <aside class="bc-xmas2-tree" data-bcx-tree="1" aria-label="Illuminated Christmas Tree">
+                <button type="button" class="bc-xmas1-santa-close" data-bcx-close-tree="1" aria-label="Close Christmas Tree" title="Hide Tree">&#10005;</button>
+                <svg viewBox="0 0 360 410" aria-hidden="true">
+                    <defs>
+                        <linearGradient id="bcx2TreeTier1" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#10b981"/><stop offset="50%" stop-color="#047857"/><stop offset="100%" stop-color="#064e3b"/></linearGradient>
+                        <linearGradient id="bcx2TreeTier2" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#059669"/><stop offset="55%" stop-color="#065f46"/><stop offset="100%" stop-color="#022c22"/></linearGradient>
+                        <linearGradient id="bcx2TreeTier3" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#047857"/><stop offset="55%" stop-color="#064e3b"/><stop offset="100%" stop-color="#022c22"/></linearGradient>
+                        <linearGradient id="bcx2GoldGarland" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#f59e0b"/><stop offset="50%" stop-color="#fef08a"/><stop offset="100%" stop-color="#d97706"/></linearGradient>
+                        <linearGradient id="bcx2TrunkGrad" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#451a03"/><stop offset="50%" stop-color="#78350f"/><stop offset="100%" stop-color="#451a03"/></linearGradient>
+                    </defs>
+                    <ellipse cx="180" cy="382" rx="135" ry="18" fill="rgba(15, 10, 56, 0.65)"/>
+                    <ellipse cx="180" cy="378" rx="112" ry="12" fill="rgba(255, 255, 255, 0.16)"/>
+                    <rect x="162" y="330" width="36" height="48" rx="5" fill="url(#bcx2TrunkGrad)"/>
+                    <path d="M180 185 L52 336 Q115 352 180 340 Q245 352 308 336 Z" fill="url(#bcx2TreeTier3)" stroke="rgba(167,243,208,0.22)" stroke-width="1.5"/>
+                    <path d="M52 336 Q78 344 102 338 Q128 346 154 340 Q180 346 206 340 Q232 346 258 338 Q282 344 308 336" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="3" stroke-linecap="round"/>
+                    <path d="M180 130 L74 268 Q127 282 180 272 Q233 282 286 268 Z" fill="url(#bcx2TreeTier2)" stroke="rgba(167,243,208,0.25)" stroke-width="1.5"/>
+                    <path d="M74 268 Q105 276 135 270 Q180 278 225 270 Q255 276 286 268" fill="none" stroke="rgba(255,255,255,0.6)" stroke-width="2.8" stroke-linecap="round"/>
+                    <path d="M180 82 L98 202 Q139 214 180 205 Q221 214 262 202 Z" fill="url(#bcx2TreeTier1)" stroke="rgba(167,243,208,0.28)" stroke-width="1.5"/>
+                    <path d="M98 202 Q138 212 180 205 Q222 212 262 202" fill="none" stroke="rgba(255,255,255,0.65)" stroke-width="2.5" stroke-linecap="round"/>
+                    <path d="M180 42 L124 136 Q152 145 180 138 Q208 145 236 136 Z" fill="url(#bcx2TreeTier1)" stroke="rgba(209,250,229,0.35)" stroke-width="1.5"/>
+                    <path d="M142 112 Q180 132 218 112" fill="none" stroke="url(#bcx2GoldGarland)" stroke-width="3.2" stroke-linecap="round"/>
+                    <path d="M114 176 Q180 206 246 176" fill="none" stroke="url(#bcx2GoldGarland)" stroke-width="3.6" stroke-linecap="round"/>
+                    <path d="M90 244 Q180 282 270 244" fill="none" stroke="url(#bcx2GoldGarland)" stroke-width="4" stroke-linecap="round"/>
+                    <path d="M68 312 Q180 354 292 312" fill="none" stroke="url(#bcx2GoldGarland)" stroke-width="4.2" stroke-linecap="round"/>
+                    <g>
+                        <circle cx="155" cy="118" r="4" fill="#fef08a" class="tree-fairy-bulb" style="animation-delay:0s;"/>
+                        <circle cx="182" cy="124" r="4.2" fill="#f87171" class="tree-fairy-bulb" style="animation-delay:.4s;"/>
+                        <circle cx="206" cy="117" r="4" fill="#93c5fd" class="tree-fairy-bulb" style="animation-delay:.8s;"/>
+                        <circle cx="128" cy="182" r="4.5" fill="#f472b6" class="tree-fairy-bulb" style="animation-delay:.2s;"/>
+                        <circle cx="162" cy="192" r="4.8" fill="#fde047" class="tree-fairy-bulb" style="animation-delay:.6s;"/>
+                        <circle cx="198" cy="191" r="4.5" fill="#60a5fa" class="tree-fairy-bulb" style="animation-delay:1s;"/>
+                        <circle cx="232" cy="181" r="4.5" fill="#fb923c" class="tree-fairy-bulb" style="animation-delay:1.4s;"/>
+                        <circle cx="105" cy="251" r="5" fill="#fde047" class="tree-fairy-bulb" style="animation-delay:.3s;"/>
+                        <circle cx="145" cy="264" r="5" fill="#f87171" class="tree-fairy-bulb" style="animation-delay:.7s;"/>
+                        <circle cx="185" cy="266" r="5.2" fill="#a78bfa" class="tree-fairy-bulb" style="animation-delay:1.1s;"/>
+                        <circle cx="224" cy="262" r="5" fill="#34d399" class="tree-fairy-bulb" style="animation-delay:1.5s;"/>
+                        <circle cx="258" cy="249" r="5" fill="#fef08a" class="tree-fairy-bulb" style="animation-delay:1.9s;"/>
+                        <circle cx="85" cy="318" r="5.2" fill="#60a5fa" class="tree-fairy-bulb" style="animation-delay:.5s;"/>
+                        <circle cx="132" cy="332" r="5.5" fill="#fde047" class="tree-fairy-bulb" style="animation-delay:.9s;"/>
+                        <circle cx="180" cy="336" r="5.5" fill="#f87171" class="tree-fairy-bulb" style="animation-delay:1.3s;"/>
+                        <circle cx="228" cy="331" r="5.5" fill="#fef08a" class="tree-fairy-bulb" style="animation-delay:1.7s;"/>
+                        <circle cx="274" cy="317" r="5.2" fill="#f472b6" class="tree-fairy-bulb" style="animation-delay:2.1s;"/>
+                    </g>
+                    <g transform="translate(136, 152)"><circle cx="0" cy="0" r="12" fill="#dc2626" stroke="#fde68a" stroke-width="1.4"/><circle cx="0" cy="1" r="6.5" fill="#fed7aa"/><path d="M-6 2 C-6 8, 6 8, 6 2 Z" fill="#ffffff"/><path d="M-6 -3 L0 -10 L6 -3 Z" fill="#ef4444"/><rect x="-6.5" y="-4" width="13" height="2.4" rx="1" fill="#fff"/></g>
+                    <g transform="translate(222, 224)"><circle cx="0" cy="0" r="13" fill="#b91c1c" stroke="#fde68a" stroke-width="1.4"/><circle cx="0" cy="1" r="7" fill="#fed7aa"/><path d="M-6.5 2 C-6.5 9, 6.5 9, 6.5 2 Z" fill="#ffffff"/><path d="M-6.5 -3 L0 -11 L6.5 -3 Z" fill="#dc2626"/><rect x="-7" y="-4" width="14" height="2.5" rx="1" fill="#fff"/></g>
+                    <g transform="translate(124, 294)"><circle cx="0" cy="0" r="13" fill="#d97706" stroke="#ffffff" stroke-width="1.4"/><circle cx="0" cy="1" r="7" fill="#fed7aa"/><path d="M-6.5 2 C-6.5 9, 6.5 9, 6.5 2 Z" fill="#ffffff"/><path d="M-6.5 -3 L0 -11 L6.5 -3 Z" fill="#dc2626"/><rect x="-7" y="-4" width="14" height="2.5" rx="1" fill="#fff"/></g>
+                    <g transform="translate(96, 344)"><rect x="0" y="6" width="38" height="30" rx="4" fill="#dc2626" stroke="rgba(255,255,255,0.25)"/><rect x="-2" y="2" width="42" height="7" rx="2" fill="#ef4444"/><rect x="16" y="2" width="6" height="34" fill="#fde047"/><path d="M19 2 C13 -5, 9 1, 19 2 C29 1, 25 -5, 19 2 Z" fill="#fef08a"/></g>
+                    <g transform="translate(224, 346)"><rect x="0" y="6" width="40" height="28" rx="4" fill="#4f46e5" stroke="rgba(255,255,255,0.3)"/><rect x="-2" y="2" width="44" height="7" rx="2" fill="#6366f1"/><rect x="17" y="2" width="6" height="32" fill="#fbbf24"/><path d="M20 2 C14 -5, 10 1, 20 2 C30 1, 26 -5, 20 2 Z" fill="#fde68a"/></g>
+                    <g class="tree-star-glow">
+                        <line x1="180" y1="6" x2="180" y2="62" stroke="rgba(254,240,138,0.65)" stroke-width="2" stroke-linecap="round"/>
+                        <line x1="152" y1="34" x2="208" y2="34" stroke="rgba(254,240,138,0.65)" stroke-width="2" stroke-linecap="round"/>
+                        <polygon points="180,10 187,26 205,28 191,40 195,57 180,48 165,57 169,40 155,28 173,26" fill="#fde047" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/>
+                    </g>
+                </svg>
+            </aside>
+
+            <div class="bc-festive-hud bc-xmas-hud">
+                <div class="bc-festive-pill bc-xmas-pill" title="<?php echo bc_festive_e($subline); ?>">
+                    <span class="bc-xmas-dot" aria-hidden="true"></span>
+                    <span class="bc-festive-pill-copy">
+                        <strong class="bc-festive-pill-title"><?php echo bc_festive_e($headline); ?></strong>
+                        <span class="bc-festive-pill-meta">Cinematic Christmas · Hover flags</span>
+                    </span>
+                    <div class="bc-xmas-actions">
+                        <button type="button" class="bc-xmas-btn" data-bcx-cycle-wave="1">Lights: Gentle Twinkle</button>
+                        <button type="button" class="bc-xmas-btn" data-bcx-toggle-tree="1">Hide Tree</button>
+                        <button type="button" class="bc-xmas-btn" data-bcx-toggle-dim="1">Dim</button>
+                        <button type="button" class="bc-xmas-btn" data-bcx-gust="1">Snow Gust</button>
+                    </div>
+                    <?php if ($mode !== 'preview'): ?>
+                        <button type="button" class="bc-festive-close" aria-label="Hide celebration banner" data-bc-festive-close="1">&times;</button>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <?php
+        else:
+            // DESIGN 3: Cinematic Holiday — 18-Flag Catenary Silver Garland, Floating Spark Star Mascot & Bokeh Snow
+            $top18 = $flags['top_18'];
+            ?>
+            <div class="bc-xmas3-blooms" aria-hidden="true">
+                <span class="ambient-bloom bloom-1"></span>
+                <span class="ambient-bloom bloom-2"></span>
+            </div>
+
+            <div class="bc-xmas3-garland" aria-label="Festive Global Currency Garland">
+                <svg class="bc-xmas-wire-svg" viewBox="0 0 1440 86" preserveAspectRatio="none" aria-hidden="true">
+                    <defs>
+                        <filter id="bcx3WireGlow" x="-10%" y="-20%" width="120%" height="140%">
+                            <feGaussianBlur stdDeviation="2.2" result="blur"/>
+                            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                        </filter>
+                    </defs>
+                    <path d="M 0 10 Q 120 62, 240 10 Q 360 62, 480 10 Q 600 62, 720 10 Q 840 62, 960 10 Q 1080 62, 1200 10 Q 1320 62, 1440 10" fill="none" stroke="rgba(255, 255, 255, 0.58)" stroke-width="1.6" filter="url(#bcx3WireGlow)"/>
+                </svg>
+                <div class="bc-xmas3-layer" data-bcx-flag-layer="top18">
+                    <?php $cnt18 = count($top18); foreach ($top18 as $idx => $c):
+                        $norm = ($idx + 0.5) / $cnt18;
+                        $phase = fmod($norm * 6, 1.0);
+                        $y_px = 10 + sin($phase * M_PI) * 26;
+                    ?>
+                    <div class="ornament-node" data-bcx-idx="<?php echo $idx; ?>"
+                         style="left:<?php echo number_format($norm * 100, 2); ?>%;top:<?php echo number_format($y_px - 1, 2); ?>px;--cycle-dur:4.2s;--cycle-delay:<?php echo number_format(-($idx * 0.38), 2); ?>s;--sway-dur:<?php echo number_format(4.2 + ($idx % 4) * 0.55, 2); ?>s;--sway-delay:<?php echo number_format(-($idx * 0.4), 2); ?>s;">
+                        <span class="ornament-cap ornament-cap--silver"></span>
+                        <span class="ornament-bulb"><?php echo $c['svg']; ?></span>
+                        <span class="ornament-tooltip tooltip-bottom"><?php echo bc_festive_e($c['code'] . ' • ' . $c['name']); ?></span>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+
+            <aside class="bc-xmas3-mascot" data-bcx-mascot="1" aria-label="Floating Spark Star Mascot">
+                <button type="button" class="bc-xmas1-santa-close" data-bcx-close-mascot="1" aria-label="Close Spark Mascot" title="Hide Spark">&#10005;</button>
+                <div class="animate-mascot bc-xmas3-mascot-wrap">
+                    <div class="bc-xmas3-star">
+                        <svg viewBox="0 0 140 140" aria-hidden="true">
+                            <defs>
+                                <radialGradient id="bcx3StarBody" cx="45%" cy="40%" r="60%">
+                                    <stop offset="0%" stop-color="#ffe299"/><stop offset="45%" stop-color="#c4a7ff"/><stop offset="100%" stop-color="#6e54e8"/>
+                                </radialGradient>
+                                <linearGradient id="bcx3HatGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stop-color="#a78bfa"/><stop offset="100%" stop-color="#5b3fd6"/>
+                                </linearGradient>
+                            </defs>
+                            <path d="M70 22 L84 52 L117 56 L92 79 L99 112 L70 95 L41 112 L48 79 L23 56 L56 52 Z" fill="url(#bcx3StarBody)" stroke="rgba(255,255,255,0.5)" stroke-width="2" stroke-linejoin="round"/>
+                            <circle cx="60" cy="69" r="3.2" fill="#1e1266"/><circle cx="80" cy="69" r="3.2" fill="#1e1266"/>
+                            <circle cx="61" cy="68" r="1" fill="#ffffff"/><circle cx="81" cy="68" r="1" fill="#ffffff"/>
+                            <ellipse cx="53" cy="75" rx="4.5" ry="2.6" fill="#ff8fab" opacity="0.7"/><ellipse cx="87" cy="75" rx="4.5" ry="2.6" fill="#ff8fab" opacity="0.7"/>
+                            <path d="M66 75 Q70 79 74 75" fill="none" stroke="#1e1266" stroke-width="2.2" stroke-linecap="round"/>
+                            <path d="M54 36 C56 16, 78 12, 92 24 C86 27, 83 33, 84 38 Z" fill="url(#bcx3HatGrad)"/>
+                            <rect x="51" y="34" width="36" height="8" rx="4" fill="#ffffff"/><circle cx="94" cy="24" r="5.5" fill="#ffffff"/>
+                            <path d="M26 76 Q10 92 -8 84" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="1.5"/>
+                            <circle cx="16" cy="84" r="3.5" fill="#fde047"/><circle cx="4" cy="87" r="3.5" fill="#93c5fd"/><circle cx="-8" cy="84" r="3.5" fill="#f9a8d4"/>
+                        </svg>
+                    </div>
+                    <div class="bc-xmas3-bubble">
+                        <strong>Hi, I’m Spark!</strong> Hover the glowing flags above to celebrate!
+                    </div>
+                </div>
+            </aside>
+
+            <div class="bc-festive-hud bc-xmas-hud">
+                <div class="bc-festive-pill bc-xmas-pill" title="<?php echo bc_festive_e($subline); ?>">
+                    <span class="bc-xmas-dot" aria-hidden="true"></span>
+                    <span class="bc-festive-pill-copy">
+                        <strong class="bc-festive-pill-title"><?php echo bc_festive_e($headline); ?></strong>
+                        <span class="bc-festive-pill-meta">Cinematic Holiday · Spark &amp; Flags</span>
+                    </span>
+                    <div class="bc-xmas-actions">
+                        <button type="button" class="bc-xmas-btn" data-bcx-cycle-wave3="1">Wave: Gentle Twinkle</button>
+                        <button type="button" class="bc-xmas-btn" data-bcx-toggle-mascot="1">Hide Spark</button>
+                        <button type="button" class="bc-xmas-btn" data-bcx-toggle-dim="1">Dim</button>
+                        <button type="button" class="bc-xmas-btn" data-bcx-gust="1">Snow Gust</button>
+                    </div>
+                    <?php if ($mode !== 'preview'): ?>
+                        <button type="button" class="bc-festive-close" aria-label="Hide celebration banner" data-bc-festive-close="1">&times;</button>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <?php
+        endif;
+        return ob_get_clean();
+    }
+}
+
 if (!function_exists('bc_festive_render_stage_markup')) {
     /**
      * Render the cinematic live-action stage markup for a given festival & design.
@@ -910,62 +1417,66 @@ if (!function_exists('bc_festive_render_stage_markup')) {
      aria-label="<?php echo bc_festive_e($festival['name']); ?>">
     <canvas class="bc-festive-canvas" aria-hidden="true"></canvas>
 
-    <?php if ($design === 'design_1'): ?>
-        <div class="bc-festive-aurora" aria-hidden="true">
-            <span class="bc-festive-aurora-wave bc-festive-aurora-wave--a"></span>
-            <span class="bc-festive-aurora-wave bc-festive-aurora-wave--b"></span>
-        </div>
-        <div class="bc-festive-orbit-track" aria-hidden="true">
-            <?php for ($i = 0; $i < 8; $i++): $m = $motifs[$i % count($motifs)]; ?>
-                <span class="bc-festive-medallion bc-festive-medallion--<?php echo ($i % 3) + 1; ?>" style="--idx:<?php echo $i; ?>">
-                    <span class="bc-festive-medallion-spin"><?php echo bc_festive_motif_svg($m); ?></span>
-                </span>
-            <?php endfor; ?>
-        </div>
-    <?php elseif ($design === 'design_2'): ?>
-        <div class="bc-festive-lantern-sky" aria-hidden="true">
-            <?php for ($i = 0; $i < 7; $i++): $m = $motifs[$i % count($motifs)]; ?>
-                <div class="bc-festive-lantern bc-festive-lantern--<?php echo ($i % 3) + 1; ?>" style="--idx:<?php echo $i; ?>">
-                    <span class="bc-festive-lantern-thread"></span>
-                    <div class="bc-festive-lantern-glass">
-                        <span class="bc-festive-lantern-core"></span>
-                        <span class="bc-festive-lantern-glyph"><?php echo bc_festive_motif_svg($m); ?></span>
-                    </div>
-                </div>
-            <?php endfor; ?>
-        </div>
+    <?php if ($slug === 'christmas'): ?>
+        <?php echo bc_festive_render_christmas_layers($festival, $design, $mode); ?>
     <?php else: ?>
-        <div class="bc-festive-prism-wave" aria-hidden="true">
-            <div class="bc-festive-wave-bars">
-                <?php for ($b = 0; $b < 24; $b++): ?>
-                    <span class="bc-festive-wave-bar" style="--b:<?php echo $b; ?>"></span>
+        <?php if ($design === 'design_1'): ?>
+            <div class="bc-festive-aurora" aria-hidden="true">
+                <span class="bc-festive-aurora-wave bc-festive-aurora-wave--a"></span>
+                <span class="bc-festive-aurora-wave bc-festive-aurora-wave--b"></span>
+            </div>
+            <div class="bc-festive-orbit-track" aria-hidden="true">
+                <?php for ($i = 0; $i < 8; $i++): $m = $motifs[$i % count($motifs)]; ?>
+                    <span class="bc-festive-medallion bc-festive-medallion--<?php echo ($i % 3) + 1; ?>" style="--idx:<?php echo $i; ?>">
+                        <span class="bc-festive-medallion-spin"><?php echo bc_festive_motif_svg($m); ?></span>
+                    </span>
                 <?php endfor; ?>
             </div>
-            <div class="bc-festive-carousel-track">
-                <?php for ($r = 0; $r < 2; $r++): ?>
-                    <div class="bc-festive-carousel-seq">
-                        <?php foreach ($motifs as $mi => $m): ?>
-                            <span class="bc-festive-crest"><?php echo bc_festive_motif_svg($m); ?></span>
-                            <span class="bc-festive-crest-sep"><?php echo bc_festive_e($festival['tagline']); ?></span>
-                        <?php endforeach; ?>
+        <?php elseif ($design === 'design_2'): ?>
+            <div class="bc-festive-lantern-sky" aria-hidden="true">
+                <?php for ($i = 0; $i < 7; $i++): $m = $motifs[$i % count($motifs)]; ?>
+                    <div class="bc-festive-lantern bc-festive-lantern--<?php echo ($i % 3) + 1; ?>" style="--idx:<?php echo $i; ?>">
+                        <span class="bc-festive-lantern-thread"></span>
+                        <div class="bc-festive-lantern-glass">
+                            <span class="bc-festive-lantern-core"></span>
+                            <span class="bc-festive-lantern-glyph"><?php echo bc_festive_motif_svg($m); ?></span>
+                        </div>
                     </div>
                 <?php endfor; ?>
+            </div>
+        <?php else: ?>
+            <div class="bc-festive-prism-wave" aria-hidden="true">
+                <div class="bc-festive-wave-bars">
+                    <?php for ($b = 0; $b < 24; $b++): ?>
+                        <span class="bc-festive-wave-bar" style="--b:<?php echo $b; ?>"></span>
+                    <?php endfor; ?>
+                </div>
+                <div class="bc-festive-carousel-track">
+                    <?php for ($r = 0; $r < 2; $r++): ?>
+                        <div class="bc-festive-carousel-seq">
+                            <?php foreach ($motifs as $mi => $m): ?>
+                                <span class="bc-festive-crest"><?php echo bc_festive_motif_svg($m); ?></span>
+                                <span class="bc-festive-crest-sep"><?php echo bc_festive_e($festival['tagline']); ?></span>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endfor; ?>
+                </div>
+            </div>
+        <?php endif; ?>
+
+        <div class="bc-festive-hud">
+            <div class="bc-festive-pill" title="<?php echo bc_festive_e($subline); ?>">
+                <span class="bc-festive-pill-icon" aria-hidden="true"><?php echo bc_festive_motif_svg($motifs[0] ?? 'star'); ?></span>
+                <span class="bc-festive-pill-copy">
+                    <strong class="bc-festive-pill-title"><?php echo bc_festive_e($headline); ?></strong>
+                    <span class="bc-festive-pill-meta"><?php echo bc_festive_e($region); ?> · <?php echo bc_festive_e($subline); ?></span>
+                </span>
+                <?php if ($mode !== 'preview'): ?>
+                    <button type="button" class="bc-festive-close" aria-label="Hide celebration banner" data-bc-festive-close="1">&times;</button>
+                <?php endif; ?>
             </div>
         </div>
     <?php endif; ?>
-
-    <div class="bc-festive-hud">
-        <div class="bc-festive-pill" title="<?php echo bc_festive_e($subline); ?>">
-            <span class="bc-festive-pill-icon" aria-hidden="true"><?php echo bc_festive_motif_svg($motifs[0] ?? 'star'); ?></span>
-            <span class="bc-festive-pill-copy">
-                <strong class="bc-festive-pill-title"><?php echo bc_festive_e($headline); ?></strong>
-                <span class="bc-festive-pill-meta"><?php echo bc_festive_e($region); ?> · <?php echo bc_festive_e($subline); ?></span>
-            </span>
-            <?php if ($mode !== 'preview'): ?>
-                <button type="button" class="bc-festive-close" aria-label="Hide celebration banner" data-bc-festive-close="1">&times;</button>
-            <?php endif; ?>
-        </div>
-    </div>
 </div>
         <?php
         if ($with_assets) {
@@ -1326,8 +1837,13 @@ if (!function_exists('bc_festive_render_control_page')) {
         </section>
 
         <script>
-        window.BC_FESTIVE_ADMIN_CATALOG = <?php echo json_encode($preview_catalog_js, JSON_UNESCAPED_SLASHES); ?>;
-        window.BC_FESTIVE_MOTIF_SVGS = <?php echo json_encode($motif_svgs, JSON_UNESCAPED_SLASHES); ?>;
+        window.BC_FESTIVE_ADMIN_CATALOG = <?php echo json_encode($preview_catalog_js, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES); ?>;
+        window.BC_FESTIVE_MOTIF_SVGS = <?php echo json_encode($motif_svgs, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES); ?>;
+        window.BC_FESTIVE_CHRISTMAS_PREVIEWS = <?php echo json_encode(array(
+            'design_1' => bc_festive_render_stage_markup($catalog['christmas'], 'design_1', 'preview', false),
+            'design_2' => bc_festive_render_stage_markup($catalog['christmas'], 'design_2', 'preview', false),
+            'design_3' => bc_festive_render_stage_markup($catalog['christmas'], 'design_3', 'preview', false),
+        ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES); ?>;
         </script>
         <script src="../asset/bc-festive-celebrations.js?v=1" defer></script>
         <?php
