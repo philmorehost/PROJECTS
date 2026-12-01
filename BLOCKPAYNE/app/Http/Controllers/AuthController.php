@@ -4,9 +4,11 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Http\Middleware\BruteForceProtection;
+use App\Services\AccountSecurity;
 use App\Support\Database;
 use App\Support\Security;
 use App\Support\Settings;
+use App\Support\WebhookTarget;
 
 final class AuthController
 {
@@ -28,12 +30,19 @@ final class AuthController
 
         try {
             $pdo = Database::connection();
+            Database::ensureSecuritySchema($pdo);
             $stmt = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
             $stmt->execute([$uid]);
             $user = $stmt->fetch();
             if (!is_array($user) || ($user['status'] ?? '') !== 'active') {
                 unset($_SESSION['bp_user_id']);
+                AccountSecurity::clearUnlock();
                 return null;
+            }
+            if (empty($user['api_key']) && AccountSecurity::gatewayReady($user)) {
+                AccountSecurity::activateCredentials($user);
+                $stmt->execute([$uid]);
+                $user = $stmt->fetch() ?: $user;
             }
             return $user;
         } catch (\Throwable) {
@@ -89,15 +98,51 @@ final class AuthController
         if (!headers_sent() && session_status() === PHP_SESSION_ACTIVE) {
             @session_regenerate_id(true);
         }
-        $_SESSION['bp_user_id'] = (int) $user['id'];
+        AccountSecurity::clearUnlock();
+        unset($_SESSION['bp_user_id']);
+        if (!AccountSecurity::configured($user)) {
+            // Existing accounts must enroll; a password alone never unlocks the dashboard/API.
+            $_SESSION['bp_user_id'] = (int) $user['id'];
+            return ['ok' => true, 'user' => self::sanitizeUser($user), 'redirect' => bp_url('onboarding')];
+        }
 
+        $_SESSION['bp_pending_user_id'] = (int) $user['id'];
+        $_SESSION['bp_pending_at'] = time();
+        if (AccountSecurity::method($user) === 'email') {
+            // Fail closed if cPanel email delivery is unavailable: login verification offers retry.
+            AccountSecurity::sendEmailCode($user, 'login');
+        }
+        return ['ok' => true, 'redirect' => bp_url('login/verify')];
+    }
+
+    /** Complete password login only after both the PIN and selected second factor succeed. */
+    public function verifyLogin(string $pin, string $code): array
+    {
+        Security::startSession();
+        $uid = (int) ($_SESSION['bp_pending_user_id'] ?? 0);
+        if ($uid < 1 || time() - (int) ($_SESSION['bp_pending_at'] ?? 0) > 300) {
+            unset($_SESSION['bp_pending_user_id'], $_SESSION['bp_pending_at']);
+            return ['ok' => false, 'error' => 'Sign-in expired. Enter your password again.'];
+        }
+        $stmt = Database::connection()->prepare("SELECT * FROM users WHERE id = ? AND status = 'active' LIMIT 1");
+        $stmt->execute([$uid]);
+        $user = $stmt->fetch();
+        if (!is_array($user)) {
+            return ['ok' => false, 'error' => 'Account is unavailable.'];
+        }
+        $res = AccountSecurity::verifyFactor($user, $pin, $code, 'login');
+        if (!$res['ok']) {
+            BruteForceProtection::recordFailedLogin((string) $user['email']);
+            return $res;
+        }
+        if (!headers_sent() && session_status() === PHP_SESSION_ACTIVE) {
+            @session_regenerate_id(true);
+        }
+        unset($_SESSION['bp_pending_user_id'], $_SESSION['bp_pending_at']);
+        $_SESSION['bp_user_id'] = $uid;
+        AccountSecurity::markUnlocked($uid);
         BruteForceProtection::recordSuccessfulLogin($user);
-
-        return [
-            'ok'       => true,
-            'user'     => self::sanitizeUser($user),
-            'redirect' => bp_url('dashboard'),
-        ];
+        return ['ok' => true, 'redirect' => AccountSecurity::needsOnboarding($user) ? bp_url('onboarding') : bp_url('dashboard')];
     }
 
     /**
@@ -125,14 +170,14 @@ final class AuthController
         }
 
         $pdo = Database::connection();
+        Database::ensureSecuritySchema($pdo);
         $chk = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1');
         $chk->execute([$email]);
         if ($chk->fetchColumn()) {
             return ['ok' => false, 'error' => 'An account with this email already exists.'];
         }
 
-        $apiKey = 'bp_live_' . bin2hex(random_bytes(20));
-        $whSecret = 'whsec_' . bin2hex(random_bytes(18));
+        // No live API credentials until security enrollment and any required KYC approval.
         $hashed = Security::hashPassword($password);
         $welcomeCredit = max(0.0, Settings::float('welcome_credit_usd', 2.00));
 
@@ -149,8 +194,8 @@ final class AuthController
                 'merchant',
                 'active',
                 Database::boolVal(true, $pdo),
-                $apiKey,
-                $whSecret,
+                null,
+                null,
                 bp_now(),
                 bp_now(),
             ]);
@@ -192,16 +237,16 @@ final class AuthController
             @session_regenerate_id(true);
         }
         $_SESSION['bp_user_id'] = $userId;
+        AccountSecurity::clearUnlock();
 
         $uStmt = $pdo->prepare('SELECT * FROM users WHERE id = ?');
         $uStmt->execute([$userId]);
         $user = $uStmt->fetch() ?: ['id' => $userId, 'name' => $name, 'email' => $email, 'role' => 'merchant'];
-        BruteForceProtection::recordSuccessfulLogin($user);
 
         return [
             'ok'       => true,
             'user'     => self::sanitizeUser($user),
-            'redirect' => bp_url('dashboard'),
+            'redirect' => bp_url('onboarding'),
         ];
     }
 
@@ -210,6 +255,15 @@ final class AuthController
         Security::startSession();
         $_SESSION = [];
         if (!headers_sent() && session_status() === PHP_SESSION_ACTIVE) {
+            $params = session_get_cookie_params();
+            @setcookie(session_name(), '', [
+                'expires' => time() - 3600,
+                'path' => $params['path'] ?: '/',
+                'domain' => $params['domain'] ?? '',
+                'secure' => (bool) $params['secure'],
+                'httponly' => true,
+                'samesite' => $params['samesite'] ?? 'Lax',
+            ]);
             @session_destroy();
         }
     }
@@ -223,6 +277,9 @@ final class AuthController
      */
     public function updateProfile(array $user, array $input): array
     {
+        if (!AccountSecurity::gatewayReady($user) || !AccountSecurity::isUnlocked($user)) {
+            return ['ok' => false, 'error' => 'Verify your account security to change settings.'];
+        }
         $pdo = Database::connection();
         $userId = (int) $user['id'];
 
@@ -246,8 +303,8 @@ final class AuthController
         if ($name === '') {
             return ['ok' => false, 'error' => 'Name cannot be empty.'];
         }
-        if ($callbackUrl !== '' && !filter_var($callbackUrl, FILTER_VALIDATE_URL)) {
-            return ['ok' => false, 'error' => 'Webhook Callback URL must be a valid http(s) URL.'];
+        if ($callbackUrl !== '' && !WebhookTarget::isValid($callbackUrl)) {
+            return ['ok' => false, 'error' => 'Webhook Callback URL must be a public HTTPS URL.'];
         }
 
         $newPass = (string) ($input['new_password'] ?? '');
@@ -261,7 +318,8 @@ final class AuthController
             }
             $stmt = $pdo->prepare('UPDATE users SET name = ?, callback_url = ?, enable_login_notifications = ?, password = ?, updated_at = ? WHERE id = ?');
             $stmt->execute([$name, $callbackUrl ?: null, Database::boolVal($enableAlerts, $pdo), Security::hashPassword($newPass), bp_now(), $userId]);
-            return ['ok' => true, 'message' => 'Profile and password updated.'];
+            AccountSecurity::clearUnlock();
+            return ['ok' => true, 'message' => 'Profile and password updated. Verify your PIN and code before further changes.'];
         }
 
         $stmt = $pdo->prepare('UPDATE users SET name = ?, callback_url = ?, enable_login_notifications = ?, updated_at = ? WHERE id = ?');
@@ -282,8 +340,8 @@ final class AuthController
             'role'                       => (string) ($user['role'] ?? 'merchant'),
             'status'                     => (string) ($user['status'] ?? 'active'),
             'enable_login_notifications' => !empty($user['enable_login_notifications']),
-            'api_key'                    => (string) ($user['api_key'] ?? ''),
-            'webhook_secret'             => (string) ($user['webhook_secret'] ?? ''),
+            // Never leak live credentials in ordinary dashboard state or documentation HTML.
+            'has_api_key'                => !empty($user['api_key']),
             'callback_url'               => (string) ($user['callback_url'] ?? ''),
         ];
     }

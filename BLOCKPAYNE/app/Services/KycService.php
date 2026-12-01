@@ -1,0 +1,322 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Support\Database;
+use App\Support\PrivateCrypto;
+use App\Support\Security;
+use App\Support\Settings;
+use PDO;
+
+/** Private, encrypted KYC/KYB submissions with manual admin review. */
+final class KycService
+{
+    private const DIR = BP_STORAGE . '/kyc';
+    private const MAX_BYTES = 5242880; // 5 MiB per file
+
+    public static function status(int $userId): string
+    {
+        Database::ensureSecuritySchema();
+        $stmt = Database::connection()->prepare('SELECT status FROM merchant_kyc WHERE user_id = ?');
+        $stmt->execute([$userId]);
+        return (string) ($stmt->fetchColumn() ?: 'not_submitted');
+    }
+
+    /** @return array<string,mixed> */
+    public static function summary(int $userId): array
+    {
+        $stmt = Database::connection()->prepare('SELECT entity_type, legal_name, document_type, status, review_note, submitted_at, reviewed_at FROM merchant_kyc WHERE user_id = ?');
+        $stmt->execute([$userId]);
+        $row = $stmt->fetch();
+        return is_array($row) ? $row : ['status' => 'not_submitted'];
+    }
+
+    /** @return list<array<string,mixed>> */
+    public static function forAdmin(array $admin): array
+    {
+        if (($admin['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($admin)) {
+            return [];
+        }
+        $stmt = Database::connection()->query(
+            "SELECT k.user_id, u.name, u.email, k.entity_type, k.legal_name, k.registration_number,
+                    k.document_type, k.status, k.review_note, k.submitted_at, k.reviewed_at
+             FROM merchant_kyc k JOIN users u ON u.id = k.user_id
+             ORDER BY k.submitted_at DESC LIMIT 100"
+        );
+        return $stmt->fetchAll();
+    }
+
+    public static function cameraNonce(int $userId): string
+    {
+        Security::startSession();
+        if ((int) ($_SESSION['bp_camera_uid'] ?? 0) !== $userId
+            || time() - (int) ($_SESSION['bp_camera_at'] ?? 0) > 900
+            || empty($_SESSION['bp_camera_nonce'])) {
+            $_SESSION['bp_camera_uid'] = $userId;
+            $_SESSION['bp_camera_nonce'] = bin2hex(random_bytes(24));
+            $_SESSION['bp_camera_at'] = time();
+        }
+        return (string) $_SESSION['bp_camera_nonce'];
+    }
+
+    /**
+     * Validate real file bytes, not extensions or browser-provided MIME.
+     * PDF is allowed only for ID/business documents and always served as a download.
+     *
+     * @return string|null Detected MIME, or null when invalid
+     */
+    public static function detectDocument(string $bytes, bool $selfie = false): ?string
+    {
+        if (strlen($bytes) < 32 || strlen($bytes) > self::MAX_BYTES) {
+            return null;
+        }
+        if (!$selfie && str_starts_with($bytes, '%PDF-')) {
+            return 'application/pdf';
+        }
+        $mime = null;
+        if (str_starts_with($bytes, "\xFF\xD8\xFF")) {
+            $mime = 'image/jpeg';
+        } elseif (str_starts_with($bytes, "\x89PNG\r\n\x1A\n")) {
+            $mime = 'image/png';
+        }
+        if ($mime === null) {
+            return null;
+        }
+        // Fail closed if the host cannot inspect image dimensions and actual MIME.
+        if (!function_exists('getimagesizefromstring')) {
+            return null;
+        }
+        $info = @getimagesizefromstring($bytes);
+        if (!is_array($info) || ($info['mime'] ?? '') !== $mime
+            || (int) $info[0] < ($selfie ? 160 : 64) || (int) $info[1] < ($selfie ? 160 : 64)
+            || (int) $info[0] > 6000 || (int) $info[1] > 6000) {
+            return null;
+        }
+        return $mime;
+    }
+
+    /** @param array<string,mixed> $file */
+    private static function uploadedBytes(array $file, bool $selfie): ?string
+    {
+        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
+            || (int) ($file['size'] ?? 0) > self::MAX_BYTES
+            || !is_string($file['tmp_name'] ?? null)
+            || !is_uploaded_file($file['tmp_name'])) {
+            return null;
+        }
+        $bytes = @file_get_contents($file['tmp_name'], false, null, 0, self::MAX_BYTES + 1);
+        return is_string($bytes) && self::detectDocument($bytes, $selfie) !== null ? $bytes : null;
+    }
+
+    private static function store(int $userId, string $kind, string $bytes): string
+    {
+        if (!is_dir(self::DIR) && !@mkdir(self::DIR, 0700, true)) {
+            throw new \RuntimeException('Private identity storage is not writable.');
+        }
+        $name = bin2hex(random_bytes(20)) . '.bin';
+        $blob = PrivateCrypto::encrypt($bytes, "kyc:{$userId}:{$kind}");
+        $path = self::DIR . '/' . $name;
+        if (@file_put_contents($path, $blob, LOCK_EX) !== strlen($blob)) {
+            @unlink($path);
+            throw new \RuntimeException('Could not securely save identity document.');
+        }
+        @chmod($path, 0600);
+        return $name;
+    }
+
+    private static function remove(?string $name): void
+    {
+        if (is_string($name) && preg_match('/\A[a-f0-9]{40}\.bin\z/D', $name)) {
+            @unlink(self::DIR . '/' . $name);
+        }
+    }
+
+    /**
+     * @param array<string,mixed> $user
+     * @param array<string,mixed> $input
+     * @param array<string,mixed> $files PHP's actual $_FILES array
+     * @return array{ok:bool,error?:string,message?:string}
+     */
+    public static function submit(array $user, array $input, array $files): array
+    {
+        if (($user['role'] ?? '') !== 'merchant' || !AccountSecurity::configured($user)) {
+            return ['ok' => false, 'error' => 'Complete merchant security setup first.'];
+        }
+        if (!AccountSecurity::isUnlocked($user)) {
+            return ['ok' => false, 'error' => 'Verify your PIN and security code to submit identity documents.', 'security_required' => true];
+        }
+        Security::startSession();
+        $nonce = $input['camera_nonce'] ?? null;
+        if (!is_string($nonce) || !is_string($_SESSION['bp_camera_nonce'] ?? null)
+            || (int) ($_SESSION['bp_camera_uid'] ?? 0) !== (int) $user['id']
+            || !hash_equals($_SESSION['bp_camera_nonce'], $nonce)
+            || time() - (int) ($_SESSION['bp_camera_at'] ?? 0) > 900) {
+            return ['ok' => false, 'error' => 'Camera session expired. Reload this page and capture a fresh selfie.'];
+        }
+        if (empty($input['identity_consent'])) {
+            return ['ok' => false, 'error' => 'Consent to identity verification is required.'];
+        }
+        $entity = (string) ($input['entity_type'] ?? '');
+        $type = (string) ($input['document_type'] ?? '');
+        $legalName = trim((string) ($input['legal_name'] ?? ''));
+        $regNo = trim((string) ($input['registration_number'] ?? ''));
+        if (!in_array($entity, ['individual', 'business'], true)
+            || !in_array($type, ['drivers_license', 'passport', 'government_id'], true)
+            || mb_strlen($legalName) < 2 || mb_strlen($legalName) > 160) {
+            return ['ok' => false, 'error' => 'Enter your legal name, account type and valid government ID type.'];
+        }
+        if ($entity === 'business' && (mb_strlen($regNo) < 3 || mb_strlen($regNo) > 100)) {
+            return ['ok' => false, 'error' => 'Business verification requires a valid registration number.'];
+        }
+
+        $idBytes = self::uploadedBytes((array) ($files['identity_document'] ?? []), false);
+        $selfieBytes = self::uploadedBytes((array) ($files['selfie'] ?? []), true);
+        $businessBytes = $entity === 'business' ? self::uploadedBytes((array) ($files['business_document'] ?? []), false) : null;
+        if ($idBytes === null || $selfieBytes === null || ($entity === 'business' && $businessBytes === null)) {
+            return ['ok' => false, 'error' => 'Upload a valid ID (JPG/PNG/PDF, max 5 MB) and capture a clear camera selfie (JPG/PNG, max 5 MB). Business accounts also need a registration certificate.'];
+        }
+
+        $uid = (int) $user['id'];
+        $pdo = Database::connection();
+        $stored = [];
+        $old = null;
+        try {
+            $pdo->beginTransaction();
+            $prev = $pdo->prepare('SELECT document_file, selfie_file, business_file, status FROM merchant_kyc WHERE user_id = ? FOR UPDATE');
+            $prev->execute([$uid]);
+            $old = $prev->fetch();
+            if (is_array($old) && $old['status'] === 'approved') {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Identity already approved. Contact support to make changes.'];
+            }
+            $stored['id'] = self::store($uid, 'id', $idBytes);
+            $stored['selfie'] = self::store($uid, 'selfie', $selfieBytes);
+            if ($businessBytes !== null) {
+                $stored['business'] = self::store($uid, 'business', $businessBytes);
+            }
+            Database::upsert('merchant_kyc', [
+                'user_id' => $uid,
+                'entity_type' => $entity,
+                'legal_name' => $legalName,
+                'registration_number' => $entity === 'business' ? $regNo : null,
+                'document_type' => $type,
+                'document_file' => $stored['id'],
+                'selfie_file' => $stored['selfie'],
+                'business_file' => $stored['business'] ?? null,
+                'status' => 'pending',
+                'review_note' => null,
+                'reviewed_by' => null,
+                'submitted_at' => bp_now(),
+                'reviewed_at' => null,
+            ], ['user_id'], ['entity_type', 'legal_name', 'registration_number', 'document_type', 'document_file', 'selfie_file', 'business_file', 'status', 'review_note', 'reviewed_by', 'submitted_at', 'reviewed_at'], $pdo);
+            $pdo->commit();
+        } catch (\Throwable) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            foreach ($stored as $name) {
+                self::remove($name);
+            }
+            return ['ok' => false, 'error' => 'Could not save identity documents securely. Contact the administrator.'];
+        }
+        if (is_array($old)) {
+            foreach (['document_file', 'selfie_file', 'business_file'] as $key) {
+                self::remove($old[$key] ?? null);
+            }
+        }
+        unset($_SESSION['bp_camera_uid'], $_SESSION['bp_camera_nonce'], $_SESSION['bp_camera_at']);
+        NotificationService::notifyAdmins('Identity review requested', 'Merchant #' . $uid . ' submitted KYC/KYB documents for review. Log into the admin dashboard.', 'admin_alert');
+        return ['ok' => true, 'message' => 'Identity submitted securely. An admin will review it before payments are enabled.'];
+    }
+
+    /** @return array{ok:bool,error?:string,message?:string} */
+    public static function review(array $admin, int $merchantId, string $decision, string $reason): array
+    {
+        if (($admin['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($admin)) {
+            return ['ok' => false, 'error' => 'Admin security verification is required.'];
+        }
+        if (!in_array($decision, ['approved', 'rejected'], true)) {
+            return ['ok' => false, 'error' => 'Invalid identity decision.'];
+        }
+        if ($decision === 'rejected' && (mb_strlen(trim($reason)) < 5 || mb_strlen($reason) > 500)) {
+            return ['ok' => false, 'error' => 'Provide a short rejection reason for the merchant.'];
+        }
+        $pdo = Database::connection();
+        $pdo->beginTransaction();
+        try {
+            // Lock the exact submission while validating its encrypted files. A merchant
+            // cannot replace documents between review and the admin's decision.
+            $pending = $pdo->prepare("SELECT k.entity_type, k.status FROM merchant_kyc k
+                JOIN users u ON u.id = k.user_id WHERE k.user_id = ? AND u.role = 'merchant' FOR UPDATE");
+            $pending->execute([$merchantId]);
+            $row = $pending->fetch();
+            if (!is_array($row) || $row['status'] !== 'pending') {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Only pending merchant submissions can be reviewed.'];
+            }
+            if ($decision === 'approved') {
+                $required = $row['entity_type'] === 'business' ? ['id', 'selfie', 'business'] : ['id', 'selfie'];
+                foreach ($required as $kind) {
+                    if (self::documentForAdmin($admin, $merchantId, $kind) === null) {
+                        $pdo->rollBack();
+                        return ['ok' => false, 'error' => 'Identity files are missing or corrupted. Ask the merchant to resubmit.'];
+                    }
+                }
+            }
+            $upd = $pdo->prepare("UPDATE merchant_kyc SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = ? WHERE user_id = ? AND status = 'pending'");
+            $upd->execute([$decision, $decision === 'rejected' ? trim($reason) : null, (int) $admin['id'], bp_now(), $merchantId]);
+            if ($upd->rowCount() !== 1) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Only pending submissions can be reviewed.'];
+            }
+            $pdo->commit();
+        } catch (\Throwable) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return ['ok' => false, 'error' => 'Identity review could not be saved. Please retry.'];
+        }
+        $stmt = $pdo->prepare("SELECT * FROM users WHERE id = ? AND role = 'merchant' LIMIT 1");
+        $stmt->execute([$merchantId]);
+        $merchant = $stmt->fetch();
+        if (is_array($merchant)) {
+            if ($decision === 'approved') {
+                AccountSecurity::activateCredentials($merchant);
+            }
+            NotificationService::queue($merchantId, (string) $merchant['email'], 'Identity verification ' . $decision,
+                'Your identity submission was ' . $decision . '.' . ($decision === 'rejected' ? ' Reason: ' . trim($reason) : ' You can now accept payments.'), 'kyc');
+        }
+        return ['ok' => true, 'message' => 'Identity ' . $decision . '.'];
+    }
+
+    /** Only an unlocked admin may retrieve a specific document; never expose raw storage paths. */
+    public static function documentForAdmin(array $admin, int $merchantId, string $kind): ?array
+    {
+        if (($admin['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($admin)
+            || !in_array($kind, ['id', 'selfie', 'business'], true)) {
+            return null;
+        }
+        $column = ['id' => 'document_file', 'selfie' => 'selfie_file', 'business' => 'business_file'][$kind];
+        $stmt = Database::connection()->prepare('SELECT ' . $column . ' FROM merchant_kyc WHERE user_id = ?');
+        $stmt->execute([$merchantId]);
+        $name = $stmt->fetchColumn();
+        if (!is_string($name) || !preg_match('/\A[a-f0-9]{40}\.bin\z/D', $name)) {
+            return null;
+        }
+        $blob = @file_get_contents(self::DIR . '/' . $name);
+        if (!is_string($blob)) {
+            return null;
+        }
+        try {
+            $bytes = PrivateCrypto::decrypt($blob, "kyc:{$merchantId}:{$kind}");
+        } catch (\Throwable) {
+            return null;
+        }
+        $mime = self::detectDocument($bytes, $kind === 'selfie');
+        if ($mime === null) {
+            return null;
+        }
+        return ['bytes' => $bytes, 'mime' => $mime, 'extension' => $mime === 'application/pdf' ? 'pdf' : ($mime === 'image/png' ? 'png' : 'jpg')];
+    }
+}

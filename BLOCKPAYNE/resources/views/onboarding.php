@@ -1,0 +1,119 @@
+<?php
+declare(strict_types=1);
+
+use App\Services\AccountSecurity;
+use App\Support\DynamicBrand;
+use App\Support\Icons;
+use App\Support\QrCode;
+use App\Support\Security;
+use App\Support\Settings;
+
+$siteTitle = Settings::get('site_title');
+$kycStatus = (string) ($kycSummary['status'] ?? 'not_submitted');
+$showSecurity = !$securityConfigured || $changeSecurity;
+$needsEmail = !$securityConfigured || ($user['role'] ?? '') === 'merchant';
+$securityAction = bp_url($changeSecurity ? 'security/setup' : 'onboarding');
+ob_start();
+?>
+<header class="bp-topbar"><div class="bp-container bp-topbar-inner">
+  <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row"><?= DynamicBrand::renderLogoBadge($siteTitle) ?><span><?= bp_e($siteTitle) ?></span></a>
+  <form method="post" action="<?= bp_e(bp_url('logout')) ?>" style="margin:0;"><input type="hidden" name="_token" value="<?= bp_e(Security::csrfToken()) ?>"><button type="submit" class="bp-btn bp-btn-ghost bp-btn-sm">Sign Out</button></form>
+</div></header>
+<main class="bp-container" style="max-width:660px;padding-top:38px;padding-bottom:70px;">
+  <div class="bp-mb-4"><span class="bp-badge bp-badge-info">Secure Onboarding</span><h1 style="font-size:23px;margin:8px 0 4px;"><?= $changeSecurity ? 'Change account security' : 'Get ready to accept payments' ?></h1>
+  <p class="bp-muted" style="font-size:13.5px;margin:0;">Set up a PIN and email code or authenticator. When enabled, identity review is required before live payments.</p></div>
+
+  <?php if (!empty($error)): ?><div class="bp-card-compact bp-mb-4" role="alert" style="border-color:#ef4444;color:#fca5a5;"><?= bp_e($error) ?></div><?php endif; ?>
+  <?php if (!empty($message)): ?><div class="bp-card-compact bp-mb-4" role="status" style="border-color:#10b981;color:#6ee7b7;"><?= bp_e($message) ?></div><?php endif; ?>
+
+  <?php if ($showSecurity): ?>
+  <div class="bp-card bp-mb-4">
+    <h2 style="font-size:18px;margin:0 0 6px;">1. Secure your account</h2>
+    <p class="bp-muted" style="font-size:13px;margin:0 0 16px;">Use a unique PIN. You will enter it alongside a fresh code to sign in and authorize account changes.</p>
+    <form method="post" action="<?= bp_e($securityAction) ?>" id="bp-enroll-form" data-require-email="<?= $needsEmail ? '1' : '0' ?>" autocomplete="off">
+      <input type="hidden" name="_token" value="<?= bp_e(Security::csrfToken()) ?>">
+      <input type="hidden" name="onboarding_action" value="enroll">
+      <div class="bp-grid-2">
+        <div class="bp-field"><label class="bp-label">Security PIN (6–12 digits)</label><input type="password" name="security_pin" class="bp-input" inputmode="numeric" pattern="[0-9]{6,12}" minlength="6" maxlength="12" autocomplete="new-password" required></div>
+        <div class="bp-field"><label class="bp-label">Confirm PIN</label><input type="password" name="security_pin_confirm" class="bp-input" inputmode="numeric" pattern="[0-9]{6,12}" minlength="6" maxlength="12" autocomplete="new-password" required></div>
+      </div>
+      <div class="bp-field"><label class="bp-label">Second Factor</label><select id="bp-enroll-method" name="mfa_method" class="bp-select">
+        <option value="email" <?= ($user['role'] ?? '') === 'merchant' ? 'selected' : '' ?>>Email one-time code</option>
+        <option value="totp" <?= ($user['role'] ?? '') === 'admin' ? 'selected' : '' ?>>Google Authenticator / compatible app</option>
+      </select></div>
+      <div id="bp-enroll-totp" class="bp-card-compact bp-mb-4 <?= ($user['role'] ?? '') === 'merchant' ? 'bp-hidden' : '' ?>" style="text-align:center;">
+        <p class="bp-muted" style="font-size:13px;margin:0 0 9px;">Scan with an authenticator app and enter its code below.</p>
+        <div style="display:inline-block;background:#fff;padding:8px;border-radius:10px;"><?= QrCode::svg(AccountSecurity::totpUri($enrollSecret, substr((string) $user['email'], 0, 24)), 170) ?></div>
+        <div class="bp-mono" style="font-size:12px;letter-spacing:1px;word-break:break-all;margin-top:7px;"><?= bp_e($enrollSecret) ?></div>
+        <div class="bp-field bp-mt-4" style="text-align:left;"><label class="bp-label">Authenticator code</label><input id="bp-enroll-totp-code" name="totp_code" class="bp-input bp-mono" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="Six digits"></div>
+      </div>
+      <?php if ($needsEmail): ?><p class="bp-subtle" style="font-size:12px;">Verify <?= bp_e($user['email']) ?> once, even if you use an authenticator.</p><?php endif; ?>
+      <?php if (($user['role'] ?? '') === 'admin' && !$securityConfigured): ?>
+        <div class="bp-field"><label class="bp-label">cPanel sender email (for account verification)</label>
+          <input type="email" name="mail_from_address" class="bp-input" value="<?= bp_e($senderOverride) ?>" required>
+          <div class="bp-subtle" style="font-size:12px;">Updating an existing site? Enter a sender on your hosted domain; the code always goes to your existing admin email.</div>
+        </div>
+      <?php endif; ?>
+      <div id="bp-enroll-email" class="bp-field <?= $needsEmail ? '' : 'bp-hidden' ?>">
+        <label class="bp-label">Email verification code</label>
+        <div class="bp-flex-gap"><input id="bp-enroll-email-code" type="text" name="email_code" class="bp-input bp-mono" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="Six digits" style="flex:1;" <?= $needsEmail ? 'required' : '' ?>>
+        <button id="bp-enroll-send-code" type="button" class="bp-btn bp-btn-secondary bp-btn-sm">Send Code</button></div>
+      </div>
+      <button type="submit" class="bp-btn bp-btn-primary bp-btn-block bp-mt-4"><span>Save Security &amp; Continue</span><?= Icons::svg('arrow-right', 16) ?></button>
+    </form>
+    <form id="bp-enroll-email-fallback" method="post" action="<?= bp_e($securityAction) ?>" style="margin-top:8px;font-size:11.5px;" class="bp-muted">
+      <input type="hidden" name="_token" value="<?= bp_e(Security::csrfToken()) ?>">
+      <input type="hidden" name="onboarding_action" value="send_email_code">
+      <?php if (($user['role'] ?? '') === 'admin' && !$securityConfigured): ?>
+        <label class="bp-label">cPanel sender email</label><input type="email" name="mail_from_address" class="bp-input" value="<?= bp_e($senderOverride) ?>" required>
+      <?php endif; ?>
+      No JavaScript? <button type="submit" class="bp-btn bp-btn-ghost bp-btn-sm">Send email code</button>
+    </form>
+  </div>
+  <?php endif; ?>
+
+  <?php if ($securityConfigured && !$changeSecurity && $kycRequired): ?>
+  <div class="bp-card">
+    <h2 style="font-size:18px;margin:0 0 6px;">2. <?= $kycStatus === 'approved' ? 'Identity approved' : 'Identity verification' ?> (KYC/KYB)</h2>
+    <?php if ($kycStatus === 'pending'): ?>
+      <div class="bp-card-compact" role="status" style="border-color:#38bdf8;color:#bae6fd;">Your documents are encrypted and awaiting admin review. We will email you the decision. Payment creation stays disabled until approval.</div>
+    <?php else: ?>
+      <?php if ($kycStatus === 'rejected'): ?><div class="bp-card-compact bp-mb-4" style="border-color:#ef4444;color:#fca5a5;">Submission needs correction: <?= bp_e((string) ($kycSummary['review_note'] ?? 'Contact an administrator.')) ?></div><?php endif; ?>
+      <p class="bp-muted" style="font-size:12.5px;margin:0 0 12px;">Upload your government ID and capture a fresh selfie using this device's camera. Business accounts also need a registration certificate. An admin reviews the documents.</p>
+      <form id="bp-kyc-form" method="post" action="<?= bp_e(bp_url('api/kyc/submit')) ?>" data-mfa-method="<?= bp_e(AccountSecurity::method($user)) ?>" enctype="multipart/form-data">
+        <input type="hidden" name="_token" value="<?= bp_e(Security::csrfToken()) ?>">
+        <input type="hidden" name="camera_nonce" value="<?= bp_e($cameraNonce) ?>">
+        <div class="bp-grid-2">
+          <div class="bp-field"><label class="bp-label">Account Type</label><select id="bp-kyc-entity" name="entity_type" class="bp-select"><option value="individual">Individual (KYC)</option><option value="business">Registered Business (KYB)</option></select></div>
+          <div class="bp-field"><label class="bp-label">Full Legal Name (ID holder)</label><input name="legal_name" type="text" class="bp-input" maxlength="160" required></div>
+        </div>
+        <div id="bp-kyc-business" class="bp-hidden">
+          <div class="bp-field"><label class="bp-label">Business Registration Number</label><input name="registration_number" type="text" class="bp-input" maxlength="100"></div>
+          <div class="bp-field"><label class="bp-label">Registration Certificate (JPG, PNG or PDF; max 5 MB)</label><input name="business_document" type="file" class="bp-input" accept="image/jpeg,image/png,application/pdf"></div>
+        </div>
+        <div class="bp-grid-2">
+          <div class="bp-field"><label class="bp-label">Government ID Type</label><select name="document_type" class="bp-select"><option value="drivers_license">Driver's License</option><option value="passport">International Passport</option><option value="government_id">Other Government-Approved ID</option></select></div>
+          <div class="bp-field"><label class="bp-label">Government ID (JPG, PNG or PDF; max 5 MB)</label><input type="file" name="identity_document" class="bp-input" accept="image/jpeg,image/png,application/pdf" required></div>
+        </div>
+        <div class="bp-card-compact bp-mb-4">
+          <label class="bp-label">Live Camera Selfie (camera capture only)</label>
+          <div class="bp-flex-gap bp-mb-2"><button id="bp-kyc-camera" type="button" class="bp-btn bp-btn-secondary bp-btn-sm">Turn On Camera</button><button id="bp-kyc-snapshot" type="button" class="bp-btn bp-btn-primary bp-btn-sm" disabled>Take Selfie Snapshot</button></div>
+          <video id="bp-kyc-video" autoplay muted playsinline class="bp-hidden" style="max-width:100%;width:300px;aspect-ratio:4/3;object-fit:cover;border-radius:10px;background:#020617;"></video>
+          <img id="bp-kyc-preview" alt="Selfie snapshot preview" class="bp-hidden" style="max-width:100%;width:220px;border-radius:10px;">
+          <div id="bp-kyc-camera-status" class="bp-subtle" style="font-size:12px;margin-top:7px;">Camera access requires HTTPS and your permission. You cannot upload a selfie from a file.</div>
+        </div>
+        <div class="bp-field"><label style="display:flex;align-items:flex-start;gap:9px;font-size:12px;"><input type="checkbox" name="identity_consent" value="1" required> I consent to secure storage and manual review of my identity documents and selfie for merchant verification.</label></div>
+        <button type="submit" class="bp-btn bp-btn-primary bp-btn-block">Submit Identity for Review</button>
+        <p class="bp-subtle" style="font-size:11px;margin:10px 0 0;">Files are encrypted at rest and restricted to unlocked admins. A camera snapshot is not certified biometric liveness verification.</p>
+      </form>
+    <?php endif; ?>
+  </div>
+  <?php elseif ($securityConfigured && !$changeSecurity && !$kycRequired): ?>
+    <div class="bp-card"><p class="bp-muted" style="margin:0;">Security is ready. Continue to your dashboard.</p><a class="bp-btn bp-btn-primary bp-mt-4" href="<?= bp_e(bp_url('dashboard')) ?>">Go to Dashboard</a></div>
+  <?php endif; ?>
+  <?php if ($changeSecurity): ?><a class="bp-btn bp-btn-ghost bp-mt-4" href="<?= bp_e(bp_url('dashboard?tab=settings')) ?>">Cancel and return to settings</a><?php endif; ?>
+</main>
+<?php
+$bodyContent = (string) ob_get_clean();
+$pageTitle = $changeSecurity ? 'Change Security' : 'Secure Onboarding';
+require __DIR__ . '/layout.php';

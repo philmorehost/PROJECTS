@@ -1,8 +1,10 @@
 <?php
 declare(strict_types=1);
 
+use App\Services\AccountSecurity;
 use App\Services\LicenseService;
 use App\Support\Env;
+use App\Support\QrCode;
 use App\Support\Icons;
 use App\Support\Security;
 
@@ -15,6 +17,7 @@ $detectedDomain = LicenseService::normalizeDomain($host);
 $old = is_array($old ?? null) ? $old : [];
 $setupToken = is_string($setupToken ?? null) ? $setupToken : '';
 $installPostUrl = bp_url('install/index.php');
+$selectedAdminMfa = (string) ($old['mfa_method'] ?? 'totp');
 
 ob_start();
 ?>
@@ -186,7 +189,7 @@ ob_start();
         Your SVG Favicon &amp; Logo Badge auto-generate from the first letter of your Site Title.
       </p>
 
-      <form method="post" action="<?= bp_e($installPostUrl) ?>" onsubmit="var b=this.querySelector('button[type=submit]');if(b){b.disabled=true;b.textContent='Creating Admin & Locking Setup...';}">
+      <form id="bp-install-admin-form" method="post" action="<?= bp_e($installPostUrl) ?>">
         <input type="hidden" name="_token" value="<?= bp_e(Security::csrfToken()) ?>">
         <input type="hidden" name="stage" value="3">
         <input type="hidden" name="_setup_token" value="<?= bp_e($setupToken) ?>">
@@ -216,17 +219,62 @@ ob_start();
 
         <div class="bp-grid-2">
           <div class="bp-field">
-            <label class="bp-label">Admin Email</label>
-            <input type="email" name="admin_email" class="bp-input" value="<?= bp_e((string) ($old['admin_email'] ?? '')) ?>" placeholder="admin@yourdomain.com" required>
+            <label class="bp-label" for="bp-install-admin-email">Admin Email</label>
+            <input id="bp-install-admin-email" type="email" name="admin_email" class="bp-input" value="<?= bp_e((string) ($old['admin_email'] ?? '')) ?>" placeholder="admin@yourdomain.com" required>
           </div>
           <div class="bp-field">
-            <label class="bp-label">Admin Password (min 8 chars)</label>
-            <input type="password" name="admin_password" class="bp-input" minlength="8" required>
+            <label class="bp-label">Admin Password (min 12 chars)</label>
+            <input type="password" name="admin_password" class="bp-input" minlength="12" autocomplete="new-password" required>
           </div>
         </div>
 
+        <hr style="border:none;border-top:1px solid #1e293b;margin:18px 0;">
+        <h3 style="margin:0 0 12px;font-size:16px;">Protect your Admin Account</h3>
+        <div class="bp-grid-2">
+          <div class="bp-field">
+            <label class="bp-label">Security PIN (6–12 digits)</label>
+            <input type="password" name="admin_pin" class="bp-input" inputmode="numeric" pattern="[0-9]{6,12}" minlength="6" maxlength="12" autocomplete="new-password" required>
+          </div>
+          <div class="bp-field">
+            <label class="bp-label">Confirm PIN</label>
+            <input type="password" name="admin_pin_confirm" class="bp-input" inputmode="numeric" pattern="[0-9]{6,12}" minlength="6" maxlength="12" autocomplete="new-password" required>
+          </div>
+        </div>
+        <div class="bp-field">
+          <label class="bp-label" for="bp-install-mfa-method">Second Factor</label>
+          <select id="bp-install-mfa-method" name="mfa_method" class="bp-select">
+            <option value="totp" <?= $selectedAdminMfa === 'totp' ? 'selected' : '' ?>>Google Authenticator / compatible app (recommended)</option>
+            <option value="email" <?= $selectedAdminMfa === 'email' ? 'selected' : '' ?>>Email one-time code</option>
+          </select>
+        </div>
+        <div id="bp-install-totp" class="bp-card-compact bp-mb-4 <?= $selectedAdminMfa === 'email' ? 'bp-hidden' : '' ?>" style="text-align:center;">
+          <p class="bp-muted" style="margin:0 0 10px;font-size:13px;">Scan with Google Authenticator, Microsoft Authenticator or any TOTP app, then enter its six-digit code below.</p>
+          <?php if (!empty($adminTotpSecret)): ?>
+            <div style="display:inline-block;background:#fff;padding:8px;border-radius:10px;"><?= QrCode::svg(AccountSecurity::totpUri($adminTotpSecret, 'admin'), 170) ?></div>
+            <div class="bp-mono" style="font-size:12px;letter-spacing:1px;word-break:break-all;margin:8px 0;" aria-label="Authenticator setup key"><?= bp_e($adminTotpSecret) ?></div>
+          <?php endif; ?>
+          <p class="bp-subtle" style="font-size:11px;margin:0;">Keep this setup key private. It expires in 10 minutes; reload if it does.</p>
+        </div>
+        <div class="bp-field"><label class="bp-label">cPanel Sender Email (for merchant verification codes)</label>
+          <input type="email" name="mail_from_address" class="bp-input" value="<?= bp_e((string) ($old['mail_from_address'] ?? ('security@' . $detectedDomain))) ?>" placeholder="security@yourdomain.com" required>
+          <div class="bp-subtle" style="font-size:11.5px;margin-top:4px;">Set up this mailbox on your hosted domain before opening merchant signups.</div>
+        </div>
+        <div id="bp-install-email" class="bp-card-compact bp-mb-4 <?= $selectedAdminMfa === 'email' ? '' : 'bp-hidden' ?>">
+          <button id="bp-install-send-code" type="submit" name="install_action" value="send_admin_code" formnovalidate class="bp-btn bp-btn-secondary bp-btn-sm">Send Email Code</button>
+          <p class="bp-subtle" style="font-size:11.5px;margin:8px 0 0;">Email must work on this server. If it cannot send, choose an authenticator instead.</p>
+        </div>
+        <div class="bp-field">
+          <label class="bp-label" for="bp-install-security-code">Six-Digit <?= $selectedAdminMfa === 'email' ? 'Email' : 'Authenticator' ?> Code</label>
+          <input id="bp-install-security-code" type="text" name="security_code" class="bp-input bp-mono" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required placeholder="123456">
+        </div>
+        <div class="bp-field">
+          <label style="display:flex;align-items:center;gap:9px;font-size:13px;cursor:pointer;">
+            <input type="checkbox" name="kyc_enabled" value="1" <?= !empty($old['kyc_enabled']) ? 'checked' : '' ?>>
+            Require approved merchant KYC/KYB before accepting payments
+          </label>
+        </div>
         <button type="submit" class="bp-btn bp-btn-primary bp-btn-block">
-          <span>Create Admin &amp; Finish Setup</span>
+          <span>Create Secure Admin &amp; Finish Setup</span>
           <?= Icons::svg('check', 16) ?>
         </button>
       </form>

@@ -3,11 +3,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Services\AccountSecurity;
 use App\Services\BitcoinHDWalletService;
 use App\Services\BlockchainNodeService;
 use App\Services\NotificationService;
 use App\Support\Database;
 use App\Support\Settings;
+use App\Support\WebhookTarget;
 
 /**
  * Non-Custodial Crypto Gateway Controller:
@@ -168,6 +170,9 @@ final class GatewayController
         $buyerEmail = trim((string) ($input['buyer_email'] ?? ''));
         $callbackUrl = trim((string) ($input['callback_url'] ?? ''));
         $redirectUrl = trim((string) ($input['redirect_url'] ?? ''));
+        if ($callbackUrl !== '' && !WebhookTarget::isValid($callbackUrl)) {
+            return ['ok' => false, 'error' => 'Merchant webhook callbacks require a public HTTPS URL.'];
+        }
         if ($redirectUrl !== '' && !preg_match('#^https?://#i', $redirectUrl)) {
             $redirectUrl = '';
         }
@@ -204,9 +209,12 @@ final class GatewayController
         $balStmt->execute([$merchantId]);
         $currentBalance = (float) ($balStmt->fetchColumn() ?: 0.0);
 
-        $uStmt = $pdo->prepare('SELECT role, callback_url FROM users WHERE id = ? LIMIT 1');
-        $uStmt->execute([$merchantId]);
-        $merchantRow = $uStmt->fetch() ?: ['role' => 'merchant', 'callback_url' => ''];
+        $uStmt = $pdo->prepare('SELECT * FROM users WHERE id = ? AND status = ? LIMIT 1');
+        $uStmt->execute([$merchantId, 'active']);
+        $merchantRow = $uStmt->fetch();
+        if (!is_array($merchantRow) || !AccountSecurity::gatewayReady($merchantRow)) {
+            return ['ok' => false, 'error' => 'Merchant security enrollment or identity approval is required before creating invoices.'];
+        }
 
         if (($merchantRow['role'] ?? 'merchant') !== 'admin' && $currentBalance <= $minBalance && Settings::float('gateway_fee_percent', 1.0) > 0) {
             return [
@@ -244,6 +252,7 @@ final class GatewayController
         $expiryMin = max(5, Settings::int('invoice_expiry_minutes', 30));
         $expiresAt = bp_now($expiryMin * 60);
         $finalCallback = $callbackUrl !== '' ? $callbackUrl : (string) ($merchantRow['callback_url'] ?? '');
+        $callbackTokenHash = null;
 
         $pdo->beginTransaction();
         try {
@@ -259,11 +268,36 @@ final class GatewayController
             if ($mode === 'xpub') {
                 $depositAddress = $this->hd->deriveAddress($keyOrAddr, $index, $coin);
             } elseif ($mode === 'blockbee') {
-                $cbHook = bp_abs_url('api/webhooks/blockbee?invoice_id=' . rawurlencode($invoiceId));
+                $token = bin2hex(random_bytes(32));
+                $cbHook = bp_abs_url('api/webhooks/blockbee?invoice_id=' . rawurlencode($invoiceId)
+                    . '&callback_token=' . $token);
                 $bb = $this->node->createBlockBeeForwardingAddress($coin, $keyOrAddr, $cbHook);
-                $depositAddress = $bb['ok'] && !empty($bb['address']) ? $bb['address'] : $keyOrAddr;
+                $forwarded = (string) ($bb['address'] ?? '');
+                if ($bb['ok'] && BitcoinHDWalletService::isValidAddress($coin, $forwarded) && $forwarded !== $keyOrAddr) {
+                    $depositAddress = $forwarded;
+                    $callbackTokenHash = hash('sha256', $token);
+                } else {
+                    $depositAddress = $keyOrAddr; // direct fallback; no callback is authorized
+                }
             } else {
                 $depositAddress = $keyOrAddr;
+            }
+
+            $autoAddress = $mode === 'xpub' || $callbackTokenHash !== null;
+            // ETH/ERC20 and BCH cannot be safely auto-attributed by balance polling.
+            // They need a provider callback with a transaction hash or admin review.
+            $needsReview = !$autoAddress
+                || (in_array($coin, ['ETH', 'USDT-ERC20', 'BCH'], true) && $callbackTokenHash === null);
+            $existingAddress = $pdo->prepare('SELECT currency FROM invoices WHERE LOWER(deposit_address) = LOWER(?)');
+            $existingAddress->execute([$depositAddress]);
+            foreach ($existingAddress->fetchAll() as $addressRow) {
+                if (self::networkForCoin((string) $addressRow['currency']) === self::networkForCoin($coin)) {
+                    $needsReview = true;
+                    $pdo->prepare("UPDATE invoices SET manual_review = ? WHERE LOWER(deposit_address) = LOWER(?)
+                        AND status IN ('pending', 'detected')")
+                        ->execute([Database::boolVal(true, $pdo), $depositAddress]);
+                    break;
+                }
             }
 
             $updW = $pdo->prepare('UPDATE merchant_wallets SET derived_index = ? WHERE id = ?');
@@ -274,8 +308,8 @@ final class GatewayController
                     user_id, wallet_id, invoice_id, order_id, title, buyer_email,
                     crypto_amount, received_amount, fiat_amount, fiat_currency, currency,
                     deposit_address, derivation_index, is_prefund, fee_deducted,
-                    status, confirmations, callback_url, redirect_url, metadata, expires_at, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    status, confirmations, callback_url, callback_token_hash, manual_review, redirect_url, metadata, expires_at, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $ins->execute([
                 $merchantId,
@@ -296,6 +330,8 @@ final class GatewayController
                 'pending',
                 0,
                 $finalCallback ?: null,
+                $callbackTokenHash,
+                Database::boolVal($needsReview, $pdo),
                 $redirectUrl ?: null,
                 $metadataJson,
                 $expiresAt,
@@ -327,6 +363,7 @@ final class GatewayController
             'redirect_url'    => $redirectUrl,
             'metadata'        => $metadataDecoded,
             'status'          => 'pending',
+            'manual_review'   => $needsReview,
             'expires_at'      => $expiresAt,
         ];
     }
@@ -378,7 +415,7 @@ final class GatewayController
         if ((string) $inv['status'] !== 'pending' || ((float) ($inv['received_amount'] ?? 0)) > 0) {
             return ['ok' => false, 'error' => 'Payment is already detected or settled; coin can no longer be changed.'];
         }
-        if (!empty($inv['expires_at']) && strtotime((string) $inv['expires_at']) < time()) {
+        if (!empty($inv['expires_at']) && strtotime((string) $inv['expires_at'] . ' UTC') < time()) {
             return ['ok' => false, 'error' => 'This invoice has expired.'];
         }
 
@@ -389,6 +426,12 @@ final class GatewayController
         }
 
         $merchantId = (int) $inv['user_id'];
+        $merchantStmt = $pdo->prepare("SELECT * FROM users WHERE id = ? AND status = 'active' LIMIT 1");
+        $merchantStmt->execute([$merchantId]);
+        $merchant = $merchantStmt->fetch();
+        if (!is_array($merchant) || !AccountSecurity::gatewayReady($merchant)) {
+            return ['ok' => false, 'error' => 'Merchant security enrollment or identity approval is required before changing payment networks.'];
+        }
         $wStmt = $pdo->prepare("SELECT * FROM merchant_wallets WHERE user_id = ? AND coin_symbol = ? AND status = 'active' ORDER BY id ASC LIMIT 1");
         $wStmt->execute([$merchantId, $newCoin]);
         $wallet = $wStmt->fetch();
@@ -399,9 +442,19 @@ final class GatewayController
         $fiatAmount = (float) $inv['fiat_amount'];
         $fiatCurrency = (string) ($inv['fiat_currency'] ?: 'USD');
         $cryptoAmount = $this->node->fiatToCrypto($fiatAmount, $fiatCurrency, $newCoin, $allowNetworkRates);
+        $callbackTokenHash = null;
 
         $pdo->beginTransaction();
         try {
+            $invoiceLock = $pdo->prepare('SELECT status, received_amount, expires_at FROM invoices WHERE id = ? FOR UPDATE');
+            $invoiceLock->execute([(int) $inv['id']]);
+            $current = $invoiceLock->fetch();
+            if (!is_array($current) || $current['status'] !== 'pending'
+                || (float) $current['received_amount'] > 0
+                || (!empty($current['expires_at']) && strtotime((string) $current['expires_at'] . ' UTC') < time())) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Payment status changed. Refresh checkout before switching networks.'];
+            }
             $lockStmt = $pdo->prepare('SELECT id, derived_index, derivation_mode, xpub_key FROM merchant_wallets WHERE id = ? FOR UPDATE');
             $lockStmt->execute([(int) $wallet['id']]);
             $lockedWallet = $lockStmt->fetch() ?: $wallet;
@@ -413,19 +466,40 @@ final class GatewayController
             if ($mode === 'xpub') {
                 $depositAddress = $this->hd->deriveAddress($keyOrAddr, $index, $newCoin);
             } elseif ($mode === 'blockbee') {
-                $cbHook = bp_abs_url('api/webhooks/blockbee?invoice_id=' . rawurlencode($invoiceId));
+                $token = bin2hex(random_bytes(32));
+                $cbHook = bp_abs_url('api/webhooks/blockbee?invoice_id=' . rawurlencode($invoiceId)
+                    . '&callback_token=' . $token);
                 $bb = $this->node->createBlockBeeForwardingAddress($newCoin, $keyOrAddr, $cbHook);
-                $depositAddress = $bb['ok'] && !empty($bb['address']) ? $bb['address'] : $keyOrAddr;
+                $forwarded = (string) ($bb['address'] ?? '');
+                if ($bb['ok'] && BitcoinHDWalletService::isValidAddress($newCoin, $forwarded) && $forwarded !== $keyOrAddr) {
+                    $depositAddress = $forwarded;
+                    $callbackTokenHash = hash('sha256', $token);
+                } else {
+                    $depositAddress = $keyOrAddr;
+                }
             } else {
                 $depositAddress = $keyOrAddr;
             }
 
+            $needsReview = !($mode === 'xpub' || $callbackTokenHash !== null)
+                || (in_array($newCoin, ['ETH', 'USDT-ERC20', 'BCH'], true) && $callbackTokenHash === null);
+            $addressCheck = $pdo->prepare('SELECT currency FROM invoices WHERE LOWER(deposit_address) = LOWER(?) AND id <> ?');
+            $addressCheck->execute([$depositAddress, (int) $inv['id']]);
+            foreach ($addressCheck->fetchAll() as $addressRow) {
+                if (self::networkForCoin((string) $addressRow['currency']) === self::networkForCoin($newCoin)) {
+                    $needsReview = true;
+                    $pdo->prepare("UPDATE invoices SET manual_review = ? WHERE LOWER(deposit_address) = LOWER(?)
+                        AND status IN ('pending', 'detected')")
+                        ->execute([Database::boolVal(true, $pdo), $depositAddress]);
+                    break;
+                }
+            }
             $pdo->prepare('UPDATE merchant_wallets SET derived_index = ? WHERE id = ?')
                 ->execute([$index + 1, (int) $wallet['id']]);
 
             $updInv = $pdo->prepare(
                 "UPDATE invoices
-                 SET wallet_id = ?, currency = ?, crypto_amount = ?, deposit_address = ?, derivation_index = ?
+                 SET wallet_id = ?, currency = ?, crypto_amount = ?, deposit_address = ?, derivation_index = ?, callback_token_hash = ?, manual_review = ?
                  WHERE id = ? AND status = 'pending'"
             );
             $updInv->execute([
@@ -434,8 +508,13 @@ final class GatewayController
                 $cryptoAmount,
                 $depositAddress,
                 $index,
+                $callbackTokenHash,
+                Database::boolVal($needsReview, $pdo),
                 (int) $inv['id'],
             ]);
+            if ($updInv->rowCount() !== 1) {
+                throw new \RuntimeException('Invoice was no longer pending.');
+            }
 
             $pdo->commit();
         } catch (\Throwable $e) {
@@ -502,20 +581,27 @@ final class GatewayController
         }
 
         // Expire stale pending invoices
-        if ($inv['status'] === 'pending' && !empty($inv['expires_at']) && strtotime((string) $inv['expires_at']) < time()) {
+        if ($inv['status'] === 'pending' && !empty($inv['expires_at']) && strtotime((string) $inv['expires_at'] . ' UTC') < time()) {
             $exp = $pdo->prepare("UPDATE invoices SET status = 'expired' WHERE id = ? AND status = 'pending'");
             $exp->execute([(int) $inv['id']]);
             $inv['status'] = 'expired';
             return $this->formatInvoice($inv);
         }
 
-        if ($pollChain && in_array($inv['status'], ['pending', 'detected'], true)) {
-            $createdTs = strtotime((string) $inv['created_at']) ?: 0;
+        $manualReview = $this->requiresManualReview($inv, $pdo);
+        if ($manualReview && empty($inv['manual_review']) && in_array($inv['status'], ['pending', 'detected'], true)) {
+            $pdo->prepare('UPDATE invoices SET manual_review = ? WHERE id = ?')
+                ->execute([Database::boolVal(true, $pdo), (int) $inv['id']]);
+            $inv['manual_review'] = Database::boolVal(true, $pdo);
+        }
+        if ($pollChain && !$manualReview && in_array($inv['status'], ['pending', 'detected'], true)) {
+            $createdTs = strtotime((string) $inv['created_at'] . ' UTC') ?: 0;
             $check = $this->node->checkAddressPayment(
                 (string) $inv['currency'],
                 (string) $inv['deposit_address'],
                 (float) $inv['crypto_amount'],
-                $createdTs
+                $createdTs,
+                !empty($inv['tx_hash']) ? (string) $inv['tx_hash'] : null
             );
 
             if ($check['confirmed']) {
@@ -523,21 +609,54 @@ final class GatewayController
                     (string) $inv['invoice_id'],
                     (string) $check['received_amount'],
                     max(1, (int) $check['confirmations']),
-                    $check['tx_hash']
+                    $check['tx_hash'],
+                    (string) $inv['deposit_address']
                 );
                 $stmt->execute([trim($invoiceId)]);
                 $inv = $stmt->fetch() ?: $inv;
             } elseif ($check['detected'] && $inv['status'] === 'pending') {
-                $upd = $pdo->prepare("UPDATE invoices SET status = 'detected', received_amount = ?, tx_hash = ? WHERE id = ?");
-                $upd->execute([$check['received_amount'], $check['tx_hash'], (int) $inv['id']]);
-                $inv['status'] = 'detected';
-                $inv['received_amount'] = $check['received_amount'];
-                $inv['tx_hash'] = $check['tx_hash'];
-                $this->dispatchMerchantWebhook((string) $inv['invoice_id'], 'invoice.detected');
+                $upd = $pdo->prepare("UPDATE invoices SET status = 'detected', received_amount = ?, tx_hash = ? WHERE id = ? AND status = 'pending' AND deposit_address = ?");
+                $upd->execute([$check['received_amount'], $check['tx_hash'], (int) $inv['id'], (string) $inv['deposit_address']]);
+                if ($upd->rowCount() === 1) {
+                    $inv['status'] = 'detected';
+                    $inv['received_amount'] = $check['received_amount'];
+                    $inv['tx_hash'] = $check['tx_hash'];
+                    $this->dispatchMerchantWebhook((string) $inv['invoice_id'], 'invoice.detected');
+                } else {
+                    $stmt->execute([trim($invoiceId)]);
+                    $inv = $stmt->fetch() ?: $inv;
+                }
             }
         }
 
         return $this->formatInvoice($inv);
+    }
+
+    private static function networkForCoin(string $coin): string
+    {
+        return match (strtoupper($coin)) {
+            'ETH', 'USDT-ERC20' => 'eth',
+            'USDT-TRC20' => 'tron',
+            default => strtolower($coin),
+        };
+    }
+
+    /** An address reused on the same chain cannot identify which invoice was paid. */
+    private function requiresManualReview(array $invoice, \PDO $pdo): bool
+    {
+        if (!empty($invoice['manual_review'])) {
+            return true;
+        }
+        $stmt = $pdo->prepare('SELECT id, currency FROM invoices
+            WHERE LOWER(deposit_address) = LOWER(?) AND id <> ?');
+        $stmt->execute([(string) $invoice['deposit_address'], (int) $invoice['id']]);
+        $network = self::networkForCoin((string) $invoice['currency']);
+        foreach ($stmt->fetchAll() as $other) {
+            if (self::networkForCoin((string) $other['currency']) === $network) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -545,7 +664,7 @@ final class GatewayController
      * - If `is_prefund`: credits merchant's internal USD prefund balance!
      * - Otherwise: deducts 1% operational gateway fee from merchant's prefund balance & fires webhook!
      */
-    public function markInvoiceConfirmed(string $invoiceId, string $receivedCrypto, int $confirmations = 1, ?string $txHash = null): bool
+    public function markInvoiceConfirmed(string $invoiceId, string $receivedCrypto, int $confirmations = 1, ?string $txHash = null, ?string $expectedAddress = null, ?string $expectedCallbackHash = null, ?array $reviewingAdmin = null): bool
     {
         $pdo = Database::connection();
         $pdo->beginTransaction();
@@ -553,7 +672,9 @@ final class GatewayController
             $stmt = $pdo->prepare('SELECT * FROM invoices WHERE invoice_id = ? FOR UPDATE');
             $stmt->execute([$invoiceId]);
             $inv = $stmt->fetch();
-            if (!is_array($inv)) {
+            if (!is_array($inv)
+                || ($expectedAddress !== null && !hash_equals((string) ($inv['deposit_address'] ?? ''), $expectedAddress))
+                || ($expectedCallbackHash !== null && !hash_equals((string) ($inv['callback_token_hash'] ?? ''), $expectedCallbackHash))) {
                 $pdo->rollBack();
                 return false;
             }
@@ -562,10 +683,51 @@ final class GatewayController
                 $pdo->commit();
                 return true;
             }
+            $manual = $this->requiresManualReview($inv, $pdo);
+            if (!in_array($inv['status'], $manual ? ['pending', 'detected', 'expired'] : ['pending', 'detected'], true)
+                || !is_string($txHash) || !preg_match('/\A(?:0x)?[a-fA-F0-9]{64}\z/D', $txHash)
+                || $confirmations < 1
+                || !BlockchainNodeService::meetsInvoiceAmount($receivedCrypto, (string) $inv['crypto_amount'])) {
+                $pdo->rollBack();
+                return false;
+            }
+            $reviewedBy = null;
+            if ($manual) {
+                if (!is_array($reviewingAdmin) || ($reviewingAdmin['role'] ?? '') !== 'admin'
+                    || !AccountSecurity::isUnlocked($reviewingAdmin)) {
+                    $pdo->rollBack();
+                    return false;
+                }
+                $reviewer = $pdo->prepare("SELECT role, status FROM users WHERE id = ? LIMIT 1");
+                $reviewer->execute([(int) $reviewingAdmin['id']]);
+                $reviewerRow = $reviewer->fetch();
+                if (!is_array($reviewerRow) || $reviewerRow['role'] !== 'admin' || $reviewerRow['status'] !== 'active') {
+                    $pdo->rollBack();
+                    return false;
+                }
+                $reviewedBy = (int) $reviewingAdmin['id'];
+            }
+            $normalHash = strtolower(preg_replace('/^0x/i', '', $txHash));
+            $network = self::networkForCoin((string) $inv['currency']);
+            $prior = $pdo->prepare("SELECT id, currency FROM invoices
+                WHERE status = 'confirmed' AND LOWER(tx_hash) IN (?, ?) AND id <> ?");
+            $prior->execute([$normalHash, '0x' . $normalHash, (int) $inv['id']]);
+            foreach ($prior->fetchAll() as $other) {
+                if (self::networkForCoin((string) $other['currency']) === $network) {
+                    $pdo->rollBack();
+                    return false; // historic invoices may predate the unique-claim table
+                }
+            }
+            $finalTxHash = $network === 'eth' ? '0x' . $normalHash : $normalHash;
+            // Unique primary key provides the concurrency guarantee (a SELECT alone
+            // cannot prevent two callbacks from racing to spend the same chain TX).
+            $claim = $pdo->prepare('INSERT INTO chain_tx_claims (chain_tx_key, invoice_id, tx_hash, currency, reviewed_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)');
+            $claim->execute([hash('sha256', $network . ':' . $normalHash), (int) $inv['id'],
+                $finalTxHash, (string) $inv['currency'], $reviewedBy, bp_now()]);
 
             $userId = (int) $inv['user_id'];
             $usdValue = $this->node->toUsd((float) $inv['fiat_amount'], (string) ($inv['fiat_currency'] ?? 'USD'));
-            $finalTxHash = $txHash ?: ((string) ($inv['tx_hash'] ?? '') ?: ('TX-' . strtoupper(bin2hex(random_bytes(8)))));
 
             $updInv = $pdo->prepare(
                 "UPDATE invoices
@@ -730,24 +892,56 @@ final class GatewayController
             return ['ok' => false, 'error' => 'Invoice not found.'];
         }
 
-        $valCoin = (float) ($params['value_coin'] ?? $inv['crypto_amount']);
-        $pending = (int) ($params['pending'] ?? 0);
-        $confs   = (int) ($params['confirmations'] ?? ($pending === 0 ? 1 : 0));
-        $txidIn  = trim((string) ($params['txid_in'] ?? ''));
-
-        if ($valCoin + 0.0000005 < ((float) $inv['crypto_amount']) * 0.99) {
-            return ['ok' => false, 'error' => 'Underpaid amount received; awaiting remainder.'];
+        // Provider callbacks have no cryptographic signature. Bind each callback URL to
+        // a random per-invoice token, store only its hash, and NEVER trust claimed amounts,
+        // confirmation counts or transaction IDs to credit merchant prefund balances.
+        $provided = $params['callback_token'] ?? null;
+        $storedHash = (string) ($inv['callback_token_hash'] ?? '');
+        if (!is_string($provided) || !preg_match('/\A[a-f0-9]{64}\z/D', $provided)
+            || !preg_match('/\A[a-f0-9]{64}\z/D', $storedHash)
+            || !hash_equals($storedHash, hash('sha256', $provided))) {
+            return ['ok' => false, 'error' => 'Unauthorized payment callback.'];
+        }
+        if ($inv['status'] === 'confirmed') {
+            return ['ok' => true, 'status' => 'confirmed'];
+        }
+        if ($this->requiresManualReview($inv, $pdo)) {
+            return ['ok' => false, 'error' => 'This address requires administrator reconciliation.'];
+        }
+        if (!in_array($inv['status'], ['pending', 'detected'], true)) {
+            return ['ok' => false, 'error' => 'Invoice is no longer payable.'];
         }
 
-        if ($pending === 1 && $confs === 0) {
-            $upd = $pdo->prepare("UPDATE invoices SET status = 'detected', received_amount = ?, tx_hash = ? WHERE id = ? AND status = 'pending'");
-            $upd->execute([number_format($valCoin, 8, '.', ''), $txidIn ?: null, (int) $inv['id']]);
+        $chain = $this->node->checkAddressPayment(
+            (string) $inv['currency'], (string) $inv['deposit_address'],
+            (float) $inv['crypto_amount'], strtotime((string) $inv['created_at'] . ' UTC') ?: 0,
+            trim((string) ($params['txid_in'] ?? '')) ?: (!empty($inv['tx_hash']) ? (string) $inv['tx_hash'] : null)
+        );
+        if (!$chain['detected']) {
+            return ['ok' => false, 'error' => 'No matching on-chain payment detected yet.'];
+        }
+        if ($chain['confirmed']) {
+            $settled = $this->markInvoiceConfirmed($invoiceId, (string) $chain['received_amount'],
+                (int) $chain['confirmations'], $chain['tx_hash'],
+                (string) $inv['deposit_address'], $storedHash);
+            return $settled ? ['ok' => true, 'status' => 'confirmed']
+                : ['ok' => false, 'error' => 'Payment status changed during verification.'];
+        }
+        $upd = $pdo->prepare("UPDATE invoices SET status = 'detected', received_amount = ?, tx_hash = ?
+            WHERE id = ? AND status = 'pending' AND deposit_address = ? AND callback_token_hash = ?");
+        $upd->execute([$chain['received_amount'], $chain['tx_hash'], (int) $inv['id'],
+            (string) $inv['deposit_address'], $storedHash]);
+        if ($upd->rowCount() === 1) {
             $this->dispatchMerchantWebhook($invoiceId, 'invoice.detected');
             return ['ok' => true, 'status' => 'detected'];
         }
-
-        $this->markInvoiceConfirmed($invoiceId, number_format($valCoin, 8, '.', ''), max(1, $confs), $txidIn ?: null);
-        return ['ok' => true, 'status' => 'confirmed'];
+        $stmt->execute([$invoiceId]);
+        $current = $stmt->fetch();
+        if (is_array($current) && $current['status'] === 'detected'
+            && hash_equals((string) ($current['callback_token_hash'] ?? ''), $storedHash)) {
+            return ['ok' => true, 'status' => 'detected'];
+        }
+        return ['ok' => false, 'error' => 'Payment status changed during verification.'];
     }
 
     private function dispatchMerchantWebhook(string $invoiceId, string $eventName = 'invoice.confirmed'): void
@@ -769,8 +963,9 @@ final class GatewayController
                 return;
             }
             $targetUrl = trim((string) ($row['callback_url'] ?: $row['default_callback_url'] ?: ''));
-            if ($targetUrl === '' || !preg_match('#^https?://#i', $targetUrl)) {
-                return;
+            $resolution = WebhookTarget::curlResolution($targetUrl);
+            if ($resolution === null) {
+                return; // reject legacy HTTP, private IP and unresolvable destinations
             }
 
             $decodedMeta = null;
@@ -804,7 +999,7 @@ final class GatewayController
             if ($ch === false) {
                 return;
             }
-            curl_setopt_array($ch, [
+            $options = [
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_POST           => true,
                 CURLOPT_POSTFIELDS     => $body,
@@ -814,13 +1009,23 @@ final class GatewayController
                     'X-BlockPayne-Signature: ' . $sig,
                     'User-Agent: BlockPayne-Webhook/' . BP_VERSION,
                 ],
+                CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_SSL_VERIFYHOST => 2,
                 CURLOPT_TIMEOUT        => 8,
                 CURLOPT_CONNECTTIMEOUT => 4,
-            ]);
+            ];
+            if ($resolution !== '') {
+                $options[CURLOPT_RESOLVE] = [$resolution];
+            }
+            if (defined('CURLOPT_PROTOCOLS') && defined('CURLPROTO_HTTPS')) {
+                $options[CURLOPT_PROTOCOLS] = CURLPROTO_HTTPS;
+            }
+            curl_setopt_array($ch, $options);
             curl_exec($ch);
             curl_close($ch);
         } catch (\Throwable) {
-            // Ignore webhook network errors; cron retries if needed
+            // Delivery is best-effort; merchants should poll invoice status if it fails.
         }
     }
 
@@ -830,7 +1035,7 @@ final class GatewayController
      */
     public function formatInvoice(array $inv): array
     {
-        $expTs = !empty($inv['expires_at']) ? strtotime((string) $inv['expires_at']) : 0;
+        $expTs = !empty($inv['expires_at']) ? strtotime((string) $inv['expires_at'] . ' UTC') : 0;
         $remSec = $expTs > 0 ? max(0, $expTs - time()) : 0;
         $txHash = (string) ($inv['tx_hash'] ?? '');
         $addr = (string) $inv['deposit_address'];
@@ -859,6 +1064,7 @@ final class GatewayController
             'tx_hash'           => $txHash,
             'explorer_url'      => BlockchainNodeService::explorerUrl($coin, $txHash ?: null, $addr),
             'is_prefund'        => !empty($inv['is_prefund']),
+            'manual_review'     => $this->requiresManualReview($inv, Database::connection()),
             'status'            => (string) $inv['status'],
             'confirmations'     => (int) ($inv['confirmations'] ?? 0),
             'remaining_seconds' => $remSec,

@@ -1,6 +1,7 @@
 /**
- * Live Preview HTTP Server for BLOCKPAYNE (runs real PHP 8.4 + shared PGlite SQL on 0.0.0.0:8080).
- * Keeps the repository working tree completely clean (no .env or lockfiles written to host disk).
+ * Development HTTP preview for BLOCKPAYNE (PHP-WASM + shared PGlite on 0.0.0.0:8080).
+ * Uses a test-only encryption shim: never a substitute for production OpenSSL/MySQL.
+ * Keeps the repository working tree clean (no .env or lockfiles written to host disk).
  */
 import http from 'node:http';
 import { readdir, readFile } from 'node:fs/promises';
@@ -90,7 +91,7 @@ async function prepareFreshRuntime() {
 }
 
 async function capturePersistentVfsFiles() {
-  for (const p of ['/src/.env', '/src/storage/installed', '/src/storage/license.php', '/src/storage/license-cache.json', '/src/storage/install-state.json', '/src/storage/cache/favicon.svg']) {
+  for (const p of ['/src/.env', '/src/storage/installed', '/src/storage/license.php', '/src/storage/license-cache.json', '/src/storage/install-state.json', '/src/storage/security-key.php', '/src/storage/cache/favicon.svg']) {
     try {
       const raw = await runtime.readFile(p);
       const str = typeof raw === 'string' ? raw : new TextDecoder().decode(raw);
@@ -105,15 +106,19 @@ async function capturePersistentVfsFiles() {
 await prepareFreshRuntime();
 currentOut = '';
 await runtime.run(`<?php
+// The PHP-WASM preview omits OpenSSL; this shim is never deployed in production.
+require_once '/src/tests/support/openssl-shim.php';
 require_once '/src/app/bootstrap.php';
 use App\\Support\\Env;
 use App\\Support\\Database;
 use App\\Services\\LicenseService;
 use App\\Http\\Controllers\\InstallController;
 use App\\Http\\Controllers\\GatewayController;
+use App\\Services\\AccountSecurity;
 
 Env::setRuntime('DB_CONNECTION', 'pglite');
 Env::setRuntime('DB_DATABASE', 'memory://');
+Env::setRuntime('BP_PREBOUND_PDO', '1');
 
 LicenseService::setTransport(static fn(string $key, string $domain): array => [
     'code'  => 200,
@@ -126,16 +131,29 @@ $_SERVER['REMOTE_ADDR'] = '102.89.33.10';
 $_SESSION = [];
 
 $inst = new InstallController();
-$inst->submitStage(1, ['license_key' => 'BP-LIVE-KEY-2026']);
-$inst->submitStage(2, ['db_driver' => 'pglite', 'db_database' => 'memory://']);
-$inst->submitStage(3, [
+$s1 = $inst->submitStage(1, ['license_key' => 'PREVIEW-ONLY-KEY', 'license_domain' => 'localhost']);
+if (!$s1['ok']) { throw new RuntimeException('Preview Stage 1: ' . json_encode($s1)); }
+$proof = $s1['setup_token'];
+$s2 = $inst->submitStage(2, ['_setup_token' => $proof, 'db_driver' => 'pglite', 'db_database' => 'memory://']);
+if (!$s2['ok']) { throw new RuntimeException('Preview Stage 2: ' . json_encode($s2)); }
+$demoSecret = $inst->adminTotpSecret($proof);
+$s3 = $inst->submitStage(3, [
+    '_setup_token'       => $proof,
     'site_title'          => 'BlockPayne',
     'brand_color'         => '#10b981',
     'gateway_fee_percent' => '1.00',
     'admin_name'          => 'Platform Admin',
     'admin_email'         => 'admin@blockpayne.com',
     'admin_password'      => 'AdminPass123!',
+    'admin_pin'           => '493851',
+    'admin_pin_confirm'   => '493851',
+    'mfa_method'          => 'totp',
+    'security_code'       => AccountSecurity::totp($demoSecret, time()),
+    'mail_from_address'   => 'security@blockpayne.com',
+    'kyc_enabled'         => '1',
 ]);
+if (!$s3['ok']) { throw new RuntimeException('Preview Stage 3: ' . json_encode($s3)); }
+echo 'PREVIEW_ADMIN_TOTP_SECRET=' . $demoSecret . "\\n";
 
 $pdo = Database::connection();
 $admin = $pdo->query("SELECT * FROM users WHERE role = 'admin' LIMIT 1")->fetch();
@@ -147,8 +165,12 @@ $gw->addWallet($admin, ['coin_symbol' => 'USDT-TRC20', 'wallet_label' => 'Tron U
 $gw->createPaymentLink($admin, ['title' => 'Accept Crypto Payment', 'fiat_amount' => 25.00, 'fiat_currency' => 'USD']);
 echo "READY_OK\\n";
 `);
+if (!currentOut.includes('READY_OK')) {
+  throw new Error('Development preview installation failed: ' + currentOut.trim());
+}
 await capturePersistentVfsFiles();
 console.log('[Preview Init]', currentOut.trim());
+console.log('[Preview only] Admin: admin@blockpayne.com / AdminPass123! / PIN 493851. Use the TOTP seed printed above in an authenticator.');
 
 const sessionStore = new Map();
 
@@ -189,8 +211,10 @@ const server = http.createServer((req, res) => {
 });
 
 async function handleRequest(req, res, rawBody) {
-  const host = req.headers.host || `localhost:${PORT}`;
-  const fullUrl = new URL(req.url || '/', `http://${host}`);
+  const host = String(req.headers.host || `localhost:${PORT}`);
+  const safeHost = /^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$|^[a-z0-9-]+\.e2b\.app$/i.test(host)
+    ? host : `localhost:${PORT}`;
+  const fullUrl = new URL(req.url || '/', 'http://localhost');
   const pathname = fullUrl.pathname;
 
   if (/^\/(app|bin|database|resources|storage|tests|node_modules)(\/|$)/i.test(pathname)
@@ -218,7 +242,7 @@ async function handleRequest(req, res, rawBody) {
     }
   }
 
-  const isHttpsProxy = String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';
+  const isHttpsProxy = safeHost.endsWith('.e2b.app') || String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';
   const cookies = parseCookies(req.headers.cookie || '');
   let sid = cookies.bp_preview_sid || '';
   let setCookieHeader = null;
@@ -247,7 +271,8 @@ async function handleRequest(req, res, rawBody) {
     REQUEST_METHOD: req.method || 'GET',
     REQUEST_URI: req.url || '/',
     SCRIPT_NAME: '/index.php',
-    HTTP_HOST: host,
+    HTTP_HOST: safeHost,
+    PREVIEW_APP_URL: `${isHttpsProxy ? 'https' : 'http'}://${safeHost}/`,
     HTTPS: isHttpsProxy ? 'on' : '',
     HTTP_X_FORWARDED_PROTO: String(req.headers['x-forwarded-proto'] || ''),
     REMOTE_ADDR: '102.89.33.10',
@@ -281,13 +306,23 @@ async function handleRequest(req, res, rawBody) {
   currentOut = '';
 
   await runtime.run(`<?php
+// PHP-WASM only; production never loads this test encryption shim.
+require_once '/src/tests/support/openssl-shim.php';
 require_once '/src/app/bootstrap.php';
 use App\\Support\\Env;
 use App\\Services\\LicenseService;
+use App\\Services\\NotificationService;
 
 $req = json_decode(file_get_contents('/tmp/req.json'), true);
 Env::setRuntime('DB_CONNECTION', 'pglite');
 Env::setRuntime('DB_DATABASE', 'memory://');
+Env::setRuntime('APP_URL', (string) ($req['server']['PREVIEW_APP_URL'] ?? 'http://localhost/'));
+NotificationService::setImmediateTransport(static function (string $to, string $subject, string $body): bool {
+    if (preg_match('/\\b([0-9]{6})\\b/', $body, $matches)) {
+        error_log('[Preview-only email OTP for ' . $to . '] ' . $matches[1]);
+    }
+    return true;
+});
 
 LicenseService::setTransport(static fn(string $key, string $domain): array => [
     'code'  => 200,
@@ -364,5 +399,5 @@ bp_halt();
 }
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`BLOCKPAYNE Live Production Preview listening on http://0.0.0.0:${PORT}`);
+  console.log(`BLOCKPAYNE development preview (PHP-WASM; test crypto shim) listening on http://0.0.0.0:${PORT}`);
 });

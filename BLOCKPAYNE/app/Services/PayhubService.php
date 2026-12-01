@@ -18,13 +18,33 @@ final class PayhubService
     public function isConfigured(): bool
     {
         return Settings::bool('payhub_enabled')
-            && trim(Settings::get('payhub_secret_key', '')) !== '';
+            && trim(Settings::get('payhub_secret_key', '')) !== ''
+            && $this->secureBaseUrl() !== null;
+    }
+
+    private function secureBaseUrl(): ?string
+    {
+        $url = rtrim(trim(Settings::get('payhub_base_url', 'https://merchant.payhub.com.ng')), '/');
+        $parts = parse_url($url);
+        if (!is_array($parts) || ($parts['scheme'] ?? '') !== 'https'
+            || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])
+            || isset($parts['query']) || isset($parts['fragment'])
+            || preg_match('/[\x00-\x20\x7f]/', $url)) {
+            return null;
+        }
+        return $url;
     }
 
     public function baseUrl(): string
     {
-        $url = trim(Settings::get('payhub_base_url', 'https://merchant.payhub.com.ng'));
-        return rtrim($url !== '' ? $url : 'https://merchant.payhub.com.ng', '/');
+        return $this->secureBaseUrl() ?? '';
+    }
+
+    public function quoteNgnKobo(float $usdAmount): int
+    {
+        $rate = max(1.0, Settings::float('usd_ngn_rate', 1600.0));
+        $minor = round($usdAmount * $rate * 100);
+        return is_finite($minor) && $minor >= 100 && $minor <= PHP_INT_MAX ? (int) $minor : 0;
     }
 
     /**
@@ -32,20 +52,18 @@ final class PayhubService
      *
      * @return array{ok:bool,authorization_url?:string,reference?:string,amount_ngn?:float,amount_kobo?:int,public_key?:string,inline_script?:string,error?:string}
      */
-    public function initializeTopUp(string $email, string $name, float $usdAmount, string $reference): array
+    public function initializeTopUp(string $email, string $name, string $reference, int $amountKobo): array
     {
-        $ngnRate = max(1.0, Settings::float('usd_ngn_rate', 1600.0));
-        $amountNgn = round($usdAmount * $ngnRate, 2);
-        $amountKobo = (int) round($amountNgn * 100);
+        $amountNgn = $amountKobo / 100;
 
         $secretKey = trim(Settings::get('payhub_secret_key', ''));
         $publicKey = trim(Settings::get('payhub_public_key', ''));
         $base = $this->baseUrl();
 
-        if ($secretKey === '') {
+        if ($secretKey === '' || $base === '' || $amountKobo <= 0) {
             return [
                 'ok'    => false,
-                'error' => 'Payhub live API credentials have not been configured yet. Configure Payhub Secret Key in Admin -> Gateway Setup or top up with Crypto.',
+                'error' => 'Payhub requires a live secret key, HTTPS base URL and valid payment amount. Configure it in Admin -> Gateway Setup.',
             ];
         }
 
@@ -89,13 +107,22 @@ final class PayhubService
         }
 
         $decoded = json_decode($raw, true);
-        if (!is_array($decoded) || empty($decoded['status']) || empty($decoded['data']['authorization_url'])) {
+        if (!is_array($decoded) || empty($decoded['status']) || empty($decoded['data']['authorization_url'])
+            || (isset($decoded['data']['reference']) && (string) $decoded['data']['reference'] !== $reference)) {
             return ['ok' => false, 'error' => (string) ($decoded['message'] ?? 'Unexpected response from Payhub.')];
+        }
+        $authorizationUrl = (string) $decoded['data']['authorization_url'];
+        $parts = parse_url($authorizationUrl);
+        if (!filter_var($authorizationUrl, FILTER_VALIDATE_URL) || !is_array($parts)
+            || ($parts['scheme'] ?? '') !== 'https' || empty($parts['host'])
+            || isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment'])
+            || preg_match('/[\x00-\x20\x7f]/', $authorizationUrl)) {
+            return ['ok' => false, 'error' => 'Payhub returned an invalid HTTPS checkout URL.'];
         }
 
         return [
             'ok'                => true,
-            'authorization_url' => (string) $decoded['data']['authorization_url'],
+            'authorization_url' => $authorizationUrl,
             'reference'         => (string) ($decoded['data']['reference'] ?? $reference),
             'amount_ngn'        => $amountNgn,
             'amount_kobo'       => $amountKobo,
@@ -112,8 +139,8 @@ final class PayhubService
     public function verifyTransaction(string $reference): array
     {
         $secretKey = trim(Settings::get('payhub_secret_key', ''));
-        if ($secretKey === '' || !function_exists('curl_init')) {
-            return ['ok' => false, 'paid' => false, 'amount_kobo' => 0, 'currency' => 'NGN', 'message' => 'Payhub live secret key is not configured.'];
+        if ($secretKey === '' || $this->secureBaseUrl() === null || !function_exists('curl_init')) {
+            return ['ok' => false, 'paid' => false, 'amount_kobo' => 0, 'currency' => 'NGN', 'message' => 'Payhub live secret key and HTTPS URL are required.'];
         }
 
         $url = $this->baseUrl() . '/api/transaction/verify/' . rawurlencode($reference);
@@ -145,15 +172,25 @@ final class PayhubService
         }
 
         $data = is_array($decoded['data'] ?? null) ? $decoded['data'] : [];
+        if ((string) ($data['reference'] ?? '') !== $reference) {
+            return ['ok' => false, 'paid' => false, 'amount_kobo' => 0, 'currency' => '', 'message' => 'Payhub returned a different transaction reference.'];
+        }
         $paid = ($decoded['paid'] ?? false) === true
             || ($data['paid'] ?? false) === true
             || strtolower((string) ($data['status'] ?? '')) === 'success';
+        // Never truncate a fractional/malformed gateway amount into an apparently
+        // exact match with the original NGN minor-unit quote.
+        $amountKobo = filter_var($data['amount'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($paid && $amountKobo === false) {
+            return ['ok' => false, 'paid' => false, 'amount_kobo' => 0,
+                'currency' => '', 'message' => 'Payhub returned a non-integer payment amount.'];
+        }
 
         return [
             'ok'          => true,
             'paid'        => $paid,
-            'amount_kobo' => (int) ($data['amount'] ?? 0),
-            'currency'    => (string) ($data['currency'] ?? 'NGN'),
+            'amount_kobo' => $amountKobo === false ? 0 : $amountKobo,
+            'currency'    => (string) ($data['currency'] ?? ''),
             'message'     => (string) ($decoded['message'] ?? 'Verified'),
         ];
     }

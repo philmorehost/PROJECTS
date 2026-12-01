@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Http\Middleware\BruteForceProtection;
+use App\Services\AccountSecurity;
 use App\Support\Database;
 use App\Support\DynamicBrand;
 use App\Support\Settings;
@@ -23,8 +24,8 @@ final class SecurityController
      */
     private function assertAdmin(array $admin): void
     {
-        if (($admin['role'] ?? '') !== 'admin') {
-            bp_json(['ok' => false, 'error' => 'Administrator privileges required.'], 403);
+        if (($admin['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($admin)) {
+            bp_json(['ok' => false, 'error' => 'Administrator PIN and security code are required.'], 403);
         }
     }
 
@@ -154,10 +155,12 @@ final class SecurityController
         }
 
         $pdo = Database::connection();
-        $stmt = $pdo->prepare('UPDATE users SET status = ?, failed_login_attempts = 0, updated_at = ? WHERE id = ?');
+        $stmt = $pdo->prepare("UPDATE users SET status = ?, failed_login_attempts = 0, updated_at = ? WHERE id = ? AND role = 'merchant'");
         $stmt->execute([$status, bp_now(), $targetId]);
-
-        return ['ok' => true, 'message' => "Account status updated to {$status}."];
+        if ($stmt->rowCount() !== 1) {
+            return ['ok' => false, 'error' => 'Merchant account not found.'];
+        }
+        return ['ok' => true, 'message' => "Merchant status updated to {$status}."];
     }
 
     /**
@@ -179,14 +182,34 @@ final class SecurityController
             'btc_rpc_or_api_url', 'ltc_api_url', 'eth_rpc_url', 'tron_api_url',
             'admin_btc_address', 'admin_ltc_address', 'admin_bch_address', 'admin_usdt_trc20_address', 'admin_eth_address',
             'payhub_enabled', 'payhub_base_url', 'payhub_public_key', 'payhub_secret_key',
-            'mail_from_address', 'admin_alert_email', 'maintenance_mode',
+            'mail_from_address', 'admin_alert_email', 'maintenance_mode', 'kyc_enabled',
         ];
 
         $toSave = [];
         foreach ($allowedKeys as $key) {
             if (array_key_exists($key, $input)) {
-                $toSave[$key] = trim((string) $input[$key]);
+                $value = trim((string) $input[$key]);
+                if (in_array($key, ['payhub_secret_key', 'blockbee_api_key', 'payhub_base_url',
+                    'btc_rpc_or_api_url', 'ltc_api_url', 'eth_rpc_url', 'tron_api_url'], true) && $value === '') {
+                    continue; // masked fields never overwrite stored credentials/endpoints with blanks
+                }
+                if (in_array($key, ['payhub_base_url', 'btc_rpc_or_api_url', 'ltc_api_url', 'eth_rpc_url', 'tron_api_url'], true)) {
+                    $parts = parse_url($value);
+                    if (!is_array($parts) || ($parts['scheme'] ?? '') !== 'https' || empty($parts['host'])
+                        || isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment'])
+                        || ($key === 'payhub_base_url' && isset($parts['query']))
+                        || preg_match('/[\x00-\x20\x7f]/', $value)) {
+                        return ['ok' => false, 'error' => 'Provider endpoints must be valid HTTPS URLs without userinfo or fragments.'];
+                    }
+                }
+                $toSave[$key] = $value;
             }
+        }
+        if (isset($toSave['kyc_enabled'])) {
+            $toSave['kyc_enabled'] = !empty($toSave['kyc_enabled']) ? '1' : '0';
+        }
+        if (isset($toSave['mail_from_address']) && !filter_var($toSave['mail_from_address'], FILTER_VALIDATE_EMAIL)) {
+            return ['ok' => false, 'error' => 'Enter a valid sender email for security codes.'];
         }
 
         if (isset($toSave['site_title']) && $toSave['site_title'] === '') {

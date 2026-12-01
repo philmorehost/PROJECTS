@@ -14,9 +14,9 @@ use App\Support\Settings;
 $siteTitle = Settings::get('site_title', 'BlockPayne');
 $isAdmin = (($user['role'] ?? '') === 'admin');
 $coins = BitcoinHDWalletService::supportedCoins();
-$admSettings = $initialState['admin']['settings'] ?? Settings::all();
+$admSettings = $initialState['admin']['settings'] ?? [];
 $apiCreateEndpoint = bp_abs_url('api/v1/invoices');
-$liveApiKey = (string) ($user['api_key'] ?? '');
+$liveApiKey = 'bp_live_YOUR_API_KEY'; // Real credentials are revealed only after PIN + OTP step-up.
 
 ob_start();
 ?>
@@ -108,6 +108,9 @@ ob_start();
       <div class="bp-nav-section-label">Admin &amp; Security</div>
       <button type="button" class="bp-nav-item" data-spa-tab="admin_merchants">
         <?= Icons::svg('users', 18) ?><span>Merchants</span>
+      </button>
+      <button type="button" class="bp-nav-item" data-spa-tab="admin_kyc">
+        <?= Icons::svg('shield', 18) ?><span>KYC / KYB Review</span>
       </button>
       <button type="button" class="bp-nav-item" data-spa-tab="admin_security">
         <?= Icons::svg('shield', 18) ?><span>Security &amp; cPHulk</span>
@@ -292,7 +295,7 @@ ob_start();
           <div class="bp-badge bp-badge-success bp-mb-2">On-Chain Crypto</div>
           <h3 style="margin:4px 0 6px;font-size:16.5px;">Top Up with Crypto</h3>
           <p class="bp-muted" style="margin:0 0 14px;font-size:13px;">
-            Send BTC, LTC, BCH, ETH, or USDT to auto-credit your balance on confirmation.
+            Send BTC, LTC, BCH, ETH, or USDT. Unique addresses auto-credit on confirmation; shared treasury addresses need admin verification.
           </p>
           <form id="bp-form-crypto-topup">
             <div class="bp-grid-2">
@@ -313,7 +316,7 @@ ob_start();
               </div>
             </div>
             <button type="submit" class="bp-btn bp-btn-secondary bp-btn-block">
-              <span>Generate Deposit Address</span>
+              <span>Create Deposit Invoice</span>
               <?= Icons::svg('arrow-right', 15) ?>
             </button>
           </form>
@@ -349,10 +352,12 @@ ob_start();
       </div>
 
       <div class="bp-card bp-mb-4">
+        <p class="bp-muted" style="font-size:12.5px;margin:0 0 14px;">Keys are hidden until you confirm your PIN and one-time code. Never share them in screenshots.</p>
+        <button id="bp-btn-reveal-api" type="button" class="bp-btn bp-btn-secondary bp-btn-sm bp-mb-4"><?= Icons::svg('key', 15) ?><span>Verify &amp; Reveal Credentials</span></button>
         <div class="bp-field">
           <label class="bp-label">Live Merchant API Key (<code class="bp-mono">Authorization: Bearer ...</code>)</label>
           <div style="display:flex;gap:8px;">
-            <input id="bp-api-key-inp" data-bind="api_key" type="text" readonly class="bp-input bp-mono" value="<?= bp_e($liveApiKey) ?>">
+            <input id="bp-api-key-inp" type="password" readonly class="bp-input bp-mono" value="" placeholder="Verify to reveal">
             <button type="button" class="bp-btn bp-btn-secondary" data-copy-target="bp-api-key-inp">
               <?= Icons::svg('copy', 15) ?><span>Copy</span>
             </button>
@@ -362,7 +367,7 @@ ob_start();
         <div class="bp-field" style="margin-bottom:0;">
           <label class="bp-label">Webhook Signing Secret (<code class="bp-mono">X-BlockPayne-Signature</code> HMAC-SHA256)</label>
           <div style="display:flex;gap:8px;">
-            <input id="bp-wh-sec-inp" data-bind="webhook_secret" type="text" readonly class="bp-input bp-mono" value="<?= bp_e($user['webhook_secret'] ?? '') ?>">
+            <input id="bp-wh-sec-inp" type="password" readonly class="bp-input bp-mono" value="" placeholder="Verify to reveal">
             <button type="button" class="bp-btn bp-btn-secondary" data-copy-target="bp-wh-sec-inp">
               <?= Icons::svg('copy', 15) ?><span>Copy</span>
             </button>
@@ -523,6 +528,8 @@ print(res["checkout_url"])</code></pre>
 
           <button type="submit" class="bp-btn bp-btn-primary">Save Settings</button>
         </form>
+        <a class="bp-btn bp-btn-secondary bp-mt-4" href="<?= bp_e(bp_url('security/setup')) ?>"><?= Icons::svg('shield', 15) ?><span>Change PIN or Authenticator</span></a>
+        <p class="bp-subtle" style="font-size:11.5px;margin:8px 0 0;">Changing security requires your existing PIN and code first.</p>
       </div>
     </section>
 
@@ -546,6 +553,25 @@ print(res["checkout_url"])</code></pre>
             </table>
           </div>
         </div>
+        <div class="bp-card bp-mt-4">
+          <div class="bp-row-between bp-mb-2"><h2 style="margin:0;font-size:17px;">Crypto Payments Awaiting Manual Review</h2>
+            <button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-unlock-admin-private>Verify Security &amp; Load</button></div>
+          <p class="bp-muted" style="font-size:12.5px;">Direct/reused addresses and networks without transaction-level polling are not auto-confirmed. Before approving a top-up or merchant checkout, independently inspect the correct chain, token, destination, amount, timestamp and confirmations on the blockchain explorer. One on-chain transaction may settle only one invoice.</p>
+          <div class="bp-table-wrap"><table class="bp-table"><thead><tr><th>Merchant / Invoice</th><th>Deposit</th><th>Address / Explorer</th><th>Action</th></tr></thead>
+            <tbody id="bp-admin-manual-payments-tbody"></tbody>
+          </table></div>
+        </div>
+      </section>
+
+      <!-- Admin: Private identity review (KYC/KYB) -->
+      <section data-spa-panel="admin_kyc" class="bp-hidden">
+        <h1 style="margin:0 0 9px;font-size:21px;">Merchant KYC / KYB</h1>
+        <p class="bp-muted" style="font-size:13px;margin:0 0 16px;">Review the encrypted government ID, camera selfie and business registration before approving. Downloads require a recent PIN + code.</p>
+        <button id="bp-btn-unlock-kyc" type="button" class="bp-btn bp-btn-secondary bp-btn-sm bp-mb-4" data-unlock-admin-private>Verify Security &amp; Load Submissions</button>
+        <div class="bp-card"><div class="bp-table-wrap"><table class="bp-table">
+          <thead><tr><th>Merchant</th><th>Type / ID</th><th>Documents</th><th>Status</th><th>Decision</th></tr></thead>
+          <tbody id="bp-admin-kyc-tbody"></tbody>
+        </table></div></div>
       </section>
 
       <!-- 9. ADMIN: cPHulk SECURITY & BRUTE-FORCE MONITOR -->
@@ -732,12 +758,17 @@ print(res["checkout_url"])</code></pre>
             </div>
           </div>
 
+          <div class="bp-field"><label style="display:flex;align-items:flex-start;gap:9px;font-size:13px;">
+            <input type="checkbox" name="kyc_enabled" value="1" <?= ($admSettings['kyc_enabled'] ?? '0') === '1' ? 'checked' : '' ?>>
+            Require approved KYC/KYB for ALL merchants before payments, including existing accounts. Admin reviews IDs and camera selfies.
+          </label></div>
+
           <hr style="border:none;border-top:1px solid #1e293b;margin:16px 0;">
           <h3 style="margin:0 0 12px;font-size:15.5px;">Live Payhub Fiat Top-Up Integration</h3>
           <div class="bp-grid-3">
             <div class="bp-field">
               <label class="bp-label">Payhub Base URL</label>
-              <input type="url" name="payhub_base_url" class="bp-input bp-mono" value="<?= bp_e($admSettings['payhub_base_url'] ?? 'https://merchant.payhub.com.ng') ?>">
+              <input type="url" name="payhub_base_url" class="bp-input bp-mono" value="" placeholder="Saved privately · default: https://merchant.payhub.com.ng">
             </div>
             <div class="bp-field">
               <label class="bp-label">Payhub Live Public Key</label>
@@ -745,7 +776,7 @@ print(res["checkout_url"])</code></pre>
             </div>
             <div class="bp-field">
               <label class="bp-label">Payhub Live Secret Key</label>
-              <input type="password" name="payhub_secret_key" class="bp-input bp-mono" value="<?= bp_e($admSettings['payhub_secret_key'] ?? '') ?>" placeholder="sk_live_...">
+              <input type="password" name="payhub_secret_key" class="bp-input bp-mono" value="" placeholder="Stored privately; enter a new key to replace">
             </div>
           </div>
           <div class="bp-subtle bp-mb-4" style="font-size:12px;">
@@ -777,7 +808,7 @@ print(res["checkout_url"])</code></pre>
             </div>
             <div class="bp-field">
               <label class="bp-label">BlockBee API Key (Optional Live Forwarding)</label>
-              <input type="text" name="blockbee_api_key" class="bp-input bp-mono" value="<?= bp_e($admSettings['blockbee_api_key'] ?? '') ?>" placeholder="api.blockbee.io live key">
+              <input type="password" name="blockbee_api_key" class="bp-input bp-mono" value="" placeholder="Stored privately; enter a new key to replace">
             </div>
           </div>
 
@@ -786,11 +817,11 @@ print(res["checkout_url"])</code></pre>
           <div class="bp-grid-2">
             <div class="bp-field">
               <label class="bp-label">BTC Esplora / Mempool API</label>
-              <input type="url" name="btc_rpc_or_api_url" class="bp-input bp-mono" value="<?= bp_e($admSettings['btc_rpc_or_api_url'] ?? 'https://mempool.space/api') ?>">
+              <input type="url" name="btc_rpc_or_api_url" class="bp-input bp-mono" value="" placeholder="Saved privately · default: https://mempool.space/api">
             </div>
             <div class="bp-field">
               <label class="bp-label">Ethereum JSON-RPC URL</label>
-              <input type="url" name="eth_rpc_url" class="bp-input bp-mono" value="<?= bp_e($admSettings['eth_rpc_url'] ?? 'https://cloudflare-eth.com') ?>">
+              <input type="url" name="eth_rpc_url" class="bp-input bp-mono" value="" placeholder="Saved privately · default: https://cloudflare-eth.com">
             </div>
             <div class="bp-field">
               <label class="bp-label">Sender Email (Mail From)</label>
@@ -961,7 +992,7 @@ print(res["checkout_url"])</code></pre>
 </div>
 
 <script>
-  window.BP_SPA_STATE = <?= json_encode($initialState, JSON_UNESCAPED_SLASHES) ?>;
+  window.BP_SPA_STATE = <?= json_encode($initialState, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 </script>
 <?php
 $bodyContent = (string) ob_get_clean();

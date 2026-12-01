@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Services\AccountSecurity;
 use App\Services\BitcoinHDWalletService;
 use App\Services\BlockchainNodeService;
 use App\Services\PayhubService;
@@ -39,12 +40,16 @@ final class PrefundController
             ];
         }
 
+        $amountKobo = $payhub->quoteNgnKobo($usdAmount);
+        if ($amountKobo <= 0) {
+            return ['ok' => false, 'error' => 'The Payhub NGN quote is out of range. Check your exchange rate.'];
+        }
         $ref = 'PH_BP_' . strtoupper(bin2hex(random_bytes(6)));
         $pdo = Database::connection();
 
         $ins = $pdo->prepare(
-            'INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, gateway_amount_minor, gateway_currency, description, status, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $ins->execute([
             (int) $user['id'],
@@ -53,12 +58,14 @@ final class PrefundController
             'USD',
             $ref,
             'payhub',
+            $amountKobo,
+            'NGN',
             'Payhub Prefund Credit Top-Up ($' . number_format($usdAmount, 2) . ')',
             'pending',
             bp_now(),
         ]);
 
-        $res = $payhub->initializeTopUp((string) $user['email'], (string) $user['name'], $usdAmount, $ref);
+        $res = $payhub->initializeTopUp((string) $user['email'], (string) $user['name'], $ref, $amountKobo);
         if (!$res['ok']) {
             $pdo->prepare("UPDATE transactions SET status = 'failed' WHERE tx_hash = ? AND gateway = 'payhub'")->execute([$ref]);
             return $res;
@@ -69,60 +76,64 @@ final class PrefundController
         ]);
     }
 
-    /**
-     * Confirm a pending Payhub transaction (strictly via signed X-Payhub-Signature webhook or live server-to-server verify).
-     *
-     * @return array<string, mixed>
-     */
-    public function confirmPayhubReference(string $reference, bool $fromSignedWebhook = false): array
+    /** Confirm a Payhub payment only after an authenticated live server-to-server verify. */
+    public function confirmPayhubReference(string $reference, ?int $expectedUserId = null): array
     {
         $ref = trim($reference);
         if ($ref === '') {
             return ['ok' => false, 'error' => 'Missing Payhub transaction reference.'];
         }
-
-        if (!$fromSignedWebhook) {
-            $payhub = new PayhubService();
-            $verify = $payhub->verifyTransaction($ref);
-            if (!$verify['ok'] || !$verify['paid']) {
-                return ['ok' => false, 'error' => 'Payhub has not confirmed payment for reference ' . $ref . ' yet.'];
-            }
+        $verify = (new PayhubService())->verifyTransaction($ref);
+        if (!$verify['ok'] || !$verify['paid']) {
+            return ['ok' => false, 'error' => 'Payhub has not verified this reference as paid.'];
         }
+        return $this->creditVerifiedPayhub($ref, $verify['amount_kobo'], $verify['currency'], $expectedUserId);
+    }
 
+    /** The expected fiat amount was fixed at initialization, not recomputed at today's FX rate. */
+    private function creditVerifiedPayhub(string $ref, int $paidMinor, string $currency, ?int $expectedUserId = null): array
+    {
         $pdo = Database::connection();
         $pdo->beginTransaction();
         try {
             $stmt = $pdo->prepare("SELECT * FROM transactions WHERE tx_hash = ? AND gateway = 'payhub' FOR UPDATE");
             $stmt->execute([$ref]);
-            $tx = $stmt->fetch();
-            if (!is_array($tx)) {
+            $matches = $stmt->fetchAll();
+            if (count($matches) !== 1) {
                 $pdo->rollBack();
-                return ['ok' => false, 'error' => 'Prefund transaction reference not found.'];
+                return ['ok' => false, 'error' => 'Unique Payhub transaction reference not found.'];
             }
-
+            $tx = $matches[0];
+            if (($expectedUserId !== null && (int) $tx['user_id'] !== $expectedUserId)
+                || $tx['type'] !== 'prefund_deposit' || $tx['currency'] !== 'USD'
+                || $paidMinor <= 0 || $paidMinor !== (int) ($tx['gateway_amount_minor'] ?? 0)
+                || strtoupper($currency) !== 'NGN' || strtoupper((string) ($tx['gateway_currency'] ?? '')) !== 'NGN') {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Payhub amount, currency or merchant does not match the original top-up.'];
+            }
             if ($tx['status'] === 'confirmed') {
                 $pdo->commit();
                 return ['ok' => true, 'already_confirmed' => true, 'message' => 'Prefund credit already applied.'];
             }
-
+            if ($tx['status'] !== 'pending') {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Payhub top-up is no longer pending.'];
+            }
             $userId = (int) $tx['user_id'];
             $amount = (float) $tx['amount'];
-
-            $updTx = $pdo->prepare("UPDATE transactions SET status = 'confirmed' WHERE id = ?");
+            $updTx = $pdo->prepare("UPDATE transactions SET status = 'confirmed' WHERE id = ? AND status = 'pending'");
             $updTx->execute([(int) $tx['id']]);
-
+            if ($updTx->rowCount() !== 1) {
+                throw new \RuntimeException('Payhub transaction changed during verification.');
+            }
             $this->creditBalanceInternal($pdo, $userId, $amount);
             $pdo->commit();
-
-            return [
-                'ok'      => true,
-                'message' => 'Credited $' . number_format($amount, 2) . ' to your Prefund Balance via Payhub!',
-            ];
-        } catch (\Throwable $e) {
+            return ['ok' => true, 'message' => 'Credited $' . number_format($amount, 2) . ' to your Prefund Balance via Payhub!'];
+        } catch (\Throwable) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            return ['ok' => false, 'error' => 'Ledger update error: ' . $e->getMessage()];
+            return ['ok' => false, 'error' => 'Payhub ledger update failed. Contact support.'];
         }
     }
 
@@ -149,10 +160,14 @@ final class PrefundController
         $status = strtolower((string) ($data['status'] ?? ''));
 
         if ($event === 'charge.success' && $status === 'success' && $ref !== '') {
-            $res = $this->confirmPayhubReference($ref, true);
+            $amountKobo = filter_var($data['amount'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($amountKobo === false) {
+                return ['ok' => false, 'status_code' => 400, 'message' => 'Missing or invalid Payhub payment amount.'];
+            }
+            $res = $this->creditVerifiedPayhub($ref, $amountKobo, (string) ($data['currency'] ?? ''));
             return [
                 'ok'          => (bool) $res['ok'],
-                'status_code' => $res['ok'] ? 200 : 404,
+                'status_code' => $res['ok'] ? 200 : 400,
                 'message'     => (string) ($res['message'] ?? $res['error'] ?? 'Processed'),
             ];
         }
@@ -189,43 +204,77 @@ final class PrefundController
 
         // If Admin hasn't entered a custom deposit address yet, derive from Admin's active connected merchant_wallets
         $pdo = Database::connection();
+        $uniqueWalletId = null;
         if ($destAddress === '') {
-            $admWalletStmt = $pdo->prepare(
-                "SELECT mw.* FROM merchant_wallets mw
-                 JOIN users u ON u.id = mw.user_id
-                 WHERE u.role = 'admin' AND mw.coin_symbol = ? AND mw.status = 'active'
-                 ORDER BY mw.id ASC LIMIT 1"
-            );
-            $admWalletStmt->execute([$coin]);
-            $admWallet = $admWalletStmt->fetch();
-            if (is_array($admWallet)) {
-                if ($admWallet['derivation_mode'] === 'xpub') {
-                    $hd = new BitcoinHDWalletService();
-                    $idx = (int) $admWallet['derived_index'];
-                    $destAddress = $hd->deriveAddress((string) $admWallet['xpub_key'], $idx, $coin);
-                    $pdo->prepare('UPDATE merchant_wallets SET derived_index = ? WHERE id = ?')->execute([$idx + 1, (int) $admWallet['id']]);
-                } else {
-                    $destAddress = (string) $admWallet['xpub_key'];
+            try {
+                $pdo->beginTransaction();
+                $admWalletStmt = $pdo->prepare(
+                    "SELECT mw.* FROM merchant_wallets mw
+                     JOIN users u ON u.id = mw.user_id
+                     WHERE u.role = 'admin' AND mw.coin_symbol = ? AND mw.status = 'active'
+                     ORDER BY mw.id ASC LIMIT 1 FOR UPDATE"
+                );
+                $admWalletStmt->execute([$coin]);
+                $admWallet = $admWalletStmt->fetch();
+                if (is_array($admWallet)) {
+                    if ($admWallet['derivation_mode'] === 'xpub') {
+                        $hd = new BitcoinHDWalletService();
+                        $idx = (int) $admWallet['derived_index'];
+                        $destAddress = $hd->deriveAddress((string) $admWallet['xpub_key'], $idx, $coin);
+                        $uniqueWalletId = (int) $admWallet['id'];
+                        $pdo->prepare('UPDATE merchant_wallets SET derived_index = ? WHERE id = ?')->execute([$idx + 1, $uniqueWalletId]);
+                    } else {
+                        $destAddress = (string) $admWallet['xpub_key'];
+                    }
                 }
+                $pdo->commit();
+            } catch (\Throwable) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                return ['ok' => false, 'error' => 'Could not reserve a unique treasury address. Please retry.'];
             }
         }
 
         if ($destAddress === '') {
             return ['ok' => false, 'error' => "Administrator has not configured a live {$coin} treasury wallet yet. Choose Payhub or another coin."];
         }
+        if (!BitcoinHDWalletService::isValidAddress($coin, $destAddress)) {
+            return ['ok' => false, 'error' => "Administrator {$coin} treasury address is invalid. Do not send funds; ask the administrator to correct it."];
+        }
 
         $node = new BlockchainNodeService();
         $invoiceId = 'TOPUP-' . strtoupper(bin2hex(random_bytes(5)));
 
-        // Optionally wrap in BlockBee unique forwarding address if API key is configured
-        if (trim(Settings::get('blockbee_api_key', '')) !== '') {
-            $cb = bp_abs_url('api/webhooks/blockbee?invoice_id=' . rawurlencode($invoiceId));
+        // Only a provider-issued unique deposit address gets an authenticated callback.
+        // Without an API key, an explicitly selected BlockBee provider uses CryptAPI.
+        $callbackTokenHash = null;
+        if (trim(Settings::get('blockbee_api_key', '')) !== '' || Settings::get('blockchain_provider') === 'blockbee') {
+            $token = bin2hex(random_bytes(32));
+            $cb = bp_abs_url('api/webhooks/blockbee?invoice_id=' . rawurlencode($invoiceId)
+                . '&callback_token=' . $token);
             $bb = $node->createBlockBeeForwardingAddress($coin, $destAddress, $cb);
-            if ($bb['ok'] && !empty($bb['address'])) {
-                $destAddress = $bb['address'];
+            if ($bb['ok'] && !empty($bb['address'])
+                && BitcoinHDWalletService::isValidAddress($coin, (string) $bb['address'])
+                && $bb['address'] !== $destAddress) {
+                $destAddress = (string) $bb['address'];
+                $callbackTokenHash = hash('sha256', $token);
             }
         }
 
+        $addressUsed = $pdo->prepare('SELECT id FROM invoices WHERE LOWER(deposit_address) = LOWER(?) LIMIT 1');
+        $addressUsed->execute([$destAddress]);
+        $reusedAddress = (bool) $addressUsed->fetchColumn();
+        if ($reusedAddress) {
+            // Never auto-credit a top-up against an address seen on ANY invoice.
+            $callbackTokenHash = null;
+            $uniqueWalletId = null;
+            $pdo->prepare("UPDATE invoices SET manual_review = ? WHERE LOWER(deposit_address) = LOWER(?)
+                AND status IN ('pending', 'detected')")
+                ->execute([Database::boolVal(true, $pdo), $destAddress]);
+        }
+        $manualReview = $reusedAddress || ($callbackTokenHash === null && $uniqueWalletId === null)
+            || (in_array($coin, ['ETH', 'USDT-ERC20', 'BCH'], true) && $callbackTokenHash === null);
         $cryptoAmount = $node->fiatToCrypto($usdAmount, 'USD', $coin);
         $expiresAt = bp_now(3600);
 
@@ -234,11 +283,12 @@ final class PrefundController
                 user_id, wallet_id, invoice_id, order_id, title,
                 crypto_amount, received_amount, fiat_amount, fiat_currency, currency,
                 deposit_address, derivation_index, is_prefund, fee_deducted,
-                status, confirmations, expires_at, created_at
-            ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0, ?, ?)'
+                status, confirmations, callback_token_hash, manual_review, expires_at, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 0, ?, ?, ?, ?)'
         );
         $ins->execute([
             (int) $user['id'],
+            $uniqueWalletId,
             $invoiceId,
             'PREFUND-' . $user['id'],
             'Merchant Prefund Credit Top-Up',
@@ -251,6 +301,8 @@ final class PrefundController
             Database::boolVal(true, $pdo),
             Database::boolVal(false, $pdo),
             'pending',
+            $callbackTokenHash,
+            Database::boolVal($manualReview, $pdo),
             $expiresAt,
             bp_now(),
         ]);
@@ -259,8 +311,70 @@ final class PrefundController
             'ok'            => true,
             'invoice_id'    => $invoiceId,
             'checkout_path' => bp_url('pay/' . $invoiceId),
-            'message'       => 'Prefund crypto invoice ready.',
+            'manual_review' => $manualReview,
+            'message'       => $manualReview ? 'Direct treasury deposit ready. Send the transaction hash to your admin for manual credit.' : 'Unique prefund deposit address ready for automatic on-chain confirmation.',
         ];
+    }
+
+    /**
+     * A shared direct treasury address cannot prove which top-up received a transfer.
+     * An unlocked admin must inspect the actual transaction on a block explorer before
+     * crediting; the same TX hash cannot be used to credit another manual top-up.
+     */
+    public function confirmManualCryptoTopUp(array $admin, array $input): array
+    {
+        if (($admin['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($admin)) {
+            return ['ok' => false, 'error' => 'Admin PIN and security code are required.'];
+        }
+        $invoiceId = trim((string) ($input['invoice_id'] ?? ''));
+        $txHash = trim((string) ($input['tx_hash'] ?? ''));
+        if (!preg_match('/\ATOPUP-[A-F0-9]{10}\z/D', $invoiceId)
+            || !preg_match('/\A(?:0x)?[a-fA-F0-9]{64}\z/D', $txHash)
+            || empty($input['confirmed_review'])) {
+            return ['ok' => false, 'error' => 'Enter a valid invoice and 64-digit transaction hash, then confirm you checked the address, coin and amount on-chain.'];
+        }
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare('SELECT * FROM invoices WHERE invoice_id = ?');
+        $stmt->execute([$invoiceId]);
+        $invoice = $stmt->fetch();
+        if (!is_array($invoice) || empty($invoice['is_prefund']) || empty($invoice['manual_review'])
+            || !in_array($invoice['status'], ['pending', 'detected', 'expired'], true)) {
+            return ['ok' => false, 'error' => 'Pending manual treasury top-up not found.'];
+        }
+        $gw = new GatewayController();
+        if (!$gw->markInvoiceConfirmed($invoiceId, (string) $invoice['crypto_amount'], 1, $txHash,
+            (string) $invoice['deposit_address'], null, $admin)) {
+            return ['ok' => false, 'error' => 'Could not credit this top-up. Check that the transaction was not already used.'];
+        }
+        return ['ok' => true, 'message' => 'Verified direct crypto deposit credited.'];
+    }
+
+    /** Confirm a merchant checkout that cannot be safely attributed automatically. */
+    public function confirmManualInvoice(array $admin, array $input): array
+    {
+        if (($admin['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($admin)) {
+            return ['ok' => false, 'error' => 'Admin PIN and security code are required.'];
+        }
+        $invoiceId = trim((string) ($input['invoice_id'] ?? ''));
+        $txHash = trim((string) ($input['tx_hash'] ?? ''));
+        if (!preg_match('/\AINV-[A-F0-9]{12}\z/D', $invoiceId)
+            || !preg_match('/\A(?:0x)?[a-fA-F0-9]{64}\z/D', $txHash)
+            || empty($input['confirmed_review'])) {
+            return ['ok' => false, 'error' => 'Enter a valid invoice and transaction hash, and attest to verifying its chain, address, amount and confirmations.'];
+        }
+        $stmt = Database::connection()->prepare('SELECT * FROM invoices WHERE invoice_id = ?');
+        $stmt->execute([$invoiceId]);
+        $invoice = $stmt->fetch();
+        if (!is_array($invoice) || !empty($invoice['is_prefund']) || empty($invoice['manual_review'])
+            || !in_array($invoice['status'], ['pending', 'detected', 'expired'], true)) {
+            return ['ok' => false, 'error' => 'Pending manual merchant invoice not found.'];
+        }
+        $gw = new GatewayController();
+        if (!$gw->markInvoiceConfirmed($invoiceId, (string) $invoice['crypto_amount'], 1, $txHash,
+            (string) $invoice['deposit_address'], null, $admin)) {
+            return ['ok' => false, 'error' => 'Could not confirm this invoice. Check that the transaction has not been claimed already.'];
+        }
+        return ['ok' => true, 'message' => 'Admin-reviewed merchant invoice confirmed.'];
     }
 
     /**
@@ -272,8 +386,8 @@ final class PrefundController
      */
     public function adminAdjustBalance(array $admin, array $input): array
     {
-        if (($admin['role'] ?? '') !== 'admin') {
-            return ['ok' => false, 'error' => 'Administrator privileges required.'];
+        if (($admin['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($admin)) {
+            return ['ok' => false, 'error' => 'Administrator PIN and security code are required.'];
         }
 
         $targetUserId = (int) ($input['user_id'] ?? 0);

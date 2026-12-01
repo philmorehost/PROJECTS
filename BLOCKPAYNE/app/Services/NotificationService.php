@@ -11,6 +11,38 @@ use App\Support\Settings;
  */
 final class NotificationService
 {
+    /** @var null|callable(string,string,string):bool Test-only transport override. */
+    private static $immediateTransport = null;
+
+    public static function setImmediateTransport(?callable $transport): void
+    {
+        self::$immediateTransport = $transport;
+    }
+
+    /**
+     * OTP must be delivered immediately, never queued to cron or logged with its code.
+     * Returns false when mail() fails: verification must fail closed.
+     */
+    public static function sendImmediate(string $to, string $subject, string $body, ?string $fromOverride = null): bool
+    {
+        if (!filter_var($to, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $to . $subject)) {
+            return false;
+        }
+        $from = trim($fromOverride ?? Settings::get('mail_from_address', ''));
+        if (!filter_var($from, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $from)) {
+            return false;
+        }
+        if (self::$immediateTransport !== null) {
+            return (bool) (self::$immediateTransport)($to, $subject, $body);
+        }
+        if (!filter_var($from, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $from)) {
+            return false;
+        }
+        $name = trim(preg_replace('/[\r\n<>]/', '', Settings::get('mail_from_name', 'BlockPayne Security')) ?? 'BlockPayne Security');
+        $headers = "From: {$name} <{$from}>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n";
+        return function_exists('mail') && @mail($to, $subject, $body, $headers);
+    }
+
     public static function queue(?int $userId, string $recipientEmail, string $subject, string $body, string $eventType = 'security'): void
     {
         $email = trim($recipientEmail);
@@ -75,8 +107,11 @@ final class NotificationService
             $stmt->execute();
             $rows = $stmt->fetchAll();
 
-            $fromEmail = Settings::get('mail_from_address', 'security@' . LicenseService::normalizeDomain((string) ($_SERVER['HTTP_HOST'] ?? 'localhost')));
-            $fromName  = Settings::get('mail_from_name', Settings::get('site_title', 'BlockPayne'));
+            $fromEmail = Settings::get('mail_from_address', '');
+            $fromName = trim(preg_replace('/[\r\n<>]/', '', Settings::get('mail_from_name', 'BlockPayne')) ?? 'BlockPayne');
+            if (!filter_var($fromEmail, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $fromEmail)) {
+                return 0; // no spoofable request Host fallback for queued mail
+            }
             $headers = "From: {$fromName} <{$fromEmail}>\r\n"
                 . "Reply-To: {$fromEmail}\r\n"
                 . "MIME-Version: 1.0\r\n"

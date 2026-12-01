@@ -17,8 +17,7 @@ $apiBase = $baseUrl . '/api/v1';
 
 $placeholderKey = 'bp_live_your_api_key_here';
 $placeholderSecret = 'your_webhook_secret_here';
-$liveKey = $user['api_key'] ?? '';
-$liveSecret = $user['webhook_secret'] ?? '';
+// Live credentials are never embedded in public documentation HTML; reveal them via a verified dashboard action.
 $catalog = IntegrationKitService::catalog();
 
 ob_start();
@@ -72,15 +71,8 @@ ob_start();
           <span class="bp-badge bp-badge-success">REST API v1 + 10 Official Plugins</span>
           <h1 style="margin:8px 0 4px;font-size:24px;">Merchant API &amp; Platform Integrations</h1>
         </div>
-        <?php if ($liveKey !== ''): ?>
-          <label class="bp-docs-key-toggle">
-            <input type="checkbox" id="bp-docs-inject-keys"
-                   data-live-key="<?= bp_e($liveKey) ?>"
-                   data-live-secret="<?= bp_e($liveSecret) ?>"
-                   data-placeholder-key="<?= bp_e($placeholderKey) ?>"
-                   data-placeholder-secret="<?= bp_e($placeholderSecret) ?>">
-            <span>Insert my live API keys into code</span>
-          </label>
+        <?php if ($user !== null): ?>
+          <a class="bp-btn bp-btn-secondary bp-btn-sm" href="<?= bp_e(bp_url('dashboard?tab=api')) ?>">Verify security to reveal API keys</a>
         <?php endif; ?>
       </div>
 

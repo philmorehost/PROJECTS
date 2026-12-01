@@ -18,7 +18,8 @@ if ($cmd === 'schedule:run') {
 
 if ($cmd === 'migrate') {
     \App\Support\Database::migrate();
-    echo "[BlockPayne] Database schema & 250 ISO countries migrated successfully.\n";
+    \App\Support\Database::ensureSecuritySchema();
+    echo "[BlockPayne] Database schema, security/ledger upgrades & 250 ISO countries migrated successfully.\n";
     exit(0);
 }
 

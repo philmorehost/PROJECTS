@@ -97,15 +97,30 @@ function bp_url(string $path = ''): string
  */
 function bp_abs_url(string $path = ''): string
 {
-    $envUrl = trim((string) \App\Support\Env::get('APP_URL', ''));
-    if ($envUrl !== '' && empty($_SERVER['HTTP_HOST'])) {
-        return rtrim($envUrl, '/') . '/' . ltrim($path, '/');
+    // The request Host and X-Forwarded-Proto headers are attacker-controlled on many
+    // shared hosts. A callback URL must come from the installer-saved APP_URL, not from
+    // the current visitor, or funds can be redirected to an attacker-controlled URL.
+    $configured = rtrim(trim((string) \App\Support\Env::get('APP_URL', '')), '/');
+    $parts = parse_url($configured);
+    if (is_array($parts) && in_array(strtolower((string) ($parts['scheme'] ?? '')), ['http', 'https'], true)
+        && \App\Services\LicenseService::normalizeDomain((string) ($parts['host'] ?? '')) !== ''
+        && !isset($parts['user']) && !isset($parts['pass']) && !isset($parts['query']) && !isset($parts['fragment'])
+        && !preg_match('/[\x00-\x1f\x7f]/', $configured)) {
+        return $configured . '/' . ltrim($path, '/');
     }
-    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-        || ((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
-    $scheme = $https ? 'https' : 'http';
-    $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-    return $scheme . '://' . $host . bp_url($path);
+
+    // Older installations may have no APP_URL. Derive their fallback only from the
+    // verified private license (never from an HTTP header), including the install path.
+    $licenseFile = BP_STORAGE . '/license.php';
+    if (is_file($licenseFile)) {
+        $license = include $licenseFile;
+        $domain = is_array($license) ? \App\Services\LicenseService::normalizeDomain((string) ($license['domain'] ?? '')) : '';
+        if ($domain !== '') {
+            return ($domain === 'localhost' ? 'http' : 'https') . '://' . $domain . bp_url($path);
+        }
+    }
+    // Before license verification no external callback can be issued.
+    return 'http://localhost' . bp_url($path);
 }
 
 /**
