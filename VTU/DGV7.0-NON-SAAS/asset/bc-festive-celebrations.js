@@ -1938,6 +1938,80 @@
                 }
             });
         });
+
+        var toastTimer = 0;
+        function showToggleToast(msg) {
+            var toastEl = document.getElementById('bcfToggleToast');
+            if (!toastEl || !msg) return;
+            toastEl.textContent = msg;
+            toastEl.classList.add('is-show');
+            if (toastTimer) window.clearTimeout(toastTimer);
+            toastTimer = window.setTimeout(function () {
+                toastEl.classList.remove('is-show');
+            }, 2600);
+        }
+
+        function applyCardToggleUI(slug, isOn) {
+            var card = document.querySelector('[data-bcf-card-slug="' + slug + '"]');
+            if (card) card.classList.toggle('is-disabled', !isOn);
+            var labelEl = document.querySelector('[data-bcf-toggle-label="' + slug + '"]');
+            if (labelEl) {
+                labelEl.textContent = isOn ? 'ON' : 'OFF';
+                labelEl.classList.toggle('text-success', isOn);
+                labelEl.classList.toggle('text-secondary', !isOn);
+            }
+            var liveBadge = document.querySelector('[data-bcf-live-badge="' + slug + '"]');
+            if (liveBadge) {
+                liveBadge.textContent = isOn ? 'LIVE TODAY' : 'IN WINDOW · OFF';
+                liveBadge.classList.toggle('bg-success', isOn);
+                liveBadge.classList.toggle('bg-secondary', !isOn);
+            }
+        }
+
+        document.querySelectorAll('[data-bcf-toggle-slug]').forEach(function (checkbox) {
+            checkbox.addEventListener('change', function () {
+                var slug = checkbox.getAttribute('data-bcf-toggle-slug') || '';
+                var nextOn = !!checkbox.checked;
+                applyCardToggleUI(slug, nextOn);
+
+                if (typeof window.fetch !== 'function' || typeof window.FormData !== 'function') {
+                    return;
+                }
+                checkbox.disabled = true;
+                var fd = new window.FormData();
+                fd.append('ajax_toggle_festival', '1');
+                fd.append('festival_slug', slug);
+                fd.append('festival_enabled', nextOn ? '1' : '0');
+
+                window.fetch(window.location.href, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    body: fd
+                })
+                .then(function (resp) {
+                    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                    return resp.json();
+                })
+                .then(function (data) {
+                    if (!data || !data.ok) {
+                        throw new Error((data && data.message) || 'Save failed');
+                    }
+                    var counterEl = document.getElementById('bcfEnabledCounter');
+                    if (counterEl && typeof data.enabled_count === 'number' && typeof data.total_count === 'number') {
+                        counterEl.textContent = data.enabled_count + ' / ' + data.total_count + ' Enabled';
+                    }
+                    showToggleToast(data.message || ('Updated ' + slug));
+                })
+                .catch(function () {
+                    checkbox.checked = !nextOn;
+                    applyCardToggleUI(slug, !nextOn);
+                    showToggleToast('Could not save toggle. Please try again or click Save.');
+                })
+                .finally(function () {
+                    checkbox.disabled = false;
+                });
+            });
+        });
     }
 
     function boot() {

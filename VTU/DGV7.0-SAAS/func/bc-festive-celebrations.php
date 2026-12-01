@@ -617,15 +617,19 @@ if (!function_exists('bc_festive_window_for_year')) {
 if (!function_exists('bc_festive_resolve_active')) {
     /**
      * Returns the automatically active festival entry for $timestamp (or null if none active).
+     * When $vendor_id !== null, skips festivals toggled OFF for that vendor/platform.
      * Includes 'window_start', 'window_end', 'peak_ts', 'window_label'.
      */
-    function bc_festive_resolve_active($timestamp = null) {
+    function bc_festive_resolve_active($timestamp = null, $vendor_id = null) {
         $ts = ($timestamp !== null) ? (int)$timestamp : time();
         $year = (int)date('Y', $ts);
         $catalog = bc_festive_catalog();
         $matches = array();
 
         foreach ($catalog as $slug => $fest) {
+            if ($vendor_id !== null && !bc_festive_is_enabled_for($slug, (int)$vendor_id)) {
+                continue;
+            }
             foreach (array($year - 1, $year, $year + 1) as $check_y) {
                 $win = bc_festive_window_for_year($slug, $check_y);
                 if (!$win) continue;
@@ -665,14 +669,18 @@ if (!function_exists('bc_festive_resolve_active')) {
 if (!function_exists('bc_festive_next_upcoming')) {
     /**
      * Returns the next upcoming festival window relative to $timestamp.
+     * When $vendor_id !== null, skips festivals toggled OFF for that vendor/platform.
      */
-    function bc_festive_next_upcoming($timestamp = null) {
+    function bc_festive_next_upcoming($timestamp = null, $vendor_id = null) {
         $ts = ($timestamp !== null) ? (int)$timestamp : time();
         $year = (int)date('Y', $ts);
         $catalog = bc_festive_catalog();
         $best = null;
 
         foreach ($catalog as $slug => $fest) {
+            if ($vendor_id !== null && !bc_festive_is_enabled_for($slug, (int)$vendor_id)) {
+                continue;
+            }
             foreach (array($year, $year + 1) as $check_y) {
                 $win = bc_festive_window_for_year($slug, $check_y);
                 if (!$win) continue;
@@ -741,6 +749,61 @@ if (!function_exists('bc_festive_vendor_map')) {
             return bc_festive_decode_map((string)getVendorOption($vid, 'festive_designs_json', ''));
         }
         return array();
+    }
+}
+
+if (!function_exists('bc_festive_decode_enabled_map')) {
+    function bc_festive_decode_enabled_map($raw) {
+        if (!is_string($raw) || trim($raw) === '') return array();
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) return array();
+        $out = array();
+        foreach ($decoded as $k => $v) {
+            if (!is_string($k) || $k === '') continue;
+            if ($v === false || $v === 0 || $v === '0' || $v === 'off') {
+                $out[$k] = false;
+            } elseif ($v === true || $v === 1 || $v === '1' || $v === 'on') {
+                $out[$k] = true;
+            }
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('bc_festive_super_enabled_map')) {
+    function bc_festive_super_enabled_map() {
+        if (function_exists('getSuperAdminOption')) {
+            return bc_festive_decode_enabled_map((string)getSuperAdminOption('festive_enabled_json', ''));
+        }
+        return array();
+    }
+}
+
+if (!function_exists('bc_festive_vendor_enabled_map')) {
+    function bc_festive_vendor_enabled_map($vendor_id) {
+        $vid = (int)$vendor_id;
+        if ($vid > 0 && function_exists('getVendorOption')) {
+            return bc_festive_decode_enabled_map((string)getVendorOption($vid, 'festive_enabled_json', ''));
+        }
+        return array();
+    }
+}
+
+if (!function_exists('bc_festive_is_enabled_for')) {
+    /**
+     * Resolve whether a specific festival is toggled ON for $vendor_id:
+     *   Vendor explicit setting (true|false) -> Super Admin platform setting -> true (enabled by default).
+     */
+    function bc_festive_is_enabled_for($slug, $vendor_id = 0) {
+        $vmap = bc_festive_vendor_enabled_map($vendor_id);
+        if (array_key_exists($slug, $vmap)) {
+            return (bool)$vmap[$slug];
+        }
+        $smap = bc_festive_super_enabled_map();
+        if (array_key_exists($slug, $smap)) {
+            return (bool)$smap[$slug];
+        }
+        return true;
     }
 }
 
@@ -2357,7 +2420,7 @@ if (!function_exists('bc_festive_render_stage_markup')) {
         ob_start();
         if ($with_assets && !$assets_emitted) {
             $assets_emitted = true;
-            echo '<link rel="stylesheet" href="/asset/bc-festive-celebrations.css?v=5">' . "\n";
+            echo '<link rel="stylesheet" href="/asset/bc-festive-celebrations.css?v=6">' . "\n";
         }
         ?>
 <div class="bc-festive-stage bc-festive--<?php echo bc_festive_e($slug); ?> bc-festive--<?php echo bc_festive_e($design); ?> bc-festive-mode--<?php echo bc_festive_e($mode); ?>"
@@ -2443,7 +2506,7 @@ if (!function_exists('bc_festive_render_stage_markup')) {
             static $js_emitted = false;
             if (!$js_emitted) {
                 $js_emitted = true;
-                echo '<script src="/asset/bc-festive-celebrations.js?v=5" defer></script>' . "\n";
+                echo '<script src="/asset/bc-festive-celebrations.js?v=6" defer></script>' . "\n";
             }
         }
         return ob_get_clean();
@@ -2464,7 +2527,7 @@ if (!function_exists('bc_festive_render_public_stage')) {
             }
         }
         $ts = isset($opts['timestamp']) ? (int)$opts['timestamp'] : time();
-        $festival = bc_festive_resolve_active($ts);
+        $festival = bc_festive_resolve_active($ts, $vid);
         if (!$festival) {
             return '';
         }
@@ -2525,9 +2588,69 @@ if (!function_exists('bc_festive_handle_post')) {
             exit();
         }
 
+        if (isset($_POST['ajax_toggle_festival']) || isset($_POST['toggle_single_festival'])) {
+            $slug = isset($_POST['festival_slug']) ? (string)$_POST['festival_slug'] : '';
+            $is_on = ((string)($_POST['festival_enabled'] ?? '1') === '1' || (string)($_POST['festival_enabled'] ?? '') === 'true');
+            $ok = false;
+            if ($slug !== '' && isset($catalog[$slug])) {
+                $existing = $is_sp
+                    ? bc_festive_super_enabled_map()
+                    : ($vid > 0 ? bc_festive_vendor_enabled_map($vid) : array());
+                $existing[$slug] = $is_on;
+                $clean_map = array();
+                foreach ($catalog as $cslug => $cfest) {
+                    if (array_key_exists($cslug, $existing)) {
+                        $clean_map[$cslug] = $existing[$cslug] ? 1 : 0;
+                    }
+                }
+                $json = json_encode($clean_map, JSON_UNESCAPED_SLASHES);
+                if ($is_sp) {
+                    if (function_exists('setSuperAdminOption')) {
+                        setSuperAdminOption('festive_enabled_json', $json);
+                        $ok = true;
+                    }
+                } elseif ($vid > 0) {
+                    if (function_exists('setVendorOption')) {
+                        setVendorOption($vid, 'festive_enabled_json', $json);
+                        $ok = true;
+                    }
+                }
+            }
+
+            if (isset($_POST['ajax_toggle_festival'])) {
+                $enabled_count = 0;
+                foreach ($catalog as $cslug => $cfest) {
+                    $c_on = $is_sp
+                        ? (($clean_map[$cslug] ?? 1) === 1)
+                        : bc_festive_is_enabled_for($cslug, $vid);
+                    if ($c_on) $enabled_count++;
+                }
+                header('Content-Type: application/json; charset=UTF-8');
+                echo json_encode(array(
+                    'ok' => $ok,
+                    'slug' => $slug,
+                    'enabled' => $is_on,
+                    'enabled_count' => $enabled_count,
+                    'total_count' => count($catalog),
+                    'message' => ($ok && isset($catalog[$slug]))
+                        ? ($catalog[$slug]['name'] . ' turned ' . ($is_on ? 'ON' : 'OFF') . '.')
+                        : 'Could not update celebration status.',
+                ), JSON_UNESCAPED_SLASHES);
+                exit();
+            }
+
+            if ($ok && isset($catalog[$slug])) {
+                $_SESSION['product_purchase_response'] = $catalog[$slug]['name'] . ' has been turned ' . ($is_on ? 'ON' : 'OFF') . '.';
+            }
+            header('Location: FestiveCelebrations.php');
+            exit();
+        }
+
         if (isset($_POST['save_festive_designs'])) {
             $posted = isset($_POST['designs']) && is_array($_POST['designs']) ? $_POST['designs'] : array();
+            $posted_enabled = isset($_POST['enabled']) && is_array($_POST['enabled']) ? $_POST['enabled'] : null;
             $clean = array();
+            $clean_enabled = array();
             $allowed = $is_sp
                 ? array('design_1', 'design_2', 'design_3')
                 : array('default', 'design_1', 'design_2', 'design_3');
@@ -2537,21 +2660,32 @@ if (!function_exists('bc_festive_handle_post')) {
                     $val = $is_sp ? 'design_1' : 'default';
                 }
                 if (!$is_sp && $val === 'default') {
-                    continue;
+                    // inherit platform default
+                } else {
+                    $clean[$slug] = $val;
                 }
-                $clean[$slug] = $val;
+                if ($posted_enabled !== null && array_key_exists($slug, $posted_enabled)) {
+                    $clean_enabled[$slug] = ((string)$posted_enabled[$slug] === '1') ? 1 : 0;
+                }
             }
             $json = json_encode($clean, JSON_UNESCAPED_SLASHES);
+            $enabled_json = json_encode($clean_enabled, JSON_UNESCAPED_SLASHES);
             if ($is_sp) {
                 if (function_exists('setSuperAdminOption')) {
                     setSuperAdminOption('festive_designs_json', $json);
+                    if ($posted_enabled !== null) {
+                        setSuperAdminOption('festive_enabled_json', $enabled_json);
+                    }
                 }
-                $_SESSION['product_purchase_response'] = 'Platform-wide festive design preferences saved successfully.';
+                $_SESSION['product_purchase_response'] = 'Platform-wide festive design & visibility preferences saved successfully.';
             } elseif ($vid > 0) {
                 if (function_exists('setVendorOption')) {
                     setVendorOption($vid, 'festive_designs_json', $json);
+                    if ($posted_enabled !== null) {
+                        setVendorOption($vid, 'festive_enabled_json', $enabled_json);
+                    }
                 }
-                $_SESSION['product_purchase_response'] = 'Your festive design preferences have been saved successfully.';
+                $_SESSION['product_purchase_response'] = 'Your festive design & visibility preferences have been saved successfully.';
             }
             header('Location: FestiveCelebrations.php');
             exit();
@@ -2568,12 +2702,26 @@ if (!function_exists('bc_festive_render_control_page')) {
         $vid = (int)$vendor_id;
         $catalog = bc_festive_catalog();
         $year = (int)date('Y');
-        $active = bc_festive_resolve_active();
-        $next = $active ? null : bc_festive_next_upcoming();
+        $active_schedule = bc_festive_resolve_active();
+        $active_for_site = $is_sp
+            ? bc_festive_resolve_active(null, 0)
+            : bc_festive_resolve_active(null, $vid);
+        $active = $active_for_site ?: $active_schedule;
+        $next = $active_for_site ? null : bc_festive_next_upcoming(null, $is_sp ? 0 : $vid);
 
         $service_on = $is_sp ? bc_festive_service_is_on_global() : bc_festive_service_is_on_admin($vid);
         $super_map = bc_festive_super_map();
         $vendor_map = $is_sp ? array() : bc_festive_vendor_map($vid);
+        $super_enabled_map = bc_festive_super_enabled_map();
+
+        $enabled_total = 0;
+        foreach ($catalog as $cslug => $cfest) {
+            $c_is_on = $is_sp
+                ? (array_key_exists($cslug, $super_enabled_map) ? (bool)$super_enabled_map[$cslug] : true)
+                : bc_festive_is_enabled_for($cslug, $vid);
+            if ($c_is_on) $enabled_total++;
+        }
+        $catalog_total = count($catalog);
 
         $is_saas = true;
         if (function_exists('bc_is_saas_edition')) {
@@ -2608,12 +2756,19 @@ if (!function_exists('bc_festive_render_control_page')) {
             $motif_svgs[$mk] = bc_festive_motif_svg($mk);
         }
         ?>
-        <link rel="stylesheet" href="../asset/bc-festive-celebrations.css?v=5">
+        <link rel="stylesheet" href="../asset/bc-festive-celebrations.css?v=6">
         <style>
             .bcf-admin-hero{background:linear-gradient(135deg,#0f172a,#1e293b);color:#fff;border-radius:20px;padding:24px;margin-bottom:20px;position:relative;overflow:hidden}
             .bcf-preview-shell{background:linear-gradient(160deg,#090d1f,#171336);border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:18px;margin-top:14px;overflow:hidden}
             .bcf-preview-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;color:#e2e8f0;font-size:.86rem}
-            .bcf-fest-card{border:1px solid rgba(15,23,42,.1);border-radius:18px;padding:20px;background:#fff;box-shadow:0 8px 24px -16px rgba(15,23,42,.25);height:100%}
+            .bcf-fest-card{border:1px solid rgba(15,23,42,.1);border-radius:18px;padding:20px;background:#fff;box-shadow:0 8px 24px -16px rgba(15,23,42,.25);height:100%;transition:opacity .2s ease,border-color .2s ease}
+            .bcf-fest-card.is-disabled{background:#f8fafc;border-color:#e2e8f0}
+            .bcf-fest-card.is-disabled .bcf-design-opt{opacity:.58}
+            .bcf-toggle-wrap{display:inline-flex;align-items:center;gap:8px;padding:5px 10px;border-radius:999px;background:#f1f5f9;border:1px solid #e2e8f0}
+            .bcf-toggle-wrap .form-check-input{width:2.4em;height:1.25em;cursor:pointer;margin-top:0}
+            .bcf-toggle-state{font-size:.74rem;font-weight:800;letter-spacing:.03em;min-width:26px;text-align:center}
+            .bcf-toast{position:fixed;right:20px;bottom:84px;z-index:1060;background:#0f172a;color:#fff;padding:10px 16px;border-radius:12px;font-size:.86rem;font-weight:600;box-shadow:0 16px 32px -12px rgba(15,23,42,.45);opacity:0;transform:translateY(8px);pointer-events:none;transition:opacity .2s ease,transform .2s ease}
+            .bcf-toast.is-show{opacity:1;transform:translateY(0)}
             .bcf-swatches{display:inline-flex;gap:5px;vertical-align:middle}
             .bcf-swatch{width:14px;height:14px;border-radius:50%;display:inline-block;border:1px solid rgba(0,0,0,.15)}
             .bcf-design-opt{display:block;border:1.5px solid #e2e8f0;border-radius:14px;padding:12px 14px;margin-bottom:10px;cursor:pointer;transition:all .18s ease;background:#f8fafc}
@@ -2652,17 +2807,27 @@ if (!function_exists('bc_festive_render_control_page')) {
                 <div class="row g-3 mt-2">
                     <div class="col-md-6">
                         <div class="p-3 rounded-4" style="background:rgba(255,255,255,.08)">
-                            <div class="small text-white-50">Automated Status Today (<?php echo date('M j, Y'); ?>)</div>
-                            <?php if ($active): ?>
+                            <div class="d-flex justify-content-between align-items-center gap-2">
+                                <div class="small text-white-50">Automated Status Today (<?php echo date('M j, Y'); ?>)</div>
+                                <span class="badge bg-light text-dark fw-semibold" id="bcfEnabledCounter"><?php echo (int)$enabled_total; ?> / <?php echo (int)$catalog_total; ?> Enabled</span>
+                            </div>
+                            <?php if ($active_for_site): ?>
                                 <div class="fw-bold fs-6 mt-1 text-warning">
-                                    <i class="bi bi-stars me-1"></i>Active Now: <?php echo bc_festive_e($active['name']); ?>
+                                    <i class="bi bi-stars me-1"></i>Active Now: <?php echo bc_festive_e($active_for_site['name']); ?>
                                 </div>
-                                <div class="small text-white-75">Window: <?php echo bc_festive_e($active['window_label']); ?> · Active Design: <?php echo bc_festive_e(strtoupper(str_replace('_', ' ', $preview_design))); ?></div>
+                                <div class="small text-white-75">Window: <?php echo bc_festive_e($active_for_site['window_label']); ?> · Active Design: <?php echo bc_festive_e(strtoupper(str_replace('_', ' ', $preview_design))); ?></div>
+                            <?php elseif ($active_schedule): ?>
+                                <div class="fw-bold fs-6 mt-1 text-info">
+                                    <i class="bi bi-pause-circle me-1"></i>In Window (Toggled OFF): <?php echo bc_festive_e($active_schedule['name']); ?>
+                                </div>
+                                <div class="small text-white-75">Currently paused on your site · Toggle it ON below to display immediately.</div>
                             <?php elseif ($next): ?>
                                 <div class="fw-bold fs-6 mt-1">
                                     <i class="bi bi-calendar-event me-1 text-info"></i>Next Scheduled: <?php echo bc_festive_e($next['name']); ?>
                                 </div>
                                 <div class="small text-white-75">Auto-activates: <?php echo bc_festive_e($next['window_label']); ?></div>
+                            <?php else: ?>
+                                <div class="fw-bold fs-6 mt-1 text-white-75">All celebrations are currently toggled OFF.</div>
                             <?php endif; ?>
                         </div>
                     </div>
@@ -2711,16 +2876,22 @@ if (!function_exists('bc_festive_render_control_page')) {
                         $sp_choice = $super_map[$slug] ?? 'design_1';
                         $cur_choice = $is_sp ? $sp_choice : ($vendor_map[$slug] ?? 'default');
                         $effective = $is_sp ? $sp_choice : bc_festive_selected_design($slug, $vid);
-                        $is_currently_live = ($active && $active['slug'] === $slug);
+                        $is_currently_live = ($active_schedule && $active_schedule['slug'] === $slug);
+                        $is_fest_on = $is_sp
+                            ? (array_key_exists($slug, $super_enabled_map) ? (bool)$super_enabled_map[$slug] : true)
+                            : bc_festive_is_enabled_for($slug, $vid);
+                        $toggle_id = 'bcfToggle_' . preg_replace('/[^a-zA-Z0-9_-]/', '_', $slug);
                     ?>
                     <div class="col-lg-6">
-                        <div class="bcf-fest-card">
+                        <div class="bcf-fest-card<?php echo $is_fest_on ? '' : ' is-disabled'; ?>" data-bcf-card-slug="<?php echo bc_festive_e($slug); ?>">
                             <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
                                 <div>
                                     <div class="d-flex align-items-center gap-2 flex-wrap">
                                         <h5 class="fw-bold mb-0"><?php echo bc_festive_e($fest['name']); ?></h5>
                                         <?php if ($is_currently_live): ?>
-                                            <span class="badge bg-success">LIVE TODAY</span>
+                                            <span class="badge <?php echo $is_fest_on ? 'bg-success' : 'bg-secondary'; ?>" data-bcf-live-badge="<?php echo bc_festive_e($slug); ?>">
+                                                <?php echo $is_fest_on ? 'LIVE TODAY' : 'IN WINDOW · OFF'; ?>
+                                            </span>
                                         <?php endif; ?>
                                         <span class="bcf-swatches" aria-hidden="true">
                                             <?php foreach ($fest['palette'] as $hex): ?>
@@ -2734,12 +2905,28 @@ if (!function_exists('bc_festive_render_control_page')) {
                                     </div>
                                     <div class="small text-secondary"><?php echo bc_festive_e($fest['schedule_note']); ?></div>
                                 </div>
-                                <button type="button"
-                                        class="btn btn-sm btn-outline-primary flex-shrink-0"
-                                        data-bcf-preview-slug="<?php echo bc_festive_e($slug); ?>"
-                                        data-bcf-preview-design="<?php echo bc_festive_e($effective); ?>">
-                                    <i class="bi bi-eye me-1"></i>Preview
-                                </button>
+                                <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                                    <label class="bcf-toggle-wrap form-check form-switch mb-0" for="<?php echo bc_festive_e($toggle_id); ?>" title="Toggle <?php echo bc_festive_e($fest['name']); ?> ON or OFF">
+                                        <input type="hidden" name="enabled[<?php echo bc_festive_e($slug); ?>]" value="0">
+                                        <input class="form-check-input bcf-fest-toggle"
+                                               type="checkbox"
+                                               role="switch"
+                                               id="<?php echo bc_festive_e($toggle_id); ?>"
+                                               name="enabled[<?php echo bc_festive_e($slug); ?>]"
+                                               value="1"
+                                               data-bcf-toggle-slug="<?php echo bc_festive_e($slug); ?>"
+                                               <?php echo $is_fest_on ? 'checked' : ''; ?>>
+                                        <span class="bcf-toggle-state <?php echo $is_fest_on ? 'text-success' : 'text-secondary'; ?>" data-bcf-toggle-label="<?php echo bc_festive_e($slug); ?>">
+                                            <?php echo $is_fest_on ? 'ON' : 'OFF'; ?>
+                                        </span>
+                                    </label>
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-primary flex-shrink-0"
+                                            data-bcf-preview-slug="<?php echo bc_festive_e($slug); ?>"
+                                            data-bcf-preview-design="<?php echo bc_festive_e($effective); ?>">
+                                        <i class="bi bi-eye me-1"></i>Preview
+                                    </button>
+                                </div>
                             </div>
 
                             <?php if (!$is_sp && $is_saas): ?>
@@ -2786,13 +2973,14 @@ if (!function_exists('bc_festive_render_control_page')) {
 
                 <div class="bcf-save-dock mt-4 d-flex flex-wrap justify-content-between align-items-center gap-3">
                     <div class="small text-muted">
-                        Dates stay 100% automated globally. Saving updates only which of the 3 live-action designs renders when each celebration starts.
+                        Toggle any celebration ON/OFF individually (saves immediately) or customize designs and click Save.
                     </div>
                     <button type="submit" class="btn btn-primary px-4">
-                        <i class="bi bi-check2-circle me-1"></i>Save Festive Design Selections
+                        <i class="bi bi-check2-circle me-1"></i>Save Festive Design &amp; Status Selections
                     </button>
                 </div>
             </form>
+            <div id="bcfToggleToast" class="bcf-toast" role="status" aria-live="polite"></div>
         </section>
 
         <script>
@@ -2814,7 +3002,7 @@ if (!function_exists('bc_festive_render_control_page')) {
             'design_3' => bc_festive_render_stage_markup($catalog['valentine'], 'design_3', 'preview', false),
         ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES); ?>;
         </script>
-        <script src="../asset/bc-festive-celebrations.js?v=5" defer></script>
+        <script src="../asset/bc-festive-celebrations.js?v=6" defer></script>
         <?php
     }
 }
