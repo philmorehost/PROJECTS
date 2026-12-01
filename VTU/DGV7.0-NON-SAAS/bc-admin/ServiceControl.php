@@ -66,7 +66,8 @@ $services = [
     'virtual_bank_display' => 'Virtual Bank Button (Off by Default)',
     'ai_suite' => 'AI Business Suite',
     'vtu_coins' => 'VTU Coins & Loyalty Program',
-    'referral' => 'Refer & Earn (Referral Program)'
+    'referral' => 'Refer & Earn (Referral Program)',
+    'festive_celebrations' => 'Global Festive Celebrations (Auto Landing Themes)'
 ];
 
 $gateways = [
@@ -276,6 +277,9 @@ bc_adm_head("Service Control Center | " . ($get_all_super_admin_site_details["si
                                         <?php if(!$globally_enabled): ?><span class="badge bg-secondary bg-opacity-10 text-secondary ms-2" style="font-size: 0.65rem; border: 1px solid rgba(108,117,125,0.2);"><?php echo ($key === 'registration') ? 'Platform OFF (Super Admin)' : 'Default: OFF'; ?></span><?php endif; ?>
                                     </h6>
                                     <span class="small text-muted">ID: <?php echo $key; ?></span>
+                                    <?php if ($key === 'festive_celebrations'): ?>
+                                        <div class="mt-1"><a href="FestiveCelebrations.php" class="btn btn-outline-primary btn-sm py-0 px-2"><i class="bi bi-stars me-1"></i>Configure Festive Designs</a></div>
+                                    <?php endif; ?>
                                 </div>
                                 <form method="post" action="">
                                     <input type="hidden" name="service_name" value="<?php echo $key; ?>">

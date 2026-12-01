@@ -323,6 +323,10 @@ if ($lp_vid > 0 && isset($connection_server) && $connection_server) {
     </div>
   </div>
 </header>
+<?php
+require_once __DIR__ . '/func/bc-festive-celebrations.php';
+echo bc_festive_render_public_stage((int)($vendor_account_details['id'] ?? 0), array('mode' => 'inline'));
+?>
 
 <!-- HERO -->
 <section class="hero-section" id="who">

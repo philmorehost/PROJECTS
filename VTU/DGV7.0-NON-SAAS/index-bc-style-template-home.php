@@ -320,6 +320,10 @@ section{scroll-margin-top:20px}
     </div>
   </nav>
 </header>
+<?php
+require_once __DIR__ . '/func/bc-festive-celebrations.php';
+echo bc_festive_render_public_stage($home_vid, array('mode' => 'inline'));
+?>
 
 <!-- Hero & Public Reference Currency Converter -->
 <section id="top" class="t1-hero">

@@ -1,0 +1,150 @@
+<?php
+/**
+ * Automated Worldwide Festive Celebrations — Functional & Parity Test Suite
+ */
+
+$n = 0;
+function fchk($cond, $label) {
+    global $n;
+    $n++;
+    if (!$cond) {
+        throw new RuntimeException('FAIL: ' . $label);
+    }
+}
+
+$root = dirname(__DIR__);
+$saas = $root . '/DGV7.0-SAAS';
+$nonsaas = $root . '/DGV7.0-NON-SAAS';
+
+// Mock option & service control storage before loading helper
+$GLOBALS['__festive_test_enabled'] = true;
+$GLOBALS['__festive_super_opts'] = array();
+$GLOBALS['__festive_vendor_opts'] = array();
+
+function isServiceEnabled($name, $vid = null) {
+    if ($name === 'festive_celebrations') {
+        return !empty($GLOBALS['__festive_test_enabled']);
+    }
+    return true;
+}
+
+function getSuperAdminOption($key, $default = '') {
+    return $GLOBALS['__festive_super_opts'][$key] ?? $default;
+}
+
+function setSuperAdminOption($key, $val) {
+    $GLOBALS['__festive_super_opts'][$key] = $val;
+    return true;
+}
+
+function getVendorOption($vid, $key, $default = '') {
+    return $GLOBALS['__festive_vendor_opts'][(int)$vid][$key] ?? $default;
+}
+
+function setVendorOption($vid, $key, $val) {
+    $GLOBALS['__festive_vendor_opts'][(int)$vid][$key] = $val;
+}
+
+require_once $saas . '/func/bc-festive-celebrations.php';
+
+// 1. Catalog completeness: 14 major global festivals, 3 unique designs each
+$catalog = bc_festive_catalog();
+fchk(count($catalog) >= 12, 'catalog covers all major global celebrations (' . count($catalog) . ')');
+foreach ($catalog as $slug => $fest) {
+    fchk(isset($fest['designs']['design_1'], $fest['designs']['design_2'], $fest['designs']['design_3']), "$slug has 3 unique designs");
+    fchk(!empty($fest['palette']) && count($fest['palette']) === 3, "$slug has 3-color palette");
+    fchk(!empty($fest['motifs']) && count($fest['motifs']) >= 4, "$slug has 4 vector motifs");
+}
+
+// 2. Automated seasonal date activation checks
+$dateCases = array(
+    '2026-11-24 08:00:00' => 'christmas',          // Last week of November -> Christmas starts automatically!
+    '2025-11-25 12:00:00' => 'christmas',          // Last week of November (2025)
+    '2026-12-25 12:00:00' => 'christmas',
+    '2026-12-26 20:00:00' => 'christmas',
+    '2026-12-27 09:00:00' => 'new_year',
+    '2027-01-01 00:05:00' => 'new_year',
+    '2026-02-17 12:00:00' => 'lunar_new_year',
+    '2026-02-14 12:00:00' => 'valentine',
+    '2026-03-05 12:00:00' => 'ramadan',
+    '2026-03-20 12:00:00' => 'eid_fitr',
+    '2026-04-05 12:00:00' => 'easter',
+    '2027-03-28 12:00:00' => 'easter',
+    '2026-05-25 12:00:00' => 'africa_day',
+    '2026-05-27 12:00:00' => 'eid_adha',
+    '2026-07-04 12:00:00' => 'independence_midyear',
+    '2026-10-01 12:00:00' => 'nigeria_independence',
+    '2026-11-08 12:00:00' => 'diwali',
+    '2026-11-18 12:00:00' => 'thanksgiving',
+);
+foreach ($dateCases as $dt => $expectedSlug) {
+    $res = bc_festive_resolve_active(strtotime($dt));
+    fchk(is_array($res) && ($res['slug'] ?? '') === $expectedSlug, "date $dt activates $expectedSlug (got " . ($res['slug'] ?? 'null') . ")");
+}
+
+// Quiet date returns null and resolves next upcoming festival
+$quietTs = strtotime('2026-08-15 12:00:00');
+fchk(bc_festive_resolve_active($quietTs) === null, 'mid-August quiet period renders no active festival');
+$next = bc_festive_next_upcoming($quietTs);
+fchk(is_array($next) && $next['slug'] === 'nigeria_independence', 'next upcoming after Aug 15, 2026 is Nigeria Independence');
+
+// 3. Design selection precedence: vendor -> super admin -> design_1
+fchk(bc_festive_selected_design('christmas', 42) === 'design_1', 'default fallback is design_1');
+setSuperAdminOption('festive_designs_json', json_encode(array('christmas' => 'design_2')));
+fchk(bc_festive_selected_design('christmas', 42) === 'design_2', 'vendor inherits super admin choice when not overridden');
+setVendorOption(42, 'festive_designs_json', json_encode(array('christmas' => 'design_3')));
+fchk(bc_festive_selected_design('christmas', 42) === 'design_3', 'vendor override takes precedence over super admin choice');
+setVendorOption(42, 'festive_designs_json', json_encode(array('christmas' => 'default')));
+fchk(bc_festive_selected_design('christmas', 42) === 'design_2', 'vendor default reverts to super admin choice');
+
+// 4. Rendering & Service Control Center gating
+$GLOBALS['__festive_test_enabled'] = true;
+$html = bc_festive_render_public_stage(42, array(
+    'timestamp' => strtotime('2026-11-24 10:00:00'),
+    'mode' => 'overlay',
+));
+fchk(strpos($html, 'bc-festive--christmas') !== false, 'Christmas stage class rendered in last week of Nov');
+fchk(strpos($html, 'bc-festive--design_2') !== false, 'selected design_2 class rendered');
+fchk(strpos($html, 'bc-festive-lantern-sky') !== false, 'design_2 renders kinetic lantern sky');
+fchk(strpos($html, '/asset/bc-festive-celebrations.css?v=1') !== false, 'loads root-relative festive stylesheet');
+fchk(strpos($html, '/asset/bc-festive-celebrations.js?v=1') !== false, 'loads root-relative festive script');
+fchk(strpos($html, 'class="flags"') === false, 'does not reuse retired flags class');
+
+// Render design_3 and design_1 explicitly
+$html3 = bc_festive_render_stage_markup($catalog['diwali'], 'design_3', 'inline', false);
+fchk(strpos($html3, 'bc-festive--design_3') !== false && strpos($html3, 'bc-festive-prism-wave') !== false, 'design_3 renders kinetic prism wave & rolling carousel');
+$html1 = bc_festive_render_stage_markup($catalog['eid_fitr'], 'design_1', 'overlay', false);
+fchk(strpos($html1, 'bc-festive--design_1') !== false && strpos($html1, 'bc-festive-aurora') !== false && strpos($html1, 'bc-festive-medallion-spin') !== false, 'design_1 renders aurora ribbon & 3D rolling medallions');
+
+// Disabled in Service Control Center -> renders empty
+$GLOBALS['__festive_test_enabled'] = false;
+$disabledHtml = bc_festive_render_public_stage(42, array('timestamp' => strtotime('2026-12-25 12:00:00')));
+fchk($disabledHtml === '', 'Service Control OFF suppresses landing-page celebration');
+
+// 5. Edition parity & wiring checks across SAAS and NON-SAAS
+$identicalFiles = array(
+    'func/bc-festive-celebrations.php',
+    'asset/bc-festive-celebrations.css',
+    'asset/bc-festive-celebrations.js',
+    'bc-admin/FestiveCelebrations.php',
+    'bc-admin/ServiceControl.php',
+    'func/bc-plate-admin.php',
+    'func/bc-public-meridian.php',
+    'index-bc-style-template-home.php',
+);
+foreach ($identicalFiles as $rel) {
+    fchk(is_file($saas . '/' . $rel) && is_file($nonsaas . '/' . $rel), "file exists in both editions: $rel");
+    fchk(file_get_contents($saas . '/' . $rel) === file_get_contents($nonsaas . '/' . $rel), "byte-identical across SAAS & NON-SAAS: $rel");
+}
+
+fchk(is_file($saas . '/bc-spadmin/FestiveCelebrations.php'), 'spadmin FestiveCelebrations.php exists');
+fchk(strpos(file_get_contents($saas . '/bc-spadmin/ServiceControl.php'), "'festive_celebrations'") !== false, 'spadmin ServiceControl.php includes festive_celebrations');
+fchk(strpos(file_get_contents($saas . '/bc-admin/ServiceControl.php'), "'festive_celebrations'") !== false, 'admin ServiceControl.php includes festive_celebrations');
+fchk(strpos(file_get_contents($saas . '/func/bc-func.php'), "'festive_designs_json'") !== false, 'SAAS getSuperAdminOption marks festive_designs_json as always fresh');
+fchk(strpos(file_get_contents($saas . '/bc-admin/SiteMap.php'), 'FestiveCelebrations.php') !== false, 'SAAS admin SiteMap links FestiveCelebrations.php');
+fchk(strpos(file_get_contents($nonsaas . '/bc-admin/SiteMap.php'), 'FestiveCelebrations.php') !== false, 'NON-SAAS admin SiteMap links FestiveCelebrations.php');
+fchk(strpos(file_get_contents($saas . '/bc-spadmin/SiteMap.php'), 'FestiveCelebrations.php') !== false, 'spadmin SiteMap links FestiveCelebrations.php');
+fchk(strpos(file_get_contents($saas . '/index-freelancers-template.php'), 'bc_festive_render_public_stage') !== false, 'SAAS freelancers template hooks festive stage');
+fchk(strpos(file_get_contents($nonsaas . '/index-freelancers-template.php'), 'bc_festive_render_public_stage') !== false, 'NON-SAAS freelancers template hooks festive stage');
+
+echo "festive_celebrations_test: $n checks passed\n";

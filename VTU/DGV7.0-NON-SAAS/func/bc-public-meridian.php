@@ -594,6 +594,8 @@ if (!function_exists('bc_meridian_header_and_menu')) {
             </div>
         </div>
         <?php
+        require_once __DIR__ . '/bc-festive-celebrations.php';
+        echo bc_festive_render_public_stage((int)($ctx['vendor_id'] ?? 0), array('mode' => 'overlay'));
         return ob_get_clean();
     }
 }

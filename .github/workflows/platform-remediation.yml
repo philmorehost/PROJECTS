@@ -421,6 +421,7 @@ jobs:
           npm test --prefix VTU/cryptocurrency-idea/service
           php VTU/tests/public_template_selection_test.php
           php VTU/tests/public_home_test.php
+          php VTU/tests/festive_celebrations_test.php
           php VTU/tests/admin_pin_setup_test.php
           php VTU/tests/service_provider_routing_test.php
           php VTU/tests/service_request_idempotency_test.php
