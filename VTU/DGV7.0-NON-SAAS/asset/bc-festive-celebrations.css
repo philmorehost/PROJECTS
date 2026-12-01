@@ -2157,4 +2157,1595 @@
     }
 }
 
+/* =====================================================================
+   VALENTINE'S SEASON — DESIGNS 1, 2 & 3 (CINEMATIC + HERO TAKEOVERS)
+   ===================================================================== */
+
+/* Hidden original hero when Valentine Design 2 or Design 3 takes over */
+.bc-valentine-hero-replaced {
+    display: none !important;
+}
+
+.bc-festive-stage.bc-festive--valentine.bc-valentine-hero-takeover {
+    position: relative !important;
+    inset: auto !important;
+    width: 100%;
+    min-height: 640px;
+    height: auto !important;
+    z-index: 25 !important;
+    pointer-events: auto !important;
+    overflow: hidden;
+    padding: 46px 20px 56px;
+    background:
+        radial-gradient(circle at 20% 20%, rgba(236, 72, 153, 0.24), transparent 52%),
+        radial-gradient(circle at 82% 24%, rgba(168, 85, 247, 0.26), transparent 50%),
+        radial-gradient(circle at 50% 85%, rgba(244, 63, 94, 0.18), transparent 55%),
+        linear-gradient(155deg, #0b0518 0%, #140b29 48%, #1e113a 100%);
+    color: #ffffff;
+    box-sizing: border-box;
+    border-bottom: 1px solid rgba(251, 113, 133, 0.2);
+}
+
+.bc-festive-stage.bc-festive--valentine.bc-valentine-hero-takeover.bc-valentine-has-fixed-nav {
+    padding-top: 104px;
+}
+
+.bc-festive-stage.bc-festive--valentine.bc-festive--design_1.bc-festive-mode--overlay {
+    pointer-events: none;
+}
+
+/* Ambient Romantic Backdrop Glow */
+.bc-val-ambient-glow {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background:
+        radial-gradient(circle at 18% 22%, rgba(244, 63, 94, 0.16), transparent 44%),
+        radial-gradient(circle at 82% 30%, rgba(236, 72, 153, 0.14), transparent 45%);
+    z-index: 1;
+}
+
+.bc-val-ambient-glow--violet {
+    background:
+        radial-gradient(circle at 20% 18%, rgba(99, 102, 241, 0.2), transparent 48%),
+        radial-gradient(circle at 80% 72%, rgba(236, 72, 153, 0.2), transparent 48%);
+}
+
+/* Top Romantic Fairy-Light & Heart Garland */
+.bc-val-garland {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 112px;
+    pointer-events: none;
+    z-index: 22;
+    overflow: hidden;
+}
+
+.bc-festive--valentine.bc-festive-mode--overlay:not(.bc-valentine-hero-takeover) .bc-val-garland {
+    top: 84px;
+}
+
+.bc-valentine-hero-takeover.bc-valentine-has-fixed-nav .bc-val-garland {
+    top: 76px;
+}
+
+.bc-val-garland-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.bc-val-fairy-bulb {
+    animation: bcvalFairyTwinkle 3.2s ease-in-out infinite;
+    transform-origin: center;
+}
+
+.bc-val-garland-charm {
+    transform-origin: 0 3px;
+    animation: bcvalCharmSway 4.8s ease-in-out infinite;
+}
+
+.bc-festive--valentine.is-glow-radiant .bc-val-fairy-bulb {
+    animation-duration: 1.5s;
+}
+
+.bc-festive--valentine.is-glow-whisper .bc-val-garland,
+.bc-festive--valentine.is-glow-whisper .bc-val-balloons-layer {
+    opacity: 0.45;
+}
+
+.bc-festive--valentine.is-dimmed .bc-val-garland,
+.bc-festive--valentine.is-dimmed .bc-val-balloons-layer {
+    opacity: 0.28;
+    filter: brightness(0.65);
+}
+
+/* Swinging Foil Heart Balloons */
+.bc-val-balloons-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 18;
+    overflow: hidden;
+}
+
+.bc-val-balloon-wrap {
+    position: absolute;
+    pointer-events: auto;
+    cursor: pointer;
+    transition: transform 0.35s ease, opacity 0.35s ease;
+    filter: drop-shadow(0 18px 26px rgba(136, 19, 55, 0.34));
+}
+
+.bc-val-balloon-wrap.is-bursting {
+    transform: scale(1.35) !important;
+    opacity: 0;
+}
+
+.bc-val-balloon--hero-left {
+    top: 16%;
+    left: 22px;
+    width: 118px;
+}
+
+.bc-val-balloon--hero-right {
+    top: 14%;
+    right: 22px;
+    width: 114px;
+}
+
+.bc-val-balloon--sub-left {
+    bottom: 14%;
+    left: 64px;
+    width: 78px;
+}
+
+.bc-val-balloon--sub-right {
+    bottom: 16%;
+    right: 64px;
+    width: 78px;
+}
+
+.bc-festive-mode--overlay:not(.bc-valentine-hero-takeover) .bc-val-balloon--hero-left,
+.bc-festive-mode--overlay:not(.bc-valentine-hero-takeover) .bc-val-balloon--hero-right {
+    top: 118px;
+}
+
+.bc-val-balloon--hero-left .bc-val-balloon-svg,
+.bc-val-balloon--sub-left .bc-val-balloon-svg {
+    animation: bcvalBalloonSwingLR 6.6s ease-in-out infinite;
+    transform-origin: center 75%;
+}
+
+.bc-val-balloon--hero-right .bc-val-balloon-svg,
+.bc-val-balloon--sub-right .bc-val-balloon-svg {
+    animation: bcvalBalloonSwingRL 7.2s ease-in-out infinite;
+    transform-origin: center 75%;
+}
+
+.bc-val-balloon-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+/* Click-Anywhere Love Sparkle Starburst Ring */
+.bc-val-click-ring {
+    position: fixed;
+    width: 56px;
+    height: 56px;
+    margin-left: -28px;
+    margin-top: -28px;
+    border-radius: 50%;
+    border: 2px solid rgba(251, 113, 133, 0.85);
+    box-shadow: 0 0 18px rgba(236, 72, 153, 0.7), inset 0 0 12px rgba(252, 211, 77, 0.5);
+    pointer-events: none;
+    z-index: 999999;
+    animation: bcvalClickRing 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Valentine Interactive HUD Bar */
+.bc-val-hud {
+    position: fixed;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    z-index: 99990;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: calc(100vw - 24px);
+    padding: 8px 12px;
+    border-radius: 999px;
+    background: rgba(16, 8, 34, 0.82);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(253, 164, 175, 0.28);
+    box-shadow: 0 14px 36px -10px rgba(0, 0, 0, 0.65);
+    pointer-events: auto;
+    color: #fff1f2;
+    font-size: 12px;
+}
+
+.bc-valentine-hero-takeover .bc-val-hud {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    transform: none;
+    margin: 22px auto 0;
+    display: flex;
+    width: fit-content;
+}
+
+.bc-val-hud-btn {
+    appearance: none;
+    border: 1px solid rgba(253, 164, 175, 0.25);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff1f2;
+    border-radius: 999px;
+    padding: 5px 11px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+}
+
+.bc-val-hud-btn:hover {
+    background: rgba(244, 63, 94, 0.28);
+    border-color: rgba(251, 113, 133, 0.6);
+    transform: translateY(-1px);
+}
+
+.bc-val-hud-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #fb7185;
+    box-shadow: 0 0 10px #fb7185;
+}
+
+.bc-val-hud-tip {
+    color: rgba(254, 205, 211, 0.82);
+    font-size: 11px;
+    padding: 0 6px;
+}
+
+.bc-val-hud-close {
+    position: static !important;
+    margin-left: 2px;
+    width: 26px !important;
+    height: 26px !important;
+    font-size: 16px !important;
+}
+
+.bc-val-preview-pill {
+    position: absolute;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    z-index: 30;
+    padding: 8px 16px;
+    border-radius: 999px;
+    background: rgba(20, 10, 42, 0.84);
+    border: 1px solid rgba(251, 113, 133, 0.45);
+    color: #ffe4e6;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+/* =====================================================================
+   VALENTINE DESIGN 2 — LOVE GIFT HAMPER & SERVICE DISCOUNTS HERO
+   ===================================================================== */
+.bc-val2-shell {
+    position: relative;
+    z-index: 25;
+    max-width: 1200px;
+    margin: 0 auto;
+    pointer-events: auto;
+}
+
+.bc-val2-hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+    gap: 24px;
+    align-items: stretch;
+}
+
+.bc-val2-card {
+    background: linear-gradient(155deg, rgba(30, 20, 62, 0.86) 0%, rgba(16, 10, 38, 0.92) 100%);
+    border: 1px solid rgba(253, 164, 175, 0.24);
+    border-radius: 26px;
+    padding: 24px;
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    box-shadow: 0 28px 64px -22px rgba(0, 0, 0, 0.72);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+
+.bc-val2-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+
+.bc-val2-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #fecdd3;
+    background: rgba(244, 63, 94, 0.2);
+    border: 1px solid rgba(251, 113, 133, 0.36);
+    padding: 5px 12px;
+    border-radius: 999px;
+}
+
+.bc-val2-pill-off {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: #3b0764;
+    background: linear-gradient(120deg, #fde68a, #f59e0b);
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+
+.bc-val2-title {
+    margin: 0 0 8px;
+    font-size: clamp(1.55rem, 2.7vw, 2.2rem);
+    line-height: 1.15;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.bc-val2-title span {
+    background: linear-gradient(90deg, #fda4af 0%, #f43f5e 45%, #fde68a 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+.bc-val2-sub {
+    margin: 0 0 16px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: rgba(226, 232, 240, 0.85);
+}
+
+.bc-val2-tier-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+.bc-val2-tier-btn {
+    appearance: none;
+    text-align: left;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.05);
+    color: #f8fafc;
+    border-radius: 14px;
+    padding: 9px 10px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.bc-val2-tier-btn:hover {
+    border-color: rgba(251, 113, 133, 0.55);
+    background: rgba(244, 63, 94, 0.14);
+}
+
+.bc-val2-tier-btn.is-active {
+    border-color: #fb7185;
+    background: linear-gradient(145deg, rgba(244, 63, 94, 0.24), rgba(236, 72, 153, 0.14));
+    box-shadow: 0 0 0 2px rgba(251, 113, 133, 0.24);
+}
+
+.bc-val2-tier-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    font-size: 11.5px;
+}
+
+.bc-val2-tier-off {
+    font-size: 10px;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 999px;
+}
+
+.bc-val2-tier-off--gold { background: rgba(251, 191, 36, 0.22); color: #fde68a; }
+.bc-val2-tier-off--rose { background: rgba(244, 63, 94, 0.25); color: #fecdd3; }
+.bc-val2-tier-off--pink { background: rgba(236, 72, 153, 0.25); color: #fbcfe8; }
+
+.bc-val2-tier-price {
+    display: block;
+    margin-top: 4px;
+    font-size: 13px;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.bc-val2-items {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.bc-val2-item {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.bc-val2-item:hover {
+    border-color: rgba(251, 113, 133, 0.4);
+    transform: translateX(2px);
+}
+
+.bc-val2-item-ico {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: rgba(244, 63, 94, 0.16);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    flex-shrink: 0;
+}
+
+.bc-val2-item-copy {
+    flex: 1;
+    min-width: 0;
+}
+
+.bc-val2-item-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.bc-val2-item-sub {
+    font-size: 11px;
+    color: rgba(203, 213, 225, 0.78);
+}
+
+.bc-val2-item-nums {
+    text-align: right;
+    flex-shrink: 0;
+}
+
+.bc-val2-item-nums strong {
+    display: block;
+    font-size: 12.5px;
+    color: #fde68a;
+}
+
+.bc-val2-item-nums span {
+    font-size: 10.5px;
+    color: rgba(148, 163, 184, 0.75);
+    text-decoration: line-through;
+}
+
+.bc-val2-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-top: 14px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.bc-val2-foot-label {
+    font-size: 11px;
+    color: #fecdd3;
+    font-weight: 600;
+}
+
+.bc-val2-foot-price {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.bc-val2-foot-price strong {
+    font-size: 1.45rem;
+    font-weight: 900;
+    color: #ffffff;
+}
+
+.bc-val2-foot-price del {
+    font-size: 12.5px;
+    color: rgba(203, 213, 225, 0.65);
+}
+
+.bc-val2-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.bc-val2-btn-ghost {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+    border-radius: 12px;
+    padding: 9px 14px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.bc-val2-btn-cta {
+    appearance: none;
+    border: 0;
+    background: linear-gradient(135deg, #f43f5e 0%, #ec4899 55%, #f59e0b 120%);
+    color: #ffffff;
+    border-radius: 12px;
+    padding: 10px 16px;
+    font-size: 12.5px;
+    font-weight: 800;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    box-shadow: 0 12px 28px -8px rgba(244, 63, 94, 0.65);
+}
+
+.bc-val2-btn-cta:hover {
+    filter: brightness(1.08);
+    color: #ffffff;
+}
+
+/* Right Column: 3D Velvet & Gold Hamper */
+.bc-val2-eyebrow-pink {
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: #fda4af;
+}
+
+.bc-val2-pack-title {
+    margin: 2px 0 0;
+    font-size: 1.08rem;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.bc-val2-instant-pill {
+    font-size: 11px;
+    font-weight: 700;
+    color: #fde68a;
+    background: rgba(251, 191, 36, 0.14);
+    border: 1px solid rgba(251, 191, 36, 0.32);
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+
+.bc-val2-hamper-stage {
+    position: relative;
+    min-height: 292px;
+    margin: 10px 0 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    animation: bcvalHamperFloat 5.2s ease-in-out infinite;
+}
+
+.bc-val2-hamper-aura {
+    position: absolute;
+    width: 240px;
+    height: 240px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(244, 63, 94, 0.34), rgba(236, 72, 153, 0.08) 60%, transparent 74%);
+    top: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+.bc-val2-starburst {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    width: 66px;
+    height: 66px;
+    border-radius: 50%;
+    background: linear-gradient(145deg, #fde68a, #f59e0b);
+    color: #3b0764;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-weight: 900;
+    box-shadow: 0 12px 26px rgba(245, 158, 11, 0.45);
+    transform: rotate(10deg);
+    z-index: 6;
+}
+
+.bc-val2-starburst span { font-size: 8.5px; letter-spacing: 0.08em; }
+.bc-val2-starburst strong { font-size: 16px; line-height: 1; }
+
+.bc-val2-peeks {
+    position: relative;
+    width: 100%;
+    max-width: 340px;
+    height: 128px;
+    z-index: 3;
+}
+
+.bc-val2-peek {
+    position: absolute;
+    width: 146px;
+    padding: 9px 11px;
+    border-radius: 14px;
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    box-shadow: 0 16px 32px -12px rgba(0, 0, 0, 0.65);
+    transition: transform 0.28s ease;
+}
+
+.bc-val2-peek:hover {
+    transform: translateY(-10px) scale(1.04) !important;
+    z-index: 8;
+}
+
+.bc-val2-peek--1 { left: 8px; top: 22px; transform: rotate(-11deg); }
+.bc-val2-peek--2 { left: 50%; top: 0; transform: translateX(-50%) rotate(-1deg); z-index: 4; }
+.bc-val2-peek--3 { right: 8px; top: 24px; transform: rotate(11deg); }
+
+.bc-val2-peek-tone--dark { background: linear-gradient(145deg, #1f1638, #0f172a); }
+.bc-val2-peek-tone--indigo { background: linear-gradient(145deg, #4338ca, #7c3aed); }
+.bc-val2-peek-tone--rose { background: linear-gradient(145deg, #e11d48, #be185d); }
+
+.bc-val2-peek-top {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9.5px;
+    font-weight: 700;
+    opacity: 0.9;
+    margin-bottom: 4px;
+}
+
+.bc-val2-peek-top em {
+    font-style: normal;
+    color: #fde68a;
+}
+
+.bc-val2-peek strong {
+    display: block;
+    font-size: 11.5px;
+    line-height: 1.2;
+}
+
+.bc-val2-peek small {
+    font-size: 9.5px;
+    opacity: 0.82;
+}
+
+.bc-val2-basket {
+    position: relative;
+    z-index: 5;
+    width: 268px;
+    height: 126px;
+    margin-top: -18px;
+    border-radius: 16px 16px 28px 28px;
+    background: linear-gradient(160deg, #881337 0%, #4c0519 55%, #2e0219 100%);
+    border: 2px solid rgba(251, 191, 36, 0.55);
+    box-shadow: 0 24px 44px -12px rgba(0, 0, 0, 0.75), inset 0 4px 16px rgba(251, 113, 133, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.bc-val2-basket-rim {
+    position: absolute;
+    top: -10px;
+    left: -8px;
+    right: -8px;
+    height: 20px;
+    border-radius: 12px;
+    background: linear-gradient(90deg, #9f1239, #e11d48, #fb7185, #9f1239);
+    border: 1.5px solid rgba(253, 230, 138, 0.7);
+}
+
+.bc-val2-basket-ribbon-v {
+    position: absolute;
+    top: -10px;
+    bottom: 0;
+    width: 24px;
+    background: linear-gradient(90deg, #fde68a, #f59e0b, #fbbf24);
+    box-shadow: 0 0 16px rgba(251, 191, 36, 0.35);
+}
+
+.bc-val2-basket-ribbon-h {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 46%;
+    height: 16px;
+    background: linear-gradient(180deg, #fde68a, #d97706);
+}
+
+.bc-val2-basket-bow {
+    position: relative;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.bc-val2-basket-bow span {
+    width: 26px;
+    height: 18px;
+    border-radius: 50% 50% 0 50%;
+    background: linear-gradient(135deg, #fef08a, #f59e0b);
+    transform: rotate(-22deg);
+    margin: 0 -4px;
+}
+
+.bc-val2-basket-bow span:last-of-type {
+    border-radius: 50% 50% 50% 0;
+    transform: rotate(22deg);
+}
+
+.bc-val2-basket-bow i {
+    position: relative;
+    z-index: 2;
+    font-style: normal;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #be123c;
+    color: #fde68a;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    border: 1.5px solid #fde68a;
+}
+
+.bc-val2-hangtag {
+    position: absolute;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(253, 230, 138, 0.5);
+    color: #fde68a;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+}
+
+.bc-val2-guarantees {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    text-align: center;
+}
+
+.bc-val2-guarantees > div {
+    padding: 8px 6px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.bc-val2-guarantees strong {
+    display: block;
+    font-size: 11.5px;
+    color: #ffffff;
+}
+
+.bc-val2-guarantees span {
+    font-size: 10px;
+    color: rgba(254, 205, 211, 0.82);
+}
+
+/* Service Discounts Bar inside Design 2 Hero */
+.bc-val2-services-bar {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 18px;
+}
+
+.bc-val2-svc-chip {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 12px 14px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(253, 164, 175, 0.22);
+    text-decoration: none;
+    color: #ffffff;
+    transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.bc-val2-svc-chip:hover {
+    transform: translateY(-2px);
+    border-color: rgba(251, 113, 133, 0.65);
+    background: rgba(244, 63, 94, 0.14);
+    color: #ffffff;
+}
+
+.bc-val2-svc-tag {
+    width: fit-content;
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: #fde68a;
+    background: rgba(245, 158, 11, 0.18);
+    padding: 2px 7px;
+    border-radius: 999px;
+}
+
+.bc-val2-svc-chip strong {
+    font-size: 12.5px;
+    font-weight: 800;
+}
+
+.bc-val2-svc-chip span:last-child {
+    font-size: 11px;
+    color: rgba(226, 232, 240, 0.76);
+}
+
+/* Valentine Modal */
+.bc-val2-modal[hidden] {
+    display: none !important;
+}
+
+.bc-val2-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.bc-val2-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(7, 3, 18, 0.78);
+    backdrop-filter: blur(8px);
+}
+
+.bc-val2-modal-card {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    max-width: 440px;
+    background: linear-gradient(155deg, #1b1035, #0f0722);
+    border: 1px solid rgba(251, 113, 133, 0.4);
+    border-radius: 22px;
+    padding: 24px;
+    color: #ffffff;
+    box-shadow: 0 30px 70px rgba(0, 0, 0, 0.75);
+}
+
+.bc-val2-modal-card h3 {
+    margin: 10px 0 6px;
+    font-size: 1.25rem;
+    font-weight: 800;
+}
+
+.bc-val2-modal-sub {
+    margin: 0 0 14px;
+    font-size: 13px;
+    color: rgba(226, 232, 240, 0.85);
+}
+
+.bc-val2-modal-x {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+    font-size: 18px;
+    cursor: pointer;
+}
+
+.bc-val2-modal-field {
+    margin-bottom: 12px;
+}
+
+.bc-val2-modal-field label {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #fecdd3;
+    margin-bottom: 4px;
+}
+
+.bc-val2-modal-field input,
+.bc-val2-modal-field textarea {
+    width: 100%;
+    box-sizing: border-box;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 10px;
+    padding: 9px 11px;
+    color: #ffffff;
+    font-size: 13px;
+}
+
+.bc-val2-modal-actions {
+    margin-top: 14px;
+    display: flex;
+    justify-content: flex-end;
+}
+
+/* =====================================================================
+   VALENTINE DESIGN 3 — LIVE SPLIT VAULT & LOVE GIFT PACK HERO
+   ===================================================================== */
+.bc-val3-shell {
+    position: relative;
+    z-index: 25;
+    max-width: 1200px;
+    margin: 0 auto;
+    pointer-events: auto;
+}
+
+.bc-val3-hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+    gap: 24px;
+    align-items: stretch;
+}
+
+.bc-val3-card {
+    background: linear-gradient(155deg, rgba(22, 16, 52, 0.88) 0%, rgba(12, 8, 32, 0.94) 100%);
+    border: 1px solid rgba(192, 132, 252, 0.28);
+    border-radius: 26px;
+    padding: 24px;
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    box-shadow: 0 28px 64px -22px rgba(0, 0, 0, 0.72);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
+
+.bc-val3-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.bc-val3-live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: #e9d5ff;
+    background: rgba(139, 92, 246, 0.22);
+    border: 1px solid rgba(167, 139, 250, 0.42);
+    padding: 5px 11px;
+    border-radius: 999px;
+}
+
+.bc-val3-live-pill i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #34d399;
+    box-shadow: 0 0 8px #34d399;
+    display: inline-block;
+}
+
+.bc-val3-season-tag {
+    font-size: 11px;
+    font-weight: 700;
+    color: #fda4af;
+}
+
+.bc-val3-title {
+    margin: 0 0 12px;
+    font-size: clamp(1.5rem, 2.5vw, 2.08rem);
+    line-height: 1.16;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.bc-val3-title span {
+    background: linear-gradient(90deg, #c084fc 0%, #f472b6 50%, #fde68a 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+}
+
+.bc-val3-giftpack {
+    background: linear-gradient(145deg, rgba(190, 24, 93, 0.18), rgba(91, 33, 182, 0.24));
+    border: 1px solid rgba(251, 113, 133, 0.38);
+    border-radius: 18px;
+    padding: 14px;
+    margin-bottom: 14px;
+}
+
+.bc-val3-giftpack-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.bc-val3-gp-badge {
+    font-size: 11px;
+    font-weight: 800;
+    color: #ffe4e6;
+}
+
+.bc-val3-gp-discount {
+    font-size: 10.5px;
+    font-weight: 900;
+    color: #3b0764;
+    background: linear-gradient(120deg, #fde68a, #fbbf24);
+    padding: 3px 9px;
+    border-radius: 999px;
+}
+
+.bc-val3-giftpack-body {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.bc-val3-gp-art {
+    width: 102px;
+    flex-shrink: 0;
+}
+
+.bc-val3-gp-art svg {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+.bc-val3-gp-copy strong {
+    display: block;
+    font-size: 13px;
+    color: #ffffff;
+    margin-bottom: 3px;
+}
+
+.bc-val3-gp-copy p {
+    margin: 0 0 7px;
+    font-size: 11.5px;
+    line-height: 1.42;
+    color: rgba(241, 245, 249, 0.86);
+}
+
+.bc-val3-gp-copy em {
+    font-style: normal;
+    color: #fde68a;
+    font-weight: 700;
+}
+
+.bc-val3-gp-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+.bc-val3-gp-chips span {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffe4e6;
+}
+
+.bc-val3-builder {
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 16px;
+    padding: 13px;
+    margin-bottom: 14px;
+}
+
+.bc-val3-builder-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 12px;
+    color: rgba(226, 232, 240, 0.85);
+    margin-bottom: 8px;
+}
+
+.bc-val3-builder-head strong {
+    font-size: 1.18rem;
+    color: #ffffff;
+    font-weight: 900;
+}
+
+.bc-val3-presets {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.bc-val3-preset {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #f8fafc;
+    border-radius: 10px;
+    padding: 6px 4px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.bc-val3-preset.is-active {
+    border-color: #ec4899;
+    background: rgba(236, 72, 153, 0.25);
+    color: #ffffff;
+}
+
+.bc-val3-slider {
+    width: 100%;
+    accent-color: #ec4899;
+    margin-bottom: 10px;
+    cursor: pointer;
+}
+
+.bc-val3-modes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.bc-val3-mode {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.04);
+    color: rgba(241, 245, 249, 0.86);
+    border-radius: 9px;
+    padding: 6px 5px;
+    font-size: 10.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.bc-val3-mode.is-active {
+    border-color: #a855f7;
+    background: rgba(168, 85, 247, 0.26);
+    color: #ffffff;
+}
+
+.bc-val3-ctas {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.bc-val3-btn-primary {
+    appearance: none;
+    border: 0;
+    background: linear-gradient(135deg, #8b5cf6 0%, #ec4899 65%, #f43f5e 100%);
+    color: #ffffff;
+    border-radius: 12px;
+    padding: 10px 18px;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    text-decoration: none;
+    box-shadow: 0 12px 26px -8px rgba(236, 72, 153, 0.6);
+}
+
+.bc-val3-btn-primary:hover {
+    filter: brightness(1.08);
+    color: #ffffff;
+}
+
+.bc-val3-btn-ghost {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(255, 255, 255, 0.07);
+    color: #ffffff;
+    border-radius: 12px;
+    padding: 10px 16px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+/* Right Column: Live Split Vault & Virtual Cards */
+.bc-val3-vault-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+
+.bc-val3-vault-label {
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #c4b5fd;
+}
+
+.bc-val3-vault-title {
+    margin: 2px 0 0;
+    font-size: 1.12rem;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.bc-val3-tabs {
+    display: inline-flex;
+    background: rgba(255, 255, 255, 0.06);
+    padding: 3px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.bc-val3-tab {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: rgba(226, 232, 240, 0.8);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 5px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.bc-val3-tab.is-active {
+    background: linear-gradient(135deg, #8b5cf6, #ec4899);
+    color: #ffffff;
+}
+
+.bc-val3-meter-box {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 16px;
+    padding: 14px;
+    margin-bottom: 14px;
+}
+
+.bc-val3-meter-nums {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+
+.bc-val3-meter-nums span {
+    display: block;
+    font-size: 11px;
+    color: rgba(203, 213, 225, 0.8);
+}
+
+.bc-val3-meter-nums strong {
+    font-size: 1.16rem;
+    font-weight: 900;
+    color: #ffffff;
+}
+
+.bc-val3-meter-right { text-align: right; }
+
+.bc-val3-bar-track {
+    height: 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+    margin-bottom: 8px;
+}
+
+.bc-val3-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #8b5cf6, #ec4899, #fde68a);
+    transition: width 0.35s ease;
+}
+
+.bc-val3-match-note {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #fde68a;
+    font-weight: 700;
+}
+
+.bc-val3-panel[hidden] {
+    display: none !important;
+}
+
+.bc-val3-partners {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.bc-val3-partner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.bc-val3-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #6366f1, #8b5cf6);
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 900;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.bc-val3-avatar--rose {
+    background: linear-gradient(135deg, #f43f5e, #ec4899);
+    font-size: 15px;
+}
+
+.bc-val3-partner strong {
+    display: block;
+    font-size: 12px;
+    color: #ffffff;
+}
+
+.bc-val3-partner span {
+    font-size: 11px;
+    color: rgba(226, 232, 240, 0.8);
+}
+
+.bc-val3-perks-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+.bc-val3-perk {
+    padding: 9px;
+    border-radius: 12px;
+    background: rgba(139, 92, 246, 0.12);
+    border: 1px solid rgba(167, 139, 250, 0.25);
+    text-align: center;
+}
+
+.bc-val3-perk span {
+    display: block;
+    font-size: 10px;
+    color: #ddd6fe;
+}
+
+.bc-val3-perk strong {
+    font-size: 12px;
+    color: #ffffff;
+    font-weight: 800;
+}
+
+.bc-val3-dual-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.bc-val3-vcard {
+    border-radius: 16px;
+    padding: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    color: #ffffff;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 118px;
+}
+
+.bc-val3-vcard--host {
+    background: linear-gradient(145deg, #312e81, #5b21b6);
+}
+
+.bc-val3-vcard--partner {
+    background: linear-gradient(145deg, #9f1239, #be185d);
+}
+
+.bc-val3-vcard-top,
+.bc-val3-vcard-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 10px;
+}
+
+.bc-val3-vcard-top em { font-style: normal; opacity: 0.8; }
+.bc-val3-vcard-num { font-size: 12px; letter-spacing: 0.1em; font-weight: 700; margin: 12px 0; }
+
+.bc-val3-sim-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.bc-val3-sim-btn {
+    appearance: none;
+    border: 1px solid rgba(253, 230, 138, 0.45);
+    background: rgba(251, 191, 36, 0.14);
+    color: #fde68a;
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.bc-val3-sim-btn:hover {
+    background: rgba(251, 191, 36, 0.24);
+}
+
+.bc-val3-link {
+    font-size: 12px;
+    font-weight: 700;
+    color: #e9d5ff;
+    text-decoration: none;
+}
+
+.bc-val3-close {
+    position: static !important;
+    width: 28px !important;
+    height: 28px !important;
+}
+
+/* Admin Preview Shell Scaling for Valentine Designs */
+.bc-festive-mode--preview.bc-festive--valentine .bc-val2-shell,
+.bc-festive-mode--preview.bc-festive--valentine .bc-val3-shell {
+    padding: 14px;
+}
+
+.bc-festive-mode--preview.bc-festive--valentine .bc-val2-hero-grid,
+.bc-festive-mode--preview.bc-festive--valentine .bc-val3-hero-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+}
+
+.bc-festive-mode--preview.bc-festive--valentine .bc-val2-services-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Keyframes */
+@keyframes bcvalFairyTwinkle {
+    0%, 100% { opacity: 0.45; transform: scale(0.85); }
+    50% { opacity: 1; transform: scale(1.22); }
+}
+
+@keyframes bcvalCharmSway {
+    0%, 100% { transform: rotate(-4deg); }
+    50% { transform: rotate(4deg); }
+}
+
+@keyframes bcvalBalloonSwingLR {
+    0%, 100% { transform: rotate(-4.5deg) translateY(0); }
+    50% { transform: rotate(4.5deg) translateY(-10px); }
+}
+
+@keyframes bcvalBalloonSwingRL {
+    0%, 100% { transform: rotate(4.5deg) translateY(-8px); }
+    50% { transform: rotate(-4.5deg) translateY(2px); }
+}
+
+@keyframes bcvalHamperFloat {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-7px); }
+}
+
+@keyframes bcvalClickRing {
+    0% { transform: scale(0.25); opacity: 0.95; }
+    100% { transform: scale(1.9); opacity: 0; }
+}
+
+/* Responsive Valentine Adjustments */
+@media (max-width: 960px) {
+    .bc-val2-hero-grid,
+    .bc-val3-hero-grid {
+        grid-template-columns: 1fr;
+    }
+    .bc-val2-services-bar {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .bc-festive--valentine.bc-festive-mode--overlay:not(.bc-valentine-hero-takeover) .bc-val-garland {
+        top: 72px;
+    }
+    .bc-val-balloon--hero-left,
+    .bc-val-balloon--hero-right {
+        width: 72px;
+    }
+    .bc-val-balloon--sub-left,
+    .bc-val-balloon--sub-right {
+        display: none;
+    }
+    .bc-val-hud-tip {
+        display: none;
+    }
+    .bc-val2-tier-tabs,
+    .bc-val2-services-bar,
+    .bc-val3-presets,
+    .bc-val3-modes,
+    .bc-val3-partners,
+    .bc-val3-dual-cards {
+        grid-template-columns: 1fr;
+    }
+    .bc-val3-giftpack-body {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+}
+
+
 

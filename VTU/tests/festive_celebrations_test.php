@@ -47,8 +47,10 @@ function setVendorOption($vid, $key, $val) {
 
 require_once $saas . '/func/bc-festive-celebrations.php';
 
-// 1. Catalog completeness: 14 major global festivals, 3 unique designs each
+// 1. Catalog completeness: major global festivals, 3 unique designs each, lunar_new_year removed
 $catalog = bc_festive_catalog();
+fchk(!isset($catalog['lunar_new_year']), 'lunar_new_year is completely removed from catalog');
+fchk(bc_festive_window_for_year('lunar_new_year', 2026) === null, 'lunar_new_year has no automated schedule window');
 fchk(count($catalog) >= 12, 'catalog covers all major global celebrations (' . count($catalog) . ')');
 foreach ($catalog as $slug => $fest) {
     fchk(isset($fest['designs']['design_1'], $fest['designs']['design_2'], $fest['designs']['design_3']), "$slug has 3 unique designs");
@@ -58,13 +60,12 @@ foreach ($catalog as $slug => $fest) {
 
 // 2. Automated seasonal date activation checks
 $dateCases = array(
-    '2026-11-24 08:00:00' => 'christmas',          // Last week of November -> Christmas starts automatically!
+    '2026-11-24 00:00:00' => 'christmas',          // Christmas starts Nov 24
     '2025-11-25 12:00:00' => 'christmas',          // Last week of November (2025)
     '2026-12-25 12:00:00' => 'christmas',
-    '2026-12-26 20:00:00' => 'christmas',
-    '2026-12-27 09:00:00' => 'new_year',
-    '2027-01-01 00:05:00' => 'new_year',
-    '2026-02-17 12:00:00' => 'lunar_new_year',
+    '2026-12-26 23:59:59' => 'christmas',          // Christmas ends Dec 26
+    '2027-01-01 00:00:01' => 'new_year',           // New Year starts immediately at 00:00:01 on Jan 1
+    '2027-01-07 23:59:59' => 'new_year',           // New Year stops after Jan 7
     '2026-02-14 12:00:00' => 'valentine',
     '2026-03-05 12:00:00' => 'ramadan',
     '2026-03-20 12:00:00' => 'eid_fitr',
@@ -76,10 +77,24 @@ $dateCases = array(
     '2026-10-01 12:00:00' => 'nigeria_independence',
     '2026-11-08 12:00:00' => 'diwali',
     '2026-11-18 12:00:00' => 'thanksgiving',
+    '2026-11-23 23:59:59' => 'thanksgiving',       // Thanksgiving hands off cleanly right before Nov 24 Christmas
 );
 foreach ($dateCases as $dt => $expectedSlug) {
     $res = bc_festive_resolve_active(strtotime($dt));
     fchk(is_array($res) && ($res['slug'] ?? '') === $expectedSlug, "date $dt activates $expectedSlug (got " . ($res['slug'] ?? 'null') . ")");
+}
+
+// Boundary dates that must NOT activate removed or out-of-window festivals
+$inactiveDates = array(
+    '2025-01-29 12:00:00' => 'former lunar_new_year date stays inactive',
+    '2026-12-27 09:00:00' => 'Dec 27 is after Christmas and before Jan 1 New Year',
+    '2026-12-31 23:59:59' => 'Dec 31 23:59:59 is before New Year 00:00:01',
+    '2027-01-01 00:00:00' => 'Jan 1 00:00:00 is one second before 00:00:01 start',
+    '2027-01-08 00:00:00' => 'Jan 8 is after Jan 7 New Year end',
+);
+foreach ($inactiveDates as $dt => $desc) {
+    $res = bc_festive_resolve_active(strtotime($dt));
+    fchk($res === null, "$desc (got " . ($res['slug'] ?? 'null') . ")");
 }
 
 // Quiet date returns null and resolves next upcoming festival
@@ -108,8 +123,8 @@ fchk(strpos($html, 'bc-festive--design_2') !== false, 'selected design_2 class r
 fchk(strpos($html, 'bc-xmas2-top-garland') !== false && strpos($html, 'bc-xmas2-left-garland') !== false && strpos($html, 'bc-xmas2-right-garland') !== false, 'Christmas design_2 renders 3-sided country flag garlands');
 fchk(strpos($html, 'santa-bauble-swing-1') !== false && strpos($html, 'santa-bauble-swing-2') !== false, 'Christmas design_2 renders hanging Father Christmas baubles');
 fchk(strpos($html, 'bc-xmas2-tree') !== false && strpos($html, 'tree-star-glow') !== false, 'Christmas design_2 renders illuminated Christmas tree');
-fchk(strpos($html, '/asset/bc-festive-celebrations.css?v=4') !== false, 'loads root-relative festive stylesheet');
-fchk(strpos($html, '/asset/bc-festive-celebrations.js?v=4') !== false, 'loads root-relative festive script');
+fchk(strpos($html, '/asset/bc-festive-celebrations.css?v=5') !== false, 'loads root-relative festive stylesheet');
+fchk(strpos($html, '/asset/bc-festive-celebrations.js?v=5') !== false, 'loads root-relative festive script');
 fchk(strpos($html, 'class="flags"') === false, 'does not reuse retired flags class');
 
 // Render Christmas design_1 & design_3 explicitly
@@ -119,29 +134,40 @@ $xmas3 = bc_festive_render_stage_markup($catalog['christmas'], 'design_3', 'inli
 fchk(strpos($xmas3, 'bc-xmas3-garland') !== false && strpos($xmas3, 'bc-xmas3-mascot') !== false && strpos($xmas3, 'bc-xmas3-blooms') !== false, 'Christmas design_3 renders 18-flag catenary garland, Spark star mascot & royal blooms');
 
 // Render New Year Celebration designs & automated year pair checks
-$nyActive2026 = bc_festive_resolve_active(strtotime('2026-12-27 09:00:00'));
-$nyActive2027Jan = bc_festive_resolve_active(strtotime('2027-01-01 00:05:00'));
-$nyActive2027Dec = bc_festive_resolve_active(strtotime('2027-12-28 09:00:00'));
+$nyActive2027Jan = bc_festive_resolve_active(strtotime('2027-01-01 00:00:01'));
 $nyActive2028Jan = bc_festive_resolve_active(strtotime('2028-01-03 12:00:00'));
-fchk(bc_festive_new_year_pair($nyActive2026) === array(2026, 2027), 'New Year Dec 27, 2026 resolves 2026 -> 2027');
 fchk(bc_festive_new_year_pair($nyActive2027Jan) === array(2026, 2027), 'New Year Jan 1, 2027 resolves 2026 -> 2027');
-fchk(bc_festive_new_year_pair($nyActive2027Dec) === array(2027, 2028), 'New Year Dec 28, 2027 resolves 2027 -> 2028');
 fchk(bc_festive_new_year_pair($nyActive2028Jan) === array(2027, 2028), 'New Year Jan 3, 2028 resolves 2027 -> 2028');
 
-$ny1 = bc_festive_render_stage_markup($nyActive2026, 'design_1', 'overlay', false);
+$ny1 = bc_festive_render_stage_markup($nyActive2027Jan, 'design_1', 'overlay', false);
 fchk(strpos($ny1, 'data-bc-ny-outgoing="2026"') !== false && strpos($ny1, 'data-bc-ny-incoming="2027"') !== false, 'New Year design_1 emits automated outgoing/incoming year attributes');
 fchk(strpos($ny1, 'bc-ny1-arrival-banner') !== false && strpos($ny1, 'bc-ny-garland') !== false && strpos($ny1, 'bc-ny-mascot') !== false, 'New Year design_1 renders arrival banner, 18-flag garland & party-hat Spark');
 
-$ny2 = bc_festive_render_stage_markup($nyActive2027Dec, 'design_2', 'overlay', false);
+$ny2 = bc_festive_render_stage_markup($nyActive2028Jan, 'design_2', 'overlay', false);
 fchk(strpos($ny2, 'data-bc-ny-outgoing="2027"') !== false && strpos($ny2, 'data-bc-ny-incoming="2028"') !== false, 'New Year design_2 dynamically updates to 2027 -> 2028');
 fchk(strpos($ny2, 'bc-ny2-egg-stage') !== false && strpos($ny2, 'bc-ny2-egg-cracks') !== false && strpos($ny2, 'bc-ny2-year-reveal') !== false, 'New Year design_2 renders egg hatch evolution stage, cracks & reveal badge');
 fchk(strpos($ny2, 'bc-ny-garland') !== false && strpos($ny2, 'bc-ny-mascot') !== false, 'New Year design_2 renders 18-flag garland & crowned Spark');
 
-$ny3 = bc_festive_render_stage_markup($nyActive2026, 'design_3', 'inline', false);
+$ny3 = bc_festive_render_stage_markup($nyActive2027Jan, 'design_3', 'inline', false);
 fchk(strpos($ny3, 'bc-ny3-watermark') !== false && strpos($ny3, 'bc-ny-garland') !== false && strpos($ny3, 'bc-ny-mascot') !== false, 'New Year design_3 renders monumental watermark, 18-flag garland & Spark');
 
-// Render non-Christmas designs explicitly
-$html2 = bc_festive_render_stage_markup($catalog['lunar_new_year'], 'design_2', 'overlay', false);
+// Render Valentine 3 designs (Design 1 overlay + click sparkles; Design 2 & 3 hero takeovers)
+$val1 = bc_festive_render_stage_markup($catalog['valentine'], 'design_1', 'overlay', false);
+fchk(strpos($val1, 'bc-val-garland') !== false && strpos($val1, 'bc-val-balloons-layer') !== false && strpos($val1, 'bc-val-hud') !== false, 'Valentine design_1 renders heart garland, foil balloons & interactive HUD');
+fchk(strpos($val1, 'data-bc-hero-takeover') === false, 'Valentine design_1 does not trigger hero takeover');
+
+$val2 = bc_festive_render_stage_markup($catalog['valentine'], 'design_2', 'overlay', false);
+fchk(strpos($val2, 'data-bc-hero-takeover="1"') !== false, 'Valentine design_2 enables hero section takeover');
+fchk(strpos($val2, 'bc-val2-shell') !== false && strpos($val2, 'bc-val2-tier-tabs') !== false && strpos($val2, 'bc-val2-services-bar') !== false && strpos($val2, 'bc-val2-basket') !== false, 'Valentine design_2 renders Love Gift Pack hamper, bundle tiers & service discounts');
+$val2Preview = bc_festive_render_stage_markup($catalog['valentine'], 'design_2', 'preview', false);
+fchk(strpos($val2Preview, 'data-bc-hero-takeover') === false, 'Valentine design_2 preview mode stays inside admin preview mount');
+
+$val3 = bc_festive_render_stage_markup($catalog['valentine'], 'design_3', 'overlay', false);
+fchk(strpos($val3, 'data-bc-hero-takeover="1"') !== false, 'Valentine design_3 enables hero section takeover');
+fchk(strpos($val3, 'bc-val3-shell') !== false && strpos($val3, 'bc-val3-giftpack') !== false && strpos($val3, 'Global Transfer 50% OFF') !== false && strpos($val3, 'bc-val3-dual-cards') !== false, 'Valentine design_3 renders Live Split Vault, Love Gift Pack & Global Transfer 50% OFF');
+
+// Render other festivals explicitly
+$html2 = bc_festive_render_stage_markup($catalog['ramadan'], 'design_2', 'overlay', false);
 fchk(strpos($html2, 'bc-festive--design_2') !== false && strpos($html2, 'bc-festive-lantern-sky') !== false, 'non-Christmas design_2 renders kinetic lantern sky');
 $html3 = bc_festive_render_stage_markup($catalog['diwali'], 'design_3', 'inline', false);
 fchk(strpos($html3, 'bc-festive--design_3') !== false && strpos($html3, 'bc-festive-prism-wave') !== false, 'design_3 renders kinetic prism wave & rolling carousel');
