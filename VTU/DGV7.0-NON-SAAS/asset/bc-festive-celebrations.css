@@ -475,3 +475,954 @@
         animation: none !important;
     }
 }
+
+/* =========================================================
+   CHRISTMAS DESIGNS 1, 2 & 3 (EXACT ATTACHED DESIGNS)
+   ========================================================= */
+.bc-festive-stage.bc-festive--christmas {
+    --gift-dim: 0.36;
+    --gift-bright: 1;
+    --gift-duration: 4.2s;
+    --bulb-dim: 0.3;
+    --ambient-strength: 0.75;
+    --ambient-bloom: 0.72;
+    --bulb-dim-opacity: 0.38;
+}
+
+.bc-festive-stage.bc-festive--christmas.dim-ambience {
+    --gift-dim: 0.2;
+    --bulb-dim: 0.18;
+    --ambient-strength: 0.42;
+}
+
+.bc-festive-stage.bc-festive--christmas.bright-gifts {
+    --gift-dim: 0.72;
+    --gift-bright: 1;
+    --gift-duration: 2.4s;
+}
+
+.bc-festive-stage.bc-festive--christmas.lights-dim-mode {
+    --ambient-bloom: 0.34;
+    --bulb-dim-opacity: 0.24;
+}
+
+/* Stage Modes for Christmas */
+.bc-festive-stage.bc-festive--christmas.bc-festive-mode--overlay {
+    position: fixed;
+    inset: 0;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    background: transparent;
+    border: 0;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    pointer-events: none;
+    z-index: 42;
+    display: block;
+}
+
+.bc-festive-stage.bc-festive--christmas.bc-festive-mode--inline {
+    position: relative;
+    width: 100%;
+    min-height: 220px;
+    height: auto;
+    padding: 0;
+    display: block;
+    overflow: hidden;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.bc-festive-stage.bc-festive--christmas.bc-festive-mode--preview {
+    position: relative;
+    width: 100%;
+    min-height: 380px;
+    height: auto;
+    border-radius: 16px;
+    padding: 0;
+    display: block;
+    overflow: hidden;
+}
+
+/* Authentic Backgrounds in Inline & Preview Modes */
+.bc-festive--christmas.bc-festive--design_1.bc-festive-mode--inline,
+.bc-festive--christmas.bc-festive--design_1.bc-festive-mode--preview {
+    background:
+        radial-gradient(circle at 18% 15%, rgba(20, 83, 69, 0.55) 0%, transparent 48%),
+        radial-gradient(circle at 82% 28%, rgba(30, 58, 110, 0.52) 0%, transparent 52%),
+        radial-gradient(circle at 65% 85%, rgba(180, 128, 45, 0.14) 0%, transparent 55%),
+        linear-gradient(160deg, #061412 0%, #091d22 52%, #071124 100%);
+}
+
+.bc-festive--christmas.bc-festive--design_2.bc-festive-mode--inline,
+.bc-festive--christmas.bc-festive--design_2.bc-festive-mode--preview {
+    background: radial-gradient(circle at 65% 32%, #4e34c9 0%, #342196 42%, #1d1259 85%, #120a3d 100%);
+}
+
+.bc-festive--christmas.bc-festive--design_3.bc-festive-mode--inline,
+.bc-festive--christmas.bc-festive--design_3.bc-festive-mode--preview {
+    background: radial-gradient(circle at 72% 28%, #4d3ae6 0%, #3120b8 42%, #1d1178 85%, #120954 100%);
+}
+
+.bc-festive--christmas .bc-festive-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    pointer-events: none;
+}
+
+/* Shared Wire SVG */
+.bc-xmas-wire-svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+    display: block;
+}
+
+/* ---------- DESIGN 1: NORDIC SOLSTICE ---------- */
+.bc-xmas1-ambient {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.bc-xmas1-ambient-emerald,
+.bc-xmas1-ambient-gold {
+    position: absolute;
+    border-radius: 9999px;
+    filter: blur(90px);
+    opacity: var(--ambient-strength);
+    transition: opacity 0.6s ease;
+}
+
+.bc-xmas1-ambient-emerald {
+    width: 44%;
+    height: 75%;
+    top: -18%;
+    left: -10%;
+    background: radial-gradient(circle, rgba(16, 185, 129, 0.28) 0%, transparent 72%);
+}
+
+.bc-xmas1-ambient-gold {
+    width: 42%;
+    height: 75%;
+    bottom: -18%;
+    right: -8%;
+    background: radial-gradient(circle, rgba(245, 198, 102, 0.24) 0%, transparent 72%);
+}
+
+.bc-festive-mode--overlay .bc-xmas1-ambient {
+    opacity: 0.45;
+}
+
+.bc-xmas1-garland {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 68px;
+    z-index: 20;
+    pointer-events: none;
+    user-select: none;
+}
+
+.bc-xmas1-rope {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.bc-xmas1-bulbs {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.bc-xmas1-garland .bulb-unit {
+    position: absolute;
+    transform: translate(-50%, 0);
+    transform-origin: top center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    pointer-events: auto;
+    animation: bcxBulbSway var(--sway-dur, 4.2s) ease-in-out infinite alternate;
+    animation-delay: var(--sway-delay, 0s);
+}
+
+.bc-xmas1-garland .bulb-cap {
+    width: 8px;
+    height: 5px;
+    border-radius: 2px 2px 0 0;
+    background: linear-gradient(90deg, #78350f 0%, #fde68a 50%, #78350f 100%);
+}
+
+.bc-xmas1-garland .bulb-lamp {
+    width: 15px;
+    height: 22px;
+    border-radius: 50% 50% 45% 45% / 40% 40% 60% 60%;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+    position: relative;
+    animation: bcxBulbDimBright var(--bulb-dur, 3.6s) ease-in-out infinite;
+    animation-delay: var(--bulb-delay, 0s);
+}
+
+.bc-xmas1-garland .bulb-lamp::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 4px;
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.72);
+    transform: rotate(-15deg);
+    pointer-events: none;
+}
+
+.bulb-tone--gold .bulb-lamp {
+    background: radial-gradient(circle at 35% 30%, #fef9c3 0%, #fbbf24 55%, #b45309 100%);
+    --bulb-glow: rgba(251, 191, 36, 0.92);
+    --bulb-glow-soft: rgba(245, 158, 11, 0.5);
+}
+
+.bulb-tone--crimson .bulb-lamp {
+    background: radial-gradient(circle at 35% 30%, #fecaca 0%, #ef4444 55%, #991b1b 100%);
+    --bulb-glow: rgba(248, 113, 113, 0.92);
+    --bulb-glow-soft: rgba(220, 38, 38, 0.5);
+}
+
+.bulb-tone--emerald .bulb-lamp {
+    background: radial-gradient(circle at 35% 30%, #a7f3d0 0%, #10b981 55%, #065f46 100%);
+    --bulb-glow: rgba(52, 211, 153, 0.9);
+    --bulb-glow-soft: rgba(16, 185, 129, 0.48);
+}
+
+.bulb-tone--ice .bulb-lamp {
+    background: radial-gradient(circle at 35% 30%, #e0f2fe 0%, #38bdf8 55%, #0369a1 100%);
+    --bulb-glow: rgba(125, 211, 252, 0.92);
+    --bulb-glow-soft: rgba(56, 189, 248, 0.5);
+}
+
+.bulb-unit:hover .bulb-lamp {
+    animation-play-state: paused;
+    opacity: 1 !important;
+    filter: brightness(1.38) saturate(1.25) !important;
+    transform: scale(1.16);
+}
+
+/* Floating Santa Claus */
+.bc-xmas1-santa {
+    position: absolute;
+    right: 22px;
+    top: 52%;
+    transform: translateY(-50%);
+    width: 158px;
+    z-index: 24;
+    user-select: none;
+    pointer-events: none;
+    transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.bc-festive-mode--inline .bc-xmas1-santa {
+    width: 126px;
+    right: 28px;
+    top: 54%;
+}
+
+.bc-festive-mode--preview .bc-xmas1-santa {
+    width: 175px;
+    right: 40px;
+    top: 50%;
+}
+
+.bc-xmas1-santa.is-dismissed {
+    display: none !important;
+}
+
+.bc-xmas1-santa-close {
+    position: relative;
+    z-index: 5;
+    width: 24px;
+    height: 24px;
+    margin-left: auto;
+    margin-bottom: 2px;
+    border-radius: 999px;
+    background: rgba(2, 6, 23, 0.85);
+    border: 1px solid rgba(253, 230, 138, 0.45);
+    color: #fef3c7;
+    font-size: 11px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    pointer-events: auto;
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
+    transition: background 0.2s ease, color 0.2s ease;
+}
+
+.bc-xmas1-santa-close:hover {
+    background: #e11d48;
+    color: #ffffff;
+}
+
+.bc-festive-mode--preview .bc-xmas1-santa-close {
+    display: none;
+}
+
+.santa-float-bob {
+    animation: bcxSantaBob 4.6s ease-in-out infinite;
+    pointer-events: none;
+}
+
+.santa-float-bob svg {
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.6));
+}
+
+.gift-glow-pack {
+    transform-origin: center;
+    animation: bcxGiftPackRadiance var(--gift-duration, 4.2s) ease-in-out infinite;
+}
+
+/* ---------- DESIGN 2 & 3: COUNTRY FLAG GARLANDS & TOOLTIPS ---------- */
+.bc-xmas2-blooms,
+.bc-xmas3-blooms {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    overflow: hidden;
+}
+
+.bc-festive-mode--overlay .bc-xmas2-blooms,
+.bc-festive-mode--overlay .bc-xmas3-blooms {
+    opacity: 0.32;
+}
+
+.bc-xmas2-blooms .ambient-bloom,
+.bc-xmas3-blooms .ambient-bloom {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(110px);
+    opacity: var(--ambient-bloom);
+    transition: opacity 0.8s ease;
+}
+
+.bc-xmas2-blooms .bloom-top-right {
+    width: 56%;
+    height: 85%;
+    top: -18%;
+    right: -8%;
+    background: radial-gradient(circle, rgba(145, 118, 255, 0.52) 0%, rgba(78, 52, 201, 0.12) 65%, transparent 82%);
+    animation: bcxAmbientDrift 14s ease-in-out infinite alternate;
+}
+
+.bc-xmas2-blooms .bloom-bottom-left {
+    width: 48%;
+    height: 80%;
+    bottom: -14%;
+    left: -10%;
+    background: radial-gradient(circle, rgba(251, 191, 36, 0.2) 0%, rgba(92, 68, 240, 0.24) 55%, transparent 80%);
+    animation: bcxAmbientDrift 17s ease-in-out infinite alternate-reverse;
+}
+
+.bc-xmas2-blooms .volumetric-ray {
+    position: absolute;
+    top: -20%;
+    right: 8%;
+    width: 55%;
+    height: 120%;
+    background: conic-gradient(from 195deg at 50% 0%, transparent 0deg, rgba(255, 244, 214, 0.06) 18deg, transparent 38deg, rgba(167, 139, 250, 0.07) 55deg, transparent 78deg);
+    filter: blur(28px);
+}
+
+.bc-xmas3-blooms .bloom-1 {
+    width: 54%;
+    height: 85%;
+    top: -16%;
+    right: -6%;
+    background: radial-gradient(circle, rgba(126, 102, 255, 0.55) 0%, rgba(77, 58, 230, 0.12) 65%, transparent 80%);
+    animation: bcxAmbientDrift 14s ease-in-out infinite alternate;
+}
+
+.bc-xmas3-blooms .bloom-2 {
+    width: 46%;
+    height: 80%;
+    bottom: -14%;
+    left: -10%;
+    background: radial-gradient(circle, rgba(94, 72, 245, 0.45) 0%, rgba(28, 16, 112, 0.1) 65%, transparent 80%);
+    animation: bcxAmbientDrift 18s ease-in-out infinite alternate-reverse;
+}
+
+.bc-xmas2-top-garland,
+.bc-xmas3-garland {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 82px;
+    z-index: 25;
+    pointer-events: none;
+    user-select: none;
+}
+
+.bc-xmas2-top-layer,
+.bc-xmas3-layer,
+.bc-xmas2-side-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.bc-xmas2-left-garland,
+.bc-xmas2-right-garland {
+    position: absolute;
+    top: 70px;
+    bottom: 12px;
+    width: 68px;
+    z-index: 24;
+    pointer-events: none;
+    user-select: none;
+}
+
+.bc-xmas2-left-garland {
+    left: 4px;
+}
+
+.bc-xmas2-right-garland {
+    right: 4px;
+}
+
+.bc-festive-mode--inline .bc-xmas2-left-garland,
+.bc-festive-mode--inline .bc-xmas2-right-garland {
+    top: 46px;
+    bottom: 6px;
+}
+
+.ornament-node {
+    position: absolute;
+    transform: translate(-50%, 0);
+    transform-origin: top center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    cursor: pointer;
+    pointer-events: auto;
+    transition: filter 0.4s ease, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: bcxPendulumSway var(--sway-dur, 4.6s) ease-in-out infinite alternate;
+    animation-delay: var(--sway-delay, 0s);
+}
+
+.ornament-cap {
+    width: 10px;
+    height: 5px;
+    background: linear-gradient(90deg, #b45309 0%, #fde68a 50%, #92400e 100%);
+    border-radius: 2px 2px 0 0;
+    box-shadow: 0 -1px 4px rgba(0, 0, 0, 0.4);
+    position: relative;
+    z-index: 2;
+}
+
+.ornament-cap--silver {
+    width: 11px;
+    height: 6px;
+    background: linear-gradient(90deg, #9ca3af 0%, #f3f4f6 50%, #6b7280 100%);
+}
+
+.ornament-cap::before {
+    content: '';
+    position: absolute;
+    top: -4px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 5px;
+    height: 5px;
+    border: 1.4px solid rgba(254, 240, 138, 0.9);
+    border-radius: 999px;
+}
+
+.ornament-cap--silver::before {
+    border-color: rgba(255, 255, 255, 0.85);
+}
+
+.ornament-bulb {
+    width: 26px;
+    height: 26px;
+    border-radius: 9999px;
+    position: relative;
+    overflow: hidden;
+    border: 1.5px solid rgba(255, 255, 255, 0.72);
+    transition: opacity 0.55s ease, filter 0.55s ease, box-shadow 0.55s ease, transform 0.35s ease;
+    animation: bcxFlagLightDim var(--cycle-dur, 4.2s) ease-in-out infinite;
+    animation-delay: var(--cycle-delay, 0s);
+}
+
+@media (min-width: 1024px) {
+    .ornament-bulb {
+        width: 30px;
+        height: 30px;
+    }
+}
+
+.ornament-bulb svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.ornament-bulb::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    background:
+        radial-gradient(circle at 30% 26%, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.25) 26%, transparent 56%),
+        radial-gradient(circle at 50% 50%, rgba(254, 240, 138, 0.16) 35%, rgba(12, 6, 48, 0.45) 100%);
+    pointer-events: none;
+}
+
+.ornament-node:hover {
+    z-index: 60;
+    transform: translate(-50%, 1px) scale(1.26) !important;
+}
+
+.ornament-node:hover .ornament-bulb {
+    animation-play-state: paused;
+    opacity: 1 !important;
+    filter: brightness(1.28) saturate(1.22) !important;
+    box-shadow:
+        0 0 18px rgba(255, 251, 220, 1),
+        0 0 34px rgba(251, 191, 36, 0.8),
+        0 0 44px rgba(139, 92, 246, 0.85) !important;
+    border-color: #ffffff !important;
+}
+
+.ornament-tooltip {
+    position: absolute;
+    background: rgba(17, 10, 66, 0.94);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(254, 240, 138, 0.42);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    padding: 4px 10px;
+    border-radius: 999px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease, transform 0.22s ease;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
+    z-index: 70;
+}
+
+.tooltip-bottom {
+    top: 38px;
+    left: 50%;
+    transform: translateX(-50%) translateY(4px);
+}
+.ornament-node:hover .tooltip-bottom {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+
+.tooltip-right {
+    top: 50%;
+    left: 38px;
+    transform: translateY(-50%) translateX(-4px);
+}
+.ornament-node:hover .tooltip-right {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0);
+}
+
+.tooltip-left {
+    top: 50%;
+    right: 38px;
+    transform: translateY(-50%) translateX(4px);
+}
+.ornament-node:hover .tooltip-left {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0);
+}
+
+/* Hanging Father Christmas Baubles (Design 2) */
+.bc-xmas2-bauble {
+    position: absolute;
+    z-index: 22;
+    pointer-events: none;
+    user-select: none;
+}
+
+.bc-xmas2-bauble--left {
+    top: 48px;
+    left: 88px;
+}
+
+.bc-xmas2-bauble--right {
+    top: 48px;
+    right: 88px;
+}
+
+.bc-festive-mode--inline .bc-xmas2-bauble svg {
+    width: 58px;
+    height: auto;
+}
+
+.santa-bauble-swing-1 {
+    transform-origin: top center;
+    animation: bcxBaubleSwingSlow 5.2s ease-in-out infinite alternate;
+}
+
+.santa-bauble-swing-2 {
+    transform-origin: top center;
+    animation: bcxBaubleSwingAlt 6.1s ease-in-out infinite alternate;
+}
+
+/* Illuminated Christmas Tree (Design 2) */
+.bc-xmas2-tree {
+    position: absolute;
+    right: 78px;
+    bottom: 58px;
+    width: 168px;
+    z-index: 23;
+    pointer-events: none;
+    user-select: none;
+}
+
+.bc-festive-mode--inline .bc-xmas2-tree {
+    width: 132px;
+    right: 84px;
+    bottom: 6px;
+}
+
+.bc-festive-mode--preview .bc-xmas2-tree {
+    width: 230px;
+    right: 50%;
+    transform: translateX(50%);
+    bottom: 56px;
+}
+
+.bc-xmas2-tree.is-dismissed {
+    display: none !important;
+}
+
+.bc-xmas2-tree svg {
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    filter: drop-shadow(0 20px 30px rgba(8, 4, 38, 0.7));
+}
+
+.tree-star-glow {
+    transform-origin: 180px 34px;
+    animation: bcxStarPulse 3.2s ease-in-out infinite;
+}
+
+.tree-fairy-bulb {
+    animation: bcxTreeLightTwinkle 2.4s ease-in-out infinite;
+}
+
+/* ---------- DESIGN 3: SPARK STAR MASCOT ---------- */
+.bc-xmas3-mascot {
+    position: absolute;
+    left: 24px;
+    bottom: 64px;
+    z-index: 24;
+    pointer-events: none;
+    user-select: none;
+}
+
+.bc-festive-mode--inline .bc-xmas3-mascot {
+    left: 24px;
+    bottom: 12px;
+}
+
+.bc-festive-mode--preview .bc-xmas3-mascot {
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: 84px;
+}
+
+.bc-xmas3-mascot.is-dismissed {
+    display: none !important;
+}
+
+.bc-xmas3-mascot-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.bc-xmas3-star {
+    width: 96px;
+    height: 96px;
+    filter: drop-shadow(0 16px 26px rgba(14, 7, 68, 0.65));
+}
+
+.bc-festive-mode--inline .bc-xmas3-star {
+    width: 78px;
+    height: 78px;
+}
+
+.bc-festive-mode--preview .bc-xmas3-star {
+    width: 120px;
+    height: 120px;
+}
+
+.bc-xmas3-star svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.bc-xmas3-bubble {
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.08) 100%);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    box-shadow: 0 18px 38px -10px rgba(9, 4, 44, 0.65);
+    border-radius: 16px;
+    padding: 9px 13px;
+    max-width: 195px;
+    font-size: 11px;
+    line-height: 1.35;
+    color: rgba(255, 255, 255, 0.95);
+}
+
+.bc-xmas3-bubble strong {
+    color: #fde68a;
+}
+
+.animate-mascot {
+    animation: bcxMascotFloat 5.5s ease-in-out infinite;
+}
+
+/* ---------- CHRISTMAS INTERACTIVE HUD PILL ---------- */
+.bc-festive-hud.bc-xmas-hud {
+    position: absolute;
+    bottom: 12px;
+    left: 0;
+    right: 0;
+    z-index: 35;
+    display: flex;
+    justify-content: center;
+    padding: 0 14px;
+    pointer-events: none;
+}
+
+.bc-festive-mode--overlay .bc-festive-hud.bc-xmas-hud {
+    justify-content: flex-end;
+    bottom: 14px;
+}
+
+.bc-xmas-pill {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+    padding: 7px 12px;
+    background: rgba(11, 16, 38, 0.8);
+    border: 1px solid rgba(253, 230, 138, 0.34);
+}
+
+.bc-xmas-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: #fbbf24;
+    box-shadow: 0 0 10px #fde047;
+    flex: none;
+}
+
+.bc-xmas-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+}
+
+.bc-xmas-btn {
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    background: rgba(255, 255, 255, 0.11);
+    color: #fef3c7;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.18s ease, transform 0.18s ease;
+    white-space: nowrap;
+}
+
+.bc-xmas-btn:hover {
+    background: rgba(255, 255, 255, 0.24);
+    transform: translateY(-1px);
+}
+
+/* ---------- CHRISTMAS KEYFRAMES ---------- */
+@keyframes bcxBulbSway {
+    0% { transform: translate(-50%, 0) rotate(-3deg); }
+    100% { transform: translate(-50%, 0) rotate(3deg); }
+}
+
+@keyframes bcxBulbDimBright {
+    0%, 100% {
+        opacity: var(--bulb-dim, 0.3);
+        filter: brightness(0.62) saturate(0.75);
+        box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
+    }
+    50% {
+        opacity: 1;
+        filter: brightness(1.32) saturate(1.22);
+        box-shadow:
+            0 0 12px var(--bulb-glow, rgba(251, 191, 36, 0.9)),
+            0 0 24px var(--bulb-glow-soft, rgba(251, 191, 36, 0.5));
+    }
+}
+
+@keyframes bcxSantaBob {
+    0%, 100% { transform: translateY(0px) rotate(-1deg); }
+    50% { transform: translateY(-9px) rotate(1.2deg); }
+}
+
+@keyframes bcxGiftPackRadiance {
+    0%, 100% {
+        opacity: var(--gift-dim, 0.36);
+        filter: brightness(0.72) saturate(0.85) drop-shadow(0 0 4px rgba(253, 224, 71, 0.15));
+    }
+    50% {
+        opacity: var(--gift-bright, 1);
+        filter: brightness(1.32) saturate(1.22)
+            drop-shadow(0 0 14px rgba(254, 240, 138, 0.95))
+            drop-shadow(0 0 28px rgba(251, 191, 36, 0.65));
+    }
+}
+
+@keyframes bcxAmbientDrift {
+    0% { transform: scale(1) translate(0, 0); }
+    100% { transform: scale(1.07) translate(16px, -14px); }
+}
+
+@keyframes bcxPendulumSway {
+    0% { transform: translate(-50%, 0) rotate(-3deg); }
+    100% { transform: translate(-50%, 0) rotate(3deg); }
+}
+
+@keyframes bcxFlagLightDim {
+    0%, 100% {
+        opacity: var(--bulb-dim-opacity, 0.38);
+        filter: brightness(0.6) saturate(0.75);
+        box-shadow: 0 2px 6px rgba(10, 5, 45, 0.45);
+        border-color: rgba(255, 255, 255, 0.28);
+    }
+    45%, 55% {
+        opacity: 1;
+        filter: brightness(1.22) saturate(1.18);
+        box-shadow:
+            0 0 14px rgba(254, 243, 199, 0.9),
+            0 0 28px rgba(251, 191, 36, 0.55),
+            0 0 36px rgba(139, 92, 246, 0.65);
+        border-color: rgba(255, 255, 255, 0.98);
+    }
+}
+
+@keyframes bcxBaubleSwingSlow {
+    0% { transform: rotate(-3.5deg); }
+    100% { transform: rotate(3.5deg); }
+}
+
+@keyframes bcxBaubleSwingAlt {
+    0% { transform: rotate(3.2deg); }
+    100% { transform: rotate(-3.2deg); }
+}
+
+@keyframes bcxStarPulse {
+    0%, 100% {
+        filter: drop-shadow(0 0 12px rgba(253, 224, 71, 0.85)) drop-shadow(0 0 26px rgba(251, 191, 36, 0.65));
+        transform: scale(1);
+    }
+    50% {
+        filter: drop-shadow(0 0 20px rgba(254, 249, 195, 1)) drop-shadow(0 0 38px rgba(245, 158, 11, 0.9));
+        transform: scale(1.07);
+    }
+}
+
+@keyframes bcxTreeLightTwinkle {
+    0%, 100% { opacity: 0.35; transform: scale(0.85); }
+    50% { opacity: 1; transform: scale(1.22); }
+}
+
+@keyframes bcxMascotFloat {
+    0%, 100% { transform: translateY(0px) rotate(-1.5deg); }
+    50% { transform: translateY(-10px) rotate(1.5deg); }
+}
+
+/* ---------- CHRISTMAS RESPONSIVE SAFETY ---------- */
+@media (max-width: 900px) {
+    .bc-festive-mode--overlay .bc-xmas2-left-garland,
+    .bc-festive-mode--overlay .bc-xmas2-right-garland,
+    .bc-festive-mode--overlay .bc-xmas2-bauble {
+        display: none;
+    }
+}
+
+@media (max-width: 767px) {
+    .bc-festive-mode--overlay .bc-xmas1-santa:not(.force-mobile-show),
+    .bc-festive-mode--overlay .bc-xmas2-tree:not(.force-mobile-show),
+    .bc-festive-mode--overlay .bc-xmas3-mascot:not(.force-mobile-show) {
+        display: none;
+    }
+    .bc-festive-mode--overlay .bc-xmas1-santa.force-mobile-show {
+        width: 124px;
+        right: 8px;
+        top: 56%;
+    }
+    .bc-festive-mode--overlay .bc-xmas2-tree.force-mobile-show {
+        width: 132px;
+        right: 10px;
+        bottom: 84px;
+    }
+    .bc-festive-mode--overlay .bc-xmas3-mascot.force-mobile-show {
+        left: 10px;
+        bottom: 84px;
+    }
+    .bc-xmas1-garland .bulb-unit:nth-child(even),
+    .bc-xmas2-top-garland .ornament-node:nth-child(n+10),
+    .bc-xmas3-garland .ornament-node:nth-child(n+11) {
+        display: none;
+    }
+    .bc-festive-mode--inline .bc-xmas2-left-garland,
+    .bc-festive-mode--inline .bc-xmas2-right-garland,
+    .bc-festive-mode--inline .bc-xmas2-bauble {
+        display: none;
+    }
+    .bc-xmas3-bubble {
+        display: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bc-xmas1-garland .bulb-unit,
+    .bc-xmas1-garland .bulb-lamp,
+    .santa-float-bob,
+    .gift-glow-pack,
+    .ornament-node,
+    .ornament-bulb,
+    .santa-bauble-swing-1,
+    .santa-bauble-swing-2,
+    .tree-star-glow,
+    .tree-fairy-bulb,
+    .animate-mascot {
+        animation: none !important;
+    }
+}
+

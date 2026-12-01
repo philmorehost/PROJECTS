@@ -105,12 +105,22 @@ $html = bc_festive_render_public_stage(42, array(
 ));
 fchk(strpos($html, 'bc-festive--christmas') !== false, 'Christmas stage class rendered in last week of Nov');
 fchk(strpos($html, 'bc-festive--design_2') !== false, 'selected design_2 class rendered');
-fchk(strpos($html, 'bc-festive-lantern-sky') !== false, 'design_2 renders kinetic lantern sky');
+fchk(strpos($html, 'bc-xmas2-top-garland') !== false && strpos($html, 'bc-xmas2-left-garland') !== false && strpos($html, 'bc-xmas2-right-garland') !== false, 'Christmas design_2 renders 3-sided country flag garlands');
+fchk(strpos($html, 'santa-bauble-swing-1') !== false && strpos($html, 'santa-bauble-swing-2') !== false, 'Christmas design_2 renders hanging Father Christmas baubles');
+fchk(strpos($html, 'bc-xmas2-tree') !== false && strpos($html, 'tree-star-glow') !== false, 'Christmas design_2 renders illuminated Christmas tree');
 fchk(strpos($html, '/asset/bc-festive-celebrations.css?v=1') !== false, 'loads root-relative festive stylesheet');
 fchk(strpos($html, '/asset/bc-festive-celebrations.js?v=1') !== false, 'loads root-relative festive script');
 fchk(strpos($html, 'class="flags"') === false, 'does not reuse retired flags class');
 
-// Render design_3 and design_1 explicitly
+// Render Christmas design_1 & design_3 explicitly
+$xmas1 = bc_festive_render_stage_markup($catalog['christmas'], 'design_1', 'overlay', false);
+fchk(strpos($xmas1, 'bc-xmas1-garland') !== false && strpos($xmas1, 'bc-xmas1-santa') !== false && strpos($xmas1, 'gift-glow-pack') !== false, 'Christmas design_1 renders Nordic Solstice rope bulbs & floating Santa with glowing gift pack');
+$xmas3 = bc_festive_render_stage_markup($catalog['christmas'], 'design_3', 'inline', false);
+fchk(strpos($xmas3, 'bc-xmas3-garland') !== false && strpos($xmas3, 'bc-xmas3-mascot') !== false && strpos($xmas3, 'bc-xmas3-blooms') !== false, 'Christmas design_3 renders 18-flag catenary garland, Spark star mascot & royal blooms');
+
+// Render non-Christmas designs explicitly
+$html2 = bc_festive_render_stage_markup($catalog['lunar_new_year'], 'design_2', 'overlay', false);
+fchk(strpos($html2, 'bc-festive--design_2') !== false && strpos($html2, 'bc-festive-lantern-sky') !== false, 'non-Christmas design_2 renders kinetic lantern sky');
 $html3 = bc_festive_render_stage_markup($catalog['diwali'], 'design_3', 'inline', false);
 fchk(strpos($html3, 'bc-festive--design_3') !== false && strpos($html3, 'bc-festive-prism-wave') !== false, 'design_3 renders kinetic prism wave & rolling carousel');
 $html1 = bc_festive_render_stage_markup($catalog['eid_fitr'], 'design_1', 'overlay', false);
