@@ -432,6 +432,9 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
             } catch (errOpts) {
                 recorder = new MediaRecorder(s);
             }
+            recorder.onstart = () => {
+                if (epoch === generation && !firstChunkAt) recStartAt = Date.now();
+            };
             recorder.ondataavailable = e => {
                 if (!e.data || !e.data.size) return;
                 if (!firstChunkAt) firstChunkAt = Date.now();
@@ -442,7 +445,7 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
                 }
                 total += e.data.size;
                 chunks.push(e.data);
-                if (total >= 2600 * 1024 && (Date.now() - firstChunkAt) >= 1500) {
+                if (total >= 2600 * 1024 && (Date.now() - recStartAt) >= 1500) {
                     stop();
                 }
             };
@@ -450,7 +453,7 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
             recorder.onstop = () => {
                 if (epoch !== generation) { stopTracks(); return; }
                 clearTimeout(timer);
-                const recElapsed = Date.now() - (firstChunkAt || recStartAt || Date.now());
+                const recElapsed = recStartAt > 0 ? (Date.now() - recStartAt) : 0;
                 const realCamera = hasPixelInspect() && preview.videoWidth > 0;
                 const hadFace = faceEverSeen, hadMouth = mouthOpenedDetected, hadVoice = spokeDetected, hadFrames = mouthFrames;
                 stopTracks();
@@ -523,7 +526,7 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
             }
 
             countdownTimer = setInterval(() => {
-                const elapsed = Date.now() - (firstChunkAt || recStartAt);
+                const elapsed = Date.now() - recStartAt;
                 const targetTotal = (mouthOpenedDetected && spokeDetected) ? 4200 : 6000;
                 secsLeft = Math.max(1, Math.ceil((targetTotal - elapsed) / 1000));
                 updateRecLabel();
@@ -536,7 +539,7 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
                         stop();
                         return;
                     }
-                    const elapsed = Date.now() - (firstChunkAt || recStartAt);
+                    const elapsed = Date.now() - recStartAt;
                     if (elapsed < 3200) {
                         scheduleStopCheck(250);
                         return;

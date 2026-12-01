@@ -79,7 +79,7 @@ for(const edition of ['SAAS','NON-SAAS']) for(const scenario of ['hi-mouth-ok','
  w.MediaRecorder=class{static isTypeSupported(){return true;} constructor(s,opts){this.mimeType=opts.mimeType;this.state='inactive';recording=this;}start(){this.state='recording';}stop(){this.state='inactive';this.ondataavailable({data:new w.Blob(['x'.repeat(2048)],{type:'video/webm'})});this.onstop();}};
  w.eval(fs.readFileSync(`VTU/DGV7.0-${edition}/asset/bc-live-capture.js`,'utf8'));
  d.querySelector('[data-camera-start]').click();
- await new Promise(r=>setTimeout(r,1100));
+ await new Promise(r=>setTimeout(r,1200));
  recording.stop();await tick();
  const st=d.querySelector('[role=status]').textContent;
  if(scenario==='hi-mouth-ok'){
