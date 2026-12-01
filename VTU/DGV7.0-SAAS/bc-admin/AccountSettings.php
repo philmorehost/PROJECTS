@@ -18,9 +18,19 @@ bc_enrollment_policy_save(false, $get_logged_admin_details);
 $mail_queue_batch_size = (int)getSuperAdminOption('mail_queue_batch_size', 5);
 $mail_queue_cron_secret = bc_get_or_create_cron_secret($connection_server);
 
+// §33: catch oversized uploads exceeding post_max_size before the settings gate
+// checks $_POST (which PHP leaves empty when CONTENT_LENGTH exceeds post_max_size).
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST) && empty($_FILES) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+    $_SESSION["product_purchase_response"] = "Error: Your upload exceeded the server's maximum request size (" . ini_get('post_max_size') . "). Please upload smaller files or submit one document at a time.";
+    header("Location: AccountSettings.php#tab-kyc");
+    exit;
+}
+
 // §44: saving settings on this page requires a Google Authenticator unlock
 // (10-minute window — see bc_gauth_settings_gate in func/bc-stepup.php).
-if (function_exists('bc_gauth_settings_gate')) bc_gauth_settings_gate('bc_admin_settings', 'sas_vendors', $get_logged_admin_details, array('save-enrollment-policy', 'totp-begin', 'totp-confirm', 'totp-disable', 'change-password', 'demo-unlock-session', 'demo-relock-session', 'gauth-unlock', 'gauth-lock'));
+// Vendor KYC/KYB compliance submissions (upload-vendor-kyc-doc, update-verification)
+// stay reachable so KYC-locked/fresh vendors can submit evidence for Super Admin review.
+if (function_exists('bc_gauth_settings_gate')) bc_gauth_settings_gate('bc_admin_settings', 'sas_vendors', $get_logged_admin_details, array('save-enrollment-policy', 'totp-begin', 'totp-confirm', 'totp-disable', 'change-password', 'demo-unlock-session', 'demo-relock-session', 'gauth-unlock', 'gauth-lock', 'upload-vendor-kyc-doc', 'update-verification'));
 
 // Demo Mode: unlock / relock settings editing for this session with the Super Admin
 // Demo security lock key (see func/bc-demo-mode.php). In Demo Mode the page stays
@@ -404,6 +414,7 @@ if (isset($_POST["update-verification"])) {
                     $verify_result = verifyBvnNin($bvn_nin, $type_str, $bank_code, $account_number, $get_logged_admin_details["firstname"], $get_logged_admin_details["lastname"], $vid, true);
                     if ($verify_result["status"] === "success") {
                         alterVendorTransaction($reference, "status", "1");
+                        $prev_kyc_status = (int)($get_logged_admin_details["kyc_status"] ?? 0);
                         if ($type_str === 'bvn') {
                             $update_fields = "bank_code='$bank_code', account_number='$account_number', bvn='$bvn_nin'";
                             if ($needs_bank_fields) {
@@ -412,7 +423,13 @@ if (isset($_POST["update-verification"])) {
                                 $update_fields = "bvn='$bvn_nin'";
                             }
                             mysqli_query($connection_server, "UPDATE sas_vendors SET $update_fields WHERE id='$vid'");
-                            if (function_exists('bc_vendor_kyc_refresh_status')) bc_vendor_kyc_refresh_status($vid);
+                            $new_vkyc_status = function_exists('bc_vendor_kyc_refresh_status') ? bc_vendor_kyc_refresh_status($vid) : $prev_kyc_status;
+                            if ($prev_kyc_status !== 1 && $new_vkyc_status === 1) {
+                                include_once(__DIR__ . "/../func/bc-compliance-notifications.php");
+                                if (function_exists('bc_compliance_notify_event')) {
+                                    bc_compliance_notify_event($connection_server, 'vendor_kyc_submitted', ['vendor_id' => (int)$vid, 'complete' => true]);
+                                }
+                            }
                             $json_response_array = array("desc" => "Admin BVN Verification Information Updated Successfully");
                             $json_response_encode = json_encode($json_response_array, true);
                         } else {
@@ -426,7 +443,13 @@ if (isset($_POST["update-verification"])) {
                                 $ba_part = (!empty($bank_code) && !empty($account_number)) ? ", bank_code='$bank_code', account_number='$account_number'" : "";
                                 mysqli_query($connection_server, "UPDATE sas_vendors SET nin='$bvn_nin'$ba_part WHERE id='$vid'");
                             }
-                            if (function_exists('bc_vendor_kyc_refresh_status')) bc_vendor_kyc_refresh_status($vid);
+                            $new_vkyc_status = function_exists('bc_vendor_kyc_refresh_status') ? bc_vendor_kyc_refresh_status($vid) : $prev_kyc_status;
+                            if ($prev_kyc_status !== 1 && $new_vkyc_status === 1) {
+                                include_once(__DIR__ . "/../func/bc-compliance-notifications.php");
+                                if (function_exists('bc_compliance_notify_event')) {
+                                    bc_compliance_notify_event($connection_server, 'vendor_kyc_submitted', ['vendor_id' => (int)$vid, 'complete' => true]);
+                                }
+                            }
                             $json_response_array = array("desc" => "Admin NIN Verification Information Updated Successfully");
                             $json_response_encode = json_encode($json_response_array, true);
                         }
@@ -469,49 +492,25 @@ if (isset($_POST["update-verification"])) {
     }
 
     $_SESSION["product_purchase_response"] = $json_response_array["desc"] ?? "Settings saved";
-    header("Location: " . $_SERVER["REQUEST_URI"]);
+    header("Location: AccountSettings.php#tab-kyc");
     exit();
 }
 
 // §29: admin Google Authenticator (TOTP) enrolment.
 
 // §33: enhanced vendor KYC — document submission for platform review.
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST) && empty($_FILES) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
-    $_SESSION["product_purchase_response"] = "Error: Your upload exceeded the server's maximum request size (" . ini_get('post_max_size') . "). Please upload smaller files or submit one document at a time.";
-    header("Location: AccountSettings.php#tab-kyc");
-    exit;
-}
-
 if (isset($_POST["upload-vendor-kyc-doc"])) {
     bc_validate_csrf();
     if (function_exists('bc_vendor_kyc_ensure_schema')) bc_vendor_kyc_ensure_schema();
     $vid = (int)$get_logged_admin_details["id"];
-    $vkyc_req_now = function_exists('bc_vendor_kyc_required_checks') ? bc_vendor_kyc_required_checks() : [];
-    $vkyc_pend_now = function_exists('bc_vendor_kyc_pending') ? bc_vendor_kyc_pending($get_logged_admin_details, $vkyc_req_now) : [];
-    $vkyc_manual_map = [
-        'govt_id'            => 'govt_id',
-        'liveliness_picture' => 'selfie',
-        'liveliness_video'   => 'liveliness_video',
-        'proof_of_address'   => 'proof_of_address',
-    ];
-    $vkyc_labels_map = [
-        'govt_id'            => 'Government ID',
-        'liveliness_picture' => 'Live photo',
-        'liveliness_video'   => 'Liveliness video',
-        'proof_of_address'   => 'Proof of address',
-    ];
-    $vkyc_skipped = [];
-    foreach ($vkyc_pend_now as $vchk) {
-        if (isset($vkyc_manual_map[$vchk]) && empty($_FILES[$vkyc_manual_map[$vchk]]['name'])) {
-            $vkyc_skipped[] = $vkyc_labels_map[$vchk] ?? $vchk;
-        }
+    // Allow incremental per-document saves and standalone KYB uploads (business_registration /
+    // beneficial_ownership) without failing if another document is uploaded separately;
+    // bc_vendor_kyc_refresh_status() enforces completeness before moving to Under review (1).
+    $doc_root = rtrim((string)($_SERVER['DOCUMENT_ROOT'] ?? ''), '/\\');
+    if ($doc_root === '') {
+        $doc_root = realpath(__DIR__ . '/..') ?: dirname(__DIR__);
     }
-    if (!empty($vkyc_skipped)) {
-        $_SESSION["product_purchase_response"] = "Error: All activated compliance checks are compulsory. Please complete and submit: " . implode(', ', $vkyc_skipped) . ".";
-        header("Location: AccountSettings.php#tab-kyc");
-        exit;
-    }
-    $upload_dir = rtrim($_SERVER['DOCUMENT_ROOT'], '/') . "/uploads/kyc-vendor/";
+    $upload_dir = $doc_root . "/uploads/kyc-vendor/";
     if (!is_dir($upload_dir)) @mkdir($upload_dir, 0755, true);
     $htaccess_file = $upload_dir . '.htaccess';
     if (is_dir($upload_dir) && !file_exists($htaccess_file)) {
@@ -630,10 +629,12 @@ if (isset($_POST["upload-vendor-kyc-doc"])) {
         } else {
             $fresh = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vid' LIMIT 1")) ?: [];
             $pending = function_exists('bc_vendor_kyc_pending') ? bc_vendor_kyc_pending($fresh) : [];
-            $labels = ['bvn' => 'BVN', 'nin' => 'NIN', 'govt_id' => 'Government ID', 'liveliness_picture' => 'Live photo', 'liveliness_video' => 'Liveliness video', 'proof_of_address' => 'Proof of address'];
+            $labels = ['bvn' => 'BVN', 'nin' => 'NIN', 'govt_id' => 'Government ID', 'selfie' => 'Live photo', 'liveliness_picture' => 'Live photo', 'liveliness_video' => 'Liveliness video', 'proof_of_address' => 'Proof of address', 'business_registration' => 'Business registration / CAC', 'beneficial_ownership' => 'Beneficial ownership'];
             $names = array_map(function ($c) use ($labels) { return $labels[$c] ?? $c; }, $pending);
             $pending_txt = implode(', ', $names);
-            $_SESSION["product_purchase_response"] = "Documents saved. Still needed before review: " . $pending_txt . ".";
+            $_SESSION["product_purchase_response"] = $pending_txt !== ''
+                ? ("Documents saved. Still needed before review: " . $pending_txt . ".")
+                : "Documents saved for compliance review.";
             bc_compliance_notify_event($connection_server, 'vendor_kyc_submitted', [
                 'vendor_id'       => (int)$vid,
                 'complete'        => false,
@@ -2053,10 +2054,16 @@ bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_tit
                             $vkyc_badges = [0 => 'secondary', 1 => 'warning', 2 => 'success', 3 => 'danger'];
                             $vkyc_required = function_exists('bc_vendor_kyc_required_checks') ? bc_vendor_kyc_required_checks() : [];
                             $vkyc_pending = function_exists('bc_vendor_kyc_pending') ? bc_vendor_kyc_pending($get_logged_admin_details, $vkyc_required) : [];
-                            $vkyc_check_labels = ['bvn' => 'BVN', 'nin' => 'NIN', 'govt_id' => 'Government ID', 'liveliness_picture' => 'Live photo (selfie)', 'liveliness_video' => 'Liveliness video', 'proof_of_address' => 'Proof of address'];
+                            $vkyc_check_labels = ['bvn' => 'BVN', 'nin' => 'NIN', 'govt_id' => 'Government ID', 'selfie' => 'Live photo (selfie)', 'liveliness_picture' => 'Live photo (selfie)', 'liveliness_video' => 'Liveliness video', 'proof_of_address' => 'Proof of address', 'business_registration' => 'KYB: Business registration / CAC', 'beneficial_ownership' => 'KYB: Beneficial ownership'];
                             $vkyc_docs = [];
+                            $vkyc_uploaded_types = [];
                             $vkyc_dq = mysqli_query($connection_server, "SELECT * FROM sas_vendor_kyc_documents WHERE vendor_id='" . (int)$get_logged_admin_details['id'] . "' ORDER BY submitted_at DESC");
-                            while ($vkyc_dq && ($vkyc_dr = mysqli_fetch_assoc($vkyc_dq))) $vkyc_docs[] = $vkyc_dr;
+                            while ($vkyc_dq && ($vkyc_dr = mysqli_fetch_assoc($vkyc_dq))) {
+                                $vkyc_docs[] = $vkyc_dr;
+                                if (in_array((string)($vkyc_dr['status'] ?? ''), ['pending', 'approved'], true)) {
+                                    $vkyc_uploaded_types[(string)$vkyc_dr['doc_type']] = true;
+                                }
+                            }
                             ?>
                             <hr class="my-4">
                             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
@@ -2080,37 +2087,41 @@ bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_tit
                                 <?php endforeach; ?>
                             </ul>
                             <?php endif; ?>
-                            <form method="post" enctype="multipart/form-data" data-kyc-wizard="vendor-kyc"><?php echo bc_csrf_field(); ?>
+                            <form method="post" enctype="multipart/form-data" data-kyc-wizard="vendor-kyc" novalidate><?php echo bc_csrf_field(); ?>
                                 <?php
                                     $v_req_govt_id = in_array('govt_id', $vkyc_pending, true);
                                     $v_req_selfie  = in_array('liveliness_picture', $vkyc_pending, true);
                                     $v_req_poa     = in_array('proof_of_address', $vkyc_pending, true);
                                     $v_req_video   = in_array('liveliness_video', $vkyc_pending, true);
+                                    $v_done_govt_id = !empty($vkyc_uploaded_types['govt_id']);
+                                    $v_done_selfie  = !empty($vkyc_uploaded_types['selfie']) || !empty($vkyc_uploaded_types['liveliness_picture']);
+                                    $v_done_poa     = !empty($vkyc_uploaded_types['proof_of_address']);
+                                    $v_done_video   = !empty($vkyc_uploaded_types['liveliness_video']);
                                     $GLOBALS['bc_live_capture_required_fields'] = [
                                         'selfie'           => $v_req_selfie,
                                         'liveliness_video' => $v_req_video,
                                     ];
                                 ?>
-                                <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="govt_id" data-step-label="Government ID">
-                                    <label class="form-label small fw-bold">Government ID (photo or PDF, max 8 MB)<?php echo $v_req_govt_id ? ' <span class="text-danger">*</span>' : ''; ?></label>
-                                    <input type="file" name="govt_id" accept="image/*,application/pdf" class="form-control rounded-3"<?php echo $v_req_govt_id ? ' required data-kyc-required="1"' : ''; ?>>
+                                <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="govt_id" data-step-label="Government ID" data-step-done="<?php echo $v_done_govt_id ? '1' : '0'; ?>">
+                                    <label class="form-label small fw-bold">Government ID (photo or PDF, max 8 MB)<?php echo $v_done_govt_id ? ' <span class="badge bg-success ms-1">Uploaded</span>' : ($v_req_govt_id ? ' <span class="text-danger">*</span>' : ''); ?></label>
+                                    <input type="file" name="govt_id" accept="image/*,application/pdf" class="form-control rounded-3"<?php echo $v_req_govt_id ? ' data-kyc-required="1"' : ''; ?>>
                                 </div>
-                                <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="selfie" data-step-label="Live Selfie (Auto)">
-                                    <label class="form-label small fw-bold">Live Photo / Selfie (auto-captures when face is clear, max 512 KB)<?php echo $v_req_selfie ? ' <span class="text-danger">*</span>' : ''; ?></label>
+                                <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="selfie" data-step-label="Live Selfie (Auto)" data-step-done="<?php echo $v_done_selfie ? '1' : '0'; ?>">
+                                    <label class="form-label small fw-bold">Live Photo / Selfie (auto-captures when face is clear, max 512 KB)<?php echo $v_done_selfie ? ' <span class="badge bg-success ms-1">Uploaded</span>' : ($v_req_selfie ? ' <span class="text-danger">*</span>' : ''); ?></label>
                                     <?php bc_live_capture_widget('selfie'); ?>
                                 </div>
-                                <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="proof_of_address" data-step-label="Proof of Address">
-                                    <label class="form-label small fw-bold">Proof of Address (photo or PDF, max 8 MB)<?php echo $v_req_poa ? ' <span class="text-danger">*</span>' : ''; ?></label>
-                                    <input type="file" name="proof_of_address" accept="image/*,application/pdf" class="form-control rounded-3"<?php echo $v_req_poa ? ' required data-kyc-required="1"' : ''; ?>>
+                                <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="proof_of_address" data-step-label="Proof of Address" data-step-done="<?php echo $v_done_poa ? '1' : '0'; ?>">
+                                    <label class="form-label small fw-bold">Proof of Address (photo or PDF, max 8 MB)<?php echo $v_done_poa ? ' <span class="badge bg-success ms-1">Uploaded</span>' : ($v_req_poa ? ' <span class="text-danger">*</span>' : ''); ?></label>
+                                    <input type="file" name="proof_of_address" accept="image/*,application/pdf" class="form-control rounded-3"<?php echo $v_req_poa ? ' data-kyc-required="1"' : ''; ?>>
                                 </div>
-                                <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="liveliness_video" data-step-label="Live Video (Say HI)">
-                                    <label class="form-label small fw-bold">Live Video — look at camera and say &ldquo;HI&rdquo; (max 3 MB)<?php echo $v_req_video ? ' <span class="text-danger">*</span>' : ''; ?></label>
+                                <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="liveliness_video" data-step-label="Live Video (Say HI)" data-step-done="<?php echo $v_done_video ? '1' : '0'; ?>">
+                                    <label class="form-label small fw-bold">Live Video — look at camera and say &ldquo;HI&rdquo; (max 3 MB)<?php echo $v_done_video ? ' <span class="badge bg-success ms-1">Uploaded</span>' : ($v_req_video ? ' <span class="text-danger">*</span>' : ''); ?></label>
                                     <?php bc_live_capture_widget('liveliness_video', true); ?>
                                 </div>
-                                <div class="mt-3"><label class="form-label">KYB: Business registration / CAC (image or PDF, max 8 MB)</label><input type="file" name="business_registration" accept="image/*,application/pdf" class="form-control"></div>
-                                <div class="mt-3"><label class="form-label">KYB: Beneficial ownership document (image or PDF, max 8 MB)</label><input type="file" name="beneficial_ownership" accept="image/*,application/pdf" class="form-control"></div>
+                                <div class="mt-3"><label class="form-label">KYB: Business registration / CAC (image or PDF, max 8 MB)<?php echo !empty($vkyc_uploaded_types['business_registration']) ? ' <span class="badge bg-success ms-1">Uploaded</span>' : ''; ?></label><input type="file" name="business_registration" accept="image/*,application/pdf" class="form-control"></div>
+                                <div class="mt-3"><label class="form-label">KYB: Beneficial ownership document (image or PDF, max 8 MB)<?php echo !empty($vkyc_uploaded_types['beneficial_ownership']) ? ' <span class="badge bg-success ms-1">Uploaded</span>' : ''; ?></label><input type="file" name="beneficial_ownership" accept="image/*,application/pdf" class="form-control"></div>
                                 <p class="small text-muted">Business evidence is reviewed by platform compliance. Uploading does not prove registration or grant financial product eligibility.</p>
-                                <button name="upload-vendor-kyc-doc" class="btn btn-outline-primary px-5 rounded-pill fw-bold mt-3">Upload Documents</button>
+                                <button type="submit" name="upload-vendor-kyc-doc" value="1" class="btn btn-outline-primary px-5 rounded-pill fw-bold mt-3">Upload Documents</button>
                             </form>
                             <script src="../asset/bc-kyc-wizard.js" defer></script>
                             <?php if ($vkyc_docs): ?>
@@ -2514,4 +2525,16 @@ bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_tit
 
 
 
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    function activateHashTab() {
+        var h = window.location.hash;
+        if (!h || h.indexOf('#tab-') !== 0) return;
+        var btn = document.querySelector('#v-pills-tab [data-bs-target="' + h + '"]');
+        if (btn) btn.click();
+    }
+    activateHashTab();
+    window.addEventListener('hashchange', activateHashTab);
+});
+</script>
 <?php bc_adm_foot(array("area" => "admin")); ?>

@@ -862,9 +862,12 @@ if (!function_exists('bc_vendor_kyc_pending')) {
                 case 'bvn': if (empty($vendor_row['bvn'])) $pending[] = $check; break;
                 case 'nin': if (empty($vendor_row['nin'])) $pending[] = $check; break;
                 case 'govt_id': if (empty($docs['govt_id'])) $pending[] = $check; break;
+                case 'selfie':
                 case 'liveliness_picture': if (empty($docs['selfie']) && empty($docs['liveliness_picture'])) $pending[] = $check; break;
                 case 'liveliness_video': if (empty($docs['liveliness_video'])) $pending[] = $check; break;
                 case 'proof_of_address': if (empty($docs['proof_of_address'])) $pending[] = $check; break;
+                case 'business_registration': if (empty($docs['business_registration'])) $pending[] = $check; break;
+                case 'beneficial_ownership': if (empty($docs['beneficial_ownership'])) $pending[] = $check; break;
                 default: $pending[] = $check;
             }
         }
@@ -875,7 +878,8 @@ if (!function_exists('bc_vendor_kyc_pending')) {
 if (!function_exists('bc_vendor_kyc_refresh_status')) {
     /**
      * Move a vendor into the review queue (kyc_status 1) once every required
-     * item has been provided. Never approves (2) and never demotes an
+     * item has been provided (or any compliance document has been uploaded when
+     * no specific rules are enabled). Never approves (2) and never demotes an
      * already-verified vendor. Returns the resulting status.
      */
     function bc_vendor_kyc_refresh_status($vendor_id) {
@@ -889,7 +893,14 @@ if (!function_exists('bc_vendor_kyc_refresh_status')) {
         $status = (int)($row['kyc_status'] ?? 0);
         if ($status === 2) return 2;
         $required = bc_vendor_kyc_required_checks();
-        if (!$required) return $status;
+        if (!$required) {
+            $has_doc_q = @mysqli_query($connection_server, "SELECT 1 FROM sas_vendor_kyc_documents WHERE vendor_id='$vendor_id' AND status IN ('pending','approved') LIMIT 1");
+            if ($has_doc_q && mysqli_num_rows($has_doc_q) > 0 && $status !== 1) {
+                @mysqli_query($connection_server, "UPDATE sas_vendors SET kyc_status=1, kyc_reject_reason=NULL WHERE id='$vendor_id'");
+                return 1;
+            }
+            return $status;
+        }
         if (bc_vendor_kyc_pending($row, $required) === [] && $status !== 1) {
             @mysqli_query($connection_server, "UPDATE sas_vendors SET kyc_status=1, kyc_reject_reason=NULL WHERE id='$vendor_id'");
             return 1;
