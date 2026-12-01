@@ -205,7 +205,7 @@ if (is_file(__DIR__ . '/func/bc-seo-head.php') && !empty($ctx['vendor_id']) && (
         <p class="small" id="sendStatus" role="status" aria-live="polite"></p>
         <p class="small" id="transferInfo" hidden="">Confirmed FX quotes, recipient checks, and settlement timelines are displayed in your verified <?php echo $site_e; ?> account before you send.</p>
       </div>
-      <div class="globe-box" id="homeGlobe"><canvas aria-label="Interactive transfer globe" role="img"></canvas><div class="globe-label glass" id="globeLabel"><svg class="flag"><use href="#fl-ng"/></svg> Lagos to <svg class="flag"><use href="#fl-gb"/></svg> London</div></div>
+      <div class="globe-box" id="homeGlobe"><canvas tabindex="0" aria-label="Rotating globe showing international transfer routes" role="img"></canvas><div class="globe-label glass" id="globeLabel"><svg class="flag"><use href="#fl-ng"/></svg> Lagos to <svg class="flag"><use href="#fl-gb"/></svg> London</div><span class="globe-hint">Drag to spin the globe</span></div>
     </div>
   </section>
   <?php endif; ?>

@@ -1135,3 +1135,31 @@ footer .public-directory .public-directory__heading {
   border: 1px solid var(--rim, rgba(255,255,255,.18));
   color: var(--text, #FFFFFF);
 }
+
+/* Interactive 3D Meridian globe ball (synced with template-1 globe ball) */
+#homeGlobe canvas {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#homeGlobe canvas.is-dragging {
+  cursor: grabbing;
+}
+
+#homeGlobe .globe-label {
+  bottom: 26px;
+  z-index: 2;
+}
+
+#homeGlobe .globe-hint {
+  position: absolute;
+  bottom: 2px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text3, rgba(255, 255, 255, .66));
+  pointer-events: none;
+}
+
