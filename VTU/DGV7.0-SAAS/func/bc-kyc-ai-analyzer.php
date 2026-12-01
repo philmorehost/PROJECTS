@@ -426,7 +426,7 @@ if (!function_exists('bc_kyc_ai_analyze_video')) {
      */
     function bc_kyc_ai_analyze_video($video_path, $expected_name = '', $id_image_path = null, $selfie_path = null)
     {
-        $frames = bc_kyc_ai_extract_video_frames($video_path, 3);
+        $frames = bc_kyc_ai_extract_video_frames($video_path, 5);
 
         if (empty($frames)) {
             return [
@@ -470,6 +470,7 @@ if (!function_exists('bc_kyc_ai_analyze_video')) {
             . '  "face_detected": true/false, whether a clear human face is detected in the video frames,\n'
             . '  "face_consistent": true/false, whether the same person appears across all video frames,\n'
             . '  "movement_detected": true/false, whether natural head/expression/lip movement occurs between frames,\n'
+            . '  "mouth_opened": true/false, whether the applicant visibly opens their mouth across the video frames (as when saying the word "HI"),\n'
             . '  "face_matches_id": true/false/null, whether the face in the video frames matches the Government ID photo (null only if no ID photo was provided),\n'
             . '  "face_match_score": 0-100, biometric similarity between the live video face and the ID photo (0 if no ID photo),\n'
             . '  "is_live_video": true/false, whether this is a genuine live human video (not a still photo, screen replay, deepfake, or blank feed),\n'
@@ -575,6 +576,8 @@ if (!function_exists('bc_kyc_ai_rate_document')) {
                 $highlights[] = 'Video face match vs ID: ' . (int)$r['face_match_score'] . '%';
             }
             if (($r['movement_detected'] ?? true) === false) { $score = min($score, 45); if ($verdict === 'pass') $verdict = 'review'; $highlights[] = 'Minimal head/expression movement'; }
+            if (($r['mouth_opened'] ?? true) === false) { $score = min($score, 40); if ($verdict === 'pass') $verdict = 'review'; $highlights[] = 'Mouth opening ("HI" prompt) not clearly observed'; }
+            elseif (($r['mouth_opened'] ?? false) === true) { $highlights[] = 'Mouth opening ("HI" prompt) verified'; }
             if ($verdict === 'pass' && empty($highlights)) $highlights[] = 'Live video face & motion verified';
         } elseif ($kind === 'proof_of_address') {
             if (($r['is_valid_utility_bill'] ?? false) === false) { $score = min($score, 20); $verdict = 'fail'; $highlights[] = 'Not a valid utility bill or bank statement'; }
