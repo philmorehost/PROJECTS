@@ -77,6 +77,7 @@ $dateCases = array(
     '2026-10-01 12:00:00' => 'nigeria_independence',
     '2026-11-08 12:00:00' => 'diwali',
     '2026-11-18 12:00:00' => 'thanksgiving',
+    '2026-11-23 23:59:59' => 'thanksgiving',       // Thanksgiving hands off cleanly right before Nov 24 Christmas
 );
 foreach ($dateCases as $dt => $expectedSlug) {
     $res = bc_festive_resolve_active(strtotime($dt));
@@ -86,7 +87,6 @@ foreach ($dateCases as $dt => $expectedSlug) {
 // Boundary dates that must NOT activate removed or out-of-window festivals
 $inactiveDates = array(
     '2025-01-29 12:00:00' => 'former lunar_new_year date stays inactive',
-    '2026-11-23 23:59:59' => 'before Nov 24 is not Christmas',
     '2026-12-27 09:00:00' => 'Dec 27 is after Christmas and before Jan 1 New Year',
     '2026-12-31 23:59:59' => 'Dec 31 23:59:59 is before New Year 00:00:01',
     '2027-01-01 00:00:00' => 'Jan 1 00:00:00 is one second before 00:00:01 start',
