@@ -1396,7 +1396,7 @@ if (!function_exists('bc_festive_render_ny_garland')) {
      * Render the 18-country draped flag light garland shared across all 3 New Year designs.
      */
     function bc_festive_render_ny_garland($wire_id = 'bcnyWireGlow', $wire_stroke = 'rgba(255, 255, 255, 0.52)', $cap_class = 'ornament-cap--silver') {
-        $flags = bc_festive_countries_data();
+        $flags = bc_festive_xmas_flag_catalog();
         $top18 = $flags['top_18'];
         ob_start();
         ?>
