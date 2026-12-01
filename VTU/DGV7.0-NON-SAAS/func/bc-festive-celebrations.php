@@ -175,23 +175,23 @@ if (!function_exists('bc_festive_catalog')) {
                 'schedule_note' => 'Auto-activates Dec 27 – Jan 7',
                 'priority' => 92,
                 'particle' => 'fireworks',
-                'palette' => array('#1D4ED8', '#F59E0B', '#38BDF8'),
+                'palette' => array('#120954', '#5338D4', '#FFD875'),
                 'motifs' => array('sparkburst', 'compass', 'crown', 'diamond'),
                 'designs' => array(
                     'design_1' => array(
-                        'name' => 'Midnight Champagne Aurora & Star Orbit',
-                        'effect' => 'Sapphire Glow · Wave · Rolling Diamond Seals',
-                        'summary' => 'Deep midnight-gold silk wave crowned with 3D rotating champagne starbursts.',
+                        'name' => 'Walking Into the New Year — Horizon Highway, Ribbon & Fireworks',
+                        'effect' => 'Horizon Highway & Walker · Automated Outgoing ↔ Incoming Year Loop · 18-Flag Garland · Fireworks',
+                        'summary' => 'Perspective golden horizon highway with walking silhouette, sweeping golden ribbon, automated outgoing-to-incoming year loop, party-hat Spark mascot, 18 country flag lights, and fireworks.',
                     ),
                     'design_2' => array(
-                        'name' => 'Skyline Countdown Lanterns & Gold Sparks',
-                        'effect' => 'Swaying Glass Orbs · Rising Gold Sparkfall',
-                        'summary' => 'Suspended prism countdown lanterns floating above ascending champagne gold firework embers.',
+                        'name' => 'Egg Hatch Evolution — Outgoing Shell Shatters Into Incoming Year',
+                        'effect' => '3-Phase Egg Hatch Loop · Golden Crack Fissures · Shattered Shards · Crowned Spark & Fireworks',
+                        'summary' => 'Violet-gold porcelain egg embossed with the outgoing year wobbles, cracks with glowing fissures, and shatters to reveal the liquid-gold incoming year amidst fireworks and 18 country flag lights.',
                     ),
                     'design_3' => array(
-                        'name' => 'Celebration Firework Wave & Rolling Crests',
-                        'effect' => 'Spectrum Wave · Tumbling Prism Confetti',
-                        'summary' => 'Electric sky-blue & gold kinetic marquee rippling with celebratory starbursts.',
+                        'name' => 'Cinematic New Year — Monumental Watermark, Spark & Fireworks Finale',
+                        'effect' => 'Shimmering Year Watermark · 18-Flag Catenary Lights · Party-Hat Spark · Chrysanthemum Fireworks',
+                        'summary' => 'Royal indigo atmosphere with shimmering automated year watermark, 18 glowing country flag ornaments, party-hat Spark mascot, champagne bokeh, and continuous physics fireworks.',
                     ),
                 ),
             ),
@@ -1369,6 +1369,347 @@ if (!function_exists('bc_festive_render_christmas_layers')) {
     }
 }
 
+if (!function_exists('bc_festive_new_year_pair')) {
+    /**
+     * Compute automated [outgoing_year, incoming_year] for New Year celebrations.
+     * Jan 1–15 uses (year - 1) -> year; all other dates (including Dec 27–31) use year -> (year + 1).
+     * When $festival carries a resolved 'peak_ts' (Jan 1 of the target year), honor it directly.
+     */
+    function bc_festive_new_year_pair($festival = null, $timestamp = null) {
+        if (is_array($festival) && !empty($festival['peak_ts'])) {
+            $incoming = (int)date('Y', (int)$festival['peak_ts']);
+            return array($incoming - 1, $incoming);
+        }
+        $ts = ($timestamp !== null) ? (int)$timestamp : time();
+        $y = (int)date('Y', $ts);
+        $m = (int)date('n', $ts);
+        $d = (int)date('j', $ts);
+        if ($m === 1 && $d <= 15) {
+            return array($y - 1, $y);
+        }
+        return array($y, $y + 1);
+    }
+}
+
+if (!function_exists('bc_festive_render_ny_garland')) {
+    /**
+     * Render the 18-country draped flag light garland shared across all 3 New Year designs.
+     */
+    function bc_festive_render_ny_garland($wire_id = 'bcnyWireGlow', $wire_stroke = 'rgba(255, 255, 255, 0.52)', $cap_class = 'ornament-cap--silver') {
+        $flags = bc_festive_xmas_flag_catalog();
+        $top18 = $flags['top_18'];
+        ob_start();
+        ?>
+        <div class="bc-xmas3-garland bc-ny-garland" aria-label="Global New Year Country Flag Lights">
+            <svg class="bc-xmas-wire-svg" viewBox="0 0 1440 86" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                    <filter id="<?php echo bc_festive_e($wire_id); ?>" x="-10%" y="-20%" width="120%" height="140%">
+                        <feGaussianBlur stdDeviation="2.2" result="blur"/>
+                        <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                    </filter>
+                </defs>
+                <path d="M 0 10 Q 120 62, 240 10 Q 360 62, 480 10 Q 600 62, 720 10 Q 840 62, 960 10 Q 1080 62, 1200 10 Q 1320 62, 1440 10"
+                      fill="none" stroke="<?php echo bc_festive_e($wire_stroke); ?>" stroke-width="1.6"
+                      filter="url(#<?php echo bc_festive_e($wire_id); ?>)"/>
+            </svg>
+            <div class="bc-xmas3-layer" data-bcny-flag-layer="top18">
+                <?php $cnt18 = count($top18); foreach ($top18 as $idx => $c):
+                    $norm = ($idx + 0.5) / $cnt18;
+                    $phase = fmod($norm * 6, 1.0);
+                    $y_px = 10 + sin($phase * M_PI) * 26;
+                ?>
+                <div class="ornament-node" data-bcny-idx="<?php echo $idx; ?>"
+                     style="left:<?php echo number_format($norm * 100, 2); ?>%;top:<?php echo number_format($y_px - 1, 2); ?>px;--cycle-dur:4.2s;--cycle-delay:<?php echo number_format(-($idx * 0.36), 2); ?>s;--sway-dur:<?php echo number_format(4.2 + ($idx % 4) * 0.55, 2); ?>s;--sway-delay:<?php echo number_format(-($idx * 0.4), 2); ?>s;">
+                    <span class="ornament-cap <?php echo bc_festive_e($cap_class); ?>"></span>
+                    <span class="ornament-bulb"><?php echo $c['svg']; ?></span>
+                    <span class="ornament-tooltip tooltip-bottom"><?php echo bc_festive_e($c['code'] . ' • ' . $c['name']); ?></span>
+                </div>
+                <?php endforeach; ?>
+            </div>
+        </div>
+        <?php
+        return ob_get_clean();
+    }
+}
+
+if (!function_exists('bc_festive_render_ny_spark')) {
+    /**
+     * Render the floating Spark Star Mascot for New Year designs ('party_hat' or 'crown').
+     */
+    function bc_festive_render_ny_spark($hat_type, $uid, $bubble_html) {
+        $is_crown = ($hat_type === 'crown');
+        ob_start();
+        ?>
+        <aside class="bc-xmas3-mascot bc-ny-mascot" data-bcny-mascot="1" aria-label="Floating Spark Star Mascot">
+            <button type="button" class="bc-xmas1-santa-close" data-bcny-close-mascot="1" aria-label="Close Spark Mascot" title="Hide Spark">&#10005;</button>
+            <div class="animate-mascot bc-xmas3-mascot-wrap">
+                <div class="bc-xmas3-star">
+                    <svg viewBox="0 0 140 140" aria-hidden="true">
+                        <defs>
+                            <radialGradient id="<?php echo bc_festive_e($uid); ?>StarBody" cx="45%" cy="40%" r="60%">
+                                <stop offset="0%" stop-color="#ffe299"/>
+                                <stop offset="45%" stop-color="#c4a7ff"/>
+                                <stop offset="100%" stop-color="#6e54e8"/>
+                            </radialGradient>
+                            <linearGradient id="<?php echo bc_festive_e($uid); ?>HeadgearGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#fde68a"/>
+                                <stop offset="50%" stop-color="#f59e0b"/>
+                                <stop offset="100%" stop-color="#92400e"/>
+                            </linearGradient>
+                            <linearGradient id="<?php echo bc_festive_e($uid); ?>PartyHatGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#fde047"/>
+                                <stop offset="45%" stop-color="#7c5cf6"/>
+                                <stop offset="100%" stop-color="#3b20b8"/>
+                            </linearGradient>
+                        </defs>
+                        <path d="M70 22 L84 52 L117 56 L92 79 L99 112 L70 95 L41 112 L48 79 L23 56 L56 52 Z"
+                              fill="url(#<?php echo bc_festive_e($uid); ?>StarBody)" stroke="rgba(255,255,255,0.55)" stroke-width="2" stroke-linejoin="round"/>
+                        <circle cx="60" cy="69" r="3.2" fill="#1e1266"/><circle cx="80" cy="69" r="3.2" fill="#1e1266"/>
+                        <circle cx="61" cy="68" r="1" fill="#ffffff"/><circle cx="81" cy="68" r="1" fill="#ffffff"/>
+                        <ellipse cx="53" cy="75" rx="4.5" ry="2.6" fill="#ff8fab" opacity="0.72"/>
+                        <ellipse cx="87" cy="75" rx="4.5" ry="2.6" fill="#ff8fab" opacity="0.72"/>
+                        <path d="M66 75 Q70 79 74 75" fill="none" stroke="#1e1266" stroke-width="2.2" stroke-linecap="round"/>
+                        <?php if ($is_crown): ?>
+                            <path d="M52 38 L56 20 L65 29 L70 16 L75 29 L84 20 L88 38 Z"
+                                  fill="url(#<?php echo bc_festive_e($uid); ?>HeadgearGrad)" stroke="#fef9c3" stroke-width="1.3" stroke-linejoin="round"/>
+                            <circle cx="56" cy="19" r="2.2" fill="#fde047"/>
+                            <circle cx="70" cy="15" r="2.6" fill="#fb7185"/>
+                            <circle cx="84" cy="19" r="2.2" fill="#fde047"/>
+                            <circle cx="70" cy="31" r="2.2" fill="#a855f7"/>
+                        <?php else: ?>
+                            <path d="M53 38 L72 9 L87 38 Z"
+                                  fill="url(#<?php echo bc_festive_e($uid); ?>PartyHatGrad)" stroke="#fde68a" stroke-width="1.4" stroke-linejoin="round"/>
+                            <path d="M58 30 L80 24" stroke="#fde047" stroke-width="2.2" stroke-linecap="round" opacity="0.85"/>
+                            <rect x="51" y="35" width="38" height="6.5" rx="3.2" fill="#fde68a"/>
+                            <circle cx="72" cy="8" r="4.5" fill="#fef08a"/>
+                        <?php endif; ?>
+                        <path d="M26 76 Q10 92 -8 84" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="1.5"/>
+                        <circle cx="16" cy="84" r="3.5" fill="#fde047"/>
+                        <circle cx="4" cy="87" r="3.5" fill="#c084fc"/>
+                        <circle cx="-8" cy="84" r="3.5" fill="#f472b6"/>
+                    </svg>
+                </div>
+                <div class="bc-xmas3-bubble bc-ny-bubble" data-bcny-bubble="1">
+                    <?php echo $bubble_html; ?>
+                </div>
+            </div>
+        </aside>
+        <?php
+        return ob_get_clean();
+    }
+}
+
+if (!function_exists('bc_festive_render_new_year_layers')) {
+    /**
+     * Render all 3 bespoke New Year Celebration designs:
+     *   - design_1: Walking Into the New Year (Horizon highway, silhouette walker, sweeping gold ribbon, fireworks, 18-flag garland, party-hat Spark)
+     *   - design_2: Outgoing -> Incoming Egg Hatch Evolution (Wobble -> Crack -> Shatter & Shards -> Liberated Gold Year, crowned Spark, 18-flag garland, fireworks)
+     *   - design_3: Midnight New Year Celebration (Monumental Year Watermark, Fireworks & Bokeh, 18-flag garland, party-hat Spark)
+     */
+    function bc_festive_render_new_year_layers($festival, $design, $mode, $outgoing, $incoming) {
+        $headline = $festival['headline'] ?? ('Happy New Year ' . $incoming);
+        $subline = $festival['subline'] ?? '';
+        $out_s = (string)$outgoing;
+        $in_s = (string)$incoming;
+
+        ob_start();
+        if ($design === 'design_1'):
+            // DESIGN 1: Walking Into the New Year — Horizon Highway, Walker, Ribbon, Fireworks & 18-Flag Garland
+            ?>
+            <div class="bc-ny1-sky-backdrop" aria-hidden="true"></div>
+            <?php echo bc_festive_render_ny_garland('bcny1WireGlow', 'rgba(255, 224, 130, 0.56)', 'ornament-cap--gold'); ?>
+
+            <div class="bc-ny1-arrival-banner" data-bcny-arrival="1" aria-live="polite">
+                <div class="bc-ny1-arrival-kicker">&#10022; NEW YEAR CELEBRATION · <span data-bcny-year-pair="1"><?php echo bc_festive_e($out_s . ' → ' . $in_s); ?></span> &#10022;</div>
+                <div class="bc-ny1-arrival-title" data-bcny-arrival-title="1">Happy New Year <?php echo bc_festive_e($in_s); ?>!</div>
+            </div>
+
+            <?php echo bc_festive_render_ny_spark(
+                'party_hat',
+                'bcny1Spark',
+                '<strong>Hi, I’m Spark!</strong> Walking from ' . bc_festive_e($out_s) . ' into <span class="bc-ny-gold-txt">' . bc_festive_e($in_s) . '</span>!'
+            ); ?>
+
+            <div class="bc-festive-hud bc-xmas-hud bc-ny-hud">
+                <div class="bc-festive-pill bc-xmas-pill bc-ny-pill" title="<?php echo bc_festive_e($subline); ?>">
+                    <span class="bc-xmas-dot bc-ny-dot" aria-hidden="true"></span>
+                    <span class="bc-festive-pill-copy">
+                        <strong class="bc-festive-pill-title" data-bcny-hud-title="1"><?php echo bc_festive_e($out_s . ' → ' . $in_s); ?> · Walking Into the New Year</strong>
+                        <span class="bc-festive-pill-meta" data-bcny-hud-status="1">Stepping along the golden horizon…</span>
+                    </span>
+                    <div class="bc-xmas-actions">
+                        <button type="button" class="bc-xmas-btn" data-bcny-replay="1">Replay Walk &#8635;</button>
+                        <button type="button" class="bc-xmas-btn" data-bcny-celebrate="1">Celebrate <?php echo bc_festive_e($in_s); ?> &#10022;</button>
+                        <button type="button" class="bc-xmas-btn" data-bcny-fireworks="1">Fireworks</button>
+                        <button type="button" class="bc-xmas-btn" data-bcny-cycle-wave="1">Flags: Twinkle Wave</button>
+                        <button type="button" class="bc-xmas-btn" data-bcny-toggle-mascot="1">Hide Spark</button>
+                        <button type="button" class="bc-xmas-btn" data-bcny-toggle-dim="1">Dim Glow</button>
+                    </div>
+                    <?php if ($mode !== 'preview'): ?>
+                        <button type="button" class="bc-festive-close" aria-label="Hide celebration banner" data-bc-festive-close="1">&times;</button>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <?php
+        elseif ($design === 'design_2'):
+            // DESIGN 2: Outgoing -> Incoming Egg Hatch Evolution
+            ?>
+            <div class="bc-xmas3-blooms bc-ny2-blooms" aria-hidden="true">
+                <span class="ambient-bloom bloom-1"></span>
+                <span class="ambient-bloom bloom-2"></span>
+                <span class="ambient-bloom bloom-3"></span>
+            </div>
+
+            <div class="bc-ny2-watermark" data-bcny-watermark="1" aria-hidden="true"><?php echo bc_festive_e($in_s); ?></div>
+
+            <?php echo bc_festive_render_ny_garland('bcny2WireGlow', 'rgba(255, 224, 130, 0.56)', 'ornament-cap--gold'); ?>
+
+            <section class="bc-ny2-egg-stage phase-wobble" data-bcny-egg-stage="1" aria-label="New Year Egg Hatch Evolution">
+                <?php if ($mode !== 'preview'): ?>
+                    <button type="button" class="bc-xmas1-santa-close bc-ny2-egg-close" data-bcny-close-egg="1" aria-label="Hide Egg Evolution" title="Hide Egg">&#10005;</button>
+                <?php endif; ?>
+                <div class="bc-ny2-phase-badge" data-bcny-phase-badge="1">
+                    <span class="bc-ny2-phase-dot" aria-hidden="true"></span>
+                    <span data-bcny-phase-text="1"><?php echo bc_festive_e($out_s); ?> Ready to Evolve…</span>
+                </div>
+
+                <div class="bc-ny2-egg-wrapper" data-bcny-egg-trigger="1" role="button" tabindex="0" title="Click to Crack &amp; Hatch <?php echo bc_festive_e($in_s); ?>">
+                    <div class="bc-ny2-halo" aria-hidden="true"></div>
+                    <div class="bc-ny2-shockwave" aria-hidden="true"></div>
+
+                    <svg class="bc-ny2-egg-svg" viewBox="0 0 280 350" aria-hidden="true">
+                        <defs>
+                            <radialGradient id="bcny2EggShell" cx="38%" cy="32%" r="72%">
+                                <stop offset="0%" stop-color="#f3e8ff"/>
+                                <stop offset="32%" stop-color="#c4b5fd"/>
+                                <stop offset="68%" stop-color="#6d4aff"/>
+                                <stop offset="100%" stop-color="#22106e"/>
+                            </radialGradient>
+                            <linearGradient id="bcny2EggGold" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#fffbeb"/>
+                                <stop offset="35%" stop-color="#fde047"/>
+                                <stop offset="70%" stop-color="#d97706"/>
+                                <stop offset="100%" stop-color="#fef08a"/>
+                            </linearGradient>
+                            <filter id="bcny2CrackGlow" x="-30%" y="-30%" width="160%" height="160%">
+                                <feGaussianBlur stdDeviation="4" result="blur"/>
+                                <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                            </filter>
+                            <clipPath id="bcny2TopClip">
+                                <polygon points="0,0 280,0 280,175 245,164 210,188 175,162 140,192 105,164 70,186 35,165 0,175"/>
+                            </clipPath>
+                            <clipPath id="bcny2BotClip">
+                                <polygon points="0,350 280,350 280,175 245,164 210,188 175,162 140,192 105,164 70,186 35,165 0,175"/>
+                            </clipPath>
+                        </defs>
+
+                        <ellipse class="bc-ny2-egg-shadow" cx="140" cy="332" rx="76" ry="11" fill="rgba(10, 5, 42, 0.58)"/>
+
+                        <g class="bc-ny2-egg-top" clip-path="url(#bcny2TopClip)">
+                            <path d="M 140 22 C 208 22, 248 122, 248 202 C 248 278, 200 322, 140 322 C 80 322, 32 278, 32 202 C 32 122, 72 22, 140 22 Z"
+                                  fill="url(#bcny2EggShell)" stroke="rgba(255,232,163,0.55)" stroke-width="2.2"/>
+                            <path d="M 60 118 Q 140 152 220 118" fill="none" stroke="url(#bcny2EggGold)" stroke-width="3.2" opacity="0.88"/>
+                            <path d="M 88 74 Q 140 94 192 74" fill="none" stroke="url(#bcny2EggGold)" stroke-width="1.8" stroke-dasharray="4 6" opacity="0.72"/>
+                            <text x="140" y="196" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="48" font-weight="900" letter-spacing="4" fill="url(#bcny2EggGold)" stroke="rgba(22,11,79,0.75)" stroke-width="1.4"><?php echo bc_festive_e($out_s); ?></text>
+                            <ellipse cx="96" cy="96" rx="18" ry="38" transform="rotate(-18 96 96)" fill="rgba(255,255,255,0.28)"/>
+                        </g>
+
+                        <g class="bc-ny2-egg-bottom" clip-path="url(#bcny2BotClip)">
+                            <path d="M 140 22 C 208 22, 248 122, 248 202 C 248 278, 200 322, 140 322 C 80 322, 32 278, 32 202 C 32 122, 72 22, 140 22 Z"
+                                  fill="url(#bcny2EggShell)" stroke="rgba(255,232,163,0.55)" stroke-width="2.2"/>
+                            <path d="M 48 236 Q 140 274 232 236" fill="none" stroke="url(#bcny2EggGold)" stroke-width="3.2" opacity="0.88"/>
+                            <path d="M 74 278 Q 140 302 206 278" fill="none" stroke="url(#bcny2EggGold)" stroke-width="1.8" stroke-dasharray="4 6" opacity="0.72"/>
+                            <text x="140" y="196" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="48" font-weight="900" letter-spacing="4" fill="url(#bcny2EggGold)" stroke="rgba(22,11,79,0.75)" stroke-width="1.4"><?php echo bc_festive_e($out_s); ?></text>
+                        </g>
+
+                        <g class="bc-ny2-egg-cracks" filter="url(#bcny2CrackGlow)">
+                            <polyline points="32,175 70,186 105,164 140,192 175,162 210,188 245,164 248,175"
+                                      fill="none" stroke="#fef08a" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+                            <polyline points="140,192 128,236 146,262" fill="none" stroke="#fde047" stroke-width="2.4" stroke-linecap="round"/>
+                            <polyline points="140,192 158,136 142,102" fill="none" stroke="#fde047" stroke-width="2.4" stroke-linecap="round"/>
+                        </g>
+                    </svg>
+
+                    <div class="bc-ny2-year-reveal" aria-live="polite">
+                        <span class="bc-ny2-reveal-pill">&#10022; HAPPY NEW YEAR &#10022;</span>
+                        <span class="bc-ny2-reveal-year" data-bcny-incoming-year="1"><?php echo bc_festive_e($in_s); ?></span>
+                    </div>
+                </div>
+            </section>
+
+            <?php echo bc_festive_render_ny_spark(
+                'crown',
+                'bcny2Spark',
+                '<strong>Hi, I’m Spark!</strong> ' . bc_festive_e($out_s) . ' is evolving into <span class="bc-ny-gold-txt">' . bc_festive_e($in_s) . '</span>!'
+            ); ?>
+
+            <div class="bc-festive-hud bc-xmas-hud bc-ny-hud">
+                <div class="bc-festive-pill bc-xmas-pill bc-ny-pill" title="<?php echo bc_festive_e($subline); ?>">
+                    <span class="bc-xmas-dot bc-ny-dot" aria-hidden="true"></span>
+                    <span class="bc-festive-pill-copy">
+                        <strong class="bc-festive-pill-title"><?php echo bc_festive_e($out_s . ' → ' . $in_s); ?> · Egg Hatch Evolution</strong>
+                        <span class="bc-festive-pill-meta" data-bcny-hud-status="1">Automated hatch &amp; rebirth loop</span>
+                    </span>
+                    <div class="bc-xmas-actions">
+                        <button type="button" class="bc-xmas-btn" data-bcny-crack="1">Crack Open <?php echo bc_festive_e($in_s); ?> &#10022;</button>
+                        <button type="button" class="bc-xmas-btn" data-bcny-replay-hatch="1">Replay Hatch &#8635;</button>
+                        <button type="button" class="bc-xmas-btn" data-bcny-fireworks="1">Fireworks</button>
+                        <button type="button" class="bc-xmas-btn" data-bcny-cycle-wave="1">Flags: Twinkle Wave</button>
+                        <button type="button" class="bc-xmas-btn" data-bcny-toggle-egg="1">Hide Egg</button>
+                        <button type="button" class="bc-xmas-btn" data-bcny-toggle-mascot="1">Hide Spark</button>
+                    </div>
+                    <?php if ($mode !== 'preview'): ?>
+                        <button type="button" class="bc-festive-close" aria-label="Hide celebration banner" data-bc-festive-close="1">&times;</button>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <?php
+        else:
+            // DESIGN 3: Monumental New Year Watermark, Fireworks, Champagne/Platinum/Violet Bokeh, 18-Flag Garland & Spark
+            ?>
+            <div class="bc-xmas3-blooms bc-ny3-blooms" aria-hidden="true">
+                <span class="ambient-bloom bloom-1"></span>
+                <span class="ambient-bloom bloom-2"></span>
+            </div>
+
+            <div class="bc-ny3-sky-stage" aria-hidden="true">
+                <div class="bc-ny3-watermark" data-bcny-sky-year="1"><?php echo bc_festive_e($in_s); ?></div>
+                <div class="bc-ny3-submark" data-bcny-sky-sub="1">HAPPY NEW YEAR · <?php echo bc_festive_e($out_s . ' → ' . $in_s); ?></div>
+            </div>
+
+            <?php echo bc_festive_render_ny_garland('bcny3WireGlow', 'rgba(255, 255, 255, 0.56)', 'ornament-cap--gold'); ?>
+
+            <?php echo bc_festive_render_ny_spark(
+                'party_hat',
+                'bcny3Spark',
+                '<strong>Hi, I’m Spark!</strong> Cheers from ' . bc_festive_e($out_s) . ' to <span class="bc-ny-gold-txt">' . bc_festive_e($in_s) . '</span>!'
+            ); ?>
+
+            <div class="bc-festive-hud bc-xmas-hud bc-ny-hud">
+                <div class="bc-festive-pill bc-xmas-pill bc-ny-pill" title="<?php echo bc_festive_e($subline); ?>">
+                    <span class="bc-xmas-dot bc-ny-dot" aria-hidden="true"></span>
+                    <span class="bc-festive-pill-copy">
+                        <strong class="bc-festive-pill-title"><?php echo bc_festive_e($headline); ?> · <?php echo bc_festive_e($out_s . ' ↔ ' . $in_s); ?></strong>
+                        <span class="bc-festive-pill-meta" data-bcny-hud-status="1">Midnight fireworks &amp; bokeh finale</span>
+                    </span>
+                    <div class="bc-xmas-actions">
+                        <button type="button" class="bc-xmas-btn" data-bcny-fireworks="1">Launch Fireworks &#10022;</button>
+                        <button type="button" class="bc-xmas-btn" data-bcny-midnight="1">Midnight <?php echo bc_festive_e($in_s); ?></button>
+                        <button type="button" class="bc-xmas-btn" data-bcny-cycle-wave="1">Flags: Twinkle Wave</button>
+                        <button type="button" class="bc-xmas-btn" data-bcny-toggle-mascot="1">Hide Spark</button>
+                        <button type="button" class="bc-xmas-btn" data-bcny-toggle-dim="1">Dim</button>
+                    </div>
+                    <?php if ($mode !== 'preview'): ?>
+                        <button type="button" class="bc-festive-close" aria-label="Hide celebration banner" data-bc-festive-close="1">&times;</button>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <?php
+        endif;
+        return ob_get_clean();
+    }
+}
+
 if (!function_exists('bc_festive_render_stage_markup')) {
     /**
      * Render the cinematic live-action stage markup for a given festival & design.
@@ -1392,6 +1733,18 @@ if (!function_exists('bc_festive_render_stage_markup')) {
         $subline = $festival['subline'] ?? ($festival['tagline'] ?? '');
         $region = $festival['region'] ?? 'Worldwide';
 
+        $ny_extra_attrs = '';
+        $ny_outgoing = null;
+        $ny_incoming = null;
+        if ($slug === 'new_year') {
+            list($ny_outgoing, $ny_incoming) = bc_festive_new_year_pair($festival);
+            $ny_extra_attrs = sprintf(
+                ' data-bc-ny-outgoing="%d" data-bc-ny-incoming="%d"',
+                (int)$ny_outgoing,
+                (int)$ny_incoming
+            );
+        }
+
         $style_vars = sprintf(
             '--bcf-c1:%s;--bcf-c2:%s;--bcf-c3:%s;',
             bc_festive_e($c1),
@@ -1402,7 +1755,7 @@ if (!function_exists('bc_festive_render_stage_markup')) {
         ob_start();
         if ($with_assets && !$assets_emitted) {
             $assets_emitted = true;
-            echo '<link rel="stylesheet" href="/asset/bc-festive-celebrations.css?v=3">' . "\n";
+            echo '<link rel="stylesheet" href="/asset/bc-festive-celebrations.css?v=4">' . "\n";
         }
         ?>
 <div class="bc-festive-stage bc-festive--<?php echo bc_festive_e($slug); ?> bc-festive--<?php echo bc_festive_e($design); ?> bc-festive-mode--<?php echo bc_festive_e($mode); ?>"
@@ -1411,7 +1764,7 @@ if (!function_exists('bc_festive_render_stage_markup')) {
      data-bc-particle="<?php echo bc_festive_e($particle); ?>"
      data-bc-c1="<?php echo bc_festive_e($c1); ?>"
      data-bc-c2="<?php echo bc_festive_e($c2); ?>"
-     data-bc-c3="<?php echo bc_festive_e($c3); ?>"
+     data-bc-c3="<?php echo bc_festive_e($c3); ?>"<?php echo $ny_extra_attrs; ?>
      style="<?php echo $style_vars; ?>"
      role="region"
      aria-label="<?php echo bc_festive_e($festival['name']); ?>">
@@ -1419,6 +1772,8 @@ if (!function_exists('bc_festive_render_stage_markup')) {
 
     <?php if ($slug === 'christmas'): ?>
         <?php echo bc_festive_render_christmas_layers($festival, $design, $mode); ?>
+    <?php elseif ($slug === 'new_year'): ?>
+        <?php echo bc_festive_render_new_year_layers($festival, $design, $mode, $ny_outgoing, $ny_incoming); ?>
     <?php else: ?>
         <?php if ($design === 'design_1'): ?>
             <div class="bc-festive-aurora" aria-hidden="true">
@@ -1484,7 +1839,7 @@ if (!function_exists('bc_festive_render_stage_markup')) {
             static $js_emitted = false;
             if (!$js_emitted) {
                 $js_emitted = true;
-                echo '<script src="/asset/bc-festive-celebrations.js?v=3" defer></script>' . "\n";
+                echo '<script src="/asset/bc-festive-celebrations.js?v=4" defer></script>' . "\n";
             }
         }
         return ob_get_clean();
@@ -1649,7 +2004,7 @@ if (!function_exists('bc_festive_render_control_page')) {
             $motif_svgs[$mk] = bc_festive_motif_svg($mk);
         }
         ?>
-        <link rel="stylesheet" href="../asset/bc-festive-celebrations.css?v=3">
+        <link rel="stylesheet" href="../asset/bc-festive-celebrations.css?v=4">
         <style>
             .bcf-admin-hero{background:linear-gradient(135deg,#0f172a,#1e293b);color:#fff;border-radius:20px;padding:24px;margin-bottom:20px;position:relative;overflow:hidden}
             .bcf-preview-shell{background:linear-gradient(160deg,#090d1f,#171336);border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:18px;margin-top:14px;overflow:hidden}
@@ -1844,8 +2199,13 @@ if (!function_exists('bc_festive_render_control_page')) {
             'design_2' => bc_festive_render_stage_markup($catalog['christmas'], 'design_2', 'preview', false),
             'design_3' => bc_festive_render_stage_markup($catalog['christmas'], 'design_3', 'preview', false),
         ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES); ?>;
+        window.BC_FESTIVE_NEW_YEAR_PREVIEWS = <?php echo json_encode(array(
+            'design_1' => bc_festive_render_stage_markup($catalog['new_year'], 'design_1', 'preview', false),
+            'design_2' => bc_festive_render_stage_markup($catalog['new_year'], 'design_2', 'preview', false),
+            'design_3' => bc_festive_render_stage_markup($catalog['new_year'], 'design_3', 'preview', false),
+        ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES); ?>;
         </script>
-        <script src="../asset/bc-festive-celebrations.js?v=3" defer></script>
+        <script src="../asset/bc-festive-celebrations.js?v=4" defer></script>
         <?php
     }
 }
