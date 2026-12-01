@@ -722,19 +722,19 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             $ins = $db->prepare("INSERT INTO security_device_sightings (device_hash, ip_address, subnet_pool, user_id, event_type, risk_weight, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
             $ins->execute([$device, $ip, $pool, $userId, substr($eventType, 0, 64), $weight, $now]);
 
-            // 1. Illegal / Critical exploit (weight >= 100) -> Instant IP + Device block
+            // 1. Illegal / Critical exploit (weight >= 100) -> Instant permanent IP + Device block
             if ($weight >= 100) {
                 $blockReason = $isIllegal ? ('[ILLEGAL] ' . $reason) : $reason;
                 payhub_create_security_block('ip', $ip, $blockReason, $weight, null, [$ip], $device);
                 payhub_create_security_block('device', $device, $blockReason . ' (Device Fingerprint)', $weight, null, [$ip], $device);
-            }
-
-            // 2. Single-IP cumulative risk score >= 100 in 30 minutes -> Auto-block IP
-            $ipStmt = $db->prepare("SELECT COALESCE(SUM(risk_weight), 0) FROM security_device_sightings WHERE ip_address = ? AND created_at >= ?");
-            $ipStmt->execute([$ip, $windowStart]);
-            $ipScore = (int)$ipStmt->fetchColumn();
-            if ($ipScore >= 100) {
-                payhub_create_security_block('ip', $ip, "Automated IP block: {$reason} (score {$ipScore})", $ipScore, 86400, [$ip], $device);
+            } else {
+                // 2. Single-IP cumulative risk score >= 100 in 30 minutes -> Auto-block IP
+                $ipStmt = $db->prepare("SELECT COALESCE(SUM(risk_weight), 0) FROM security_device_sightings WHERE ip_address = ? AND created_at >= ?");
+                $ipStmt->execute([$ip, $windowStart]);
+                $ipScore = (int)$ipStmt->fetchColumn();
+                if ($ipScore >= 100) {
+                    payhub_create_security_block('ip', $ip, "Automated IP block: {$reason} (score {$ipScore})", $ipScore, 86400, [$ip], $device);
+                }
             }
 
             // 3. Computer System Multi-IP Evasion Detection:
