@@ -123,8 +123,8 @@ fchk(strpos($html, 'bc-festive--design_2') !== false, 'selected design_2 class r
 fchk(strpos($html, 'bc-xmas2-top-garland') !== false && strpos($html, 'bc-xmas2-left-garland') !== false && strpos($html, 'bc-xmas2-right-garland') !== false, 'Christmas design_2 renders 3-sided country flag garlands');
 fchk(strpos($html, 'santa-bauble-swing-1') !== false && strpos($html, 'santa-bauble-swing-2') !== false, 'Christmas design_2 renders hanging Father Christmas baubles');
 fchk(strpos($html, 'bc-xmas2-tree') !== false && strpos($html, 'tree-star-glow') !== false, 'Christmas design_2 renders illuminated Christmas tree');
-fchk(strpos($html, '/asset/bc-festive-celebrations.css?v=5') !== false, 'loads root-relative festive stylesheet');
-fchk(strpos($html, '/asset/bc-festive-celebrations.js?v=5') !== false, 'loads root-relative festive script');
+fchk(strpos($html, '/asset/bc-festive-celebrations.css?v=6') !== false, 'loads root-relative festive stylesheet');
+fchk(strpos($html, '/asset/bc-festive-celebrations.js?v=6') !== false, 'loads root-relative festive script');
 fchk(strpos($html, 'class="flags"') === false, 'does not reuse retired flags class');
 
 // Render Christmas design_1 & design_3 explicitly
@@ -179,6 +179,36 @@ $GLOBALS['__festive_test_enabled'] = false;
 $disabledHtml = bc_festive_render_public_stage(42, array('timestamp' => strtotime('2026-12-25 12:00:00')));
 fchk($disabledHtml === '', 'Service Control OFF suppresses landing-page celebration');
 
+// 4b. Per-festival Admin ON/OFF toggle behavior
+$GLOBALS['__festive_test_enabled'] = true;
+fchk(bc_festive_is_enabled_for('christmas', 42) === true, 'festivals are enabled by default');
+setSuperAdminOption('festive_enabled_json', json_encode(array('christmas' => 0)));
+fchk(bc_festive_is_enabled_for('christmas', 43) === false, 'superadmin OFF disables festival for vendors without override');
+fchk(bc_festive_render_public_stage(43, array('timestamp' => strtotime('2026-12-25 12:00:00'))) === '', 'superadmin OFF suppresses public stage');
+
+setVendorOption(42, 'festive_enabled_json', json_encode(array('christmas' => 1, 'valentine' => 0, 'eid_fitr' => 0)));
+fchk(bc_festive_is_enabled_for('christmas', 42) === true, 'vendor explicit ON overrides superadmin OFF');
+fchk(strpos(bc_festive_render_public_stage(42, array('timestamp' => strtotime('2026-12-25 12:00:00'))), 'bc-festive--christmas') !== false, 'vendor ON renders Christmas');
+fchk(bc_festive_is_enabled_for('valentine', 42) === false, 'vendor OFF disables Valentine for that vendor');
+fchk(bc_festive_render_public_stage(42, array('timestamp' => strtotime('2026-02-14 12:00:00'))) === '', 'vendor OFF suppresses Valentine public stage');
+fchk(bc_festive_is_enabled_for('valentine', 43) === true, 'vendor 42 toggling Valentine OFF does not affect vendor 43');
+
+// Overlapping windows: disabling Eid al-Fitr on 2026-03-19 falls back cleanly to Ramadan
+$overlapHtml = bc_festive_render_public_stage(42, array('timestamp' => strtotime('2026-03-19 12:00:00')));
+fchk(strpos($overlapHtml, 'bc-festive--ramadan') !== false, 'disabling overlapping Eid al-Fitr falls back to active Ramadan');
+
+// Admin control center UI includes per-festival ON/OFF switches and counter
+ob_start();
+bc_festive_render_control_page('admin', 42);
+$adminPageHtml = ob_get_clean();
+fchk(strpos($adminPageHtml, 'data-bcf-toggle-slug="christmas"') !== false, 'admin UI renders per-festival toggle switch for Christmas');
+fchk(strpos($adminPageHtml, 'name="enabled[valentine]"') !== false, 'admin UI renders form enabled[] field for Valentine');
+fchk(strpos($adminPageHtml, 'bcfEnabledCounter') !== false, 'admin UI renders enabled festivals counter');
+
+// Reset test toggles before parity checks
+setSuperAdminOption('festive_enabled_json', '');
+setVendorOption(42, 'festive_enabled_json', '');
+
 // 5. Edition parity & wiring checks across SAAS and NON-SAAS
 $identicalFiles = array(
     'func/bc-festive-celebrations.php',
@@ -199,6 +229,7 @@ fchk(is_file($saas . '/bc-spadmin/FestiveCelebrations.php'), 'spadmin FestiveCel
 fchk(strpos(file_get_contents($saas . '/bc-spadmin/ServiceControl.php'), "'festive_celebrations'") !== false, 'spadmin ServiceControl.php includes festive_celebrations');
 fchk(strpos(file_get_contents($saas . '/bc-admin/ServiceControl.php'), "'festive_celebrations'") !== false, 'admin ServiceControl.php includes festive_celebrations');
 fchk(strpos(file_get_contents($saas . '/func/bc-func.php'), "'festive_designs_json'") !== false, 'SAAS getSuperAdminOption marks festive_designs_json as always fresh');
+fchk(strpos(file_get_contents($saas . '/func/bc-func.php'), "'festive_enabled_json'") !== false, 'SAAS getSuperAdminOption marks festive_enabled_json as always fresh');
 fchk(strpos(file_get_contents($saas . '/bc-admin/SiteMap.php'), 'FestiveCelebrations.php') !== false, 'SAAS admin SiteMap links FestiveCelebrations.php');
 fchk(strpos(file_get_contents($nonsaas . '/bc-admin/SiteMap.php'), 'FestiveCelebrations.php') !== false, 'NON-SAAS admin SiteMap links FestiveCelebrations.php');
 fchk(strpos(file_get_contents($saas . '/bc-spadmin/SiteMap.php'), 'FestiveCelebrations.php') !== false, 'spadmin SiteMap links FestiveCelebrations.php');

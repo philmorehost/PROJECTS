@@ -6746,8 +6746,8 @@ function setVendorOption($vid, $name, $value) {
 function getSuperAdminOption($name, $default = '') {
     global $connection_server;
     static $admin_options_cache = [];
-    // Security policy, temporary portal host, brand style cache version, and festive design changes must reach existing sessions immediately.
-    $always_fresh = in_array($name, ['temporary_vendor_domain', 'force_user_login_otp', 'brand_style_cache_ver', 'festive_designs_json'], true);
+    // Security policy, temporary portal host, brand style cache version, and festive celebration settings must reach existing sessions immediately.
+    $always_fresh = in_array($name, ['temporary_vendor_domain', 'force_user_login_otp', 'brand_style_cache_ver', 'festive_designs_json', 'festive_enabled_json'], true);
 
     if (!$always_fresh && isset($admin_options_cache[$name])) return $admin_options_cache[$name];
 
