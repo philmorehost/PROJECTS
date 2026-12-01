@@ -28,12 +28,18 @@ final class Security
             return;
         }
 
+        $handler = strtolower(trim((string) @ini_get('session.save_handler')));
         $sessDir = BP_STORAGE . '/sessions';
-        if (is_dir($sessDir) && is_writable($sessDir)) {
-            @session_save_path($sessDir);
+        if (($handler === '' || $handler === 'files') && is_dir($sessDir) && is_writable($sessDir)) {
+            $probe = $sessDir . '/.probe_' . bin2hex(random_bytes(4));
+            if (@file_put_contents($probe, '1') !== false) {
+                @unlink($probe);
+                @session_save_path($sessDir);
+            }
         }
 
-        $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+        $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+            || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
         @ini_set('session.use_strict_mode', '1');
         @ini_set('session.use_only_cookies', '1');
         session_name('bp_session');
@@ -46,6 +52,9 @@ final class Security
             'samesite' => 'Lax',
         ]);
         @session_start();
+        if (!isset($_SESSION) || !is_array($_SESSION)) {
+            $_SESSION = [];
+        }
         self::$sessionStarted = true;
     }
 

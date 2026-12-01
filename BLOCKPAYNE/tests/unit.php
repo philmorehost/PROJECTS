@@ -83,7 +83,8 @@ assert_check('Payhub webhook rejects tampered body', !$payhub->verifyWebhookSign
 
 // 8. License Manager contract & domain normalization
 assert_check('LicenseService normalizes https://www.pay.example.com:8443/', LicenseService::normalizeDomain('https://www.pay.example.com:8443/') === 'pay.example.com');
-assert_check('LicenseService accepts numeric status 1', LicenseService::interpretResponse('{"status":1,"message":"License is valid."}', 'example.com')['valid'] === true);
+assert_check('LicenseService sanitizes zero-width & surrounding whitespace on keys', LicenseService::sanitizeKey(" \u{200B}BP-KEY-123\r\n ") === 'BP-KEY-123');
+assert_check('LicenseService accepts numeric status 1 (including UTF-8 BOM)', LicenseService::interpretResponse("\xEF\xBB\xBF{\"status\":1,\"message\":\"License is valid.\"}", 'example.com')['valid'] === true);
 assert_check('LicenseService rejects status 0', LicenseService::interpretResponse('{"status":0,"message":"Invalid"}', 'example.com')['valid'] === false);
 assert_check('LicenseService rejects suspended status', LicenseService::interpretResponse('{"status":"suspended"}', 'example.com')['valid'] === false);
 assert_check('LicenseService fails closed on malformed JSON', LicenseService::interpretResponse('not-json', 'example.com')['valid'] === false);

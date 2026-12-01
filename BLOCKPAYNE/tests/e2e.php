@@ -57,15 +57,46 @@ $_SERVER['REMOTE_ADDR'] = '102.89.33.10';
 
 // 1. Run all 4 stages of the Dynamic Web Installer (Live contract)!
 $installer = new InstallController();
+$installer->clearInstallState();
+
+// Verify Stage 1 HTML posts directly to /install/index.php (preventing Apache/LiteSpeed DirectorySlash 301 POST loss!)
+$stage = 1;
+$reqs = $installer->checkRequirements();
+$error = null;
+$message = null;
+$old = [];
+ob_start();
+require BP_ROOT . '/resources/views/install.php';
+$stage1Html = (string) ob_get_clean();
+e2e_assert('Installer Stage 1 form posts directly to /install/index.php (no DirectorySlash 301 reload)', str_contains($stage1Html, 'action="/install/index.php"'));
+
 $badLic = $installer->submitStage(1, ['license_key' => 'WRONG-KEY-000000']);
 e2e_assert('Installer Stage 1 rejects unauthorized license key', $badLic['ok'] === false && $badLic['stage'] === 1);
 
-$s1 = $installer->submitStage(1, ['license_key' => 'BP-PROD-E2E-KEY-2026']);
-e2e_assert('Installer Stage 1 verifies system & active license key', $s1['ok'] === true && $s1['stage'] === 2, json_encode($s1));
+$_SERVER['HTTP_HOST'] = 'proxy.blockpayne.com';
+$s1 = $installer->submitStage(1, ['license_key' => "  BP-PROD-E2E-KEY-2026\u{200B}  ", 'license_domain' => 'https://www.gateway.blockpayne.com/']);
+e2e_assert('Installer Stage 1 verifies key for the editable domain instead of proxy host', $s1['ok'] === true && $s1['stage'] === 2, json_encode($s1));
+$setupToken = (string) ($s1['setup_token'] ?? '');
+e2e_assert('Installer issues a unique setup proof after license verification', strlen($setupToken) === 64);
+$_SERVER['HTTP_HOST'] = 'gateway.blockpayne.com';
 
+// Simulate cPanel proxy / session reset: disk stage survives, but only for the holder of the setup proof.
+$_SESSION = [];
+e2e_assert('Unrelated visitor cannot view private installer stages', $installer->currentStage() === 1 && $installer->currentStage(str_repeat('0', 64)) === 1);
+e2e_assert('Installer preserves Stage 2 across session/cookie resets with its setup proof', $installer->currentStage($setupToken) === 2);
+$stage = 2;
+ob_start();
+require BP_ROOT . '/resources/views/install.php';
+$stage2Html = (string) ob_get_clean();
+e2e_assert('Stage 2 form carries setup proof across cookie loss', str_contains($stage2Html, 'name="_setup_token" value="' . $setupToken . '"'));
+
+$_SESSION = [];
+$unauthorizedStage2 = $installer->submitStage(2, ['db_driver' => 'pglite']);
+e2e_assert('Installer blocks Stage 2 POST without session or setup proof', $unauthorizedStage2['ok'] === false && $unauthorizedStage2['stage'] === 1);
 $s2 = $installer->submitStage(2, [
-    'db_driver'   => 'pglite',
-    'db_database' => '/tmp/bp_e2e_db',
+    '_setup_token' => $setupToken,
+    'db_driver'    => 'pglite',
+    'db_database'  => '/tmp/bp_e2e_db',
 ]);
 e2e_assert('Installer Stage 2 writes .env & runs migrations + 250 ISO countries', $s2['ok'] === true && $s2['stage'] === 3, json_encode($s2));
 
@@ -73,7 +104,14 @@ $countryCount = (int) $pdo->query('SELECT COUNT(*) FROM country_firewall')->fetc
 $ngRule = (string) $pdo->query("SELECT action FROM country_firewall WHERE country_code = 'NG'")->fetchColumn();
 e2e_assert('All 250 ISO countries seeded with Nigeria Whitelisted', $countryCount === 250 && $ngRule === 'Whitelisted', "count={$countryCount}, NG={$ngRule}");
 
+$_SESSION = [];
+e2e_assert('Installer Stage 3 persists securely across session loss', $installer->currentStage($setupToken) === 3);
+$_SESSION = [];
+$unauthorizedStage3 = $installer->submitStage(3, []);
+e2e_assert('Installer blocks admin creation without session or setup proof', $unauthorizedStage3['ok'] === false && $unauthorizedStage3['stage'] === 1);
+
 $s3 = $installer->submitStage(3, [
+    '_setup_token'        => $setupToken,
     'site_title'          => 'BlockPayne',
     'brand_color'         => '#10b981',
     'gateway_fee_percent' => '1.00',

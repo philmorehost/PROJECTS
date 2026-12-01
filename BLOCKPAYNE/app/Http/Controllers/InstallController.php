@@ -17,9 +17,15 @@ use App\Support\Settings;
  * Stage 2: Database Connection, .env Auto-Writer & Schema Migrations
  * Stage 3: Super Admin Account & Dynamic First-Letter SVG Branding
  * Stage 4: Completion Lockfile (`storage/installed`) & Cron Instructions
+ *
+ * Persists stage progress in BOTH `$_SESSION` AND `storage/install-state.json` (mode 0600).
+ * A random setup token binds disk state to the installer even if cPanel drops the session cookie;
+ * unrelated visitors cannot access database or administrator setup.
  */
 final class InstallController
 {
+    private const STATE_FILE = BP_STORAGE . '/install-state.json';
+
     /**
      * Evaluate server requirements for Stage 1.
      *
@@ -29,6 +35,7 @@ final class InstallController
     {
         $hasTransport = LicenseService::hasCustomTransport();
         $phpOk = version_compare(PHP_VERSION, '8.2.0', '>=');
+        $canHttps = extension_loaded('curl') || filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOL) || $hasTransport;
 
         $checks = [
             [
@@ -56,10 +63,10 @@ final class InstallController
                 'passed'   => extension_loaded('openssl') || $hasTransport,
             ],
             [
-                'label'    => 'cURL Extension',
+                'label'    => 'cURL / HTTPS Transport',
                 'required' => 'Enabled',
-                'current'  => extension_loaded('curl') ? 'Enabled' : ($hasTransport ? 'Transport Bound' : 'Missing'),
-                'passed'   => extension_loaded('curl') || $hasTransport,
+                'current'  => extension_loaded('curl') ? 'cURL Enabled' : ($canHttps ? 'HTTPS Stream Active' : 'Missing'),
+                'passed'   => $canHttps,
             ],
             [
                 'label'    => 'Mbstring Support',
@@ -96,17 +103,94 @@ final class InstallController
         ];
     }
 
-    public function currentStage(): int
+    /**
+     * Return the setup token only when it matches the private on-disk state.
+     * A URL token is used on PRG redirects because cPanel proxies can lose PHP sessions.
+     */
+    public function setupToken(?string $provided = null): string
     {
         Security::startSession();
-        return max(1, min(4, (int) ($_SESSION['bp_install_stage'] ?? 1)));
+        $disk = $this->readStateFile();
+        $hash = $disk['token_hash'] ?? null;
+        if (!is_string($hash)) {
+            return '';
+        }
+        foreach ([$provided, $_SESSION['bp_install_token'] ?? null] as $candidate) {
+            if (is_string($candidate) && preg_match('/\A[a-f0-9]{64}\z/D', $candidate)
+                && hash_equals($hash, hash('sha256', $candidate))) {
+                return $candidate;
+            }
+        }
+        return '';
+    }
+
+    /**
+     * Read persisted stage only for the person who verified the license.
+     * Session state is a convenience; the private disk state is authoritative.
+     */
+    public function currentStage(?string $providedToken = null): int
+    {
+        $token = $this->setupToken($providedToken);
+        if ($token === '') {
+            return 1;
+        }
+
+        $disk = $this->readStateFile();
+        $stage = max(1, min(4, (int) ($disk['stage'] ?? 1)));
+
+        // Guard against stale Stage >= 2 if license.php was removed
+        if ($stage >= 2 && $stage < 4 && !is_file(BP_STORAGE . '/license.php')) {
+            $this->clearInstallState();
+            return 1;
+        }
+
+        $_SESSION['bp_install_stage'] = $stage;
+        $_SESSION['bp_install_token'] = $token;
+        return $stage;
+    }
+
+    /**
+     * Consume any one-time flash message stored during a PRG redirect.
+     */
+    public function pullFlashMessage(?string $providedToken = null): ?string
+    {
+        if ($this->currentStage($providedToken) < 2) {
+            return null;
+        }
+        $msg = null;
+        if (!empty($_SESSION['bp_install_flash'])) {
+            $msg = (string) $_SESSION['bp_install_flash'];
+            unset($_SESSION['bp_install_flash']);
+        }
+        $disk = $this->readStateFile();
+        if (!empty($disk['flash'])) {
+            $msg = $msg ?? (string) $disk['flash'];
+            $disk['flash'] = null;
+            $this->writeStateFile($disk);
+        }
+        return $msg;
+    }
+
+    public function resetToStage(int $targetStage, ?string $providedToken = null): void
+    {
+        $clamped = max(1, min(3, $targetStage));
+        if ($clamped < $this->currentStage($providedToken)) {
+            $this->saveStageState($clamped, null);
+        }
+    }
+
+    public function clearInstallState(): void
+    {
+        Security::startSession();
+        unset($_SESSION['bp_install_stage'], $_SESSION['bp_install_flash'], $_SESSION['bp_install_token'], $_SESSION['bp_install_domain']);
+        @unlink(self::STATE_FILE);
     }
 
     /**
      * Handle POST submission for Stages 1..3 and return state array.
      *
      * @param array<string, mixed> $input
-     * @return array{ok:bool,stage:int,error?:string,message?:string}
+     * @return array{ok:bool,stage:int,error?:string,message?:string,setup_token?:string}
      */
     public function submitStage(int $stage, array $input): array
     {
@@ -119,22 +203,38 @@ final class InstallController
             }
 
             $licenseKey = trim((string) ($input['license_key'] ?? ''));
-            $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
+            $detectedHost = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
+            $submittedDomain = trim((string) ($input['license_domain'] ?? ''));
+            $targetHost = $submittedDomain !== '' ? $submittedDomain : $detectedHost;
+
             $licSvc = new LicenseService();
-            $res = $licSvc->verifyKeyOnline($licenseKey, $host);
+            $res = $licSvc->verifyKeyOnline($licenseKey, $targetHost);
 
             if (!$res['valid']) {
                 return ['ok' => false, 'stage' => 1, 'error' => $res['message']];
             }
 
             $licSvc->saveLicense($licenseKey, $res['domain']);
-            $_SESSION['bp_install_stage'] = 2;
-            $_SESSION['bp_install_domain'] = $res['domain'];
-            return ['ok' => true, 'stage' => 2, 'message' => 'System checks passed and license verified.'];
+            if (!is_file(BP_STORAGE . '/license.php')) {
+                return [
+                    'ok'    => false,
+                    'stage' => 1,
+                    'error' => 'License verified, but could not write storage/license.php. Ensure storage/ has 0755/0775 permissions.',
+                ];
+            }
+
+            $msg = 'License verified for ' . $res['domain'] . '. Connect your MySQL database below.';
+            $token = bin2hex(random_bytes(32));
+            $this->saveStageState(2, $msg, $res['domain'], $token);
+            if ($this->setupToken($token) === '') {
+                return ['ok' => false, 'stage' => 1, 'error' => 'Could not save setup progress in storage/install-state.json. Check storage/ permissions and retry.'];
+            }
+            return ['ok' => true, 'stage' => 2, 'message' => $msg, 'setup_token' => $token];
         }
 
         if ($stage === 2) {
-            if ($this->currentStage() < 2) {
+            $submittedToken = is_string($input['_setup_token'] ?? null) ? $input['_setup_token'] : null;
+            if ($this->currentStage($submittedToken) < 2) {
                 return ['ok' => false, 'stage' => 1, 'error' => 'Complete Stage 1 license verification first.'];
             }
 
@@ -143,7 +243,7 @@ final class InstallController
                 $driver = 'mysql';
             }
 
-            $host = trim((string) ($input['db_host'] ?? '127.0.0.1'));
+            $host = trim((string) ($input['db_host'] ?? 'localhost'));
             $port = trim((string) ($input['db_port'] ?? '3306'));
             $database = trim((string) ($input['db_database'] ?? ''));
             $username = trim((string) ($input['db_username'] ?? ''));
@@ -154,18 +254,34 @@ final class InstallController
             }
 
             try {
-                // If an in-memory PDO was pre-bound (test/preview harness), use it; otherwise test live credentials
                 if ($driver === 'pglite' && Env::get('BP_PREBOUND_PDO', '0') === '1') {
                     $pdo = Database::connection();
                 } else {
-                    $pdo = Database::testCredentials([
-                        'driver'   => $driver,
-                        'host'     => $host,
-                        'port'     => $port,
-                        'database' => $database ?: '/tmp/blockpayne_pglite',
-                        'username' => $username,
-                        'password' => $password,
-                    ]);
+                    // On cPanel, if 127.0.0.1 TCP socket fails because MySQL listens only on unix socket, auto-try localhost
+                    try {
+                        $pdo = Database::testCredentials([
+                            'driver'   => $driver,
+                            'host'     => $host,
+                            'port'     => $port,
+                            'database' => $database ?: '/tmp/blockpayne_pglite',
+                            'username' => $username,
+                            'password' => $password,
+                        ]);
+                    } catch (\Throwable $firstErr) {
+                        if ($driver === 'mysql' && $host === '127.0.0.1') {
+                            $host = 'localhost';
+                            $pdo = Database::testCredentials([
+                                'driver'   => $driver,
+                                'host'     => $host,
+                                'port'     => $port,
+                                'database' => $database,
+                                'username' => $username,
+                                'password' => $password,
+                            ]);
+                        } else {
+                            throw $firstErr;
+                        }
+                    }
                     Database::setConnection($pdo);
                 }
 
@@ -182,20 +298,23 @@ final class InstallController
                 ];
 
                 if (!Env::write(BP_ROOT . '/.env', $envPairs)) {
-                    return ['ok' => false, 'stage' => 2, 'error' => 'Could not write .env configuration file. Check directory permissions.'];
+                    return ['ok' => false, 'stage' => 2, 'error' => 'Could not write .env configuration file in root directory. Check folder permissions.'];
                 }
 
                 Database::migrate($pdo);
-                $_SESSION['bp_install_stage'] = 3;
-                return ['ok' => true, 'stage' => 3, 'message' => 'Database connected and schema migrated successfully.'];
+                $msg = 'Database connected and all tables migrated successfully.';
+                $this->saveStageState(3, $msg);
+                return ['ok' => true, 'stage' => 3, 'message' => $msg];
             } catch (\Throwable $e) {
                 return ['ok' => false, 'stage' => 2, 'error' => 'Database error: ' . $e->getMessage()];
             }
         }
 
         if ($stage === 3) {
-            if ($this->currentStage() < 3) {
-                return ['ok' => false, 'stage' => $this->currentStage(), 'error' => 'Complete Stage 2 database setup first.'];
+            $submittedToken = is_string($input['_setup_token'] ?? null) ? $input['_setup_token'] : null;
+            $authorizedStage = $this->currentStage($submittedToken);
+            if ($authorizedStage < 3) {
+                return ['ok' => false, 'stage' => $authorizedStage, 'error' => 'Complete Stage 2 database setup first.'];
             }
 
             $siteTitle  = trim((string) ($input['site_title'] ?? 'BlockPayne'));
@@ -300,7 +419,7 @@ final class InstallController
                 Env::write(BP_ROOT . '/.env', ['APP_NAME' => $siteTitle]);
 
                 $_SESSION['bp_user_id'] = $adminId;
-                $_SESSION['bp_install_stage'] = 4;
+                $this->saveStageState(4, 'Installation complete!');
 
                 return ['ok' => true, 'stage' => 4, 'message' => 'Installation complete!'];
             } catch (\Throwable $e) {
@@ -309,5 +428,58 @@ final class InstallController
         }
 
         return ['ok' => false, 'stage' => $this->currentStage(), 'error' => 'Invalid installation stage.'];
+    }
+
+    private function saveStageState(int $stage, ?string $flashMessage, ?string $domain = null, ?string $token = null): void
+    {
+        Security::startSession();
+        $_SESSION['bp_install_stage'] = $stage;
+        if ($flashMessage !== null) {
+            $_SESSION['bp_install_flash'] = $flashMessage;
+        }
+        if ($domain !== null) {
+            $_SESSION['bp_install_domain'] = $domain;
+        }
+        if ($token !== null) {
+            $_SESSION['bp_install_token'] = $token;
+        }
+
+        $prev = $this->readStateFile();
+        $this->writeStateFile([
+            'stage'      => $stage,
+            'domain'     => $domain ?? ($prev['domain'] ?? null),
+            'flash'      => $flashMessage,
+            'token_hash' => $token !== null ? hash('sha256', $token) : ($prev['token_hash'] ?? null),
+            'updated_at' => time(),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function readStateFile(): array
+    {
+        if (!is_file(self::STATE_FILE)) {
+            return [];
+        }
+        $data = json_decode((string) @file_get_contents(self::STATE_FILE), true);
+        if (!is_array($data)) {
+            return [];
+        }
+        // Expire abandoned setup state files after 2 hours
+        if (isset($data['updated_at']) && (time() - (int) $data['updated_at']) > 7200) {
+            @unlink(self::STATE_FILE);
+            return [];
+        }
+        return $data;
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private function writeStateFile(array $data): void
+    {
+        @file_put_contents(self::STATE_FILE, json_encode($data, JSON_PRETTY_PRINT), LOCK_EX);
+        @chmod(self::STATE_FILE, 0600);
     }
 }
