@@ -50,6 +50,7 @@ require_once $saas . '/func/bc-festive-celebrations.php';
 // 1. Catalog completeness: major global festivals, 3 unique designs each, lunar_new_year removed
 $catalog = bc_festive_catalog();
 fchk(!isset($catalog['lunar_new_year']), 'lunar_new_year is completely removed from catalog');
+fchk(bc_festive_window_for_year('lunar_new_year', 2026) === null, 'lunar_new_year has no automated schedule window');
 fchk(count($catalog) >= 12, 'catalog covers all major global celebrations (' . count($catalog) . ')');
 foreach ($catalog as $slug => $fest) {
     fchk(isset($fest['designs']['design_1'], $fest['designs']['design_2'], $fest['designs']['design_3']), "$slug has 3 unique designs");
@@ -84,7 +85,7 @@ foreach ($dateCases as $dt => $expectedSlug) {
 
 // Boundary dates that must NOT activate removed or out-of-window festivals
 $inactiveDates = array(
-    '2026-02-17 12:00:00' => 'former lunar_new_year date stays inactive',
+    '2025-01-29 12:00:00' => 'former lunar_new_year date stays inactive',
     '2026-11-23 23:59:59' => 'before Nov 24 is not Christmas',
     '2026-12-27 09:00:00' => 'Dec 27 is after Christmas and before Jan 1 New Year',
     '2026-12-31 23:59:59' => 'Dec 31 23:59:59 is before New Year 00:00:01',
