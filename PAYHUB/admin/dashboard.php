@@ -46,16 +46,27 @@ try {
 // and query the sandbox account instead.
 $paystack_balance = 0;
 $paystack_balance_error = '';
+$paystack_key_needs_resave = false;
 $paystack_res = paystack_call('balance', 'GET', [], false);
-if ($paystack_res && !empty($paystack_res['status'])) {
-    foreach($paystack_res['data'] as $b) {
-        if ($b['currency'] === 'NGN') {
-            $paystack_balance = $b['balance'] / 100;
+if (is_array($paystack_res) && !empty($paystack_res['status']) && isset($paystack_res['data']) && is_array($paystack_res['data'])) {
+    if (isset($paystack_res['data']['currency'])) {
+        if (strtoupper((string)$paystack_res['data']['currency']) === 'NGN') {
+            $paystack_balance = ((float)($paystack_res['data']['balance'] ?? 0)) / 100;
+        }
+    } else {
+        foreach ($paystack_res['data'] as $b) {
+            if (is_array($b) && strtoupper((string)($b['currency'] ?? '')) === 'NGN') {
+                $paystack_balance = ((float)($b['balance'] ?? 0)) / 100;
+            }
         }
     }
 } else {
     // A gateway failure must never be rendered as a genuine zero balance.
-    $paystack_balance_error = $paystack_res['message'] ?? 'Gateway did not return a balance';
+    $paystack_balance_error = (string)($paystack_res['message'] ?? 'Gateway did not return a balance');
+    $keyHealth = function_exists('payhub_secret_health_status') ? payhub_secret_health_status('paystack_secret_key') : 'empty';
+    if ($keyHealth !== 'ok' || (int)($paystack_res['_http_code'] ?? 0) === 401) {
+        $paystack_key_needs_resave = true;
+    }
     error_log('[PayHub] Settlement pool balance unavailable: ' . $paystack_balance_error);
 }
 
@@ -143,9 +154,18 @@ include '../includes/dashboard-head.php';
                     </div>
                     <div class="text-left sm:text-right w-full">
                         <p class="text-xl sm:text-2xl font-bold text-white"><?php echo $paystack_balance_error === '' ? formatCurrency($paystack_balance) : 'Unavailable'; ?></p>
-                        <p class="text-[9px] font-bold uppercase mt-1 <?php echo $paystack_balance_error === '' ? 'text-indigo-400' : 'text-amber-300'; ?>"<?php echo $paystack_balance_error !== '' ? ' title="' . htmlspecialchars($paystack_balance_error, ENT_QUOTES, 'UTF-8') . '"' : ''; ?>>
-                            Settlement Pool<?php echo $paystack_balance_error === '' ? '' : ' &mdash; gateway error'; ?>
-                        </p>
+                        <?php if ($paystack_balance_error === ''): ?>
+                            <p class="text-[9px] font-bold uppercase mt-1 text-indigo-400">Settlement Pool &mdash; Connected</p>
+                        <?php else: ?>
+                            <p class="text-[10px] font-semibold mt-1 text-amber-300 leading-snug">
+                                <?php echo htmlspecialchars($paystack_balance_error, ENT_QUOTES, 'UTF-8'); ?>
+                            </p>
+                            <?php if ($paystack_key_needs_resave): ?>
+                                <a href="api-manager.php" class="mt-2 inline-flex items-center gap-1 rounded-lg bg-amber-400/20 border border-amber-400/40 px-2.5 py-1 text-[10px] font-bold text-amber-200 hover:bg-amber-400/30 transition-colors">
+                                    <i data-lucide="key-round" class="w-3 h-3"></i> Update Key in API Manager &rarr;
+                                </a>
+                            <?php endif; ?>
+                        <?php endif; ?>
                     </div>
                 </div>
 

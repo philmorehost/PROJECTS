@@ -23,10 +23,15 @@ $db_latency = round((microtime(true) - $start) * 1000, 2);
 
 // API Latency check (using Paystack API as a benchmark)
 $api_start = microtime(true);
-$api_latency = 'N/A';
+$api_latency = 'Unavailable';
+$api_healthy = false;
+$api_error_msg = '';
 $paystack_res = paystack_call('bank', 'GET', [], false);
-if ($paystack_res) {
+if (is_array($paystack_res) && !empty($paystack_res['status'])) {
     $api_latency = round((microtime(true) - $api_start) * 1000, 2) . 'ms';
+    $api_healthy = true;
+} else {
+    $api_error_msg = (string)($paystack_res['message'] ?? 'Gateway error');
 }
 
 $stats = [
@@ -51,13 +56,16 @@ include '../includes/dashboard-head.php';
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
                 <div class="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
                     <h4 class="text-slate-500 text-sm font-bold mb-4 uppercase tracking-widest">Gateway Latency</h4>
-                    <p class="text-4xl font-bold text-emerald-600"><?php echo $stats['api_latency']; ?></p>
+                    <p class="text-4xl font-bold <?php echo $api_healthy ? 'text-emerald-600' : 'text-amber-600'; ?>"><?php echo htmlspecialchars((string)$stats['api_latency'], ENT_QUOTES, 'UTF-8'); ?></p>
                     <div class="mt-4 flex items-center gap-2">
                         <div class="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                            <div class="h-full bg-emerald-500 rounded-full" style="width: 95%"></div>
+                            <div class="h-full <?php echo $api_healthy ? 'bg-emerald-500' : 'bg-amber-500'; ?> rounded-full" style="width: <?php echo $api_healthy ? '95%' : '35%'; ?>"></div>
                         </div>
-                        <span class="text-xs font-bold text-slate-400">Optimal</span>
+                        <span class="text-xs font-bold <?php echo $api_healthy ? 'text-slate-400' : 'text-amber-600'; ?>"><?php echo $api_healthy ? 'Optimal' : 'Attention'; ?></span>
                     </div>
+                    <?php if (!$api_healthy && $api_error_msg !== ''): ?>
+                        <p class="mt-2 text-xs text-amber-700 font-medium"><?php echo htmlspecialchars($api_error_msg, ENT_QUOTES, 'UTF-8'); ?> &mdash; <a href="api-manager.php" class="underline font-bold">API Manager</a></p>
+                    <?php endif; ?>
                 </div>
                 <div class="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
                     <h4 class="text-slate-500 text-sm font-bold mb-4 uppercase tracking-widest">Database Latency</h4>
