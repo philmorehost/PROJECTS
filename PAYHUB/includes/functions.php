@@ -95,7 +95,7 @@ function ensure_critical_tables(bool $forceHeal = false) {
     if (!isInstalled()) return;
 
     // Quick version check to avoid redundant DB calls on every request once verified
-    $version = '1.3.2';
+    $version = '1.3.3';
     if (!$forceHeal && getConfig('sys_db_version') === $version) return;
 
     try {
@@ -134,7 +134,8 @@ function ensure_critical_tables(bool $forceHeal = false) {
             'security_audit_logs' => "CREATE TABLE IF NOT EXISTS security_audit_logs (id INT AUTO_INCREMENT PRIMARY KEY, actor_user_id INT DEFAULT NULL, event_type VARCHAR(64) NOT NULL, severity VARCHAR(16) DEFAULT 'info', ip_address VARCHAR(64) DEFAULT NULL, user_agent VARCHAR(255) DEFAULT NULL, details TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX idx_event_created (event_type, created_at)) ENGINE=InnoDB",
             'security_rate_limits' => "CREATE TABLE IF NOT EXISTS security_rate_limits (id INT AUTO_INCREMENT PRIMARY KEY, scope VARCHAR(48) NOT NULL, identifier VARCHAR(128) NOT NULL, ip_address VARCHAR(64) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_scope_ident (scope, identifier, created_at), INDEX idx_scope_ip (scope, ip_address, created_at)) ENGINE=InnoDB",
             'security_blocks' => "CREATE TABLE IF NOT EXISTS security_blocks (id INT AUTO_INCREMENT PRIMARY KEY, block_type VARCHAR(16) NOT NULL, target_value VARCHAR(191) NOT NULL, reason VARCHAR(255) NOT NULL, threat_score INT DEFAULT 100, hit_count INT DEFAULT 1, sample_ips TEXT, device_hash VARCHAR(64) DEFAULT NULL, is_active TINYINT DEFAULT 1, expires_at DATETIME DEFAULT NULL, unblocked_by INT DEFAULT NULL, unblocked_at DATETIME DEFAULT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, INDEX idx_active_type (is_active, block_type), INDEX idx_target (target_value)) ENGINE=InnoDB",
-            'security_device_sightings' => "CREATE TABLE IF NOT EXISTS security_device_sightings (id BIGINT AUTO_INCREMENT PRIMARY KEY, device_hash VARCHAR(64) NOT NULL, ip_address VARCHAR(64) NOT NULL, subnet_pool VARCHAR(64) NOT NULL, user_id INT DEFAULT NULL, event_type VARCHAR(64) NOT NULL, risk_weight INT NOT NULL DEFAULT 10, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_dev_created (device_hash, created_at), INDEX idx_pool_created (subnet_pool, created_at), INDEX idx_ip_created (ip_address, created_at)) ENGINE=InnoDB"
+            'security_device_sightings' => "CREATE TABLE IF NOT EXISTS security_device_sightings (id BIGINT AUTO_INCREMENT PRIMARY KEY, device_hash VARCHAR(64) NOT NULL, ip_address VARCHAR(64) NOT NULL, subnet_pool VARCHAR(64) NOT NULL, user_id INT DEFAULT NULL, event_type VARCHAR(64) NOT NULL, risk_weight INT NOT NULL DEFAULT 10, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_dev_created (device_hash, created_at), INDEX idx_pool_created (subnet_pool, created_at), INDEX idx_ip_created (ip_address, created_at)) ENGINE=InnoDB",
+            'security_ip_whitelist' => "CREATE TABLE IF NOT EXISTS security_ip_whitelist (id INT AUTO_INCREMENT PRIMARY KEY, target_type VARCHAR(16) NOT NULL DEFAULT 'ip', target_value VARCHAR(191) NOT NULL, label VARCHAR(191) DEFAULT NULL, is_active TINYINT NOT NULL DEFAULT 1, whitelisted_by INT DEFAULT NULL, revoked_reason VARCHAR(255) DEFAULT NULL, revoked_at DATETIME DEFAULT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, UNIQUE KEY uniq_whitelist_target (target_type, target_value), INDEX idx_whitelist_active (is_active, target_type)) ENGINE=InnoDB"
         ];
         foreach ($essential_tables as $tblName => $sql) {
             try {
@@ -435,6 +436,31 @@ function ensure_critical_tables(bool $forceHeal = false) {
             }
         } catch (\Throwable $e) {
             error_log("[PayHub] Security defaults migration warning: " . $e->getMessage());
+        }
+
+        // Auto-clear any false-positive IP/Device firewall blocks caused by authorized Admin configuration logs prior to v1.3.3
+        try {
+            $db->exec("UPDATE security_blocks SET is_active = 0, unblocked_at = CURRENT_TIMESTAMP WHERE is_active = 1 AND (
+                reason LIKE 'Admin updated Paystack%'
+                OR reason LIKE 'Admin set %'
+                OR reason LIKE 'Admin forcibly rotated%'
+                OR reason LIKE 'Updated config key:%'
+                OR reason LIKE 'Admin permanently deleted%'
+                OR reason LIKE 'Google Authenticator 2FA disabled%'
+            )");
+            $db->exec("DELETE FROM security_device_sightings WHERE event_type IN (
+                'gateway_live_keys_updated',
+                'gateway_test_keys_updated',
+                'global_merchant_api_toggled',
+                'payout_api_toggled',
+                'force_merchant_security_toggled',
+                'admin_rotated_merchant_keys',
+                'admin_config_updated',
+                'merchant_permanently_deleted',
+                'admin_2fa_disabled'
+            )");
+        } catch (\Throwable $e) {
+            error_log("[PayHub] False-positive block cleanup warning: " . $e->getMessage());
         }
 
         // Verify required columns are present before locking sys_db_version so partial migrations always self-heal
@@ -2834,6 +2860,9 @@ function ensure_security_guard_table(): void {
 }
 
 function security_rate_limit_exceeded(string $scope, string $identifier, int $maxAttempts, int $windowSeconds = 900): bool {
+    if (function_exists('payhub_is_ip_whitelisted') && payhub_is_ip_whitelisted(getClientIp()) !== null) {
+        return false;
+    }
     ensure_security_guard_table();
     try {
         $db = Database::connect();
@@ -2899,11 +2928,12 @@ function log_security_event(string $eventType, string $details, string $severity
         error_log("Security Audit Log Error: " . $e->getMessage());
     }
 
-    // Feed attack/failure signals into the Automated IP + Computer System + IP-Pool Firewall
+    // Feed ONLY genuine illegal attacks and unauthorized/failed auth signals into the Automated Threat Firewall.
+    // Legitimate authorized admin/merchant audit logs (e.g. gateway_live_keys_updated) must NEVER penalize the actor's IP or device.
     if (function_exists('payhub_record_threat_signal')) {
-        if ($severity === 'critical') {
-            payhub_record_threat_signal($eventType, $details, 120, $actorUserId);
-        } elseif ($severity === 'warning' && preg_match('/(failed|invalid|malicious|malware|brute|takeover|csrf|exploit|unauthorized)/i', $eventType)) {
+        if (function_exists('payhub_is_illegal_event') && payhub_is_illegal_event($eventType)) {
+            payhub_record_threat_signal($eventType, $details, 250, $actorUserId);
+        } elseif (function_exists('payhub_is_suspicious_failure_event') && payhub_is_suspicious_failure_event($eventType)) {
             payhub_record_threat_signal($eventType, $details, 20, $actorUserId);
         }
     }

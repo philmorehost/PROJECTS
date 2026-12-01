@@ -107,13 +107,14 @@ try {
                 $r1 = $db->query("SELECT m.*, p.business_name as parent_name FROM users m LEFT JOIN users p ON m.parent_id = p.id WHERE m.role = \'merchant\' AND m.payout_method_status = \'pending_switch\' AND COALESCE(m.is_deleted, 0) = 0 ORDER BY m.created_at DESC")->fetchAll();
                 $r2 = $db->query("SELECT id, business_name, email, COALESCE(email_otp_2fa_enabled, 0) AS email_otp_2fa_enabled, COALESCE(force_security_setup, 0) AS force_security_setup, COALESCE(api_access_enabled, 1) AS api_access_enabled, COALESCE(payout_api_enabled, 0) AS payout_api_enabled, api_key_rotated_at FROM users WHERE role = \'merchant\' AND COALESCE(is_deleted, 0) = 0")->fetchAll();
                 $r3 = $db->query("SELECT * FROM security_blocks WHERE is_active = 1 LIMIT 10")->fetchAll();
+                $r4 = $db->query("SELECT * FROM security_ip_whitelist WHERE is_active = 1 LIMIT 10")->fetchAll();
                 $ver = getConfig("sys_db_version");
                 $decCfg = getConfig("paystack_secret_key");
                 $cleanHtml = sanitize_rich_html("<p onclick=\"evil()\">Safe</p><script>alert(1)</script><a href=\"javascript:alert(2)\">x</a>");
                 $pFees = calculate_payout_fees(5000);
                 $totpSec = TOTP::generateSecret(16);
                 $totpOk = TOTP::verifyCode($totpSec, TOTP::getCode($totpSec));
-                if ($ver !== "1.3.2" || $decCfg !== $expectedKey || count($r2) !== 1 || !$totpOk || strpos($cleanHtml, "<script") !== false || strpos($cleanHtml, "onclick") !== false || !isset($pFees["total"])) {
+                if ($ver !== "1.3.3" || !is_array($r4) || $decCfg !== $expectedKey || count($r2) !== 1 || !$totpOk || strpos($cleanHtml, "<script") !== false || strpos($cleanHtml, "onclick") !== false || !isset($pFees["total"])) {
                     fwrite(STDERR, "Subprocess assertion failed: ver=$ver decCfg=$decCfg cleanHtml=$cleanHtml\n");
                     exit(1);
                 }

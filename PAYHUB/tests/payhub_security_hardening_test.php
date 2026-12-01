@@ -215,4 +215,110 @@ ph_sec_ok(strpos($cfgAdminSrc, "'\"\"'") === false, 'admin/config.php never emit
 ph_sec_ok(strpos($cfgAdminSrc, 'data-config-key=') !== false && strpos($cfgAdminSrc, 'data-config-val=') !== false, 'admin/config.php binds Edit buttons safely via data-* attributes');
 ph_sec_ok(strpos($cfgAdminSrc, 'setConfig($key,') !== false, 'admin/config.php persists updates through AES-256-GCM vault-aware setConfig()');
 
+// =========================================================================
+// 8. Responsive Sidebar & Persistent Trusted IP Whitelist / Illegal Override Tests
+// =========================================================================
+$sidebarSrc = (string)file_get_contents($root . '/includes/sidebar.php');
+$topbarSrc = (string)file_get_contents($root . '/includes/topbar.php');
+$dashHeadSrc = (string)file_get_contents($root . '/includes/dashboard-head.php');
+ph_sec_ok(strpos($sidebarSrc, '-translate-x-full md:translate-x-0') !== false && strpos($sidebarSrc, 'x-data') !== false, 'sidebar.php starts closed on mobile before Alpine hydration and carries self-contained x-data');
+ph_sec_ok(strpos($topbarSrc, 'x-data') !== false && strpos($topbarSrc, '$store.nav.open()') !== false, 'topbar.php menu toggle carries x-data and opens/expands sidebar');
+ph_sec_ok(strpos($dashHeadSrc, 'desktopCollapsed') !== false && strpos($dashHeadSrc, 'close()') !== false, 'dashboard-head.php Alpine.store(nav) supports both mobile drawer and desktop collapse');
+
+foreach (array_merge(glob($root . '/admin/*.php') ?: [], glob($root . '/merchant/*.php') ?: []) as $portalPage) {
+    $pSrc = (string)file_get_contents($portalPage);
+    if (strpos($pSrc, 'includes/sidebar.php') !== false) {
+        ph_sec_ok((bool)preg_match('/<body[^>]*\bx-data\b/', $pSrc), basename(dirname($portalPage)) . '/' . basename($portalPage) . ' includes x-data on <body> for responsive sidebar');
+    }
+}
+
+// Verify legitimate Admin configuration events NEVER trigger firewall threat penalties
+foreach ([
+    'gateway_live_keys_updated',
+    'gateway_test_keys_updated',
+    'global_merchant_api_toggled',
+    'payout_api_toggled',
+    'force_merchant_security_toggled',
+    'admin_rotated_merchant_keys',
+    'admin_config_updated',
+    'merchant_permanently_deleted',
+    'admin_2fa_disabled',
+    'security_ip_whitelisted',
+] as $safeAdminEvent) {
+    ph_sec_ok(payhub_is_illegal_event($safeAdminEvent) === false, "$safeAdminEvent is never classified as an illegal attack");
+    ph_sec_ok(payhub_is_suspicious_failure_event($safeAdminEvent) === false, "$safeAdminEvent never penalizes admin IP or device");
+}
+
+// Verify actual illegal events ARE classified as illegal
+foreach ([
+    'malware_upload_blocked',
+    'payout_bank_override_blocked',
+    'path_traversal_blocked',
+    'null_byte_attack_blocked',
+    'rce_probe_blocked',
+    'sql_injection_blocked',
+] as $illegalEv) {
+    ph_sec_ok(payhub_is_illegal_event($illegalEv) === true, "$illegalEv is classified as an illegal attack that overrides whitelist");
+}
+
+// HTTP exploit probe detector: zero false positives on normal queries, catches LFI/null-byte/SQLi/RCE
+ph_sec_ok(payhub_detect_illegal_http_attack('/admin/api-manager.php', 'status=updated') === null, 'HTTP detector allows normal admin requests');
+ph_sec_ok(payhub_detect_illegal_http_attack('/merchant/transactions.php', 'q=PH_12345&page=2') === null, 'HTTP detector allows normal merchant filters');
+ph_sec_ok(payhub_detect_illegal_http_attack('/index.php?file=../../etc/passwd', 'file=../../etc/passwd')['event'] === 'path_traversal_blocked', 'HTTP detector catches path traversal');
+ph_sec_ok(payhub_detect_illegal_http_attack('/index.php?doc=report.pdf%00.php', '')['event'] === 'null_byte_attack_blocked', 'HTTP detector catches null-byte attack');
+ph_sec_ok(payhub_detect_illegal_http_attack('/blog.php', 'id=1%20UNION%20SELECT%201,password_hash%20FROM%20users')['event'] === 'sql_injection_blocked', 'HTTP detector catches SQLi UNION probe');
+
+// Live SQLite behavioral test for persistent IP whitelist, correlated device unblock, and automatic revocation on illegal action
+if (extension_loaded('pdo_sqlite') && !class_exists('Database')) {
+    define('PAYHUB_FIREWALL_FORCE_ENABLE', true);
+    if (!function_exists('isInstalled')) {
+        function isInstalled(): bool { return true; }
+    }
+    class Database {
+        public static $mem = null;
+        public static function connect(): PDO {
+            if (self::$mem === null) {
+                self::$mem = new PDO('sqlite::memory:', null, null, [
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                ]);
+                self::$mem->exec("CREATE TABLE security_rate_limits (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT, identifier TEXT, ip_address TEXT, created_at DATETIME)");
+            }
+            return self::$mem;
+        }
+    }
+
+    $adminIp = '102.89.34.12';
+    $adminDev = 'dev_admin_workstation_01';
+
+    // Simulate legacy false block on BOTH IP and paired computer device
+    payhub_create_security_block('ip', $adminIp, 'Legacy block', 120, null, [$adminIp], $adminDev);
+    payhub_create_security_block('device', $adminDev, 'Legacy block (Device Fingerprint)', 120, null, [$adminIp], $adminDev);
+    ph_sec_ok(payhub_check_active_block($adminIp, $adminDev) !== null, 'Admin IP/device starts blocked before unblock');
+
+    // Unblocking IP clears BOTH the IP block AND the correlated device block
+    payhub_unblock_target_and_correlations('ip', $adminIp, 1);
+    ph_sec_ok(payhub_check_active_block($adminIp, $adminDev) === null, 'Correlated unblock clears both IP and paired device block');
+
+    // Whitelist the Admin IP and verify immunity to routine failure signals AND surrounding /24 CIDR blocks
+    $wlRes = payhub_whitelist_ip($adminIp, 'Primary Admin Workstation', 1);
+    ph_sec_ok($wlRes['ok'] === true && payhub_is_ip_whitelisted($adminIp) !== null, 'Admin IP persistently whitelisted');
+
+    for ($i = 0; $i < 8; $i++) {
+        payhub_record_threat_signal('login_failed', 'Repeated typo', 25, 1, $adminIp, $adminDev);
+    }
+    payhub_create_security_block('cidr', '102.89.34.0/24', 'Neighborhood subnet block', 150, null, ['102.89.34.99'], 'dev_other');
+    ph_sec_ok(payhub_check_active_block($adminIp, $adminDev) === null, 'Whitelisted IP remains unblocked despite login typos and /24 subnet block');
+    ph_sec_ok(payhub_check_active_block('102.89.34.99', 'dev_other') !== null, 'Non-whitelisted IP in same /24 subnet remains blocked');
+
+    // Now simulate an ACTUAL ILLEGAL ACTION from the whitelisted IP -> Whitelist MUST auto-revoke and IP + device MUST be blocked!
+    payhub_record_threat_signal('malware_upload_blocked', 'Antivirus blocked PHP webshell upload', 250, 1, $adminIp, $adminDev);
+    ph_sec_ok(payhub_is_ip_whitelisted($adminIp) === null, 'Whitelist automatically revoked when whitelisted IP performs illegal malware upload');
+    $postIllegalBlock = payhub_check_active_block($adminIp, $adminDev);
+    ph_sec_ok($postIllegalBlock !== null && strpos((string)$postIllegalBlock['reason'], '[ILLEGAL]') !== false, 'Formerly whitelisted IP is immediately blocked upon illegal action');
+
+    $revokedRow = Database::connect()->query("SELECT is_active, revoked_reason FROM security_ip_whitelist WHERE target_value = '102.89.34.12' LIMIT 1")->fetch();
+    ph_sec_ok((int)$revokedRow['is_active'] === 0 && strpos((string)$revokedRow['revoked_reason'], 'malware_upload_blocked') !== false, 'Revoked whitelist record preserves audit reason');
+}
+
 echo "PASS $n PayHub security hardening checks\n";
