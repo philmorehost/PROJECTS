@@ -1509,20 +1509,62 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .bc-xmas1-garland .bulb-unit,
-    .santa-float-bob,
-    .ornament-node,
-    .santa-bauble-swing-1,
-    .santa-bauble-swing-2,
-    .animate-mascot {
-        animation: none !important;
+    .bc-festive-stage.bc-festive--christmas .bc-xmas1-garland .bulb-unit {
+        animation-duration: var(--sway-dur, 4.2s) !important;
+        animation-iteration-count: infinite !important;
+        animation-play-state: running !important;
     }
-    .bc-xmas1-garland .bulb-lamp,
-    .bc-xmas1-garland .bulb-lamp::before,
-    .ornament-bulb,
-    .ornament-bulb::before,
-    .tree-fairy-bulb {
+    .bc-festive-stage.bc-festive--christmas .bc-xmas1-garland .bulb-lamp,
+    .bc-festive-stage.bc-festive--christmas .bc-xmas1-garland .bulb-lamp::before {
+        animation-duration: var(--bulb-dur, 3.6s) !important;
+        animation-iteration-count: infinite !important;
+        animation-play-state: running !important;
+    }
+    .bc-festive-stage.bc-festive--christmas .santa-float-bob {
+        animation-duration: 5.5s !important;
+        animation-iteration-count: infinite !important;
+        animation-play-state: running !important;
+    }
+    .bc-festive-stage.bc-festive--christmas .gift-glow-pack {
+        animation-duration: var(--gift-duration, 4.2s) !important;
+        animation-iteration-count: infinite !important;
+        animation-play-state: running !important;
+    }
+    .bc-festive-stage.bc-festive--christmas .ornament-node {
+        animation-duration: var(--sway-dur, 4.6s) !important;
+        animation-iteration-count: infinite !important;
+        animation-play-state: running !important;
+    }
+    .bc-festive-stage.bc-festive--christmas .ornament-bulb,
+    .bc-festive-stage.bc-festive--christmas .ornament-bulb::before {
+        animation-duration: var(--cycle-dur, 4.2s) !important;
+        animation-iteration-count: infinite !important;
+        animation-play-state: running !important;
+    }
+    .bc-festive-stage.bc-festive--christmas .santa-bauble-swing-1 {
+        animation-duration: 5.2s !important;
+        animation-iteration-count: infinite !important;
+        animation-play-state: running !important;
+    }
+    .bc-festive-stage.bc-festive--christmas .santa-bauble-swing-2 {
+        animation-duration: 6.1s !important;
+        animation-iteration-count: infinite !important;
+        animation-play-state: running !important;
+    }
+    .bc-festive-stage.bc-festive--christmas .tree-star-glow {
+        animation-duration: 3.2s !important;
+        animation-iteration-count: infinite !important;
+        animation-play-state: running !important;
+    }
+    .bc-festive-stage.bc-festive--christmas .tree-fairy-bulb {
+        animation-duration: 2.4s !important;
+        animation-iteration-count: infinite !important;
+        animation-play-state: running !important;
+    }
+    .bc-festive-stage.bc-festive--christmas .animate-mascot {
         animation-duration: 6s !important;
+        animation-iteration-count: infinite !important;
+        animation-play-state: running !important;
     }
 }
 
