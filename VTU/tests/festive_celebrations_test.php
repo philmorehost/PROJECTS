@@ -108,8 +108,8 @@ fchk(strpos($html, 'bc-festive--design_2') !== false, 'selected design_2 class r
 fchk(strpos($html, 'bc-xmas2-top-garland') !== false && strpos($html, 'bc-xmas2-left-garland') !== false && strpos($html, 'bc-xmas2-right-garland') !== false, 'Christmas design_2 renders 3-sided country flag garlands');
 fchk(strpos($html, 'santa-bauble-swing-1') !== false && strpos($html, 'santa-bauble-swing-2') !== false, 'Christmas design_2 renders hanging Father Christmas baubles');
 fchk(strpos($html, 'bc-xmas2-tree') !== false && strpos($html, 'tree-star-glow') !== false, 'Christmas design_2 renders illuminated Christmas tree');
-fchk(strpos($html, '/asset/bc-festive-celebrations.css?v=1') !== false, 'loads root-relative festive stylesheet');
-fchk(strpos($html, '/asset/bc-festive-celebrations.js?v=1') !== false, 'loads root-relative festive script');
+fchk(strpos($html, '/asset/bc-festive-celebrations.css?v=2') !== false, 'loads root-relative festive stylesheet');
+fchk(strpos($html, '/asset/bc-festive-celebrations.js?v=2') !== false, 'loads root-relative festive script');
 fchk(strpos($html, 'class="flags"') === false, 'does not reuse retired flags class');
 
 // Render Christmas design_1 & design_3 explicitly
