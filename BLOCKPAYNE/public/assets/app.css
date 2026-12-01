@@ -112,6 +112,16 @@ button, input, select, textarea {
   gap: 12px;
 }
 
+@media (max-width: 620px) {
+  .bp-public-topbar .bp-topbar-inner {
+    height: auto;
+    min-height: 64px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+    flex-wrap: wrap;
+  }
+}
+
 .bp-brand-row {
   display: inline-flex;
   align-items: center;
@@ -691,10 +701,22 @@ button, input, select, textarea {
   flex-shrink: 0;
   position: sticky;
   top: 84px;
+  max-height: calc(100vh - 100px);
+  overflow-y: auto;
   background: var(--bp-surface);
   border: 1px solid var(--bp-border);
   border-radius: var(--bp-radius);
   padding: 12px 10px;
+}
+
+.bp-docs-main section[id] {
+  scroll-margin-top: 84px;
+}
+
+@media (max-width: 620px) {
+  .bp-docs-main section[id] {
+    scroll-margin-top: 150px;
+  }
 }
 
 .bp-docs-main {
@@ -717,6 +739,11 @@ button, input, select, textarea {
 .bp-docs-nav-link:hover {
   color: var(--bp-text);
   background: rgba(30, 41, 59, 0.6);
+}
+
+.bp-docs-nav-link.active {
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
 }
 
 .bp-docs-jumpbar {

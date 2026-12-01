@@ -114,6 +114,15 @@ ob_start();
         <span id="bp-checkout-coin-pill" class="bp-badge bp-badge-neutral"><?= bp_e($invoice['currency']) ?></span>
       </div>
 
+      <div id="bp-checkout-manual-review" class="bp-card-compact bp-mt-4 <?= empty($invoice['manual_review']) || $st === 'confirmed' ? 'bp-hidden' : '' ?>" role="status" style="border-color:rgba(56,189,248,0.45);">
+        <strong id="bp-checkout-review-title"><?= !empty($invoice['is_prefund']) ? 'Manual treasury verification' : 'Manual merchant payment verification' ?></strong>
+        <p id="bp-checkout-review-text" class="bp-muted" style="font-size:12.5px;margin:6px 0 0;">
+          <?= !empty($invoice['is_prefund'])
+              ? 'After sending, share the invoice ID and your transaction hash with the administrator. This payment will not credit your balance until it is independently verified on-chain.'
+              : 'This checkout needs manual review. Share the invoice ID and transaction hash with the merchant; do not assume your order is paid until the merchant confirms it.' ?>
+        </p>
+      </div>
+
       <?php if ($st === 'pending' && empty($invoice['is_prefund']) && isset($merchantCoins) && count($merchantCoins) > 1): ?>
         <!-- Live Buyer Multi-Coin Switcher (for WHMCS, WooCommerce, Shopify, Wix, Telegram, etc.) -->
         <div id="bp-checkout-coin-switcher" class="bp-mt-2" style="padding:10px 12px;background:#0b1120;border:1px solid #1e293b;border-radius:10px;">

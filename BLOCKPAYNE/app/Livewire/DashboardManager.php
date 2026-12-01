@@ -7,7 +7,9 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\GatewayController;
 use App\Http\Controllers\PrefundController;
 use App\Http\Controllers\SecurityController;
+use App\Services\AccountSecurity;
 use App\Services\BitcoinHDWalletService;
+use App\Services\KycService;
 use App\Services\BlockchainNodeService;
 use App\Support\Database;
 use App\Support\Settings;
@@ -139,10 +141,15 @@ final class DashboardManager
             'invoices'        => $invoices,
             'payment_links'   => $links,
             'transactions'    => $transactions,
+            'security'        => [
+                'method' => AccountSecurity::method($freshUser),
+                'unlocked_until' => AccountSecurity::isUnlocked($freshUser) ? (int) ($_SESSION['bp_stepup_until'] ?? 0) : 0,
+                'kyc_status' => $isAdmin ? 'not_applicable' : KycService::status($userId),
+            ],
         ];
 
         if ($isAdmin) {
-            $state['admin'] = $this->buildAdminState($pdo, $includeCountries);
+            $state['admin'] = $this->buildAdminState($pdo, $freshUser, $includeCountries);
         }
 
         return $state;
@@ -157,6 +164,19 @@ final class DashboardManager
      */
     public function dispatch(array $user, string $action, array $payload): array
     {
+        if (AccountSecurity::needsOnboarding($user)) {
+            return ['ok' => false, 'error' => 'Complete security setup and any required identity review first.', 'redirect' => bp_url('onboarding')];
+        }
+        // Read-only refresh/preview can run without repeatedly prompting. Every dashboard
+        // mutation requires a recent PIN + email OTP or authenticator step-up, checked server-side.
+        if (!in_array($action, ['refresh', 'wallet.preview'], true) && !AccountSecurity::isUnlocked($user)) {
+            return [
+                'ok' => false,
+                'error' => 'Verify your security PIN and ' . (AccountSecurity::method($user) === 'email' ? 'email code' : 'authenticator code') . ' to continue.',
+                'security_required' => true,
+                'method' => AccountSecurity::method($user),
+            ];
+        }
         $gw = new GatewayController();
         $pf = new PrefundController();
         $auth = new AuthController();
@@ -172,17 +192,21 @@ final class DashboardManager
             'link.create'           => $gw->createPaymentLink($user, $payload),
             'link.delete'           => $gw->deletePaymentLink($user, (int) ($payload['link_id'] ?? 0)),
             'prefund.payhub_init'   => $pf->initializePayhub($user, $payload),
-            'prefund.payhub_verify' => $pf->confirmPayhubReference((string) ($payload['reference'] ?? ''), false),
+            'prefund.payhub_verify' => $pf->confirmPayhubReference((string) ($payload['reference'] ?? ''), (int) $user['id']),
             'prefund.crypto_create' => $pf->createCryptoTopUp($user, $payload),
             'profile.update'        => $auth->updateProfile($user, $payload),
+            'profile.credentials'   => $this->revealCredentials($user),
 
             // Admin actions
             'admin.credit_merchant' => $pf->adminAdjustBalance($user, $payload),
+            'admin.manual_topup_confirm' => $pf->confirmManualCryptoTopUp($user, $payload),
+            'admin.manual_invoice_confirm' => $pf->confirmManualInvoice($user, $payload),
             'admin.merchant_status' => $sec->setMerchantStatus($user, $payload),
             'admin.country_rule'    => $sec->updateCountryRule($user, $payload),
             'admin.bf_settings'     => $sec->saveBruteForceConfig($user, $payload),
             'admin.ip_rule'         => $sec->manageIpRule($user, $payload),
             'admin.platform_save'   => $sec->savePlatformSettings($user, $payload),
+            'admin.kyc_review'      => KycService::review($user, (int) ($payload['user_id'] ?? 0), (string) ($payload['decision'] ?? ''), (string) ($payload['reason'] ?? '')),
             default                 => ['ok' => false, 'error' => 'Unknown SPA action: ' . $action],
         };
 
@@ -196,10 +220,22 @@ final class DashboardManager
         return $result;
     }
 
+    /** @return array<string,mixed> */
+    private function revealCredentials(array $user): array
+    {
+        $stmt = Database::connection()->prepare('SELECT api_key, webhook_secret FROM users WHERE id = ? AND status = ?');
+        $stmt->execute([(int) $user['id'], 'active']);
+        $row = $stmt->fetch();
+        if (!is_array($row) || empty($row['api_key'])) {
+            return ['ok' => false, 'error' => 'API credentials are unavailable until onboarding is complete.'];
+        }
+        return ['ok' => true, 'api_key' => (string) $row['api_key'], 'webhook_secret' => (string) ($row['webhook_secret'] ?? '')];
+    }
+
     /**
      * @return array<string, mixed>
      */
-    private function buildAdminState(\PDO $pdo, bool $includeCountries): array
+    private function buildAdminState(\PDO $pdo, array $admin, bool $includeCountries): array
     {
         // Merchants list with balances & invoice counts
         $mSql = "SELECT u.id, u.name, u.email, u.role, u.status, u.failed_login_attempts, u.created_at,
@@ -260,6 +296,28 @@ final class DashboardManager
         $totalFees = (float) ($pdo->query("SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE type = 'fee_debit' AND status = 'confirmed'")->fetchColumn() ?: 0);
         $blockedCountriesCount = (int) ($pdo->query("SELECT COUNT(*) FROM country_firewall WHERE action = 'Blacklisted'")->fetchColumn() ?: 0);
 
+        $publicSettings = Settings::all();
+        // RPC URLs often contain provider tokens in their paths/query strings. Do not
+        // embed any configured payment/provider endpoint or key in dashboard JSON/HTML.
+        foreach (['payhub_secret_key', 'blockbee_api_key', 'payhub_base_url',
+            'btc_rpc_or_api_url', 'ltc_api_url', 'eth_rpc_url', 'tron_api_url'] as $privateKey) {
+            unset($publicSettings[$privateKey]);
+        }
+        $unlockedAdmin = AccountSecurity::isUnlocked($admin);
+        $manualPayments = [];
+        if ($unlockedAdmin) {
+            $stmt = $pdo->prepare("SELECT i.invoice_id, i.user_id, u.name, u.email, i.fiat_amount, i.fiat_currency,
+                    i.crypto_amount, i.currency, i.deposit_address, i.status, i.is_prefund, i.created_at
+                FROM invoices i JOIN users u ON u.id = i.user_id
+                WHERE i.manual_review = ? AND i.status IN ('pending', 'detected', 'expired')
+                ORDER BY i.id DESC LIMIT 60");
+            $stmt->execute([Database::boolVal(true, $pdo)]);
+            foreach ($stmt->fetchAll() as $item) {
+                $item['explorer_url'] = BlockchainNodeService::explorerUrl((string) $item['currency'], null, (string) $item['deposit_address']);
+                $item['is_prefund'] = !empty($item['is_prefund']);
+                $manualPayments[] = $item;
+            }
+        }
         $out = [
             'stats' => [
                 'total_merchants'     => count($merchants),
@@ -271,7 +329,9 @@ final class DashboardManager
             'merchants'     => $merchants,
             'security_logs' => $secLogs,
             'ip_rules'      => $ipRules,
-            'settings'      => Settings::all(),
+            'settings'      => $publicSettings,
+            'kyc_submissions' => $unlockedAdmin ? KycService::forAdmin($admin) : [],
+            'manual_payments' => $manualPayments,
         ];
 
         if ($includeCountries) {

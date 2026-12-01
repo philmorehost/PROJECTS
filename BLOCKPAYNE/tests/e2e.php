@@ -10,9 +10,13 @@ use App\Http\Controllers\PrefundController;
 use App\Http\Controllers\SecurityController;
 use App\Http\Middleware\BruteForceProtection;
 use App\Livewire\DashboardManager;
+use App\Services\AccountSecurity;
 use App\Services\BlockchainNodeService;
+use App\Services\KycService;
 use App\Services\LicenseService;
+use App\Services\NotificationService;
 use App\Support\Database;
+use App\Support\PrivateCrypto;
 use App\Support\Env;
 use App\Support\Icons;
 use App\Support\Settings;
@@ -32,7 +36,14 @@ function e2e_assert(string $name, bool $cond, string $detail = ''): void
     }
 }
 
-// Configure isolated PGlite database & test HTTP transport for LicenseService
+// Configure isolated PGlite database & test HTTP/email transports (no demo code in production).
+$lastEmailCode = '';
+NotificationService::setImmediateTransport(static function (string $to, string $subject, string $body) use (&$lastEmailCode): bool {
+    if (preg_match('/\b([0-9]{6})\b/', $body, $match)) {
+        $lastEmailCode = $match[1];
+    }
+    return true;
+});
 Env::setRuntime('DB_CONNECTION', 'pglite');
 Env::setRuntime('DB_DATABASE', 'memory://');
 Env::setRuntime('BP_PREBOUND_PDO', '1');
@@ -68,6 +79,10 @@ $old = [];
 ob_start();
 require BP_ROOT . '/resources/views/install.php';
 $stage1Html = (string) ob_get_clean();
+e2e_assert('Installer preflight checks PDO MySQL and image inspection for secure production setup',
+    in_array('PDO MySQL Driver', array_column($reqs['checks'], 'label'), true)
+    && in_array('Image Inspection (KYC)', array_column($reqs['checks'], 'label'), true)
+    && $reqs['all_passed']);
 e2e_assert('Installer Stage 1 form posts directly to /install/index.php (no DirectorySlash 301 reload)', str_contains($stage1Html, 'action="/install/index.php"'));
 
 $badLic = $installer->submitStage(1, ['license_key' => 'WRONG-KEY-000000']);
@@ -93,12 +108,23 @@ e2e_assert('Stage 2 form carries setup proof across cookie loss', str_contains($
 $_SESSION = [];
 $unauthorizedStage2 = $installer->submitStage(2, ['db_driver' => 'pglite']);
 e2e_assert('Installer blocks Stage 2 POST without session or setup proof', $unauthorizedStage2['ok'] === false && $unauthorizedStage2['stage'] === 1);
+Env::setRuntime('BP_PREBOUND_PDO', '0');
+$unsupportedDatabase = $installer->submitStage(2, ['_setup_token' => $setupToken, 'db_driver' => 'pglite']);
+e2e_assert('Production web installer refuses a test-only database driver', !$unsupportedDatabase['ok'] && $unsupportedDatabase['stage'] === 2);
+Env::setRuntime('BP_PREBOUND_PDO', '1');
 $s2 = $installer->submitStage(2, [
     '_setup_token' => $setupToken,
     'db_driver'    => 'pglite',
     'db_database'  => '/tmp/bp_e2e_db',
 ]);
 e2e_assert('Installer Stage 2 writes .env & runs migrations + 250 ISO countries', $s2['ok'] === true && $s2['stage'] === 3, json_encode($s2));
+$_SERVER['HTTP_HOST'] = "attacker.example.com";
+$_SERVER['HTTP_X_FORWARDED_PROTO'] = 'http';
+$canonicalHook = bp_abs_url('api/webhooks/blockbee?invoice_id=INV-TEST');
+e2e_assert('Host and forwarded-protocol headers cannot poison configured payment callbacks',
+    $canonicalHook === 'https://gateway.blockpayne.com/api/webhooks/blockbee?invoice_id=INV-TEST');
+$_SERVER['HTTP_HOST'] = 'gateway.blockpayne.com';
+unset($_SERVER['HTTP_X_FORWARDED_PROTO']);
 
 $countryCount = (int) $pdo->query('SELECT COUNT(*) FROM country_firewall')->fetchColumn();
 $ngRule = (string) $pdo->query("SELECT action FROM country_firewall WHERE country_code = 'NG'")->fetchColumn();
@@ -110,6 +136,8 @@ $_SESSION = [];
 $unauthorizedStage3 = $installer->submitStage(3, []);
 e2e_assert('Installer blocks admin creation without session or setup proof', $unauthorizedStage3['ok'] === false && $unauthorizedStage3['stage'] === 1);
 
+$adminSecret = $installer->adminTotpSecret($setupToken);
+$_SESSION = []; // TOTP setup must also survive the proxy losing the session cookie
 $s3 = $installer->submitStage(3, [
     '_setup_token'        => $setupToken,
     'site_title'          => 'BlockPayne',
@@ -117,9 +145,18 @@ $s3 = $installer->submitStage(3, [
     'gateway_fee_percent' => '1.00',
     'admin_name'          => 'Platform Admin',
     'admin_email'         => 'admin@blockpayne.com',
-    'admin_password'      => 'AdminPass123!',
+    'admin_password'      => 'AdminPassword123!',
+    'admin_pin'           => '246813',
+    'admin_pin_confirm'   => '246813',
+    'mfa_method'          => 'totp',
+    'security_code'       => AccountSecurity::totp($adminSecret, time()),
+    'mail_from_address'   => 'security@blockpayne.com',
+    'kyc_enabled'         => '1',
 ]);
-e2e_assert('Installer Stage 3 creates Super Admin, caches SVG favicon & writes storage/installed lock', $s3['ok'] === true && bp_installed() && is_file(BP_STORAGE . '/cache/favicon.svg'), json_encode($s3));
+e2e_assert('Installer creates Super Admin with verified TOTP/PIN, KYC policy, and lockfile', $s3['ok'] === true && bp_installed() && Settings::bool('kyc_enabled') && is_file(BP_STORAGE . '/cache/favicon.svg'), json_encode($s3));
+$adminFull = $pdo->query("SELECT * FROM users WHERE role = 'admin' LIMIT 1")->fetch();
+$adminSecurity = AccountSecurity::record((int) $adminFull['id']);
+e2e_assert('Installer encrypts the TOTP seed and hashes admin PIN', is_array($adminSecurity) && $adminSecurity['totp_secret'] !== $adminSecret && password_verify('246813', $adminSecurity['pin_hash']));
 
 // 2. Register a Merchant & Verify Welcome Credit ($2.00)
 $auth = new AuthController();
@@ -128,17 +165,98 @@ $reg = $auth->register([
     'email'    => 'merchant@gadgethub.ng',
     'password' => 'MerchantPass123!',
 ]);
-e2e_assert('Merchant registration succeeds & issues bp_live_ API key', $reg['ok'] === true && str_starts_with($reg['user']['api_key'], 'bp_live_'), json_encode($reg));
+e2e_assert('Merchant registration starts security/KYC onboarding without exposing live credentials', $reg['ok'] === true && $reg['redirect'] === bp_url('onboarding') && !isset($reg['user']['api_key']), json_encode($reg));
 $merchantId = (int) $reg['user']['id'];
 
 $mStmt = $pdo->prepare('SELECT * FROM users WHERE id = ?');
 $mStmt->execute([$merchantId]);
 $merchant = $mStmt->fetch();
+e2e_assert('New merchant cannot use the gateway before security enrollment', !AccountSecurity::gatewayReady($merchant) && empty($merchant['api_key']));
+
+// Verify email possession, enroll with a hashed PIN + email OTP; KYC is still mandatory.
+$emailSend = AccountSecurity::sendEmailCode($merchant, 'verify_email');
+e2e_assert('Verification email is sent immediately and code is NOT returned by API', $emailSend['ok'] === true && strlen($lastEmailCode) === 6 && !isset($emailSend['code']), json_encode($emailSend));
+$wrongEnrollment = AccountSecurity::enroll($merchant, '382749', 'email', $lastEmailCode === '000000' ? '999999' : '000000', '');
+e2e_assert('Enrollment rejects an unverified email OTP', !$wrongEnrollment['ok'] && !AccountSecurity::configured($merchant));
+$enrolled = AccountSecurity::enroll($merchant, '382749', 'email', $lastEmailCode, '');
+e2e_assert('Merchant PIN + email OTP enrollment succeeds and consumes the code', $enrolled['ok'] === true && AccountSecurity::configured($merchant) && AccountSecurity::emailVerified($merchant));
+e2e_assert('KYC policy blocks API credentials even after email/PIN setup', !AccountSecurity::gatewayReady($merchant) && empty($merchant['api_key']));
+
+$unverifiedInvoice = (new GatewayController())->createInvoice($merchantId, ['fiat_amount' => 10, 'currency' => 'BTC'], false);
+e2e_assert('Invoice creation is blocked until KYC approval', $unverifiedInvoice['ok'] === false && str_contains($unverifiedInvoice['error'], 'identity'));
 
 $balStmt = $pdo->prepare("SELECT balance FROM merchant_balances WHERE user_id = ? AND currency = 'USD'");
 $balStmt->execute([$merchantId]);
 $initBal = (float) $balStmt->fetchColumn();
 e2e_assert('Merchant receives $2.00 starter prefund credit', abs($initBal - 2.00) < 0.0001, "balance={$initBal}");
+
+// KYC must require a current user-bound camera nonce, consent and real uploaded files.
+$_SESSION['bp_user_id'] = $merchantId;
+AccountSecurity::markUnlocked($merchantId);
+$cameraNonce = KycService::cameraNonce($merchantId);
+e2e_assert('Camera nonce is stable for the user but rotates on account switch', KycService::cameraNonce($merchantId) === $cameraNonce && KycService::cameraNonce((int) $adminFull['id']) !== $cameraNonce);
+$invalidNonce = KycService::submit($merchant, ['camera_nonce' => $cameraNonce, 'identity_consent' => 1], []);
+e2e_assert('A nonce issued for a different account cannot submit identity documents', !$invalidNonce['ok'] && str_contains($invalidNonce['error'], 'Camera'));
+$cameraNonce = KycService::cameraNonce($merchantId);
+$missingConsent = KycService::submit($merchant, ['camera_nonce' => $cameraNonce], []);
+$missingFiles = KycService::submit($merchant, [
+    'camera_nonce' => $cameraNonce, 'identity_consent' => 1, 'entity_type' => 'individual',
+    'document_type' => 'passport', 'legal_name' => 'Lagos Merchant',
+], []);
+e2e_assert('KYC refuses missing consent or missing camera selfie/ID uploads', !$missingConsent['ok'] && !$missingFiles['ok'] && KycService::status($merchantId) === 'not_submitted');
+
+// Private, encrypted files are stored outside public paths. The fixture is a synthetically
+// generated PNG (not a real identity): only the admin makes the human review decision.
+$idPng = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAGAAAABACAIAAABqVuVZAAAAaUlEQVR42u3QMQ0AAAgDsElBAhKRjgNujiZV0Ew1hygQJEiQIEGCBAlCkCBBggQJEiQIQYIECRIkSJAgBAkSJEiQIEGCBCFIkCBBggQJEoQgQYIECRIkSBCCBAkSJEiQIEGCECRIkKB/FhGvgR7pf3SaAAAAAElFTkSuQmCC', true);
+$selfiePng = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAMgAAADICAIAAAAiOjnJAAABeElEQVR42u3SMQ0AAAgEsdeDGpShGRMMDE2q4HKpaTgXCTAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAtjqYCxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbH4ZgGvUytwgw3lswAAAABJRU5ErkJggg==', true);
+e2e_assert('ID and selfie image bytes pass strict dimension and MIME validation', KycService::detectDocument($idPng) === 'image/png' && KycService::detectDocument($selfiePng, true) === 'image/png' && KycService::detectDocument($idPng, true) === null);
+$storeDoc = new \ReflectionMethod(KycService::class, 'store');
+$idName = $storeDoc->invoke(null, $merchantId, 'id', $idPng);
+$selfieName = $storeDoc->invoke(null, $merchantId, 'selfie', $selfiePng);
+$pdo->prepare('INSERT INTO merchant_kyc (user_id, entity_type, legal_name, document_type, document_file, selfie_file, status, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    ->execute([$merchantId, 'individual', 'Lagos Merchant', 'passport', $idName, $selfieName, 'pending', bp_now()]);
+e2e_assert('KYC files at rest are encrypted and not stored as raw images', !str_contains((string) file_get_contents(BP_STORAGE . '/kyc/' . $idName), $idPng));
+$_SESSION['bp_user_id'] = (int) $adminFull['id'];
+AccountSecurity::clearUnlock();
+e2e_assert('KYC list, files and decisions are hidden from an admin without recent step-up', KycService::forAdmin($adminFull) === [] && KycService::documentForAdmin($adminFull, $merchantId, 'id') === null && !KycService::review($adminFull, $merchantId, 'approved', '')['ok']);
+AccountSecurity::markUnlocked((int) $adminFull['id']);
+$idDownload = KycService::documentForAdmin($adminFull, $merchantId, 'id');
+$selfieDownload = KycService::documentForAdmin($adminFull, $merchantId, 'selfie');
+e2e_assert('Unlocked admin can decrypt genuine ID/selfie bytes only for their submission', $idDownload['bytes'] === $idPng && $selfieDownload['bytes'] === $selfiePng && count(KycService::forAdmin($adminFull)) === 1);
+$blobPath = BP_STORAGE . '/kyc/' . $selfieName;
+$originalBlob = (string) file_get_contents($blobPath);
+file_put_contents($blobPath, 'tampered');
+$corruptDecision = KycService::review($adminFull, $merchantId, 'approved', '');
+e2e_assert('Admin cannot approve a corrupted or missing identity file', !$corruptDecision['ok'] && KycService::status($merchantId) === 'pending');
+file_put_contents($blobPath, $originalBlob);
+$approval = KycService::review($adminFull, $merchantId, 'approved', '');
+e2e_assert('Unlocked admin approves valid KYC and enables merchant gateway access', $approval['ok'] === true && KycService::status($merchantId) === 'approved', json_encode($approval));
+$_SESSION['bp_user_id'] = $merchantId;
+AccountSecurity::markUnlocked($merchantId);
+$mStmt->execute([$merchantId]);
+$merchant = $mStmt->fetch();
+e2e_assert('Live API credentials are issued only after security + KYC approval', AccountSecurity::gatewayReady($merchant) && str_starts_with((string) $merchant['api_key'], 'bp_live_'));
+$auth->logout();
+$loginResult = $auth->login(['email' => 'merchant@gadgethub.ng', 'password' => 'MerchantPass123!']);
+e2e_assert('Password alone creates a pending sign-in, not an authenticated session', $loginResult['ok'] && $loginResult['redirect'] === bp_url('login/verify') && empty($_SESSION['bp_user_id']) && !empty($_SESSION['bp_pending_user_id']));
+$invalidLogin = $auth->verifyLogin('382749', $lastEmailCode === '000000' ? '999999' : '000000');
+e2e_assert('Sign-in rejects an incorrect one-time email code', !$invalidLogin['ok'] && empty($_SESSION['bp_user_id']));
+$verifiedLogin = $auth->verifyLogin('382749', $lastEmailCode);
+e2e_assert('PIN + email OTP complete sign-in and create a time-limited unlock', $verifiedLogin['ok'] && (int) ($_SESSION['bp_user_id'] ?? 0) === $merchantId && AccountSecurity::isUnlocked($merchant));
+$spa = new DashboardManager();
+AccountSecurity::clearUnlock();
+$denied = $spa->dispatch($merchant, 'profile.credentials', []);
+e2e_assert('Sensitive dashboard actions fail closed without recent PIN + OTP step-up', !$denied['ok'] && !empty($denied['security_required']) && !isset($denied['api_key']));
+$sendStepup = AccountSecurity::sendEmailCode($merchant, 'stepup');
+$badPin = AccountSecurity::verifyFactor($merchant, '000000', $lastEmailCode, 'stepup');
+e2e_assert('A correct OTP with a wrong PIN cannot unlock account actions', $sendStepup['ok'] && !$badPin['ok']);
+$stepup = AccountSecurity::verifyFactor($merchant, '382749', $lastEmailCode, 'stepup');
+e2e_assert('Fresh email OTP + PIN unlocks dashboard actions', $stepup['ok'], json_encode($stepup));
+$replayedStepup = AccountSecurity::verifyFactor($merchant, '382749', $lastEmailCode, 'stepup');
+e2e_assert('Email OTP is single-use across all verified actions', !$replayedStepup['ok']);
+AccountSecurity::markUnlocked($merchantId);
+$revealed = $spa->dispatch($merchant, 'profile.credentials', []);
+e2e_assert('API credentials are returned only to freshly verified merchant', $revealed['ok'] && $revealed['api_key'] === $merchant['api_key'] && !isset($revealed['state']['user']['api_key']));
 
 // 3. Connect Non-Custodial BTC zPub Wallet & Create Deterministic Invoices (with redirect_url)
 $gw = new GatewayController();
@@ -149,6 +267,10 @@ $wRes = $gw->addWallet($merchant, [
     'xpub_key'     => $zpub,
 ]);
 e2e_assert('Connecting BTC zPub wallet derives canonical index 0 address', $wRes['ok'] === true && $wRes['sample_address'] === 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu');
+$internalCallback = $gw->createInvoice($merchantId, [
+    'fiat_amount' => 10, 'currency' => 'BTC', 'callback_url' => 'https://127.0.0.1/admin',
+], false);
+e2e_assert('An invoice cannot submit a webhook to an internal HTTPS address', !$internalCallback['ok']);
 
 $inv1 = $gw->createInvoice($merchantId, [
     'fiat_amount'   => 100.00,
@@ -181,6 +303,11 @@ $gw->markInvoiceConfirmed($inv1['invoice_id'], $inv1['crypto_amount'], 3, '7a91e
 $balStmt->execute([$merchantId]);
 $afterFeeBal = (float) $balStmt->fetchColumn();
 e2e_assert('Confirming $100 invoice deducts 1% ($1.00) fee exactly once ($2.00 -> $1.00)', abs($afterFeeBal - 1.00) < 0.0001, "balance={$afterFeeBal}");
+$reusedCheckoutTx = $gw->markInvoiceConfirmed($inv2['invoice_id'], $inv2['crypto_amount'], 3,
+    '7a91e3f4b2c8d90123456789abcdef0123456789abcdef0123456789abcdef01');
+$claimCount = (int) $pdo->query('SELECT COUNT(*) FROM chain_tx_claims')->fetchColumn();
+e2e_assert('On-chain TX is reserved in the ledger and cannot settle a second checkout',
+    !$reusedCheckoutTx && $claimCount === 1 && $gw->getAndPollInvoice($inv2['invoice_id'], false)['status'] === 'pending');
 
 // 5. Live Production Payhub Guard + Signed X-Payhub-Signature Webhook!
 $pf = new PrefundController();
@@ -191,9 +318,9 @@ e2e_assert('Payhub rejects unconfigured secret key cleanly (zero simulation mode
 // Insert a real pending Payhub reference & verify signed X-Payhub-Signature webhook idempotency
 $liveRef = 'PH_BP_LIVE99001122';
 $pdo->prepare(
-    'INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-)->execute([$merchantId, 'prefund_deposit', '25.00000000', 'USD', $liveRef, 'payhub', 'Payhub Live Top-Up ($25.00)', 'pending', bp_now()]);
+    'INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, gateway_amount_minor, gateway_currency, description, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+)->execute([$merchantId, 'prefund_deposit', '25.00000000', 'USD', $liveRef, 'payhub', 4000000, 'NGN', 'Payhub Live Top-Up ($25.00)', 'pending', bp_now()]);
 
 Settings::set('payhub_secret_key', 'sk_live_payhub_e2e_secret');
 $webhookJson = json_encode([
@@ -205,6 +332,15 @@ $webhookJson = json_encode([
         'currency'  => 'NGN',
     ],
 ]);
+$signedUnderpay = str_replace('4000000', '400', (string) $webhookJson);
+$underpaySig = hash_hmac('sha256', $signedUnderpay, 'sk_live_payhub_e2e_secret');
+$underpay = $pf->handlePayhubWebhook($signedUnderpay, $underpaySig);
+$wrongCurrency = str_replace('"NGN"', '"USD"', (string) $webhookJson);
+$currencySig = hash_hmac('sha256', $wrongCurrency, 'sk_live_payhub_e2e_secret');
+$wrongCurRes = $pf->handlePayhubWebhook($wrongCurrency, $currencySig);
+$balStmt->execute([$merchantId]);
+e2e_assert('Even signed Payhub events cannot credit an underpayment or wrong currency',
+    !$underpay['ok'] && !$wrongCurRes['ok'] && abs((float) $balStmt->fetchColumn() - 1.00) < 0.0001);
 $sig = hash_hmac('sha256', (string) $webhookJson, 'sk_live_payhub_e2e_secret');
 $whRes1 = $pf->handlePayhubWebhook((string) $webhookJson, $sig);
 $whRes2 = $pf->handlePayhubWebhook((string) $webhookJson, $sig);
@@ -212,22 +348,59 @@ $whRes2 = $pf->handlePayhubWebhook((string) $webhookJson, $sig);
 $balStmt->execute([$merchantId]);
 $afterPayhubBal = (float) $balStmt->fetchColumn();
 e2e_assert('Signed Payhub webhook credits $25.00 idempotently ($1.00 -> $26.00)', $whRes1['ok'] && $whRes2['ok'] && abs($afterPayhubBal - 26.00) < 0.0001, "balance={$afterPayhubBal}");
+$legacyRef = 'PH_BP_UNQUOTED_OLD';
+$pdo->prepare("INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, status) VALUES (?, 'prefund_deposit', 2500, 'USD', ?, 'payhub', 'pending')")
+    ->execute([$merchantId, $legacyRef]);
+$legacyJson = json_encode(['event' => 'charge.success', 'data' => [
+    'reference' => $legacyRef, 'amount' => 4000000, 'currency' => 'NGN', 'status' => 'success',
+]]);
+$legacyResult = $pf->handlePayhubWebhook($legacyJson, hash_hmac('sha256', $legacyJson, 'sk_live_payhub_e2e_secret'));
+$balStmt->execute([$merchantId]);
+e2e_assert('Legacy Payhub reference without its original NGN quote fails closed',
+    !$legacyResult['ok'] && abs((float) $balStmt->fetchColumn() - 26.00) < 0.0001);
 
-// 6. Live Crypto Prefund Top-Up Invoice ($10 USDT-TRC20)
+// 6. Shared direct treasury addresses require admin-reviewed reconciliation; a public
+// callback with an invented amount/TXID must NEVER mint prefund credit.
+Settings::set('admin_usdt_trc20_address', 'not-a-tron-address');
+$badTreasury = $pf->createCryptoTopUp($merchant, ['usd_amount' => 10.00, 'coin_symbol' => 'USDT-TRC20']);
+e2e_assert('An invalid treasury address cannot be presented as a payable crypto top-up', !$badTreasury['ok']);
 Settings::set('admin_usdt_trc20_address', 'TCMgrALZwWyW5FM3DkeqnxSoc2kDCSZiW3');
 $cryptoTop = $pf->createCryptoTopUp($merchant, ['usd_amount' => 10.00, 'coin_symbol' => 'USDT-TRC20']);
-e2e_assert('Crypto prefund top-up creates TOPUP- invoice against Admin live wallet', $cryptoTop['ok'] === true && str_starts_with($cryptoTop['invoice_id'], 'TOPUP-'));
-
-$gw->handleBlockBeeCallback([
-    'invoice_id'    => $cryptoTop['invoice_id'],
-    'value_coin'    => '10.00',
-    'pending'       => 0,
-    'confirmations' => 19,
-    'txid_in'       => 'tron_tx_999',
+e2e_assert('Direct crypto top-up creates a manual-review invoice, never an auto-credit promise', $cryptoTop['ok'] && $cryptoTop['manual_review'] && str_starts_with($cryptoTop['invoice_id'], 'TOPUP-'));
+$forgedCallback = $gw->handleBlockBeeCallback([
+    'invoice_id' => $cryptoTop['invoice_id'], 'value_coin' => '10.00', 'pending' => 0,
+    'confirmations' => 19, 'txid_in' => str_repeat('a', 64),
+]);
+$topupInvoice = $gw->getAndPollInvoice($cryptoTop['invoice_id'], true);
+$balStmt->execute([$merchantId]);
+e2e_assert('Forged callback and public invoice polling cannot credit a shared treasury address',
+    !$forgedCallback['ok'] && $topupInvoice['manual_review'] && $topupInvoice['status'] === 'pending'
+    && abs((float) $balStmt->fetchColumn() - 26.00) < 0.0001);
+$manualTx = str_repeat('b', 64);
+$adminDenied = $pf->confirmManualCryptoTopUp($adminFull, [
+    'invoice_id' => $cryptoTop['invoice_id'], 'tx_hash' => $manualTx, 'confirmed_review' => 1,
+]);
+e2e_assert('Admin cannot confirm a direct crypto deposit without fresh PIN + OTP', !$adminDenied['ok']);
+$_SESSION['bp_user_id'] = (int) $adminFull['id'];
+AccountSecurity::markUnlocked((int) $adminFull['id']);
+$manualConfirmed = $pf->confirmManualCryptoTopUp($adminFull, [
+    'invoice_id' => $cryptoTop['invoice_id'], 'tx_hash' => $manualTx, 'confirmed_review' => 1,
 ]);
 $balStmt->execute([$merchantId]);
 $afterCryptoTopBal = (float) $balStmt->fetchColumn();
-e2e_assert('Confirming Crypto Top-Up via BlockBee callback credits $10.00 ($26.00 -> $36.00)', abs($afterCryptoTopBal - 36.00) < 0.0001, "balance={$afterCryptoTopBal}");
+e2e_assert('Admin-attested manual reconciliation credits direct top-up once ($26.00 -> $36.00)',
+    $manualConfirmed['ok'] && abs($afterCryptoTopBal - 36.00) < 0.0001, "balance={$afterCryptoTopBal}");
+$secondTop = $pf->createCryptoTopUp($merchant, ['usd_amount' => 10.00, 'coin_symbol' => 'USDT-TRC20']);
+$duplicateTx = $pf->confirmManualCryptoTopUp($adminFull, [
+    'invoice_id' => $secondTop['invoice_id'], 'tx_hash' => $manualTx, 'confirmed_review' => 1,
+]);
+$balStmt->execute([$merchantId]);
+e2e_assert('One shared-address transaction hash cannot credit two top-ups',
+    $secondTop['ok'] && !$duplicateTx['ok'] && abs((float) $balStmt->fetchColumn() - 36.00) < 0.0001);
+$topupClaim = $pdo->prepare('SELECT reviewed_by FROM chain_tx_claims WHERE tx_hash = ?');
+$topupClaim->execute([$manualTx]);
+e2e_assert('Manual deposit stores an auditable admin reviewer in the unique TX claim',
+    (int) $topupClaim->fetchColumn() === (int) $adminFull['id']);
 
 // 7. cPHulk Security Engine: Account Lockout, Admin Privilege Exception & 5-Session Smart King Whitelisting!
 $attackerIp = '198.51.100.77';
@@ -269,6 +442,7 @@ e2e_assert(
 );
 
 // 8. SPA DashboardManager State, Menu Icons & Multi-Language API Docs Rendering
+Settings::set('eth_rpc_url', 'https://rpc.example.test/v2/PRIVATE-ENDPOINT-TOKEN-123');
 $spa = new DashboardManager();
 $adminState = $spa->buildState($adminFull, true);
 e2e_assert(
@@ -278,6 +452,25 @@ e2e_assert(
     && count($adminState['admin']['countries']) === 250
     && count($adminState['admin']['security_logs']) > 0
 );
+$user = $adminFull;
+$initialState = $adminState;
+ob_start();
+require BP_ROOT . '/resources/views/dashboard.php';
+$dashboardHtml = (string) ob_get_clean();
+e2e_assert('Dashboard JSON/HTML hides live API keys and provider secrets until verified',
+    !str_contains($dashboardHtml, (string) $adminFull['api_key'])
+    && !str_contains($dashboardHtml, (string) $adminFull['webhook_secret'])
+    && !str_contains($dashboardHtml, 'sk_live_payhub_e2e_secret')
+    && !str_contains($dashboardHtml, 'PRIVATE-ENDPOINT-TOKEN-123')
+    && !str_contains(json_encode($adminState), 'PRIVATE-ENDPOINT-TOKEN-123')
+    && str_contains($dashboardHtml, 'bp-btn-reveal-api')
+    && str_contains($dashboardHtml, 'bp-admin-kyc-tbody'));
+$settingsNoOverwrite = (new SecurityController())->savePlatformSettings($adminFull, [
+    'site_title' => 'BlockPayne', 'eth_rpc_url' => '', 'payhub_secret_key' => '',
+]);
+e2e_assert('Saving unrelated settings does not erase masked provider secrets or RPC endpoints',
+    $settingsNoOverwrite['ok'] && Settings::get('eth_rpc_url') === 'https://rpc.example.test/v2/PRIVATE-ENDPOINT-TOKEN-123'
+    && Settings::get('payhub_secret_key') === 'sk_live_payhub_e2e_secret');
 
 $menuSvg = Icons::svg('wallet', 18);
 e2e_assert('Menu Icons helper renders crisp stroke-based inline SVG icons', str_contains($menuSvg, '<svg class="bp-icon"') && str_contains($menuSvg, 'viewBox="0 0 24 24"'));
@@ -286,8 +479,8 @@ ob_start();
 require BP_ROOT . '/resources/views/api-docs.php';
 $docsHtml = (string) ob_get_clean();
 e2e_assert(
-    'API Documentation page renders 8 languages, PHP frameworks, 10 platform plugins & HMAC webhooks',
-    str_contains($docsHtml, 'Merchant API &amp; Platform Integrations')
+    'API Documentation page renders 7 languages plus cURL, PHP examples, 10 integration kits & HMAC webhooks',
+    str_contains($docsHtml, 'Merchant API &amp; Checkout Integrations')
     && str_contains($docsHtml, 'data-lang="php"')
     && str_contains($docsHtml, 'data-lang="node"')
     && str_contains($docsHtml, 'data-lang="python"')
@@ -338,6 +531,39 @@ e2e_assert(
     && str_contains($switched['invoice']['qr_svg'], '<svg')
 );
 
+// A static merchant receiving address must NOT auto-confirm from an aggregate balance.
+$directBch = (new \App\Services\BitcoinHDWalletService())->deriveAddress($zpub, 4, 'BCH');
+$directWallet = $gw->addWallet($unlockedMerchant, [
+    'coin_symbol' => 'BCH', 'wallet_label' => 'Static BCH', 'xpub_key' => $directBch,
+]);
+$directInvoice = $gw->createInvoice($merchantId, [
+    'fiat_amount' => 18, 'currency' => 'BCH', 'order_id' => 'MANUAL-18',
+], false);
+$manualWithoutAdmin = $gw->markInvoiceConfirmed($directInvoice['invoice_id'],
+    $directInvoice['crypto_amount'], 1, str_repeat('c', 64));
+e2e_assert('Static merchant checkout requires review, even with a purported on-chain TX hash',
+    $directWallet['ok'] && $directInvoice['ok'] && $directInvoice['manual_review']
+    && !$manualWithoutAdmin && $gw->getAndPollInvoice($directInvoice['invoice_id'], true)['status'] === 'pending');
+$_SESSION['bp_user_id'] = (int) $adminFull['id'];
+AccountSecurity::markUnlocked((int) $adminFull['id']);
+$adminManualState = (new DashboardManager())->buildState($adminFull, false);
+$listedManual = array_filter($adminManualState['admin']['manual_payments'] ?? [],
+    static fn(array $row): bool => $row['invoice_id'] === $directInvoice['invoice_id']);
+e2e_assert('Unlocked admin sees merchant checkout and top-up review rows',
+    count($listedManual) === 1 && count($adminManualState['admin']['manual_payments']) >= 2);
+AccountSecurity::clearUnlock();
+$lockedManualState = (new DashboardManager())->buildState($adminFull, false);
+e2e_assert('Manual payment details are absent from locked admin dashboard state',
+    ($lockedManualState['admin']['manual_payments'] ?? null) === []);
+AccountSecurity::markUnlocked((int) $adminFull['id']);
+$merchantManual = $pf->confirmManualInvoice($adminFull, [
+    'invoice_id' => $directInvoice['invoice_id'], 'tx_hash' => str_repeat('c', 64), 'confirmed_review' => 1,
+]);
+$merchantConfirmed = $gw->getAndPollInvoice($directInvoice['invoice_id'], false);
+e2e_assert('Admin-attested merchant checkout confirms once with reviewer and avoids aggregate polling',
+    $merchantManual['ok'] && $merchantConfirmed['status'] === 'confirmed'
+    && (int) $pdo->query("SELECT COUNT(*) FROM chain_tx_claims WHERE reviewed_by = " . (int) $adminFull['id'])->fetchColumn() === 2);
+
 // 10. All 10 Official Integration .zip Kits Build Valid PKZIP Archives
 $kitService = new \App\Services\IntegrationKitService();
 $slugs = ['whmcs', 'woocommerce', 'fossbilling', 'prestashop', 'joomla', 'shopify', 'wix', 'invoiceninja', 'telegram-bot', 'php-sdk'];
@@ -350,6 +576,65 @@ foreach ($slugs as $slug) {
     }
 }
 e2e_assert('All 10 downloadable integration .zip packages build valid PKZIP archives', $allZipsValid);
+
+// 11. Public pricing and developer guidance use live settings without leaking API secrets.
+ob_start();
+require BP_ROOT . '/resources/views/pricing.php';
+$defaultPricing = (string) ob_get_clean();
+e2e_assert('Public pricing shows the installed 1% fee, $1 per $100 example and $2 signup fee credit',
+    str_contains($defaultPricing, 'class="bp-pricing-value">1.00<span>%</span>')
+    && str_contains($defaultPricing, '<strong>$1.00 USD</strong>')
+    && str_contains($defaultPricing, '<strong>$2.00 USD</strong>'));
+
+Settings::set('gateway_fee_percent', '2.50');
+Settings::set('welcome_credit_usd', '3.25');
+ob_start();
+require BP_ROOT . '/resources/views/pricing.php';
+$updatedPricing = (string) ob_get_clean();
+e2e_assert('Pricing reads changed operator fee and welcome-credit settings, not stale hard-coded copy',
+    str_contains($updatedPricing, 'class="bp-pricing-value">2.50<span>%</span>')
+    && str_contains($updatedPricing, '<strong>$2.50 USD</strong>')
+    && str_contains($updatedPricing, '<strong>$3.25 USD</strong>')
+    && str_contains($updatedPricing, 'pricing.css'));
+e2e_assert('Pricing distinguishes supported networks, third-party charges and watch-only scope',
+    str_contains($updatedPricing, 'USDT-TRC20') && str_contains($updatedPricing, 'USDT-ERC20')
+    && str_contains($updatedPricing, 'provider charges are separate')
+    && str_contains($updatedPricing, 'no Buy, Swap or payout API'));
+
+Settings::set('gateway_fee_percent', '0.00');
+Settings::set('welcome_credit_usd', '0.00');
+ob_start();
+require BP_ROOT . '/resources/views/pricing.php';
+$zeroPricing = (string) ob_get_clean();
+e2e_assert('Disabled fee and signup credit are reflected accurately in public pricing',
+    str_contains($zeroPricing, 'class="bp-pricing-value">0.00<span>%</span>')
+    && str_contains($zeroPricing, 'No welcome fee credit is currently configured.')
+    && !str_contains($zeroPricing, 'receive <strong>$2.00 USD</strong>'));
+
+ob_start();
+require BP_ROOT . '/resources/views/api-docs.php';
+$docsHtml = (string) ob_get_clean();
+e2e_assert('API docs explain manual review, gap limits, lifecycle and missed-webhook reconciliation',
+    str_contains($docsHtml, 'id="wallet-setup"')
+    && str_contains($docsHtml, 'id="invoice-lifecycle"')
+    && str_contains($docsHtml, 'BIP44 gap-limit guidance')
+    && str_contains($docsHtml, 'Delivery is best-effort.')
+    && str_contains($docsHtml, '/pricing'));
+e2e_assert('Public pricing and API docs never embed live merchant credentials',
+    !str_contains($docsHtml, (string) $merchant['api_key'])
+    && !str_contains($docsHtml, (string) $merchant['webhook_secret'])
+    && !str_contains($updatedPricing, (string) $merchant['api_key'])
+    && !str_contains($updatedPricing, (string) $merchant['webhook_secret']));
+ob_start();
+require BP_ROOT . '/resources/views/landing.php';
+$landingHtml = (string) ob_get_clean();
+e2e_assert('Landing, dashboard and API docs link to pricing and the landing labels fallback rates',
+    str_contains($landingHtml, 'href="/pricing"')
+    && str_contains($docsHtml, 'href="/pricing"')
+    && str_contains($dashboardHtml, 'href="/pricing"')
+    && str_contains($landingHtml, 'Indicative USD rates may be cached or offline fallbacks.'));
+Settings::set('gateway_fee_percent', '1.00');
+Settings::set('welcome_credit_usd', '2.00');
 
 echo sprintf("\nE2E Summary: %d passed, %d failed\n", $passed, $failed);
 if ($failed > 0) {

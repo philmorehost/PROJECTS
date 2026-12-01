@@ -9,7 +9,9 @@ use App\Http\Controllers\PrefundController;
 use App\Http\Middleware\BruteForceProtection;
 use App\Http\Middleware\CheckInstalled;
 use App\Livewire\DashboardManager;
+use App\Services\AccountSecurity;
 use App\Services\BlockchainNodeService;
+use App\Services\KycService;
 use App\Support\Database;
 use App\Support\Security;
 use App\Support\Settings;
@@ -18,6 +20,11 @@ CheckInstalled::handle(false);
 Security::startSession();
 Security::sendHeaders();
 BruteForceProtection::enforce();
+try {
+    Database::ensureSecuritySchema();
+} catch (\Throwable) {
+    bp_json(['ok' => false, 'error' => 'Security database upgrade failed. Contact the administrator.'], 503);
+}
 
 $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $uriPath = (string) parse_url($_SERVER['REQUEST_URI'] ?? '/api', PHP_URL_PATH);
@@ -90,6 +97,9 @@ if (str_starts_with($subRoute, 'v1/')) {
     $merchant = $uStmt->fetch();
     if (!is_array($merchant)) {
         bp_json(['ok' => false, 'error' => 'Invalid, suspended, or revoked API key.'], 401);
+    }
+    if (!AccountSecurity::gatewayReady($merchant)) {
+        bp_json(['ok' => false, 'error' => 'Account security enrollment and any required KYC/KYB approval must be completed before API use.'], 403);
     }
 
     $merchantId = (int) $merchant['id'];
@@ -173,12 +183,51 @@ if ($subRoute === 'switch-coin' && $method === 'POST') {
     bp_json($res, ($res['ok'] ?? false) ? 200 : 422);
 }
 
-// 4. Zero-Reload SPA Reactive Dispatcher (`POST /api/spa`)
+// 4. Account security challenge, fresh step-up and private identity upload.
+if (in_array($subRoute, ['security/code', 'security/unlock', 'kyc/submit'], true) && $method === 'POST') {
+    Security::requireCsrf();
+    $user = AuthController::user();
+    if ($user === null) {
+        bp_json(['ok' => false, 'error' => 'Sign in first.', 'redirect' => bp_url('login')], 401);
+    }
+    if ($subRoute === 'kyc/submit') {
+        $result = KycService::submit($user, $_POST, $_FILES);
+        bp_json($result, $result['ok'] ? 200 : (empty($result['security_required']) ? 422 : 403));
+    }
+    $payload = Security::input();
+    if ($subRoute === 'security/code') {
+        $purpose = (string) ($payload['purpose'] ?? 'stepup');
+        if ($purpose === 'verify_email' && AccountSecurity::configured($user) && !AccountSecurity::isUnlocked($user)) {
+            bp_json(['ok' => false, 'error' => 'Verify your existing security before changing factors.'], 403);
+        }
+        if ($purpose === 'stepup' && AccountSecurity::method($user) !== 'email') {
+            bp_json(['ok' => false, 'error' => 'Use your authenticator code instead.'], 422);
+        }
+        if (!in_array($purpose, ['verify_email', 'stepup'], true)) {
+            bp_json(['ok' => false, 'error' => 'Invalid challenge purpose.'], 422);
+        }
+        $from = $purpose === 'verify_email' && ($user['role'] ?? '') === 'admin' && !AccountSecurity::configured($user)
+            ? trim((string) ($payload['mail_from_address'] ?? '')) : null;
+        $result = AccountSecurity::sendEmailCode($user, $purpose, $from);
+        bp_json($result, $result['ok'] ? 200 : 429);
+    }
+    $result = AccountSecurity::verifyFactor($user, (string) ($payload['security_pin'] ?? ''), (string) ($payload['security_code'] ?? ''), 'stepup');
+    if ($result['ok']) {
+        AccountSecurity::markUnlocked((int) $user['id']);
+        $result['valid_seconds'] = AccountSecurity::UNLOCK_SECONDS;
+    }
+    bp_json($result, $result['ok'] ? 200 : 403);
+}
+
+// 5. Zero-Reload SPA Reactive Dispatcher (`POST /api/spa`)
 if ($subRoute === 'spa' && $method === 'POST') {
     Security::requireCsrf();
     $user = AuthController::user();
     if ($user === null) {
         bp_json(['ok' => false, 'error' => 'Session expired. Please sign in again.', 'redirect' => bp_url('login')], 401);
+    }
+    if (AccountSecurity::needsOnboarding($user)) {
+        bp_json(['ok' => false, 'error' => 'Complete security enrollment and any required identity review first.', 'redirect' => bp_url('onboarding')], 403);
     }
     $payload = Security::input();
     $action = (string) ($payload['action'] ?? 'refresh');

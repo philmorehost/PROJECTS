@@ -10,13 +10,24 @@ use RuntimeException;
 final class Database
 {
     private static ?PDO $pdo = null;
+    private static bool $securitySchemaChecked = false;
 
     /**
      * Inject an existing PDO connection (used by unit/e2e tests and preview runtime).
      */
     public static function setConnection(?PDO $pdo): void
     {
+        if ($pdo instanceof PDO && self::driver($pdo) === 'mysql') {
+            self::useUtc($pdo);
+        }
         self::$pdo = $pdo;
+        self::$securitySchemaChecked = false;
+    }
+
+    /** OTP expiry/lockout TIMESTAMP values must round-trip as UTC on cPanel/MySQL. */
+    private static function useUtc(PDO $pdo): void
+    {
+        $pdo->exec("SET time_zone = '+00:00'");
     }
 
     public static function connection(): PDO
@@ -60,6 +71,7 @@ final class Database
             PDO::ATTR_EMULATE_PREPARES   => false,
             PDO::ATTR_PERSISTENT         => $persistent,
         ]);
+        self::useUtc($pdo);
 
         self::$pdo = $pdo;
         return $pdo;
@@ -87,12 +99,14 @@ final class Database
             $cfg['port'] ?? '3306',
             $cfg['database']
         );
-        return new PDO($dsn, (string) ($cfg['username'] ?? ''), (string) ($cfg['password'] ?? ''), [
+        $pdo = new PDO($dsn, (string) ($cfg['username'] ?? ''), (string) ($cfg['password'] ?? ''), [
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES   => false,
             PDO::ATTR_TIMEOUT            => 5,
         ]);
+        self::useUtc($pdo);
+        return $pdo;
     }
 
     public static function driver(?PDO $pdo = null): string
@@ -194,6 +208,64 @@ final class Database
     }
 
     /**
+     * Upgrade existing installed sites on their next request. New security/ledger data lives
+     * in private tables; legacy invoices default to manual review, not automatic credit.
+     * A failed migration throws (fail closed) rather than silently allowing unsecured actions.
+     */
+    public static function ensureSecuritySchema(?PDO $pdo = null): void
+    {
+        $conn = $pdo ?? self::connection();
+        if (self::$securitySchemaChecked) {
+            return;
+        }
+        $stmt = $conn->prepare("SELECT key_value FROM settings WHERE key_name = 'security_schema_version' LIMIT 1");
+        $stmt->execute();
+        if ((string) $stmt->fetchColumn() !== '4') {
+            if (self::isPostgres($conn)) {
+                $statements = self::securityPostgresDdls();
+            } else {
+                $all = self::splitStatements((string) file_get_contents(BP_ROOT . '/database/schema.sql'));
+                $statements = array_values(array_filter($all, static fn(string $sql): bool =>
+                    (bool) preg_match('/^CREATE TABLE IF NOT EXISTS `(user_security|security_challenges|merchant_kyc|chain_tx_claims)`/i', $sql)
+                ));
+                if (count($statements) !== 4) {
+                    throw new RuntimeException('Security database schema is incomplete.');
+                }
+            }
+            foreach ($statements as $sql) {
+                $conn->exec($sql);
+            }
+            // Callback tokens are required before trusting BlockBee/CryptAPI notifications.
+            // Upgrade pre-existing invoices without dropping any payment records.
+            if (self::isPostgres($conn)) {
+                $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS callback_token_hash VARCHAR(64) NULL');
+                $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS manual_review BOOLEAN NOT NULL DEFAULT TRUE');
+                $conn->exec('ALTER TABLE transactions ADD COLUMN IF NOT EXISTS gateway_amount_minor BIGINT NULL');
+                $conn->exec('ALTER TABLE transactions ADD COLUMN IF NOT EXISTS gateway_currency VARCHAR(8) NULL');
+            } else {
+                if (!$conn->query("SHOW COLUMNS FROM `invoices` LIKE 'callback_token_hash'")->fetch()) {
+                    $conn->exec('ALTER TABLE `invoices` ADD COLUMN `callback_token_hash` CHAR(64) NULL AFTER `callback_url`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `invoices` LIKE 'manual_review'")->fetch()) {
+                    $conn->exec('ALTER TABLE `invoices` ADD COLUMN `manual_review` BOOLEAN NOT NULL DEFAULT TRUE AFTER `callback_token_hash`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `transactions` LIKE 'gateway_amount_minor'")->fetch()) {
+                    $conn->exec('ALTER TABLE `transactions` ADD COLUMN `gateway_amount_minor` BIGINT NULL AFTER `gateway`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `transactions` LIKE 'gateway_currency'")->fetch()) {
+                    $conn->exec('ALTER TABLE `transactions` ADD COLUMN `gateway_currency` VARCHAR(8) NULL AFTER `gateway_amount_minor`');
+                }
+            }
+            self::upsert('settings', [
+                'key_name' => 'security_schema_version',
+                'key_value' => '4',
+                'updated_at' => bp_now(),
+            ], ['key_name'], ['key_value', 'updated_at'], $conn);
+        }
+        self::$securitySchemaChecked = true;
+    }
+
+    /**
      * Equivalent DDL for PGlite / PostgreSQL test & preview environments.
      */
     private static function migratePostgres(PDO $conn): void
@@ -249,6 +321,8 @@ final class Database
                 currency VARCHAR(20) NOT NULL,
                 tx_hash VARCHAR(191) NULL,
                 gateway VARCHAR(40) DEFAULT 'internal',
+                gateway_amount_minor BIGINT NULL,
+                gateway_currency VARCHAR(8) NULL,
                 description VARCHAR(255) NULL,
                 status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'failed')),
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -274,6 +348,8 @@ final class Database
                 status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'detected', 'confirmed', 'expired')),
                 confirmations INT DEFAULT 0,
                 callback_url TEXT NULL,
+                callback_token_hash VARCHAR(64) NULL,
+                manual_review BOOLEAN NOT NULL DEFAULT TRUE,
                 redirect_url TEXT NULL,
                 metadata TEXT NULL,
                 expires_at TIMESTAMP NULL,
@@ -338,6 +414,64 @@ final class Database
         foreach ($ddls as $sql) {
             $conn->exec($sql);
         }
+        foreach (self::securityPostgresDdls() as $sql) {
+            $conn->exec($sql);
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function securityPostgresDdls(): array
+    {
+        return [
+            "CREATE TABLE IF NOT EXISTS user_security (
+                user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                pin_hash VARCHAR(255) NOT NULL,
+                mfa_method VARCHAR(12) NOT NULL CHECK (mfa_method IN ('email', 'totp')),
+                totp_secret TEXT NULL,
+                totp_last_step BIGINT DEFAULT 0,
+                email_verified_at TIMESTAMP NULL,
+                failures INT DEFAULT 0,
+                locked_until TIMESTAMP NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )",
+            "CREATE TABLE IF NOT EXISTS security_challenges (
+                user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                purpose VARCHAR(24) NOT NULL,
+                code_hash VARCHAR(255) NOT NULL,
+                attempts INT DEFAULT 0,
+                sent_at TIMESTAMP NOT NULL,
+                expires_at TIMESTAMP NOT NULL,
+                hour_started TIMESTAMP NOT NULL,
+                hour_count INT DEFAULT 1,
+                PRIMARY KEY (user_id, purpose)
+            )",
+            "CREATE TABLE IF NOT EXISTS merchant_kyc (
+                user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                entity_type VARCHAR(12) NOT NULL,
+                legal_name VARCHAR(160) NOT NULL,
+                registration_number VARCHAR(100) NULL,
+                document_type VARCHAR(24) NOT NULL,
+                document_file VARCHAR(80) NOT NULL,
+                selfie_file VARCHAR(80) NOT NULL,
+                business_file VARCHAR(80) NULL,
+                status VARCHAR(16) NOT NULL DEFAULT 'pending',
+                review_note VARCHAR(500) NULL,
+                reviewed_by BIGINT NULL,
+                submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                reviewed_at TIMESTAMP NULL
+            )",
+            "CREATE TABLE IF NOT EXISTS chain_tx_claims (
+                chain_tx_key CHAR(64) PRIMARY KEY,
+                invoice_id BIGINT NOT NULL UNIQUE REFERENCES invoices(id),
+                tx_hash VARCHAR(66) NOT NULL,
+                currency VARCHAR(20) NOT NULL,
+                reviewed_by BIGINT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )",
+        ];
     }
 
     /**

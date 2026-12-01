@@ -13,6 +13,10 @@ storage/updates/*
 storage/license.php
 storage/license-cache.json
 storage/install-state.json
+storage/security-key.php
+storage/kyc/*
+!storage/kyc/.htaccess
+!storage/kyc/.gitkeep
 
 # Dev / test tooling only (production has zero Node/Composer dependencies)
 node_modules/

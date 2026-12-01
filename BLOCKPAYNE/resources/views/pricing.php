@@ -1,0 +1,151 @@
+<?php
+declare(strict_types=1);
+
+use App\Http\Controllers\AuthController;
+use App\Services\BitcoinHDWalletService;
+use App\Support\DynamicBrand;
+use App\Support\Icons;
+use App\Support\Settings;
+
+/** Public pricing reflects the same settings used by the fee ledger, not a hard-coded plan. */
+$siteTitle = Settings::get('site_title', 'BlockPayne');
+$user = AuthController::user();
+$feePercent = max(0.0, Settings::float('gateway_fee_percent', 1.0));
+$feeLabel = number_format($feePercent, 2, '.', '');
+$welcomeCredit = max(0.0, Settings::float('welcome_credit_usd', 2.0));
+$exampleFee = round(100.0 * $feePercent / 100.0, 8);
+$coins = BitcoinHDWalletService::supportedCoins();
+
+ob_start();
+?>
+<header class="bp-topbar bp-public-topbar">
+  <div class="bp-container bp-topbar-inner">
+    <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row">
+      <?= DynamicBrand::renderLogoBadge($siteTitle) ?>
+      <span><?= bp_e($siteTitle) ?></span>
+    </a>
+    <nav class="bp-flex-gap" aria-label="Main Navigation">
+      <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm" aria-current="page">Pricing</a>
+      <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">API Docs</a>
+      <a href="<?= bp_e(bp_url($user ? 'dashboard' : 'register')) ?>" class="bp-btn bp-btn-primary bp-btn-sm">
+        <?= Icons::svg($user ? 'grid' : 'arrow-right', 15) ?>
+        <span><?= $user ? 'Dashboard' : 'Get Started' ?></span>
+      </a>
+    </nav>
+  </div>
+</header>
+
+<main class="bp-container bp-pricing" id="main-content">
+  <div class="bp-pricing-hero">
+    <span class="bp-badge bp-badge-success">Merchant pricing · Direct-to-wallet checkout</span>
+    <h1>One gateway rate. Your wallet receives the payment.</h1>
+    <p class="bp-muted">Buyers send crypto to the address shown on the invoice. <?= bp_e($siteTitle) ?> tracks the checkout and debits its gateway fee from your separate USD fee-credit balance, not from the buyer’s on-chain transfer.</p>
+  </div>
+
+  <section class="bp-pricing-grid bp-mb-6" aria-label="Current fee and worked example">
+    <div class="bp-card bp-pricing-rate">
+      <span class="bp-pricing-kicker">Current gateway rate</span>
+      <div class="bp-pricing-value"><?= bp_e($feeLabel) ?><span>%</span></div>
+      <p>of the USD value of a <strong>confirmed merchant invoice</strong>. No gateway fee is posted for an invoice that stays pending, detected, or expired.</p>
+      <p class="bp-subtle" style="font-size:12.5px;margin:12px 0 0;">This is the operator’s current setting. The rate is applied when the invoice is confirmed and may change before then.</p>
+    </div>
+    <div class="bp-card bp-pricing-example">
+      <span class="bp-pricing-kicker">What does that look like?</span>
+      <h2>Example: $100 USD checkout</h2>
+      <div class="bp-pricing-line"><span>Buyer sends</span><strong>Quoted crypto to your wallet</strong></div>
+      <div class="bp-pricing-line"><span>Gateway fee</span><strong>$<?= bp_e(number_format($exampleFee, 2, '.', '')) ?> USD</strong></div>
+      <div class="bp-pricing-line"><span>Where the fee goes</span><strong>Debited from fee credit</strong></div>
+      <p class="bp-subtle" style="font-size:12.5px;margin:14px 0 0;">Example only. Non-USD invoices are converted to USD for the ledger; NGN uses the operator’s configured rate and EUR/GBP currently use built-in conversion factors, not guaranteed live FX.</p>
+    </div>
+  </section>
+
+  <section class="bp-grid-3 bp-mb-6" aria-label="Other costs and credit">
+    <div class="bp-card">
+      <?= Icons::svg('zap', 20) ?>
+      <h2 class="bp-pricing-card-title">Fee credit</h2>
+      <?php if ($welcomeCredit > 0): ?>
+        <p class="bp-muted">New merchant registrations receive <strong>$<?= bp_e(number_format($welcomeCredit, 2, '.', '')) ?> USD</strong> in fee credit at signup. This is ledger credit for gateway fees, not a cash payout.</p>
+      <?php else: ?>
+        <p class="bp-muted">No welcome fee credit is currently configured. Add credit before creating invoices when the gateway fee is enabled.</p>
+      <?php endif; ?>
+      <p class="bp-muted">Top up through Payhub if the operator has configured it, or via a configured treasury crypto deposit. Shared/direct deposits require manual admin review before crediting.</p>
+    </div>
+    <div class="bp-card">
+      <?= Icons::svg('wallet', 20) ?>
+      <h2 class="bp-pricing-card-title">Network &amp; provider costs</h2>
+      <p class="bp-muted">Blockchain network charges and any optional forwarding or fiat top-up provider charges are separate from this gateway rate. They depend on the network and provider; no third-party rate is promised here.</p>
+    </div>
+    <div class="bp-card">
+      <?= Icons::svg('receipt', 20) ?>
+      <h2 class="bp-pricing-card-title">When you can invoice</h2>
+      <p class="bp-muted">Connect an active receiving wallet and complete account security and any required identity review. With a nonzero gateway fee, merchant invoice creation requires a fee-credit balance above the configured minimum. A fee can exceed the remaining credit; replenish before issuing more invoices.</p>
+    </div>
+  </section>
+
+  <section class="bp-card bp-mb-6" id="networks">
+    <h2 style="margin:0 0 6px;font-size:20px;">Supported payment assets &amp; networks</h2>
+    <p class="bp-muted" style="margin:0 0 16px;font-size:13.5px;">These symbols are implemented in the gateway. A merchant can accept a symbol only after connecting an active matching wallet; availability and automatic verification depend on the operator’s live node/provider setup.</p>
+    <div class="bp-table-wrap">
+      <table class="bp-table">
+        <thead><tr><th>Asset</th><th>Network</th><th>Receiving setup</th></tr></thead>
+        <tbody>
+          <?php foreach ($coins as $coin): ?>
+            <tr>
+              <td><strong><?= bp_e($coin['symbol']) ?></strong></td>
+              <td><?= bp_e($coin['network']) ?></td>
+              <td>Public extended key or matching receiving address</td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+    <p class="bp-subtle" style="font-size:12.5px;margin:12px 0 0;">BTC and LTC can be checked against transaction outputs on unique derived addresses; USDT-TRC20 can be checked against the token transfer. ETH, ERC-20 USDT and BCH need transaction-specific evidence or manual review. A static or reused address is never automatically attributed by balance alone.</p>
+  </section>
+
+  <section class="bp-pricing-faq bp-mb-6" aria-label="Pricing and product questions">
+    <h2>Before you go live</h2>
+    <div class="bp-grid-2">
+      <div class="bp-card-compact">
+        <h3>Can I buy, swap or send crypto?</h3>
+        <p>No. This is a receiving gateway, not an exchange or payout service. Public extended keys and receiving addresses cannot sign outgoing transfers; no Buy, Swap or payout API is provided.</p>
+      </div>
+      <div class="bp-card-compact">
+        <h3>Are callbacks a payment guarantee?</h3>
+        <p>No. Signed merchant callbacks are best-effort, without durable retry delivery. Verify the signature and use the authenticated invoice API to reconcile; <code class="bp-mono">detected</code> is not <code class="bp-mono">confirmed</code>.</p>
+      </div>
+      <div class="bp-card-compact">
+        <h3>What about direct addresses and late payments?</h3>
+        <p>Shared/static addresses and some chain deposits need admin-reviewed attribution. Expired invoice addresses are not recycled. Reconcile late payments with their transaction hash; never infer a paid order from a balance change or tiny matching amount.</p>
+      </div>
+      <div class="bp-card-compact">
+        <h3>Are quoted rates always live?</h3>
+        <p>No. Crypto quotes can fall back to cached or offline rates, and non-USD conversions are not live FX guarantees. The operator should validate rates and live node responses before accepting real customer payments.</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="bp-card bp-pricing-cta">
+    <div>
+      <h2 style="margin:0 0 6px;font-size:18px;">Ready to integrate?</h2>
+      <p class="bp-muted" style="margin:0;">Start with a verified receiving wallet, then follow the API quick start and checkout lifecycle.</p>
+    </div>
+    <div class="bp-flex-gap">
+      <a class="bp-btn bp-btn-secondary" href="<?= bp_e(bp_url('api-docs')) ?>">Read API docs</a>
+      <a class="bp-btn bp-btn-primary" href="<?= bp_e(bp_url($user ? 'dashboard' : 'register')) ?>"><?= $user ? 'Open dashboard' : 'Create account' ?></a>
+    </div>
+  </div>
+</main>
+
+<footer class="bp-pricing-footer bp-subtle">
+  <div class="bp-container bp-row-between">
+    <span>&copy; <?= gmdate('Y') ?> <?= bp_e($siteTitle) ?> · Merchant pricing</span>
+    <div class="bp-flex-gap">
+      <a href="<?= bp_e(bp_url('')) ?>">Home</a>
+      <a href="<?= bp_e(bp_url('api-docs')) ?>">API documentation</a>
+    </div>
+  </div>
+</footer>
+<?php
+$bodyContent = (string) ob_get_clean();
+$pageTitle = 'Pricing';
+require __DIR__ . '/layout.php';

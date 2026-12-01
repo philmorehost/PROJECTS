@@ -25,6 +25,9 @@ $fullTitle = isset($pageTitle) && $pageTitle !== '' ? ($pageTitle . ' · ' . $si
   <link rel="icon" type="image/svg+xml" href="<?= bp_e(bp_url('favicon.svg')) ?>">
   <link rel="manifest" href="<?= bp_e(bp_url('manifest.webmanifest')) ?>">
   <link rel="stylesheet" href="<?= bp_e(bp_asset('app.css')) ?>">
+  <?php if (($pageTitle ?? '') === 'Pricing'): ?>
+    <link rel="stylesheet" href="<?= bp_e(bp_asset('pricing.css')) ?>">
+  <?php endif; ?>
   <style>:root { --bp-accent: <?= bp_e($accent) ?>; }</style>
 </head>
 <body>

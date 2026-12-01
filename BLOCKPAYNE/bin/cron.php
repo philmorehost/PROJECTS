@@ -21,6 +21,7 @@ if (!bp_installed()) {
 }
 
 $pdo = Database::connection();
+Database::ensureSecuritySchema($pdo); // apply safe ledger/security upgrade before polling
 $gw = new GatewayController();
 
 // 1. Poll active pending/detected invoices

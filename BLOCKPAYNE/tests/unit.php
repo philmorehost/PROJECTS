@@ -3,12 +3,17 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 
+use App\Services\AccountSecurity;
 use App\Services\BitcoinHDWalletService;
+use App\Services\BlockchainNodeService;
+use App\Services\KycService;
 use App\Services\LicenseService;
 use App\Services\PayhubService;
 use App\Support\DynamicBrand;
+use App\Support\PrivateCrypto;
 use App\Support\QrCode;
 use App\Support\Settings;
+use App\Support\WebhookTarget;
 
 $passed = 0;
 $failed = 0;
@@ -83,11 +88,90 @@ assert_check('Payhub webhook rejects tampered body', !$payhub->verifyWebhookSign
 
 // 8. License Manager contract & domain normalization
 assert_check('LicenseService normalizes https://www.pay.example.com:8443/', LicenseService::normalizeDomain('https://www.pay.example.com:8443/') === 'pay.example.com');
+assert_check('License cannot save a domain containing userinfo or an injected URL',
+    LicenseService::normalizeDomain('evil@example.com') === ''
+    && LicenseService::normalizeDomain("https://bad.example.com\r\nHost:evil.test") === '');
 assert_check('LicenseService sanitizes zero-width & surrounding whitespace on keys', LicenseService::sanitizeKey(" \u{200B}BP-KEY-123\r\n ") === 'BP-KEY-123');
 assert_check('LicenseService accepts numeric status 1 (including UTF-8 BOM)', LicenseService::interpretResponse("\xEF\xBB\xBF{\"status\":1,\"message\":\"License is valid.\"}", 'example.com')['valid'] === true);
 assert_check('LicenseService rejects status 0', LicenseService::interpretResponse('{"status":0,"message":"Invalid"}', 'example.com')['valid'] === false);
 assert_check('LicenseService rejects suspended status', LicenseService::interpretResponse('{"status":"suspended"}', 'example.com')['valid'] === false);
 assert_check('LicenseService fails closed on malformed JSON', LicenseService::interpretResponse('not-json', 'example.com')['valid'] === false);
+$streamStatus = new \ReflectionMethod(LicenseService::class, 'streamHttpStatus');
+assert_check('License stream transport distinguishes actual HTTP errors from a valid JSON body',
+    $streamStatus->invoke(null, ['HTTP/1.1 403 Forbidden']) === 403
+    && $streamStatus->invoke(null, ['HTTP/2 200 OK']) === 200
+    && $streamStatus->invoke(null, []) === 0);
+assert_check('Merchant webhooks require public HTTPS, not localhost, private IP or userinfo',
+    WebhookTarget::isValid('https://merchant.example.com/payments/webhook')
+    && !WebhookTarget::isValid('http://merchant.example.com/payments/webhook')
+    && !WebhookTarget::isValid('https://127.0.0.1/admin')
+    && !WebhookTarget::isValid('https://169.254.169.254/metadata')
+    && !WebhookTarget::isValid('https://[::1]/admin')
+    && !WebhookTarget::isValid('https://merchant.example.com@127.0.0.1/')
+    && !WebhookTarget::isValid('https://internal.local/')
+    && WebhookTarget::curlResolution('https://127.0.0.1/admin') === null
+    && WebhookTarget::curlResolution('https://8.8.8.8/hook') === '');
+
+// 9. PIN, authenticator and private document security
+assert_check('PIN rejects short, repeated and sequential patterns', !AccountSecurity::validPin('123456') && !AccountSecurity::validPin('121212') && !AccountSecurity::validPin('1234567') && AccountSecurity::validPin('382749'));
+$rfcSecret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'; // RFC 6238 SHA-1 seed, 20 ASCII bytes
+assert_check('RFC 6238 6-digit TOTP time=59 matches 287082', AccountSecurity::totp($rfcSecret, 59) === '287082');
+assert_check('Authenticator rejects non-numeric and expired codes', AccountSecurity::matchingTotpStep($rfcSecret, 'nototp', 59) === null && AccountSecurity::matchingTotpStep($rfcSecret, '287082', 180) === null);
+$encrypted = PrivateCrypto::encrypt('identity-document-private', 'kyc:1:id');
+assert_check('Private data encrypts and roundtrips with the PHP-WASM authenticated test shim', PrivateCrypto::decrypt($encrypted, 'kyc:1:id') === 'identity-document-private' && !str_contains($encrypted, 'identity-document-private'));
+$blob = base64_decode($encrypted, true);
+$blob[30] = chr(ord($blob[30]) ^ 1);
+$tamperRejected = false;
+try { PrivateCrypto::decrypt(base64_encode($blob), 'kyc:1:id'); } catch (\Throwable) { $tamperRejected = true; }
+assert_check('Modified ciphertext fails authenticated decryption', $tamperRejected);
+$wrongContextRejected = false;
+try { PrivateCrypto::decrypt($encrypted, 'kyc:2:id'); } catch (\Throwable) { $wrongContextRejected = true; }
+assert_check('Encrypted identity document cannot be swapped to another user', $wrongContextRejected);
+$pdf = "%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n%%EOF";
+assert_check('ID accepts PDF but selfie refuses PDFs and SVG', KycService::detectDocument($pdf) === 'application/pdf' && KycService::detectDocument($pdf, true) === null && KycService::detectDocument('<svg onload="alert(1)"></svg>', true) === null);
+
+assert_check('Invoice settlement requires the full quoted crypto amount, not a 0.5% discount',
+    BlockchainNodeService::meetsInvoiceAmount('10.00000000', '10.00000000')
+    && !BlockchainNodeService::meetsInvoiceAmount('9.99999999', '10.00000000')
+    && !BlockchainNodeService::meetsInvoiceAmount('9.99900000', '10.00000000')
+    && !BlockchainNodeService::meetsInvoiceAmount('1e309', '10.00000000')
+    && !BlockchainNodeService::meetsInvoiceAmount('0.00000000', '0.00000000'));
+
+// 10. EVM reconciliation requires a successful, recent, transaction-specific receipt.
+$ethHash = '0x' . str_repeat('a', 64);
+$ethBlockHash = '0x' . str_repeat('b', 64);
+$ethRecipient = '0x' . str_repeat('c', 40);
+$ethTime = time() - 30;
+$ethTx = ['hash' => $ethHash, 'blockHash' => $ethBlockHash, 'to' => $ethRecipient,
+    'value' => '0xde0b6b3a7640000']; // 1 ETH
+$ethReceipt = ['transactionHash' => $ethHash, 'blockHash' => $ethBlockHash,
+    'blockNumber' => '0x64', 'status' => '0x1', 'logs' => []];
+$ethBlock = ['hash' => $ethBlockHash, 'timestamp' => '0x' . dechex($ethTime)];
+$verifiedEth = BlockchainNodeService::verifyEvmTransaction('ETH', $ethRecipient, 0.9, $ethTime - 30,
+    $ethHash, $ethTx, $ethReceipt, $ethBlock, '0x6f');
+assert_check('12-block ETH receipt pays the exact destination after invoice creation',
+    $verifiedEth['confirmed'] && abs((float) $verifiedEth['received_amount'] - 1.0) < 0.0000001);
+assert_check('ETH receipt fails closed on old block, wrong recipient, failed status or too few blocks',
+    !BlockchainNodeService::verifyEvmTransaction('ETH', $ethRecipient, 0.9, $ethTime + 3600,
+        $ethHash, $ethTx, $ethReceipt, $ethBlock, '0x6f')['detected']
+    && !BlockchainNodeService::verifyEvmTransaction('ETH', '0x' . str_repeat('d', 40), 0.9, $ethTime - 30,
+        $ethHash, $ethTx, $ethReceipt, $ethBlock, '0x6f')['detected']
+    && !BlockchainNodeService::verifyEvmTransaction('ETH', $ethRecipient, 0.9, $ethTime - 30,
+        $ethHash, $ethTx, array_merge($ethReceipt, ['status' => '0x0']), $ethBlock, '0x6f')['detected']
+    && !BlockchainNodeService::verifyEvmTransaction('ETH', $ethRecipient, 0.9, $ethTime - 30,
+        $ethHash, $ethTx, $ethReceipt, $ethBlock, '0x65')['confirmed']);
+$usdtLog = ['address' => '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+    'topics' => ['0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef',
+        '0x' . str_repeat('0', 64), '0x' . str_repeat('0', 24) . substr($ethRecipient, 2)],
+    'data' => '0x989680']; // 10 USDT, 6 decimals
+$usdtReceipt = array_merge($ethReceipt, ['logs' => [$usdtLog]]);
+$verifiedUsdt = BlockchainNodeService::verifyEvmTransaction('USDT-ERC20', $ethRecipient, 10, $ethTime - 30,
+    $ethHash, $ethTx, $usdtReceipt, $ethBlock, '0x6f');
+$wrongToken = array_merge($usdtLog, ['address' => '0x' . str_repeat('d', 40)]);
+assert_check('ERC20 verifies USDT contract log and recipient, rejecting same-address fake tokens',
+    $verifiedUsdt['confirmed']
+    && !BlockchainNodeService::verifyEvmTransaction('USDT-ERC20', $ethRecipient, 10, $ethTime - 30,
+        $ethHash, $ethTx, array_merge($ethReceipt, ['logs' => [$wrongToken]]), $ethBlock, '0x6f')['detected']);
 
 echo sprintf("\nUnit Summary: %d passed, %d failed\n", $passed, $failed);
 if ($failed > 0) {

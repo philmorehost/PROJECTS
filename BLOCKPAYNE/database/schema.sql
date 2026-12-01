@@ -25,6 +25,51 @@ CREATE TABLE IF NOT EXISTS `users` (
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Sensitive credentials never go into the public users table/API payloads.
+CREATE TABLE IF NOT EXISTS `user_security` (
+  `user_id` BIGINT PRIMARY KEY,
+  `pin_hash` VARCHAR(255) NOT NULL,
+  `mfa_method` VARCHAR(12) NOT NULL,
+  `totp_secret` TEXT NULL,
+  `totp_last_step` BIGINT DEFAULT 0,
+  `email_verified_at` TIMESTAMP NULL,
+  `failures` INT DEFAULT 0,
+  `locked_until` TIMESTAMP NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `security_challenges` (
+  `user_id` BIGINT NOT NULL,
+  `purpose` VARCHAR(24) NOT NULL,
+  `code_hash` VARCHAR(255) NOT NULL,
+  `attempts` INT DEFAULT 0,
+  `sent_at` TIMESTAMP NOT NULL,
+  `expires_at` TIMESTAMP NOT NULL,
+  `hour_started` TIMESTAMP NOT NULL,
+  `hour_count` INT DEFAULT 1,
+  PRIMARY KEY (`user_id`, `purpose`),
+  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `merchant_kyc` (
+  `user_id` BIGINT PRIMARY KEY,
+  `entity_type` VARCHAR(12) NOT NULL,
+  `legal_name` VARCHAR(160) NOT NULL,
+  `registration_number` VARCHAR(100) NULL,
+  `document_type` VARCHAR(24) NOT NULL,
+  `document_file` VARCHAR(80) NOT NULL,
+  `selfie_file` VARCHAR(80) NOT NULL,
+  `business_file` VARCHAR(80) NULL,
+  `status` VARCHAR(16) NOT NULL DEFAULT 'pending',
+  `review_note` VARCHAR(500) NULL,
+  `reviewed_by` BIGINT NULL,
+  `submitted_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `reviewed_at` TIMESTAMP NULL,
+  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `merchant_wallets` (
   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
   `user_id` BIGINT NOT NULL,
@@ -57,6 +102,8 @@ CREATE TABLE IF NOT EXISTS `transactions` (
   `currency` VARCHAR(20) NOT NULL,
   `tx_hash` VARCHAR(191) NULL,
   `gateway` VARCHAR(40) DEFAULT 'internal',
+  `gateway_amount_minor` BIGINT NULL,
+  `gateway_currency` VARCHAR(8) NULL,
   `description` VARCHAR(255) NULL,
   `status` ENUM('pending', 'confirmed', 'failed') DEFAULT 'pending',
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -86,6 +133,8 @@ CREATE TABLE IF NOT EXISTS `invoices` (
   `status` ENUM('pending', 'detected', 'confirmed', 'expired') DEFAULT 'pending',
   `confirmations` INT DEFAULT 0,
   `callback_url` TEXT NULL,
+  `callback_token_hash` CHAR(64) NULL,
+  `manual_review` BOOLEAN NOT NULL DEFAULT TRUE,
   `redirect_url` TEXT NULL,
   `metadata` TEXT NULL,
   `expires_at` TIMESTAMP NULL,
@@ -94,6 +143,18 @@ CREATE TABLE IF NOT EXISTS `invoices` (
   INDEX `idx_inv_user_status` (`user_id`, `status`),
   INDEX `idx_inv_address` (`deposit_address`),
   FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- A single on-chain transaction can settle at most one invoice on its network.
+-- The unique primary key enforces this even when two callbacks race on MySQL.
+CREATE TABLE IF NOT EXISTS `chain_tx_claims` (
+  `chain_tx_key` CHAR(64) PRIMARY KEY,
+  `invoice_id` BIGINT NOT NULL UNIQUE,
+  `tx_hash` VARCHAR(66) NOT NULL,
+  `currency` VARCHAR(20) NOT NULL,
+  `reviewed_by` BIGINT NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (`invoice_id`) REFERENCES `invoices`(`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `payment_links` (

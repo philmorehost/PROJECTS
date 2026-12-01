@@ -231,12 +231,22 @@ final class BlockchainNodeService
         return ['ok' => false, 'error' => (string) ($resp['error'] ?? 'Could not create forwarding address.')];
     }
 
+    /** Compare quoted crypto units exactly at the invoice's 8-decimal precision. */
+    public static function meetsInvoiceAmount(string $received, string $expected): bool
+    {
+        if (!preg_match('/\A[0-9]+(?:\.[0-9]{1,8})?\z/D', $received)
+            || !preg_match('/\A[0-9]+(?:\.[0-9]{1,8})?\z/D', $expected)) {
+            return false;
+        }
+        return bccomp($expected, '0', 8) > 0 && bccomp($received, $expected, 8) >= 0;
+    }
+
     /**
      * Poll blockchain explorers / RPC nodes for incoming payment to an invoice deposit address.
      *
      * @return array{detected:bool,confirmed:bool,received_amount:string,confirmations:int,tx_hash:?string}
      */
-    public function checkAddressPayment(string $coinSymbol, string $address, float $expectedAmount, int $sinceTimestamp = 0): array
+    public function checkAddressPayment(string $coinSymbol, string $address, float $expectedAmount, int $sinceTimestamp = 0, ?string $candidateTxHash = null): array
     {
         $default = [
             'detected'        => false,
@@ -251,6 +261,10 @@ final class BlockchainNodeService
         }
 
         $coin = strtoupper(trim($coinSymbol));
+        if ($candidateTxHash !== null && !preg_match('/\A(?:0x)?[a-fA-F0-9]{64}\z/D', $candidateTxHash)) {
+            return $default;
+        }
+        $candidate = $candidateTxHash === null ? null : strtolower(preg_replace('/^0x/i', '', $candidateTxHash));
         $reqConfs = max(1, Settings::int('required_confirmations_btc', 1));
 
         if ($coin === 'BTC' || $coin === 'LTC') {
@@ -268,7 +282,8 @@ final class BlockchainNodeService
 
             $tipHeight = 0;
             foreach ($txs as $tx) {
-                if (!is_array($tx) || empty($tx['vout'])) {
+                if (!is_array($tx) || empty($tx['vout'])
+                    || ($candidate !== null && strtolower((string) ($tx['txid'] ?? '')) !== $candidate)) {
                     continue;
                 }
                 $satoshis = 0;
@@ -281,13 +296,13 @@ final class BlockchainNodeService
                     continue;
                 }
                 $txConfirmed = (bool) ($tx['status']['confirmed'] ?? false);
-                $blockTime = (int) ($tx['status']['block_time'] ?? time());
-                if ($sinceTimestamp > 0 && $txConfirmed && $blockTime < ($sinceTimestamp - 600)) {
+                $blockTime = (int) ($tx['status']['block_time'] ?? 0);
+                if ($sinceTimestamp > 0 && $txConfirmed && ($blockTime <= 0 || $blockTime < ($sinceTimestamp - 600))) {
                     continue;
                 }
 
                 $amount = $satoshis / 100000000;
-                if ($amount + 0.0000005 >= $expectedAmount * 0.995) {
+                if (self::meetsInvoiceAmount(number_format($amount, 8, '.', ''), number_format($expectedAmount, 8, '.', ''))) {
                     $confs = 0;
                     if ($txConfirmed) {
                         if ($tipHeight === 0) {
@@ -310,44 +325,76 @@ final class BlockchainNodeService
         }
 
         if ($coin === 'BCH') {
-            $resp = $this->httpGetJson('https://api.blockchair.com/bitcoin-cash/dashboards/address/' . rawurlencode($address), 6);
-            $cleanAddr = preg_replace('/^bitcoincash:/i', '', $address) ?? $address;
-            $addrData = $resp['data'][$cleanAddr]['address'] ?? $resp['data'][$address]['address'] ?? null;
-            if (is_array($addrData)) {
-                $received = ((float) ($addrData['received'] ?? 0)) / 100000000;
-                $unconfirmed = ((float) ($addrData['balance'] ?? 0)) / 100000000;
-                $best = max($received, $unconfirmed);
-                if ($best >= $expectedAmount * 0.995) {
-                    $confs = ((int) ($addrData['transaction_count'] ?? 0)) > 0 ? 1 : 0;
-                    return [
-                        'detected'        => true,
-                        'confirmed'       => $confs >= 1,
-                        'received_amount' => number_format($best, 8, '.', ''),
-                        'confirmations'   => $confs,
-                        'tx_hash'         => null,
-                    ];
+            // An address's historic received/balance totals are NOT invoice evidence.
+            // Blockchair's transaction dashboard must identify the specific TX, output
+            // recipient, timestamp and block; without a provider TXID, review manually.
+            if ($candidate === null) {
+                return $default;
+            }
+            $resp = $this->httpGetJson('https://api.blockchair.com/bitcoin-cash/dashboards/transaction/' . $candidate, 6);
+            $entry = $resp['data'][$candidate] ?? null;
+            $tx = is_array($entry) ? ($entry['transaction'] ?? null) : null;
+            $blockId = (int) ($tx['block_id'] ?? 0);
+            $tip = (int) ($resp['context']['state'] ?? 0);
+            $timestamp = strtotime((string) ($tx['time'] ?? '') . ' UTC') ?: 0;
+            if (!is_array($tx) || $blockId <= 0 || $tip < $blockId || $timestamp <= 0
+                || ($sinceTimestamp > 0 && $timestamp < $sinceTimestamp - 600)) {
+                return $default;
+            }
+            $satoshis = 0;
+            foreach (($entry['outputs'] ?? []) as $output) {
+                if (!is_array($output)) {
+                    continue;
                 }
+                $recipient = preg_replace('/^bitcoincash:/i', '', (string) ($output['recipient'] ?? ''));
+                $expectedRecipient = preg_replace('/^bitcoincash:/i', '', $address);
+                if (strcasecmp((string) $recipient, (string) $expectedRecipient) === 0) {
+                    $satoshis += (int) ($output['value'] ?? 0);
+                }
+            }
+            $amount = $satoshis / 100000000;
+            if (self::meetsInvoiceAmount(number_format($amount, 8, '.', ''), number_format($expectedAmount, 8, '.', ''))) {
+                $confs = $tip - $blockId + 1;
+                return [
+                    'detected' => true, 'confirmed' => $confs >= $reqConfs,
+                    'received_amount' => number_format($amount, 8, '.', ''),
+                    'confirmations' => $confs, 'tx_hash' => $candidate,
+                ];
             }
             return $default;
         }
 
         if ($coin === 'USDT-TRC20') {
             $tronBase = rtrim(Settings::get('tron_api_url', 'https://api.trongrid.io'), '/');
-            $url = "{$tronBase}/v1/accounts/" . rawurlencode($address) . '/transactions/trc20?only_to=true&limit=10&contract_address=' . self::USDT_TRC20_CONTRACT;
+            $url = "{$tronBase}/v1/accounts/" . rawurlencode($address)
+                . '/transactions/trc20?only_to=true&only_confirmed=true&limit=50&contract_address=' . self::USDT_TRC20_CONTRACT;
             $resp = $this->httpGetJson($url, 6);
+            if (!is_array($resp) || ($resp['success'] ?? false) !== true) {
+                return $default;
+            }
             foreach (($resp['data'] ?? []) as $tx) {
-                $ts = intdiv((int) ($tx['block_timestamp'] ?? 0), 1000);
-                if ($sinceTimestamp > 0 && $ts > 0 && $ts < ($sinceTimestamp - 300)) {
+                if (!is_array($tx) || (string) ($tx['to'] ?? '') !== $address
+                    || (string) ($tx['token_info']['address'] ?? '') !== self::USDT_TRC20_CONTRACT
+                    || (int) ($tx['token_info']['decimals'] ?? -1) !== 6) {
+                    continue;
+                }
+                $hash = strtolower((string) ($tx['transaction_id'] ?? ''));
+                if (!preg_match('/\A[a-f0-9]{64}\z/D', $hash)
+                    || ($candidate !== null && $hash !== $candidate)) {
+                    continue;
+                }
+                // Millisecond epochs exceed 32-bit PHP_INT_MAX (including PHP-WASM).
+                $ts = (int) floor(((float) ($tx['block_timestamp'] ?? 0)) / 1000);
+                if ($ts <= 0 || ($sinceTimestamp > 0 && $ts < $sinceTimestamp - 300)) {
                     continue;
                 }
                 $val = ((float) ($tx['value'] ?? 0)) / 1000000; // USDT TRC20 has 6 decimals
-                if ($val >= $expectedAmount * 0.995) {
+                if (is_finite($val) && self::meetsInvoiceAmount(number_format($val, 8, '.', ''), number_format($expectedAmount, 8, '.', ''))) {
                     return [
-                        'detected'        => true,
-                        'confirmed'       => true,
+                        'detected' => true, 'confirmed' => true,
                         'received_amount' => number_format($val, 8, '.', ''),
-                        'confirmations'   => 19,
-                        'tx_hash'         => (string) ($tx['transaction_id'] ?? ''),
+                        'confirmations' => 1, // TronGrid only_confirmed; no invented block count
+                        'tx_hash' => $hash,
                     ];
                 }
             }
@@ -355,41 +402,82 @@ final class BlockchainNodeService
         }
 
         if ($coin === 'ETH' || $coin === 'USDT-ERC20') {
-            $rpcUrl = Settings::get('eth_rpc_url', 'https://cloudflare-eth.com');
-            if ($coin === 'ETH') {
-                $res = $this->jsonRpc($rpcUrl, 'eth_getBalance', [$address, 'latest']);
-                if (is_string($res) && str_starts_with($res, '0x')) {
-                    $eth = self::hexWeiToFloat($res, 18);
-                    if ($eth >= $expectedAmount * 0.995) {
-                        return [
-                            'detected'        => true,
-                            'confirmed'       => true,
-                            'received_amount' => number_format($eth, 8, '.', ''),
-                            'confirmations'   => 1,
-                            'tx_hash'         => null,
-                        ];
-                    }
-                }
-            } else {
-                $paddedAddr = str_pad(strtolower( ltrim($address, '0x') ), 64, '0', STR_PAD_LEFT);
-                $callData = '0x70a08231' . $paddedAddr; // balanceOf(address)
-                $res = $this->jsonRpc($rpcUrl, 'eth_call', [['to' => self::USDT_ERC20_CONTRACT, 'data' => $callData], 'latest']);
-                if (is_string($res) && str_starts_with($res, '0x')) {
-                    $usdt = self::hexWeiToFloat($res, 6);
-                    if ($usdt >= $expectedAmount * 0.995) {
-                        return [
-                            'detected'        => true,
-                            'confirmed'       => true,
-                            'received_amount' => number_format($usdt, 8, '.', ''),
-                            'confirmations'   => 1,
-                            'tx_hash'         => null,
-                        ];
-                    }
-                }
+            if ($candidate === null) {
+                return $default; // balanceOf / eth_getBalance are NOT invoice-specific
             }
+            $rpcUrl = Settings::get('eth_rpc_url', 'https://cloudflare-eth.com');
+            $hash = '0x' . $candidate;
+            $tx = $this->jsonRpc($rpcUrl, 'eth_getTransactionByHash', [$hash]);
+            $receipt = $this->jsonRpc($rpcUrl, 'eth_getTransactionReceipt', [$hash]);
+            if (!is_array($tx) || !is_array($receipt)
+                || !preg_match('/\A0x[0-9a-fA-F]+\z/D', (string) ($receipt['blockNumber'] ?? ''))) {
+                return $default;
+            }
+            $block = $this->jsonRpc($rpcUrl, 'eth_getBlockByNumber', [(string) $receipt['blockNumber'], false]);
+            $tip = $this->jsonRpc($rpcUrl, 'eth_blockNumber', []);
+            return self::verifyEvmTransaction($coin, $address, $expectedAmount, $sinceTimestamp,
+                $hash, $tx, $receipt, is_array($block) ? $block : [], is_string($tip) ? $tip : '');
         }
 
         return $default;
+    }
+
+    /** Pure validation of a single Ethereum receipt (no aggregate address balances). */
+    public static function verifyEvmTransaction(string $coin, string $address, float $expectedAmount,
+        int $sinceTimestamp, string $candidateHash, array $tx, array $receipt, array $block, string $tipHex): array
+    {
+        $default = ['detected' => false, 'confirmed' => false, 'received_amount' => '0.00000000',
+            'confirmations' => 0, 'tx_hash' => null];
+        if (!preg_match('/\A0x[a-fA-F0-9]{64}\z/D', $candidateHash)
+            || !preg_match('/\A0x[a-fA-F0-9]{40}\z/D', $address)
+            || !preg_match('/\A0x[0-9a-fA-F]+\z/D', $tipHex)
+            || !preg_match('/\A0x[0-9a-fA-F]+\z/D', (string) ($receipt['blockNumber'] ?? ''))
+            || !preg_match('/\A0x[0-9a-fA-F]+\z/D', (string) ($block['timestamp'] ?? ''))
+            || strtolower((string) ($tx['hash'] ?? '')) !== strtolower($candidateHash)
+            || strtolower((string) ($receipt['transactionHash'] ?? '')) !== strtolower($candidateHash)
+            || strtolower((string) ($receipt['status'] ?? '')) !== '0x1'
+            || !preg_match('/\A0x[a-fA-F0-9]{64}\z/D', (string) ($receipt['blockHash'] ?? ''))
+            || strtolower((string) ($tx['blockHash'] ?? '')) !== strtolower((string) $receipt['blockHash'])
+            || strtolower((string) ($block['hash'] ?? '')) !== strtolower((string) $receipt['blockHash'])) {
+            return $default;
+        }
+        $height = (int) hexdec(substr((string) $receipt['blockNumber'], 2));
+        $tip = (int) hexdec(substr($tipHex, 2));
+        $when = (int) hexdec(substr((string) $block['timestamp'], 2));
+        if ($height <= 0 || $tip < $height || $when <= 0
+            || ($sinceTimestamp > 0 && $when < $sinceTimestamp - 300)) {
+            return $default;
+        }
+        $amount = 0.0;
+        if ($coin === 'ETH') {
+            if (strtolower((string) ($tx['to'] ?? '')) !== strtolower($address)
+                || !preg_match('/\A0x[0-9a-fA-F]+\z/D', (string) ($tx['value'] ?? ''))) {
+                return $default;
+            }
+            $amount = self::hexWeiToFloat((string) $tx['value'], 18);
+        } elseif ($coin === 'USDT-ERC20') {
+            $topic = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+            $recipientTopic = str_pad(strtolower(substr($address, 2)), 64, '0', STR_PAD_LEFT);
+            foreach (($receipt['logs'] ?? []) as $log) {
+                if (!is_array($log) || strtolower((string) ($log['address'] ?? '')) !== strtolower(self::USDT_ERC20_CONTRACT)
+                    || strtolower((string) ($log['topics'][0] ?? '')) !== $topic
+                    || strtolower((string) ($log['topics'][2] ?? '')) !== '0x' . $recipientTopic
+                    || !preg_match('/\A0x[0-9a-fA-F]{1,64}\z/D', (string) ($log['data'] ?? ''))) {
+                    continue;
+                }
+                $amount += self::hexWeiToFloat((string) $log['data'], 6);
+            }
+        } else {
+            return $default;
+        }
+        if (!is_finite($amount)
+            || !self::meetsInvoiceAmount(number_format($amount, 8, '.', ''), number_format($expectedAmount, 8, '.', ''))) {
+            return $default;
+        }
+        $confs = $tip - $height + 1;
+        return ['detected' => true, 'confirmed' => $confs >= 12,
+            'received_amount' => number_format($amount, 8, '.', ''), 'confirmations' => $confs,
+            'tx_hash' => strtolower($candidateHash)];
     }
 
     /**

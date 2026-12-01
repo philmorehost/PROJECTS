@@ -38,8 +38,16 @@ final class Security
             }
         }
 
+        // Never let a visitor's forwarded-protocol header choose cookie security.
+        // A cPanel TLS-terminating proxy may report HTTPS=off to PHP, so use the
+        // installer-saved canonical URL (or verified license on older installs).
+        $appUrl = strtolower((string) Env::get('APP_URL', ''));
+        $licenseFile = BP_STORAGE . '/license.php';
+        $license = is_file($licenseFile) ? include $licenseFile : null;
+        $licensedDomain = is_array($license) ? \App\Services\LicenseService::normalizeDomain((string) ($license['domain'] ?? '')) : '';
         $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-            || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+            || str_starts_with($appUrl, 'https://')
+            || ($licensedDomain !== '' && $licensedDomain !== 'localhost');
         @ini_set('session.use_strict_mode', '1');
         @ini_set('session.use_only_cookies', '1');
         session_name('bp_session');
@@ -67,7 +75,7 @@ final class Security
         if (empty($GLOBALS['BP_ALLOW_IFRAME'])) {
             header('X-Frame-Options: SAMEORIGIN');
         }
-        header('Referrer-Policy: strict-origin-when-cross-origin');
+        header('Referrer-Policy: no-referrer');
     }
 
     public static function csrfToken(): string
