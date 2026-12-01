@@ -33,6 +33,9 @@ if (isset($_GET['doc'])) {
         $doc_root = realpath(__DIR__ . '/..') ?: (__DIR__ . '/..');
     }
     $base = realpath($doc_root . '/uploads/kyc-vendor');
+    if (!$base) {
+        $base = realpath(__DIR__ . '/../uploads/kyc-vendor');
+    }
     $path = ($doc && $base) ? $base . DIRECTORY_SEPARATOR . basename((string)$doc['file_name']) : '';
     if (!$doc || $path === '' || !is_file($path)) {
         http_response_code(404);
@@ -209,6 +212,10 @@ if (isset($_POST['vendor_kyc_decision'])) {
 
 $status_filter = isset($_GET['status']) ? (int)$_GET['status'] : 1;
 if (!isset($vkyc_labels[$status_filter])) $status_filter = 1;
+$partial_only = isset($_GET['partial']) && (string)$_GET['partial'] === '1';
+if ($partial_only) {
+    $status_filter = 0;
+}
 
 $counts = [0 => 0, 1 => 0, 2 => 0, 3 => 0];
 $count_q = mysqli_query($connection_server, "SELECT kyc_status, COUNT(*) AS c FROM sas_vendors GROUP BY kyc_status");
@@ -216,8 +223,19 @@ while ($count_q && ($r = mysqli_fetch_assoc($count_q))) {
     if (isset($counts[(int)$r['kyc_status']])) $counts[(int)$r['kyc_status']] = (int)$r['c'];
 }
 
+$partial_sql = "EXISTS (SELECT 1 FROM sas_vendor_kyc_documents d WHERE d.vendor_id=sas_vendors.id AND d.status IN ('pending','approved'))";
+$partial_count = 0;
+$pq = mysqli_query($connection_server, "SELECT COUNT(*) AS c FROM sas_vendors WHERE kyc_status=0 AND $partial_sql");
+if ($pq && ($pr = mysqli_fetch_assoc($pq))) $partial_count = (int)$pr['c'];
+
 $vendors = [];
-$list_q = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE kyc_status='$status_filter' ORDER BY id DESC LIMIT 100");
+if ($partial_only) {
+    $list_q = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE kyc_status=0 AND $partial_sql ORDER BY id DESC LIMIT 100");
+} elseif ($status_filter === 0) {
+    $list_q = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE kyc_status=0 ORDER BY (CASE WHEN EXISTS (SELECT 1 FROM sas_vendor_kyc_documents d WHERE d.vendor_id=sas_vendors.id) THEN 0 ELSE 1 END) ASC, id DESC LIMIT 100");
+} else {
+    $list_q = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE kyc_status='$status_filter' ORDER BY id DESC LIMIT 100");
+}
 while ($list_q && ($r = mysqli_fetch_assoc($list_q))) $vendors[] = $r;
 
 $required_checks = function_exists('bc_vendor_kyc_required_checks') ? bc_vendor_kyc_required_checks() : [];
@@ -237,10 +255,11 @@ if (!empty($_SESSION['product_purchase_response'])) {
           <div class="card shadow-sm border-0 rounded-4">
             <div class="card-header bg-white py-3 border-0 d-flex flex-wrap gap-2 align-items-center justify-content-between">
               <h5 class="fw-bold mb-0">Vendor Compliance Queue</h5>
-              <div class="btn-group">
+              <div class="btn-group flex-wrap">
                 <?php foreach ($vkyc_labels as $st => $label): ?>
-                <a class="btn btn-sm <?php echo $status_filter === $st ? 'btn-primary' : 'btn-outline-primary'; ?>" href="VendorKYC.php?status=<?php echo $st; ?>"><?php echo $label; ?> <span class="badge bg-light text-dark"><?php echo $counts[$st]; ?></span></a>
+                <a class="btn btn-sm <?php echo (!$partial_only && $status_filter === $st) ? 'btn-primary' : 'btn-outline-primary'; ?>" href="VendorKYC.php?status=<?php echo $st; ?>"><?php echo $label; ?> <span class="badge bg-light text-dark"><?php echo $counts[$st]; ?></span></a>
                 <?php endforeach; ?>
+                <a class="btn btn-sm <?php echo $partial_only ? 'btn-warning' : 'btn-outline-warning'; ?>" href="VendorKYC.php?partial=1">Docs Submitted (Partial) <span class="badge bg-light text-dark"><?php echo $partial_count; ?></span></a>
               </div>
             </div>
             <div class="card-body p-4">
@@ -249,7 +268,12 @@ if (!empty($_SESSION['product_purchase_response'])) {
               <?php endif; ?>
               <p class="text-muted small">Approvals require your <strong>Security PIN + Google Authenticator code</strong> (or an emailed OTP — use “Email me a code”). Rejections require the PIN and a reason. A vendor stays locked out of bc-admin until approved.</p>
               <?php if (!$vendors): ?>
-              <div class="text-center py-5 text-muted">No vendors in “<?php echo strtolower($vkyc_labels[$status_filter]); ?>”.</div>
+              <div class="text-center py-5 text-muted">
+                No vendors in “<?php echo $partial_only ? 'docs submitted (partial)' : strtolower($vkyc_labels[$status_filter]); ?>”.
+                <?php if (!$partial_only && $status_filter === 1 && $partial_count > 0): ?>
+                  <div class="mt-2"><a href="VendorKYC.php?partial=1" class="btn btn-sm btn-warning rounded-pill fw-bold">View <?php echo $partial_count; ?> vendor(s) with uploaded documents awaiting remaining checks</a></div>
+                <?php endif; ?>
+              </div>
               <?php endif; ?>
               <?php foreach ($vendors as $vendor):
                   $vid = (int)$vendor['id'];

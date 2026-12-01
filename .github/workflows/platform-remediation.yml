@@ -455,6 +455,7 @@ jobs:
           php VTU/tests/service_attempt_review_test.php
           php VTU/tests/service_attempt_review_render_test.php
           php VTU/tests/vendor_compliance_review_test.php
+          php -n VTU/tests/vendor_kyc_submission_test.php
           php VTU/tests/video_evidence_test.php
           php VTU/tests/security_question_policy_test.php
           php VTU/tests/vendor_registration_test.php
@@ -659,6 +660,11 @@ jobs:
         env:
           BC_VENDOR_COMPLIANCE_CI: '1'
         run: php VTU/tests/vendor_compliance_review_mysql_test.php
+
+      - name: Vendor KYC/KYB submission status transition in disposable MySQL
+        env:
+          BC_VENDOR_COMPLIANCE_CI: '1'
+        run: php VTU/tests/vendor_kyc_submission_mysql_test.php
 
       - name: Security question catalogue mutations and tenant policies in disposable MySQL
         env:
