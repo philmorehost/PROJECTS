@@ -42,9 +42,19 @@ final class LicenseService
         $domain = strtolower(trim($host));
         $domain = preg_replace('#^[a-z]+://#', '', $domain) ?? $domain;
         $domain = explode('/', $domain)[0];
+        $domain = explode('?', $domain)[0];
         $domain = preg_replace('/:\d+$/', '', $domain) ?? $domain;
         $domain = rtrim($domain, '.');
         return preg_replace('/^www\./', '', $domain) ?? $domain;
+    }
+
+    /**
+     * Clean invisible copy-paste characters and surrounding whitespace from a license key.
+     */
+    public static function sanitizeKey(string $rawKey): string
+    {
+        $clean = preg_replace('/[\x00-\x20\x7F\x{200B}-\x{200D}\x{FEFF}]+/u', '', trim($rawKey));
+        return is_string($clean) ? $clean : trim($rawKey);
     }
 
     /**
@@ -54,15 +64,24 @@ final class LicenseService
      */
     public function verifyKeyOnline(string $licenseKey, string $host): array
     {
-        $key = trim($licenseKey);
+        $key = self::sanitizeKey($licenseKey);
         $domain = self::normalizeDomain($host);
 
-        if ($key === '' || strlen($key) < 6 || strlen($key) > 128 || preg_match('/\s/', $key)) {
+        if ($key === '' || strlen($key) < 4 || strlen($key) > 255 || !preg_match('/^[\x21-\x7E]+$/D', $key)) {
             return [
                 'valid'   => false,
                 'status'  => 0,
-                'message' => 'Please enter a valid license key format.',
+                'message' => 'Please enter a valid license key (copy the complete single-line key without spaces).',
                 'domain'  => $domain,
+            ];
+        }
+
+        if ($domain === '') {
+            return [
+                'valid'   => false,
+                'status'  => 0,
+                'message' => 'Could not detect website domain. Enter your domain name and try again.',
+                'domain'  => '',
             ];
         }
 
@@ -79,48 +98,77 @@ final class LicenseService
             return self::interpretResponse($res['body'], $domain);
         }
 
-        if (!function_exists('curl_init')) {
-            return [
-                'valid'   => false,
-                'status'  => 'network_error',
-                'message' => 'PHP cURL extension is required to verify license against manager.pmhserver.name.ng.',
-                'domain'  => $domain,
-            ];
-        }
-
         $endpoint = trim((string) Env::get('LICENSE_API_URL', self::ENDPOINT)) ?: self::ENDPOINT;
-        $ch = curl_init($endpoint);
-        if ($ch === false) {
-            return [
-                'valid'   => false,
-                'status'  => 'network_error',
-                'message' => 'Unable to initialize HTTPS request to License Manager.',
-                'domain'  => $domain,
-            ];
+        $postBody = http_build_query(['key' => $key, 'domain' => $domain]);
+
+        $raw = null;
+        $code = 0;
+        $err = '';
+
+        if (function_exists('curl_init')) {
+            $ch = curl_init($endpoint);
+            if ($ch !== false) {
+                $opts = [
+                    CURLOPT_RETURNTRANSFER => true,
+                    CURLOPT_POST           => true,
+                    CURLOPT_POSTFIELDS     => $postBody,
+                    CURLOPT_HTTPHEADER     => [
+                        'Content-Type: application/x-www-form-urlencoded',
+                        'Accept: application/json',
+                    ],
+                    CURLOPT_FOLLOWLOCATION => true,
+                    CURLOPT_MAXREDIRS      => 3,
+                    CURLOPT_TIMEOUT        => 15,
+                    CURLOPT_CONNECTTIMEOUT => 8,
+                    CURLOPT_SSL_VERIFYPEER => true,
+                    CURLOPT_SSL_VERIFYHOST => 2,
+                    CURLOPT_USERAGENT      => 'BlockPayne-LicenseClient/' . BP_VERSION,
+                ];
+                if (defined('CURL_HTTP_VERSION_1_1')) {
+                    $opts[CURLOPT_HTTP_VERSION] = CURL_HTTP_VERSION_1_1;
+                }
+                if (defined('CURLPROTO_HTTPS')) {
+                    $opts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTPS;
+                    $opts[CURLOPT_REDIR_PROTOCOLS] = CURLPROTO_HTTPS;
+                }
+                curl_setopt_array($ch, $opts);
+                $execRes = curl_exec($ch);
+                $err = curl_error($ch);
+                $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                curl_close($ch);
+                if (is_string($execRes) && $code >= 200 && $code < 300) {
+                    $raw = $execRes;
+                }
+            }
         }
 
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => http_build_query(['key' => $key, 'domain' => $domain]),
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_TIMEOUT        => 10,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_USERAGENT      => 'BlockPayne/' . BP_VERSION,
-        ]);
+        // Stream fallback if cURL is missing or encountered a local transport quirk
+        if ($raw === null && filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOL)) {
+            $ctx = stream_context_create([
+                'http' => [
+                    'method'        => 'POST',
+                    'header'        => "Content-Type: application/x-www-form-urlencoded\r\nAccept: application/json\r\nUser-Agent: BlockPayne-LicenseClient/" . BP_VERSION . "\r\n",
+                    'content'       => $postBody,
+                    'timeout'       => 15,
+                    'ignore_errors' => true,
+                ],
+                'ssl' => [
+                    'verify_peer'      => true,
+                    'verify_peer_name' => true,
+                ],
+            ]);
+            $streamRes = @file_get_contents($endpoint, false, $ctx);
+            if (is_string($streamRes) && $streamRes !== '') {
+                $raw = $streamRes;
+                $code = 200;
+            }
+        }
 
-        $raw = curl_exec($ch);
-        $err = curl_error($ch);
-        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-
-        if (!is_string($raw) || $code !== 200) {
+        if (!is_string($raw) || $raw === '' || $code < 200 || $code >= 300) {
             return [
                 'valid'   => false,
                 'status'  => 'network_error',
-                'message' => 'Could not reach License Manager (' . ($err !== '' ? $err : 'HTTP ' . $code) . ').',
+                'message' => 'Could not reach License Manager at manager.pmhserver.name.ng (' . ($err !== '' ? $err : 'HTTP ' . $code) . '). Ensure outbound HTTPS (port 443) is open on your server.',
                 'domain'  => $domain,
             ];
         }
@@ -135,7 +183,15 @@ final class LicenseService
      */
     public static function interpretResponse(string $rawJson, string $domain): array
     {
-        $decoded = json_decode($rawJson, true);
+        // Strip UTF-8 BOM & leading/trailing whitespace
+        $clean = trim(preg_replace('/^\xEF\xBB\xBF/', '', $rawJson) ?? $rawJson);
+        $decoded = json_decode($clean, true);
+
+        // If upstream emitted any text before JSON, try extracting the JSON object cleanly
+        if (!is_array($decoded) && preg_match('/\{[^{}]*"status"\s*:[^{}]*\}/s', $clean, $m)) {
+            $decoded = json_decode($m[0], true);
+        }
+
         if (!is_array($decoded) || !array_key_exists('status', $decoded)) {
             return [
                 'valid'   => false,
@@ -148,7 +204,7 @@ final class LicenseService
         $status = $decoded['status'];
         $msg = trim((string) ($decoded['message'] ?? ''));
 
-        if ($status === 1 || $status === '1') {
+        if ($status === 1 || $status === '1' || $status === true) {
             return [
                 'valid'   => true,
                 'status'  => 1,
@@ -169,23 +225,25 @@ final class LicenseService
         return [
             'valid'   => false,
             'status'  => 0,
-            'message' => $msg !== '' ? $msg : 'Invalid license key or unauthorized domain.',
+            'message' => ($msg !== '' ? $msg : 'Invalid license key or unauthorized domain.') . " (Checked domain: {$domain})",
             'domain'  => $domain,
         ];
     }
 
     public function saveLicense(string $key, string $domain): void
     {
+        $cleanKey = self::sanitizeKey($key);
+        $normDomain = self::normalizeDomain($domain);
         $file = BP_STORAGE . '/license.php';
         $payload = "<?php\nreturn " . var_export([
-            'key'         => trim($key),
-            'domain'      => self::normalizeDomain($domain),
+            'key'         => $cleanKey,
+            'domain'      => $normDomain,
             'verified_at' => time(),
         ], true) . ";\n";
         @file_put_contents($file, $payload, LOCK_EX);
         @chmod($file, 0600);
 
-        $this->writeCache(true, 'License is valid.', $domain);
+        $this->writeCache(true, 'License is valid.', $normDomain);
     }
 
     /**
@@ -195,16 +253,20 @@ final class LicenseService
      */
     public function checkRuntime(string $host, bool $forceRefresh = false): array
     {
-        $domain = self::normalizeDomain($host);
+        $detectedDomain = self::normalizeDomain($host);
 
         $licFile = BP_STORAGE . '/license.php';
         if (!is_file($licFile)) {
-            return ['valid' => false, 'message' => 'License file is missing.', 'domain' => $domain];
+            return ['valid' => false, 'message' => 'License file is missing.', 'domain' => $detectedDomain];
         }
         $lic = include $licFile;
         if (!is_array($lic) || empty($lic['key'])) {
-            return ['valid' => false, 'message' => 'License configuration is unreadable.', 'domain' => $domain];
+            return ['valid' => false, 'message' => 'License configuration is unreadable.', 'domain' => $detectedDomain];
         }
+
+        $targetDomain = !empty($lic['domain'])
+            ? self::normalizeDomain((string) $lic['domain'])
+            : $detectedDomain;
 
         $cacheFile = BP_STORAGE . '/license-cache.json';
         $cache = is_file($cacheFile) ? json_decode((string) @file_get_contents($cacheFile), true) : null;
@@ -212,17 +274,17 @@ final class LicenseService
         if (!$forceRefresh && is_array($cache) && isset($cache['checked_at'], $cache['valid'])) {
             $age = time() - (int) $cache['checked_at'];
             if ($cache['valid'] === true && $age < self::CACHE_TTL) {
-                return ['valid' => true, 'message' => (string) ($cache['message'] ?? 'Valid'), 'domain' => $domain];
+                return ['valid' => true, 'message' => (string) ($cache['message'] ?? 'Valid'), 'domain' => $targetDomain];
             }
             if ($cache['valid'] === false && $age < 60) {
-                return ['valid' => false, 'message' => (string) ($cache['message'] ?? 'Invalid license'), 'domain' => $domain];
+                return ['valid' => false, 'message' => (string) ($cache['message'] ?? 'Invalid license'), 'domain' => $targetDomain];
             }
         }
 
-        $live = $this->verifyKeyOnline((string) $lic['key'], $domain);
+        $live = $this->verifyKeyOnline((string) $lic['key'], $targetDomain);
         if ($live['valid']) {
-            $this->writeCache(true, $live['message'], $domain);
-            return ['valid' => true, 'message' => $live['message'], 'domain' => $domain];
+            $this->writeCache(true, $live['message'], $targetDomain);
+            return ['valid' => true, 'message' => $live['message'], 'domain' => $targetDomain];
         }
 
         if ($live['status'] === 'network_error' && is_array($cache) && ($cache['valid'] ?? false) === true) {
@@ -231,13 +293,13 @@ final class LicenseService
                 return [
                     'valid'   => true,
                     'message' => 'Active (offline grace window while License Manager reconnects).',
-                    'domain'  => $domain,
+                    'domain'  => $targetDomain,
                 ];
             }
         }
 
-        $this->writeCache(false, $live['message'], $domain);
-        return ['valid' => false, 'message' => $live['message'], 'domain' => $domain];
+        $this->writeCache(false, $live['message'], $targetDomain);
+        return ['valid' => false, 'message' => $live['message'], 'domain' => $targetDomain];
     }
 
     private function writeCache(bool $valid, string $message, string $domain): void
@@ -252,6 +314,7 @@ final class LicenseService
             'domain'           => self::normalizeDomain($domain),
             'checked_at'       => time(),
             'last_verified_at' => $lastVerified,
-        ], JSON_PRETTY_PRINT));
+        ], JSON_PRETTY_PRINT), LOCK_EX);
+        @chmod($cacheFile, 0600);
     }
 }

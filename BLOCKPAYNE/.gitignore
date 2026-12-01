@@ -12,6 +12,7 @@ storage/updates/*
 !storage/updates/.gitkeep
 storage/license.php
 storage/license-cache.json
+storage/install-state.json
 
 # Dev / test tooling only (production has zero Node/Composer dependencies)
 node_modules/

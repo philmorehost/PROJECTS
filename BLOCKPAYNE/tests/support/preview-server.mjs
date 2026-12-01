@@ -90,12 +90,14 @@ async function prepareFreshRuntime() {
 }
 
 async function capturePersistentVfsFiles() {
-  for (const p of ['/src/.env', '/src/storage/installed', '/src/storage/license.php', '/src/storage/license-cache.json', '/src/storage/cache/favicon.svg']) {
+  for (const p of ['/src/.env', '/src/storage/installed', '/src/storage/license.php', '/src/storage/license-cache.json', '/src/storage/install-state.json', '/src/storage/cache/favicon.svg']) {
     try {
       const raw = await runtime.readFile(p);
       const str = typeof raw === 'string' ? raw : new TextDecoder().decode(raw);
       persistentStorageFiles.set(p, str);
-    } catch {}
+    } catch {
+      persistentStorageFiles.delete(p);
+    }
   }
 }
 

@@ -16,10 +16,10 @@ final class CheckInstalled
                 bp_json([
                     'ok'       => false,
                     'error'    => 'Application is not installed yet.',
-                    'redirect' => bp_url('install'),
+                    'redirect' => bp_url('install/index.php'),
                 ], 503);
             }
-            bp_redirect(bp_url('install'), 302);
+            bp_redirect(bp_url('install/index.php'), 302);
         }
     }
 }

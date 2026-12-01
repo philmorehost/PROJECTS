@@ -1,6 +1,10 @@
 Options -Indexes -MultiViews
 ServerSignature Off
 
+<IfModule mod_dir.c>
+    DirectorySlash Off
+</IfModule>
+
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
     Header always set X-Frame-Options "SAMEORIGIN"
@@ -18,6 +22,10 @@ ServerSignature Off
     RewriteRule ^(app|bin|database|resources|storage|tests|node_modules)(/|$) - [F,L]
     RewriteRule ^(\.env|\.git|artisan|composer\.json|package\.json|version\.json) - [F,L]
 
+    # Route /install and /api directly without Apache DirectorySlash 301 dropping POST bodies
+    RewriteRule ^install/?$ install/index.php [QSA,L]
+    RewriteRule ^api/?$ api/index.php [QSA,L]
+
     # Route dynamic favicon request
     RewriteRule ^favicon\.svg$ index.php?route=favicon [QSA,L]
 
@@ -25,7 +33,7 @@ ServerSignature Off
     RewriteCond %{REQUEST_FILENAME} -f
     RewriteRule ^(public|manifest\.webmanifest|sw\.js) - [L]
 
-    # Clean routes: /pay/{invoice_id}, /link/{slug}, /api/v1/*, /install, /dashboard, /login, /register
+    # Clean routes: /pay/{invoice_id}, /link/{slug}, /api/v1/*, /api-docs, /dashboard, /login, /register
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteRule ^(.*)$ index.php [QSA,L]
