@@ -601,7 +601,7 @@ if (!function_exists('bc_festive_window_for_year')) {
 
             case 'thanksgiving':
                 $peak = $mk(bc_festive_thanksgiving_ymd($y));
-                $start = $peak - 7 * $day;
+                $start = $peak - 9 * $day;
                 // Hand off cleanly before Christmas starts on Nov 24
                 $cap = $mk("$y-11-23") + $day - 1;
                 $end = min($peak + 3 * $day - 1, $cap);
