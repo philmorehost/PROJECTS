@@ -8,27 +8,40 @@
 
     function createChristmasSnowEngine(stage, design) {
         var canvas = stage.querySelector('.bc-festive-canvas');
-        if (!canvas || !canvas.getContext || prefersReduced) return null;
+        if (!canvas || !canvas.getContext) return null;
         var ctx = canvas.getContext('2d');
         if (!ctx) return null;
 
+        var isOverlay = stage.classList.contains('bc-festive-mode--overlay');
         var width = 0;
         var height = 0;
         var flakes = [];
         var rafId = 0;
+        var timerId = 0;
         var destroyed = false;
         var targetWind = 0;
         var currentWind = 0;
         var gustBoost = 0;
+        var resizeObserver = null;
 
         function resize() {
             var rect = stage.getBoundingClientRect();
-            width = Math.max(320, Math.floor(rect.width || window.innerWidth || 1000));
-            height = Math.max(180, Math.floor(rect.height || window.innerHeight || 600));
+            var nextW = isOverlay
+                ? Math.max(320, Math.floor(window.innerWidth || document.documentElement.clientWidth || rect.width || 1000))
+                : Math.max(320, Math.floor(rect.width || window.innerWidth || 1000));
+            var nextH = isOverlay
+                ? Math.max(240, Math.floor(window.innerHeight || document.documentElement.clientHeight || rect.height || 640))
+                : Math.max(180, Math.floor(rect.height || window.innerHeight || 600));
+            var grew = (nextW > width + 40) || (nextH > height + 40);
+            width = nextW;
+            height = nextH;
             var dpr = Math.min(window.devicePixelRatio || 1, 2);
             canvas.width = width * dpr;
             canvas.height = height * dpr;
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            if (grew && flakes.length) {
+                initFlakes();
+            }
         }
 
         function spawnFlake(randomY) {
@@ -36,10 +49,10 @@
                 return {
                     x: Math.random() * width,
                     y: randomY ? Math.random() * height : -12,
-                    r: Math.random() * 2.6 + 1.0,
-                    vy: Math.random() * 0.8 + 0.35,
+                    r: Math.random() * 2.8 + 1.3,
+                    vy: Math.random() * 0.85 + 0.4,
                     vx: (Math.random() - 0.5) * 0.45,
-                    o: Math.random() * 0.45 + 0.16,
+                    o: Math.random() * 0.48 + 0.34,
                     phase: Math.random() * Math.PI * 2,
                     layer: 1,
                     isWarmOrb: false
@@ -51,10 +64,10 @@
             return {
                 x: Math.random() * width,
                 y: randomY ? Math.random() * height : -20,
-                r: layer === 0 ? Math.random() * 1.3 + 0.6 : (layer === 1 ? Math.random() * 2.2 + 1.3 : Math.random() * 10 + 5),
-                vy: layer === 0 ? Math.random() * 0.45 + 0.25 : (layer === 1 ? Math.random() * 0.85 + 0.5 : Math.random() * 1.1 + 0.65),
+                r: layer === 0 ? Math.random() * 1.5 + 0.9 : (layer === 1 ? Math.random() * 2.4 + 1.5 : Math.random() * 11 + 5.5),
+                vy: layer === 0 ? Math.random() * 0.48 + 0.28 : (layer === 1 ? Math.random() * 0.9 + 0.52 : Math.random() * 1.15 + 0.68),
                 vx: 0,
-                o: layer === 0 ? Math.random() * 0.35 + 0.15 : (layer === 1 ? Math.random() * 0.48 + 0.25 : Math.random() * 0.16 + 0.06),
+                o: layer === 0 ? Math.random() * 0.4 + 0.28 : (layer === 1 ? Math.random() * 0.48 + 0.36 : Math.random() * 0.2 + 0.1),
                 phase: Math.random() * Math.PI * 2,
                 spin: Math.random() * 0.016 + 0.005,
                 layer: layer,
@@ -65,10 +78,34 @@
         function initFlakes() {
             flakes = [];
             var count = design === 'design_1'
-                ? (width < 768 ? 48 : 85)
-                : (width < 768 ? 55 : 105);
+                ? (width < 768 ? 52 : 90)
+                : (width < 768 ? 60 : 112);
             for (var i = 0; i < count; i++) {
                 flakes.push(spawnFlake(true));
+            }
+        }
+
+        function drawCrispFlake(x, y, r, alpha) {
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            if (isOverlay) {
+                ctx.fillStyle = 'rgba(255, 255, 255, ' + Math.min(0.95, alpha + 0.18) + ')';
+                ctx.fill();
+                ctx.lineWidth = 0.75;
+                ctx.strokeStyle = 'rgba(79, 70, 229, ' + (alpha * 0.36) + ')';
+                ctx.stroke();
+            } else {
+                ctx.fillStyle = 'rgba(255, 250, 238, ' + alpha + ')';
+                ctx.fill();
+            }
+        }
+
+        function scheduleNext() {
+            if (destroyed) return;
+            if (window.requestAnimationFrame) {
+                rafId = window.requestAnimationFrame(step);
+            } else {
+                timerId = window.setTimeout(step, 16);
             }
         }
 
@@ -87,10 +124,7 @@
                     if (f.x > width + 12) f.x = -10;
                     if (f.x < -12) f.x = width + 10;
 
-                    ctx.beginPath();
-                    ctx.fillStyle = 'rgba(255, 250, 235, ' + f.o + ')';
-                    ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-                    ctx.fill();
+                    drawCrispFlake(f.x, f.y, f.r, f.o);
                 }
                 gustBoost *= 0.95;
             } else {
@@ -108,27 +142,30 @@
                     if (d.x > width + 25) d.x = -20;
                     if (d.x < -25) d.x = width + 20;
 
-                    ctx.beginPath();
                     if (d.layer === 2) {
+                        ctx.beginPath();
                         var grad = ctx.createRadialGradient(d.x, d.y, 0, d.x, d.y, d.r);
                         if (d.isWarmOrb) {
-                            var rgb = design === 'design_2' ? '254, 243, 199' : '253, 224, 71';
-                            grad.addColorStop(0, 'rgba(' + rgb + ', ' + (d.o * 1.45) + ')');
+                            var rgb = isOverlay
+                                ? '245, 158, 11'
+                                : (design === 'design_2' ? '254, 243, 199' : '253, 224, 71');
+                            grad.addColorStop(0, 'rgba(' + rgb + ', ' + (d.o * (isOverlay ? 1.65 : 1.45)) + ')');
                             grad.addColorStop(1, 'rgba(' + rgb + ', 0)');
                         } else {
-                            grad.addColorStop(0, 'rgba(255, 255, 255, ' + (d.o * 1.3) + ')');
-                            grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+                            var orbRgb = isOverlay ? '129, 140, 248' : '255, 255, 255';
+                            grad.addColorStop(0, 'rgba(' + orbRgb + ', ' + (d.o * (isOverlay ? 1.45 : 1.3)) + ')');
+                            grad.addColorStop(1, 'rgba(' + orbRgb + ', 0)');
                         }
                         ctx.fillStyle = grad;
+                        ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+                        ctx.fill();
                     } else {
-                        ctx.fillStyle = 'rgba(255, 255, 255, ' + d.o + ')';
+                        drawCrispFlake(d.x, d.y, d.r, d.o);
                     }
-                    ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-                    ctx.fill();
                 }
             }
 
-            rafId = window.requestAnimationFrame(step);
+            scheduleNext();
         }
 
         var onMouseMove = function (e) {
@@ -142,6 +179,13 @@
         step();
 
         window.addEventListener('resize', resize);
+        window.addEventListener('load', resize);
+        if (window.ResizeObserver && !isOverlay) {
+            try {
+                resizeObserver = new window.ResizeObserver(resize);
+                resizeObserver.observe(stage);
+            } catch (e) {}
+        }
         if (design !== 'design_1') {
             window.addEventListener('mousemove', onMouseMove);
         }
@@ -151,8 +195,11 @@
             gust: function () { gustBoost = (Math.random() > 0.4 ? 1 : -1) * 4.5; },
             destroy: function () {
                 destroyed = true;
-                if (rafId) window.cancelAnimationFrame(rafId);
+                if (rafId && window.cancelAnimationFrame) window.cancelAnimationFrame(rafId);
+                if (timerId) window.clearTimeout(timerId);
+                if (resizeObserver) resizeObserver.disconnect();
                 window.removeEventListener('resize', resize);
+                window.removeEventListener('load', resize);
                 window.removeEventListener('mousemove', onMouseMove);
             }
         };
@@ -461,6 +508,8 @@
 
     function bindStage(stage) {
         if (!stage) return null;
+        if (stage.getAttribute('data-bc-bound') === '1') return null;
+        stage.setAttribute('data-bc-bound', '1');
         var slug = stage.getAttribute('data-bc-festive') || '';
         var isPreview = stage.classList.contains('bc-festive-mode--preview');
         if (!isPreview && slug && window.sessionStorage) {
