@@ -1495,18 +1495,31 @@ function get_user_info($username_or_email, $column_name)
  * "Call to undefined function getSMTPUserForHeaders()".
  */
 function getSMTPUserForHeaders($connection_server) {
-    // Try vendor SMTP first
-    $vid = resolveVendorID();
-    if ($vid > 0) {
-        $q = mysqli_query($connection_server, "SELECT smtp_user FROM sas_vendors WHERE id='$vid' LIMIT 1");
-        if ($q && ($r = mysqli_fetch_assoc($q)) && !empty($r['smtp_user'])) {
-            return $r['smtp_user'];
-        }
+    if (function_exists('bc_resolve_safe_from_address')) {
+        return bc_resolve_safe_from_address($connection_server);
     }
-    // Fall back to super admin SMTP
-    $q = mysqli_query($connection_server, "SELECT smtp_user FROM sas_super_admin LIMIT 1");
-    if ($q && ($r = mysqli_fetch_assoc($q)) && !empty($r['smtp_user'])) {
-        return $r['smtp_user'];
+    if ($connection_server instanceof mysqli) {
+        // Try vendor SMTP first
+        $vid = function_exists('resolveVendorID') ? resolveVendorID() : 0;
+        if ($vid > 0) {
+            try {
+                $q = @mysqli_query($connection_server, "SELECT smtp_user FROM sas_vendors WHERE id='$vid' LIMIT 1");
+                if ($q && ($r = mysqli_fetch_assoc($q)) && !empty($r['smtp_user']) && filter_var(trim($r['smtp_user']), FILTER_VALIDATE_EMAIL)) {
+                    return trim($r['smtp_user']);
+                }
+            } catch (\Throwable $e) {}
+        }
+        // Fall back to super admin SMTP
+        try {
+            $q = @mysqli_query($connection_server, "SELECT smtp_user FROM sas_super_admin LIMIT 1");
+            if ($q && ($r = mysqli_fetch_assoc($q)) && !empty($r['smtp_user']) && filter_var(trim($r['smtp_user']), FILTER_VALIDATE_EMAIL)) {
+                return trim($r['smtp_user']);
+            }
+        } catch (\Throwable $e) {}
+    }
+    $host = strtolower(preg_replace('/^www\./', '', explode(':', (string)($_SERVER['HTTP_HOST'] ?? ''))[0]));
+    if ($host !== '' && $host !== 'localhost' && strpos($host, '.') !== false && !filter_var($host, FILTER_VALIDATE_IP)) {
+        return 'notification@' . $host;
     }
     // Last resort default (same as bc-mailer.php)
     return 'notification@cheaperdata.com.ng';

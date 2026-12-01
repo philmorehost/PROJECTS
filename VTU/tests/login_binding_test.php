@@ -17,4 +17,6 @@ lb_check(bc_login_binding_issue('user',null,'user_login')==='','missing row deni
 $s=file_get_contents(__DIR__.'/../DGV7.0-SAAS/func/bc-security.php');
 lb_check(substr_count($s,'bc_login_binding_issue(')===2,'both issuers bound');
 lb_check(substr_count($s,'bc_login_binding_valid(')===3,'peek and both consumers bound');
+lb_check(file_get_contents(__DIR__.'/../DGV7.0-NON-SAAS/func/bc-login-binding.php')===file_get_contents(__DIR__.'/../DGV7.0-SAAS/func/bc-login-binding.php'),'NON-SAAS bc-login-binding parity');
+lb_check(file_get_contents(__DIR__.'/../DGV7.0-NON-SAAS/func/bc-security.php')===$s,'NON-SAAS bc-security parity');
 echo "$n login credential binding checks passed\n";

@@ -71,17 +71,33 @@ function bc_resolve_safe_from_address($connection_server, $preferred = null)
     $candidates = [];
     if (is_string($preferred) && $preferred !== '') $candidates[] = $preferred;
 
-    $vid = resolveVendorID();
-    if ($vid > 0) {
-        $q = mysqli_query($connection_server, "SELECT smtp_user FROM sas_vendors WHERE id='$vid' LIMIT 1");
-        if ($q && ($r = mysqli_fetch_assoc($q)) && !empty($r['smtp_user'])) $candidates[] = $r['smtp_user'];
+    $vid = function_exists('resolveVendorID') ? resolveVendorID() : 0;
+    $vendor_host = '';
+    if ($connection_server instanceof mysqli) {
+        if ($vid > 0) {
+            try {
+                $q = @mysqli_query($connection_server, "SELECT smtp_user FROM sas_vendors WHERE id='$vid' LIMIT 1");
+                if ($q && ($r = mysqli_fetch_assoc($q)) && !empty($r['smtp_user'])) $candidates[] = $r['smtp_user'];
+            } catch (\Throwable $e) {}
+            try {
+                $hq = @mysqli_query($connection_server, "SELECT website_url FROM sas_vendors WHERE id='$vid' LIMIT 1");
+                if ($hq && ($hr = mysqli_fetch_assoc($hq)) && !empty($hr['website_url'])) {
+                    $vendor_host = strtolower(preg_replace('/^www\./', '', explode(':', preg_replace('#^https?://#i', '', trim((string)$hr['website_url'])))[0]));
+                }
+            } catch (\Throwable $e) {}
+        }
+        try {
+            $q = @mysqli_query($connection_server, "SELECT smtp_user FROM sas_super_admin LIMIT 1");
+            if ($q && ($r = mysqli_fetch_assoc($q)) && !empty($r['smtp_user'])) $candidates[] = $r['smtp_user'];
+        } catch (\Throwable $e) {}
     }
-    $q = mysqli_query($connection_server, "SELECT smtp_user FROM sas_super_admin LIMIT 1");
-    if ($q && ($r = mysqli_fetch_assoc($q)) && !empty($r['smtp_user'])) $candidates[] = $r['smtp_user'];
 
     $host = strtolower(preg_replace('/^www\./', '', explode(':', (string)($_SERVER['HTTP_HOST'] ?? ''))[0]));
     if ($host !== '' && $host !== 'localhost' && strpos($host, '.') !== false && !filter_var($host, FILTER_VALIDATE_IP)) {
         $candidates[] = 'notification@' . $host;
+    }
+    if ($vendor_host !== '' && $vendor_host !== 'localhost' && strpos($vendor_host, '.') !== false && !filter_var($vendor_host, FILTER_VALIDATE_IP)) {
+        $candidates[] = 'notification@' . $vendor_host;
     }
     $candidates[] = 'notification@cheaperdata.com.ng';
     foreach ($candidates as $addr) {
