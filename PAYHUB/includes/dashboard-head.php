@@ -33,7 +33,28 @@ require_once __DIR__ . '/functions.php';
             if (!Alpine.store('nav')) {
                 Alpine.store('nav', {
                     mobileMenuOpen: false,
-                    toggle() { this.mobileMenuOpen = !this.mobileMenuOpen }
+                    desktopCollapsed: false,
+                    open() {
+                        if (window.innerWidth < 768) {
+                            this.mobileMenuOpen = true;
+                        } else {
+                            this.desktopCollapsed = false;
+                        }
+                    },
+                    close() {
+                        if (window.innerWidth < 768) {
+                            this.mobileMenuOpen = false;
+                        } else {
+                            this.desktopCollapsed = true;
+                        }
+                    },
+                    toggle() {
+                        if (window.innerWidth < 768) {
+                            this.mobileMenuOpen = !this.mobileMenuOpen;
+                        } else {
+                            this.desktopCollapsed = !this.desktopCollapsed;
+                        }
+                    }
                 });
             }
         });

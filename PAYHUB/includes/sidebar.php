@@ -6,7 +6,8 @@ $current_page = basename($_SERVER['PHP_SELF']);
 $role = $_SESSION['role'] ?? 'merchant';
 ?>
 <!-- Mobile Overlay -->
-<div x-show="$store.nav.mobileMenuOpen"
+<div x-data
+     x-show="$store.nav && $store.nav.mobileMenuOpen"
      x-transition:enter="transition-opacity ease-linear duration-300"
      x-transition:enter-start="opacity-0"
      x-transition:enter-end="opacity-100"
@@ -17,24 +18,28 @@ $role = $_SESSION['role'] ?? 'merchant';
      class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 md:hidden" x-cloak></div>
 
 <aside
-    :class="$store.nav.mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'"
-    class="fixed md:static inset-y-0 left-0 w-64 bg-white border-r border-slate-200 flex flex-col z-[60] transition-transform duration-300 shrink-0"
+    x-data
+    :class="[
+        ($store.nav && $store.nav.mobileMenuOpen) ? '!translate-x-0' : '-translate-x-full md:translate-x-0',
+        ($store.nav && $store.nav.desktopCollapsed) ? 'md:hidden' : ''
+    ]"
+    class="fixed md:static inset-y-0 left-0 w-64 bg-white border-r border-slate-200 flex flex-col z-[60] transition-transform duration-300 shrink-0 -translate-x-full md:translate-x-0"
 >
     <div class="p-6 border-b border-slate-100 flex items-center justify-between">
         <a href="<?php echo BASE_URL; ?>index.php" class="flex items-center gap-2">
             <?php $logo = getConfig('site_logo'); ?>
             <?php if ($logo): ?>
-                <img src="<?php echo BASE_URL; ?>uploads/<?php echo $logo; ?>" alt="Logo" class="h-10 object-contain">
+                <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars((string)$logo, ENT_QUOTES, 'UTF-8'); ?>" alt="Logo" class="h-10 object-contain">
             <?php else: ?>
                 <div class="w-10 h-10 bg-indigo-600 rounded-lg flex items-center justify-center">
                     <i data-lucide="credit-card" class="text-white w-6 h-6"></i>
                 </div>
             <?php endif; ?>
-            <span class="text-xl font-bold tracking-tight text-slate-900"><?php echo getConfig('site_name', 'Payhub'); ?></span>
+            <span class="text-xl font-bold tracking-tight text-slate-900"><?php echo htmlspecialchars((string)getConfig('site_name', 'Payhub'), ENT_QUOTES, 'UTF-8'); ?></span>
         </a>
-        <button @click="$store.nav.mobileMenuOpen = false" class="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-full transition-all">
-                        <i data-lucide="x" class="w-5 h-5"></i>
-                    </button>
+        <button type="button" @click="$store.nav.close()" aria-label="Close sidebar" class="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-full transition-all">
+            <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
     </div>
     
     <nav class="flex-1 p-4 space-y-1 overflow-y-auto">

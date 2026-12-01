@@ -32,9 +32,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     }
 }
 ?>
-<header class="h-20 bg-white border-b border-slate-200 flex items-center justify-between px-4 sm:px-8 shrink-0">
+<header x-data class="h-20 bg-white border-b border-slate-200 flex items-center justify-between px-4 sm:px-8 shrink-0">
     <div class="flex items-center gap-4">
-        <button @click="$store.nav.mobileMenuOpen = true" class="md:hidden flex items-center justify-center text-slate-500 hover:text-slate-900 transition-colors p-2 rounded-lg hover:bg-slate-100 relative z-[70]">
+        <button type="button" @click="$store.nav.open()" :class="{ '!flex': $store.nav && $store.nav.desktopCollapsed }" aria-label="Open navigation menu" class="flex md:hidden items-center justify-center text-slate-500 hover:text-slate-900 transition-colors p-2 rounded-lg hover:bg-slate-100 relative z-[70]">
             <i data-lucide="menu" class="w-6 h-6"></i>
         </button>
         <?php if ($user['role'] !== 'admin'): ?>

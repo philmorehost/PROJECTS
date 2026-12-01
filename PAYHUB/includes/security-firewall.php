@@ -1,15 +1,27 @@
 <?php
 /**
- * PayHub Automated Threat Firewall:
+ * PayHub Automated Threat Firewall & Persistent IP Whitelist:
  *  - Blocks malicious single IPs
  *  - Identifies computer systems across IP rotations via signed persistent device token + passive/client fingerprint
  *  - Automatically escalates to blocking BOTH the computer device AND the rotating IP pool (/24 IPv4 or /64 IPv6 CIDR)
- *  - Supports Admin Security Monitor inspection and step-up-gated IP / CIDR / Device / User unblocking
+ *  - Maintains persistent Admin-managed Trusted IP / CIDR Whitelist (`security_ip_whitelist`)
+ *  - Whitelisted IPs remain persistently whitelisted across routine operations and accidental lockouts,
+ *    and are ONLY revoked + blocked when performing genuine illegal actions (malware upload, payout bank tampering, LFI/RCE/SQLi exploit probes)
  */
 
 require_once __DIR__ . '/crypto-vault.php';
 
 if (!function_exists('payhub_compute_subnet_pool')) {
+    /**
+     * Returns whether the firewall runtime is active (always true on HTTP requests; opt-in on CLI tests via PAYHUB_FIREWALL_FORCE_ENABLE).
+     */
+    function payhub_firewall_runtime_enabled(): bool {
+        if (PHP_SAPI === 'cli' && (!defined('PAYHUB_FIREWALL_FORCE_ENABLE') || !PAYHUB_FIREWALL_FORCE_ENABLE)) {
+            return false;
+        }
+        return function_exists('isInstalled') && isInstalled();
+    }
+
     /**
      * Computes the canonical network CIDR pool for an IP address (/24 for IPv4, /64 for IPv6).
      */
@@ -74,14 +86,105 @@ if (!function_exists('payhub_compute_subnet_pool')) {
     }
 
     /**
+     * Validates and normalizes an IPv4/IPv6 address or CIDR range for whitelisting.
+     *
+     * @return array{type:string,value:string}|null
+     */
+    function payhub_normalize_whitelist_target(string $input): ?array {
+        $raw = trim($input);
+        if ($raw === '') {
+            return null;
+        }
+        if (strpos($raw, '/') !== false) {
+            [$addr, $bitsRaw] = explode('/', $raw, 2);
+            $addr = trim($addr);
+            $bitsRaw = trim($bitsRaw);
+            if ($bitsRaw === '' || !ctype_digit($bitsRaw)) {
+                return null;
+            }
+            $bin = @inet_pton($addr);
+            if ($bin === false) {
+                return null;
+            }
+            $maxBits = strlen($bin) === 16 ? 128 : 32;
+            $bits = (int)$bitsRaw;
+            if ($bits < 8 || $bits > $maxBits) {
+                return null;
+            }
+            $canonical = payhub_compute_subnet_pool($addr, $bits);
+            return $canonical !== '' ? ['type' => 'cidr', 'value' => $canonical] : null;
+        }
+
+        $bin = @inet_pton($raw);
+        if ($bin === false) {
+            return null;
+        }
+        $canonicalIp = @inet_ntop($bin);
+        if ($canonicalIp === false || in_array($canonicalIp, ['0.0.0.0', '::'], true)) {
+            return null;
+        }
+        return ['type' => 'ip', 'value' => $canonicalIp];
+    }
+
+    /**
+     * Determines whether a security event represents an actual illegal / malicious attack
+     * (as opposed to authorized admin configuration audit logs or routine login/PIN mistakes).
+     *
+     * Only events returning true here can revoke an active IP whitelist entry or trigger instant critical bans.
+     */
+    function payhub_is_illegal_event(string $eventType): bool {
+        static $illegalExact = [
+            'malware_upload_blocked'       => true,
+            'payout_bank_override_blocked' => true,
+            'sql_injection_blocked'        => true,
+            'path_traversal_blocked'       => true,
+            'rce_probe_blocked'            => true,
+            'null_byte_attack_blocked'     => true,
+            'illegal_exploit_detected'     => true,
+            'webhook_signature_forged'     => true,
+            'installer_reentry_blocked'    => true,
+        ];
+        $normalized = strtolower(trim($eventType));
+        return isset($illegalExact[$normalized]);
+    }
+
+    /**
+     * Determines whether a security event is an unauthorized / failed authentication signal
+     * that should contribute modest threat-correlation weight for non-whitelisted IPs.
+     */
+    function payhub_is_suspicious_failure_event(string $eventType): bool {
+        $normalized = strtolower(trim($eventType));
+        if (payhub_is_illegal_event($normalized)) {
+            return false;
+        }
+        if (in_array($normalized, [
+            'login_failed',
+            'login_2fa_failed',
+            'api_invalid_key',
+            'api_ip_allowlist_blocked',
+            'csrf_failed',
+            'unauthorized_access',
+            'brute_force_detected',
+            'payout_ip_rejected',
+            'rate_limit_exceeded',
+        ], true)) {
+            return true;
+        }
+        return strpos($normalized, 'stepup_failed') !== false
+            || strpos($normalized, 'auth_failed') !== false
+            || strpos($normalized, 'otp_failed') !== false
+            || strpos($normalized, 'pin_failed') !== false;
+    }
+
+    /**
      * Generates and persists an HMAC-signed computer device identifier + passive/client hardware fingerprint hash.
      */
     function payhub_device_fingerprint(): string {
         static $cached = null;
-        if ($cached !== null) {
+        if ($cached !== null && (!defined('PAYHUB_FIREWALL_FORCE_ENABLE') || !PAYHUB_FIREWALL_FORCE_ENABLE)) {
             return $cached;
         }
-        if (PHP_SAPI === 'cli') {
+        if (PHP_SAPI === 'cli' && (!defined('PAYHUB_FIREWALL_FORCE_ENABLE') || !PAYHUB_FIREWALL_FORCE_ENABLE)) {
             $cached = 'cli_local';
             return $cached;
         }
@@ -96,7 +199,7 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             }
         }
 
-        if ($validToken === '' && !headers_sent()) {
+        if ($validToken === '' && PHP_SAPI !== 'cli' && !headers_sent()) {
             $validToken = bin2hex(random_bytes(16));
             $mac = hash_hmac('sha256', $validToken, payhub_master_key());
             $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
@@ -125,22 +228,27 @@ if (!function_exists('payhub_compute_subnet_pool')) {
         ]);
 
         if ($clientHw !== '' && strlen($clientHw) >= 16) {
-            $cached = 'dev_' . substr(hash('sha256', $clientHw . '|' . $passiveSig), 0, 32);
+            $computed = 'dev_' . substr(hash('sha256', $clientHw . '|' . $passiveSig), 0, 32);
         } elseif ($validToken !== '') {
-            $cached = 'dev_' . substr(hash('sha256', $validToken), 0, 32);
+            $computed = 'dev_' . substr(hash('sha256', $validToken), 0, 32);
         } else {
-            $cached = 'dev_' . substr(hash('sha256', $passiveSig), 0, 32);
+            $computed = 'dev_' . substr(hash('sha256', $passiveSig), 0, 32);
         }
-        return $cached;
+        $cached = $computed;
+        return $computed;
     }
 
     function payhub_ensure_firewall_tables(): void {
-        static $ready = false;
-        if ($ready || !function_exists('isInstalled') || !isInstalled()) {
+        static $readyForPdo = null;
+        if (!function_exists('isInstalled') || !isInstalled()) {
             return;
         }
         try {
             $db = Database::connect();
+            $pdoId = function_exists('spl_object_id') ? spl_object_id($db) : 1;
+            if ($readyForPdo === $pdoId) {
+                return;
+            }
             if ($db->inTransaction()) {
                 return;
             }
@@ -171,6 +279,19 @@ if (!function_exists('payhub_compute_subnet_pool')) {
                     event_type TEXT NOT NULL,
                     risk_weight INTEGER NOT NULL DEFAULT 10,
                     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )");
+                $db->exec("CREATE TABLE IF NOT EXISTS security_ip_whitelist (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    target_type TEXT NOT NULL DEFAULT 'ip',
+                    target_value TEXT NOT NULL,
+                    label TEXT,
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    whitelisted_by INTEGER,
+                    revoked_reason TEXT,
+                    revoked_at DATETIME,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(target_type, target_value)
                 )");
             } else {
                 $db->exec("CREATE TABLE IF NOT EXISTS security_blocks (
@@ -205,11 +326,300 @@ if (!function_exists('payhub_compute_subnet_pool')) {
                     INDEX idx_pool_created (subnet_pool, created_at),
                     INDEX idx_ip_created (ip_address, created_at)
                 ) ENGINE=InnoDB");
+
+                $db->exec("CREATE TABLE IF NOT EXISTS security_ip_whitelist (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    target_type VARCHAR(16) NOT NULL DEFAULT 'ip',
+                    target_value VARCHAR(191) NOT NULL,
+                    label VARCHAR(191) DEFAULT NULL,
+                    is_active TINYINT NOT NULL DEFAULT 1,
+                    whitelisted_by INT DEFAULT NULL,
+                    revoked_reason VARCHAR(255) DEFAULT NULL,
+                    revoked_at DATETIME DEFAULT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    UNIQUE KEY uniq_whitelist_target (target_type, target_value),
+                    INDEX idx_whitelist_active (is_active, target_type)
+                ) ENGINE=InnoDB");
             }
-            $ready = true;
+            $readyForPdo = $pdoId;
         } catch (\Throwable $e) {
             error_log('[PayHub firewall] Schema init warning: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * Checks if an IP address is covered by an active Trusted IP / CIDR Whitelist rule.
+     *
+     * @return array|null Matching `security_ip_whitelist` row if whitelisted, or null otherwise.
+     */
+    function payhub_is_ip_whitelisted(?string $ip = null): ?array {
+        if (!function_exists('isInstalled') || !isInstalled()) {
+            return null;
+        }
+        $ip = $ip ?? (function_exists('getClientIp') ? getClientIp() : ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'));
+        $normalized = payhub_normalize_whitelist_target($ip);
+        if ($normalized === null || $normalized['type'] !== 'ip') {
+            return null;
+        }
+        $canonicalIp = $normalized['value'];
+        payhub_ensure_firewall_tables();
+
+        try {
+            $db = Database::connect();
+            $stmt = $db->prepare("SELECT * FROM security_ip_whitelist WHERE is_active = 1 AND target_type = 'ip' AND target_value = ? LIMIT 1");
+            $stmt->execute([$canonicalIp]);
+            $exact = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($exact) {
+                return $exact;
+            }
+
+            $cidrStmt = $db->query("SELECT * FROM security_ip_whitelist WHERE is_active = 1 AND target_type = 'cidr'");
+            $cidrs = $cidrStmt ? $cidrStmt->fetchAll(PDO::FETCH_ASSOC) : [];
+            foreach ($cidrs as $row) {
+                if (payhub_ip_in_cidr($canonicalIp, (string)$row['target_value'])) {
+                    return $row;
+                }
+            }
+        } catch (\Throwable $e) {
+            return null;
+        }
+        return null;
+    }
+
+    /**
+     * Unblocks an IP, CIDR, or Device AND clears any correlated computer device blocks & sliding-window threat sightings
+     * associated with that IP so the unblocked machine is not re-blocked by a residual device fingerprint or stale score.
+     */
+    function payhub_unblock_target_and_correlations(string $blockType, string $targetValue, ?int $adminUserId = null): int {
+        payhub_ensure_firewall_tables();
+        $clearedCount = 0;
+        try {
+            $db = Database::connect();
+            $now = date('Y-m-d H:i:s');
+            $correlatedDevices = [];
+            $correlatedIps = [];
+
+            if ($blockType === 'ip') {
+                $norm = payhub_normalize_whitelist_target($targetValue);
+                $canonicalIp = ($norm && $norm['type'] === 'ip') ? $norm['value'] : trim($targetValue);
+                $correlatedIps[] = $canonicalIp;
+
+                $bStmt = $db->prepare("SELECT id, device_hash, sample_ips FROM security_blocks WHERE is_active = 1 AND (target_value = ? OR sample_ips LIKE ?)");
+                $bStmt->execute([$canonicalIp, '%' . $canonicalIp . '%']);
+                foreach ($bStmt->fetchAll(PDO::FETCH_ASSOC) as $bRow) {
+                    if (!empty($bRow['device_hash'])) {
+                        $correlatedDevices[] = (string)$bRow['device_hash'];
+                    }
+                }
+
+                $sStmt = $db->prepare("SELECT DISTINCT device_hash FROM security_device_sightings WHERE ip_address = ?");
+                $sStmt->execute([$canonicalIp]);
+                foreach ($sStmt->fetchAll(PDO::FETCH_COLUMN) as $dHash) {
+                    if (!empty($dHash)) {
+                        $correlatedDevices[] = (string)$dHash;
+                    }
+                }
+
+                $u1 = $db->prepare("UPDATE security_blocks SET is_active = 0, unblocked_by = ?, unblocked_at = ?, updated_at = ? WHERE is_active = 1 AND block_type = 'ip' AND target_value = ?");
+                $u1->execute([$adminUserId, $now, $now, $canonicalIp]);
+                $clearedCount += $u1->rowCount();
+            } elseif ($blockType === 'cidr') {
+                $norm = payhub_normalize_whitelist_target($targetValue);
+                $canonicalCidr = ($norm && $norm['type'] === 'cidr') ? $norm['value'] : trim($targetValue);
+
+                $u1 = $db->prepare("UPDATE security_blocks SET is_active = 0, unblocked_by = ?, unblocked_at = ?, updated_at = ? WHERE is_active = 1 AND block_type = 'cidr' AND target_value = ?");
+                $u1->execute([$adminUserId, $now, $now, $canonicalCidr]);
+                $clearedCount += $u1->rowCount();
+
+                // Also clear active IP & device blocks residing inside this CIDR pool
+                $ipBlocks = $db->query("SELECT id, target_value, device_hash FROM security_blocks WHERE is_active = 1 AND block_type = 'ip'")->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($ipBlocks as $ipBlock) {
+                    if (payhub_ip_in_cidr((string)$ipBlock['target_value'], $canonicalCidr)) {
+                        $correlatedIps[] = (string)$ipBlock['target_value'];
+                        if (!empty($ipBlock['device_hash'])) {
+                            $correlatedDevices[] = (string)$ipBlock['device_hash'];
+                        }
+                        $uIp = $db->prepare("UPDATE security_blocks SET is_active = 0, unblocked_by = ?, unblocked_at = ?, updated_at = ? WHERE id = ?");
+                        $uIp->execute([$adminUserId, $now, $now, (int)$ipBlock['id']]);
+                        $clearedCount += $uIp->rowCount();
+                    }
+                }
+
+                $sStmt = $db->prepare("SELECT DISTINCT device_hash, ip_address FROM security_device_sightings WHERE subnet_pool = ?");
+                $sStmt->execute([$canonicalCidr]);
+                foreach ($sStmt->fetchAll(PDO::FETCH_ASSOC) as $sRow) {
+                    if (!empty($sRow['device_hash'])) {
+                        $correlatedDevices[] = (string)$sRow['device_hash'];
+                    }
+                    if (!empty($sRow['ip_address'])) {
+                        $correlatedIps[] = (string)$sRow['ip_address'];
+                    }
+                }
+            } elseif ($blockType === 'device') {
+                $devTarget = trim($targetValue);
+                $correlatedDevices[] = $devTarget;
+
+                $dBlocks = $db->prepare("SELECT id, block_type, target_value, sample_ips FROM security_blocks WHERE is_active = 1 AND (target_value = ? OR device_hash = ?)");
+                $dBlocks->execute([$devTarget, $devTarget]);
+                foreach ($dBlocks->fetchAll(PDO::FETCH_ASSOC) as $dRow) {
+                    if (($dRow['block_type'] ?? '') === 'ip' && !empty($dRow['target_value'])) {
+                        $correlatedIps[] = (string)$dRow['target_value'];
+                    }
+                    $sArr = json_decode((string)($dRow['sample_ips'] ?? '[]'), true);
+                    if (is_array($sArr)) {
+                        foreach ($sArr as $sIp) {
+                            if (is_string($sIp) && $sIp !== '') {
+                                $correlatedIps[] = $sIp;
+                            }
+                        }
+                    }
+                }
+                $uPaired = $db->prepare("UPDATE security_blocks SET is_active = 0, unblocked_by = ?, unblocked_at = ?, updated_at = ? WHERE is_active = 1 AND device_hash = ?");
+                $uPaired->execute([$adminUserId, $now, $now, $devTarget]);
+                $clearedCount += $uPaired->rowCount();
+            } elseif ($blockType === 'user') {
+                $uid = (int)$targetValue;
+                $uUser = $db->prepare("UPDATE security_blocks SET is_active = 0, unblocked_by = ?, unblocked_at = ?, updated_at = ? WHERE is_active = 1 AND block_type = 'user' AND target_value = ?");
+                $uUser->execute([$adminUserId, $now, $now, (string)$uid]);
+                $clearedCount += $uUser->rowCount();
+                if ($uid > 0) {
+                    $db->prepare("UPDATE users SET is_suspended = 0 WHERE id = ?")->execute([$uid]);
+                }
+            }
+
+            $correlatedDevices = array_values(array_unique(array_filter($correlatedDevices)));
+            foreach ($correlatedDevices as $devHash) {
+                $uDev = $db->prepare("UPDATE security_blocks SET is_active = 0, unblocked_by = ?, unblocked_at = ?, updated_at = ? WHERE is_active = 1 AND block_type = 'device' AND target_value = ?");
+                $uDev->execute([$adminUserId, $now, $now, $devHash]);
+                $clearedCount += $uDev->rowCount();
+
+                $db->prepare("DELETE FROM security_device_sightings WHERE device_hash = ?")->execute([$devHash]);
+            }
+
+            $correlatedIps = array_values(array_unique(array_filter($correlatedIps)));
+            foreach ($correlatedIps as $cIp) {
+                $db->prepare("DELETE FROM security_device_sightings WHERE ip_address = ?")->execute([$cIp]);
+                try {
+                    $db->prepare("DELETE FROM security_rate_limits WHERE ip_address = ? OR identifier = ?")->execute([$cIp, strtolower($cIp)]);
+                } catch (\Throwable $e) {}
+            }
+        } catch (\Throwable $e) {
+            error_log('[PayHub firewall] Unblock correlation warning: ' . $e->getMessage());
+        }
+        return $clearedCount;
+    }
+
+    /**
+     * Persistently whitelists an IPv4/IPv6 address or CIDR range and immediately clears any active IP + correlated device blocks.
+     *
+     * @return array{ok:bool,message:string,type?:string,value?:string}
+     */
+    function payhub_whitelist_ip(string $targetInput, string $label = '', ?int $adminUserId = null): array {
+        $normalized = payhub_normalize_whitelist_target($targetInput);
+        if ($normalized === null) {
+            return [
+                'ok'      => false,
+                'message' => 'Enter a valid IPv4/IPv6 address (e.g. 102.89.34.12) or CIDR range (e.g. 102.89.34.0/24).',
+            ];
+        }
+        payhub_ensure_firewall_tables();
+        $type = $normalized['type'];
+        $value = $normalized['value'];
+        $cleanLabel = substr(trim($label) !== '' ? trim($label) : 'Trusted Admin / Operations IP', 0, 180);
+        $now = date('Y-m-d H:i:s');
+
+        try {
+            $db = Database::connect();
+            $chk = $db->prepare("SELECT id FROM security_ip_whitelist WHERE target_type = ? AND target_value = ? LIMIT 1");
+            $chk->execute([$type, $value]);
+            $existingId = $chk->fetchColumn();
+
+            if ($existingId !== false) {
+                $upd = $db->prepare("UPDATE security_ip_whitelist SET label = ?, is_active = 1, whitelisted_by = ?, revoked_reason = NULL, revoked_at = NULL, updated_at = ? WHERE id = ?");
+                $upd->execute([$cleanLabel, $adminUserId, $now, (int)$existingId]);
+            } else {
+                $ins = $db->prepare("INSERT INTO security_ip_whitelist (target_type, target_value, label, is_active, whitelisted_by, revoked_reason, revoked_at, created_at, updated_at) VALUES (?, ?, ?, 1, ?, NULL, NULL, ?, ?)");
+                $ins->execute([$type, $value, $cleanLabel, $adminUserId, $now, $now]);
+            }
+
+            payhub_unblock_target_and_correlations($type, $value, $adminUserId);
+
+            return [
+                'ok'      => true,
+                'type'    => $type,
+                'value'   => $value,
+                'message' => strtoupper($type) . " {$value} has been persistently whitelisted and cleared of any active IP/device firewall blocks.",
+            ];
+        } catch (\Throwable $e) {
+            error_log('[PayHub firewall] Whitelist write error: ' . $e->getMessage());
+            return [
+                'ok'      => false,
+                'message' => 'Could not save IP whitelist rule. Please try again.',
+            ];
+        }
+    }
+
+    /**
+     * Removes (deactivates) a whitelist entry manually by Admin action.
+     */
+    function payhub_remove_ip_whitelist(int $whitelistId, ?int $adminUserId = null): ?array {
+        payhub_ensure_firewall_tables();
+        try {
+            $db = Database::connect();
+            $stmt = $db->prepare("SELECT * FROM security_ip_whitelist WHERE id = ? LIMIT 1");
+            $stmt->execute([$whitelistId]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$row) {
+                return null;
+            }
+            $now = date('Y-m-d H:i:s');
+            $reason = 'Removed manually by Admin' . ($adminUserId ? (' #' . $adminUserId) : '');
+            $upd = $db->prepare("UPDATE security_ip_whitelist SET is_active = 0, revoked_reason = ?, revoked_at = ?, updated_at = ? WHERE id = ?");
+            $upd->execute([$reason, $now, $now, $whitelistId]);
+            return $row;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Automatically revokes any active whitelist rule covering `$ip` when that IP performs an actual illegal action.
+     */
+    function payhub_revoke_whitelist_for_illegal_action(string $ip, string $eventType, string $details = ''): bool {
+        $norm = payhub_normalize_whitelist_target($ip);
+        if ($norm === null || $norm['type'] !== 'ip') {
+            return false;
+        }
+        $canonicalIp = $norm['value'];
+        payhub_ensure_firewall_tables();
+        $revokedAny = false;
+
+        try {
+            $db = Database::connect();
+            $now = date('Y-m-d H:i:s');
+            $revokeNote = substr("Auto-revoked due to illegal action ({$eventType}): " . trim($details), 0, 250);
+
+            $exactStmt = $db->prepare("UPDATE security_ip_whitelist SET is_active = 0, revoked_reason = ?, revoked_at = ?, updated_at = ? WHERE is_active = 1 AND target_type = 'ip' AND target_value = ?");
+            $exactStmt->execute([$revokeNote, $now, $now, $canonicalIp]);
+            if ($exactStmt->rowCount() > 0) {
+                $revokedAny = true;
+            }
+
+            $cidrRows = $db->query("SELECT id, target_value FROM security_ip_whitelist WHERE is_active = 1 AND target_type = 'cidr'")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($cidrRows as $cRow) {
+                if (payhub_ip_in_cidr($canonicalIp, (string)$cRow['target_value'])) {
+                    $uCidr = $db->prepare("UPDATE security_ip_whitelist SET is_active = 0, revoked_reason = ?, revoked_at = ?, updated_at = ? WHERE id = ?");
+                    $uCidr->execute([$revokeNote, $now, $now, (int)$cRow['id']]);
+                    if ($uCidr->rowCount() > 0) {
+                        $revokedAny = true;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('[PayHub firewall] Whitelist revocation warning: ' . $e->getMessage());
+        }
+        return $revokedAny;
     }
 
     /**
@@ -245,8 +655,8 @@ if (!function_exists('payhub_compute_subnet_pool')) {
                 $mergedIps = array_values(array_unique(array_slice(array_merge($prevIps, $sampleIps), 0, 25)));
                 // Repeat violations escalate timed blocks to permanent (until Admin unblocks)
                 $newExpires = ((int)$existing['hit_count'] >= 2 || $expiresAt === null) ? null : $expiresAt;
-                $upd = $db->prepare("UPDATE security_blocks SET hit_count = hit_count + 1, threat_score = GREATEST(threat_score, ?), reason = ?, sample_ips = ?, expires_at = ?, updated_at = ? WHERE id = ?");
-                $upd->execute([$threatScore, substr($reason, 0, 250), json_encode($mergedIps), $newExpires, $now, (int)$existing['id']]);
+                $upd = $db->prepare("UPDATE security_blocks SET hit_count = hit_count + 1, threat_score = CASE WHEN threat_score >= ? THEN threat_score ELSE ? END, reason = ?, sample_ips = ?, expires_at = ?, updated_at = ? WHERE id = ?");
+                $upd->execute([$threatScore, $threatScore, substr($reason, 0, 250), json_encode($mergedIps), $newExpires, $now, (int)$existing['id']]);
             } else {
                 $ins = $db->prepare("INSERT INTO security_blocks (block_type, target_value, reason, threat_score, hit_count, sample_ips, device_hash, is_active, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?, 1, ?, ?, ?)");
                 $ins->execute([
@@ -267,23 +677,39 @@ if (!function_exists('payhub_compute_subnet_pool')) {
     }
 
     /**
-     * Records a suspicious security event and automatically triggers:
-     *  1. Immediate IP + Computer Device block on critical exploits (e.g. malware/virus upload, RCE probe)
-     *  2. Automated IP block on repeated failures from a single IP
-     *  3. Automated Computer Device + CIDR IP-Pool block when a system rotates across multiple IPs or a subnet attacks in parallel
-     *  4. Automated User suspension/block when an authenticated session repeatedly fails PIN/2FA step-up
+     * Records a security threat signal:
+     *  - Whitelisted IPs are completely exempt from routine / non-illegal threat accumulation and automated blocks.
+     *  - If an IP (even a whitelisted IP!) performs an actual ILLEGAL action (`payhub_is_illegal_event()`),
+     *    its whitelist entry is immediately revoked and both the IP and computer device are permanently blocked.
      */
-    function payhub_record_threat_signal(string $eventType, string $reason, int $weight = 20, ?int $userId = null): void {
-        if (PHP_SAPI === 'cli' || !function_exists('isInstalled') || !isInstalled()) {
+    function payhub_record_threat_signal(
+        string $eventType,
+        string $reason,
+        int $weight = 20,
+        ?int $userId = null,
+        ?string $overrideIp = null,
+        ?string $overrideDevice = null
+    ): void {
+        if (!payhub_firewall_runtime_enabled()) {
             return;
         }
-        $ip = function_exists('getClientIp') ? getClientIp() : ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+        $ip = $overrideIp ?? (function_exists('getClientIp') ? getClientIp() : ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'));
         if (in_array($ip, ['127.0.0.1', '::1', '0.0.0.0'], true)) {
             return;
         }
 
         payhub_ensure_firewall_tables();
-        $device = payhub_device_fingerprint();
+        $isIllegal = payhub_is_illegal_event($eventType);
+
+        if ($isIllegal) {
+            payhub_revoke_whitelist_for_illegal_action($ip, $eventType, $reason);
+            $weight = max(250, $weight);
+        } elseif (payhub_is_ip_whitelisted($ip) !== null) {
+            // Persistently whitelisted IP: never accumulate or enforce blocks for non-illegal actions
+            return;
+        }
+
+        $device = $overrideDevice ?? payhub_device_fingerprint();
         $pool = payhub_compute_subnet_pool($ip);
         $now = date('Y-m-d H:i:s');
         $windowStart = date('Y-m-d H:i:s', time() - 1800); // 30-minute sliding correlation window
@@ -296,10 +722,11 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             $ins = $db->prepare("INSERT INTO security_device_sightings (device_hash, ip_address, subnet_pool, user_id, event_type, risk_weight, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
             $ins->execute([$device, $ip, $pool, $userId, substr($eventType, 0, 64), $weight, $now]);
 
-            // 1. Critical attack (weight >= 100, e.g., virus/malware upload or installer takeover attempt) -> Instant IP + Device block
+            // 1. Illegal / Critical exploit (weight >= 100) -> Instant IP + Device block
             if ($weight >= 100) {
-                payhub_create_security_block('ip', $ip, $reason, $weight, null, [$ip], $device);
-                payhub_create_security_block('device', $device, $reason . ' (Device Fingerprint)', $weight, null, [$ip], $device);
+                $blockReason = $isIllegal ? ('[ILLEGAL] ' . $reason) : $reason;
+                payhub_create_security_block('ip', $ip, $blockReason, $weight, null, [$ip], $device);
+                payhub_create_security_block('device', $device, $blockReason . ' (Device Fingerprint)', $weight, null, [$ip], $device);
             }
 
             // 2. Single-IP cumulative risk score >= 100 in 30 minutes -> Auto-block IP
@@ -312,7 +739,7 @@ if (!function_exists('payhub_compute_subnet_pool')) {
 
             // 3. Computer System Multi-IP Evasion Detection:
             //    Same computer device seen failing/attacking across 2+ distinct IPs within 30 minutes ->
-            //    Block the Computer System AND block the IP Pool(s) it is rotating through!
+            //    Block the Computer System AND block the non-whitelisted IP Pool(s) it is rotating through!
             $devStmt = $db->prepare("SELECT DISTINCT ip_address, subnet_pool FROM security_device_sightings WHERE device_hash = ? AND created_at >= ?");
             $devStmt->execute([$device, $windowStart]);
             $devRows = $devStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -327,15 +754,17 @@ if (!function_exists('payhub_compute_subnet_pool')) {
                 $rotReason = 'Multi-IP evasion detected from same computer system (' . count($distinctDevIps) . ' rotating IPs)';
                 payhub_create_security_block('device', $device, $rotReason, max(120, $devScore), null, $distinctDevIps, $device);
                 foreach ($distinctDevIps as $rotIp) {
-                    payhub_create_security_block('ip', $rotIp, $rotReason, max(120, $devScore), null, $distinctDevIps, $device);
+                    if (payhub_is_ip_whitelisted((string)$rotIp) === null) {
+                        payhub_create_security_block('ip', (string)$rotIp, $rotReason, max(120, $devScore), null, $distinctDevIps, $device);
+                    }
                 }
                 foreach ($distinctDevPools as $rotPool) {
-                    payhub_create_security_block('cidr', $rotPool, 'IP Pool blocked due to multi-IP attack rotation (' . $rotPool . ')', max(130, $devScore), null, $distinctDevIps, $device);
+                    payhub_create_security_block('cidr', (string)$rotPool, 'IP Pool blocked due to multi-IP attack rotation (' . $rotPool . ')', max(130, $devScore), null, $distinctDevIps, $device);
                 }
             }
 
-            // 4. Subnet / Proxy-Pool Coordinated Attack Detection (even if cookies/headers are randomized):
-            //    3+ distinct attacking IPs in the same /24 (IPv4) or /64 (IPv6) pool within 30 minutes -> Block entire CIDR pool!
+            // 4. Subnet / Proxy-Pool Coordinated Attack Detection:
+            //    3+ distinct attacking IPs in the same /24 (IPv4) or /64 (IPv6) pool within 30 minutes -> Block CIDR pool!
             if ($pool !== '') {
                 $poolStmt = $db->prepare("SELECT DISTINCT ip_address FROM security_device_sightings WHERE subnet_pool = ? AND created_at >= ?");
                 $poolStmt->execute([$pool, $windowStart]);
@@ -380,18 +809,71 @@ if (!function_exists('payhub_compute_subnet_pool')) {
     }
 
     /**
-     * Checks whether the current request's IP, CIDR pool, or computer device is actively blocked.
+     * Inspects incoming URI / query parameters for unambiguous illegal HTTP exploit payloads
+     * (null-byte injection, LFI/directory traversal, PHP stream/RCE wrappers, or UNION/benchmark SQLi probes).
      *
-     * @return array|null Returns matching block row if blocked, or null if clean.
+     * @return array{event:string,reason:string}|null
+     */
+    function payhub_detect_illegal_http_attack(?string $rawUri = null, ?string $rawQuery = null): ?array {
+        $uri = $rawUri ?? (string)($_SERVER['REQUEST_URI'] ?? '');
+        $query = $rawQuery ?? (string)($_SERVER['QUERY_STRING'] ?? '');
+        if ($uri === '' && $query === '') {
+            return null;
+        }
+
+        if (strpos($uri, "\0") !== false || stripos($uri, '%00') !== false || strpos($query, "\0") !== false || stripos($query, '%00') !== false) {
+            return [
+                'event'  => 'null_byte_attack_blocked',
+                'reason' => 'Illegal null-byte injection payload detected in HTTP request URI.',
+            ];
+        }
+
+        $decodedUri = rawurldecode($uri);
+        if (preg_match('#(?:\.\./|\.\.\\\\|/etc/passwd|/proc/self/environ|\bboot\.ini\b)#i', $decodedUri)) {
+            return [
+                'event'  => 'path_traversal_blocked',
+                'reason' => 'Illegal directory traversal / local file inclusion probe blocked.',
+            ];
+        }
+
+        if (preg_match('#(?:php://(?:filter|input)|expect://|data://text/plain;base64|(?:;|\|\||&&)\s*(?:wget|curl|bash|sh|nc|python|perl)\s)#i', $decodedUri)) {
+            return [
+                'event'  => 'rce_probe_blocked',
+                'reason' => 'Illegal stream wrapper / remote command execution probe blocked.',
+            ];
+        }
+
+        $decodedQuery = rawurldecode($query);
+        if ($decodedQuery !== '' && preg_match('#(?:\bunion\s+all\s+select\b|\bunion\s+select\b|\bbenchmark\s*\(\s*\d+|\bsleep\s*\(\s*\d+\s*\)|\binformation_schema\.tables\b)#i', $decodedQuery)) {
+            return [
+                'event'  => 'sql_injection_blocked',
+                'reason' => 'Illegal SQL injection probe detected in query string.',
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * Checks whether the current request's IP, CIDR pool, or computer device is actively blocked.
+     * Active Trusted IP Whitelist rules take precedence unless revoked by an illegal action.
+     *
+     * @return array|null Returns matching block row if blocked, or null if clean/whitelisted.
      */
     function payhub_check_active_block(?string $ip = null, ?string $device = null): ?array {
-        if (PHP_SAPI === 'cli' || !function_exists('isInstalled') || !isInstalled()) {
+        if (!payhub_firewall_runtime_enabled()) {
             return null;
         }
         $ip = $ip ?? (function_exists('getClientIp') ? getClientIp() : ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'));
         if (in_array($ip, ['127.0.0.1', '::1', '0.0.0.0'], true)) {
             return null;
         }
+
+        // Trusted IP Whitelist check: whitelisted IPs remain allowed until/unless revoked by an illegal action
+        if (payhub_is_ip_whitelisted($ip) !== null) {
+            return null;
+        }
+
         $device = $device ?? payhub_device_fingerprint();
         payhub_ensure_firewall_tables();
 
@@ -424,6 +906,8 @@ if (!function_exists('payhub_compute_subnet_pool')) {
 
     /**
      * Enforces the automated firewall at request start (exempting Paystack's signed webhook receiver).
+     * Runs illegal HTTP exploit inspection FIRST so even a previously whitelisted IP is immediately
+     * revoked and blocked if it launches an illegal attack.
      */
     function payhub_enforce_firewall(): void {
         if (PHP_SAPI === 'cli') {
@@ -432,6 +916,15 @@ if (!function_exists('payhub_compute_subnet_pool')) {
         $script = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
         if ($script === 'webhook-paystack.php') {
             return;
+        }
+
+        $illegalAttack = payhub_detect_illegal_http_attack();
+        if ($illegalAttack !== null) {
+            if (function_exists('log_security_event')) {
+                log_security_event($illegalAttack['event'], $illegalAttack['reason'], 'critical');
+            } else {
+                payhub_record_threat_signal($illegalAttack['event'], $illegalAttack['reason'], 250);
+            }
         }
 
         $block = payhub_check_active_block();

@@ -1,7 +1,7 @@
 <?php
 /**
- * Admin Security Monitor, Automated IP/Device/Pool Firewall & Gated Unblock Center.
- * All unblock & manual-block operations strictly require Admin Security PIN + Google Authenticator / Email OTP step-up.
+ * Admin Security Monitor, Automated IP/Device/Pool Firewall, Persistent IP Whitelist & Gated Unblock Center.
+ * All unblock, whitelist, and manual-block operations strictly require Admin Security PIN + Google Authenticator / Email OTP step-up.
  */
 require_once '../includes/functions.php';
 
@@ -17,6 +17,7 @@ ensure_security_guard_table();
 $pageTitle = 'Security Monitor & Firewall - Admin Hub';
 $success_msg = '';
 $error_msg = '';
+$currentAdminIp = getClientIp();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
@@ -31,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $action = (string)($_POST['action'] ?? '');
 
-            if ($action === 'unblock_firewall_entry') {
+            if ($action === 'unblock_firewall_entry' || $action === 'unblock_and_whitelist_entry') {
                 $blockId = (int)($_POST['block_id'] ?? 0);
                 $stmt = $db->prepare("SELECT * FROM security_blocks WHERE id = ? LIMIT 1");
                 $stmt->execute([$blockId]);
@@ -41,31 +42,83 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $error_msg = 'Firewall block record not found.';
                 } else {
                     $now = date('Y-m-d H:i:s');
-                    $db->prepare("UPDATE security_blocks SET is_active = 0, unblocked_by = ?, unblocked_at = ? WHERE id = ?")
-                       ->execute([(int)$user['id'], $now, $blockId]);
-
                     $bType = (string)$blockRow['block_type'];
                     $bTarget = (string)$blockRow['target_value'];
 
-                    if ($bType === 'ip') {
-                        $db->prepare("DELETE FROM security_device_sightings WHERE ip_address = ?")->execute([$bTarget]);
-                        $db->prepare("DELETE FROM security_rate_limits WHERE ip_address = ? OR identifier = ?")->execute([$bTarget, $bTarget]);
-                    } elseif ($bType === 'cidr') {
-                        $db->prepare("DELETE FROM security_device_sightings WHERE subnet_pool = ?")->execute([$bTarget]);
-                    } elseif ($bType === 'device') {
-                        $db->prepare("DELETE FROM security_device_sightings WHERE device_hash = ?")->execute([$bTarget]);
-                    } elseif ($bType === 'user' && ctype_digit($bTarget)) {
-                        $db->prepare("UPDATE users SET is_suspended = 0 WHERE id = ? AND role = 'merchant'")->execute([(int)$bTarget]);
-                        $db->prepare("DELETE FROM security_device_sightings WHERE user_id = ?")->execute([(int)$bTarget]);
+                    $db->prepare("UPDATE security_blocks SET is_active = 0, unblocked_by = ?, unblocked_at = ?, updated_at = ? WHERE id = ?")
+                       ->execute([(int)$user['id'], $now, $now, $blockId]);
+
+                    payhub_unblock_target_and_correlations($bType, $bTarget, (int)$user['id']);
+
+                    $whitelistedTargets = [];
+                    if ($action === 'unblock_and_whitelist_entry') {
+                        if (in_array($bType, ['ip', 'cidr'], true)) {
+                            $wlRes = payhub_whitelist_ip($bTarget, 'Unblocked & whitelisted from Firewall Monitor', (int)$user['id']);
+                            if (!empty($wlRes['ok']) && !empty($wlRes['value'])) {
+                                $whitelistedTargets[] = $wlRes['value'];
+                            }
+                        } elseif ($bType === 'device') {
+                            $sIps = json_decode((string)($blockRow['sample_ips'] ?? '[]'), true);
+                            if (is_array($sIps)) {
+                                foreach ($sIps as $sIp) {
+                                    if (is_string($sIp) && $sIp !== '') {
+                                        $wlRes = payhub_whitelist_ip($sIp, 'Unblocked & whitelisted device IP from Firewall Monitor', (int)$user['id']);
+                                        if (!empty($wlRes['ok']) && !empty($wlRes['value'])) {
+                                            $whitelistedTargets[] = $wlRes['value'];
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
+                    if (!empty($whitelistedTargets)) {
+                        $wlListStr = implode(', ', array_unique($whitelistedTargets));
+                        log_security_event(
+                            'security_ip_whitelisted',
+                            "Admin unblocked {$bType} '{$bTarget}' (Block #{$blockId}) and persistently whitelisted [{$wlListStr}] via PIN + 2FA step-up.",
+                            'info',
+                            (int)$user['id']
+                        );
+                        $success_msg = strtoupper($bType) . " '{$bTarget}' (and correlated device blocks) unblocked and [{$wlListStr}] added to Persistent Trusted Whitelist.";
+                    } else {
+                        log_security_event(
+                            'admin_firewall_unblocked',
+                            "Admin unblocked {$bType} '{$bTarget}' and correlated device rules (Block #{$blockId}) via PIN + 2FA step-up.",
+                            'info',
+                            (int)$user['id']
+                        );
+                        $success_msg = strtoupper($bType) . " target '{$bTarget}' and any correlated device blocks have been unblocked.";
+                    }
+                }
+            } elseif ($action === 'add_ip_whitelist') {
+                $targetInput = trim((string)($_POST['whitelist_target'] ?? ''));
+                $labelInput = sanitize($_POST['whitelist_label'] ?? 'Trusted Admin / Office IP');
+                $wlRes = payhub_whitelist_ip($targetInput, $labelInput, (int)$user['id']);
+                if (empty($wlRes['ok'])) {
+                    $error_msg = (string)($wlRes['message'] ?? 'Invalid IP or CIDR target.');
+                } else {
                     log_security_event(
-                        'admin_firewall_unblocked',
-                        "Admin unblocked {$bType} '{$bTarget}' (Block #{$blockId}) via PIN + 2FA step-up.",
+                        'security_ip_whitelisted',
+                        "Admin whitelisted {$wlRes['type']} '{$wlRes['value']}' ({$labelInput}) via PIN + 2FA step-up.",
                         'info',
                         (int)$user['id']
                     );
-                    $success_msg = strtoupper($bType) . " target '{$bTarget}' has been unblocked.";
+                    $success_msg = (string)$wlRes['message'];
+                }
+            } elseif ($action === 'remove_ip_whitelist') {
+                $wlId = (int)($_POST['whitelist_id'] ?? 0);
+                $removed = payhub_remove_ip_whitelist($wlId, (int)$user['id']);
+                if (!$removed) {
+                    $error_msg = 'Whitelist entry not found.';
+                } else {
+                    log_security_event(
+                        'security_ip_whitelist_removed',
+                        "Admin removed {$removed['target_type']} '{$removed['target_value']}' from Trusted IP Whitelist.",
+                        'info',
+                        (int)$user['id']
+                    );
+                    $success_msg = strtoupper((string)$removed['target_type']) . " '{$removed['target_value']}' removed from Trusted IP Whitelist.";
                 }
             } elseif ($action === 'unblock_user') {
                 $targetUserId = (int)($_POST['target_user_id'] ?? 0);
@@ -106,6 +159,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } elseif ($targetVal === '' || in_array($targetVal, ['127.0.0.1', '::1'], true)) {
                     $error_msg = 'Cannot block empty or loopback address.';
                 } else {
+                    if ($blockType === 'ip' || $blockType === 'cidr') {
+                        $normBlk = payhub_normalize_whitelist_target($targetVal);
+                        if ($normBlk) {
+                            $db->prepare("UPDATE security_ip_whitelist SET is_active = 0, revoked_reason = ?, revoked_at = ? WHERE is_active = 1 AND target_type = ? AND target_value = ?")
+                               ->execute(['Overridden by manual Admin block', date('Y-m-d H:i:s'), $normBlk['type'], $normBlk['value']]);
+                        }
+                    }
                     payhub_create_security_block($blockType, $targetVal, $reason !== '' ? $reason : 'Manual admin firewall block', 200, null, [$targetVal], null);
                     log_security_event('admin_manual_firewall_block', "Admin manually blocked {$blockType} '{$targetVal}': {$reason}", 'warning', (int)$user['id']);
                     $success_msg = strtoupper($blockType) . " '{$targetVal}' added to active firewall blocks.";
@@ -134,6 +194,21 @@ try {
         error_log('[PayHub Security Logs Blocks] ' . $e2->getMessage());
         $activeBlocks = [];
     }
+}
+
+$whitelistEntries = [];
+$activeWhitelistCount = 0;
+try {
+    $wlStmt = $db->query("SELECT w.*, u.email AS admin_email FROM security_ip_whitelist w LEFT JOIN users u ON w.whitelisted_by = u.id ORDER BY w.is_active DESC, w.updated_at DESC LIMIT 100");
+    $whitelistEntries = $wlStmt ? $wlStmt->fetchAll(PDO::FETCH_ASSOC) : [];
+    foreach ($whitelistEntries as $wItem) {
+        if ((int)($wItem['is_active'] ?? 0) === 1) {
+            $activeWhitelistCount++;
+        }
+    }
+} catch (\Throwable $e) {
+    error_log('[PayHub Security Whitelist Query] ' . $e->getMessage());
+    $whitelistEntries = [];
 }
 
 $countIpBlocks = 0;
@@ -200,7 +275,7 @@ try {
 
 include '../includes/dashboard-head.php';
 ?>
-<body class="bg-slate-50 text-slate-900 flex h-screen overflow-hidden">
+<body class="bg-slate-50 text-slate-900 flex h-screen overflow-hidden" x-data>
     <?php include '../includes/sidebar.php'; ?>
     <main class="flex-1 flex flex-col min-w-0 overflow-hidden">
         <?php include '../includes/topbar.php'; ?>
@@ -210,11 +285,11 @@ include '../includes/dashboard-head.php';
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
                         <h1 class="text-2xl sm:text-3xl font-bold text-slate-900">Security Monitor &amp; Automated Firewall</h1>
-                        <p class="text-slate-500 text-sm mt-1">Monitor real-time threats, multi-IP rotation pool blocks, blocked computer systems, malware blocks, and locked accounts.</p>
+                        <p class="text-slate-500 text-sm mt-1">Monitor real-time threats, manage persistent Trusted IP Whitelist rules, and unblock IPs, pools, systems, or accounts.</p>
                     </div>
-                    <span class="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-slate-900 text-white text-xs font-bold">
+                    <span class="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-slate-900 text-white text-xs font-bold self-start sm:self-auto">
                         <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
-                        Unblock Actions Gated by PIN + 2FA
+                        Firewall Actions Gated by PIN + 2FA
                     </span>
                 </div>
 
@@ -232,7 +307,11 @@ include '../includes/dashboard-head.php';
                 <?php endif; ?>
 
                 <!-- KPI Grid -->
-                <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+                <div class="grid grid-cols-2 lg:grid-cols-6 gap-4">
+                    <div class="bg-white p-5 rounded-3xl border border-emerald-200 shadow-sm">
+                        <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-600">Trusted Whitelist</p>
+                        <p class="text-2xl font-extrabold text-emerald-600 mt-1"><?php echo $activeWhitelistCount; ?></p>
+                    </div>
                     <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
                         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Blocked IPs</p>
                         <p class="text-2xl font-extrabold text-rose-600 mt-1"><?php echo $countIpBlocks; ?></p>
@@ -249,9 +328,108 @@ include '../includes/dashboard-head.php';
                         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Suspended Users</p>
                         <p class="text-2xl font-extrabold text-indigo-600 mt-1"><?php echo count($suspendedUsers); ?></p>
                     </div>
-                    <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm col-span-2 lg:col-span-1">
+                    <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
                         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Malware / 24h Alerts</p>
                         <p class="text-2xl font-extrabold text-slate-900 mt-1"><?php echo $malwareBlockedTotal; ?> / <?php echo $alerts24h; ?></p>
+                    </div>
+                </div>
+
+                <!-- Persistent Trusted IP & CIDR Whitelist -->
+                <div class="bg-white rounded-3xl border border-emerald-200 shadow-sm overflow-hidden">
+                    <div class="p-6 border-b border-slate-100 space-y-4">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <h3 class="font-bold text-slate-900 flex items-center gap-2">
+                                    <i data-lucide="shield-check" class="w-4 h-4 text-emerald-600"></i>
+                                    Persistent Trusted IP &amp; Subnet Whitelist
+                                </h3>
+                                <p class="text-xs text-slate-500 mt-0.5">
+                                    Whitelisted IPs remain permanently trusted across configuration updates and routine retries, and are <strong>only revoked automatically if an illegal attack</strong> (malware upload, payout bank tampering, LFI/RCE/SQLi exploit) originates from that IP.
+                                </p>
+                            </div>
+                            <?php if ($currentAdminIp !== '' && !in_array($currentAdminIp, ['0.0.0.0', '127.0.0.1', '::1'], true)): ?>
+                                <button type="button"
+                                        onclick="document.getElementById('whitelist_target_input').value='<?php echo htmlspecialchars($currentAdminIp, ENT_QUOTES, 'UTF-8'); ?>'; document.getElementById('whitelist_label_input').focus();"
+                                        class="px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-xs font-bold transition-colors whitespace-nowrap self-start sm:self-auto">
+                                    Use My Current IP (<?php echo htmlspecialchars($currentAdminIp, ENT_QUOTES, 'UTF-8'); ?>)
+                                </button>
+                            <?php endif; ?>
+                        </div>
+
+                        <form method="POST" class="grid sm:grid-cols-3 gap-3">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                            <input type="hidden" name="action" value="add_ip_whitelist">
+                            <input type="text" id="whitelist_target_input" name="whitelist_target" required placeholder="IP or CIDR (e.g. 102.89.34.12 or 102.89.34.0/24)" class="px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl font-mono text-xs">
+                            <input type="text" id="whitelist_label_input" name="whitelist_label" placeholder="Label (e.g. Primary Admin Laptop / Office HQ)" class="px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-xs">
+                            <button type="submit" class="px-5 py-3 bg-emerald-600 text-white rounded-xl font-bold text-xs hover:bg-emerald-700 transition-colors">
+                                Whitelist &amp; Clear Blocks (PIN + 2FA)
+                            </button>
+                        </form>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                <tr>
+                                    <th class="px-6 py-3">Status</th>
+                                    <th class="px-6 py-3">Whitelisted IP / CIDR</th>
+                                    <th class="px-6 py-3">Label &amp; Notes</th>
+                                    <th class="px-6 py-3">Updated</th>
+                                    <th class="px-6 py-3 text-right">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                <?php if (empty($whitelistEntries)): ?>
+                                    <tr><td colspan="5" class="px-6 py-6 text-center text-xs text-slate-400">No IPs whitelisted yet. Add your trusted Admin or Office IP above so it stays protected from accidental lockouts.</td></tr>
+                                <?php else: ?>
+                                    <?php foreach ($whitelistEntries as $wl): ?>
+                                        <?php $wlActive = (int)($wl['is_active'] ?? 0) === 1; ?>
+                                        <tr class="hover:bg-slate-50/60">
+                                            <td class="px-6 py-3.5">
+                                                <?php if ($wlActive): ?>
+                                                    <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase bg-emerald-100 text-emerald-800">Active Trusted</span>
+                                                <?php else: ?>
+                                                    <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase bg-rose-100 text-rose-800">Revoked</span>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td class="px-6 py-3.5 font-mono text-xs font-bold text-slate-900">
+                                                <?php echo htmlspecialchars((string)$wl['target_value'], ENT_QUOTES, 'UTF-8'); ?>
+                                                <span class="ml-1 text-[10px] uppercase text-slate-400">(<?php echo htmlspecialchars((string)$wl['target_type'], ENT_QUOTES, 'UTF-8'); ?>)</span>
+                                            </td>
+                                            <td class="px-6 py-3.5 text-xs text-slate-600">
+                                                <div class="font-semibold text-slate-800"><?php echo htmlspecialchars((string)($wl['label'] ?: 'Trusted IP'), ENT_QUOTES, 'UTF-8'); ?></div>
+                                                <?php if (!$wlActive && !empty($wl['revoked_reason'])): ?>
+                                                    <div class="text-[11px] text-rose-600 font-semibold mt-0.5"><?php echo htmlspecialchars((string)$wl['revoked_reason'], ENT_QUOTES, 'UTF-8'); ?></div>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td class="px-6 py-3.5 text-xs text-slate-500 font-mono"><?php echo htmlspecialchars((string)($wl['updated_at'] ?? $wl['created_at']), ENT_QUOTES, 'UTF-8'); ?></td>
+                                            <td class="px-6 py-3.5 text-right">
+                                                <?php if ($wlActive): ?>
+                                                    <form method="POST" class="inline">
+                                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                                        <input type="hidden" name="action" value="remove_ip_whitelist">
+                                                        <input type="hidden" name="whitelist_id" value="<?php echo (int)$wl['id']; ?>">
+                                                        <button type="submit" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 hover:bg-rose-50 hover:text-rose-700 text-xs font-bold transition-colors">
+                                                            Remove
+                                                        </button>
+                                                    </form>
+                                                <?php else: ?>
+                                                    <form method="POST" class="inline">
+                                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                                        <input type="hidden" name="action" value="add_ip_whitelist">
+                                                        <input type="hidden" name="whitelist_target" value="<?php echo htmlspecialchars((string)$wl['target_value'], ENT_QUOTES, 'UTF-8'); ?>">
+                                                        <input type="hidden" name="whitelist_label" value="<?php echo htmlspecialchars((string)($wl['label'] ?: 'Restored Trusted IP'), ENT_QUOTES, 'UTF-8'); ?>">
+                                                        <button type="submit" class="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-xs font-bold transition-colors">
+                                                            Re-Whitelist
+                                                        </button>
+                                                    </form>
+                                                <?php endif; ?>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
 
@@ -279,7 +457,7 @@ include '../includes/dashboard-head.php';
                     <div class="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
                         <div>
                             <h3 class="font-bold text-slate-900">Active Blocked IPs, IP Pools &amp; Computer Systems</h3>
-                            <p class="text-xs text-slate-500">Unblocking requires your 4-digit Admin Security PIN + Google Authenticator / Email OTP.</p>
+                            <p class="text-xs text-slate-500">Unblocking automatically clears paired computer-device fingerprint blocks too. Use <strong>Unblock &amp; Whitelist</strong> to keep trusted IPs permanently whitelisted.</p>
                         </div>
                         <span class="text-xs font-bold text-slate-400"><?php echo count($activeBlocks); ?> Active Rule(s)</span>
                     </div>
@@ -292,7 +470,7 @@ include '../includes/dashboard-head.php';
                                     <th class="px-6 py-3.5">Reason &amp; Observed IPs</th>
                                     <th class="px-6 py-3.5">Hits</th>
                                     <th class="px-6 py-3.5">Blocked At</th>
-                                    <th class="px-6 py-3.5 text-right">Action</th>
+                                    <th class="px-6 py-3.5 text-right">Actions</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100">
@@ -303,6 +481,7 @@ include '../includes/dashboard-head.php';
                                         <?php
                                             $samples = json_decode((string)($blk['sample_ips'] ?? '[]'), true);
                                             $sampleStr = is_array($samples) && !empty($samples) ? implode(', ', array_slice($samples, 0, 5)) : '';
+                                            $canWhitelistRow = in_array($blk['block_type'], ['ip', 'cidr'], true) || ($blk['block_type'] === 'device' && !empty($samples));
                                             $badgeCls = $blk['block_type'] === 'cidr'
                                                 ? 'bg-amber-100 text-amber-800'
                                                 : ($blk['block_type'] === 'device' ? 'bg-purple-100 text-purple-800' : 'bg-rose-100 text-rose-800');
@@ -324,13 +503,23 @@ include '../includes/dashboard-head.php';
                                             </td>
                                             <td class="px-6 py-4 font-mono text-xs font-bold text-slate-700"><?php echo (int)$blk['hit_count']; ?></td>
                                             <td class="px-6 py-4 text-xs text-slate-500"><?php echo htmlspecialchars((string)$blk['created_at'], ENT_QUOTES, 'UTF-8'); ?></td>
-                                            <td class="px-6 py-4 text-right">
+                                            <td class="px-6 py-4 text-right whitespace-nowrap space-x-1.5">
+                                                <?php if ($canWhitelistRow): ?>
+                                                    <form method="POST" class="inline">
+                                                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                                        <input type="hidden" name="action" value="unblock_and_whitelist_entry">
+                                                        <input type="hidden" name="block_id" value="<?php echo (int)$blk['id']; ?>">
+                                                        <button type="submit" class="px-3 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold transition-colors">
+                                                            Unblock &amp; Whitelist
+                                                        </button>
+                                                    </form>
+                                                <?php endif; ?>
                                                 <form method="POST" class="inline">
                                                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                                                     <input type="hidden" name="action" value="unblock_firewall_entry">
                                                     <input type="hidden" name="block_id" value="<?php echo (int)$blk['id']; ?>">
-                                                    <button type="submit" class="px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-xs font-bold transition-colors">
-                                                        Unblock
+                                                    <button type="submit" class="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 text-xs font-bold transition-colors">
+                                                        Unblock Only
                                                     </button>
                                                 </form>
                                             </td>
@@ -393,7 +582,7 @@ include '../includes/dashboard-head.php';
                     <div class="px-6 py-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div>
                             <h3 class="font-bold text-slate-900">Security Audit &amp; Threat Event Logs</h3>
-                            <p class="text-xs text-slate-500">Chronological trail of logins, step-up checks, key rotations, API blocks, and antivirus detections.</p>
+                            <p class="text-xs text-slate-500">Chronological trail of logins, step-up checks, key rotations, API blocks, whitelist changes, and antivirus detections.</p>
                         </div>
                         <form method="GET" class="flex flex-wrap items-center gap-2">
                             <select name="severity" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
