@@ -341,9 +341,38 @@ if (!function_exists('bc_fintech_app_landing')) {
         $safe_url = htmlspecialchars((string)$url, ENT_QUOTES, 'UTF-8');
         // Same-origin APK paths download; external Play Store/HTTP(S) URLs open directly.
         $is_external = (bool)preg_match('#^https?://#i', (string)$url);
+        $parsed_url = parse_url((string)$url);
+        $is_play = $is_external
+            && is_array($parsed_url)
+            && strtolower((string)($parsed_url['host'] ?? '')) === 'play.google.com'
+            && (string)($parsed_url['path'] ?? '') === '/store/apps/details';
         $rel = $is_external ? 'noopener noreferrer' : '';
-        $label = $is_external ? 'Continue to the Android app' : 'Download the Android app';
+        $btn_eyebrow = $is_play ? 'GET IT ON' : ($is_external ? 'ANDROID MOBILE APP' : 'ANDROID APK DOWNLOAD');
+        $btn_title = $is_play ? 'Google Play' : ($is_external ? 'Continue to Android App' : 'Download Android App');
+        $aria_label = $is_play ? 'Get the Android app on Google Play' : $btn_title;
         $first_name = htmlspecialchars(ucwords((string)($user['firstname'] ?? '')), ENT_QUOTES, 'UTF-8');
+
+        $android_svg = '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" aria-hidden="true">'
+            . '<path d="M6.8 6.4L5.2 3.8a.6.6 0 0 1 1-.6l1.7 2.7a8.2 8.2 0 0 1 8.2 0l1.7-2.7a.6.6 0 1 1 1 .6l-1.6 2.6A7.3 7.3 0 0 1 19.8 12H4.2a7.3 7.3 0 0 1 2.6-5.6ZM9 9.7a.9.9 0 1 0 0-1.8.9.9 0 0 0 0 1.8Zm6 0a.9.9 0 1 0 0-1.8.9.9 0 0 0 0 1.8Z" fill="#3DDC84"/>'
+            . '<path d="M4.2 13h15.6v5.2a1.8 1.8 0 0 1-1.8 1.8h-1v2.2a1.3 1.3 0 0 1-2.6 0V20H9.6v2.2a1.3 1.3 0 0 1-2.6 0V20H6a1.8 1.8 0 0 1-1.8-1.8V13ZM1.5 13.3A1.3 1.3 0 0 1 2.8 12c.7 0 1.3.6 1.3 1.3v4.4a1.3 1.3 0 0 1-2.6 0v-4.4Zm18.4 0a1.3 1.3 0 0 1 2.6 0v4.4a1.3 1.3 0 0 1-2.6 0v-4.4Z" fill="#3DDC84"/>'
+            . '</svg>';
+        $play_svg = '<svg width="30" height="34" viewBox="0 0 30 34" aria-hidden="true">'
+            . '<path fill="#32bbff" d="M1 1v32l17-16z"/>'
+            . '<path fill="#00d26a" d="M1 1l22 12-5 4z"/>'
+            . '<path fill="#ffce00" d="M23 13l6 4-6 4-5-4z"/>'
+            . '<path fill="#ff4b55" d="M1 33l22-12-5-4z"/>'
+            . '</svg>';
+        $btn_android_svg = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">'
+            . '<path d="M6.8 6.4L5.2 3.8a.6.6 0 0 1 1-.6l1.7 2.7a8.2 8.2 0 0 1 8.2 0l1.7-2.7a.6.6 0 1 1 1 .6l-1.6 2.6A7.3 7.3 0 0 1 19.8 12H4.2a7.3 7.3 0 0 1 2.6-5.6ZM9 9.7a.9.9 0 1 0 0-1.8.9.9 0 0 0 0 1.8Zm6 0a.9.9 0 1 0 0-1.8.9.9 0 0 0 0 1.8Z" fill="#ffffff"/>'
+            . '<path d="M4.2 13h15.6v5.2a1.8 1.8 0 0 1-1.8 1.8h-1v2.2a1.3 1.3 0 0 1-2.6 0V20H9.6v2.2a1.3 1.3 0 0 1-2.6 0V20H6a1.8 1.8 0 0 1-1.8-1.8V13Z" fill="#ffffff"/>'
+            . '</svg>';
+        $arrow_svg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>';
+
+        $btn_icon = $is_play ? $play_svg : $btn_android_svg;
+        $btn_style = $is_play
+            ? 'display:inline-flex;align-items:center;justify-content:center;gap:14px;background:#080808;color:#ffffff;border:1.5px solid #4b5563;border-radius:14px;padding:12px 22px;text-decoration:none;box-shadow:0 12px 26px -10px rgba(0,0,0,0.7);min-width:236px;max-width:100%;box-sizing:border-box;'
+            : 'display:inline-flex;align-items:center;justify-content:center;gap:14px;background:linear-gradient(135deg,#16a34a 0%,#15803d 100%);color:#ffffff;border:1.5px solid #4ade80;border-radius:14px;padding:12px 24px;text-decoration:none;box-shadow:0 12px 26px -10px rgba(34,197,94,0.55);min-width:236px;max-width:100%;box-sizing:border-box;';
+        $eyebrow_color = $is_play ? '#d1d5db' : '#dcfce7';
 
         if (!headers_sent()) {
             header('Content-Type: text/html; charset=UTF-8');
@@ -354,14 +383,24 @@ if (!function_exists('bc_fintech_app_landing')) {
            . '<meta name="viewport" content="width=device-width, initial-scale=1">'
            . '<title>Continue in the Android app</title></head>'
            . '<body style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0b0f19;color:#f3f4f6;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;">'
-           . '<main style="max-width:560px;background:#111827;border:1px solid #1f2937;border-radius:16px;padding:36px;text-align:center;">'
-           . '<h1 style="font-size:1.4rem;margin:0 0 10px;">Welcome' . ($first_name !== '' ? ', ' . $first_name : '') . '</h1>'
-           . '<p style="color:#9ca3af;line-height:1.65;margin:0 0 24px;">Your account is set up for the Android app. '
-           . 'Open it to manage your wallet, buy services and receive transaction alerts.</p>'
-           . '<a href="' . $safe_url . '" ' . ($rel ? 'rel="' . $rel . '" ' : '') . 'target="_blank" '
-           . 'style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px;">'
-           . $label . '</a>'
-           . '<p style="color:#6b7280;font-size:.85rem;line-height:1.6;margin:26px 0 0;">'
+           . '<main style="max-width:520px;width:100%;background:#111827;border:1px solid #1f2937;border-radius:20px;padding:34px 28px;text-align:center;box-shadow:0 24px 48px -20px rgba(0,0,0,0.75);">'
+           . '<div style="width:64px;height:64px;border-radius:18px;background:rgba(61,220,132,0.12);border:1.5px solid rgba(61,220,132,0.42);display:inline-flex;align-items:center;justify-content:center;margin:0 auto 14px;">'
+           . $android_svg . '</div>'
+           . '<div><span style="display:inline-flex;align-items:center;gap:6px;background:rgba(61,220,132,0.12);color:#4ade80;border:1px solid rgba(61,220,132,0.32);font-size:.72rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:4px 12px;border-radius:999px;margin-bottom:14px;">'
+           . 'Android App Access</span></div>'
+           . '<h1 style="font-size:1.45rem;margin:0 0 10px;color:#ffffff;">Welcome' . ($first_name !== '' ? ', ' . $first_name : '') . '</h1>'
+           . '<p style="color:#9ca3af;line-height:1.65;margin:0 0 24px;font-size:.95rem;">Your account uses the Android mobile app. '
+           . 'Tap the Android button below to open or download the app, manage your wallet, buy services and receive alerts.</p>'
+           . '<a href="' . $safe_url . '" ' . ($rel ? 'rel="' . $rel . '" ' : '') . 'target="_blank" aria-label="' . htmlspecialchars($aria_label, ENT_QUOTES, 'UTF-8') . '" '
+           . 'style="' . $btn_style . '">'
+           . $btn_icon
+           . '<span style="display:flex;flex-direction:column;align-items:flex-start;text-align:left;line-height:1.15;">'
+           . '<span style="font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:' . $eyebrow_color . ';">' . $btn_eyebrow . '</span>'
+           . '<span style="font-size:17px;font-weight:800;color:#ffffff;">' . $btn_title . '</span>'
+           . '</span>'
+           . '<span style="margin-left:auto;display:inline-flex;align-items:center;opacity:.9;">' . $arrow_svg . '</span>'
+           . '</a>'
+           . '<p style="color:#6b7280;font-size:.84rem;line-height:1.6;margin:26px 0 0;">'
            . 'If you did not expect this, <a href="/logout.php" style="color:#93c5fd;text-decoration:underline;">sign out</a> and contact support.</p>'
            . '</main></body></html>';
     }

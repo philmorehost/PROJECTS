@@ -2985,4 +2985,24 @@ foreach ([
     gcheck("edition parity: $file", md5_file($root . '/DGV7.0-SAAS/' . $file), md5_file($root . '/DGV7.0-NON-SAAS/' . $file));
 }
 
+// App-only landing screen renders recognizable Android/Google Play badge button (not plain text only)
+ob_start();
+bc_fintech_app_landing('https://play.google.com/store/apps/details?id=com.datagifting.app', 7, ['firstname' => 'ebenezer']);
+$playLandingHtml = ob_get_clean();
+gtrue('app landing shows Android badge & Google Play store button for Play URLs',
+    strpos($playLandingHtml, 'Android App Access') !== false
+    && strpos($playLandingHtml, 'Google Play') !== false
+    && strpos($playLandingHtml, 'GET IT ON') !== false
+    && strpos($playLandingHtml, '<svg') !== false
+    && strpos($playLandingHtml, '/logout.php') !== false);
+
+ob_start();
+bc_fintech_app_landing('/apk/datagifting.apk', 7, ['firstname' => 'ebenezer']);
+$apkLandingHtml = ob_get_clean();
+gtrue('app landing shows Android robot badge & APK download button for APK paths',
+    strpos($apkLandingHtml, 'Android App Access') !== false
+    && strpos($apkLandingHtml, 'Download Android App') !== false
+    && strpos($apkLandingHtml, 'ANDROID APK DOWNLOAD') !== false
+    && strpos($apkLandingHtml, '<svg') !== false);
+
 echo "\n$checks phase 1+3 checks passed\n";
