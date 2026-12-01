@@ -9,19 +9,21 @@ use App\Support\Settings;
 
 $user = AuthController::user();
 $siteTitle = Settings::get('site_title', 'BlockPayne');
-$feePct = Settings::get('gateway_fee_percent', '1.00');
+$feePct = number_format(max(0.0, Settings::float('gateway_fee_percent', 1.0)), 2, '.', '');
+$welcomeCredit = max(0.0, Settings::float('welcome_credit_usd', 2.0));
 $rates = (new BlockchainNodeService())->getUsdRates(true);
 
 ob_start();
 ?>
-<header class="bp-topbar">
+<header class="bp-topbar bp-public-topbar">
   <div class="bp-container bp-topbar-inner">
     <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row">
       <?= DynamicBrand::renderLogoBadge($siteTitle) ?>
       <span><?= bp_e($siteTitle) ?></span>
     </a>
     <nav class="bp-flex-gap" aria-label="Main Navigation">
-      <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">
+      <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">Pricing</a>
+      <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm bp-hide-xs">
         <?= Icons::svg('code', 16) ?>
         <span>API Docs</span>
       </a>
@@ -46,13 +48,13 @@ ob_start();
   <section style="max-width:680px;margin:0 auto;text-align:center;">
     <span class="bp-badge bp-badge-success bp-mb-4">
       <?= Icons::svg('shield', 14) ?>
-      <span>Non-Custodial &middot; Direct to Your Wallet</span>
+      <span>Watch-only gateway &middot; Your private keys stay with you</span>
     </span>
     <h1 style="font-size:clamp(28px, 5vw, 46px);line-height:1.12;margin:0 0 14px;letter-spacing:-0.03em;">
-      Accept Crypto Directly to Your Wallet.
+      Accept Crypto Without Giving Up Your Keys.
     </h1>
     <p class="bp-muted" style="font-size:16.5px;margin:0 auto 24px;max-width:520px;">
-      BTC, LTC, BCH, ETH &amp; USDT via your own <code class="bp-mono">xPub</code> or wallet address. Zero custody. Simple <?= bp_e($feePct) ?>% fee.
+      BTC, LTC, BCH, ETH &amp; USDT via your public account key or receiving address. Your private keys stay off this server. Current gateway fee: <?= bp_e($feePct) ?>% on confirmed invoices.
     </p>
 
     <div class="bp-flex-gap" style="justify-content:center;margin-bottom:28px;">
@@ -62,7 +64,7 @@ ob_start();
       </a>
       <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-btn bp-btn-secondary">
         <?= Icons::svg('code', 17) ?>
-        <span>Integrate API (7 Languages)</span>
+        <span>Explore the API</span>
       </a>
     </div>
 
@@ -86,8 +88,9 @@ ob_start();
     </div>
   </section>
 
-  <!-- Supported Coins & Live Market Rates Strip -->
+  <!-- Supported symbols; displayed USD rates can be cached or offline fallbacks. -->
   <section style="max-width:860px;margin:32px auto 0;">
+    <p class="bp-subtle" style="font-size:12px;text-align:center;margin:0 0 10px;">Indicative USD rates may be cached or offline fallbacks. Verify live quotes before accepting payments.</p>
     <div class="bp-grid-3" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;">
       <?php foreach ([
           ['BTC', '$' . number_format($rates['BTC'] ?? 88500, 0)],
@@ -109,26 +112,27 @@ ob_start();
   <section class="bp-grid-3" style="margin-top:36px;">
     <div class="bp-card">
       <div class="bp-badge bp-badge-info bp-mb-2"><?= Icons::svg('wallet', 13) ?><span>1. Connect Wallet</span></div>
-      <h3 style="margin:6px 0 6px;font-size:17px;">Zero Custody</h3>
+      <h3 style="margin:6px 0 6px;font-size:17px;">Keep Your Keys</h3>
       <p class="bp-muted" style="margin:0;font-size:14px;">
-        Paste your <code class="bp-mono">zPub</code>/<code class="bp-mono">xPub</code> or wallet address. Buyer funds land directly in your wallet.
+        Connect a public account key for unique receiving addresses, or a wallet address. Optional third-party forwarding needs its own verification and terms.
       </p>
     </div>
 
     <div class="bp-card">
       <div class="bp-badge bp-badge-success bp-mb-2"><?= Icons::svg('code', 13) ?><span>2. Payment Links &amp; API</span></div>
-      <h3 style="margin:6px 0 6px;font-size:17px;">Instant 0-Conf Detection</h3>
+      <h3 style="margin:6px 0 6px;font-size:17px;">Track Payment Status</h3>
       <p class="bp-muted" style="margin:0;font-size:14px;">
-        Clean QR checkout, hosted payment links, and signed REST webhooks with instant mempool detection.
+        QR checkout, payment links, authenticated invoice polling, and signed merchant webhooks. Detection and confirmation depend on the network and live node setup.
       </p>
     </div>
 
     <div class="bp-card">
       <div class="bp-badge bp-badge-warn bp-mb-2"><?= Icons::svg('zap', 13) ?><span>3. <?= bp_e($feePct) ?>% Prefund Fee</span></div>
-      <h3 style="margin:6px 0 6px;font-size:17px;">Payhub + Crypto Top-Up</h3>
+      <h3 style="margin:6px 0 6px;font-size:17px;">Fee Credit Top-Up</h3>
       <p class="bp-muted" style="margin:0;font-size:14px;">
-        Start with welcome credit. Top up anytime via Payhub (Card/Bank) or on-chain Crypto.
+        <?php if ($welcomeCredit > 0): ?>New accounts receive $<?= bp_e(number_format($welcomeCredit, 2)) ?> in fee credit. <?php endif; ?>Add credit via configured Payhub or a treasury crypto deposit; direct deposits need review.
       </p>
+      <a href="<?= bp_e(bp_url('pricing')) ?>" style="color:#34d399;font-size:13px;text-decoration:underline;">See pricing and fee details</a>
     </div>
   </section>
 </main>
@@ -138,6 +142,8 @@ ob_start();
     <span>&copy; <?= gmdate('Y') ?> <?= bp_e($siteTitle) ?> &middot; Non-Custodial Crypto Gateway</span>
     <div class="bp-flex-gap">
       <a href="<?= bp_e(bp_url('api-docs')) ?>">API Documentation</a>
+      <span>&middot;</span>
+      <a href="<?= bp_e(bp_url('pricing')) ?>">Pricing</a>
       <span>&middot;</span>
       <a href="<?= bp_e(bp_url('login')) ?>">Merchant Login</a>
       <span>&middot;</span>

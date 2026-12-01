@@ -1251,7 +1251,8 @@
       const baseCmds = [
         { label: 'Create New Invoice', hint: 'Action', run: function () { document.getElementById('bp-modal-new-invoice').classList.remove('bp-hidden'); } },
         { label: 'Connect Wallet (xPub / Address)', hint: 'Action', run: function () { document.getElementById('bp-modal-add-wallet').classList.remove('bp-hidden'); } },
-        { label: 'Open API Documentation (7 Languages)', hint: 'Docs', run: function () { window.location.href = url('api-docs'); } },
+        { label: 'Open API Documentation', hint: 'Docs', run: function () { window.location.href = url('api-docs'); } },
+        { label: 'View Pricing & Fees', hint: 'Guide', run: function () { window.location.href = url('pricing'); } },
         { label: 'Go to Overview', hint: 'Tab', run: function () { setTab('overview'); } },
         { label: 'Go to Invoices', hint: 'Tab', run: function () { setTab('invoices'); } },
         { label: 'Go to Wallets (xPub)', hint: 'Tab', run: function () { setTab('wallets'); } },

@@ -22,15 +22,16 @@ $catalog = IntegrationKitService::catalog();
 
 ob_start();
 ?>
-<header class="bp-topbar">
+<header class="bp-topbar bp-public-topbar">
   <div class="bp-container bp-topbar-inner">
     <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row">
       <?= DynamicBrand::renderLogoBadge($siteTitle) ?>
       <span><?= bp_e($siteTitle) ?></span>
-      <span class="bp-badge bp-badge-info" style="margin-left:4px;">API &amp; Plugins</span>
+      <span class="bp-badge bp-badge-info bp-hide-xs" style="margin-left:4px;">API &amp; Plugins</span>
     </a>
 
     <div class="bp-flex-gap">
+      <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">Pricing</a>
       <?php if ($user): ?>
         <a href="<?= bp_e(bp_url('dashboard?tab=api')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm">
           <?= Icons::svg('key', 15) ?>
@@ -48,17 +49,28 @@ ob_start();
   </div>
 </header>
 
+<nav class="bp-container bp-docs-jumpbar" aria-label="Jump to developer documentation">
+  <a href="#overview" class="bp-btn bp-btn-ghost bp-btn-sm">Start</a>
+  <a href="#wallet-setup" class="bp-btn bp-btn-ghost bp-btn-sm">Wallets</a>
+  <a href="#invoice-lifecycle" class="bp-btn bp-btn-ghost bp-btn-sm">Lifecycle</a>
+  <a href="#create-invoice" class="bp-btn bp-btn-ghost bp-btn-sm">Examples</a>
+  <a href="#webhooks" class="bp-btn bp-btn-ghost bp-btn-sm">Webhooks</a>
+  <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">Pricing</a>
+</nav>
 <main class="bp-container bp-docs-shell">
-  <!-- Sticky Left Navigation -->
-  <aside class="bp-docs-nav">
-    <div class="bp-nav-group-label">Developer Reference</div>
-    <a href="#overview" class="bp-nav-item active"><?= Icons::svg('zap', 16) ?><span>Overview &amp; Auth</span></a>
-    <a href="#plugins" class="bp-nav-item"><?= Icons::svg('package', 16) ?><span>CMS, Billing &amp; Bots</span></a>
-    <a href="#php-frameworks" class="bp-nav-item"><?= Icons::svg('server', 16) ?><span>All PHP Frameworks</span></a>
-    <a href="#create-invoice" class="bp-nav-item"><?= Icons::svg('receipt', 16) ?><span>8-Language REST API</span></a>
-    <a href="#hosted-form" class="bp-nav-item"><?= Icons::svg('link', 16) ?><span>Hosted HTML Form</span></a>
-    <a href="#webhooks" class="bp-nav-item"><?= Icons::svg('shield', 16) ?><span>Webhooks (HMAC)</span></a>
-    <a href="#endpoints" class="bp-nav-item"><?= Icons::svg('code', 16) ?><span>Endpoints Reference</span></a>
+  <!-- Sticky desktop navigation; mobile has the jump bar above. -->
+  <aside class="bp-docs-sidebar" aria-label="Developer reference">
+    <div class="bp-nav-section-label">Developer reference</div>
+    <a href="#overview" class="bp-docs-nav-link active"><?= Icons::svg('zap', 16) ?><span>Quick start &amp; auth</span></a>
+    <a href="#wallet-setup" class="bp-docs-nav-link"><?= Icons::svg('wallet', 16) ?><span>Wallets &amp; networks</span></a>
+    <a href="#invoice-lifecycle" class="bp-docs-nav-link"><?= Icons::svg('receipt', 16) ?><span>Invoice lifecycle</span></a>
+    <a href="#plugins" class="bp-docs-nav-link"><?= Icons::svg('package', 16) ?><span>Integration kits</span></a>
+    <a href="#php-frameworks" class="bp-docs-nav-link"><?= Icons::svg('server', 16) ?><span>PHP examples</span></a>
+    <a href="#create-invoice" class="bp-docs-nav-link"><?= Icons::svg('code', 16) ?><span>REST examples</span></a>
+    <a href="#hosted-form" class="bp-docs-nav-link"><?= Icons::svg('link', 16) ?><span>Hosted form</span></a>
+    <a href="#webhooks" class="bp-docs-nav-link"><?= Icons::svg('shield', 16) ?><span>Signed webhooks</span></a>
+    <a href="#endpoints" class="bp-docs-nav-link"><?= Icons::svg('code', 16) ?><span>Endpoint reference</span></a>
+    <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-docs-nav-link"><?= Icons::svg('zap', 16) ?><span>Pricing</span></a>
   </aside>
 
   <!-- Documentation Content -->
@@ -68,8 +80,8 @@ ob_start();
     <section id="overview" class="bp-card bp-mb-4">
       <div class="bp-row-between bp-mb-2">
         <div>
-          <span class="bp-badge bp-badge-success">REST API v1 + 10 Official Plugins</span>
-          <h1 style="margin:8px 0 4px;font-size:24px;">Merchant API &amp; Platform Integrations</h1>
+          <span class="bp-badge bp-badge-success">REST API v1 · 10 downloadable integration kits</span>
+          <h1 style="margin:8px 0 4px;font-size:24px;">Merchant API &amp; Checkout Integrations</h1>
         </div>
         <?php if ($user !== null): ?>
           <a class="bp-btn bp-btn-secondary bp-btn-sm" href="<?= bp_e(bp_url('dashboard?tab=api')) ?>">Verify security to reveal API keys</a>
@@ -77,7 +89,7 @@ ob_start();
       </div>
 
       <p class="bp-muted" style="margin:0 0 16px;font-size:14.5px;">
-        Accept non-custodial <strong>BTC</strong>, <strong>BCH</strong>, <strong>LTC</strong>, <strong>ETH</strong>, <strong>USDT (TRC-20)</strong>, and <strong>USDT (ERC-20)</strong> directly to your wallet. Connect via REST API in any programming language, or install ready-made plugins for <strong>WHMCS</strong>, <strong>WordPress / WooCommerce</strong>, <strong>FOSSBilling</strong>, <strong>PrestaShop</strong>, <strong>Joomla</strong>, <strong>Shopify</strong>, <strong>Wix</strong>, <strong>Invoice Ninja v5</strong>, and <strong>Telegram Shop Bots</strong>.
+        The gateway implements receiving checkouts for <strong>BTC</strong>, <strong>BCH</strong>, <strong>LTC</strong>, <strong>ETH</strong>, <strong>USDT (TRC-20)</strong>, and <strong>USDT (ERC-20)</strong>. Funds go to your connected wallet address (or through a separately configured forwarding provider). Actual availability depends on your active wallets and the operator’s working blockchain integrations. No private spending keys are stored here.
       </p>
 
       <div class="bp-grid-2">
@@ -91,24 +103,96 @@ ob_start();
         </div>
       </div>
 
+      <h2 style="font-size:17px;margin:20px 0 8px;">Quick start</h2>
+      <ol class="bp-muted" style="font-size:13.5px;line-height:1.7;padding-left:21px;margin:0;">
+        <li>Finish account security enrollment (PIN + one-time code) and any operator-required KYC/KYB. Reveal API credentials only after a fresh dashboard step-up; keep them on your server.</li>
+        <li>Connect a coin-specific public extended key or receiving address in <strong>Dashboard &rarr; Wallets</strong>. Preview the first three derived addresses against your wallet app before taking payments.</li>
+        <li>Have fee credit available if the gateway fee is enabled. Create an invoice server-to-server, then send the buyer to its returned <code class="bp-mono">checkout_url</code>.</li>
+        <li>Fulfill only after <code class="bp-mono">status: confirmed</code>. Verify signed callbacks and poll the authenticated invoice endpoint to reconcile missed notifications.</li>
+      </ol>
       <div class="bp-card-compact bp-mt-4" style="border-color:rgba(16,185,129,0.3);background:rgba(16,185,129,0.06);">
-        <strong style="font-size:13.5px;color:#34d399;">Multi-Coin Buyer Selector (`"currency": "AUTO"`):</strong>
+        <strong style="font-size:13.5px;color:#34d399;">Buyer coin selection:</strong>
         <span class="bp-muted" style="font-size:13px;">
-          Pass <code class="bp-mono">"currency": "AUTO"</code> when creating an invoice and buyers can switch between any of your active wallets (BTC, USDT-TRC20, ETH, LTC, BCH, USDT-ERC20) directly on the hosted QR checkout page!
+          <code class="bp-mono">"currency": "AUTO"</code> selects the merchant’s first active wallet. While a customer invoice is pending, the hosted checkout can switch among that merchant’s active wallet symbols. This changes the receiving network and quote, not the fiat order amount; it is not a Buy/Swap service.
         </span>
       </div>
+      <p class="bp-subtle" style="font-size:12.5px;margin:12px 0 0;">Current gateway fee and welcome credit: <a href="<?= bp_e(bp_url('pricing')) ?>" style="color:#34d399;text-decoration:underline;">view pricing</a>. The operator can change the fee before an invoice confirms.</p>
+    </section>
+
+    <!-- Wallet scope and chain-specific attribution: public keys receive, never spend. -->
+    <section id="wallet-setup" class="bp-card bp-mb-4">
+      <h2 style="margin:0 0 8px;font-size:18.5px;">Wallets, networks &amp; safe attribution</h2>
+      <p class="bp-muted" style="font-size:13.5px;margin:0 0 12px;">
+        Connect a public, <strong>account-level</strong> extended key for the correct coin and network, or a receiving address. This gateway derives receive addresses at <code class="bp-mono">m/0/{index}</code> below that key. Check all three addresses shown by <strong>Verify Derived Addresses</strong> against your own wallet app. Never enter a seed phrase, private key or <code class="bp-mono">xprv</code>.
+      </p>
+      <div class="bp-table-wrap">
+        <table class="bp-table">
+          <thead><tr><th>Symbol</th><th>Network</th><th>Automatic evidence (unique address only)</th></tr></thead>
+          <tbody>
+            <?php foreach (\App\Services\BitcoinHDWalletService::supportedCoins() as $coin): ?>
+              <tr>
+                <td class="bp-mono"><?= bp_e($coin['symbol']) ?></td>
+                <td><?= bp_e($coin['network']) ?></td>
+                <td><?= bp_e(match ($coin['symbol']) {
+                    'BTC', 'LTC' => 'On-chain transaction output and confirmations',
+                    'USDT-TRC20' => 'Confirmed transfer of the USDT token to the matching address',
+                    default => 'Transaction-specific evidence required; otherwise manual review',
+                }) ?></td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+      <p class="bp-muted" style="font-size:13.5px;margin:12px 0 8px;">
+        A static/direct or previously used deposit address cannot attribute an invoice by its balance or a tiny matching transfer: <code class="bp-mono">manual_review</code> is set and an unlocked admin must inspect the actual transaction. A separately configured forwarding provider may issue a unique address, but its fees, availability and callback behavior must be verified independently. ETH, ERC-20 USDT and BCH are not auto-confirmed from aggregate address balances, even with an xpub.
+      </p>
+      <p class="bp-muted" style="font-size:13.5px;margin:0;">
+        <strong>Wallet recovery:</strong> the gateway does not recycle addresses when invoices expire. Many HD wallets stop discovering after 20 consecutive unused addresses (<a href="https://github.com/bitcoin/bips/blob/master/bip-0044.mediawiki#address-gap-limit" target="_blank" rel="noopener noreferrer" style="color:#34d399;text-decoration:underline;">BIP44 gap-limit guidance</a>). Monitor unused address runs and verify your wallet’s discovery settings before issuing many unpaid invoices. An <a href="https://github.com/bitcoin/bips/blob/master/bip-0032.mediawiki" target="_blank" rel="noopener noreferrer" style="color:#34d399;text-decoration:underline;">extended public key</a> cannot sign outgoing payments. DOGE, Buy/Swap, and automatic payout are <strong>not</strong> implemented.
+      </p>
+    </section>
+
+    <!-- Live invoice contract and reconciliation are more important than an optimistic callback. -->
+    <section id="invoice-lifecycle" class="bp-card bp-mb-4">
+      <h2 style="margin:0 0 8px;font-size:18.5px;">Invoice lifecycle &amp; reconciliation</h2>
+      <div class="bp-table-wrap">
+        <table class="bp-table">
+          <thead><tr><th>Status</th><th>What it means</th><th>Merchant action</th></tr></thead>
+          <tbody>
+            <tr><td class="bp-mono">pending</td><td>Invoice created; address and quoted amount shown to the buyer.</td><td>Wait. Do not fulfill.</td></tr>
+            <tr><td class="bp-mono">detected</td><td>A full quoted payment was observed on some networks, but confirmation is not final. Not every chain emits this state.</td><td>Wait for confirmation. Do not fulfill.</td></tr>
+            <tr><td class="bp-mono">confirmed</td><td>Automatic chain evidence met the required confirmations, or an administrator attested to a manually reviewed payment.</td><td>Reconcile and fulfill once. Independently verify manual approvals: the gateway does not re-check the admin’s attestation on-chain.</td></tr>
+            <tr><td class="bp-mono">expired</td><td>The pending invoice passed its configured expiry (30 minutes by default). It will not auto-settle after expiry.</td><td>Reconcile any late transfer with its transaction hash; do not recycle the address or assume funds returned.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="bp-muted" style="font-size:13.5px;margin:14px 0;">
+        <code class="bp-mono">POST /api/v1/invoices</code> accepts <code class="bp-mono">amount</code> (positive), <code class="bp-mono">fiat_currency</code> (USD, NGN, EUR, GBP), <code class="bp-mono">currency</code> (active wallet symbol or AUTO), and optional <code class="bp-mono">order_id</code>, <code class="bp-mono">title</code>, <code class="bp-mono">buyer_email</code>, <code class="bp-mono">metadata</code>, <code class="bp-mono">callback_url</code> and <code class="bp-mono">redirect_url</code>. A callback must use a public HTTPS target. Treat <code class="bp-mono">redirect_url</code> as navigation, <strong>not</strong> payment proof. The response includes <code class="bp-mono">manual_review</code> so you can set customer expectations.
+      </p>
+      <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:0;border-radius:10px 10px 0 0;">
+        <span>Poll and reconcile (server-side)</span>
+        <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+      </div>
+      <pre class="bp-code-pre" style="border:1px solid #1e293b;border-radius:0 0 10px 10px;"><code class="bp-doc-code">curl -H "Authorization: Bearer <?= bp_e($placeholderKey) ?>" \
+  "<?= bp_e($apiBase) ?>/invoices/INV-9F82C1B04E12"
+# Response: {"ok":true,"invoice":{"status":"confirmed","manual_review":false,
+#   "confirmations":1,"tx_hash":"...","explorer_url":"...", ...}}
+# Use GET /api/v1/invoices?status=confirmed&amp;order_id=ORD-10042&amp;limit=25 for reconciliation.
+# GET /api/v1/balance returns prefund_balance_usd, fee_percent, active_wallets.</code></pre>
+      <p class="bp-subtle" style="font-size:12.5px;margin:12px 0 0;">
+        Authentication errors return 401; incomplete security/KYC returns 403; missing or other merchants’ invoices return 404; invalid create requests, missing wallets or insufficient fee credit return 422. <code class="bp-mono">GET /api/v1/rates</code> is public, but may contain cached/offline fallback crypto prices; its timestamp is response time, not proof that every rate is live. NGN uses the configured USD conversion and EUR/GBP use built-in conversion factors. Validate rates before quoting live funds.
+      </p>
     </section>
 
     <!-- 2. READY-TO-INSTALL PLUGINS & BRIDGES (WHMCS, WOOCOMMERCE, SHOPIFY, WIX, JOOMLA, PRESTASHOP, FOSSBILLING, INVOICE NINJA, TELEGRAM) -->
     <section id="plugins" class="bp-card bp-mb-4">
       <div class="bp-row-between bp-mb-2">
         <div>
-          <span class="bp-badge bp-badge-info">1-Click Downloadable Kits (.zip)</span>
+          <span class="bp-badge bp-badge-info">Downloadable integration examples (.zip)</span>
           <h2 style="margin:6px 0 4px;font-size:19px;">E-Commerce, Billing, CMS &amp; Telegram Bot Integrations</h2>
         </div>
       </div>
       <p class="bp-muted" style="margin:0 0 16px;font-size:13.5px;">
-        Every package below is dynamically pre-configured with your gateway URL (<code class="bp-mono"><?= bp_e($baseUrl) ?></code>) and verifies <code class="bp-mono">X-BlockPayne-Signature</code> HMAC-SHA256 webhooks automatically.
+        These ZIP kits include the gateway URL (<code class="bp-mono"><?= bp_e($baseUrl) ?></code>) and integration code for various platforms. Local tests check ZIP assembly, <strong>not</strong> end-to-end interoperability with each platform. Review signature verification, order reconciliation, platform permissions and deployment requirements before using any kit with real funds.
       </p>
 
       <div class="bp-grid-2">
@@ -301,9 +385,10 @@ exit;</code></pre>
       </div>
     </section>
 
-    <!-- 4. MULTI-LANGUAGE CREATE & POLL INVOICE (8 LANGUAGES) -->
+    <!-- 4. MULTI-LANGUAGE CREATE INVOICE (7 LANGUAGES + CURL CLI) -->
     <section id="create-invoice" class="bp-card bp-mb-4">
-      <h2 style="margin:0 0 6px;font-size:18.5px;">Create &amp; Poll Invoices in 8 Programming Languages</h2>
+      <h2 style="margin:0 0 6px;font-size:18.5px;">Create Invoices: 7 Languages + cURL</h2>
+      <p class="bp-muted" style="margin:0 0 12px;font-size:13px;">Run these requests on your server, never in browser JavaScript with a live API key. Poll the authenticated invoice endpoint above to reconcile the result.</p>
       <p class="bp-muted" style="margin:0 0 14px;font-size:13.5px;">
         Send <code class="bp-mono">POST /api/v1/invoices</code> from any backend stack to lock a 30-minute exchange rate and derive a unique buyer address.
       </p>
@@ -563,7 +648,7 @@ System.out.println(res.body());</code></pre>
 
       <!-- Sample 201 JSON Response -->
       <div class="bp-mt-4">
-        <div class="bp-subtle bp-mb-2" style="font-size:12px;font-weight:700;text-transform:uppercase;">201 Created — JSON Response</div>
+        <div class="bp-subtle bp-mb-2" style="font-size:12px;font-weight:700;text-transform:uppercase;">Illustrative 201 Created response — amounts and times vary</div>
         <pre class="bp-code-pre"><code>{
   "ok": true,
   "invoice_id": "INV-9F82C1B04E12",
@@ -579,7 +664,8 @@ System.out.println(res.body());</code></pre>
   "redirect_url": "https://yourwebsite.com/orders/10042/complete",
   "metadata": { "cart_id": "c_9981" },
   "status": "pending",
-  "expires_at": "2026-11-10 15:30:00"
+  "manual_review": false,
+  "expires_at": "<?= bp_e(gmdate('Y-m-d H:i:s', time() + max(5, Settings::int('invoice_expiry_minutes', 30)) * 60)) ?>"
 }</code></pre>
       </div>
     </section>
@@ -588,7 +674,7 @@ System.out.println(res.body());</code></pre>
     <section id="hosted-form" class="bp-card bp-mb-4">
       <h2 style="margin:0 0 6px;font-size:18.5px;">Signed Hosted Form Redirect (<code class="bp-mono">POST /pay/hosted</code>)</h2>
       <p class="bp-muted" style="margin:0 0 12px;font-size:13.5px;">
-        Don't want to make a background server-to-server HTTP request? Render an HMAC-signed HTML form on any PHP/CMS checkout page — submitting the form creates the live invoice and redirects the buyer straight to <code class="bp-mono">/pay/{invoice_id}</code>. (For static no-code buttons, use <strong>Dashboard &rarr; Payment Links</strong>.)
+        An HMAC-signed PHP form can create an invoice and redirect the buyer to <code class="bp-mono">/pay/{invoice_id}</code>. The legacy form signature covers <strong>only</strong> API key, normalized amount, fiat currency, order ID and timestamp (valid for five minutes). Other form fields such as coin choice, callback and return URL are not signed and can be edited by the buyer; do not use them for order security. Prefer a server-side REST call when you need a fixed callback or checkout policy. For static buttons use <strong>Dashboard &rarr; Payment Links</strong>.
       </p>
       <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:none;border-radius:10px 10px 0 0;">
         <span>HMAC-Signed HTML Form (PHP / CMS Template)</span>
@@ -604,15 +690,13 @@ $ts     = (string) time();
 $sig    = hash_hmac('sha256', "{$apiKey}|{$amount}|{$fiat}|{$order}|{$ts}", $secret);
 ?&gt;
 &lt;form method="post" action="<?= bp_e($baseUrl) ?>/pay/hosted"&gt;
-  &lt;input type="hidden" name="api_key" value="&lt;?= htmlspecialchars($apiKey) ?&gt;"&gt;
-  &lt;input type="hidden" name="amount" value="&lt;?= $amount ?&gt;"&gt;
-  &lt;input type="hidden" name="fiat_currency" value="&lt;?= $fiat ?&gt;"&gt;
+  &lt;input type="hidden" name="api_key" value="&lt;?= htmlspecialchars($apiKey, ENT_QUOTES, 'UTF-8') ?&gt;"&gt;
+  &lt;input type="hidden" name="amount" value="&lt;?= htmlspecialchars($amount, ENT_QUOTES, 'UTF-8') ?&gt;"&gt;
+  &lt;input type="hidden" name="fiat_currency" value="&lt;?= htmlspecialchars($fiat, ENT_QUOTES, 'UTF-8') ?&gt;"&gt;
   &lt;input type="hidden" name="currency" value="AUTO"&gt;
-  &lt;input type="hidden" name="order_id" value="&lt;?= $order ?&gt;"&gt;
-  &lt;input type="hidden" name="callback_url" value="https://yourwebsite.com/webhook.php"&gt;
-  &lt;input type="hidden" name="redirect_url" value="https://yourwebsite.com/thank-you"&gt;
-  &lt;input type="hidden" name="timestamp" value="&lt;?= $ts ?&gt;"&gt;
-  &lt;input type="hidden" name="signature" value="&lt;?= $sig ?&gt;"&gt;
+  &lt;input type="hidden" name="order_id" value="&lt;?= htmlspecialchars($order, ENT_QUOTES, 'UTF-8') ?&gt;"&gt;
+  &lt;input type="hidden" name="timestamp" value="&lt;?= htmlspecialchars($ts, ENT_QUOTES, 'UTF-8') ?&gt;"&gt;
+  &lt;input type="hidden" name="signature" value="&lt;?= htmlspecialchars($sig, ENT_QUOTES, 'UTF-8') ?&gt;"&gt;
   &lt;button type="submit"&gt;Pay with Cryptocurrency&lt;/button&gt;
 &lt;/form&gt;</code></pre>
     </section>
@@ -621,7 +705,7 @@ $sig    = hash_hmac('sha256', "{$apiKey}|{$amount}|{$fiat}|{$order}|{$ts}", $sec
     <section id="webhooks" class="bp-card bp-mb-4">
       <h2 style="margin:0 0 6px;font-size:18.5px;">Verify Signed Webhooks (<code class="bp-mono">HMAC-SHA256</code>)</h2>
       <p class="bp-muted" style="margin:0 0 14px;font-size:13.5px;">
-        When a transaction is seen in the mempool (<code class="bp-mono">invoice.detected</code>) and when confirmed on-chain (<code class="bp-mono">invoice.confirmed</code>), <?= bp_e($siteTitle) ?> sends a <code class="bp-mono">POST</code> to your <code class="bp-mono">callback_url</code> with <code class="bp-mono">X-BlockPayne-Event</code> and <code class="bp-mono">X-BlockPayne-Signature</code>. Always verify using constant-time comparison before fulfilling an order:
+        When a full payment is detected (on supported chains) or an invoice is confirmed, <?= bp_e($siteTitle) ?> <strong>attempts</strong> a JSON <code class="bp-mono">POST</code> to your public HTTPS <code class="bp-mono">callback_url</code>, or the merchant’s configured default callback. Headers include <code class="bp-mono">X-BlockPayne-Event</code> (<code class="bp-mono">invoice.detected</code> or <code class="bp-mono">invoice.confirmed</code>) and <code class="bp-mono">X-BlockPayne-Signature</code> (hex HMAC-SHA256 of the exact raw JSON body with your webhook secret). Verify before parsing/fulfilling; <code class="bp-mono">detected</code> is <strong>not paid</strong>. Admin-reviewed confirmations may also generate a confirmed event.
       </p>
 
       <div class="bp-code-tabs" data-code-group="webhooks">
@@ -778,6 +862,10 @@ def blockpayne_webhook():
 end</code></pre>
         </div>
       </div>
+      <div class="bp-card-compact bp-mt-4" style="border-color:rgba(245,158,11,0.35);">
+        <strong style="font-size:13px;color:#fbbf24;">Delivery is best-effort.</strong>
+        <p class="bp-muted" style="font-size:13px;margin:5px 0 0;">There is no durable webhook retry queue or delivery receipt. Store the invoice ID with your order, process confirmed events idempotently, and periodically reconcile using <code class="bp-mono">GET /api/v1/invoices/{invoice_id}</code> (or the filtered invoice list) if a callback is missed. Do not use a buyer’s return URL or an unsigned provider callback as payment proof.</p>
+      </div>
     </section>
 
     <!-- 7. ENDPOINTS REFERENCE TABLE -->
@@ -816,7 +904,7 @@ end</code></pre>
               <td><span class="bp-badge bp-badge-info">GET</span></td>
               <td class="bp-mono">/api/v1/rates</td>
               <td>Public / Key</td>
-              <td>Live USD &amp; fiat exchange rates for <code class="bp-mono">BTC</code>, <code class="bp-mono">BCH</code>, <code class="bp-mono">LTC</code>, <code class="bp-mono">ETH</code>, <code class="bp-mono">USDT-TRC20</code>, <code class="bp-mono">USDT-ERC20</code>.</td>
+              <td>Indicative USD crypto prices and fiat conversion factors for the six supported symbols; may use stale or offline fallbacks. The timestamp is response time, not proof of a live quote.</td>
             </tr>
             <tr>
               <td><span class="bp-badge bp-badge-info">GET</span></td>
@@ -828,7 +916,7 @@ end</code></pre>
               <td><span class="bp-badge bp-badge-success">POST</span></td>
               <td class="bp-mono">/pay/hosted</td>
               <td>HMAC Form</td>
-              <td>Zero-cURL HMAC-signed HTML form redirect for WHMCS, FOSSBilling, CMSs &amp; custom PHP checkouts.</td>
+              <td>PHP/CMS signed form redirect; signature binds only API key, amount, fiat currency, order ID and timestamp. Prefer server-side REST for fixed callbacks and return URLs.</td>
             </tr>
             <tr>
               <td><span class="bp-badge bp-badge-info">GET</span></td>

@@ -1,0 +1,144 @@
+/* Public pricing page: legible fees and cost caveats on mobile and desktop. */
+.bp-pricing {
+  padding-top: 44px;
+  padding-bottom: 64px;
+}
+
+.bp-pricing-hero {
+  max-width: 740px;
+  margin: 0 auto 32px;
+  text-align: center;
+}
+
+.bp-pricing-hero h1 {
+  font-size: clamp(30px, 5vw, 48px);
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+  margin: 14px 0;
+}
+
+.bp-pricing-hero p {
+  max-width: 640px;
+  margin: 0 auto;
+  font-size: 16px;
+}
+
+.bp-pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.bp-pricing-grid > .bp-card {
+  padding: 24px;
+}
+
+.bp-pricing-rate {
+  background: linear-gradient(145deg, #0e2b2a 0%, #0f172a 75%);
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.bp-pricing-kicker {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #6ee7b7;
+}
+
+.bp-pricing-value {
+  font-weight: 800;
+  font-size: clamp(54px, 9vw, 82px);
+  line-height: 1.1;
+  letter-spacing: -0.05em;
+  margin: 6px 0 12px;
+}
+
+.bp-pricing-value span {
+  font-size: 0.48em;
+  vertical-align: 18%;
+  color: #6ee7b7;
+}
+
+.bp-pricing-rate p {
+  margin: 0;
+  max-width: 440px;
+  font-size: 14px;
+}
+
+.bp-pricing-example h2 {
+  font-size: 19px;
+  margin: 10px 0 18px;
+}
+
+.bp-pricing-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--bp-border);
+  font-size: 13.5px;
+}
+
+.bp-pricing-line span {
+  color: var(--bp-muted);
+}
+
+.bp-pricing-line strong {
+  text-align: right;
+}
+
+.bp-pricing-card-title {
+  margin: 10px 0;
+  font-size: 16px;
+}
+
+.bp-pricing .bp-grid-3 .bp-card p {
+  margin: 0 0 9px;
+  font-size: 13.5px;
+}
+
+.bp-pricing-faq h2 {
+  font-size: 20px;
+  margin: 0 0 14px;
+}
+
+.bp-pricing-faq h3 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+
+.bp-pricing-faq p {
+  color: var(--bp-muted);
+  font-size: 13.5px;
+  margin: 0;
+}
+
+.bp-pricing-cta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.bp-pricing-footer {
+  border-top: 1px solid var(--bp-border);
+  padding: 22px 0;
+  font-size: 13px;
+}
+
+@media (min-width: 720px) {
+  .bp-pricing-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .bp-pricing {
+    padding-top: 32px;
+  }
+  .bp-pricing .bp-flex-gap {
+    flex-wrap: wrap;
+  }
+}

@@ -11,6 +11,13 @@ PHP 8.2+ / MySQL 8.0+ (or compatible MariaDB) application. Production does not n
 - Optional merchant KYC/KYB stores validated documents and selfies encrypted at rest, restricts review/download to recently unlocked admins, and gates credentials and invoice creation until approval. An image upload and a user-bound camera nonce are **not** certified camera-origin proof, biometric identification, or liveness detection.
 - Merchant REST API, hosted payment links, configurable fee/prefund credit, and downloadable integration packages are described at `/api-docs`.
 
+## Merchant pricing & integration scope
+
+- `/pricing` shows the current `gateway_fee_percent` (default **1%**) and `welcome_credit_usd` (default **$2** for a new registration). For example, a $100 USD customer invoice confirmed at 1% debits **$1 USD** from the merchant's fee-credit ledger; it does not subtract $1 from the buyer's on-chain transfer. The rate is read at confirmation, **not locked at invoice creation**. A merchant needs an active wallet and a balance above the configured minimum when the fee is enabled. The ledger can go negative if a confirmed fee exceeds remaining credit, so monitor it and top up before issuing further invoices.
+- On-chain network costs and optional fiat/forwarding provider charges are **separate**, not included in the displayed gateway percentage; no third-party rate, payment-method availability, or provider reliability has been established by this repository. Payhub top-ups require configured credentials and the original NGN quote; direct/shared treasury deposits require manual review. Crypto quotes may use stale/offline fallback rates; NGN conversion is operator-set and EUR/GBP use built-in factors rather than live FX.
+- `/api-docs` explains account-key derivation (`m/0/index`), chain-specific transaction evidence, manual attribution, wallet discovery gap limits, invoice states, HMAC callbacks and reconciliation. Existing hosted form HMAC covers only API key, amount, fiat currency, order ID and timestamp; for fixed callback/return URLs or other security-sensitive checkout fields, prefer the authenticated server-side REST API.
+- This application is **watch-only receiving infrastructure**: public keys cannot sign outgoing transactions. It has **no Buy/Swap, withdrawal or automatic payout endpoints**, and DOGE is not in its six implemented payment symbols. Adding any new network or exchange/provider requires independently validating the official API contract, fees, funding/settlement flow, callback authentication, sanctions/KYC requirements, custody/signing design, and live sandbox/chain tests. Never attribute a shared address by a micro-amount or recycle expired invoice addresses to work around wallet discovery.
+
 ## cPanel deployment checklist (Apache/LiteSpeed)
 
 1. Back up an existing installation **before** upgrading: the MySQL database, `.env`, `storage/license.php`, `storage/installed`, `storage/security-key.php`, and encrypted `storage/kyc/` documents. Keep backups off the web root. Losing `security-key.php` makes existing TOTP seeds and KYC files unreadable.
@@ -37,9 +44,9 @@ The tests use PHP-WASM/PGlite, mocked node and Payhub responses, and a **test-on
 
 ## Merchant REST API v1 (`/api-docs`)
 
-Authenticate with `Authorization: Bearer bp_live_...` (or `X-API-Key: bp_live_...`) after enrollment and any required KYC:
+See `/pricing` for the instance's current gateway rate and fee-credit explanation. Authenticate with `Authorization: Bearer bp_live_...` (or `X-API-Key: bp_live_...`) after enrollment and any required KYC:
 
-- `POST /api/v1/invoices` — Create a non-custodial invoice (`amount`, `fiat_currency`, `currency`, `order_id`, `title`, `buyer_email`, `callback_url`, `redirect_url`).
+- `POST /api/v1/invoices` — Create a receiving invoice (`amount`, `fiat_currency`, `currency`, `order_id`, `title`, `buyer_email`, `metadata`, `callback_url`, `redirect_url`). `AUTO` selects the first active wallet; the response includes `manual_review`. Public HTTPS callbacks only; never treat the redirect as payment proof.
 - `GET /api/v1/invoices/{invoice_id}` — Poll status, confirmations, `tx_hash`, and explorer URL.
 - `GET /api/v1/invoices` — List/filter merchant invoices (`status`, `order_id`, `limit`).
 - `GET /api/v1/rates` — Market rates (public endpoint; offline fallback rates are possible).

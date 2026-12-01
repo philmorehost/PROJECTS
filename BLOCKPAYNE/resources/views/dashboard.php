@@ -86,7 +86,7 @@ ob_start();
       <?= Icons::svg('receipt', 18) ?><span>Invoices</span>
     </button>
     <button type="button" class="bp-nav-item" data-spa-tab="wallets">
-      <?= Icons::svg('wallet', 18) ?><span>Wallets (xPub)</span>
+      <?= Icons::svg('wallet', 18) ?><span>Receiving Wallets</span>
     </button>
     <button type="button" class="bp-nav-item" data-spa-tab="links">
       <?= Icons::svg('link', 18) ?><span>Payment Links</span>
@@ -99,6 +99,9 @@ ob_start();
     </button>
     <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-nav-item">
       <?= Icons::svg('book', 18) ?><span>API Documentation</span>
+    </a>
+    <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-nav-item">
+      <?= Icons::svg('zap', 18) ?><span>Pricing &amp; Fees</span>
     </a>
     <button type="button" class="bp-nav-item" data-spa-tab="settings">
       <?= Icons::svg('sliders', 18) ?><span>Account Settings</span>
@@ -221,11 +224,15 @@ ob_start();
       <div class="bp-row-between bp-mb-4">
         <div>
           <h1 style="margin:0;font-size:21px;">Non-Custodial Wallets</h1>
-          <div class="bp-muted" style="font-size:13.5px;">Funds route straight to your external wallet. Private keys never touch this server.</div>
+          <div class="bp-muted" style="font-size:13.5px;">Receive through a derived address, direct wallet address, or configured forwarding provider. Private keys never touch this server.</div>
         </div>
         <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-add-wallet">
           <?= Icons::svg('plus', 15) ?><span>Connect Wallet</span>
         </button>
+      </div>
+      <div class="bp-card-compact bp-mb-4" role="note" style="border-color:rgba(56,189,248,0.35);">
+        <strong style="font-size:13.5px;">Verify the destination before sharing an invoice.</strong>
+        <p class="bp-muted" style="font-size:13px;margin:6px 0 0;">Use a public, coin-specific account key and match the first three derived addresses with your wallet. Static/direct addresses require manual admin review; never rely on a shared address or micro-amount alone. Unpaid invoices still consume new HD indexes: check your wallet’s address gap limit instead of recycling addresses. This receiving service cannot sign outgoing payouts. <a href="<?= bp_e(bp_url('api-docs#wallet-setup')) ?>" style="color:#34d399;text-decoration:underline;">Wallet integration guidance</a></p>
       </div>
       <div id="bp-wallets-list" style="display:flex;flex-direction:column;gap:10px;"></div>
     </section>
@@ -262,7 +269,8 @@ ob_start();
         <div>
           <h1 style="margin:0;font-size:21px;">Prefund Fee Credit</h1>
           <div class="bp-muted" style="font-size:13.5px;">
-            Because buyers pay your wallet directly, the <?= bp_e($initialState['fee_percent']) ?>% gateway fee is deducted from this credit balance.
+            When a customer invoice is confirmed, the <?= bp_e($initialState['fee_percent']) ?>% gateway fee is debited from this USD credit balance, not the buyer’s crypto transfer.
+            <a href="<?= bp_e(bp_url('pricing')) ?>" style="color:#34d399;text-decoration:underline;">Pricing &amp; other costs</a>
           </div>
         </div>
         <div class="bp-badge bp-badge-success" style="font-size:15px;padding:6px 14px;">
@@ -271,12 +279,12 @@ ob_start();
       </div>
 
       <div class="bp-grid-2 bp-mb-4">
-        <!-- Option A: Live Payhub Top-Up -->
+        <!-- Option A: Payhub Top-Up (requires live operator configuration) -->
         <div class="bp-card">
-          <div class="bp-badge bp-badge-info bp-mb-2">Instant Card / Bank Transfer</div>
+          <div class="bp-badge bp-badge-info bp-mb-2">NGN checkout · if configured</div>
           <h3 style="margin:4px 0 6px;font-size:16.5px;">Top Up with Payhub</h3>
           <p class="bp-muted" style="margin:0 0 14px;font-size:13px;">
-            Fund your USD credit in NGN via live Payhub checkout (Rate: &#8358;<?= bp_e($initialState['usd_ngn_rate']) ?>/$1).
+            When configured by the operator, fund USD fee credit via a quoted NGN checkout (configured rate: &#8358;<?= bp_e($initialState['usd_ngn_rate']) ?>/$1). Credit posts only after a matching payment is verified.
           </p>
           <form id="bp-form-payhub-topup">
             <div class="bp-field">
@@ -295,7 +303,7 @@ ob_start();
           <div class="bp-badge bp-badge-success bp-mb-2">On-Chain Crypto</div>
           <h3 style="margin:4px 0 6px;font-size:16.5px;">Top Up with Crypto</h3>
           <p class="bp-muted" style="margin:0 0 14px;font-size:13px;">
-            Send BTC, LTC, BCH, ETH, or USDT. Unique addresses auto-credit on confirmation; shared treasury addresses need admin verification.
+            Send BTC, LTC, BCH, ETH, or USDT to a configured treasury destination. Automatic credit requires unique address and matching on-chain evidence; static/shared addresses and some networks need admin verification with a transaction hash.
           </p>
           <form id="bp-form-crypto-topup">
             <div class="bp-grid-2">
@@ -940,8 +948,9 @@ print(res["checkout_url"])</code></pre>
       </div>
 
       <div class="bp-field">
-        <label class="bp-label">Extended Public Key (<code class="bp-mono">zpub</code>/<code class="bp-mono">xpub</code>) or Receiving Address</label>
-        <textarea id="bp-wallet-xpub-input" name="xpub_key" rows="3" class="bp-textarea bp-mono" style="font-size:12.5px;" placeholder="Paste your wallet zpub6... / xpub6... OR receiving address (bc1q..., ltc1q..., 0x..., T...)" required></textarea>
+        <label class="bp-label">Account Extended Public Key (<code class="bp-mono">zpub</code>/<code class="bp-mono">xpub</code>) or Receiving Address</label>
+        <textarea id="bp-wallet-xpub-input" name="xpub_key" rows="3" class="bp-textarea bp-mono" style="font-size:12.5px;" placeholder="Paste a coin-specific public account key OR matching receiving address (bc1q..., ltc1q..., 0x..., T...)" required></textarea>
+        <p class="bp-subtle" style="font-size:12px;margin:6px 0 0;">Public keys derive m/0/index. Preview and compare them in your wallet before saving. A direct/static address needs manual invoice review unless a provider creates a verified unique forwarding address. Never paste a seed or private key.</p>
       </div>
 
       <div id="bp-wallet-preview-box" class="bp-card-compact bp-hidden bp-mb-4" style="background:#020617;"></div>

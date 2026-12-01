@@ -479,8 +479,8 @@ ob_start();
 require BP_ROOT . '/resources/views/api-docs.php';
 $docsHtml = (string) ob_get_clean();
 e2e_assert(
-    'API Documentation page renders 8 languages, PHP frameworks, 10 platform plugins & HMAC webhooks',
-    str_contains($docsHtml, 'Merchant API &amp; Platform Integrations')
+    'API Documentation page renders 7 languages plus cURL, PHP examples, 10 integration kits & HMAC webhooks',
+    str_contains($docsHtml, 'Merchant API &amp; Checkout Integrations')
     && str_contains($docsHtml, 'data-lang="php"')
     && str_contains($docsHtml, 'data-lang="node"')
     && str_contains($docsHtml, 'data-lang="python"')
@@ -576,6 +576,65 @@ foreach ($slugs as $slug) {
     }
 }
 e2e_assert('All 10 downloadable integration .zip packages build valid PKZIP archives', $allZipsValid);
+
+// 11. Public pricing and developer guidance use live settings without leaking API secrets.
+ob_start();
+require BP_ROOT . '/resources/views/pricing.php';
+$defaultPricing = (string) ob_get_clean();
+e2e_assert('Public pricing shows the installed 1% fee, $1 per $100 example and $2 signup fee credit',
+    str_contains($defaultPricing, 'class="bp-pricing-value">1.00<span>%</span>')
+    && str_contains($defaultPricing, '<strong>$1.00 USD</strong>')
+    && str_contains($defaultPricing, '<strong>$2.00 USD</strong>'));
+
+Settings::set('gateway_fee_percent', '2.50');
+Settings::set('welcome_credit_usd', '3.25');
+ob_start();
+require BP_ROOT . '/resources/views/pricing.php';
+$updatedPricing = (string) ob_get_clean();
+e2e_assert('Pricing reads changed operator fee and welcome-credit settings, not stale hard-coded copy',
+    str_contains($updatedPricing, 'class="bp-pricing-value">2.50<span>%</span>')
+    && str_contains($updatedPricing, '<strong>$2.50 USD</strong>')
+    && str_contains($updatedPricing, '<strong>$3.25 USD</strong>')
+    && str_contains($updatedPricing, 'pricing.css'));
+e2e_assert('Pricing distinguishes supported networks, third-party charges and watch-only scope',
+    str_contains($updatedPricing, 'USDT-TRC20') && str_contains($updatedPricing, 'USDT-ERC20')
+    && str_contains($updatedPricing, 'provider charges are separate')
+    && str_contains($updatedPricing, 'no Buy, Swap or payout API'));
+
+Settings::set('gateway_fee_percent', '0.00');
+Settings::set('welcome_credit_usd', '0.00');
+ob_start();
+require BP_ROOT . '/resources/views/pricing.php';
+$zeroPricing = (string) ob_get_clean();
+e2e_assert('Disabled fee and signup credit are reflected accurately in public pricing',
+    str_contains($zeroPricing, 'class="bp-pricing-value">0.00<span>%</span>')
+    && str_contains($zeroPricing, 'No welcome fee credit is currently configured.')
+    && !str_contains($zeroPricing, 'receive <strong>$2.00 USD</strong>'));
+
+ob_start();
+require BP_ROOT . '/resources/views/api-docs.php';
+$docsHtml = (string) ob_get_clean();
+e2e_assert('API docs explain manual review, gap limits, lifecycle and missed-webhook reconciliation',
+    str_contains($docsHtml, 'id="wallet-setup"')
+    && str_contains($docsHtml, 'id="invoice-lifecycle"')
+    && str_contains($docsHtml, 'BIP44 gap-limit guidance')
+    && str_contains($docsHtml, 'Delivery is best-effort.')
+    && str_contains($docsHtml, '/pricing'));
+e2e_assert('Public pricing and API docs never embed live merchant credentials',
+    !str_contains($docsHtml, (string) $merchant['api_key'])
+    && !str_contains($docsHtml, (string) $merchant['webhook_secret'])
+    && !str_contains($updatedPricing, (string) $merchant['api_key'])
+    && !str_contains($updatedPricing, (string) $merchant['webhook_secret']));
+ob_start();
+require BP_ROOT . '/resources/views/landing.php';
+$landingHtml = (string) ob_get_clean();
+e2e_assert('Landing, dashboard and API docs link to pricing and the landing labels fallback rates',
+    str_contains($landingHtml, 'href="/pricing"')
+    && str_contains($docsHtml, 'href="/pricing"')
+    && str_contains($dashboardHtml, 'href="/pricing"')
+    && str_contains($landingHtml, 'Indicative USD rates may be cached or offline fallbacks.'));
+Settings::set('gateway_fee_percent', '1.00');
+Settings::set('welcome_credit_usd', '2.00');
 
 echo sprintf("\nE2E Summary: %d passed, %d failed\n", $passed, $failed);
 if ($failed > 0) {

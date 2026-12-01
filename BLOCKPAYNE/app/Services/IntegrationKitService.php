@@ -25,7 +25,8 @@ use App\Support\ZipBuilder;
 final class IntegrationKitService
 {
     /**
-     * Catalog of all official downloadable integrations for UI cards & docs.
+     * Catalog of generated integration templates for UI cards & docs.
+     * Platform interoperability is not certified by ZIP build tests alone.
      *
      * @return list<array{slug:string,name:string,category:string,summary:string,filename:string,steps:list<string>}>
      */
@@ -36,7 +37,7 @@ final class IntegrationKitService
                 'slug'     => 'whmcs',
                 'name'     => 'WHMCS',
                 'category' => 'Web Hosting & Billing',
-                'summary'  => 'Drop-in WHMCS 8.x gateway module with multi-coin checkout & signed callback auto-activation.',
+                'summary'  => 'WHMCS gateway module example with multi-coin checkout and a signed callback handler; reconcile missed events.',
                 'filename' => 'blockpayne-whmcs-gateway.zip',
                 'steps'    => [
                     'Extract `modules/gateways/blockpayne.php` and `modules/gateways/callback/blockpayne.php` into your WHMCS root.',
@@ -48,7 +49,7 @@ final class IntegrationKitService
                 'slug'     => 'woocommerce',
                 'name'     => 'WordPress (WooCommerce)',
                 'category' => 'E-Commerce CMS',
-                'summary'  => 'Installable WordPress plugin (`WC_Payment_Gateway`) with automatic order completion via HMAC webhook.',
+                'summary'  => 'WooCommerce gateway plugin template with a confirmed-invoice HMAC webhook handler; validate on your store version.',
                 'filename' => 'blockpayne-woocommerce.zip',
                 'steps'    => [
                     'In WordPress Admin -> Plugins -> Add New -> Upload Plugin, upload `blockpayne-woocommerce.zip` and Activate.',
@@ -60,7 +61,7 @@ final class IntegrationKitService
                 'slug'     => 'fossbilling',
                 'name'     => 'FOSSBilling',
                 'category' => 'Web Hosting & Billing',
-                'summary'  => 'Native `Payment_Adapter_BlockPayne` class for FOSSBilling 0.6+ with instant invoice settlement.',
+                'summary'  => 'FOSSBilling adapter example for checkout and confirmed-invoice callbacks; reconcile if delivery is missed.',
                 'filename' => 'blockpayne-fossbilling.zip',
                 'steps'    => [
                     'Upload `library/Payment/Adapter/BlockPayne.php` into your FOSSBilling installation directory.',
@@ -72,7 +73,7 @@ final class IntegrationKitService
                 'slug'     => 'prestashop',
                 'name'     => 'PrestaShop 1.7 / 8',
                 'category' => 'E-Commerce CMS',
-                'summary'  => 'Standard PrestaShop `PaymentModule` with checkout PaymentOption, redirect controller & webhook validator.',
+                'summary'  => 'PrestaShop PaymentModule template with a checkout option, redirect controller and webhook validator.',
                 'filename' => 'blockpayne-prestashop.zip',
                 'steps'    => [
                     'In PrestaShop Back Office -> Modules -> Module Manager -> Upload a module, select `blockpayne-prestashop.zip`.',
@@ -84,7 +85,7 @@ final class IntegrationKitService
                 'slug'     => 'joomla',
                 'name'     => 'Joomla (VirtueMart & Bridge)',
                 'category' => 'CMS & E-Commerce',
-                'summary'  => 'Joomla 4/5 VirtueMart payment plugin XML/PHP package plus a universal standalone Joomla/HikaShop bridge.',
+                'summary'  => 'Joomla/VirtueMart payment plugin template plus a standalone Joomla/HikaShop bridge example.',
                 'filename' => 'blockpayne-joomla.zip',
                 'steps'    => [
                     'For VirtueMart: System -> Install -> Extensions -> upload the `plg_vmpayment_blockpayne` folder or zip, then enable plugin.',
@@ -95,12 +96,12 @@ final class IntegrationKitService
                 'slug'     => 'shopify',
                 'name'     => 'Shopify',
                 'category' => 'Hosted Commerce',
-                'summary'  => 'Custom Manual Payment Method + lightweight PHP/Admin-API Webhook Bridge that marks Shopify orders Paid.',
+                'summary'  => 'Shopify manual-payment and PHP/Admin API bridge example; test permissions before marking orders paid.',
                 'filename' => 'blockpayne-shopify-bridge.zip',
                 'steps'    => [
                     'In Shopify Admin -> Settings -> Payments -> Manual payment methods, create "Pay with Crypto (BlockPayne)".',
                     'Host `shopify-bridge.php` (on the same cPanel as BlockPayne or your bridge domain) with your Shopify Admin API token & BlockPayne keys.',
-                    'Add the Customer Events / Thank-You redirect snippet from `README.md` so unpaid crypto orders launch BlockPayne and auto-mark Paid.',
+                    'Review the included redirect snippet and bridge permissions. Reconcile confirmed invoices before marking Shopify orders paid.',
                 ],
             ],
             [
@@ -112,14 +113,14 @@ final class IntegrationKitService
                 'steps'    => [
                     'Enable Dev Mode (Velo) in Wix Editor and store `BLOCKPAYNE_API_KEY` & `BLOCKPAYNE_WEBHOOK_SECRET` in Wix Secrets Manager.',
                     'Copy `backend/blockpayne.web.js` and `backend/http-functions.js` into your Wix `backend/` folder.',
-                    'Call `startCryptoCheckout()` from your Wix checkout/pay button; Wix receives confirmed webhooks at `/_functions/blockpayneWebhook`.',
+                    'Call `startCryptoCheckout()` from your Wix checkout button, then test signed confirmed webhooks and reconciliation at `/_functions/blockpayneWebhook`.',
                 ],
             ],
             [
                 'slug'     => 'invoiceninja',
                 'name'     => 'Invoice Ninja v5',
                 'category' => 'Invoicing & ERP',
-                'summary'  => 'Self-hosted & cloud Invoice Ninja v5 crypto checkout bridge that records confirmed payments via `/api/v1/payments`.',
+                'summary'  => 'Invoice Ninja v5 bridge template for checkout and confirmed payment recording via its API; validate token permissions.',
                 'filename' => 'blockpayne-invoiceninja-v5.zip',
                 'steps'    => [
                     'Create an API Token in Invoice Ninja v5 (Settings -> Account Management -> API Tokens).',
@@ -131,19 +132,19 @@ final class IntegrationKitService
                 'slug'     => 'telegram-bot',
                 'name'     => 'Telegram Shop Bot',
                 'category' => 'Messaging & Bots',
-                'summary'  => 'Complete automated Telegram digital-store bot in BOTH PHP (cPanel zero-VPS) and Python 3 (FastAPI/httpx).',
+                'summary'  => 'Telegram digital-store bot examples in PHP and Python; test confirmed-payment fulfillment before launch.',
                 'filename' => 'blockpayne-telegram-shop-bot.zip',
                 'steps'    => [
                     'Create a bot via @BotFather on Telegram to obtain your `TELEGRAM_BOT_TOKEN`.',
-                    'Choose `php-cpanel-bot/bot.php` (runs on shared cPanel!) or `python-bot/bot.py` and enter your BlockPayne keys.',
-                    'Register your Telegram webhook URL; buyers browse products, pay in BTC/USDT/LTC/ETH, and receive instant automated delivery in chat!',
+                    'Choose `php-cpanel-bot/bot.php` or `python-bot/bot.py`; check your host’s PHP/Python requirements and keep keys server-side.',
+                    'Register your Telegram webhook URL; verify signed invoice.confirmed events and test duplicate/missed events before enabling delivery.',
                 ],
             ],
             [
                 'slug'     => 'php-sdk',
                 'name'     => 'PHP SDK (Laravel, Symfony, CI4, Core PHP)',
                 'category' => 'Developer SDK',
-                'summary'  => 'Zero-dependency PHP 8+ `BlockPayneClient.php` SDK with copy-ready controllers for Laravel, Symfony, CodeIgniter 4 & Vanilla PHP.',
+                'summary'  => 'Zero-dependency PHP 8+ client and controller examples for Laravel, Symfony, CodeIgniter 4 and Vanilla PHP.',
                 'filename' => 'blockpayne-php-sdk.zip',
                 'steps'    => [
                     'Drop `src/BlockPayneClient.php` into your PHP project (zero Composer dependencies required).',

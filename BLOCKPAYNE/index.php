@@ -105,6 +105,12 @@ if ($route === '') {
     bp_halt();
 }
 
+// Public merchant pricing (`/pricing`) reflects the configured gateway fee and welcome credit.
+if ($route === 'pricing') {
+    require __DIR__ . '/resources/views/pricing.php';
+    bp_halt();
+}
+
 // Merchant & Developer Multi-Language API Documentation (`/api-docs`)
 if ($route === 'api-docs') {
     require __DIR__ . '/resources/views/api-docs.php';
