@@ -30,7 +30,7 @@ for(const edition of ['SAAS','NON-SAAS']) for(const mode of ['photo','video','de
 
 // Mouth-opening + voice ("HI") verification with real canvas pixel inspection
 for(const edition of ['SAAS','NON-SAAS']) for(const scenario of ['hi-mouth-ok','hi-mouth-closed','hi-silent']) {
- const dom=new JSDOM(`<form><div data-live-capture="video"><input type="file" hidden><div data-camera-stage hidden><video hidden></video><div data-face-overlay hidden><div data-face-oval></div><div data-prompt-pill></div><div data-mic-wrap><span data-mic-bar></span><span data-mouth-badge></span></div></div></div><img hidden><button type="button" data-camera-start>Start</button><button type="button" data-camera-reset hidden>Retake</button><p role="status"></p></div></form>`,{url:'https://tenant.test',runScripts:'outside-only'});
+ const dom=new JSDOM(`<form><div data-live-capture="video"><input type="file" hidden><div data-camera-stage hidden><video hidden></video><div data-face-overlay hidden><div data-face-oval></div><div data-prompt-pill></div><div data-mic-wrap><span data-mic-bar></span><span data-mouth-badge></span></div></div></div><img hidden><button type="button" data-camera-start>Start</button><button type="button" data-camera-reset hidden>Retake</button><p role="status"></p></div></form>`,{url:'https://tenant.test',runScripts:'outside-only',pretendToBeVisual:true});
  const w=dom.window,d=w.document;let recording,frameTick=0,micTick=0;
  Object.defineProperty(w,'isSecureContext',{value:true});
  Object.defineProperty(w.navigator,'mediaDevices',{value:{getUserMedia:async ()=>({getAudioTracks:()=>[{}],getTracks:()=>[{stop:()=>{}}]})}});

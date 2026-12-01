@@ -35,7 +35,11 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
     const stopMonitors = () => {
         clearInterval(detectTimer); detectTimer = null;
         clearInterval(countdownTimer); countdownTimer = null;
-        if (micRaf) { cancelAnimationFrame(micRaf); micRaf = null; }
+        if (micRaf) {
+            if (typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(micRaf);
+            else clearTimeout(micRaf);
+            micRaf = null;
+        }
         if (audioCtx) { try { audioCtx.close(); } catch (e) {} audioCtx = null; }
         if (speechRec) { try { speechRec.stop(); } catch (e) {} speechRec = null; }
         if (overlay) overlay.hidden = true;
@@ -317,9 +321,13 @@ document.querySelectorAll('[data-live-capture]').forEach(box => {
                     micBar.style.width = pct + '%';
                     micBar.style.background = spokeDetected ? '#10b981' : '#f59e0b';
                 }
-                micRaf = requestAnimationFrame(tickMic);
+                micRaf = typeof window.requestAnimationFrame === 'function'
+                    ? window.requestAnimationFrame(tickMic)
+                    : setTimeout(tickMic, 16);
             };
-            micRaf = requestAnimationFrame(tickMic);
+            micRaf = typeof window.requestAnimationFrame === 'function'
+                ? window.requestAnimationFrame(tickMic)
+                : setTimeout(tickMic, 16);
         } catch (e) {}
 
         // Optional Web Speech API confirmation for "HI" (non-blocking helper)
