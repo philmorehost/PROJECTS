@@ -182,6 +182,25 @@ try {
   assert.equal(homeChecks.activeNav, 'Home', 'Home nav link is active on /');
   checks += 5;
 
+  // Interactive 3D Meridian globe & destination corridor sync on #send-ch
+  await page.locator('#destChips button[data-destination="new-york"]').click();
+  const globeChecks = await page.evaluate(() => {
+    const canvas = document.querySelector('#homeGlobe canvas');
+    const label = document.getElementById('globeLabel')?.textContent || '';
+    const sendBtn = document.getElementById('sendBtn')?.textContent || '';
+    return {
+      hasCanvas: Boolean(canvas && canvas.width > 0 && canvas.height > 0),
+      tabIndex: canvas ? canvas.getAttribute('tabindex') : null,
+      label,
+      sendBtn,
+    };
+  });
+  assert.equal(globeChecks.hasCanvas, true, '#homeGlobe renders non-empty 3D globe canvas');
+  assert.equal(globeChecks.tabIndex, '0', '#homeGlobe canvas is keyboard-focusable');
+  assert.equal(globeChecks.label.includes('New York'), true, '#globeLabel updates to New York');
+  assert.equal(globeChecks.sendBtn.includes('New York'), true, '#sendBtn updates to New York');
+  checks += 4;
+
   // Interactive chapter switch & Business switcher pill/nav active state on Business Dark page
   await page.goto(baseUrl + '/Business.php', { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(400);

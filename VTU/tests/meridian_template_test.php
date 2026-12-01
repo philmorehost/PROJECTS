@@ -188,6 +188,9 @@ foreach (array('DGV7.0-SAAS', 'DGV7.0-NON-SAAS') as $ed) {
         $cron_src = file_get_contents($root . '/' . $ed . '/cron/' . $cron_file);
         m_check(strpos($cron_src, 'instanceof mysqli_result') !== false, $ed . ' cron/' . $cron_file . ' guards mysqli_fetch_assoc');
     }
+    $m_js = file_get_contents($root . '/' . $ed . '/asset/meridian-1/meridian-1.js');
+    m_check(strpos($m_js, 'MZ_LAND') !== false && strpos($m_js, 'MZ_HUBS') !== false && strpos($m_js, 'MZ_ROUTES') !== false && strpos($m_js, 'is-dragging') !== false, $ed . ' meridian-1.js implements 3D dotted-continent globe ball');
 }
+m_check(strpos($personal_html, 'id="homeGlobe"') !== false && strpos($personal_html, 'Drag to spin the globe') !== false, 'meridian-1 personal page renders 3D globe container and drag hint');
 
 echo "$n meridian template & service gating checks passed\n";
