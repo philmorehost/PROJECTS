@@ -1402,7 +1402,7 @@ if (!function_exists('bc_festive_render_stage_markup')) {
         ob_start();
         if ($with_assets && !$assets_emitted) {
             $assets_emitted = true;
-            echo '<link rel="stylesheet" href="/asset/bc-festive-celebrations.css?v=1">' . "\n";
+            echo '<link rel="stylesheet" href="/asset/bc-festive-celebrations.css?v=2">' . "\n";
         }
         ?>
 <div class="bc-festive-stage bc-festive--<?php echo bc_festive_e($slug); ?> bc-festive--<?php echo bc_festive_e($design); ?> bc-festive-mode--<?php echo bc_festive_e($mode); ?>"
@@ -1484,7 +1484,7 @@ if (!function_exists('bc_festive_render_stage_markup')) {
             static $js_emitted = false;
             if (!$js_emitted) {
                 $js_emitted = true;
-                echo '<script src="/asset/bc-festive-celebrations.js?v=1" defer></script>' . "\n";
+                echo '<script src="/asset/bc-festive-celebrations.js?v=2" defer></script>' . "\n";
             }
         }
         return ob_get_clean();
@@ -1649,7 +1649,7 @@ if (!function_exists('bc_festive_render_control_page')) {
             $motif_svgs[$mk] = bc_festive_motif_svg($mk);
         }
         ?>
-        <link rel="stylesheet" href="../asset/bc-festive-celebrations.css?v=1">
+        <link rel="stylesheet" href="../asset/bc-festive-celebrations.css?v=2">
         <style>
             .bcf-admin-hero{background:linear-gradient(135deg,#0f172a,#1e293b);color:#fff;border-radius:20px;padding:24px;margin-bottom:20px;position:relative;overflow:hidden}
             .bcf-preview-shell{background:linear-gradient(160deg,#090d1f,#171336);border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:18px;margin-top:14px;overflow:hidden}
@@ -1845,7 +1845,7 @@ if (!function_exists('bc_festive_render_control_page')) {
             'design_3' => bc_festive_render_stage_markup($catalog['christmas'], 'design_3', 'preview', false),
         ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES); ?>;
         </script>
-        <script src="../asset/bc-festive-celebrations.js?v=1" defer></script>
+        <script src="../asset/bc-festive-celebrations.js?v=2" defer></script>
         <?php
     }
 }
