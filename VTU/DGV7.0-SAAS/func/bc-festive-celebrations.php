@@ -63,13 +63,6 @@ if (!function_exists('bc_festive_lunar_table')) {
      */
     function bc_festive_lunar_table() {
         return array(
-            'lunar_new_year' => array(
-                2024 => '2024-02-10', 2025 => '2025-01-29', 2026 => '2026-02-17',
-                2027 => '2027-02-06', 2028 => '2028-01-26', 2029 => '2029-02-13',
-                2030 => '2030-02-03', 2031 => '2031-01-23', 2032 => '2032-02-11',
-                2033 => '2033-01-31', 2034 => '2034-02-19', 2035 => '2035-02-08',
-                2036 => '2036-01-28', 2037 => '2037-02-15', 2038 => '2038-02-04',
-            ),
             'ramadan' => array(
                 2024 => array('2024-03-11', '2024-04-08'),
                 2025 => array('2025-03-01', '2025-03-29'),
@@ -172,7 +165,7 @@ if (!function_exists('bc_festive_catalog')) {
                 'tagline' => 'New Horizons & Brilliant Beginnings',
                 'headline' => 'Happy New Year Worldwide',
                 'subline' => 'Stepping into a luminous year of global speed & opportunity',
-                'schedule_note' => 'Auto-activates Dec 27 – Jan 7',
+                'schedule_note' => 'Auto-activates Jan 1 (00:00:01) – Jan 7',
                 'priority' => 92,
                 'particle' => 'fireworks',
                 'palette' => array('#120954', '#5338D4', '#FFD875'),
@@ -195,36 +188,6 @@ if (!function_exists('bc_festive_catalog')) {
                     ),
                 ),
             ),
-            'lunar_new_year' => array(
-                'slug' => 'lunar_new_year',
-                'name' => 'Lunar / Chinese New Year',
-                'region' => 'East & Southeast Asia · Global',
-                'tagline' => 'Prosperity, Fortune & Renewal',
-                'headline' => 'Happy Lunar New Year · Gong Xi Fa Cai',
-                'subline' => 'Wishing abundant prosperity, harmony & bright momentum ahead',
-                'schedule_note' => 'Auto-activates 7 days before Lunar New Moon through Lantern Festival',
-                'priority' => 86,
-                'particle' => 'embers',
-                'palette' => array('#DC2626', '#F59E0B', '#FB7185'),
-                'motifs' => array('lantern', 'coin', 'blossom', 'knot'),
-                'designs' => array(
-                    'design_1' => array(
-                        'name' => 'Imperial Vermilion Ribbon & Fortune Orbit',
-                        'effect' => 'Crimson Silk Wave · Spinning Gold Coins',
-                        'summary' => 'Luminous crimson-gold ribbon flowing beneath 3D rolling prosperity coin & blossom seals.',
-                    ),
-                    'design_2' => array(
-                        'name' => 'Drifting Origami Sky Lanterns & Ember Dust',
-                        'effect' => 'Glowing Paper Lanterns · Rising Embers',
-                        'summary' => 'Warm-lit vermilion origami lanterns swaying softly with floating golden fortune sparks.',
-                    ),
-                    'design_3' => array(
-                        'name' => 'Blossom Kinetic Wave & Imperial Crest Roll',
-                        'effect' => 'Petal Drift · Rolling Crimson-Gold Crests',
-                        'summary' => 'Dynamic plum-blossom and imperial gold wave carousel radiating festive motion.',
-                    ),
-                ),
-            ),
             'valentine' => array(
                 'slug' => 'valentine',
                 'name' => 'Valentine’s Season',
@@ -235,23 +198,23 @@ if (!function_exists('bc_festive_catalog')) {
                 'schedule_note' => 'Auto-activates Feb 7 – Feb 16',
                 'priority' => 80,
                 'particle' => 'petals',
-                'palette' => array('#E11D48', '#EC4899', '#FBBF24'),
+                'palette' => array('#0B0518', '#EC4899', '#F43F5E'),
                 'motifs' => array('heart', 'sparkle', 'ribbon', 'rose'),
                 'designs' => array(
                     'design_1' => array(
-                        'name' => 'Velvet Rose Aurora & Spinning Heart Prisms',
-                        'effect' => 'Rose Glow · Wave · 3D Heart Medallions',
-                        'summary' => 'Silky magenta-rose aurora wave carrying faceted 3D spinning heart prisms.',
+                        'name' => 'Cinematic Romance — Heart Garland, Foil Balloons & Click-Anywhere Love Sparkles',
+                        'effect' => 'Draped Heart Garland · Swinging Foil Balloons · Click Any Button or Anywhere for Love Sparkles',
+                        'summary' => 'Romantic top fairy-light & dangling heart garland, swinging ruby & rose-gold foil heart balloons, rising petals, and interactive click-anywhere love sparkles.',
                     ),
                     'design_2' => array(
-                        'name' => 'Crystal Rose Lanterns & Floating Petals',
-                        'effect' => 'Glowing Heart Capsules · Petal Drift',
-                        'summary' => 'Soft coral glass capsules pulsing with warm light over drifting rose-gold petals.',
+                        'name' => 'Valentine Love Gift Hamper & Service Discounts (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · Curated Love Gift Pack · 30% Off Service Bundles · Luxury 3D Hamper',
+                        'summary' => 'Takes over the website hero section with a side-by-side interactive Love Gift Pack bundle selector, up to 30% service discounts, and 3D velvet gift hamper.',
                     ),
                     'design_3' => array(
-                        'name' => 'Heartbeat Prism Wave & Silk Marquee',
-                        'effect' => 'Pulse Wave · Rolling Coral-Gold Crests',
-                        'summary' => 'Rhythmic neon-rose wave and gliding romantic crests across a sleek frosted band.',
+                        'name' => 'Live Split Vault & Couple Pot + Love Gift Pack (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · Shared Couple Pot · Global Transfer 50% Off Gift Pack · Dual Virtual Cards',
+                        'summary' => 'Takes over the website hero section with an interactive couple split pot, Naira presets & slider, included Valentine Love Gift Pack with 50% off Global Transfers, and dual cards.',
                     ),
                 ),
             ),
@@ -579,9 +542,9 @@ if (!function_exists('bc_festive_window_for_year')) {
                 return array($mk("$y-11-24"), $mk("$y-12-26") + $day - 1, $mk("$y-12-25"));
 
             case 'new_year':
-                // Dec 27 of $year through Jan 7 of ($year + 1)
-                $y2 = $y + 1;
-                return array($mk("$y-12-27"), $mk("$y2-01-07") + $day - 1, $mk("$y2-01-01"));
+                // Starts immediately at 00:00:01 of Jan 1 through Jan 7 23:59:59
+                $start = strtotime("$y-01-01 00:00:01");
+                return array($start ?: ($mk("$y-01-01") + 1), $mk("$y-01-07") + $day - 1, $mk("$y-01-01"));
 
             case 'valentine':
                 return array($mk("$y-02-07"), $mk("$y-02-16") + $day - 1, $mk("$y-02-14"));
@@ -609,13 +572,6 @@ if (!function_exists('bc_festive_window_for_year')) {
                     $start = $mk("$y-11-15");
                 }
                 return array($start, $end, min($peak, $cap));
-
-            case 'lunar_new_year':
-                if (isset($lunar['lunar_new_year'][$y])) {
-                    $peak = $mk($lunar['lunar_new_year'][$y]);
-                    return array($peak - 7 * $day, $peak + 8 * $day - 1, $peak);
-                }
-                return array($mk("$y-01-25"), $mk("$y-02-08") + $day - 1, $mk("$y-02-01"));
 
             case 'ramadan':
                 if (isset($lunar['ramadan'][$y])) {
@@ -1710,6 +1666,647 @@ if (!function_exists('bc_festive_render_new_year_layers')) {
     }
 }
 
+if (!function_exists('bc_festive_render_valentine_layers')) {
+    /**
+     * Render bespoke Valentine's Season layers for each of the 3 designs:
+     * - design_1: Romantic Fairy-Light & Heart Garland + Swinging Foil Balloons + Click-Anywhere Love Sparkles
+     * - design_2: Valentine Love Gift Hamper & Service Discounts (Hero Section Takeover)
+     * - design_3: Live Split Vault & Shared Couple Pot + Love Gift Pack (Hero Section Takeover)
+     */
+    function bc_festive_render_valentine_layers($festival, $design, $mode) {
+        $site_brand = '';
+        if (function_exists('bc_public_site_profile')) {
+            $prof = bc_public_site_profile();
+            if (!empty($prof['site_title'])) {
+                $site_brand = (string)$prof['site_title'];
+            }
+        }
+        if ($site_brand === '' && !empty($_SERVER['HTTP_HOST'])) {
+            $host = preg_replace('/:\d+$/', '', (string)$_SERVER['HTTP_HOST']);
+            $parts = explode('.', $host);
+            $site_brand = ucfirst((string)($parts[0] ?: 'Love'));
+        }
+        if ($site_brand === '') {
+            $site_brand = 'Love';
+        }
+        $brand_upper = strtoupper(preg_replace('/[^A-Za-z0-9 &]/', '', $site_brand));
+        if ($brand_upper === '') {
+            $brand_upper = 'VALENTINE';
+        }
+
+        // Shared SVG heart garland + swinging foil balloons helper markup for design_1 and design_2
+        $render_garland = function ($uid_prefix) {
+            $bulb_positions = array(
+                array('x' => 70,  'y' => 54, 'color' => '#fda4af', 'delay' => '0s',    'heart' => false),
+                array('x' => 165, 'y' => 70, 'color' => '#fb7185', 'delay' => '0.4s',  'heart' => true,  'tone' => 'ruby'),
+                array('x' => 260, 'y' => 53, 'color' => '#fcd34d', 'delay' => '0.8s',  'heart' => false),
+                array('x' => 355, 'y' => 44, 'color' => '#f43f5e', 'delay' => '1.2s',  'heart' => true,  'tone' => 'rosegold'),
+                array('x' => 450, 'y' => 69, 'color' => '#fda4af', 'delay' => '0.2s',  'heart' => false),
+                array('x' => 545, 'y' => 63, 'color' => '#ec4899', 'delay' => '0.6s',  'heart' => true,  'tone' => 'ruby'),
+                array('x' => 640, 'y' => 42, 'color' => '#fb7185', 'delay' => '1.0s',  'heart' => false),
+                array('x' => 735, 'y' => 60, 'color' => '#fcd34d', 'delay' => '1.4s',  'heart' => true,  'tone' => 'rosegold'),
+                array('x' => 830, 'y' => 68, 'color' => '#f43f5e', 'delay' => '0.3s',  'heart' => false),
+                array('x' => 925, 'y' => 46, 'color' => '#fda4af', 'delay' => '0.7s',  'heart' => true,  'tone' => 'ruby'),
+                array('x' => 1020,'y' => 52, 'color' => '#fb7185', 'delay' => '1.1s',  'heart' => false),
+                array('x' => 1115,'y' => 70, 'color' => '#ec4899', 'delay' => '1.5s',  'heart' => true,  'tone' => 'rosegold'),
+                array('x' => 1210,'y' => 52, 'color' => '#fcd34d', 'delay' => '0.5s',  'heart' => false),
+                array('x' => 1305,'y' => 44, 'color' => '#fda4af', 'delay' => '0.9s',  'heart' => true,  'tone' => 'ruby'),
+                array('x' => 1390,'y' => 62, 'color' => '#fb7185', 'delay' => '1.3s',  'heart' => false),
+            );
+            ob_start();
+            ?>
+            <div class="bc-val-garland" aria-hidden="true">
+                <svg class="bc-val-garland-svg" viewBox="0 0 1440 120" preserveAspectRatio="none">
+                    <defs>
+                        <filter id="<?php echo $uid_prefix; ?>Glow" x="-40%" y="-40%" width="180%" height="180%">
+                            <feGaussianBlur stdDeviation="3.5" result="blur"/>
+                            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                        </filter>
+                        <linearGradient id="<?php echo $uid_prefix; ?>Ruby" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#fda4af"/>
+                            <stop offset="45%" stop-color="#e11d48"/>
+                            <stop offset="100%" stop-color="#881337"/>
+                        </linearGradient>
+                        <linearGradient id="<?php echo $uid_prefix; ?>Rose" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#fef3c7"/>
+                            <stop offset="45%" stop-color="#fda4af"/>
+                            <stop offset="100%" stop-color="#be123c"/>
+                        </linearGradient>
+                    </defs>
+                    <path d="M-20,6 Q180,88 360,26 T720,44 T1080,26 T1460,52" fill="none" stroke="rgba(253,164,175,0.42)" stroke-width="2"/>
+                    <path d="M-20,16 Q160,64 380,46 T760,66 T1140,42 T1460,62" fill="none" stroke="rgba(252,211,77,0.3)" stroke-width="1.5"/>
+                    <?php foreach ($bulb_positions as $idx => $bp): ?>
+                        <g transform="translate(<?php echo $bp['x']; ?>, <?php echo $bp['y']; ?>)">
+                            <circle class="bc-val-fairy-bulb" cx="0" cy="0" r="4.5" fill="<?php echo $bp['color']; ?>" filter="url(#<?php echo $uid_prefix; ?>Glow)" style="animation-delay:<?php echo $bp['delay']; ?>"/>
+                            <circle cx="0" cy="0" r="1.8" fill="#ffffff" opacity="0.9"/>
+                            <?php if (!empty($bp['heart'])): ?>
+                                <g class="bc-val-garland-charm" style="animation-delay:<?php echo $bp['delay']; ?>">
+                                    <line x1="0" y1="3" x2="0" y2="16" stroke="rgba(255,228,230,0.48)" stroke-width="1.2"/>
+                                    <path d="M0,16 C-4,12 -11,14 -11,20 C-11,26 -3,31 0,34 C3,31 11,26 11,20 C11,14 4,12 0,16 Z"
+                                          fill="url(#<?php echo $uid_prefix . ($bp['tone'] === 'ruby' ? 'Ruby' : 'Rose'); ?>)"
+                                          stroke="rgba(255,255,255,0.45)" stroke-width="0.9"
+                                          filter="url(#<?php echo $uid_prefix; ?>Glow)"/>
+                                    <ellipse cx="-3.5" cy="18" rx="2.2" ry="1.2" fill="rgba(255,255,255,0.55)" transform="rotate(-25 -3.5 18)"/>
+                                </g>
+                            <?php endif; ?>
+                        </g>
+                    <?php endforeach; ?>
+                </svg>
+            </div>
+            <?php
+            return ob_get_clean();
+        };
+
+        $render_balloons = function ($uid_prefix, $include_extra = true) {
+            ob_start();
+            ?>
+            <div class="bc-val-balloons-layer" aria-hidden="true">
+                <div class="bc-val-balloon-wrap bc-val-balloon--hero-left" data-bc-val-balloon="1">
+                    <svg class="bc-val-balloon-svg" viewBox="0 0 180 280" fill="none">
+                        <defs>
+                            <radialGradient id="<?php echo $uid_prefix; ?>FoilMain" cx="32%" cy="28%" r="70%">
+                                <stop offset="0%" stop-color="#fff1f2"/>
+                                <stop offset="22%" stop-color="#fb7185"/>
+                                <stop offset="65%" stop-color="#e11d48"/>
+                                <stop offset="100%" stop-color="#881337"/>
+                            </radialGradient>
+                        </defs>
+                        <path d="M90,152 Q84,188 94,220 T88,274" stroke="rgba(253,164,175,0.7)" stroke-width="2" stroke-linecap="round"/>
+                        <path d="M90,148 L84,158 L96,158 Z" fill="#be123c"/>
+                        <path d="M90,46 C62,14 14,24 14,68 C14,108 58,136 90,152 C122,136 166,108 166,68 C166,24 118,14 90,46 Z"
+                              fill="url(#<?php echo $uid_prefix; ?>FoilMain)" stroke="rgba(255,228,230,0.45)" stroke-width="2"/>
+                        <ellipse cx="52" cy="56" rx="16" ry="9" transform="rotate(-28 52 56)" fill="rgba(255,255,255,0.42)"/>
+                        <circle cx="44" cy="70" r="4" fill="rgba(255,255,255,0.34)"/>
+                    </svg>
+                </div>
+
+                <div class="bc-val-balloon-wrap bc-val-balloon--hero-right" data-bc-val-balloon="1">
+                    <svg class="bc-val-balloon-svg" viewBox="0 0 180 280" fill="none">
+                        <defs>
+                            <radialGradient id="<?php echo $uid_prefix; ?>FoilPink" cx="34%" cy="28%" r="72%">
+                                <stop offset="0%" stop-color="#fff5f7"/>
+                                <stop offset="25%" stop-color="#f9a8d4"/>
+                                <stop offset="65%" stop-color="#ec4899"/>
+                                <stop offset="100%" stop-color="#831843"/>
+                            </radialGradient>
+                        </defs>
+                        <path d="M90,152 Q96,190 86,224 T94,274" stroke="rgba(252,211,77,0.6)" stroke-width="2" stroke-linecap="round"/>
+                        <path d="M90,148 L84,158 L96,158 Z" fill="#9d174d"/>
+                        <path d="M90,46 C62,14 14,24 14,68 C14,108 58,136 90,152 C122,136 166,108 166,68 C166,24 118,14 90,46 Z"
+                              fill="url(#<?php echo $uid_prefix; ?>FoilPink)" stroke="rgba(255,255,255,0.45)" stroke-width="2"/>
+                        <ellipse cx="54" cy="56" rx="14" ry="8" transform="rotate(-26 54 56)" fill="rgba(255,255,255,0.4)"/>
+                    </svg>
+                </div>
+
+                <?php if ($include_extra): ?>
+                    <div class="bc-val-balloon-wrap bc-val-balloon--sub-left" data-bc-val-balloon="1">
+                        <svg class="bc-val-balloon-svg" viewBox="0 0 120 190" fill="none">
+                            <defs>
+                                <radialGradient id="<?php echo $uid_prefix; ?>FoilGold" cx="35%" cy="28%" r="70%">
+                                    <stop offset="0%" stop-color="#fef3c7"/>
+                                    <stop offset="35%" stop-color="#fda4af"/>
+                                    <stop offset="100%" stop-color="#be123c"/>
+                                </radialGradient>
+                            </defs>
+                            <path d="M60,104 Q55,134 62,162 T58,188" stroke="rgba(253,164,175,0.65)" stroke-width="1.6"/>
+                            <path d="M60,32 C42,10 10,16 10,46 C10,74 38,94 60,105 C82,94 110,74 110,46 C110,16 78,10 60,32 Z"
+                                  fill="url(#<?php echo $uid_prefix; ?>FoilGold)" stroke="rgba(255,255,255,0.4)" stroke-width="1.5"/>
+                            <ellipse cx="36" cy="40" rx="10" ry="5" transform="rotate(-28 36 40)" fill="rgba(255,255,255,0.45)"/>
+                        </svg>
+                    </div>
+                    <div class="bc-val-balloon-wrap bc-val-balloon--sub-right" data-bc-val-balloon="1">
+                        <svg class="bc-val-balloon-svg" viewBox="0 0 120 190" fill="none">
+                            <path d="M60,104 Q66,134 58,162 T64,188" stroke="rgba(252,211,77,0.55)" stroke-width="1.6"/>
+                            <path d="M60,32 C42,10 10,16 10,46 C10,74 38,94 60,105 C82,94 110,74 110,46 C110,16 78,10 60,32 Z"
+                                  fill="url(#<?php echo $uid_prefix; ?>FoilMain)" stroke="rgba(255,255,255,0.4)" stroke-width="1.5"/>
+                            <ellipse cx="36" cy="40" rx="10" ry="5" transform="rotate(-28 36 40)" fill="rgba(255,255,255,0.45)"/>
+                        </svg>
+                    </div>
+                <?php endif; ?>
+            </div>
+            <?php
+            return ob_get_clean();
+        };
+
+        ob_start();
+        if ($design === 'design_1'):
+            // DESIGN 1: Romantic Cinematic Overlay + Click-Anywhere / Any-Button Love Sparkles
+            echo $render_garland('bcval1');
+            echo $render_balloons('bcval1', true);
+            ?>
+            <div class="bc-val-ambient-glow" aria-hidden="true"></div>
+            <?php if ($mode !== 'preview'): ?>
+                <div class="bc-val-hud" role="toolbar" aria-label="Valentine Love Sparkles Controls">
+                    <button type="button" class="bc-val-hud-btn" data-bc-val-action="glow">
+                        <span class="bc-val-hud-dot" aria-hidden="true"></span>
+                        <span>Glow: <strong data-bc-val-glow-label="1">Gentle Pulse</strong></span>
+                    </button>
+                    <button type="button" class="bc-val-hud-btn" data-bc-val-action="release">
+                        <span>Release Balloons</span>
+                    </button>
+                    <button type="button" class="bc-val-hud-btn" data-bc-val-action="dim" data-bc-val-dim-label="1">Dim</button>
+                    <button type="button" class="bc-val-hud-btn" data-bc-val-action="gust">Love Gust</button>
+                    <span class="bc-val-hud-tip">Tap anywhere or any button for love sparkles</span>
+                    <button type="button" class="bc-festive-close bc-val-hud-close" aria-label="Hide Valentine celebration" data-bc-festive-close="1">&times;</button>
+                </div>
+            <?php else: ?>
+                <div class="bc-val-preview-pill">
+                    <span>♥ Click anywhere or any button to burst love sparkles</span>
+                </div>
+            <?php endif; ?>
+            <?php
+        elseif ($design === 'design_2'):
+            // DESIGN 2: Valentine Love Gift Hamper & Service Discounts (Hero Section Takeover)
+            $hamper_tiers = array(
+                'starter' => array(
+                    'label' => 'Sweetheart',
+                    'badge' => '-20%',
+                    'badgeTone' => 'rose',
+                    'name' => 'Sweetheart Love Starter Pack',
+                    'price' => '₦12,000',
+                    'was' => '₦15,000',
+                    'save' => 'Save ₦3,000',
+                    'pct' => '20%',
+                    'items' => array(
+                        array('icon' => '📶', 'title' => '10GB Data + ₦2,500 Airtime', 'sub' => 'Instant delivery to all Nigerian networks', 'price' => '₦6,000', 'was' => '₦7,500', 'off' => '-20%'),
+                        array('icon' => '🎬', 'title' => 'Spotify Duo + Showmax Mobile', 'sub' => '1-month romance streaming voucher', 'price' => '₦3,200', 'was' => '₦4,000', 'off' => '-20%'),
+                        array('icon' => '💌', 'title' => 'Digital Love Note + ₦500 Cashback', 'sub' => 'Custom greeting card & instant credit', 'price' => '₦2,800', 'was' => '₦3,500', 'off' => '-20%'),
+                    ),
+                    'peeks' => array(
+                        array('tag' => 'Streaming', 'off' => '-20%', 'title' => 'Spotify + Showmax', 'sub' => 'Romance Pass', 'tone' => 'dark'),
+                        array('tag' => '⚡ Instant Data', 'off' => '-20%', 'title' => '10GB + Airtime', 'sub' => 'All Networks', 'tone' => 'indigo'),
+                        array('tag' => 'Love Card', 'off' => '-20%', 'title' => '₦500 Cashback', 'sub' => 'Instant Gift', 'tone' => 'rose'),
+                    ),
+                ),
+                'luxury' => array(
+                    'label' => 'Cupid’s Luxury',
+                    'badge' => '-30%',
+                    'badgeTone' => 'gold',
+                    'name' => 'Cupid’s Luxury Love Hamper',
+                    'price' => '₦24,500',
+                    'was' => '₦35,000',
+                    'save' => 'Save ₦10,500',
+                    'pct' => '30%',
+                    'items' => array(
+                        array('icon' => '📶', 'title' => '25GB Data + ₦5,000 Instant Airtime', 'sub' => 'MTN, Airtel, Glo & 9mobile instant top-up', 'price' => '₦8,400', 'was' => '₦12,000', 'off' => '-30%'),
+                        array('icon' => '🎬', 'title' => 'Netflix & Spotify Premium Duo Pass', 'sub' => '1-Month digital voucher code unlocked', 'price' => '₦6,750', 'was' => '₦9,000', 'off' => '-25%'),
+                        array('icon' => '🎁', 'title' => '$15 Apple / Amazon Voucher + ₦1,500 Cashback', 'sub' => 'Redeemable globally + bonus wallet credit', 'price' => '₦9,350', 'was' => '₦14,000', 'off' => '-33%'),
+                    ),
+                    'peeks' => array(
+                        array('tag' => 'Streaming', 'off' => '-25%', 'title' => 'Netflix & Spotify', 'sub' => '1-Month Duo Pass', 'tone' => 'dark'),
+                        array('tag' => '⚡ Instant Data', 'off' => '-30%', 'title' => '25GB + Airtime', 'sub' => 'All NG Networks', 'tone' => 'indigo'),
+                        array('tag' => 'Gift Card', 'off' => '-33%', 'title' => '$15 Global Voucher', 'sub' => 'Apple / Amazon', 'tone' => 'rose'),
+                    ),
+                ),
+                'datenight' => array(
+                    'label' => 'Date Night',
+                    'badge' => '-25%',
+                    'badgeTone' => 'pink',
+                    'name' => 'Date Night & Dining Love Pack',
+                    'price' => '₦18,750',
+                    'was' => '₦25,000',
+                    'save' => 'Save ₦6,250',
+                    'pct' => '25%',
+                    'items' => array(
+                        array('icon' => '🍽️', 'title' => 'Uber / Chowdeck Date Voucher', 'sub' => 'Instant digital dining & ride credit', 'price' => '₦9,000', 'was' => '₦12,000', 'off' => '-25%'),
+                        array('icon' => '💡', 'title' => 'Cable TV Bouquet + Zero-Fee Power', 'sub' => 'DStv/GOtv romance weekend + electricity token', 'price' => '₦5,250', 'was' => '₦7,000', 'off' => '-25%'),
+                        array('icon' => '📶', 'title' => '15GB Weekend Data + Love Note', 'sub' => 'High-speed bundle with custom e-card', 'price' => '₦4,500', 'was' => '₦6,000', 'off' => '-25%'),
+                    ),
+                    'peeks' => array(
+                        array('tag' => 'Date Night', 'off' => '-25%', 'title' => 'Dining & Rides', 'sub' => 'Instant Voucher', 'tone' => 'dark'),
+                        array('tag' => '⚡ Cable + Data', 'off' => '-25%', 'title' => '15GB + Bouquet', 'sub' => 'Zero Convenience Fee', 'tone' => 'indigo'),
+                        array('tag' => 'Love Card', 'off' => '-25%', 'title' => 'Digital Keepsake', 'sub' => 'Custom Message', 'tone' => 'rose'),
+                    ),
+                ),
+            );
+            $default_tier = $hamper_tiers['luxury'];
+            echo $render_garland('bcval2');
+            echo $render_balloons('bcval2', false);
+            ?>
+            <div class="bc-val-ambient-glow" aria-hidden="true"></div>
+            <div class="bc-val2-shell" data-bc-val2-tiers="<?php echo bc_festive_e(json_encode($hamper_tiers, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)); ?>">
+                <div class="bc-val2-hero-grid">
+                    <!-- LEFT COLUMN: Love Gift Pack Bundle Selector & Service Discounts -->
+                    <div class="bc-val2-card bc-val2-card--left">
+                        <div class="bc-val2-card-head">
+                            <span class="bc-val2-badge">💝 Valentine Love Hampers</span>
+                            <span class="bc-val2-pill-off">UP TO 30% OFF BUNDLES</span>
+                        </div>
+                        <h1 class="bc-val2-title">Send a curated <span>Love Gift Pack</span>, priced in naira.</h1>
+                        <p class="bc-val2-sub">Bundle discounted Airtime, Data, Streaming, Electricity &amp; Global Gift Cards into one unwrap-ready hamper.</p>
+
+                        <div class="bc-val2-tier-tabs" role="tablist" aria-label="Love Gift Pack Tiers">
+                            <?php foreach ($hamper_tiers as $tk => $tv): ?>
+                                <button type="button"
+                                        class="bc-val2-tier-btn<?php echo $tk === 'luxury' ? ' is-active' : ''; ?>"
+                                        data-bc-val2-tier="<?php echo bc_festive_e($tk); ?>"
+                                        role="tab"
+                                        aria-selected="<?php echo $tk === 'luxury' ? 'true' : 'false'; ?>">
+                                    <span class="bc-val2-tier-top">
+                                        <strong><?php echo bc_festive_e($tv['label']); ?></strong>
+                                        <span class="bc-val2-tier-off bc-val2-tier-off--<?php echo bc_festive_e($tv['badgeTone']); ?>"><?php echo bc_festive_e($tv['badge']); ?></span>
+                                    </span>
+                                    <span class="bc-val2-tier-price"><?php echo bc_festive_e($tv['price']); ?></span>
+                                </button>
+                            <?php endforeach; ?>
+                        </div>
+
+                        <div class="bc-val2-items" data-bc-val2-items="1">
+                            <?php foreach ($default_tier['items'] as $it): ?>
+                                <div class="bc-val2-item">
+                                    <span class="bc-val2-item-ico" aria-hidden="true"><?php echo $it['icon']; ?></span>
+                                    <div class="bc-val2-item-copy">
+                                        <div class="bc-val2-item-title"><?php echo bc_festive_e($it['title']); ?></div>
+                                        <div class="bc-val2-item-sub"><?php echo bc_festive_e($it['sub']); ?></div>
+                                    </div>
+                                    <div class="bc-val2-item-nums">
+                                        <strong><?php echo bc_festive_e($it['price']); ?></strong>
+                                        <span><?php echo bc_festive_e($it['was']); ?></span>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+
+                        <div class="bc-val2-footer">
+                            <div>
+                                <div class="bc-val2-foot-label">Bundle Total (<span data-bc-val2-save="1"><?php echo bc_festive_e($default_tier['save']); ?></span>)</div>
+                                <div class="bc-val2-foot-price">
+                                    <strong data-bc-val2-price="1"><?php echo bc_festive_e($default_tier['price']); ?></strong>
+                                    <del data-bc-val2-was="1"><?php echo bc_festive_e($default_tier['was']); ?></del>
+                                </div>
+                            </div>
+                            <div class="bc-val2-actions">
+                                <button type="button" class="bc-val2-btn-ghost" data-bc-val2-open-modal="customize">Customize</button>
+                                <button type="button" class="bc-val2-btn-cta" data-bc-val2-open-modal="claim">
+                                    Claim <span data-bc-val2-pct="1"><?php echo bc_festive_e($default_tier['pct']); ?></span> Discount &rarr;
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- RIGHT COLUMN: Interactive 3D Velvet & Gold Love Gift Hamper -->
+                    <div class="bc-val2-card bc-val2-card--right">
+                        <div class="bc-val2-card-head">
+                            <div>
+                                <div class="bc-val2-eyebrow-pink">Interactive Love Gift Hamper</div>
+                                <h2 class="bc-val2-pack-title" data-bc-val2-packname="1"><?php echo bc_festive_e($default_tier['name']); ?></h2>
+                            </div>
+                            <span class="bc-val2-instant-pill">Instant Naira Pack</span>
+                        </div>
+
+                        <div class="bc-val2-hamper-stage">
+                            <div class="bc-val2-hamper-aura" aria-hidden="true"></div>
+                            <div class="bc-val2-starburst" aria-hidden="true">
+                                <span>SAVE</span>
+                                <strong data-bc-val2-pct-badge="1"><?php echo bc_festive_e($default_tier['pct']); ?></strong>
+                                <span>OFF</span>
+                            </div>
+
+                            <!-- Peeking Service Voucher Cards -->
+                            <div class="bc-val2-peeks" data-bc-val2-peeks="1">
+                                <?php foreach ($default_tier['peeks'] as $pk_idx => $pk): ?>
+                                    <div class="bc-val2-peek bc-val2-peek--<?php echo $pk_idx + 1; ?> bc-val2-peek-tone--<?php echo bc_festive_e($pk['tone']); ?>">
+                                        <div class="bc-val2-peek-top">
+                                            <span><?php echo bc_festive_e($pk['tag']); ?></span>
+                                            <em><?php echo bc_festive_e($pk['off']); ?></em>
+                                        </div>
+                                        <strong><?php echo bc_festive_e($pk['title']); ?></strong>
+                                        <small><?php echo bc_festive_e($pk['sub']); ?></small>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+
+                            <!-- 3D Velvet & Gold-Trimmed Hamper Basket -->
+                            <div class="bc-val2-basket">
+                                <div class="bc-val2-basket-rim"></div>
+                                <div class="bc-val2-basket-ribbon-v"></div>
+                                <div class="bc-val2-basket-ribbon-h"></div>
+                                <div class="bc-val2-basket-bow" aria-hidden="true">
+                                    <span></span><span></span><i>♥</i>
+                                </div>
+                                <div class="bc-val2-hangtag">
+                                    <?php echo bc_festive_e($brand_upper); ?> LOVE HAMPER &hearts;
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="bc-val2-guarantees">
+                            <div><strong>100% Digital</strong><span>Delivered in Seconds</span></div>
+                            <div><strong>Naira Pricing</strong><span>Zero FX Hidden Fees</span></div>
+                            <div><strong>Love Card</strong><span>Custom Message</span></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Discounted Services Showcase Bar inside Hero Takeover -->
+                <div class="bc-val2-services-bar">
+                    <a href="/BillsAndAirtime.php" class="bc-val2-svc-chip">
+                        <span class="bc-val2-svc-tag">UP TO 30% OFF</span>
+                        <strong>Airtime &amp; Data Love Packs</strong>
+                        <span>MTN, Airtel, Glo, 9mobile</span>
+                    </a>
+                    <a href="/services/gift-cards.php" class="bc-val2-svc-chip">
+                        <span class="bc-val2-svc-tag">20% OFF FX FEE</span>
+                        <strong>Global Gift Cards</strong>
+                        <span>Apple, Amazon, Steam, Netflix</span>
+                    </a>
+                    <a href="/BillsAndAirtime.php" class="bc-val2-svc-chip">
+                        <span class="bc-val2-svc-tag">ZERO SERVICE FEE</span>
+                        <strong>Power &amp; Cable Bouquets</strong>
+                        <span>DStv, GOtv, PHCN, Startimes</span>
+                    </a>
+                    <a href="/web/Dashboard.php" class="bc-val2-svc-chip">
+                        <span class="bc-val2-svc-tag">FREE ISSUE</span>
+                        <strong>Valentine Virtual Cards</strong>
+                        <span>Instant USD &amp; Naira Spend</span>
+                    </a>
+                </div>
+
+                <?php if ($mode !== 'preview'): ?>
+                    <div class="bc-val-hud" role="toolbar" aria-label="Valentine Love Hamper Controls">
+                        <button type="button" class="bc-val-hud-btn" data-bc-val-action="glow">
+                            <span class="bc-val-hud-dot" aria-hidden="true"></span>
+                            <span>Glow: <strong data-bc-val-glow-label="1">Gentle Pulse</strong></span>
+                        </button>
+                        <button type="button" class="bc-val-hud-btn" data-bc-val-action="release">Release Balloons</button>
+                        <button type="button" class="bc-val-hud-btn" data-bc-val-action="dim" data-bc-val-dim-label="1">Dim</button>
+                        <button type="button" class="bc-val-hud-btn" data-bc-val-action="gust">Love Gust</button>
+                        <button type="button" class="bc-festive-close bc-val-hud-close" aria-label="Restore default hero" data-bc-festive-close="1">&times;</button>
+                    </div>
+                <?php endif; ?>
+
+                <!-- Interactive Send / Customize Love Hamper Modal -->
+                <div class="bc-val2-modal" data-bc-val2-modal="1" hidden>
+                    <div class="bc-val2-modal-backdrop" data-bc-val2-close-modal="1"></div>
+                    <div class="bc-val2-modal-card" role="dialog" aria-modal="true" aria-labelledby="bcVal2ModalTitle">
+                        <button type="button" class="bc-val2-modal-x" data-bc-val2-close-modal="1" aria-label="Close modal">&times;</button>
+                        <span class="bc-val2-badge">💝 Love Hamper Gift Pack</span>
+                        <h3 id="bcVal2ModalTitle" data-bc-val2-modal-title="1">Claim Cupid’s Luxury Love Hamper</h3>
+                        <p class="bc-val2-modal-sub">Lock in <strong data-bc-val2-modal-pct="1">30% OFF</strong> and send this digital Love Gift Pack straight to someone special.</p>
+                        <div class="bc-val2-modal-field">
+                            <label>Recipient Phone or Email</label>
+                            <input type="text" placeholder="e.g. 0803 123 4567 or lover@email.com" data-bc-val2-recipient="1">
+                        </div>
+                        <div class="bc-val2-modal-field">
+                            <label>Love Note</label>
+                            <textarea rows="2" placeholder="Happy Valentine’s Day! Enjoy data, streaming & a little treat on me ♥"></textarea>
+                        </div>
+                        <div class="bc-val2-modal-actions">
+                            <a href="/BillsAndAirtime.php" class="bc-val2-btn-cta">Continue to Instant Checkout &rarr;</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <?php
+        else:
+            // DESIGN 3: Live Split Vault & Shared Couple Pot + Love Gift Pack (Hero Section Takeover)
+            ?>
+            <div class="bc-val-ambient-glow bc-val-ambient-glow--violet" aria-hidden="true"></div>
+            <div class="bc-val3-shell">
+                <div class="bc-val3-hero-grid">
+                    <!-- LEFT COLUMN: Love Gift Pack + Shared Couple Pot Builder -->
+                    <div class="bc-val3-card bc-val3-card--left">
+                        <div class="bc-val3-head-row">
+                            <span class="bc-val3-live-pill"><i aria-hidden="true"></i> LIVE SPLIT VAULT &bull; COUPLE POT</span>
+                            <span class="bc-val3-season-tag">&hearts; Valentine &amp; Celebration Ready</span>
+                        </div>
+                        <h1 class="bc-val3-title">Pool funds together, unlock <span>instant bonus perks.</span></h1>
+
+                        <!-- FIRST FEATURE CARD: Valentine Love Gift Pack with Global Transfer 50% OFF -->
+                        <div class="bc-val3-giftpack">
+                            <div class="bc-val3-giftpack-top">
+                                <span class="bc-val3-gp-badge">🎁 Valentine Love Gift Pack &bull; Included with Pot</span>
+                                <span class="bc-val3-gp-discount">🌍 Global Transfer 50% OFF</span>
+                            </div>
+                            <div class="bc-val3-giftpack-body">
+                                <div class="bc-val3-gp-art" aria-hidden="true">
+                                    <svg viewBox="0 0 112 88" fill="none">
+                                        <rect x="14" y="34" width="60" height="44" rx="8" fill="#1e1b4b" stroke="#fb7185" stroke-width="1.6"/>
+                                        <rect x="10" y="25" width="68" height="14" rx="5" fill="#4c1d95" stroke="#f43f5e" stroke-width="1.5"/>
+                                        <rect x="40" y="25" width="8" height="53" fill="#fb7185"/>
+                                        <path d="M44,25 C34,10 18,14 22,25 Z" fill="#f43f5e"/>
+                                        <path d="M44,25 C54,10 70,14 66,25 Z" fill="#fb7185"/>
+                                        <g transform="rotate(8 86 38)">
+                                            <rect x="54" y="12" width="52" height="32" rx="7" fill="#be185d" stroke="#fde68a" stroke-width="1.4"/>
+                                            <text x="80" y="25" text-anchor="middle" fill="#fef08a" font-size="6.5" font-weight="800">FX TRANSFER</text>
+                                            <text x="80" y="36" text-anchor="middle" fill="#ffffff" font-size="8.5" font-weight="900">-50% OFF</text>
+                                        </g>
+                                    </svg>
+                                </div>
+                                <div class="bc-val3-gp-copy">
+                                    <strong>Love Gift Pack &amp; Discounted Services</strong>
+                                    <p>Every shared pot unlocks a curated pack with <em>50% off Global Transfers</em>, discounted Data + Airtime &amp; Digital Gift Cards.</p>
+                                    <div class="bc-val3-gp-chips">
+                                        <span>🌍 Global FX -50%</span>
+                                        <span>📶 Data + Airtime -25%</span>
+                                        <span>🎟️ Gift &amp; Love Card</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Interactive Naira Contribution Presets & Slider -->
+                        <div class="bc-val3-builder">
+                            <div class="bc-val3-builder-head">
+                                <span>Your Contribution</span>
+                                <strong data-bc-val3-user-amt="1">₦50,000</strong>
+                            </div>
+                            <div class="bc-val3-presets">
+                                <button type="button" class="bc-val3-preset" data-bc-val3-preset="10000">₦10,000</button>
+                                <button type="button" class="bc-val3-preset" data-bc-val3-preset="25000">₦25,000</button>
+                                <button type="button" class="bc-val3-preset is-active" data-bc-val3-preset="50000">₦50,000</button>
+                                <button type="button" class="bc-val3-preset" data-bc-val3-preset="100000">₦100,000</button>
+                            </div>
+                            <input type="range" class="bc-val3-slider" min="5000" max="250000" step="2500" value="50000" data-bc-val3-slider="1" aria-label="Contribution amount in Naira">
+
+                            <div class="bc-val3-modes">
+                                <button type="button" class="bc-val3-mode is-active" data-bc-val3-mode="50_50">50/50 Equal Split</button>
+                                <button type="button" class="bc-val3-mode" data-bc-val3-mode="70_30">70/30 Custom Split</button>
+                                <button type="button" class="bc-val3-mode" data-bc-val3-mode="surprise">Surprise Top-Up</button>
+                            </div>
+                        </div>
+
+                        <div class="bc-val3-ctas">
+                            <button type="button" class="bc-val3-btn-primary" data-bc-val3-open-modal="1">Create Shared Pot +</button>
+                            <button type="button" class="bc-val3-btn-ghost" data-bc-val3-switch="cards">Preview Dual Card</button>
+                        </div>
+                    </div>
+
+                    <!-- RIGHT COLUMN: Live Split Vault & Virtual Couple Cards -->
+                    <div class="bc-val3-card bc-val3-card--right">
+                        <div class="bc-val3-vault-head">
+                            <div>
+                                <span class="bc-val3-vault-label">Live Shared Pot</span>
+                                <h2 class="bc-val3-vault-title">Paris &amp; Date Night Vault</h2>
+                            </div>
+                            <div class="bc-val3-tabs">
+                                <button type="button" class="bc-val3-tab is-active" data-bc-val3-switch="pot">Shared Pot</button>
+                                <button type="button" class="bc-val3-tab" data-bc-val3-switch="cards">Virtual Cards</button>
+                            </div>
+                        </div>
+
+                        <!-- Live Funding Goal Meter -->
+                        <div class="bc-val3-meter-box">
+                            <div class="bc-val3-meter-nums">
+                                <div>
+                                    <span>Pooled + Auto Match</span>
+                                    <strong data-bc-val3-total="1">₦105,000</strong>
+                                </div>
+                                <div class="bc-val3-meter-right">
+                                    <span>Goal Target</span>
+                                    <strong data-bc-val3-goal="1">₦120,000 (88%)</strong>
+                                </div>
+                            </div>
+                            <div class="bc-val3-bar-track">
+                                <div class="bc-val3-bar-fill" data-bc-val3-bar="1" style="width:88%"></div>
+                            </div>
+                            <div class="bc-val3-match-note">
+                                <span data-bc-val3-match-label="1">+₦5,000 Auto-Match (+5%)</span>
+                                <span>50% FX Fee Off Active</span>
+                            </div>
+                        </div>
+
+                        <!-- Panel 1: Shared Pot Live Split -->
+                        <div class="bc-val3-panel" data-bc-val3-panel="pot">
+                            <div class="bc-val3-partners">
+                                <div class="bc-val3-partner">
+                                    <div class="bc-val3-avatar">YOU</div>
+                                    <div>
+                                        <strong>Your Share</strong>
+                                        <span data-bc-val3-host-share="1">₦50,000 (50%)</span>
+                                    </div>
+                                </div>
+                                <div class="bc-val3-partner">
+                                    <div class="bc-val3-avatar bc-val3-avatar--rose">&hearts;</div>
+                                    <div>
+                                        <strong>Partner Share</strong>
+                                        <span data-bc-val3-partner-share="1">₦50,000 (50%)</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="bc-val3-perks-grid">
+                                <div class="bc-val3-perk">
+                                    <span>Auto-Match</span>
+                                    <strong data-bc-val3-perk-match="1">+₦5,000</strong>
+                                </div>
+                                <div class="bc-val3-perk">
+                                    <span>Service Pack</span>
+                                    <strong>Up to 50% OFF</strong>
+                                </div>
+                                <div class="bc-val3-perk">
+                                    <span>Transfers</span>
+                                    <strong>Zero Local Fee</strong>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Panel 2: Dual Virtual Couple Cards -->
+                        <div class="bc-val3-panel" data-bc-val3-panel="cards" hidden>
+                            <div class="bc-val3-dual-cards">
+                                <div class="bc-val3-vcard bc-val3-vcard--host">
+                                    <div class="bc-val3-vcard-top">
+                                        <span><?php echo bc_festive_e($brand_upper); ?> SPLIT</span>
+                                        <em>Card 1/2</em>
+                                    </div>
+                                    <div class="bc-val3-vcard-num">•••• &bull;&bull;&bull;&bull; &bull;&bull;&bull;&bull; 4829</div>
+                                    <div class="bc-val3-vcard-foot">
+                                        <span>Host Share</span>
+                                        <strong data-bc-val3-card1-rule="1">50% Split Limit</strong>
+                                    </div>
+                                </div>
+                                <div class="bc-val3-vcard bc-val3-vcard--partner">
+                                    <div class="bc-val3-vcard-top">
+                                        <span>COUPLE LOVE PASS</span>
+                                        <em>Card 2/2</em>
+                                    </div>
+                                    <div class="bc-val3-vcard-num">•••• &bull;&bull;&bull;&bull; &bull;&bull;&bull;&bull; 9014</div>
+                                    <div class="bc-val3-vcard-foot">
+                                        <span>Partner Share</span>
+                                        <strong data-bc-val3-card2-rule="1">50% Split Limit</strong>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="bc-val3-sim-row">
+                            <button type="button" class="bc-val3-sim-btn" data-bc-val3-topup="1">&#9889; Simulate +₦5,000 Top-Up</button>
+                            <a href="/web/Dashboard.php" class="bc-val3-link">Open Wallet &rarr;</a>
+                            <?php if ($mode !== 'preview'): ?>
+                                <button type="button" class="bc-festive-close bc-val3-close" aria-label="Restore default hero" data-bc-festive-close="1">&times;</button>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Create Shared Split Vault Modal -->
+                <div class="bc-val2-modal" data-bc-val3-modal="1" hidden>
+                    <div class="bc-val2-modal-backdrop" data-bc-val3-close-modal="1"></div>
+                    <div class="bc-val2-modal-card" role="dialog" aria-modal="true" aria-labelledby="bcVal3ModalTitle">
+                        <button type="button" class="bc-val2-modal-x" data-bc-val3-close-modal="1" aria-label="Close modal">&times;</button>
+                        <span class="bc-val3-live-pill"><i aria-hidden="true"></i> LIVE SPLIT VAULT</span>
+                        <h3 id="bcVal3ModalTitle">Create Shared Couple Pot</h3>
+                        <p class="bc-val2-modal-sub">Lock in your <strong data-bc-val3-modal-total="1">₦105,000</strong> pooled vault &amp; unlock the Valentine Love Gift Pack (50% off Global Transfers).</p>
+                        <div class="bc-val2-modal-field">
+                            <label>Pot Name</label>
+                            <input type="text" value="Valentine Love &amp; Date Night Pot">
+                        </div>
+                        <div class="bc-val2-modal-field">
+                            <label>Partner Email or Handle</label>
+                            <input type="text" placeholder="partner@email.com">
+                        </div>
+                        <div class="bc-val2-modal-actions">
+                            <a href="/web/Dashboard.php" class="bc-val3-btn-primary">Launch Shared Vault in Dashboard &rarr;</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <?php
+        endif;
+        return ob_get_clean();
+    }
+}
+
 if (!function_exists('bc_festive_render_stage_markup')) {
     /**
      * Render the cinematic live-action stage markup for a given festival & design.
@@ -1745,6 +2342,11 @@ if (!function_exists('bc_festive_render_stage_markup')) {
             );
         }
 
+        $val_extra_attrs = '';
+        if ($slug === 'valentine' && in_array($design, array('design_2', 'design_3'), true) && $mode !== 'preview') {
+            $val_extra_attrs = ' data-bc-hero-takeover="1"';
+        }
+
         $style_vars = sprintf(
             '--bcf-c1:%s;--bcf-c2:%s;--bcf-c3:%s;',
             bc_festive_e($c1),
@@ -1755,7 +2357,7 @@ if (!function_exists('bc_festive_render_stage_markup')) {
         ob_start();
         if ($with_assets && !$assets_emitted) {
             $assets_emitted = true;
-            echo '<link rel="stylesheet" href="/asset/bc-festive-celebrations.css?v=4">' . "\n";
+            echo '<link rel="stylesheet" href="/asset/bc-festive-celebrations.css?v=5">' . "\n";
         }
         ?>
 <div class="bc-festive-stage bc-festive--<?php echo bc_festive_e($slug); ?> bc-festive--<?php echo bc_festive_e($design); ?> bc-festive-mode--<?php echo bc_festive_e($mode); ?>"
@@ -1764,7 +2366,7 @@ if (!function_exists('bc_festive_render_stage_markup')) {
      data-bc-particle="<?php echo bc_festive_e($particle); ?>"
      data-bc-c1="<?php echo bc_festive_e($c1); ?>"
      data-bc-c2="<?php echo bc_festive_e($c2); ?>"
-     data-bc-c3="<?php echo bc_festive_e($c3); ?>"<?php echo $ny_extra_attrs; ?>
+     data-bc-c3="<?php echo bc_festive_e($c3); ?>"<?php echo $ny_extra_attrs . $val_extra_attrs; ?>
      style="<?php echo $style_vars; ?>"
      role="region"
      aria-label="<?php echo bc_festive_e($festival['name']); ?>">
@@ -1774,6 +2376,8 @@ if (!function_exists('bc_festive_render_stage_markup')) {
         <?php echo bc_festive_render_christmas_layers($festival, $design, $mode); ?>
     <?php elseif ($slug === 'new_year'): ?>
         <?php echo bc_festive_render_new_year_layers($festival, $design, $mode, $ny_outgoing, $ny_incoming); ?>
+    <?php elseif ($slug === 'valentine'): ?>
+        <?php echo bc_festive_render_valentine_layers($festival, $design, $mode); ?>
     <?php else: ?>
         <?php if ($design === 'design_1'): ?>
             <div class="bc-festive-aurora" aria-hidden="true">
@@ -1839,7 +2443,7 @@ if (!function_exists('bc_festive_render_stage_markup')) {
             static $js_emitted = false;
             if (!$js_emitted) {
                 $js_emitted = true;
-                echo '<script src="/asset/bc-festive-celebrations.js?v=4" defer></script>' . "\n";
+                echo '<script src="/asset/bc-festive-celebrations.js?v=5" defer></script>' . "\n";
             }
         }
         return ob_get_clean();
@@ -2004,7 +2608,7 @@ if (!function_exists('bc_festive_render_control_page')) {
             $motif_svgs[$mk] = bc_festive_motif_svg($mk);
         }
         ?>
-        <link rel="stylesheet" href="../asset/bc-festive-celebrations.css?v=4">
+        <link rel="stylesheet" href="../asset/bc-festive-celebrations.css?v=5">
         <style>
             .bcf-admin-hero{background:linear-gradient(135deg,#0f172a,#1e293b);color:#fff;border-radius:20px;padding:24px;margin-bottom:20px;position:relative;overflow:hidden}
             .bcf-preview-shell{background:linear-gradient(160deg,#090d1f,#171336);border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:18px;margin-top:14px;overflow:hidden}
@@ -2204,8 +2808,13 @@ if (!function_exists('bc_festive_render_control_page')) {
             'design_2' => bc_festive_render_stage_markup($catalog['new_year'], 'design_2', 'preview', false),
             'design_3' => bc_festive_render_stage_markup($catalog['new_year'], 'design_3', 'preview', false),
         ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES); ?>;
+        window.BC_FESTIVE_VALENTINE_PREVIEWS = <?php echo json_encode(array(
+            'design_1' => bc_festive_render_stage_markup($catalog['valentine'], 'design_1', 'preview', false),
+            'design_2' => bc_festive_render_stage_markup($catalog['valentine'], 'design_2', 'preview', false),
+            'design_3' => bc_festive_render_stage_markup($catalog['valentine'], 'design_3', 'preview', false),
+        ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES); ?>;
         </script>
-        <script src="../asset/bc-festive-celebrations.js?v=4" defer></script>
+        <script src="../asset/bc-festive-celebrations.js?v=5" defer></script>
         <?php
     }
 }

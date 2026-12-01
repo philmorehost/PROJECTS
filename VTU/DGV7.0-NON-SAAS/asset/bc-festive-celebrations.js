@@ -1060,6 +1060,534 @@
         return api;
     }
 
+    function createValentineEngine(stage, design) {
+        var canvas = stage.querySelector('.bc-festive-canvas');
+        var isPreview = stage.classList.contains('bc-festive-mode--preview');
+        var isTakeover = !isPreview && stage.getAttribute('data-bc-hero-takeover') === '1';
+        var restoredHero = null;
+
+        // Hero Section Takeover for Valentine Design 2 (Love Gift Hamper) & Design 3 (Live Split Vault)
+        if (isTakeover) {
+            var targetHero = document.querySelector('section.t1-hero, section.hero#hero, section.t2-hero, section.t3-hero, section.pk-hero, section.hero-section#who');
+            if (targetHero && targetHero.parentNode) {
+                restoredHero = targetHero;
+                targetHero.parentNode.insertBefore(stage, targetHero);
+                stage.classList.remove('bc-festive-mode--overlay');
+                stage.classList.add('bc-valentine-hero-takeover');
+                targetHero.classList.add('bc-valentine-hero-replaced');
+                var navEl = document.querySelector('header, .pc-header, .t2-header, .t3-header, nav');
+                if (navEl && window.getComputedStyle) {
+                    var navPos = window.getComputedStyle(navEl).position;
+                    if (navPos === 'fixed') {
+                        stage.classList.add('bc-valentine-has-fixed-nav');
+                    }
+                }
+            }
+        }
+
+        var ctx = (canvas && canvas.getContext) ? canvas.getContext('2d') : null;
+        var width = 0;
+        var height = 0;
+        var petals = [];
+        var heartSparkles = [];
+        var risingBalloons = [];
+        var gustX = 0;
+        var rafId = 0;
+        var timerId = 0;
+        var destroyed = false;
+        var resizeObserver = null;
+        var glowModes = [
+            { label: 'Gentle Pulse', cls: '' },
+            { label: 'Radiant Love', cls: 'is-glow-radiant' },
+            { label: 'Soft Whisper', cls: 'is-glow-whisper' }
+        ];
+        var glowIdx = 0;
+
+        function isOverlayFixed() {
+            return stage.classList.contains('bc-festive-mode--overlay') && !stage.classList.contains('bc-valentine-hero-takeover');
+        }
+
+        function resize() {
+            if (!canvas || !ctx) return;
+            var rect = stage.getBoundingClientRect();
+            var nextW = isOverlayFixed()
+                ? Math.max(320, Math.floor(window.innerWidth || document.documentElement.clientWidth || rect.width || 1000))
+                : Math.max(320, Math.floor(rect.width || window.innerWidth || 1000));
+            var nextH = isOverlayFixed()
+                ? Math.max(240, Math.floor(window.innerHeight || document.documentElement.clientHeight || rect.height || 640))
+                : Math.max(260, Math.floor(rect.height || window.innerHeight || 620));
+            width = nextW;
+            height = nextH;
+            var dpr = Math.min(window.devicePixelRatio || 1, 2);
+            canvas.width = width * dpr;
+            canvas.height = height * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        function spawnPetal(randomY) {
+            var colors = ['#fb7185', '#f43f5e', '#ec4899', '#fda4af', '#fde68a'];
+            return {
+                x: Math.random() * Math.max(width, 320),
+                y: randomY ? Math.random() * Math.max(height, 260) : (height + 16),
+                vy: -(0.35 + Math.random() * 0.75),
+                vx: (Math.random() - 0.5) * 0.45,
+                size: 2.6 + Math.random() * 4.2,
+                phase: Math.random() * Math.PI * 2,
+                rot: Math.random() * Math.PI * 2,
+                vrot: (Math.random() - 0.5) * 0.025,
+                alpha: 0.35 + Math.random() * 0.45,
+                isHeart: Math.random() < 0.38,
+                color: colors[Math.floor(Math.random() * colors.length)]
+            };
+        }
+
+        function initPetals() {
+            petals = [];
+            var count = isPreview ? 28 : (width < 768 ? 34 : 58);
+            for (var i = 0; i < count; i++) {
+                petals.push(spawnPetal(true));
+            }
+        }
+
+        function drawMiniHeart(cx, cy, size) {
+            ctx.beginPath();
+            ctx.moveTo(cx, cy + size * 0.35);
+            ctx.bezierCurveTo(cx - size * 0.75, cy - size * 0.25, cx - size * 0.42, cy - size * 0.9, cx, cy - size * 0.38);
+            ctx.bezierCurveTo(cx + size * 0.42, cy - size * 0.9, cx + size * 0.75, cy - size * 0.25, cx, cy + size * 0.35);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        function spawnHeartSparkleBurst(clientX, clientY, spawnRing) {
+            if (!ctx || !canvas) return;
+            var rect = canvas.getBoundingClientRect();
+            var cx = (typeof clientX === 'number') ? (clientX - rect.left) : (width * 0.5);
+            var cy = (typeof clientY === 'number') ? (clientY - rect.top) : (height * 0.45);
+            var palette = ['#fb7185', '#f43f5e', '#ec4899', '#fde68a', '#ffffff'];
+            var total = 18;
+            for (var i = 0; i < total; i++) {
+                var ang = (Math.PI * 2 * i) / total + (Math.random() - 0.5) * 0.35;
+                var spd = 1.6 + Math.random() * 3.8;
+                heartSparkles.push({
+                    x: cx,
+                    y: cy,
+                    vx: Math.cos(ang) * spd,
+                    vy: Math.sin(ang) * spd - 0.9,
+                    size: 4 + Math.random() * 5.5,
+                    life: 1.0,
+                    decay: 0.018 + Math.random() * 0.015,
+                    isHeart: i % 3 !== 0,
+                    color: palette[i % palette.length]
+                });
+            }
+            if (spawnRing && !isPreview && typeof clientX === 'number' && typeof clientY === 'number' && document.body) {
+                var ring = document.createElement('span');
+                ring.className = 'bc-val-click-ring';
+                ring.style.left = clientX + 'px';
+                ring.style.top = clientY + 'px';
+                document.body.appendChild(ring);
+                window.setTimeout(function () {
+                    if (ring && ring.parentNode) ring.parentNode.removeChild(ring);
+                }, 680);
+            }
+        }
+
+        function launchBalloons() {
+            var colors = ['#e11d48', '#ec4899', '#fb7185', '#f59e0b'];
+            for (var i = 0; i < 9; i++) {
+                risingBalloons.push({
+                    x: width * (0.12 + Math.random() * 0.76),
+                    y: height + 30 + Math.random() * 60,
+                    vy: -(1.4 + Math.random() * 1.4),
+                    phase: Math.random() * Math.PI * 2,
+                    size: 16 + Math.random() * 12,
+                    color: colors[i % colors.length],
+                    alpha: 0.92
+                });
+            }
+        }
+
+        function scheduleNext() {
+            if (destroyed) return;
+            if (window.requestAnimationFrame) {
+                rafId = window.requestAnimationFrame(step);
+            } else {
+                timerId = window.setTimeout(step, 16);
+            }
+        }
+
+        function step() {
+            if (destroyed || !ctx) return;
+            ctx.clearRect(0, 0, width, height);
+            gustX *= 0.96;
+
+            for (var i = 0; i < petals.length; i++) {
+                var p = petals[i];
+                p.phase += 0.025;
+                p.x += p.vx + Math.sin(p.phase) * 0.45 + gustX * 0.35;
+                p.y += p.vy;
+                p.rot += p.vrot;
+                if (p.y < -20 || p.x < -30 || p.x > width + 30) {
+                    petals[i] = spawnPetal(false);
+                    continue;
+                }
+                ctx.save();
+                ctx.globalAlpha = p.alpha * (0.72 + 0.28 * Math.sin(p.phase));
+                ctx.fillStyle = p.color;
+                ctx.translate(p.x, p.y);
+                ctx.rotate(p.rot);
+                if (p.isHeart) {
+                    drawMiniHeart(0, 0, p.size * 1.6);
+                } else {
+                    ctx.beginPath();
+                    ctx.ellipse(0, 0, p.size * 1.25, p.size * 0.68, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+
+            for (var b = risingBalloons.length - 1; b >= 0; b--) {
+                var bl = risingBalloons[b];
+                bl.phase += 0.04;
+                bl.y += bl.vy;
+                bl.x += Math.sin(bl.phase) * 0.75 + gustX * 0.25;
+                if (bl.y < -60) {
+                    risingBalloons.splice(b, 1);
+                    continue;
+                }
+                ctx.save();
+                ctx.globalAlpha = bl.alpha;
+                ctx.strokeStyle = 'rgba(254, 205, 211, 0.65)';
+                ctx.lineWidth = 1.3;
+                ctx.beginPath();
+                ctx.moveTo(bl.x, bl.y + bl.size * 0.4);
+                ctx.quadraticCurveTo(bl.x - 5, bl.y + bl.size * 1.1, bl.x + 2, bl.y + bl.size * 1.8);
+                ctx.stroke();
+                ctx.fillStyle = bl.color;
+                drawMiniHeart(bl.x, bl.y, bl.size);
+                ctx.restore();
+            }
+
+            for (var s = heartSparkles.length - 1; s >= 0; s--) {
+                var sp = heartSparkles[s];
+                sp.x += sp.vx;
+                sp.y += sp.vy;
+                sp.vy += 0.045;
+                sp.life -= sp.decay;
+                if (sp.life <= 0) {
+                    heartSparkles.splice(s, 1);
+                    continue;
+                }
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, sp.life);
+                ctx.fillStyle = sp.color;
+                ctx.shadowColor = sp.color;
+                ctx.shadowBlur = 8;
+                if (sp.isHeart) {
+                    drawMiniHeart(sp.x, sp.y, sp.size);
+                } else {
+                    ctx.beginPath();
+                    ctx.arc(sp.x, sp.y, sp.size * 0.38, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+
+            scheduleNext();
+        }
+
+        // Click anywhere or on any button for Love Sparkles (Design 1 global + Design 2/3 stage)
+        function onGlobalSparkleClick(ev) {
+            if (destroyed) return;
+            var cx = (typeof ev.clientX === 'number' && ev.clientX > 0) ? ev.clientX : null;
+            var cy = (typeof ev.clientY === 'number' && ev.clientY > 0) ? ev.clientY : null;
+            if (cx === null && ev.target && ev.target.getBoundingClientRect) {
+                var r = ev.target.getBoundingClientRect();
+                cx = r.left + r.width * 0.5;
+                cy = r.top + r.height * 0.5;
+            }
+            spawnHeartSparkleBurst(cx, cy, true);
+        }
+
+        var sparkleTarget = (design === 'design_1' && !isPreview) ? document : stage;
+        sparkleTarget.addEventListener('pointerdown', onGlobalSparkleClick, true);
+
+        // Foil balloon click-to-burst & HUD actions
+        stage.querySelectorAll('[data-bc-val-balloon]').forEach(function (balloon) {
+            balloon.addEventListener('click', function (ev) {
+                ev.stopPropagation();
+                var r = balloon.getBoundingClientRect();
+                spawnHeartSparkleBurst(r.left + r.width * 0.5, r.top + r.height * 0.45, true);
+                balloon.classList.add('is-bursting');
+                window.setTimeout(function () {
+                    balloon.classList.remove('is-bursting');
+                }, 2600);
+            });
+        });
+
+        var glowLabelEl = stage.querySelector('[data-bc-val-glow-label]');
+        var dimLabelEl = stage.querySelector('[data-bc-val-dim-label]');
+        stage.querySelectorAll('[data-bc-val-action]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var act = btn.getAttribute('data-bc-val-action');
+                if (act === 'glow') {
+                    glowIdx = (glowIdx + 1) % glowModes.length;
+                    stage.classList.remove('is-glow-radiant', 'is-glow-whisper');
+                    if (glowModes[glowIdx].cls) stage.classList.add(glowModes[glowIdx].cls);
+                    if (glowLabelEl) glowLabelEl.textContent = glowModes[glowIdx].label;
+                } else if (act === 'release') {
+                    launchBalloons();
+                    spawnHeartSparkleBurst(width * 0.5, height * 0.6, false);
+                } else if (act === 'dim') {
+                    var dimmed = stage.classList.toggle('is-dimmed');
+                    if (dimLabelEl) dimLabelEl.textContent = dimmed ? 'Brighten' : 'Dim';
+                } else if (act === 'gust') {
+                    gustX = 6.5;
+                    spawnHeartSparkleBurst(width * 0.25, height * 0.45, false);
+                }
+            });
+        });
+
+        // DESIGN 2: Love Gift Hamper Tier Switcher & Modal
+        if (design === 'design_2') {
+            var val2Shell = stage.querySelector('[data-bc-val2-tiers]');
+            var tiersData = null;
+            if (val2Shell) {
+                try {
+                    tiersData = JSON.parse(val2Shell.getAttribute('data-bc-val2-tiers') || '{}');
+                } catch (e) { tiersData = null; }
+            }
+            var currentTierKey = 'luxury';
+            var tierBtns = stage.querySelectorAll('[data-bc-val2-tier]');
+            var itemsMount = stage.querySelector('[data-bc-val2-items]');
+            var peeksMount = stage.querySelector('[data-bc-val2-peeks]');
+            var priceEl = stage.querySelector('[data-bc-val2-price]');
+            var wasEl = stage.querySelector('[data-bc-val2-was]');
+            var saveEl = stage.querySelector('[data-bc-val2-save]');
+            var pctEl = stage.querySelector('[data-bc-val2-pct]');
+            var pctBadgeEl = stage.querySelector('[data-bc-val2-pct-badge]');
+            var packNameEl = stage.querySelector('[data-bc-val2-packname]');
+
+            function escH(s) {
+                return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            }
+
+            function selectTier(key) {
+                if (!tiersData || !tiersData[key]) return;
+                currentTierKey = key;
+                var t = tiersData[key];
+                tierBtns.forEach(function (b) {
+                    var active = b.getAttribute('data-bc-val2-tier') === key;
+                    b.classList.toggle('is-active', active);
+                    b.setAttribute('aria-selected', active ? 'true' : 'false');
+                });
+                if (priceEl) priceEl.textContent = t.price;
+                if (wasEl) wasEl.textContent = t.was;
+                if (saveEl) saveEl.textContent = t.save;
+                if (pctEl) pctEl.textContent = t.pct;
+                if (pctBadgeEl) pctBadgeEl.textContent = t.pct;
+                if (packNameEl) packNameEl.textContent = t.name;
+                if (itemsMount && Array.isArray(t.items)) {
+                    itemsMount.innerHTML = t.items.map(function (it) {
+                        return '<div class="bc-val2-item">' +
+                            '<span class="bc-val2-item-ico" aria-hidden="true">' + escH(it.icon) + '</span>' +
+                            '<div class="bc-val2-item-copy">' +
+                            '<div class="bc-val2-item-title">' + escH(it.title) + '</div>' +
+                            '<div class="bc-val2-item-sub">' + escH(it.sub) + '</div>' +
+                            '</div>' +
+                            '<div class="bc-val2-item-nums"><strong>' + escH(it.price) + '</strong><span>' + escH(it.was) + '</span></div>' +
+                            '</div>';
+                    }).join('');
+                }
+                if (peeksMount && Array.isArray(t.peeks)) {
+                    peeksMount.innerHTML = t.peeks.map(function (pk, idx) {
+                        return '<div class="bc-val2-peek bc-val2-peek--' + (idx + 1) + ' bc-val2-peek-tone--' + escH(pk.tone) + '">' +
+                            '<div class="bc-val2-peek-top"><span>' + escH(pk.tag) + '</span><em>' + escH(pk.off) + '</em></div>' +
+                            '<strong>' + escH(pk.title) + '</strong>' +
+                            '<small>' + escH(pk.sub) + '</small>' +
+                            '</div>';
+                    }).join('');
+                }
+            }
+
+            tierBtns.forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    selectTier(btn.getAttribute('data-bc-val2-tier'));
+                    var r = btn.getBoundingClientRect();
+                    spawnHeartSparkleBurst(r.left + r.width * 0.5, r.top + r.height * 0.5, true);
+                });
+            });
+
+            var modal2 = stage.querySelector('[data-bc-val2-modal]');
+            var modal2Title = stage.querySelector('[data-bc-val2-modal-title]');
+            var modal2Pct = stage.querySelector('[data-bc-val2-modal-pct]');
+            stage.querySelectorAll('[data-bc-val2-open-modal]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var t = (tiersData && tiersData[currentTierKey]) || null;
+                    if (t && modal2Title) modal2Title.textContent = 'Claim ' + t.name;
+                    if (t && modal2Pct) modal2Pct.textContent = t.pct + ' OFF';
+                    if (modal2) modal2.hidden = false;
+                });
+            });
+            stage.querySelectorAll('[data-bc-val2-close-modal]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    if (modal2) modal2.hidden = true;
+                });
+            });
+        }
+
+        // DESIGN 3: Live Split Vault & Couple Pot Interactive Wiring
+        if (design === 'design_3') {
+            var contrib = 50000;
+            var splitMode = '50_50';
+            var goalAmt = 120000;
+            var slider = stage.querySelector('[data-bc-val3-slider]');
+            var presetBtns = stage.querySelectorAll('[data-bc-val3-preset]');
+            var modeBtns = stage.querySelectorAll('[data-bc-val3-mode]');
+            var tabBtns = stage.querySelectorAll('[data-bc-val3-switch]');
+
+            function fmtNaira(n) {
+                return '₦' + Math.round(n).toLocaleString('en-US');
+            }
+
+            function updateVaultUI() {
+                var hostRatio = splitMode === '70_30' ? 0.7 : (splitMode === 'surprise' ? 0.8 : 0.5);
+                var partnerRatio = 1 - hostRatio;
+                var totalBase = splitMode === 'surprise' ? Math.round(contrib * 1.25) : Math.round(contrib / hostRatio);
+                var hostAmt = contrib;
+                var partnerAmt = Math.max(0, totalBase - hostAmt);
+                var matchAmt = Math.round(totalBase * 0.05);
+                var pooled = totalBase + matchAmt;
+                var pct = Math.min(100, Math.round((pooled / goalAmt) * 100));
+
+                var userAmtEl = stage.querySelector('[data-bc-val3-user-amt]');
+                var totalEl = stage.querySelector('[data-bc-val3-total]');
+                var goalEl = stage.querySelector('[data-bc-val3-goal]');
+                var barEl = stage.querySelector('[data-bc-val3-bar]');
+                var matchLabelEl = stage.querySelector('[data-bc-val3-match-label]');
+                var perkMatchEl = stage.querySelector('[data-bc-val3-perk-match]');
+                var hostShareEl = stage.querySelector('[data-bc-val3-host-share]');
+                var partnerShareEl = stage.querySelector('[data-bc-val3-partner-share]');
+                var c1RuleEl = stage.querySelector('[data-bc-val3-card1-rule]');
+                var c2RuleEl = stage.querySelector('[data-bc-val3-card2-rule]');
+                var modalTotalEl = stage.querySelector('[data-bc-val3-modal-total]');
+
+                if (userAmtEl) userAmtEl.textContent = fmtNaira(hostAmt);
+                if (totalEl) totalEl.textContent = fmtNaira(pooled);
+                if (goalEl) goalEl.textContent = fmtNaira(goalAmt) + ' (' + pct + '%)';
+                if (barEl) barEl.style.width = pct + '%';
+                if (matchLabelEl) matchLabelEl.textContent = '+' + fmtNaira(matchAmt) + ' Auto-Match (+5%)';
+                if (perkMatchEl) perkMatchEl.textContent = '+' + fmtNaira(matchAmt);
+                if (hostShareEl) hostShareEl.textContent = fmtNaira(hostAmt) + ' (' + Math.round(hostRatio * 100) + '%)';
+                if (partnerShareEl) partnerShareEl.textContent = fmtNaira(partnerAmt) + ' (' + Math.round(partnerRatio * 100) + '%)';
+                if (c1RuleEl) c1RuleEl.textContent = Math.round(hostRatio * 100) + '% Split Limit';
+                if (c2RuleEl) c2RuleEl.textContent = Math.round(partnerRatio * 100) + '% Split Limit';
+                if (modalTotalEl) modalTotalEl.textContent = fmtNaira(pooled);
+
+                presetBtns.forEach(function (b) {
+                    b.classList.toggle('is-active', Number(b.getAttribute('data-bc-val3-preset')) === contrib);
+                });
+                if (slider && Number(slider.value) !== contrib) {
+                    slider.value = String(Math.min(250000, Math.max(5000, contrib)));
+                }
+            }
+
+            presetBtns.forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    contrib = Number(btn.getAttribute('data-bc-val3-preset')) || 50000;
+                    updateVaultUI();
+                    var r = btn.getBoundingClientRect();
+                    spawnHeartSparkleBurst(r.left + r.width * 0.5, r.top + r.height * 0.5, true);
+                });
+            });
+
+            if (slider) {
+                slider.addEventListener('input', function () {
+                    contrib = Number(slider.value) || 50000;
+                    updateVaultUI();
+                });
+            }
+
+            modeBtns.forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    splitMode = btn.getAttribute('data-bc-val3-mode') || '50_50';
+                    modeBtns.forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+                    updateVaultUI();
+                });
+            });
+
+            function switchPanel(target) {
+                stage.querySelectorAll('[data-bc-val3-panel]').forEach(function (p) {
+                    p.hidden = (p.getAttribute('data-bc-val3-panel') !== target);
+                });
+                stage.querySelectorAll('.bc-val3-tab').forEach(function (t) {
+                    t.classList.toggle('is-active', t.getAttribute('data-bc-val3-switch') === target);
+                });
+            }
+
+            tabBtns.forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    switchPanel(btn.getAttribute('data-bc-val3-switch') || 'pot');
+                });
+            });
+
+            var topupBtn = stage.querySelector('[data-bc-val3-topup]');
+            if (topupBtn) {
+                topupBtn.addEventListener('click', function () {
+                    contrib = Math.min(250000, contrib + 5000);
+                    updateVaultUI();
+                    var r = topupBtn.getBoundingClientRect();
+                    spawnHeartSparkleBurst(r.left + r.width * 0.5, r.top + r.height * 0.3, true);
+                });
+            }
+
+            var modal3 = stage.querySelector('[data-bc-val3-modal]');
+            var openModal3 = stage.querySelector('[data-bc-val3-open-modal]');
+            if (openModal3 && modal3) {
+                openModal3.addEventListener('click', function () {
+                    modal3.hidden = false;
+                });
+            }
+            stage.querySelectorAll('[data-bc-val3-close-modal]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    if (modal3) modal3.hidden = true;
+                });
+            });
+
+            updateVaultUI();
+        }
+
+        resize();
+        initPetals();
+        if (typeof window.ResizeObserver === 'function') {
+            resizeObserver = new window.ResizeObserver(resize);
+            resizeObserver.observe(stage);
+        }
+        window.addEventListener('resize', resize);
+        window.addEventListener('load', resize);
+        step();
+
+        return {
+            burst: function () {
+                spawnHeartSparkleBurst(null, null, false);
+            },
+            restoreHero: function () {
+                if (restoredHero) {
+                    restoredHero.classList.remove('bc-valentine-hero-replaced');
+                }
+            },
+            destroy: function () {
+                destroyed = true;
+                if (rafId && window.cancelAnimationFrame) window.cancelAnimationFrame(rafId);
+                if (timerId) window.clearTimeout(timerId);
+                if (resizeObserver) resizeObserver.disconnect();
+                sparkleTarget.removeEventListener('pointerdown', onGlobalSparkleClick, true);
+                window.removeEventListener('resize', resize);
+                window.removeEventListener('load', resize);
+            }
+        };
+    }
+
     function createParticleEngine(stage) {
         var slug = stage.getAttribute('data-bc-festive') || '';
         var design = stage.getAttribute('data-bc-design') || 'design_1';
@@ -1070,6 +1598,9 @@
         }
         if (slug === 'new_year') {
             return createNewYearEngine(stage, design);
+        }
+        if (slug === 'valentine') {
+            return createValentineEngine(stage, design);
         }
         var canvas = stage.querySelector('.bc-festive-canvas');
         if (!canvas || !canvas.getContext || prefersReduced) return null;
@@ -1243,10 +1774,14 @@
             } catch (e) {}
         }
 
+        var engine = null;
         var closeBtn = stage.querySelector('[data-bc-festive-close]');
         if (closeBtn) {
             closeBtn.addEventListener('click', function () {
                 stage.classList.add('is-hidden');
+                if (engine && engine.restoreHero) {
+                    engine.restoreHero();
+                }
                 if (slug && window.sessionStorage) {
                     try {
                         window.sessionStorage.setItem('bc_festive_hide_' + slug, '1');
@@ -1255,7 +1790,8 @@
             });
         }
 
-        return createParticleEngine(stage);
+        engine = createParticleEngine(stage);
+        return engine;
     }
 
     function initAdminControlCenter() {
@@ -1297,10 +1833,13 @@
 
             var xmasPreviews = window.BC_FESTIVE_CHRISTMAS_PREVIEWS || {};
             var nyPreviews = window.BC_FESTIVE_NEW_YEAR_PREVIEWS || {};
+            var valPreviews = window.BC_FESTIVE_VALENTINE_PREVIEWS || {};
             if (slug === 'christmas' && xmasPreviews[design]) {
                 mount.innerHTML = xmasPreviews[design];
             } else if (slug === 'new_year' && nyPreviews[design]) {
                 mount.innerHTML = nyPreviews[design];
+            } else if (slug === 'valentine' && valPreviews[design]) {
+                mount.innerHTML = valPreviews[design];
             } else {
                 var c1 = (fest.palette && fest.palette[0]) || '#287BFF';
                 var c2 = (fest.palette && fest.palette[1]) || '#10B981';
