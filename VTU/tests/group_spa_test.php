@@ -57,9 +57,16 @@ foreach ($sample_pages as $gid => $targets) {
     }
 }
 
-// Standalone Dashboard should keep #pkQuickDock hidden
+// Dashboard also provides its own center-footer quick menu
 $_GET = array();
-gs_chk(bc_app_group_quick_nav('Dashboard.php', array()) === null, 'Dashboard.php does not activate a group dock');
+$dash_qn = bc_app_group_quick_nav('Dashboard.php', array('account_type' => 'personal', 'kyb_status' => 0));
+gs_chk(is_array($dash_qn) && ($dash_qn['group_id'] ?? '') === 'dashboard', 'Dashboard.php resolves dashboard quick_nav dock');
+gs_chk(($dash_qn['label'] ?? '') === 'Dashboard' && count($dash_qn['items'] ?? array()) >= 5, 'Dashboard quick_nav carries Dashboard label and section shortcuts');
+$_SERVER['PHP_SELF'] = '/web/Dashboard.php';
+ob_start();
+bc_app_foot(array('nonav' => false));
+$dash_foot = ob_get_clean();
+gs_chk(strpos($dash_foot, '<div class="pk-quickdock" id="pkQuickDock">') !== false && strpos($dash_foot, 'Dashboard Menu') !== false, 'Dashboard.php renders visible #pkQuickDock and Dashboard Menu popup');
 
 if ($fail > 0) {
     exit(1);

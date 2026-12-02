@@ -319,6 +319,57 @@ if (!function_exists('bc_app_group_quick_nav')) {
         $target_group = null;
         $g_param = isset($_GET['g']) ? (string)$_GET['g'] : '';
 
+        if ($active === 'Dashboard.php' || ($active === 'Hub.php' && $g_param === '')) {
+            $items = array(
+                array(
+                    'view'  => 'Dashboard.php',
+                    'label' => 'Dashboard Home',
+                    'sub'   => 'Balances & shortcuts',
+                    'icon'  => 'grid',
+                    'href'  => bc_app_url('Dashboard.php'),
+                ),
+            );
+            foreach ($menu as $group) {
+                if (empty($group['label'])) {
+                    foreach ((array)($group['items'] ?? array()) as $it) {
+                        if ((string)($it['href'] ?? '') === 'Dashboard.php') continue;
+                        if (!bc_app_item_visible($it, $user)) continue;
+                        $items[] = array(
+                            'view'  => (string)$it['href'],
+                            'label' => (string)$it['label'],
+                            'sub'   => 'Cards & printing',
+                            'icon'  => !empty($it['icon']) ? (string)$it['icon'] : 'circle',
+                            'href'  => bc_app_url((string)$it['href']),
+                        );
+                    }
+                    continue;
+                }
+                $has_visible = false;
+                foreach ((array)($group['items'] ?? array()) as $it) {
+                    if (bc_app_item_visible($it, $user)) {
+                        $has_visible = true;
+                        break;
+                    }
+                }
+                if (!$has_visible) continue;
+                $gid = (string)$group['id'];
+                $items[] = array(
+                    'view'  => 'Hub.php?g=' . $gid,
+                    'label' => (string)$group['label'],
+                    'sub'   => 'Open section',
+                    'icon'  => !empty($group['icon']) ? (string)$group['icon'] : 'grid',
+                    'href'  => bc_app_url('Hub.php?g=' . urlencode($gid)),
+                );
+            }
+            return array(
+                'group_id'    => 'dashboard',
+                'label'       => 'Dashboard',
+                'icon'        => 'grid',
+                'active_view' => ($active === 'Dashboard.php') ? 'Dashboard.php' : 'Hub.php',
+                'items'       => $items,
+            );
+        }
+
         if ($active === 'Hub.php' && $g_param !== '') {
             $target_group = bc_app_hub_group($g_param);
         } else {
@@ -2412,7 +2463,12 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
     var pageListeners = [];
     var navSeq = 0;
     var CACHE_TTL_MS = 30000;
-    var BLOCKED_FILES = { 'logout.php': 1, 'DeleteAccount.php': 1, 'Login.php': 1, 'VerifyOTP.php': 1, 'SecurityPIN.php': 1, 'Inactive.php': 1, 'Suspended.php': 1, 'LockoutResolution.php': 1, 'Error.php': 1 };
+    var BLOCKED_FILES = {
+        'logout.php': 1, 'DeleteAccount.php': 1, 'Login.php': 1, 'VerifyOTP.php': 1,
+        'SecurityPIN.php': 1, 'Inactive.php': 1, 'Suspended.php': 1, 'LockoutResolution.php': 1,
+        'Error.php': 1, 'export-transactions.php': 1, 'ViewBankReceipt.php': 1, 'ViewCard.php': 1,
+        'ViewElectric.php': 1, 'ViewDataBundleCard.php': 1, 'transaction-details.php': 1
+    };
 
     function cacheKey(urlStr) {
         try {
@@ -2442,6 +2498,7 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
             var f = fileOf(u.href);
             if (!f || BLOCKED_FILES[f]) return false;
             if (u.pathname.indexOf('/web/') === -1) return false;
+            if (/[?&](requery|delete|remove|logout|export|download|print|bc_mark_user_notifs)=/i.test(u.search)) return false;
             return true;
         } catch (e) {
             return false;
@@ -2556,8 +2613,14 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
     function collectGroupUrls() {
         var urls = [];
         var seen = {};
-        document.querySelectorAll('#pkQuickPop a.pk-quickpop__item, #pkAppWrap .pk-matrix a.pk-matrix__card').forEach(function (a) {
-            if (a.hasAttribute('data-pk-spa-go')) return;
+        var isPrinHub = !!document.querySelector('[data-pk-spa-root="printhub"]');
+        var selector = isPrinHub
+            ? '#pkAppSide a[href]'
+            : '#pkQuickPop a.pk-quickpop__item, #pkAppSide a[href], #pkAppWrap .pk-matrix a.pk-matrix__card, #pkAppWrap a.db-round, #pkAppWrap a.db-action, #pkAppWrap a.db-fund, #pkAppWrap a.svc-tile, #pkAppWrap .db-feature, #pkAppWrap a[href]';
+        document.querySelectorAll(selector).forEach(function (node) {
+            var a = (node.tagName === 'A') ? node : (node.closest ? node.closest('a[href]') : null);
+            if (!a) return;
+            if (a.hasAttribute('data-pk-spa-go') || a.hasAttribute('data-pk-logout') || a.hasAttribute('download')) return;
             var h = a.getAttribute('href');
             if (!isEligibleHref(h)) return;
             var key = cacheKey(h);
@@ -2569,10 +2632,9 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
     }
 
     function prefetchGroup() {
-        if (document.querySelector('[data-pk-spa-root="printhub"]')) return;
         var queue = collectGroupUrls();
         if (!queue.length) return;
-        var workers = 3;
+        var workers = 4;
         function next() {
             if (!queue.length) return;
             var u = queue.shift();
@@ -2614,11 +2676,13 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
             }
             var sc = scripts[idx];
             var src = sc.getAttribute('src');
+            var scType = (sc.getAttribute('type') || '').toLowerCase();
             if (src) {
                 var abs = new URL(src, window.location.href).href;
                 if (extCache.has(abs)) {
                     var elC = document.createElement('script');
-                    elC.text = extCache.get(abs);
+                    if (scType === 'module') elC.type = 'module';
+                    elC.text = (scType === 'module') ? extCache.get(abs) : normalizeTopLevelConstLet(extCache.get(abs));
                     document.body.appendChild(elC);
                     elC.remove();
                     return execOne(idx + 1);
@@ -2628,7 +2692,8 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
                     .then(function (code) {
                         extCache.set(abs, code);
                         var el = document.createElement('script');
-                        el.text = code;
+                        if (scType === 'module') el.type = 'module';
+                        el.text = (scType === 'module') ? code : normalizeTopLevelConstLet(code);
                         document.body.appendChild(el);
                         el.remove();
                     })
@@ -2840,12 +2905,25 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
             });
     }
 
-    // Intercept clicks inside footer pop-up, Hub matrix cards, and sidebar nav links
+    // Warm cache immediately on hover/touch for 0ms instant navigation
+    ['pointerenter', 'touchstart'].forEach(function (evName) {
+        document.addEventListener(evName, function (e) {
+            var a = e.target && e.target.closest ? e.target.closest('#pkQuickPop a[href], #pkAppWrap a[href], #pkAppSide a[href], #pkAppProfileMenu a[href], .bc-float-services a[href]') : null;
+            if (!a || a.hasAttribute('data-pk-spa-go') || a.hasAttribute('data-pk-logout') || a.hasAttribute('download')) return;
+            var h = a.getAttribute('href');
+            if (!isEligibleHref(h)) return;
+            var abs = new URL(h, window.location.href).href;
+            if (cacheKey(abs) === cacheKey(window.location.href)) return;
+            fetchPageHtml(abs, true).catch(function () {});
+        }, { capture: true, passive: true });
+    });
+
+    // Intercept clicks inside footer pop-up, Dashboard/Hub icons & cards, sidebar, profile menu, and float shortcuts
     document.addEventListener('click', function (e) {
         if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-        var link = e.target && e.target.closest ? e.target.closest('#pkQuickPop a.pk-quickpop__item, #pkAppWrap .pk-matrix a.pk-matrix__card, .pk-app__nav a.pk-app__glink') : null;
+        var link = e.target && e.target.closest ? e.target.closest('#pkQuickPop a[href], #pkAppWrap a[href], #pkAppSide a[href], #pkAppProfileMenu a[href], #pkAppNoticeMenu a[href], .bc-float-services a[href]') : null;
         if (!link) return;
-        if (link.hasAttribute('data-pk-spa-go') || link.hasAttribute('data-pk-logout') || link.hasAttribute('download')) return;
+        if (link.hasAttribute('data-pk-spa-go') || link.hasAttribute('data-pk-logout') || link.hasAttribute('download') || link.hasAttribute('data-bs-toggle') || link.hasAttribute('onclick')) return;
         if ((link.getAttribute('target') || '').toLowerCase() === '_blank') return;
         var href = link.getAttribute('href');
         if (!isEligibleHref(href)) return;
@@ -2862,7 +2940,7 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
     });
 
     window.addEventListener('popstate', function (e) {
-        if (document.querySelector('[data-pk-spa-root="printhub"]')) return;
+        if (e.state && e.state.view && document.querySelector('[data-pk-spa-root="printhub"]')) return;
         if (e.state && e.state.pkSpa && e.state.url && isEligibleHref(e.state.url)) {
             navigateSpa(e.state.url, false);
         }
