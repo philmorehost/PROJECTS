@@ -271,4 +271,19 @@ foreach ($editions as $ed) {
     sec_check_true("$ed begin-enrolment writes the backfilled columns", strpos($su, "SET totp_secret=?, two_factor_type='pending'") !== false);
 }
 
+// ── Force password + security PIN compliance & stop controls ──────────────
+sec_check_true('bc_clear_force_password_change defined', function_exists('bc_clear_force_password_change'));
+sec_check_true('bc_force_password_compliance_stats defined', function_exists('bc_force_password_compliance_stats'));
+foreach ($editions as $ed) {
+    $users = src($root, $ed, 'bc-admin/Users.php');
+    $ajax = src($root, $ed, 'bc-admin/ajax-users.php');
+    sec_check_true("$ed Users.php has single clear handler", strpos($users, 'clear-user-password-change') !== false);
+    sec_check_true("$ed Users.php has clear-all handler", strpos($users, 'clear-all-password-change') !== false);
+    sec_check_true("$ed Users.php calls bc_clear_force_password_change", strpos($users, 'bc_clear_force_password_change(') !== false);
+    sec_check_true("$ed Users.php displays compliance counters", strpos($users, 'stat-forced-complied') !== false && strpos($users, 'stat-forced-pending') !== false);
+    sec_check_true("$ed Users.php has pending/complied filters", strpos($users, 'pending_reset') !== false && strpos($users, 'complied_reset') !== false);
+    sec_check_true("$ed ajax-users.php exposes compliance stats", strpos($ajax, 'force_reset_complied') !== false && strpos($ajax, 'force_reset_pending') !== false);
+    sec_check_true("$ed ajax-users.php strips secret columns", strpos($ajax, "unset(\$row['password'], \$row['security_pin'], \$row['transaction_pin'], \$row['totp_secret'])") !== false);
+}
+
 echo "$count security29 checks passed\n";

@@ -15,16 +15,24 @@ $page = isset($_GET['page']) ? (int)$_GET['page'] : 1;
 $limit = 10;
 $offset = ($page - 1) * $limit;
 $search = isset($_GET['searchq']) ? mysqli_real_escape_string($connection_server, trim($_GET['searchq'])) : '';
-$status = isset($_GET['status']) ? mysqli_real_escape_string($connection_server, $_GET['status']) : '1';
+$status = isset($_GET['status']) ? trim($_GET['status']) : '1';
+if (!in_array($status, array('1', '2', '3', 'all', 'pending_reset', 'complied_reset'), true)) {
+    $status = '1';
+}
 
 $search_statement = "";
 if (!empty($search)) {
     $search_statement = " AND (u.email LIKE '%$search%' OR u.phone_number LIKE '%$search%' OR u.username LIKE '%$search%' OR u.firstname LIKE '%$search%' OR u.lastname LIKE '%$search%' OR u.othername LIKE '%$search%')";
 }
 
-$status_statement = " AND u.status='$status'";
 if ($status === 'all') {
     $status_statement = "";
+} elseif ($status === 'pending_reset') {
+    $status_statement = " AND COALESCE(u.force_password_change, 0)=1";
+} elseif ($status === 'complied_reset') {
+    $status_statement = " AND COALESCE(u.force_password_change, 0)=0 AND (COALESCE(u.security_pin, '') <> '' OR (u.transaction_pin IS NOT NULL AND u.transaction_pin <> 0))";
+} else {
+    $status_statement = " AND u.status='$status'";
 }
 
 // Get total for current view
@@ -64,11 +72,14 @@ while ($row = mysqli_fetch_assoc($result)) {
     // Sanitize fields for JS
     $row['username'] = $row['username'] ?? '';
     $row['api_key'] = $row['api_key'] ?? '';
+    $row['force_password_change'] = (int)($row['force_password_change'] ?? 0);
+    $row['pin_set'] = (!empty($row['security_pin']) || !empty($row['transaction_pin'])) ? 1 : 0;
+    unset($row['password'], $row['security_pin'], $row['transaction_pin'], $row['totp_secret']);
 
     $users[] = $row;
 }
 
-// Get global stats (Total, Active, Blocked, Deleted)
+// Get global stats (Total, Active, Blocked, Deleted) + forced password/PIN compliance stats
 $stats_q = mysqli_query($connection_server, "SELECT
     COUNT(*) as total,
     COALESCE(SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END), 0) as active,
@@ -76,6 +87,14 @@ $stats_q = mysqli_query($connection_server, "SELECT
     COALESCE(SUM(CASE WHEN status = 3 THEN 1 ELSE 0 END), 0) as deleted
     FROM sas_users WHERE vendor_id='$vid'");
 $stats = mysqli_fetch_assoc($stats_q);
+if (function_exists('bc_force_password_compliance_stats')) {
+    $compliance = bc_force_password_compliance_stats($vid);
+    $stats['force_reset_pending'] = $compliance['pending'];
+    $stats['force_reset_complied'] = $compliance['complied'];
+    $stats['force_reset_pin_ready'] = $compliance['pin_ready'];
+    $stats['force_reset_completed_audit'] = $compliance['completed_forced'];
+    $stats['force_reset_no_pin'] = $compliance['no_pin'];
+}
 
 echo json_encode([
     "status" => "success",
