@@ -82,7 +82,69 @@
     });
   }
 
-  window.BP = { toast, copyText, apiPost, apiGet, url, esc };
+  let activeSecurityPrompt = null;
+  function promptSecurity(method) {
+    if (activeSecurityPrompt) return activeSecurityPrompt;
+    const usesEmail = method === 'email';
+    activeSecurityPrompt = new Promise(function (resolve) {
+      const overlay = document.createElement('div');
+      overlay.id = 'bp-security-prompt';
+      overlay.className = 'bp-backdrop';
+      overlay.style.zIndex = '110';
+      overlay.innerHTML = '<div class="bp-modal" style="padding:22px;max-width:420px;">' +
+        '<h2 style="margin:0 0 8px;font-size:19px;">Confirm it is you</h2>' +
+        '<p class="bp-muted" style="font-size:13px;margin:0 0 14px;">Enter your PIN and a fresh ' + (usesEmail ? 'email' : 'authenticator') + ' code. The next five minutes of actions will be protected.</p>' +
+        '<div class="bp-card-compact bp-hidden bp-mb-4" role="alert" data-security-error style="color:#fca5a5;border-color:#ef4444;"></div>' +
+        '<form data-security-form autocomplete="off">' +
+        '<div class="bp-field"><label class="bp-label">Security PIN</label><input class="bp-input" name="security_pin" type="password" inputmode="numeric" pattern="[0-9]{6,12}" autocomplete="off" required></div>' +
+        '<div class="bp-field"><label class="bp-label">Six-digit ' + (usesEmail ? 'email' : 'authenticator') + ' code</label><input class="bp-input bp-mono" name="security_code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required></div>' +
+        (usesEmail ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm bp-mb-4" data-security-send>Send / resend email code</button>' : '') +
+        '<div class="bp-flex-gap"><button type="submit" class="bp-btn bp-btn-primary">Verify &amp; Continue</button><button type="button" class="bp-btn bp-btn-ghost" data-security-cancel>Cancel</button></div></form></div>';
+      document.body.appendChild(overlay);
+      const errBox = overlay.querySelector('[data-security-error]');
+      const showError = function (msg) { errBox.textContent = msg; errBox.classList.remove('bp-hidden'); };
+      const onKey = function (e) { if (e.key === 'Escape') { e.stopPropagation(); dismiss(false); } };
+      function dismiss(ok) { window.removeEventListener('keydown', onKey, true); overlay.remove(); resolve(ok); }
+      window.addEventListener('keydown', onKey, true);
+      overlay.querySelector('[data-security-cancel]').addEventListener('click', function () { dismiss(false); });
+      overlay.addEventListener('click', function (e) { if (e.target === overlay) dismiss(false); });
+      async function sendCode() {
+        const sendBtn = overlay.querySelector('[data-security-send]');
+        if (sendBtn) sendBtn.disabled = true;
+        try {
+          const data = await apiPost('api/security/code', { purpose: 'stepup' });
+          if (!data.ok) showError(data.error || 'Email could not be sent.');
+          else toast('A fresh code was sent to your email.');
+        } catch (_) { showError('Unable to contact the server.'); }
+        if (sendBtn) sendBtn.disabled = false;
+      }
+      if (usesEmail) {
+        overlay.querySelector('[data-security-send]').addEventListener('click', sendCode);
+        sendCode();
+      }
+      overlay.querySelector('[data-security-form]').addEventListener('submit', async function (e) {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const button = form.querySelector('button[type=submit]');
+        button.disabled = true;
+        try {
+          const data = await apiPost('api/security/unlock', {
+            security_pin: form.elements.security_pin.value,
+            security_code: form.elements.security_code.value
+          });
+          form.elements.security_pin.value = '';
+          form.elements.security_code.value = '';
+          if (data.ok) dismiss(true);
+          else showError(data.error || 'Incorrect PIN or code.');
+        } catch (_) { showError('Security verification could not be completed.'); }
+        button.disabled = false;
+      });
+      overlay.querySelector('[name=security_pin]').focus();
+    }).finally(function () { activeSecurityPrompt = null; });
+    return activeSecurityPrompt;
+  }
+
+  window.BP = { toast, copyText, apiPost, apiGet, url, esc, promptSecurity };
 
   /* ─────────────────────────── Global Copy & Multi-Language Code Tabs ─────────────────────────── */
   document.addEventListener('click', function (e) {
@@ -95,7 +157,8 @@
     const copyTargetBtn = e.target.closest('[data-copy-target]');
     if (copyTargetBtn) {
       const target = document.getElementById(copyTargetBtn.getAttribute('data-copy-target') || '');
-      if (target) copyText(target.value || target.textContent || '', 'Copied');
+      if (target && target.value) copyText(target.value, 'Credential');
+      else toast('Verify your PIN and code to reveal credentials first.', 'error');
       return;
     }
 
@@ -120,33 +183,6 @@
       });
     }
   });
-
-  // Live API Key Injection Toggle on /api-docs
-  const injectKeysBtn = document.getElementById('bp-docs-inject-keys');
-  if (injectKeysBtn) {
-    let injected = false;
-    injectKeysBtn.addEventListener('click', function () {
-      const liveKey = injectKeysBtn.getAttribute('data-live-key') || '';
-      const liveSec = injectKeysBtn.getAttribute('data-live-secret') || '';
-      if (!liveKey) return;
-
-      document.querySelectorAll('.bp-docs-code').forEach(function (codeEl) {
-        let txt = codeEl.textContent || '';
-        if (!injected) {
-          txt = txt.split('bp_live_YOUR_API_KEY').join(liveKey);
-          if (liveSec) txt = txt.split('whsec_YOUR_WEBHOOK_SECRET').join(liveSec);
-        } else {
-          txt = txt.split(liveKey).join('bp_live_YOUR_API_KEY');
-          if (liveSec) txt = txt.split(liveSec).join('whsec_YOUR_WEBHOOK_SECRET');
-        }
-        codeEl.textContent = txt;
-      });
-      injected = !injected;
-      const span = injectKeysBtn.querySelector('span');
-      if (span) span.textContent = injected ? 'Hide My Live Keys' : 'Insert My Live Keys';
-      toast(injected ? 'Live API credentials inserted into code examples!' : 'Placeholder keys restored.');
-    });
-  }
 
   /* ─────────────────────────── 1. Landing Page Live Blockchain Inspector ─────────────────────────── */
   const lookupForm = document.getElementById('bp-lookup-form');
@@ -208,6 +244,186 @@
     if (colorInput) colorInput.addEventListener('input', syncBrand);
   }
 
+  const installMfa = document.getElementById('bp-install-mfa-method');
+  if (installMfa) {
+    const form = document.getElementById('bp-install-admin-form');
+    const totpBox = document.getElementById('bp-install-totp');
+    const emailBox = document.getElementById('bp-install-email');
+    const sender = form && form.querySelector('[name="mail_from_address"]');
+    const syncFactor = function () {
+      const email = installMfa.value === 'email';
+      if (totpBox) totpBox.classList.toggle('bp-hidden', email);
+      if (emailBox) emailBox.classList.toggle('bp-hidden', !email);
+      if (sender) sender.required = true;
+    };
+    installMfa.addEventListener('change', syncFactor);
+    syncFactor();
+    const sendBtn = document.getElementById('bp-install-send-code');
+    if (sendBtn && form) {
+      sendBtn.addEventListener('click', async function (e) {
+        e.preventDefault();
+        const email = form.querySelector('[name="admin_email"]');
+        if (!email || !email.reportValidity() || !sender || !sender.reportValidity()) return;
+        sendBtn.disabled = true;
+        try {
+          const fd = new FormData(form);
+          fd.set('install_action', 'send_admin_code');
+          const res = await fetch(form.action, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Accept': 'application/json', 'X-CSRF-Token': CSRF },
+            body: fd
+          });
+          const data = await res.json();
+          toast(data.message || data.error || 'Unable to send email code.', data.ok ? undefined : 'error');
+        } catch (_) {
+          toast('Unable to contact installer. Please retry.', 'error');
+        } finally {
+          sendBtn.disabled = false;
+        }
+      });
+      form.addEventListener('submit', function (e) {
+        if (e.submitter === sendBtn) return;
+        const btn = form.querySelector('button[type=submit]:not([name=install_action])');
+        if (btn) { btn.disabled = true; btn.textContent = 'Creating secure admin…'; }
+      });
+    }
+  }
+
+  /* ─────────────────────────── Secure account enrollment + camera-only KYC/KYB ─────────────────────────── */
+  const enrollForm = document.getElementById('bp-enroll-form');
+  if (enrollForm) {
+    const method = document.getElementById('bp-enroll-method');
+    const totpBox = document.getElementById('bp-enroll-totp');
+    const emailBox = document.getElementById('bp-enroll-email');
+    const emailCode = document.getElementById('bp-enroll-email-code');
+    const totpCode = document.getElementById('bp-enroll-totp-code');
+    const requireEmail = enrollForm.dataset.requireEmail === '1';
+    const sync = function () {
+      const useTotp = method.value === 'totp';
+      totpBox.classList.toggle('bp-hidden', !useTotp);
+      emailBox.classList.toggle('bp-hidden', !requireEmail && useTotp);
+      totpCode.required = useTotp;
+      emailCode.required = requireEmail || !useTotp;
+    };
+    method.addEventListener('change', sync);
+    sync();
+    document.getElementById('bp-enroll-send-code').addEventListener('click', async function (e) {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      try {
+        const sender = enrollForm.querySelector('[name="mail_from_address"]');
+        if (sender && !sender.reportValidity()) { btn.disabled = false; return; }
+        const data = await apiPost('api/security/code', {
+          purpose: 'verify_email',
+          ...(sender ? { mail_from_address: sender.value.trim() } : {})
+        });
+        toast(data.ok ? 'Email code sent. Check your inbox.' : (data.error || 'Could not send the code.'), data.ok ? undefined : 'error');
+      } catch (_) { toast('Unable to reach the server.', 'error'); }
+      btn.disabled = false;
+    });
+  }
+
+  const kycForm = document.getElementById('bp-kyc-form');
+  if (kycForm) {
+    const entity = document.getElementById('bp-kyc-entity');
+    const businessBox = document.getElementById('bp-kyc-business');
+    const regNumber = kycForm.querySelector('[name=registration_number]');
+    const businessFile = kycForm.querySelector('[name=business_document]');
+    const syncBusiness = function () {
+      const isBusiness = entity.value === 'business';
+      businessBox.classList.toggle('bp-hidden', !isBusiness);
+      regNumber.required = isBusiness;
+      businessFile.required = isBusiness;
+    };
+    entity.addEventListener('change', syncBusiness);
+    syncBusiness();
+
+    const cameraBtn = document.getElementById('bp-kyc-camera');
+    const snapshotBtn = document.getElementById('bp-kyc-snapshot');
+    const video = document.getElementById('bp-kyc-video');
+    const preview = document.getElementById('bp-kyc-preview');
+    const cameraStatus = document.getElementById('bp-kyc-camera-status');
+    let stream = null;
+    let selfieBlob = null;
+    let previewUrl = null;
+    function stopCamera() {
+      if (stream) { stream.getTracks().forEach(function (track) { track.stop(); }); stream = null; }
+      video.srcObject = null;
+      video.classList.add('bp-hidden');
+      snapshotBtn.disabled = true;
+    }
+    window.addEventListener('pagehide', stopCamera);
+    cameraBtn.addEventListener('click', async function () {
+      if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        cameraStatus.textContent = 'Camera capture requires HTTPS and a browser with camera permission.';
+        toast(cameraStatus.textContent, 'error');
+        return;
+      }
+      stopCamera();
+      selfieBlob = null;
+      preview.classList.add('bp-hidden');
+      if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } });
+        video.srcObject = stream;
+        await video.play();
+        video.classList.remove('bp-hidden');
+        snapshotBtn.disabled = false;
+        cameraStatus.textContent = 'Camera on. Look at the lens and tap Take Selfie Snapshot.';
+      } catch (_) {
+        stopCamera(); // If video playback fails after permission, release the camera too.
+        cameraStatus.textContent = 'Camera access was denied or unavailable. Enable it in browser settings and retry.';
+        toast(cameraStatus.textContent, 'error');
+      }
+    });
+    snapshotBtn.addEventListener('click', function () {
+      if (!stream || !video.videoWidth || !video.videoHeight) return;
+      if (video.videoWidth < 160 || video.videoHeight < 160) {
+        toast('Camera resolution is too low for identity review (minimum 160 by 160).', 'error'); return;
+      }
+      snapshotBtn.disabled = true;
+      const canvas = document.createElement('canvas');
+      const ratio = Math.min(1, 1280 / video.videoWidth);
+      canvas.width = Math.round(video.videoWidth * ratio);
+      canvas.height = Math.round(video.videoHeight * ratio);
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(function (blob) {
+        if (!blob) { snapshotBtn.disabled = false; toast('Could not capture selfie. Try again.', 'error'); return; }
+        selfieBlob = blob;
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        previewUrl = URL.createObjectURL(blob);
+        preview.src = previewUrl;
+        preview.classList.remove('bp-hidden');
+        cameraStatus.textContent = 'Fresh selfie captured from your camera. You can retake it before submitting.';
+        stopCamera();
+      }, 'image/jpeg', 0.88);
+    });
+    kycForm.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      if (!selfieBlob) { toast('Turn on the camera and take a live selfie snapshot first.', 'error'); return; }
+      const idFile = kycForm.querySelector('[name=identity_document]').files[0];
+      if ((idFile && idFile.size > 5242880) || selfieBlob.size > 5242880 || (businessFile.files[0] && businessFile.files[0].size > 5242880)) {
+        toast('Each document must be at most 5 MB.', 'error'); return;
+      }
+      const submit = kycForm.querySelector('button[type=submit]');
+      submit.disabled = true;
+      async function upload() {
+        const body = new FormData(kycForm);
+        body.set('selfie', selfieBlob, 'camera-selfie.jpg');
+        const response = await fetch(kycForm.action, { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-CSRF-Token': CSRF }, body });
+        return response.json();
+      }
+      try {
+        let data = await upload();
+        if (data.security_required && await promptSecurity(kycForm.dataset.mfaMethod)) data = await upload();
+        if (data.ok) { toast('Identity submitted. Awaiting admin review.'); window.location.reload(); }
+        else toast(data.error || 'Could not submit identity documents.', 'error');
+      } catch (_) { toast('Identity submission failed. Check your connection and retry.', 'error'); }
+      submit.disabled = false;
+    });
+  }
+
   /* ─────────────────────────── 3. Live Buyer Checkout Blockchain Watcher ─────────────────────────── */
   if (window.BP_CHECKOUT) {
     initCheckoutWatcher(window.BP_CHECKOUT);
@@ -240,6 +456,16 @@
       const txBox = document.getElementById('bp-checkout-tx');
       const expLink = document.getElementById('bp-checkout-explorer-link');
       const swBox = document.getElementById('bp-checkout-coin-switcher');
+      const reviewBox = document.getElementById('bp-checkout-manual-review');
+      if (reviewBox) {
+        reviewBox.classList.toggle('bp-hidden', !inv.manual_review || currentStatus === 'confirmed');
+        const title = document.getElementById('bp-checkout-review-title');
+        const text = document.getElementById('bp-checkout-review-text');
+        if (title) title.textContent = inv.is_prefund ? 'Manual treasury verification' : 'Manual merchant payment verification';
+        if (text) text.textContent = inv.is_prefund
+          ? 'After sending, share the invoice ID and your transaction hash with the administrator. Your balance will be credited only after on-chain review.'
+          : 'Share the invoice ID and transaction hash with the merchant. Do not assume your order is paid until the merchant confirms it.';
+      }
       if (swBox && currentStatus !== 'pending') {
         swBox.classList.add('bp-hidden');
       }
@@ -274,7 +500,7 @@
       if (prev !== currentStatus) {
         if (currentStatus === 'detected') toast('Incoming transaction detected in mempool!');
         if (currentStatus === 'confirmed') {
-          toast('Payment confirmed on-chain!');
+          toast('Payment confirmed!');
           const qrArea = document.getElementById('bp-checkout-pay-box');
           const doneArea = document.getElementById('bp-checkout-done-box');
           if (qrArea && doneArea) {
@@ -294,7 +520,7 @@
         const before = currentStatus;
         applyCheckoutStatus(res.invoice);
         if (showFeedback && before === res.invoice.status && res.invoice.status === 'pending') {
-          toast('Checked live blockchain — awaiting incoming transaction.');
+          toast(res.invoice.manual_review ? 'Manual review pending. Share the transaction hash with the merchant or administrator.' : 'Checked live blockchain — awaiting incoming transaction.');
         }
       }
     }
@@ -354,6 +580,7 @@
         if (expLink && inv.explorer_url) expLink.setAttribute('href', inv.explorer_url);
         const qrWrap = document.getElementById('bp-checkout-qr-wrap');
         if (qrWrap && inv.qr_svg) qrWrap.innerHTML = inv.qr_svg;
+        applyCheckoutStatus(inv);
         toast('Switched payment network to ' + inv.currency);
       });
     });
@@ -427,9 +654,23 @@
     }
 
     async function runAction(action, payload, onSuccess) {
-      const res = await apiPost('api/spa', Object.assign({ action: action }, payload || {}));
+      const request = function () { return apiPost('api/spa', Object.assign({ action: action }, payload || {})); };
+      let res;
+      try {
+        res = await request();
+        if (res.security_required) {
+          if (!await promptSecurity(res.method || (state.security && state.security.method))) {
+            return { ok: false, error: 'Security confirmation canceled.' };
+          }
+          res = await request(); // retry once only, after server-side PIN + OTP validation
+        }
+      } catch (_) {
+        toast('Unable to reach the server. Try again.', 'error');
+        return { ok: false, error: 'Network error.' };
+      }
       if (!res.ok) {
-        toast(res.error || 'Action could not be completed.', 'error');
+        if (res.redirect) window.location.href = res.redirect;
+        else toast(res.error || 'Action could not be completed.', 'error');
         return res;
       }
       if (res.message) toast(res.message);
@@ -451,8 +692,51 @@
       return res;
     }
 
+    let credentialTimer = null;
+    let kycTimer = null;
+    function hideCredentials() {
+      if (credentialTimer) clearTimeout(credentialTimer);
+      credentialTimer = null;
+      ['bp-api-key-inp', 'bp-wh-sec-inp'].forEach(function (id) {
+        const field = document.getElementById(id);
+        if (field) { field.value = ''; field.type = 'password'; }
+      });
+    }
+    function showCredentials(data) {
+      const key = document.getElementById('bp-api-key-inp');
+      const secret = document.getElementById('bp-wh-sec-inp');
+      if (!key || !secret || !data.api_key || document.hidden) return;
+      key.type = 'text';
+      secret.type = 'text';
+      key.value = data.api_key;
+      secret.value = data.webhook_secret || '';
+      if (credentialTimer) clearTimeout(credentialTimer);
+      credentialTimer = setTimeout(hideCredentials, 120000);
+      toast('Credentials visible for two minutes. Store them securely.');
+    }
+    function scheduleSensitiveExpiry() {
+      if (kycTimer) clearTimeout(kycTimer);
+      const until = Number(state.security && state.security.unlocked_until || 0);
+      if (until <= 0 || !state.admin) return;
+      const remainingMs = until * 1000 - Date.now();
+      if (remainingMs <= 0) {
+        state.admin.kyc_submissions = [];
+        state.admin.manual_payments = [];
+        state.security.unlocked_until = 0;
+        return;
+      }
+      kycTimer = setTimeout(function () {
+        state.admin.kyc_submissions = [];
+        state.admin.manual_payments = [];
+        state.security.unlocked_until = 0;
+        renderAdmin();
+      }, remainingMs);
+    }
+    document.addEventListener('visibilitychange', function () { if (document.hidden) hideCredentials(); });
+    window.addEventListener('pagehide', hideCredentials);
+
     function statusBadge(st) {
-      if (st === 'confirmed' || st === 'active') return '<span class="bp-badge bp-badge-success">' + esc(st) + '</span>';
+      if (st === 'confirmed' || st === 'active' || st === 'approved') return '<span class="bp-badge bp-badge-success">' + esc(st) + '</span>';
       if (st === 'detected') return '<span class="bp-badge bp-badge-info">detected (0-conf)</span>';
       if (st === 'pending') return '<span class="bp-badge bp-badge-warn">pending</span>';
       return '<span class="bp-badge bp-badge-danger">' + esc(st) + '</span>';
@@ -478,13 +762,6 @@
       document.querySelectorAll('[data-bind="wallets_count"]').forEach(function (el) {
         el.textContent = String(state.kpis ? state.kpis.wallets_count : 0);
       });
-      document.querySelectorAll('[data-bind="api_key"]').forEach(function (el) {
-        el.value = state.user.api_key || '';
-      });
-      document.querySelectorAll('[data-bind="webhook_secret"]').forEach(function (el) {
-        el.value = state.user.webhook_secret || '';
-      });
-
       const invHtml = (state.invoices || []).length === 0
         ? '<tr><td colspan="5" class="bp-muted">No invoices yet. Click <strong>New Invoice</strong> or use the REST API to accept crypto.</td></tr>'
         : state.invoices.map(function (inv) {
@@ -572,6 +849,7 @@
       }
 
       if (state.admin) {
+        scheduleSensitiveExpiry();
         renderAdmin();
       }
     }
@@ -598,6 +876,40 @@
             (m.role !== 'admin' ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-adm-status="' + m.status + '" data-adm-next="' + nextSt + '" data-adm-uid="' + m.id + '">' + btnLabel + '</button>' : '') +
             '</td></tr>';
         }).join('');
+      }
+
+      const reviewBody = document.getElementById('bp-admin-manual-payments-tbody');
+      if (reviewBody) {
+        const rows = adm.manual_payments || [];
+        reviewBody.innerHTML = rows.length === 0
+          ? '<tr><td colspan="4" class="bp-muted">No payments await review. Verify security to load or refresh.</td></tr>'
+          : rows.map(function (r) {
+            return '<tr><td><strong>' + esc(r.name) + '</strong><div class="bp-subtle">' + esc(r.email) + '</div><code>' + esc(r.invoice_id) + '</code>' +
+              '<div class="bp-subtle">' + (r.is_prefund ? 'Merchant top-up · credit balance' : 'Buyer checkout · confirm order') + '</div></td>' +
+              '<td>' + esc(r.crypto_amount) + ' ' + esc(r.currency) + '<div class="bp-subtle">' + esc(r.fiat_amount) + ' ' + esc(r.fiat_currency) + ' · ' + esc(r.status) + '</div></td>' +
+              '<td><code style="word-break:break-all;">' + esc(r.deposit_address) + '</code><br><a target="_blank" rel="noopener noreferrer" href="' + esc(r.explorer_url) + '">Inspect address on explorer</a></td>' +
+              '<td><button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-manual-payment-id="' + esc(r.invoice_id) + '">Enter transaction hash</button></td></tr>';
+          }).join('');
+      }
+
+      const kycTbody = document.getElementById('bp-admin-kyc-tbody');
+      if (kycTbody) {
+        const rows = adm.kyc_submissions || [];
+        kycTbody.innerHTML = rows.length === 0
+          ? '<tr><td colspan="5" class="bp-muted">No submissions visible. Verify security to load or refresh the list.</td></tr>'
+          : rows.map(function (r) {
+            const uid = Number(r.user_id);
+            const pending = r.status === 'pending';
+            return '<tr><td><strong>' + esc(r.name) + '</strong><div class="bp-subtle">' + esc(r.email) + '</div></td>' +
+              '<td>' + esc(r.entity_type) + ' · ' + esc(r.document_type) + '<div class="bp-subtle">' + esc(r.legal_name) +
+              (r.registration_number ? ' · Reg. ' + esc(r.registration_number) : '') + '</div></td>' +
+              '<td><button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-kyc-file="' + uid + ':id">ID</button>' +
+              '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-kyc-file="' + uid + ':selfie">Selfie</button>' +
+              (r.entity_type === 'business' ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-kyc-file="' + uid + ':business">Registration</button>' : '') + '</td>' +
+              '<td>' + statusBadge(r.status) + '</td>' +
+              '<td>' + (pending ? '<button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-kyc-uid="' + uid + '" data-kyc-decision="approved">Approve</button> ' +
+              '<button type="button" class="bp-btn bp-btn-danger bp-btn-sm" data-kyc-uid="' + uid + '" data-kyc-decision="rejected">Reject</button>' : esc(r.review_note || '—')) + '</td></tr>';
+          }).join('');
       }
 
       const secTbody = document.getElementById('bp-admin-seclogs-tbody');
@@ -673,6 +985,70 @@
     });
 
     document.addEventListener('click', async function (e) {
+      const manualButton = e.target.closest('[data-manual-payment-id]');
+      if (manualButton) {
+        const invoiceId = manualButton.getAttribute('data-manual-payment-id') || '';
+        const row = (state.admin && state.admin.manual_payments || []).find(function (r) { return r.invoice_id === invoiceId; });
+        if (!row || !/^(?:TOPUP-[A-F0-9]{10}|INV-[A-F0-9]{12})$/.test(invoiceId)) return;
+        let txHash = manualButton.dataset.manualHash;
+        if (!txHash) {
+          const answer = window.prompt('Enter the transaction hash. You must inspect the exact transaction on the correct chain before confirming:');
+          if (answer === null) return;
+          txHash = answer.trim();
+          if (!/^(?:0x)?[a-fA-F0-9]{64}$/.test(txHash)) {
+            toast('Enter the full 64-digit on-chain transaction hash.', 'error'); return;
+          }
+          const base = ({ BTC: 'https://mempool.space/tx/', LTC: 'https://litecoinspace.org/tx/',
+            BCH: 'https://blockchair.com/bitcoin-cash/transaction/', ETH: 'https://etherscan.io/tx/',
+            'USDT-ERC20': 'https://etherscan.io/tx/', 'USDT-TRC20': 'https://tronscan.org/#/transaction/' })[row.currency];
+          if (!base) return;
+          const link = document.createElement('a');
+          link.href = base + encodeURIComponent(txHash);
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = 'Inspect this transaction';
+          link.style.display = 'block';
+          link.style.marginTop = '8px';
+          manualButton.parentNode.appendChild(link);
+          manualButton.dataset.manualHash = txHash;
+          manualButton.textContent = 'Approve after inspection';
+          toast('Open the transaction link, compare its chain, token, recipient, amount, timestamp and confirmations, then approve.');
+          return;
+        }
+        const confirmation = 'I independently checked ' + txHash + ' on the ' + row.currency + ' chain, including the token, destination ' +
+          row.deposit_address + ', amount ' + row.crypto_amount + ', timestamp and confirmations. ' +
+          (row.is_prefund ? 'Credit the merchant balance?' : 'Confirm this buyer checkout?');
+        if (!window.confirm(confirmation)) return;
+        await runAction(row.is_prefund ? 'admin.manual_topup_confirm' : 'admin.manual_invoice_confirm',
+          { invoice_id: invoiceId, tx_hash: txHash, confirmed_review: 1 });
+        return;
+      }
+      const kycFile = e.target.closest('[data-kyc-file]');
+      if (kycFile) {
+        const parts = (kycFile.getAttribute('data-kyc-file') || '').split(':');
+        if (!/^[0-9]+$/.test(parts[0]) || !['id', 'selfie', 'business'].includes(parts[1])) return;
+        if (!state.security || Number(state.security.unlocked_until || 0) <= Date.now() / 1000) {
+          if (!await promptSecurity(state.security && state.security.method)) return;
+          await runAction('refresh', {});
+        }
+        window.location.href = url('kyc/file/' + parts[0] + '/' + parts[1]);
+        return;
+      }
+      const kycDecision = e.target.closest('[data-kyc-decision]');
+      if (kycDecision) {
+        const decision = kycDecision.getAttribute('data-kyc-decision');
+        const uid = Number(kycDecision.getAttribute('data-kyc-uid'));
+        if (!uid || !['approved', 'rejected'].includes(decision)) return;
+        let reason = '';
+        if (decision === 'rejected') {
+          const entered = window.prompt('Reason for rejection (shown to the merchant):');
+          if (entered === null) return;
+          reason = entered.trim();
+          if (reason.length < 5) { toast('Provide a clear rejection reason.', 'error'); return; }
+        } else if (!window.confirm('Have you reviewed the government ID and camera selfie for this merchant?')) return;
+        await runAction('admin.kyc_review', { user_id: uid, decision: decision, reason: reason });
+        return;
+      }
       const wToggle = e.target.closest('[data-wallet-toggle]');
       if (wToggle) {
         await runAction('wallet.toggle', { wallet_id: Number(wToggle.getAttribute('data-wallet-toggle')) });
@@ -695,11 +1071,6 @@
       if (cAct) {
         const code = cAct.getAttribute('data-country-code');
         const act = cAct.getAttribute('data-country-act');
-        if (countriesCache) {
-          const item = countriesCache.find(function (x) { return x.country_code === code; });
-          if (item) item.action = act;
-          renderCountries();
-        }
         await runAction('admin.country_rule', { country_code: code, action: act });
         return;
       }
@@ -826,10 +1197,24 @@
       document.querySelectorAll('.bp-backdrop').forEach(function (b) { b.classList.add('bp-hidden'); });
     });
 
+    document.querySelectorAll('[data-unlock-admin-private]').forEach(function (btn) {
+      btn.addEventListener('click', async function () {
+        if (Number(state.security && state.security.unlocked_until || 0) > Date.now() / 1000
+            || await promptSecurity(state.security && state.security.method)) await runAction('refresh', {});
+      });
+    });
+    const revealBtn = document.getElementById('bp-btn-reveal-api');
+    if (revealBtn) {
+      revealBtn.addEventListener('click', function () {
+        runAction('profile.credentials', {}, showCredentials);
+      });
+    }
     const regenBtn = document.getElementById('bp-btn-regen-apikey');
     if (regenBtn) {
-      regenBtn.addEventListener('click', async function () {
-        await runAction('profile.update', { regenerate_api_key: 1 });
+      regenBtn.addEventListener('click', function () {
+        if (window.confirm('Rotate the API key and webhook secret? Existing plugins will stop working until you update their credentials.')) {
+          runAction('profile.update', { regenerate_api_key: 1 }, showCredentials);
+        }
       });
     }
 
@@ -866,14 +1251,15 @@
       const baseCmds = [
         { label: 'Create New Invoice', hint: 'Action', run: function () { document.getElementById('bp-modal-new-invoice').classList.remove('bp-hidden'); } },
         { label: 'Connect Wallet (xPub / Address)', hint: 'Action', run: function () { document.getElementById('bp-modal-add-wallet').classList.remove('bp-hidden'); } },
-        { label: 'Open API Documentation (7 Languages)', hint: 'Docs', run: function () { window.location.href = url('api-docs'); } },
+        { label: 'Open API Documentation', hint: 'Docs', run: function () { window.location.href = url('api-docs'); } },
+        { label: 'View Pricing & Fees', hint: 'Guide', run: function () { window.location.href = url('pricing'); } },
         { label: 'Go to Overview', hint: 'Tab', run: function () { setTab('overview'); } },
         { label: 'Go to Invoices', hint: 'Tab', run: function () { setTab('invoices'); } },
         { label: 'Go to Wallets (xPub)', hint: 'Tab', run: function () { setTab('wallets'); } },
         { label: 'Go to Payment Links', hint: 'Tab', run: function () { setTab('links'); } },
         { label: 'Top Up Prefund Credit (Payhub / Crypto)', hint: 'Tab', run: function () { setTab('prefund'); } },
         { label: 'API Keys & Webhooks', hint: 'Tab', run: function () { setTab('api'); } },
-        { label: 'Copy Live Merchant API Key', hint: 'Copy', run: function () { copyText(state.user.api_key || '', 'API Key'); } },
+        { label: 'Reveal Live Merchant API Key', hint: 'Secure', run: function () { setTab('api'); runAction('profile.credentials', {}, showCredentials); } },
         { label: 'Account & Alert Settings', hint: 'Tab', run: function () { setTab('settings'); } }
       ];
       if (state.admin) {

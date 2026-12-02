@@ -44,8 +44,16 @@ final class LicenseService
         $domain = explode('/', $domain)[0];
         $domain = explode('?', $domain)[0];
         $domain = preg_replace('/:\d+$/', '', $domain) ?? $domain;
-        $domain = rtrim($domain, '.');
-        return preg_replace('/^www\./', '', $domain) ?? $domain;
+        $domain = preg_replace('/^www\./', '', rtrim($domain, '.')) ?? $domain;
+        // A licensed domain is also used for canonical callback URLs. Never persist a
+        // Host/header value containing userinfo, ports, control characters or URL syntax.
+        if (strlen($domain) > 253 || $domain === '' || !preg_match(
+            '/\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\z/D',
+            $domain
+        )) {
+            return '';
+        }
+        return $domain;
     }
 
     /**
@@ -99,6 +107,13 @@ final class LicenseService
         }
 
         $endpoint = trim((string) Env::get('LICENSE_API_URL', self::ENDPOINT)) ?: self::ENDPOINT;
+        $urlParts = parse_url($endpoint);
+        if (!is_array($urlParts) || ($urlParts['scheme'] ?? '') !== 'https'
+            || empty($urlParts['host']) || isset($urlParts['user']) || isset($urlParts['pass'])
+            || isset($urlParts['fragment']) || preg_match('/[\x00-\x20\x7f]/', $endpoint)) {
+            return ['valid' => false, 'status' => 'network_error',
+                'message' => 'License Manager endpoint must be a valid HTTPS URL.', 'domain' => $domain];
+        }
         $postBody = http_build_query(['key' => $key, 'domain' => $domain]);
 
         $raw = null;
@@ -151,6 +166,7 @@ final class LicenseService
                     'content'       => $postBody,
                     'timeout'       => 15,
                     'ignore_errors' => true,
+                    'follow_location' => 0, // a redirected POST must not silently become GET/HTTP
                 ],
                 'ssl' => [
                     'verify_peer'      => true,
@@ -158,9 +174,12 @@ final class LicenseService
                 ],
             ]);
             $streamRes = @file_get_contents($endpoint, false, $ctx);
-            if (is_string($streamRes) && $streamRes !== '') {
+            $streamCode = self::streamHttpStatus($http_response_header ?? []);
+            if (is_string($streamRes) && $streamRes !== '' && $streamCode >= 200 && $streamCode < 300) {
                 $raw = $streamRes;
-                $code = 200;
+                $code = $streamCode;
+            } elseif ($streamCode !== 0) {
+                $code = $streamCode;
             }
         }
 
@@ -174,6 +193,18 @@ final class LicenseService
         }
 
         return self::interpretResponse($raw, $domain);
+    }
+
+    /** @param list<string> $headers */
+    private static function streamHttpStatus(array $headers): int
+    {
+        $status = 0;
+        foreach ($headers as $header) {
+            if (preg_match('~\AHTTP/[1-9](?:\.[0-9]+)?\s+([1-5][0-9]{2})(?:\s|\z)~i', $header, $match)) {
+                $status = (int) $match[1];
+            }
+        }
+        return $status; // unknown status must not be mistaken for success
     }
 
     /**

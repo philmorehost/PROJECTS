@@ -95,10 +95,19 @@ if ($method === 'POST') {
         $error = 'Your setup form session expired. We refreshed your security token — please click Continue again.';
     } else {
         $submittedStage = (int) ($_POST['stage'] ?? $stage);
-        $res = $controller->submitStage($submittedStage, $_POST);
+        $sendingAdminCode = $submittedStage === 3 && ($_POST['install_action'] ?? '') === 'send_admin_code';
+        $res = $sendingAdminCode
+            ? $controller->sendAdminEmailCode($setupToken, (string) ($_POST['admin_email'] ?? ''), (string) ($_POST['mail_from_address'] ?? ''))
+            : $controller->submitStage($submittedStage, $_POST);
         $stage = $res['stage'];
 
-        if ($res['ok']) {
+        if ($sendingAdminCode) {
+            if (Security::wantsJson()) {
+                bp_json($res, $res['ok'] ? 200 : 422);
+            }
+            $message = $res['message'] ?? null;
+            $error = $res['error'] ?? null;
+        } elseif ($res['ok']) {
             if (is_resource($mutexHandle)) {
                 @flock($mutexHandle, LOCK_UN);
                 @fclose($mutexHandle);
@@ -109,9 +118,9 @@ if ($method === 'POST') {
                 $redirectUrl .= '?setup=' . rawurlencode($redirectToken);
             }
             bp_redirect($redirectUrl, 303);
+        } else {
+            $error = $res['error'] ?? 'Setup step failed.';
         }
-
-        $error = $res['error'] ?? 'Setup step failed.';
         $reqs = $controller->checkRequirements();
     }
 }
@@ -121,4 +130,5 @@ if (is_resource($mutexHandle)) {
     @fclose($mutexHandle);
 }
 
+$adminTotpSecret = $stage === 3 ? $controller->adminTotpSecret($setupToken) : '';
 require BP_ROOT . '/resources/views/install.php';

@@ -52,7 +52,7 @@ final class BitcoinHDWalletService
             'BTC' => ['symbol' => 'BTC', 'name' => 'Bitcoin', 'network' => 'Bitcoin Mainnet', 'decimals' => 8, 'uri_scheme' => 'bitcoin'],
             'LTC' => ['symbol' => 'LTC', 'name' => 'Litecoin', 'network' => 'Litecoin', 'decimals' => 8, 'uri_scheme' => 'litecoin'],
             'BCH' => ['symbol' => 'BCH', 'name' => 'Bitcoin Cash', 'network' => 'Bitcoin Cash', 'decimals' => 8, 'uri_scheme' => 'bitcoincash'],
-            'ETH' => ['symbol' => 'ETH', 'name' => 'Ethereum', 'network' => 'ERC-20 / Ethereum', 'decimals' => 6, 'uri_scheme' => 'ethereum'],
+            'ETH' => ['symbol' => 'ETH', 'name' => 'Ethereum', 'network' => 'Ethereum (native ETH)', 'decimals' => 6, 'uri_scheme' => 'ethereum'],
             'USDT-TRC20' => ['symbol' => 'USDT-TRC20', 'name' => 'Tether USDT (TRC-20)', 'network' => 'Tron TRC-20', 'decimals' => 2, 'uri_scheme' => 'tron'],
             'USDT-ERC20' => ['symbol' => 'USDT-ERC20', 'name' => 'Tether USDT (ERC-20)', 'network' => 'Ethereum ERC-20', 'decimals' => 2, 'uri_scheme' => 'ethereum'],
         ];

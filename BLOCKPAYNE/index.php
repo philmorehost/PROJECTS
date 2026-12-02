@@ -13,6 +13,8 @@ use App\Http\Controllers\GatewayController;
 use App\Http\Middleware\BruteForceProtection;
 use App\Http\Middleware\CheckInstalled;
 use App\Livewire\DashboardManager;
+use App\Services\AccountSecurity;
+use App\Services\KycService;
 use App\Services\LicenseService;
 use App\Support\Database;
 use App\Support\DynamicBrand;
@@ -55,6 +57,11 @@ CheckInstalled::handle(false);
 
 Security::startSession();
 Security::sendHeaders();
+// Dynamic pages include CSRF tokens and sometimes a freshly unlocked admin KYC list.
+// Do not leave them in browser/proxy caches after sign-out.
+if (!headers_sent()) {
+    header('Cache-Control: no-store, private, max-age=0');
+}
 BruteForceProtection::enforce();
 
 // Verify License Manager runtime status (6h cache + 24h outage grace)
@@ -71,11 +78,18 @@ if (!$licState['valid']) {
     bp_halt();
 }
 
+// Upgrade legacy installed databases before any account action; fail closed if DDL cannot run.
+try {
+    Database::ensureSecuritySchema();
+} catch (\Throwable) {
+    bp_halt('Security database upgrade failed. Run database migration with a writable MySQL user, then retry.', 503);
+}
+
 $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $user = AuthController::user();
 
 // Maintenance mode guard (allows admins through)
-if (Settings::bool('maintenance_mode') && ($user === null || ($user['role'] ?? '') !== 'admin') && !in_array($route, ['login'], true)) {
+if (Settings::bool('maintenance_mode') && ($user === null || ($user['role'] ?? '') !== 'admin') && !in_array($route, ['login', 'login/verify', 'register', 'onboarding', 'security/unlock'], true)) {
     http_response_code(503);
     $bodyContent = '<main class="bp-container" style="max-width:440px;padding-top:72px;"><div class="bp-card" style="text-align:center;">'
         . '<h1 style="margin:0 0 8px;font-size:21px;">Scheduled Maintenance</h1>'
@@ -88,6 +102,12 @@ if (Settings::bool('maintenance_mode') && ($user === null || ($user['role'] ?? '
 // Landing Page
 if ($route === '') {
     require __DIR__ . '/resources/views/landing.php';
+    bp_halt();
+}
+
+// Public merchant pricing (`/pricing`) reflects the configured gateway fee and welcome credit.
+if ($route === 'pricing') {
+    require __DIR__ . '/resources/views/pricing.php';
     bp_halt();
 }
 
@@ -126,8 +146,11 @@ if ($route === 'pay/hosted' && $method === 'POST') {
     $mStmt->execute([$apiKey]);
     $merchant = $mStmt->fetch();
 
-    if (!is_array($merchant) || $signature === '' || abs(time() - (int) $timestamp) > 86400) {
+    if (!is_array($merchant) || $signature === '' || abs(time() - (int) $timestamp) > 300) {
         bp_halt('Invalid or expired hosted checkout signature.', 401);
+    }
+    if (!AccountSecurity::gatewayReady($merchant)) {
+        bp_halt('Merchant security enrollment or identity approval is required before creating invoices.', 403);
     }
 
     $expectedSig = hash_hmac(
@@ -160,7 +183,7 @@ if ($route === 'pay/hosted' && $method === 'POST') {
 // Login & Register & Logout
 if ($route === 'login' || $route === 'register') {
     if ($user !== null) {
-        bp_redirect(bp_url('dashboard'));
+        bp_redirect(bp_url(AccountSecurity::needsOnboarding($user) ? 'onboarding' : 'dashboard'));
     }
     $mode = $route;
     $error = null;
@@ -177,10 +200,144 @@ if ($route === 'login' || $route === 'register') {
     bp_halt();
 }
 
+if ($route === 'login/verify') {
+    if ($user !== null) {
+        bp_redirect(bp_url(AccountSecurity::needsOnboarding($user) ? 'onboarding' : 'dashboard'));
+    }
+    $pendingId = (int) ($_SESSION['bp_pending_user_id'] ?? 0);
+    if ($pendingId < 1 || time() - (int) ($_SESSION['bp_pending_at'] ?? 0) > 300) {
+        bp_redirect(bp_url('login'));
+    }
+    $pendingStmt = Database::connection()->prepare("SELECT * FROM users WHERE id = ? AND status = 'active' LIMIT 1");
+    $pendingStmt->execute([$pendingId]);
+    $pendingUser = $pendingStmt->fetch();
+    if (!is_array($pendingUser)) {
+        bp_redirect(bp_url('login'));
+    }
+    $error = null;
+    $message = null;
+    $securityMethod = AccountSecurity::method($pendingUser);
+    if ($method === 'POST') {
+        Security::requireCsrf();
+        if (($_POST['security_action'] ?? '') === 'send_code' && $securityMethod === 'email') {
+            $result = AccountSecurity::sendEmailCode($pendingUser, 'login');
+            $error = $result['error'] ?? null;
+            $message = $result['ok'] ? 'A new code was sent to your email.' : null;
+        } else {
+            $result = (new AuthController())->verifyLogin((string) ($_POST['security_pin'] ?? ''), (string) ($_POST['security_code'] ?? ''));
+            if ($result['ok']) {
+                bp_redirect((string) $result['redirect'], 303);
+            }
+            $error = $result['error'] ?? 'Verification failed.';
+        }
+    }
+    require __DIR__ . '/resources/views/security-challenge.php';
+    bp_halt();
+}
+
 if ($route === 'logout' && $method === 'POST') {
     Security::requireCsrf();
     (new AuthController())->logout();
     bp_redirect(bp_url('login'));
+}
+
+if ($route === 'security/unlock') {
+    if ($user === null) {
+        bp_redirect(bp_url('login'));
+    }
+    if (!AccountSecurity::configured($user)) {
+        bp_redirect(bp_url('onboarding'));
+    }
+    $next = (string) ($_POST['next'] ?? $_GET['next'] ?? 'dashboard');
+    if (!in_array($next, ['dashboard', 'onboarding', 'security/setup'], true)) {
+        $next = 'dashboard';
+    }
+    if (AccountSecurity::isUnlocked($user)) {
+        bp_redirect(bp_url($next));
+    }
+    $error = null;
+    $message = null;
+    $securityMethod = AccountSecurity::method($user);
+    if ($method === 'POST') {
+        Security::requireCsrf();
+        if (($_POST['security_action'] ?? '') === 'send_code' && $securityMethod === 'email') {
+            $result = AccountSecurity::sendEmailCode($user, 'stepup');
+            $error = $result['error'] ?? null;
+            $message = $result['ok'] ? 'A code was sent to your email.' : null;
+        } else {
+            $result = AccountSecurity::verifyFactor($user, (string) ($_POST['security_pin'] ?? ''), (string) ($_POST['security_code'] ?? ''), 'stepup');
+            if ($result['ok']) {
+                AccountSecurity::markUnlocked((int) $user['id']);
+                bp_redirect(bp_url($next), 303);
+            }
+            $error = $result['error'] ?? 'Security verification failed.';
+        }
+    }
+    require __DIR__ . '/resources/views/security-challenge.php';
+    bp_halt();
+}
+
+// Registration and legacy-account onboarding must finish before any dashboard access.
+if ($route === 'onboarding' || $route === 'security/setup') {
+    if ($user === null) {
+        bp_redirect(bp_url('login'));
+    }
+    $changeSecurity = $route === 'security/setup';
+    if ($changeSecurity && !AccountSecurity::isUnlocked($user)) {
+        bp_redirect(bp_url('security/unlock?next=security/setup'));
+    }
+    if (!$changeSecurity && !AccountSecurity::needsOnboarding($user)) {
+        bp_redirect(bp_url('dashboard'));
+    }
+    $error = null;
+    $message = null;
+    if ($method === 'POST') {
+        Security::requireCsrf();
+        if (($_POST['onboarding_action'] ?? '') === 'send_email_code') {
+            $from = ($user['role'] ?? '') === 'admin' && !AccountSecurity::configured($user)
+                ? trim((string) ($_POST['mail_from_address'] ?? '')) : null;
+            $result = AccountSecurity::sendEmailCode($user, 'verify_email', $from);
+            $error = $result['error'] ?? null;
+            $message = $result['ok'] ? 'Check your inbox for your six-digit code.' : null;
+        } else {
+            $pin = (string) ($_POST['security_pin'] ?? '');
+            $result = $pin !== (string) ($_POST['security_pin_confirm'] ?? '')
+                ? ['ok' => false, 'error' => 'Security PIN confirmation does not match.']
+                : AccountSecurity::enroll($user, $pin, (string) ($_POST['mfa_method'] ?? ''),
+                    (string) ($_POST['email_code'] ?? ''), (string) ($_POST['totp_code'] ?? ''));
+            if ($result['ok']) {
+                bp_redirect(bp_url($changeSecurity ? 'dashboard' : 'onboarding'), 303);
+            }
+            $error = $result['error'] ?? 'Security setup failed.';
+        }
+    }
+    $securityConfigured = AccountSecurity::configured($user);
+    $senderOverride = (string) ($_POST['mail_from_address'] ?? $_SESSION['bp_enroll_mail_from'] ?? Settings::get('mail_from_address'));
+    $kycRequired = Settings::bool('kyc_enabled') && ($user['role'] ?? '') === 'merchant';
+    $kycSummary = $kycRequired ? KycService::summary((int) $user['id']) : [];
+    $enrollSecret = (!$securityConfigured || $changeSecurity) ? AccountSecurity::beginEnrollment($user) : '';
+    $cameraNonce = $securityConfigured && $kycRequired ? KycService::cameraNonce((int) $user['id']) : '';
+    require __DIR__ . '/resources/views/onboarding.php';
+    bp_halt();
+}
+
+// Identity documents are never publicly served; even admins need a recent PIN + OTP unlock.
+if (preg_match('#^kyc/file/([0-9]+)/((?:id|selfie|business))$#', $route, $fileMatch) && $method === 'GET') {
+    if ($user === null || ($user['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($user)) {
+        bp_halt('Administrator security verification required.', 403);
+    }
+    $doc = KycService::documentForAdmin($user, (int) $fileMatch[1], $fileMatch[2]);
+    if ($doc === null) {
+        bp_halt('Document not found.', 404);
+    }
+    if (!headers_sent()) {
+        header('Content-Type: application/octet-stream');
+        header('Content-Disposition: attachment; filename="identity-' . $fileMatch[1] . '-' . $fileMatch[2] . '.' . $doc['extension'] . '"');
+        header('Cache-Control: no-store, max-age=0');
+        header('X-Content-Type-Options: nosniff');
+        header('Content-Security-Policy: sandbox');
+    }
+    bp_halt($doc['bytes'], 200);
 }
 
 // SPA Dashboard (Merchant & Admin)
@@ -188,9 +345,12 @@ if ($route === 'dashboard') {
     if ($user === null) {
         bp_redirect(bp_url('login'));
     }
+    if (AccountSecurity::needsOnboarding($user)) {
+        bp_redirect(bp_url('onboarding'));
+    }
     $payhubRef = trim((string) ($_GET['payhub_ref'] ?? $_GET['reference'] ?? $_GET['trxref'] ?? ''));
     if ($payhubRef !== '') {
-        (new \App\Http\Controllers\PrefundController())->confirmPayhubReference($payhubRef, false);
+        (new \App\Http\Controllers\PrefundController())->confirmPayhubReference($payhubRef, (int) $user['id']);
     }
     $includeCountries = (($_GET['tab'] ?? '') === 'admin_countries');
     $initialState = (new DashboardManager())->buildState($user, $includeCountries);

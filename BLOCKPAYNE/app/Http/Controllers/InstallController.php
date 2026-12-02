@@ -4,7 +4,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Http\Middleware\BruteForceProtection;
+use App\Services\AccountSecurity;
 use App\Services\LicenseService;
+use App\Services\NotificationService;
 use App\Support\Database;
 use App\Support\DynamicBrand;
 use App\Support\Env;
@@ -34,8 +36,11 @@ final class InstallController
     public function checkRequirements(): array
     {
         $hasTransport = LicenseService::hasCustomTransport();
+        $testDatabase = Env::get('BP_PREBOUND_PDO', '0') === '1' && Env::get('DB_CONNECTION') === 'pglite';
         $phpOk = version_compare(PHP_VERSION, '8.2.0', '>=');
-        $canHttps = extension_loaded('curl') || filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOL) || $hasTransport;
+        // Payment initialization, node receipts and callbacks require cURL in production.
+        // A stream can verify the license alone but would leave the gateway inoperable.
+        $canHttps = extension_loaded('curl') || ($testDatabase && $hasTransport);
 
         $checks = [
             [
@@ -57,15 +62,27 @@ final class InstallController
                 'passed'   => extension_loaded('pdo'),
             ],
             [
+                'label'    => 'PDO MySQL Driver',
+                'required' => 'Enabled',
+                'current'  => extension_loaded('pdo_mysql') ? 'Enabled' : ($testDatabase ? 'Test Database Only' : 'Missing'),
+                'passed'   => extension_loaded('pdo_mysql') || $testDatabase,
+            ],
+            [
+                'label'    => 'Image Inspection (KYC)',
+                'required' => 'Enabled',
+                'current'  => function_exists('getimagesizefromstring') ? 'Enabled' : 'Missing',
+                'passed'   => function_exists('getimagesizefromstring'),
+            ],
+            [
                 'label'    => 'OpenSSL Extension',
                 'required' => 'Enabled',
-                'current'  => extension_loaded('openssl') ? 'Enabled' : ($hasTransport ? 'Transport Bound' : 'Missing'),
-                'passed'   => extension_loaded('openssl') || $hasTransport,
+                'current'  => extension_loaded('openssl') ? 'Enabled' : ($testDatabase && $hasTransport ? 'Test Crypto Shim Only' : 'Missing'),
+                'passed'   => extension_loaded('openssl') || ($testDatabase && $hasTransport),
             ],
             [
                 'label'    => 'cURL / HTTPS Transport',
-                'required' => 'Enabled',
-                'current'  => extension_loaded('curl') ? 'cURL Enabled' : ($canHttps ? 'HTTPS Stream Active' : 'Missing'),
+                'required' => 'cURL Enabled',
+                'current'  => extension_loaded('curl') ? 'cURL Enabled' : ($canHttps ? 'Test Transport Only' : 'Missing'),
                 'passed'   => $canHttps,
             ],
             [
@@ -186,6 +203,55 @@ final class InstallController
         @unlink(self::STATE_FILE);
     }
 
+    /** Authenticator seed belongs to this verified setup, never to an unrelated visitor. */
+    public function adminTotpSecret(?string $token = null): string
+    {
+        if ($this->currentStage($token) !== 3) {
+            return '';
+        }
+        $disk = $this->readStateFile();
+        if (is_string($disk['admin_totp_secret'] ?? null) && strlen($disk['admin_totp_secret']) === 32
+            && time() - (int) ($disk['admin_totp_at'] ?? 0) < 600) {
+            return $disk['admin_totp_secret'];
+        }
+        $disk['admin_totp_secret'] = AccountSecurity::newTotpSecret();
+        $disk['admin_totp_at'] = time();
+        $this->writeStateFile($disk);
+        return $disk['admin_totp_secret'];
+    }
+
+    /** @return array{ok:bool,stage:int,message?:string,error?:string} */
+    public function sendAdminEmailCode(?string $token, string $email, string $from): array
+    {
+        if ($this->currentStage($token) !== 3 || !filter_var($email, FILTER_VALIDATE_EMAIL)
+            || !filter_var($from, FILTER_VALIDATE_EMAIL)) {
+            return ['ok' => false, 'stage' => 3, 'error' => 'Enter a valid administrator and sender email address.'];
+        }
+        $disk = $this->readStateFile();
+        $sentAt = (int) ($disk['admin_otp_at'] ?? 0);
+        if (time() - $sentAt < 45) {
+            return ['ok' => false, 'stage' => 3, 'error' => 'Please wait 45 seconds before requesting another code.'];
+        }
+        $window = (int) ($disk['admin_otp_hour'] ?? 0);
+        $count = time() - $window < 3600 ? (int) ($disk['admin_otp_count'] ?? 0) : 0;
+        if ($count >= 6) {
+            return ['ok' => false, 'stage' => 3, 'error' => 'Too many email codes requested. Try again later.'];
+        }
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        if (!NotificationService::sendImmediate($email, 'BlockPayne admin setup code',
+            "Your BlockPayne administrator setup code is {$code}.\nExpires in five minutes.", $from)) {
+            return ['ok' => false, 'stage' => 3, 'error' => 'Email could not be sent. Check cPanel mail settings or choose Google Authenticator instead.'];
+        }
+        $disk['admin_otp_email'] = strtolower(trim($email));
+        $disk['admin_otp_hash'] = password_hash($code, PASSWORD_DEFAULT);
+        $disk['admin_otp_at'] = time();
+        $disk['admin_otp_attempts'] = 0;
+        $disk['admin_otp_hour'] = $count === 0 ? time() : $window;
+        $disk['admin_otp_count'] = $count + 1;
+        $this->writeStateFile($disk);
+        return ['ok' => true, 'stage' => 3, 'message' => 'A one-time code was sent to your administrator email.'];
+    }
+
     /**
      * Handle POST submission for Stages 1..3 and return state array.
      *
@@ -238,9 +304,9 @@ final class InstallController
                 return ['ok' => false, 'stage' => 1, 'error' => 'Complete Stage 1 license verification first.'];
             }
 
-            $driver = strtolower(trim((string) ($input['db_driver'] ?? Env::get('DB_CONNECTION', 'mysql'))));
-            if (!in_array($driver, ['mysql', 'pglite'], true)) {
-                $driver = 'mysql';
+            $driver = strtolower(trim((string) ($input['db_driver'] ?? 'mysql')));
+            if ($driver !== 'mysql' && !($driver === 'pglite' && Env::get('BP_PREBOUND_PDO', '0') === '1')) {
+                return ['ok' => false, 'stage' => 2, 'error' => 'The web installer requires a MySQL database.'];
             }
 
             $host = trim((string) ($input['db_host'] ?? 'localhost'));
@@ -285,10 +351,23 @@ final class InstallController
                     Database::setConnection($pdo);
                 }
 
+                $license = @include BP_STORAGE . '/license.php';
+                $licensedDomain = is_array($license)
+                    ? LicenseService::normalizeDomain((string) ($license['domain'] ?? '')) : '';
+                if ($licensedDomain === '') {
+                    throw new \RuntimeException('Verified installation domain is unavailable; restart license verification.');
+                }
+                // Preserve a legitimate www vhost only when it resolves to the
+                // same license-verified domain; never accept arbitrary Host/ports.
+                $requestHost = strtolower(trim((string) ($_SERVER['HTTP_HOST'] ?? '')));
+                $publicDomain = str_starts_with($requestHost, 'www.') && !str_contains($requestHost, ':')
+                    && LicenseService::normalizeDomain($requestHost) === $licensedDomain
+                    ? $requestHost : $licensedDomain;
+                $appOrigin = ($licensedDomain === 'localhost' ? 'http' : 'https') . '://' . $publicDomain;
                 $envPairs = [
                     'APP_NAME'      => 'BlockPayne',
                     'APP_ENV'       => 'production',
-                    'APP_URL'       => bp_abs_url(''),
+                    'APP_URL'       => $appOrigin . bp_base_path() . '/',
                     'DB_CONNECTION' => $driver,
                     'DB_HOST'       => $host,
                     'DB_PORT'       => $port,
@@ -323,6 +402,10 @@ final class InstallController
             $adminName  = trim((string) ($input['admin_name'] ?? ''));
             $adminEmail = strtolower(trim((string) ($input['admin_email'] ?? '')));
             $adminPass  = (string) ($input['admin_password'] ?? '');
+            $adminPin   = (string) ($input['admin_pin'] ?? '');
+            $mfaMethod  = (string) ($input['mfa_method'] ?? 'totp');
+            $mfaCode    = (string) ($input['security_code'] ?? '');
+            $mailFrom   = strtolower(trim((string) ($input['mail_from_address'] ?? '')));
 
             if ($siteTitle === '' || mb_strlen($siteTitle) > 60) {
                 return ['ok' => false, 'stage' => 3, 'error' => 'Enter a site title (1–60 characters).'];
@@ -330,8 +413,38 @@ final class InstallController
             if ($adminName === '' || !filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
                 return ['ok' => false, 'stage' => 3, 'error' => 'Enter a valid administrator name and email address.'];
             }
-            if (strlen($adminPass) < 8) {
-                return ['ok' => false, 'stage' => 3, 'error' => 'Administrator password must be at least 8 characters.'];
+            if (strlen($adminPass) < 12) {
+                return ['ok' => false, 'stage' => 3, 'error' => 'Administrator password must be at least 12 characters.'];
+            }
+            if (!AccountSecurity::validPin($adminPin) || $adminPin !== (string) ($input['admin_pin_confirm'] ?? '')) {
+                return ['ok' => false, 'stage' => 3, 'error' => 'Choose and confirm a non-trivial 6–12 digit security PIN.'];
+            }
+            if (!in_array($mfaMethod, ['email', 'totp'], true)) {
+                return ['ok' => false, 'stage' => 3, 'error' => 'Choose email OTP or Google Authenticator.'];
+            }
+            if (!filter_var($mailFrom, FILTER_VALIDATE_EMAIL)) {
+                return ['ok' => false, 'stage' => 3, 'error' => 'Configure a valid cPanel sender email for merchant verification and security codes.'];
+            }
+            $totpSecret = null;
+            $totpStep = 0;
+            if ($mfaMethod === 'totp') {
+                $totpSecret = $this->adminTotpSecret($submittedToken);
+                $totpStep = AccountSecurity::matchingTotpStep($totpSecret, $mfaCode) ?? 0;
+                if ($totpSecret === '' || $totpStep === 0) {
+                    return ['ok' => false, 'stage' => 3, 'error' => 'Enter the current six-digit code from your authenticator app.'];
+                }
+            } else {
+                $disk = $this->readStateFile();
+                $otpValid = strtolower((string) ($disk['admin_otp_email'] ?? '')) === $adminEmail
+                    && time() - (int) ($disk['admin_otp_at'] ?? 0) <= 300
+                    && (int) ($disk['admin_otp_attempts'] ?? 0) < 5
+                    && preg_match('/\A[0-9]{6}\z/D', $mfaCode)
+                    && password_verify($mfaCode, (string) ($disk['admin_otp_hash'] ?? ''));
+                if (!$otpValid) {
+                    $disk['admin_otp_attempts'] = (int) ($disk['admin_otp_attempts'] ?? 0) + 1;
+                    $this->writeStateFile($disk);
+                    return ['ok' => false, 'stage' => 3, 'error' => 'Invalid or expired administrator email code. Request a fresh code.'];
+                }
             }
             $feePercent = max(0.0, min(15.0, $feePercent));
 
@@ -343,6 +456,8 @@ final class InstallController
                     'gateway_fee_percent' => number_format($feePercent, 2, '.', ''),
                     'admin_alert_email'   => $adminEmail,
                     'mail_from_name'      => $siteTitle . ' Security',
+                    'mail_from_address'   => $mailFrom,
+                    'kyc_enabled'         => !empty($input['kyc_enabled']) ? '1' : '0',
                 ]);
 
                 // Generate and cache dynamic First-Letter SVG favicon
@@ -382,6 +497,8 @@ final class InstallController
                     $adminId = (int) $pdo->lastInsertId();
                 }
 
+                AccountSecurity::storeEnrollment($adminId, $adminPin, $mfaMethod, $totpSecret, $mfaMethod === 'email', $totpStep);
+
                 Database::upsert(
                     'merchant_balances',
                     [
@@ -413,12 +530,18 @@ final class InstallController
                     'version'      => BP_VERSION,
                     'site_title'   => $siteTitle,
                 ], JSON_PRETTY_PRINT);
-                @file_put_contents(BP_STORAGE . '/installed', $lockPayload, LOCK_EX);
+                $written = is_string($lockPayload)
+                    ? @file_put_contents(BP_STORAGE . '/installed', $lockPayload, LOCK_EX) : false;
+                if (!is_string($lockPayload) || $written !== strlen($lockPayload)) {
+                    @unlink(BP_STORAGE . '/installed');
+                    return ['ok' => false, 'stage' => 3, 'error' => 'Could not write the installation lockfile in storage/. Check folder permissions and retry.'];
+                }
                 @chmod(BP_STORAGE . '/installed', 0600);
 
                 Env::write(BP_ROOT . '/.env', ['APP_NAME' => $siteTitle]);
 
                 $_SESSION['bp_user_id'] = $adminId;
+                AccountSecurity::markUnlocked($adminId);
                 $this->saveStageState(4, 'Installation complete!');
 
                 return ['ok' => true, 'stage' => 4, 'message' => 'Installation complete!'];
@@ -444,14 +567,14 @@ final class InstallController
             $_SESSION['bp_install_token'] = $token;
         }
 
-        $prev = $this->readStateFile();
-        $this->writeStateFile([
+        $prev = $token !== null ? [] : $this->readStateFile();
+        $this->writeStateFile(array_merge($prev, [
             'stage'      => $stage,
             'domain'     => $domain ?? ($prev['domain'] ?? null),
             'flash'      => $flashMessage,
             'token_hash' => $token !== null ? hash('sha256', $token) : ($prev['token_hash'] ?? null),
             'updated_at' => time(),
-        ]);
+        ]));
     }
 
     /**

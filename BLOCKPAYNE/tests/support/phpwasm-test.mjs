@@ -54,6 +54,8 @@ async function runScript(scriptRelPath) {
 
   await runtime.run(`<?php
 error_reporting(E_ALL);
+// This stripped PHP-WASM build has no OpenSSL; the test-only shim is never loaded in production.
+require_once '/src/tests/support/openssl-shim.php';
 chdir('/src');
 $_SESSION = [];
 require '/src/${scriptRelPath}';
@@ -65,5 +67,11 @@ require '/src/${scriptRelPath}';
   }
 }
 
-await runScript('tests/unit.php');
-await runScript('tests/e2e.php');
+const testScripts = process.argv.slice(2);
+for (const script of (testScripts.length ? testScripts : [
+  'tests/unit.php', 'tests/e2e.php', 'tests/email-install.php',
+  'tests/security-upgrade.php', 'tests/chain-fixtures.php', 'tests/payhub-fixtures.php',
+])) {
+  if (!/^tests\/[a-z0-9-]+\.php$/.test(script)) throw new Error('Invalid test script: ' + script);
+  await runScript(script);
+}
