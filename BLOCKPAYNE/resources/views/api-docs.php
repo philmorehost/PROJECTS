@@ -54,6 +54,9 @@ ob_start();
   <a href="#wallet-setup" class="bp-btn bp-btn-ghost bp-btn-sm">Wallets</a>
   <a href="#invoice-lifecycle" class="bp-btn bp-btn-ghost bp-btn-sm">Lifecycle</a>
   <a href="#create-invoice" class="bp-btn bp-btn-ghost bp-btn-sm">Examples</a>
+  <a href="#checkout-rails" class="bp-btn bp-btn-ghost bp-btn-sm">Rails</a>
+  <a href="#inline-checkout" class="bp-btn bp-btn-ghost bp-btn-sm">Inline</a>
+  <a href="#hosted-form" class="bp-btn bp-btn-ghost bp-btn-sm">Hosted form</a>
   <a href="#webhooks" class="bp-btn bp-btn-ghost bp-btn-sm">Webhooks</a>
   <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">Pricing</a>
 </nav>
@@ -67,6 +70,8 @@ ob_start();
     <a href="#plugins" class="bp-docs-nav-link"><?= Icons::svg('package', 16) ?><span>Integration kits</span></a>
     <a href="#php-frameworks" class="bp-docs-nav-link"><?= Icons::svg('server', 16) ?><span>PHP examples</span></a>
     <a href="#create-invoice" class="bp-docs-nav-link"><?= Icons::svg('code', 16) ?><span>REST examples</span></a>
+    <a href="#checkout-rails" class="bp-docs-nav-link"><?= Icons::svg('shield', 16) ?><span>Checkout rails</span></a>
+    <a href="#inline-checkout" class="bp-docs-nav-link"><?= Icons::svg('maximize', 16) ?><span>Inline checkout</span></a>
     <a href="#hosted-form" class="bp-docs-nav-link"><?= Icons::svg('link', 16) ?><span>Hosted form</span></a>
     <a href="#webhooks" class="bp-docs-nav-link"><?= Icons::svg('shield', 16) ?><span>Signed webhooks</span></a>
     <a href="#endpoints" class="bp-docs-nav-link"><?= Icons::svg('code', 16) ?><span>Endpoint reference</span></a>
@@ -725,7 +730,544 @@ System.out.println(res.body());</code></pre>
       </p>
     </section>
 
-    <!-- 5. SIGNED HOSTED HTML FORM REDIRECT (`POST /pay/hosted`) -->
+    <!-- 5. INLINE CHECKOUT API & MODAL WIDGET (`inline.js`) -->
+    <section id="inline-checkout" class="bp-card bp-mb-4">
+      <div class="bp-row-between bp-mb-2">
+        <div>
+          <span class="bp-badge bp-badge-success">New Feature · Client-Side SDK</span>
+          <span class="bp-badge bp-badge-neutral" style="margin-left:4px;">No Full-Page Redirect</span>
+          <h2 style="margin:8px 0 4px;font-size:20px;">Inline Checkout API &amp; Pop-up Widget</h2>
+        </div>
+        <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" id="bp-demo-inline-btn">
+          <?= Icons::svg('zap', 15) ?>
+          <span>Launch Live Demo</span>
+        </button>
+      </div>
+
+      <p class="bp-muted" style="margin:0 0 16px;font-size:14px;">
+        Accept direct non-custodial cryptocurrency payments inside a sleek modal popup or embedded in-page container on your website. Customers complete transactions without leaving your store, delivering higher conversion rates and a native checkout experience across desktop and mobile devices.
+      </p>
+
+      <!-- Step 1: Script Inclusion -->
+      <div class="bp-card-compact bp-mb-4" style="background:#0b1120;border-color:#1e293b;">
+        <div class="bp-subtle" style="font-size:12px;text-transform:uppercase;font-weight:700;margin-bottom:6px;">Step 1: Include the BlockPayne Inline SDK</div>
+        <p class="bp-muted" style="font-size:13px;margin:0 0 10px;">
+          Add this script tag before the closing <code class="bp-mono">&lt;/head&gt;</code> or <code class="bp-mono">&lt;/body&gt;</code> tag on your checkout page. The SDK has zero external dependencies and weighs under 5KB gzipped.
+        </p>
+        <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:none;border-radius:8px 8px 0 0;">
+          <span>HTML Script Tag</span>
+          <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+        </div>
+        <pre class="bp-code-pre" style="border:1px solid #1e293b;border-radius:0 0 8px 8px;"><code class="bp-doc-code">&lt;script src="<?= bp_e($baseUrl) ?>/inline.js"&gt;&lt;/script&gt;</code></pre>
+      </div>
+
+      <!-- Step 2: Three Integration Patterns -->
+      <h3 style="font-size:16px;margin:0 0 8px;">Step 2: Choose Your Integration Flow</h3>
+
+      <div class="bp-code-tabs bp-mb-4" data-tab-group="inline-patterns">
+        <div class="bp-code-tab-nav">
+          <button type="button" class="bp-code-tab active" data-tab="pattern-server">1. Server-Side Invoice (Recommended)</button>
+          <button type="button" class="bp-code-tab" data-tab="pattern-client">2. Direct Client-Side</button>
+          <button type="button" class="bp-code-tab" data-tab="pattern-html">3. Declarative HTML Button</button>
+          <button type="button" class="bp-code-tab" data-tab="pattern-embedded">4. In-Page Embedded Mode</button>
+        </div>
+
+        <!-- Pattern 1: Server-Side Invoice Flow -->
+        <div class="bp-tab-panel active" data-panel="pattern-server">
+          <p class="bp-muted" style="font-size:13px;margin:10px 0 10px;">
+            <strong>Most Secure:</strong> Your server creates the invoice using your secret API key via <code class="bp-mono">POST /api/v1/invoices</code>, then passes the returned <code class="bp-mono">invoice_id</code> to your frontend. Your API credentials are never exposed in buyer browser code.
+          </p>
+          <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:none;border-radius:8px 8px 0 0;">
+            <span>JavaScript Frontend (Consumer Checkout)</span>
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+          </div>
+          <pre class="bp-code-pre" style="border:1px solid #1e293b;border-radius:0 0 8px 8px;"><code class="bp-doc-code">// 1. Fetch the invoice_id generated by your server
+fetch('/checkout/create-crypto-order', { method: 'POST' })
+  .then(res =&gt; res.json())
+  .then(data =&gt; {
+    // 2. Open BlockPayne Inline Modal with the invoice_id
+    const handler = BlockPayne.setup({
+      invoice_id: data.invoice_id,
+      onSuccess: function (invoice) {
+        console.log('Payment confirmed on-chain!', invoice);
+        window.location.href = '/orders/' + invoice.order_id + '/success';
+      },
+      onDetected: function (invoice) {
+        console.log('Transaction detected in mempool (0-conf)', invoice);
+      },
+      onClose: function () {
+        console.log('Customer dismissed checkout modal.');
+      }
+    });
+
+    handler.open();
+  });</code></pre>
+        </div>
+
+        <!-- Pattern 2: Direct Client-Side Setup -->
+        <div class="bp-tab-panel" data-panel="pattern-client">
+          <p class="bp-muted" style="font-size:13px;margin:10px 0 10px;">
+            <strong>Rapid JAMstack / Static Sites:</strong> Initialize checkout directly from client-side JavaScript. The SDK automatically requests invoice generation via the CORS-enabled API and displays the payment modal.
+          </p>
+          <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:none;border-radius:8px 8px 0 0;">
+            <span>JavaScript Client-Side Setup</span>
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+          </div>
+          <pre class="bp-code-pre" style="border:1px solid #1e293b;border-radius:0 0 8px 8px;"><code class="bp-doc-code">BlockPayne.open({
+  key: '<?= bp_e($placeholderKey) ?>',
+  amount: 49.99,
+  fiat_currency: 'USD',
+  currency: 'AUTO',             // AUTO allows buyer to choose BTC, ETH, LTC, BCH, USDT
+  order_id: 'ORD-10042',
+  title: 'Order #10042',
+  buyer_email: 'buyer@example.com',
+  metadata: { cart_id: 'cart_883' },
+  onSuccess: function (invoice) {
+    alert('Payment verified! Hash: ' + invoice.tx_hash);
+  },
+  onDetected: function (invoice) {
+    console.log('Incoming mempool transaction detected');
+  },
+  onClose: function () {
+    console.log('Checkout closed without paying.');
+  }
+});</code></pre>
+        </div>
+
+        <!-- Pattern 3: Declarative HTML Button -->
+        <div class="bp-tab-panel" data-panel="pattern-html">
+          <p class="bp-muted" style="font-size:13px;margin:10px 0 10px;">
+            <strong>Zero JavaScript:</strong> Add HTML data attributes to any button or link. The SDK automatically detects elements and binds click events on page load.
+          </p>
+          <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:none;border-radius:8px 8px 0 0;">
+            <span>HTML Button with Data Attributes</span>
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+          </div>
+          <pre class="bp-code-pre" style="border:1px solid #1e293b;border-radius:0 0 8px 8px;"><code class="bp-doc-code">&lt;button type="button"
+        data-blockpayne-checkout
+        data-key="<?= bp_e($placeholderKey) ?>"
+        data-amount="25.00"
+        data-fiat-currency="USD"
+        data-currency="AUTO"
+        data-order-id="ORD-10042"
+        data-title="Premium Subscription"
+        data-buyer-email="customer@example.com"
+        class="pay-btn"&gt;
+  Pay with Crypto
+&lt;/button&gt;</code></pre>
+        </div>
+
+        <!-- Pattern 4: In-Page Embedded Mode -->
+        <div class="bp-tab-panel" data-panel="pattern-embedded">
+          <p class="bp-muted" style="font-size:13px;margin:10px 0 10px;">
+            <strong>Inline Container Embed:</strong> Instead of a pop-up modal, embed the checkout frame directly inside an existing <code class="bp-mono">&lt;div&gt;</code> on your page by specifying <code class="bp-mono">mode: 'inline'</code> and a CSS container selector.
+          </p>
+          <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:none;border-radius:8px 8px 0 0;">
+            <span>In-Page Container Mount</span>
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+          </div>
+          <pre class="bp-code-pre" style="border:1px solid #1e293b;border-radius:0 0 8px 8px;"><code class="bp-doc-code">&lt;!-- Target container element in your layout --&gt;
+&lt;div id="blockpayne-embed-area" style="max-width:480px;margin:0 auto;"&gt;&lt;/div&gt;
+
+&lt;script&gt;
+BlockPayne.setup({
+  mode: 'inline',
+  container: '#blockpayne-embed-area',
+  invoice_id: 'bp_inv_xxxxxxxxxxxx',
+  onSuccess: function (invoice) {
+    document.getElementById('blockpayne-embed-area').innerHTML =
+      '&lt;div class="alert success"&gt;Thank you! Your payment was confirmed.&lt;/div&gt;';
+  }
+}).open();
+&lt;/script&gt;</code></pre>
+        </div>
+      </div>
+
+      <!-- Configuration Options Reference Table -->
+      <h3 style="font-size:16px;margin:20px 0 10px;">Configuration Options Reference</h3>
+      <div class="bp-table-wrap bp-mb-4">
+        <table class="bp-table">
+          <thead>
+            <tr>
+              <th>Property</th>
+              <th>Type</th>
+              <th>Default</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="bp-mono">invoice_id</td>
+              <td>string</td>
+              <td><span class="bp-subtle">null</span></td>
+              <td>Pre-created invoice ID from your backend (<code class="bp-mono">bp_inv_...</code>). If provided, loads instantly.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">key</td>
+              <td>string</td>
+              <td><span class="bp-subtle">null</span></td>
+              <td>Merchant live API key (<code class="bp-mono">bp_live_...</code>). Required for direct client-side invoice creation.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">amount</td>
+              <td>number|string</td>
+              <td><span class="bp-subtle">null</span></td>
+              <td>Total price in fiat currency (e.g., <code class="bp-mono">49.99</code>).</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">fiat_currency</td>
+              <td>string</td>
+              <td><code class="bp-mono">"USD"</code></td>
+              <td>Base fiat pricing currency (<code class="bp-mono">USD</code>, <code class="bp-mono">EUR</code>, <code class="bp-mono">GBP</code>, <code class="bp-mono">NGN</code>).</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">currency</td>
+              <td>string</td>
+              <td><code class="bp-mono">"AUTO"</code></td>
+              <td>Payment coin: <code class="bp-mono">AUTO</code> (buyer switches coin inside checkout), <code class="bp-mono">BTC</code>, <code class="bp-mono">ETH</code>, <code class="bp-mono">LTC</code>, <code class="bp-mono">BCH</code>, <code class="bp-mono">USDT-TRC20</code>, or <code class="bp-mono">USDT-ERC20</code>.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">order_id</td>
+              <td>string</td>
+              <td><span class="bp-subtle">""</span></td>
+              <td>Your internal reference / order number. Returned in webhooks and callbacks.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">title</td>
+              <td>string</td>
+              <td><code class="bp-mono">"Crypto Checkout"</code></td>
+              <td>Header display title shown to the buyer inside the modal.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">buyer_email</td>
+              <td>string</td>
+              <td><span class="bp-subtle">""</span></td>
+              <td>Customer's email address for notifications and records.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">metadata</td>
+              <td>object</td>
+              <td><code class="bp-mono">{}</code></td>
+              <td>Arbitrary JSON object / dictionary preserved and echoed in webhooks.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">mode</td>
+              <td>string</td>
+              <td><code class="bp-mono">"modal"</code></td>
+              <td><code class="bp-mono">"modal"</code> (centered popup with blur backdrop) or <code class="bp-mono">"inline"</code> (embeds inside container).</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">container</td>
+              <td>string|Element</td>
+              <td><span class="bp-subtle">null</span></td>
+              <td>CSS selector (e.g. <code class="bp-mono">"#checkout-box"</code>) or DOM element used when <code class="bp-mono">mode: 'inline'</code>.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">closeOnOverlayClick</td>
+              <td>boolean</td>
+              <td><code class="bp-mono">true</code></td>
+              <td>Whether clicking outside the modal dialog closes checkout.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">onSuccess</td>
+              <td>function</td>
+              <td><span class="bp-subtle">null</span></td>
+              <td>Callback triggered when on-chain blockchain confirmations reach required threshold. Receives invoice object.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">onDetected</td>
+              <td>function</td>
+              <td><span class="bp-subtle">null</span></td>
+              <td>Callback triggered when 0-conf transaction is broadcast to mempool. Receives invoice object.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">onClose</td>
+              <td>function</td>
+              <td><span class="bp-subtle">null</span></td>
+              <td>Callback triggered when customer closes or dismisses the checkout modal.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">onError</td>
+              <td>function</td>
+              <td><span class="bp-subtle">null</span></td>
+              <td>Callback triggered on network errors, invalid keys, or blocked requests.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">onLoad</td>
+              <td>function</td>
+              <td><span class="bp-subtle">null</span></td>
+              <td>Callback triggered as soon as the checkout frame finishes loading and is ready.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">onCoinSwitch</td>
+              <td>function</td>
+              <td><span class="bp-subtle">null</span></td>
+              <td>Callback triggered when buyer clicks to switch active payment network.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- postMessage Protocol Reference -->
+      <h3 style="font-size:16px;margin:20px 0 10px;">Iframe Cross-Origin <code class="bp-mono">postMessage</code> Events</h3>
+      <p class="bp-muted" style="font-size:13.5px;margin:0 0 10px;">
+        If you prefer to build your own custom iframe integration without <code class="bp-mono">inline.js</code>, listen for standard <code class="bp-mono">window.addEventListener('message', ...)</code> events dispatched from the payment frame:
+      </p>
+      <div class="bp-table-wrap bp-mb-4">
+        <table class="bp-table">
+          <thead>
+            <tr>
+              <th>Event (<code class="bp-mono">e.data.type</code>)</th>
+              <th>Payload (<code class="bp-mono">e.data</code>)</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="bp-mono">blockpayne:ready</td>
+              <td><code class="bp-mono">{ invoice_id, status }</code></td>
+              <td>Dispatched when checkout interface has mounted and blockchain watcher is active.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">blockpayne:detected</td>
+              <td><code class="bp-mono">{ invoice, event: "invoice.detected" }</code></td>
+              <td>Dispatched when unconfirmed payment is first detected in mempool.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">blockpayne:confirmed</td>
+              <td><code class="bp-mono">{ invoice, event: "invoice.confirmed" }</code></td>
+              <td>Dispatched when payment is authoritatively confirmed on-chain.</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">blockpayne:switch_coin</td>
+              <td><code class="bp-mono">{ invoice_id, currency, invoice }</code></td>
+              <td>Dispatched when buyer switches the invoice currency (e.g. BTC to LTC).</td>
+            </tr>
+            <tr>
+              <td class="bp-mono">blockpayne:close</td>
+              <td><code class="bp-mono">{ type: "blockpayne:close" }</code></td>
+              <td>Dispatched when buyer clicks the inline close button or completes return action.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Multi-Framework Code Examples -->
+      <h3 style="font-size:16px;margin:20px 0 10px;">Multi-Framework Full Stack Examples</h3>
+
+      <div class="bp-code-tabs bp-mb-4" data-tab-group="inline-frameworks">
+        <div class="bp-code-tab-nav">
+          <button type="button" class="bp-code-tab active" data-tab="fw-react">React / Next.js</button>
+          <button type="button" class="bp-code-tab" data-tab="fw-vue">Vue 3 / Nuxt</button>
+          <button type="button" class="bp-code-tab" data-tab="fw-node">Node.js Express</button>
+          <button type="button" class="bp-code-tab" data-tab="fw-php">PHP cURL</button>
+          <button type="button" class="bp-code-tab" data-tab="fw-python">Python Flask</button>
+        </div>
+
+        <!-- React / Next.js -->
+        <div class="bp-tab-panel active" data-panel="fw-react">
+          <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:none;border-radius:8px 8px 0 0;">
+            <span>React Custom Hook &amp; Checkout Button (`useBlockPayne.jsx`)</span>
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+          </div>
+          <pre class="bp-code-pre" style="border:1px solid #1e293b;border-radius:0 0 8px 8px;"><code class="bp-doc-code">import React, { useEffect } from 'react';
+
+export function CryptoPayButton({ amount, orderId }) {
+  useEffect(() =&gt; {
+    // Dynamically load inline.js if not already present
+    if (!window.BlockPayne) {
+      const script = document.createElement('script');
+      script.src = '<?= bp_e($baseUrl) ?>/inline.js';
+      script.async = true;
+      document.body.appendChild(script);
+    }
+  }, []);
+
+  const handlePay = async () =&gt; {
+    // 1. Create invoice on your server (keeping API key private)
+    const res = await fetch('/api/orders/create-invoice', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount, orderId }),
+    });
+    const { invoice_id } = await res.json();
+
+    // 2. Open BlockPayne modal
+    window.BlockPayne.setup({
+      invoice_id,
+      onSuccess: (invoice) =&gt; {
+        console.log('Payment verified!', invoice);
+        window.location.href = `/orders/${orderId}/complete`;
+      },
+      onClose: () =&gt; console.log('Checkout closed'),
+    }).open();
+  };
+
+  return (
+    &lt;button onClick={handlePay} className="btn-crypto"&gt;
+      Pay ${amount} with Crypto
+    &lt;/button&gt;
+  );
+}</code></pre>
+        </div>
+
+        <!-- Vue 3 / Nuxt -->
+        <div class="bp-tab-panel" data-panel="fw-vue">
+          <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:none;border-radius:8px 8px 0 0;">
+            <span>Vue 3 Composition API Component (`CryptoCheckout.vue`)</span>
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+          </div>
+          <pre class="bp-code-pre" style="border:1px solid #1e293b;border-radius:0 0 8px 8px;"><code class="bp-doc-code">&lt;script setup&gt;
+import { onMounted } from 'vue';
+
+const props = defineProps({
+  amount: { type: Number, required: true },
+  orderId: { type: String, required: true }
+});
+
+onMounted(() =&gt; {
+  if (!window.BlockPayne) {
+    const s = document.createElement('script');
+    s.src = '<?= bp_e($baseUrl) ?>/inline.js';
+    document.head.appendChild(s);
+  }
+});
+
+async function startPayment() {
+  const resp = await fetch('/api/checkout/crypto', {
+    method: 'POST',
+    body: JSON.stringify({ amount: props.amount, orderId: props.orderId })
+  });
+  const data = await resp.json();
+
+  window.BlockPayne.open({
+    invoice_id: data.invoice_id,
+    onSuccess(invoice) {
+      alert('Order #' + invoice.order_id + ' paid successfully!');
+    }
+  });
+}
+&lt;/script&gt;
+
+&lt;template&gt;
+  &lt;button @click="startPayment" class="btn-pay"&gt;Pay with Cryptocurrency&lt;/button&gt;
+&lt;/template&gt;</code></pre>
+        </div>
+
+        <!-- Node.js Express -->
+        <div class="bp-tab-panel" data-panel="fw-node">
+          <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:none;border-radius:8px 8px 0 0;">
+            <span>Node.js / Express Backend Route (`server.js`)</span>
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+          </div>
+          <pre class="bp-code-pre" style="border:1px solid #1e293b;border-radius:0 0 8px 8px;"><code class="bp-doc-code">const express = require('express');
+const app = express();
+app.use(express.json());
+
+const BLOCKPAYNE_API_KEY = '<?= bp_e($placeholderKey) ?>';
+const BLOCKPAYNE_URL = '<?= bp_e($baseUrl) ?>/api/v1/invoices';
+
+// Endpoint called by frontend before opening inline checkout
+app.post('/api/orders/create-invoice', async (req, res) =&gt; {
+  const { amount, orderId, email } = req.body;
+
+  const response = await fetch(BLOCKPAYNE_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${BLOCKPAYNE_API_KEY}`
+    },
+    body: JSON.stringify({
+      fiat_amount: amount,
+      fiat_currency: 'USD',
+      currency: 'AUTO',
+      order_id: orderId,
+      buyer_email: email,
+      title: `Store Order #${orderId}`,
+      callback_url: 'https://yourwebsite.com/api/webhooks/blockpayne'
+    })
+  });
+
+  const invoice = await response.json();
+  res.json({ invoice_id: invoice.invoice_id });
+});</code></pre>
+        </div>
+
+        <!-- PHP Backend -->
+        <div class="bp-tab-panel" data-panel="fw-php">
+          <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:none;border-radius:8px 8px 0 0;">
+            <span>PHP Backend Endpoint (`create-invoice.php`)</span>
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+          </div>
+          <pre class="bp-code-pre" style="border:1px solid #1e293b;border-radius:0 0 8px 8px;"><code class="bp-doc-code">&lt;?php
+declare(strict_types=1);
+
+$apiKey = '<?= bp_e($placeholderKey) ?>';
+$endpoint = '<?= bp_e($baseUrl) ?>/api/v1/invoices';
+
+$payload = [
+    'fiat_amount'   =&gt; 49.99,
+    'fiat_currency' =&gt; 'USD',
+    'currency'      =&gt; 'AUTO',
+    'order_id'      =&gt; 'ORD-10042',
+    'title'         =&gt; 'Order #10042',
+    'buyer_email'   =&gt; 'buyer@example.com',
+    'callback_url'  =&gt; 'https://yourwebsite.com/webhook.php'
+];
+
+$ch = curl_init($endpoint);
+curl_setopt_array($ch, [
+    CURLOPT_POST           =&gt; true,
+    CURLOPT_RETURNTRANSFER =&gt; true,
+    CURLOPT_HTTPHEADER     =&gt; [
+        'Content-Type: application/json',
+        'Authorization: Bearer ' . $apiKey,
+    ],
+    CURLOPT_POSTFIELDS     =&gt; json_encode($payload)
+]);
+
+$response = curl_exec($ch);
+curl_close($ch);
+
+header('Content-Type: application/json');
+echo $response; // Return invoice_id to frontend</code></pre>
+        </div>
+
+        <!-- Python Flask -->
+        <div class="bp-tab-panel" data-panel="fw-python">
+          <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:none;border-radius:8px 8px 0 0;">
+            <span>Python Flask Backend Route (`app.py`)</span>
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+          </div>
+          <pre class="bp-code-pre" style="border:1px solid #1e293b;border-radius:0 0 8px 8px;"><code class="bp-doc-code">import requests
+from flask import Flask, request, jsonify
+
+app = Flask(__name__)
+BLOCKPAYNE_KEY = "<?= bp_e($placeholderKey) ?>"
+BLOCKPAYNE_URL = "<?= bp_e($baseUrl) ?>/api/v1/invoices"
+
+@app.route("/api/create-crypto-invoice", methods=["POST"])
+def create_invoice():
+    data = request.json
+    payload = {
+        "fiat_amount": data.get("amount", 25.00),
+        "fiat_currency": "USD",
+        "currency": "AUTO",
+        "order_id": data.get("order_id"),
+        "buyer_email": data.get("email"),
+        "title": f"Order #{data.get('order_id')}"
+    }
+    headers = {
+        "Authorization": f"Bearer {BLOCKPAYNE_KEY}",
+        "Content-Type": "application/json"
+    }
+    resp = requests.post(BLOCKPAYNE_URL, json=payload, headers=headers)
+    return jsonify(resp.json())</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. SIGNED HOSTED HTML FORM REDIRECT (`POST /pay/hosted`) -->
     <section id="hosted-form" class="bp-card bp-mb-4">
       <h2 style="margin:0 0 6px;font-size:18.5px;">Signed Hosted Form Redirect (<code class="bp-mono">POST /pay/hosted</code>)</h2>
       <p class="bp-muted" style="margin:0 0 12px;font-size:13.5px;">
@@ -999,6 +1541,18 @@ end</code></pre>
             </tr>
             <tr>
               <td><span class="bp-badge bp-badge-info">GET</span></td>
+              <td class="bp-mono">/inline.js</td>
+              <td>Public</td>
+              <td>Embeddable client-side JavaScript SDK for seamless modal &amp; in-page checkout widgets on merchant websites. Zero dependencies, under 5KB.</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-success">POST</span></td>
+              <td class="bp-mono">/api/v1/inline-checkout</td>
+              <td>Bearer / X-API-Key</td>
+              <td>Initialize an inline checkout session; returns <code class="bp-mono">inline_checkout_url</code>, <code class="bp-mono">payment_uri</code>, and invoice parameters.</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-info">GET</span></td>
               <td class="bp-mono">/integrations/download/{slug}</td>
               <td>Public</td>
               <td>Download <code class="bp-mono">.zip</code> integration kits (<code class="bp-mono">whmcs</code>, <code class="bp-mono">woocommerce</code>, <code class="bp-mono">fossbilling</code>, <code class="bp-mono">prestashop</code>, <code class="bp-mono">joomla</code>, <code class="bp-mono">shopify</code>, <code class="bp-mono">wix</code>, <code class="bp-mono">invoiceninja</code>, <code class="bp-mono">telegram-bot</code>, <code class="bp-mono">php-sdk</code>).</td>
@@ -1010,6 +1564,27 @@ end</code></pre>
 
   </div>
 </main>
+<script src="<?= bp_e(bp_url('inline.js')) ?>"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  const demoBtn = document.getElementById('bp-demo-inline-btn');
+  if (demoBtn && window.BlockPayne) {
+    demoBtn.addEventListener('click', function () {
+      BlockPayne.open({
+        baseUrl: '<?= bp_e($baseUrl) ?>',
+        title: 'Demo Crypto Checkout',
+        amount: 49.99,
+        fiat_currency: 'USD',
+        currency: 'AUTO',
+        order_id: 'DEMO-' + Math.floor(Math.random() * 89999 + 10000),
+        onClose: function () {
+          console.log('Demo checkout modal closed.');
+        }
+      });
+    });
+  }
+});
+</script>
 <?php
 $bodyContent = (string) ob_get_clean();
 $pageTitle = 'API & Platform Integrations';

@@ -434,6 +434,17 @@
     let currentStatus = cfg.status || 'pending';
     const timerEl = document.getElementById('bp-checkout-timer');
 
+    // Notify parent window that inline checkout iframe is loaded & ready
+    if (window.parent && window.parent !== window) {
+      try {
+        window.parent.postMessage({
+          type: 'blockpayne:ready',
+          invoice_id: cfg.invoice_id,
+          status: currentStatus
+        }, '*');
+      } catch (_) {}
+    }
+
     if (timerEl && remaining > 0) {
       setInterval(function () {
         if (currentStatus === 'confirmed' || remaining <= 0) return;
@@ -511,6 +522,36 @@
             setTimeout(function () { window.location.href = inv.redirect_url; }, 2200);
           }
         }
+
+        // Notify parent merchant window via postMessage for inline checkout
+        if (window.parent && window.parent !== window) {
+          try {
+            if (currentStatus === 'detected') {
+              window.parent.postMessage({
+                type: 'blockpayne:detected',
+                event: 'invoice.detected',
+                invoice_id: inv.invoice_id || cfg.invoice_id,
+                status: 'detected',
+                invoice: inv
+              }, '*');
+            } else if (currentStatus === 'confirmed') {
+              window.parent.postMessage({
+                type: 'blockpayne:confirmed',
+                event: 'invoice.confirmed',
+                invoice_id: inv.invoice_id || cfg.invoice_id,
+                status: 'confirmed',
+                invoice: inv
+              }, '*');
+              window.parent.postMessage({
+                type: 'blockpayne:success',
+                event: 'payment.success',
+                invoice_id: inv.invoice_id || cfg.invoice_id,
+                status: 'confirmed',
+                invoice: inv
+              }, '*');
+            }
+          } catch (_) {}
+        }
       }
     }
 
@@ -581,6 +622,16 @@
         const qrWrap = document.getElementById('bp-checkout-qr-wrap');
         if (qrWrap && inv.qr_svg) qrWrap.innerHTML = inv.qr_svg;
         applyCheckoutStatus(inv);
+        if (window.parent && window.parent !== window) {
+          try {
+            window.parent.postMessage({
+              type: 'blockpayne:switch_coin',
+              invoice_id: cfg.invoice_id,
+              currency: inv.currency,
+              invoice: inv
+            }, '*');
+          } catch (_) {}
+        }
         toast('Switched payment network to ' + inv.currency);
       });
     });

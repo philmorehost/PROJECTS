@@ -32,6 +32,20 @@ try {
 
 $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $uriPath = (string) parse_url($_SERVER['REQUEST_URI'] ?? '/api', PHP_URL_PATH);
+
+// Cross-Origin Resource Sharing (CORS) for merchant websites & inline checkout
+if (!headers_sent()) {
+    header('Access-Control-Allow-Origin: *');
+    header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+    header('Access-Control-Allow-Headers: Authorization, X-API-Key, Content-Type, X-Requested-With, Accept, Origin');
+}
+if ($method === 'OPTIONS') {
+    if (!headers_sent()) {
+        header('Access-Control-Max-Age: 86400');
+    }
+    http_response_code(204);
+    bp_halt('', 204);
+}
 $basePath = bp_base_path();
 if ($basePath !== '' && str_starts_with($uriPath, $basePath)) {
     $uriPath = substr($uriPath, strlen($basePath));
@@ -103,6 +117,15 @@ if (str_starts_with($subRoute, 'v1/')) {
         $apiKey = $m[1];
     } elseif (preg_match('/^(bp_live_[a-f0-9]+)$/i', $xApiKey, $m2)) {
         $apiKey = $m2[1];
+    } else {
+        $rawInput = Security::input();
+        if (!empty($rawInput['key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', (string) $rawInput['key'], $m3)) {
+            $apiKey = $m3[1];
+        } elseif (!empty($rawInput['api_key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', (string) $rawInput['api_key'], $m4)) {
+            $apiKey = $m4[1];
+        } elseif (!empty($_GET['key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', (string) $_GET['key'], $m5)) {
+            $apiKey = $m5[1];
+        }
     }
 
     if ($apiKey === '') {
@@ -155,6 +178,12 @@ if (str_starts_with($subRoute, 'v1/')) {
         }
         $gw = new GatewayController();
         $res = $gw->createInvoice($merchantId, $payload, true);
+        bp_json($res, $res['ok'] ? 201 : 422);
+    }
+
+    if (($subRoute === 'v1/inline-checkout' || $subRoute === 'inline/checkout') && $method === 'POST') {
+        $gw = new GatewayController();
+        $res = $gw->createInvoice($merchantId, Security::input(), true);
         bp_json($res, $res['ok'] ? 201 : 422);
     }
 

@@ -221,7 +221,7 @@ final class Database
         }
         $stmt = $conn->prepare("SELECT key_value FROM settings WHERE key_name = 'security_schema_version' LIMIT 1");
         $stmt->execute();
-        if ((string) $stmt->fetchColumn() !== '4') {
+        if ((string) $stmt->fetchColumn() !== '5') {
             if (self::isPostgres($conn)) {
                 $statements = self::securityPostgresDdls();
             } else {
@@ -239,11 +239,19 @@ final class Database
             // Callback tokens are required before trusting BlockBee/CryptAPI notifications.
             // Upgrade pre-existing invoices without dropping any payment records.
             if (self::isPostgres($conn)) {
+                $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS metadata TEXT NULL');
                 $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS callback_token_hash VARCHAR(64) NULL');
                 $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS manual_review BOOLEAN NOT NULL DEFAULT TRUE');
                 $conn->exec('ALTER TABLE transactions ADD COLUMN IF NOT EXISTS gateway_amount_minor BIGINT NULL');
                 $conn->exec('ALTER TABLE transactions ADD COLUMN IF NOT EXISTS gateway_currency VARCHAR(8) NULL');
+                foreach (self::providerPostgresDdls() as $sql) {
+                    $conn->exec($sql);
+                }
+                self::ensureProviderPostgres($conn);
             } else {
+                if (!$conn->query("SHOW COLUMNS FROM `invoices` LIKE 'metadata'")->fetch()) {
+                    $conn->exec('ALTER TABLE `invoices` ADD COLUMN `metadata` TEXT NULL AFTER `redirect_url`');
+                }
                 if (!$conn->query("SHOW COLUMNS FROM `invoices` LIKE 'callback_token_hash'")->fetch()) {
                     $conn->exec('ALTER TABLE `invoices` ADD COLUMN `callback_token_hash` CHAR(64) NULL AFTER `callback_url`');
                 }
@@ -256,10 +264,11 @@ final class Database
                 if (!$conn->query("SHOW COLUMNS FROM `transactions` LIKE 'gateway_currency'")->fetch()) {
                     $conn->exec('ALTER TABLE `transactions` ADD COLUMN `gateway_currency` VARCHAR(8) NULL AFTER `gateway_amount_minor`');
                 }
+                self::ensureProviderMysql($conn);
             }
             self::upsert('settings', [
                 'key_name' => 'security_schema_version',
-                'key_value' => '4',
+                'key_value' => '5',
                 'updated_at' => bp_now(),
             ], ['key_name'], ['key_value', 'updated_at'], $conn);
         }

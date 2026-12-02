@@ -28,11 +28,15 @@ final class ProviderAccounts
      */
     public static function forMerchant(int $userId, string $provider = self::PROVIDER): ?array
     {
-        $pdo = Database::connection();
-        $stmt = $pdo->prepare('SELECT * FROM provider_accounts WHERE user_id = ? AND provider = ? LIMIT 1');
-        $stmt->execute([$userId, $provider]);
-        $row = $stmt->fetch();
-        return is_array($row) ? $row : null;
+        try {
+            $pdo = Database::connection();
+            $stmt = $pdo->prepare('SELECT * FROM provider_accounts WHERE user_id = ? AND provider = ? LIMIT 1');
+            $stmt->execute([$userId, $provider]);
+            $row = $stmt->fetch();
+            return is_array($row) ? $row : null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**
@@ -232,20 +236,25 @@ final class ProviderAccounts
     /** @return list<array<string,mixed>> */
     public static function allForAdmin(): array
     {
-        $pdo = Database::connection();
-        $rows = $pdo->query(
-            'SELECT pa.*, u.name, u.email FROM provider_accounts pa
-             JOIN users u ON u.id = pa.user_id ORDER BY pa.id DESC LIMIT 200'
-        )->fetchAll();
-        $out = [];
-        foreach ($rows as $row) {
-            $out[] = self::publicView($row) + [
-                'account_id' => (int) $row['id'],
-                'user_id'    => (int) $row['user_id'],
-                'name'       => (string) $row['name'],
-                'email'      => (string) $row['email'],
-            ];
+        try {
+            $pdo = Database::connection();
+            $stmt = $pdo->query(
+                'SELECT pa.*, u.name, u.email FROM provider_accounts pa
+                 JOIN users u ON u.id = pa.user_id ORDER BY pa.id DESC LIMIT 200'
+            );
+            $rows = $stmt ? $stmt->fetchAll() : [];
+            $out = [];
+            foreach ($rows as $row) {
+                $out[] = self::publicView($row) + [
+                    'account_id' => (int) $row['id'],
+                    'user_id'    => (int) $row['user_id'],
+                    'name'       => (string) $row['name'],
+                    'email'      => (string) $row['email'],
+                ];
+            }
+            return $out;
+        } catch (\Throwable) {
+            return [];
         }
-        return $out;
     }
 }

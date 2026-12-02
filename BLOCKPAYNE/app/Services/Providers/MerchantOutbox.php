@@ -185,38 +185,49 @@ final class MerchantOutbox
     /** @return list<array<string,mixed>> */
     public static function recentForMerchant(int $userId, int $limit = 20): array
     {
-        $stmt = Database::connection()->prepare(
-            'SELECT id, event, invoice_id, status, attempts, last_error, created_at, updated_at
-               FROM merchant_outbox WHERE user_id = ? ORDER BY id DESC LIMIT ' . max(1, $limit)
-        );
-        $stmt->execute([$userId]);
-        $out = [];
-        foreach ($stmt->fetchAll() as $row) {
-            $out[] = [
-                'id'          => (int) $row['id'],
-                'event'       => (string) $row['event'],
-                'invoice_id'  => (int) ($row['invoice_id'] ?? 0),
-                'status'      => (string) $row['status'],
-                'attempts'    => (int) $row['attempts'],
-                'last_error'  => (string) ($row['last_error'] ?? ''),
-                'created_at'  => (string) $row['created_at'],
-            ];
+        try {
+            $stmt = Database::connection()->prepare(
+                'SELECT id, event, invoice_id, status, attempts, last_error, created_at, updated_at
+                   FROM merchant_outbox WHERE user_id = ? ORDER BY id DESC LIMIT ' . max(1, $limit)
+            );
+            $stmt->execute([$userId]);
+            $out = [];
+            foreach ($stmt->fetchAll() as $row) {
+                $out[] = [
+                    'id'          => (int) $row['id'],
+                    'event'       => (string) $row['event'],
+                    'invoice_id'  => (int) ($row['invoice_id'] ?? 0),
+                    'status'      => (string) $row['status'],
+                    'attempts'    => (int) $row['attempts'],
+                    'last_error'  => (string) ($row['last_error'] ?? ''),
+                    'created_at'  => (string) $row['created_at'],
+                ];
+            }
+            return $out;
+        } catch (\Throwable) {
+            return [];
         }
-        return $out;
     }
 
     /** @return array{queued:int,failed:int,delivered:int} */
     public static function health(): array
     {
-        $pdo = Database::connection();
-        $out = ['queued' => 0, 'failed' => 0, 'delivered' => 0];
-        foreach ($pdo->query('SELECT status, COUNT(*) AS total FROM merchant_outbox GROUP BY status')->fetchAll() as $row) {
-            $key = (string) $row['status'];
-            if (isset($out[$key])) {
-                $out[$key] = (int) $row['total'];
+        try {
+            $pdo = Database::connection();
+            $out = ['queued' => 0, 'failed' => 0, 'delivered' => 0];
+            $stmt = $pdo->query('SELECT status, COUNT(*) AS total FROM merchant_outbox GROUP BY status');
+            if ($stmt) {
+                foreach ($stmt->fetchAll() as $row) {
+                    $key = (string) $row['status'];
+                    if (isset($out[$key])) {
+                        $out[$key] = (int) $row['total'];
+                    }
+                }
             }
+            return $out;
+        } catch (\Throwable) {
+            return ['queued' => 0, 'failed' => 0, 'delivered' => 0];
         }
-        return $out;
     }
 
     /** @return array<string,mixed>|null */

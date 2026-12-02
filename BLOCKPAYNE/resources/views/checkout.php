@@ -24,23 +24,35 @@ if ($isProviderRail) {
     $attempt = ProviderPayments::attemptForInvoice((int) $invoice['id']);
     $providerMemo = trim((string) ($attempt['payin_extra_id'] ?? ''));
 }
+$isInline = !empty($_GET['inline']);
 
 ob_start();
 ?>
-<header class="bp-topbar">
-  <div class="bp-container bp-topbar-inner" style="max-width:520px;">
-    <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row">
+<?php if ($isInline): ?>
+  <header class="bp-inline-header bp-row-between" style="padding:10px 14px 8px;border-bottom:1px solid #1e293b;background:#090d16;">
+    <div class="bp-brand-row" style="font-size:13.5px;gap:8px;">
       <?= DynamicBrand::renderLogoBadge($siteTitle) ?>
-      <span><?= bp_e($siteTitle) ?></span>
-    </a>
-    <span class="bp-badge <?= $isProviderRail ? 'bp-badge-info' : 'bp-badge-neutral' ?>">
-      <?= Icons::svg('shield', 13) ?>
-      <span><?= $isProviderRail ? 'Processed by NOWPayments' : 'Direct Wallet Pay' ?></span>
-    </span>
-  </div>
-</header>
+      <span style="font-weight:700;"><?= bp_e($siteTitle) ?></span>
+      <span class="bp-badge <?= $isProviderRail ? 'bp-badge-info' : 'bp-badge-neutral' ?>" style="font-size:10px;padding:2px 6px;"><?= $isProviderRail ? 'Processed by NOWPayments' : 'Direct Wallet Pay' ?></span>
+    </div>
+    <button type="button" class="bp-inline-close-btn-standalone" onclick="if(window.parent&&window.parent!==window){window.parent.postMessage({type:'blockpayne:close'},'*');}" title="Close Checkout" aria-label="Close Checkout">&times;</button>
+  </header>
+<?php else: ?>
+  <header class="bp-topbar">
+    <div class="bp-container bp-topbar-inner" style="max-width:520px;">
+      <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row">
+        <?= DynamicBrand::renderLogoBadge($siteTitle) ?>
+        <span><?= bp_e($siteTitle) ?></span>
+      </a>
+      <span class="bp-badge <?= $isProviderRail ? 'bp-badge-info' : 'bp-badge-neutral' ?>">
+        <?= Icons::svg('shield', 13) ?>
+        <span><?= $isProviderRail ? 'Processed by NOWPayments' : 'Direct Wallet Pay' ?></span>
+      </span>
+    </div>
+  </header>
+<?php endif; ?>
 
-<main class="bp-container" style="max-width:480px;padding-top:28px;padding-bottom:60px;">
+<main class="bp-container <?= $isInline ? 'bp-inline-checkout-main' : '' ?>" style="<?= $isInline ? 'max-width:100%;padding:10px 12px 20px;' : 'max-width:480px;padding-top:28px;padding-bottom:60px;' ?>">
   <?php if (isset($paymentLink) && is_array($paymentLink)): ?>
     <!-- Hosted Payment Link Coin & Amount Picker -->
     <div class="bp-card">
@@ -99,7 +111,7 @@ ob_start();
           ? 'Continue to Merchant Website'
           : ($invoice['is_prefund'] ? 'Return to Prefund Balance' : 'Return Home');
     ?>
-    <div class="bp-card">
+    <div class="<?= $isInline ? 'bp-card bp-card-inline' : 'bp-card' ?>">
       <div class="bp-row-between bp-mb-2">
         <div>
           <div class="bp-subtle bp-mono" style="font-size:12px;"><?= bp_e($invoice['invoice_id']) ?></div>
@@ -165,10 +177,17 @@ ob_start();
         <p class="bp-muted" style="margin:0 0 16px;font-size:14px;">
           <?= bp_e($invoice['crypto_amount']) ?> <?= bp_e($invoice['currency']) ?> verified on-chain.
         </p>
-        <a href="<?= bp_e($returnUrl) ?>" class="bp-btn bp-btn-primary bp-btn-block">
-          <span><?= bp_e($returnLabel) ?></span>
-          <?= Icons::svg('arrow-right', 16) ?>
-        </a>
+        <?php if ($isInline): ?>
+          <button type="button" class="bp-btn bp-btn-primary bp-btn-block" onclick="if(window.parent&&window.parent!==window){window.parent.postMessage({type:'blockpayne:close'},'*');}else if('<?= bp_e($returnUrl) ?>'){window.location.href='<?= bp_e($returnUrl) ?>';}">
+            <span><?= bp_e($returnLabel) ?></span>
+            <?= Icons::svg('arrow-right', 16) ?>
+          </button>
+        <?php else: ?>
+          <a href="<?= bp_e($returnUrl) ?>" class="bp-btn bp-btn-primary bp-btn-block">
+            <span><?= bp_e($returnLabel) ?></span>
+            <?= Icons::svg('arrow-right', 16) ?>
+          </a>
+        <?php endif; ?>
       </div>
 
       <!-- Active QR & Copy Box -->
@@ -263,6 +282,7 @@ ob_start();
           'explorer_url'      => $invoice['explorer_url'],
           'redirect_url'      => $invoice['redirect_url'],
           'rail'              => $invoice['rail'] ?? 'direct',
+          'is_inline'         => $isInline,
       ], JSON_UNESCAPED_SLASHES) ?>;
     </script>
   <?php endif; ?>
