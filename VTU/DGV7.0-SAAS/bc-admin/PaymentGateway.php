@@ -9,6 +9,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     require_once __DIR__.'/../func/bc-paid-security.php';
     require_once __DIR__.'/../func/bc-gateway-api-settings.php';
     require_once __DIR__.'/../func/bc-payment-gateway-settlement.php';
+    bc_pg_ensure_tables($connection_server);
     $paid_contexts=['paid_gateway_klasha'];
     foreach(array_keys(bc_fintech_api_providers()) as $slug)$paid_contexts[]='paid_module_'.$slug;
     bc_paid_otp_dispatch($get_logged_admin_details,'admin',$paid_contexts);
@@ -645,6 +646,7 @@ bc_adm_head("Payment Gateway | " . ($get_all_super_admin_site_details["site_titl
                                     ? '0.50'
                                     : number_format((float)$raw_db_pct, 2, '.', '');
                                 $gw_pricing_label = $pg_default_pricing[$gateway_name]['label'] ?? 'Standard provider schedule (auto)';
+                                $svc_blocked = function_exists('isServiceEnabled') && !isServiceEnabled($gateway_name, (int)$get_logged_admin_details["id"]);
                             ?>
                             <div class="col-md-6">
                                 <div class="card border rounded-4 h-100 mb-0 shadow-none">
@@ -661,6 +663,11 @@ bc_adm_head("Payment Gateway | " . ($get_all_super_admin_site_details["site_titl
                                                 <input name="gateway-name[]" value="<?php echo $gateway_name; ?>" hidden />
                                             </div>
                                         </div>
+                                        <?php if($svc_blocked): ?>
+                                            <div class="alert alert-warning border rounded-3 py-2 px-3 mb-3 small">
+                                                <i class="bi bi-exclamation-triangle me-1"></i><strong>Blocked in Service Control:</strong> <?php echo strtoupper($gateway_name); ?> is turned OFF in <a href="ServiceControl.php" class="fw-bold">Service Control Center</a> and will not appear on Fund Wallet or the mobile app until enabled there.
+                                            </div>
+                                        <?php endif; ?>
 
                                         <?php if($is_api_locked): ?>
                                             <div class="text-center py-4 bg-light rounded-4 border mb-3">

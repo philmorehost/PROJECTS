@@ -408,6 +408,10 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
         static $pg_schema_ready = [];
         $db_id = function_exists('spl_object_id') ? spl_object_id($db) : 1;
         if (!empty($pg_schema_ready[$db_id])) return true;
+        // Ensure core gateway & service-control tables exist before schema column checks.
+        @mysqli_query($db, "CREATE TABLE IF NOT EXISTS sas_service_control (id INT AUTO_INCREMENT PRIMARY KEY, vendor_id INT UNSIGNED NOT NULL, service_name VARCHAR(100) NOT NULL, status TINYINT(1) DEFAULT 1, date_updated TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, UNIQUE KEY vendor_service (vendor_id, service_name)) ENGINE=InnoDB");
+        @mysqli_query($db, "CREATE TABLE IF NOT EXISTS sas_global_service_control (id INT AUTO_INCREMENT PRIMARY KEY, service_name VARCHAR(50) NOT NULL UNIQUE, status TINYINT(1) DEFAULT 1) ENGINE=InnoDB");
+        @mysqli_query($db, "CREATE TABLE IF NOT EXISTS sas_payment_gateways (vendor_id INT UNSIGNED NOT NULL, gateway_name VARCHAR(225) NOT NULL, public_key VARCHAR(500) NOT NULL, secret_key VARCHAR(500) NOT NULL, encrypt_key VARCHAR(500) NOT NULL, webhook_secret VARCHAR(500) NULL DEFAULT NULL, percentage VARCHAR(225) NOT NULL, status INT UNSIGNED NOT NULL, date TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
         if (function_exists('bc_fintech_ensure_schema') && !bc_fintech_ensure_schema()) {
             return false;
         }
@@ -548,7 +552,7 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
             $db,
             "SELECT * FROM sas_payment_gateways
              WHERE vendor_id='$vid' AND LOWER(TRIM(gateway_name))='$gw_esc'$status_clause
-             ORDER BY (TRIM(COALESCE(secret_key,''))<>'' OR TRIM(COALESCE(public_key,''))<>'') DESC, id DESC
+             ORDER BY (TRIM(COALESCE(secret_key,''))<>'' OR TRIM(COALESCE(public_key,''))<>'') DESC
              LIMIT 1"
         );
         if (!$q || mysqli_num_rows($q) !== 1) return null;

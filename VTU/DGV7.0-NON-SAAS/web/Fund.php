@@ -21,6 +21,7 @@ if (!bc_fund_actor_allowed($get_logged_user_details ?? null, $_SESSION)) {
 
 $vendor_id = (int)$get_logged_user_details['vendor_id'];
 $username = (string)$get_logged_user_details['username'];
+bc_pg_ensure_tables($connection_server);
 $enabled_gateways = bc_pg_list_enabled_gateways($connection_server, $vendor_id);
 
 $dva_available = false;
