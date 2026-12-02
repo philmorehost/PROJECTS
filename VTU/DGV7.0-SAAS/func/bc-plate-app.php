@@ -1381,6 +1381,7 @@ if (!function_exists('bc_app_css')) {
             max-width: calc(100vw - var(--side-w) - 24px);
             pointer-events: none;
         }
+        .pk-quickdock[hidden], .pk-quickpop__scrim[hidden] { display: none !important; }
         .pk-quickdock__btn {
             pointer-events: auto; display: inline-flex; align-items: center; gap: 10px;
             padding: 10px 18px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .18);
@@ -2488,6 +2489,8 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
             return '';
         }
     }
+
+    if (BLOCKED_FILES[fileOf(window.location.href)]) return;
 
     function isEligibleHref(href) {
         if (!href) return false;
