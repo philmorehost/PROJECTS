@@ -23,7 +23,7 @@ if ($uri === '/favicon.svg') {
 }
 
 $publicCandidate = __DIR__ . $uri;
-if ($uri !== '/' && is_file($publicCandidate) && preg_match('#^/(public/|manifest\.webmanifest$|sw\.js$)#', $uri)) {
+if ($uri !== '/' && is_file($publicCandidate) && preg_match('#^/(public/|manifest\.webmanifest$|sw\.js$|inline\.js$)#', $uri)) {
     return false;
 }
 

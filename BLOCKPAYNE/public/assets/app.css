@@ -853,3 +853,53 @@ button, input, select, textarea {
 .bp-code-tabs .bp-code-pre {
   border-radius: 0;
 }
+
+/* ─────────────────────────── Inline Checkout View Styles ─────────────────────────── */
+body.bp-inline-body {
+  background: #090d16 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  min-height: auto !important;
+  overflow-x: hidden;
+}
+
+.bp-inline-checkout-main {
+  padding: 10px 12px 20px !important;
+  max-width: 100% !important;
+}
+
+.bp-card-inline {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+
+.bp-inline-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.bp-inline-close-btn-standalone {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #94a3b8;
+  font-size: 18px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: all 0.15s ease;
+}
+
+.bp-inline-close-btn-standalone:hover {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #f87171;
+}

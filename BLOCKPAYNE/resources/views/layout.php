@@ -30,7 +30,7 @@ $fullTitle = isset($pageTitle) && $pageTitle !== '' ? ($pageTitle . ' · ' . $si
   <?php endif; ?>
   <style>:root { --bp-accent: <?= bp_e($accent) ?>; }</style>
 </head>
-<body>
+<body class="<?= !empty($_GET['inline']) ? 'bp-inline-body' : '' ?>">
 <?= $bodyContent ?? '' ?>
 <script src="<?= bp_e(bp_asset('app.js')) ?>" defer></script>
 </body>

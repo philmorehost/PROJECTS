@@ -7,8 +7,14 @@ ServerSignature Off
 
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
-    Header always set X-Frame-Options "SAMEORIGIN"
     Header always set Referrer-Policy "no-referrer"
+
+    # Allow iframe embedding & cross-origin access for inline checkout widget
+    SetEnvIf Request_URI "(inline|pay/)" INLINE_FRAME=1
+    SetEnvIf QUERY_STRING "inline=1" INLINE_FRAME=1
+    Header always set X-Frame-Options "SAMEORIGIN" env=!INLINE_FRAME
+    Header always set Content-Security-Policy "frame-ancestors *" env=INLINE_FRAME
+    Header always set Access-Control-Allow-Origin "*" env=INLINE_FRAME
 </IfModule>
 
 <IfModule mod_rewrite.c>
@@ -31,7 +37,7 @@ ServerSignature Off
 
     # Serve existing public static files directly
     RewriteCond %{REQUEST_FILENAME} -f
-    RewriteRule ^(public|manifest\.webmanifest|sw\.js) - [L]
+    RewriteRule ^(public|manifest\.webmanifest|sw\.js|inline\.js) - [L]
 
     # Clean routes: /pay/{invoice_id}, /link/{slug}, /api/v1/*, /api-docs, /dashboard, /login, /register
     RewriteCond %{REQUEST_FILENAME} !-f

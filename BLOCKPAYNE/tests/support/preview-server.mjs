@@ -224,14 +224,15 @@ async function handleRequest(req, res, rawBody) {
     return;
   }
 
-  if (pathname.startsWith('/public/') || pathname === '/manifest.webmanifest' || pathname === '/sw.js') {
+  if (pathname.startsWith('/public/') || pathname === '/manifest.webmanifest' || pathname === '/sw.js' || pathname === '/inline.js') {
     try {
-      const diskPath = join(root, pathname);
+      const diskPath = pathname === '/inline.js' ? join(root, 'public/assets/inline.js') : join(root, pathname);
       const data = await readFile(diskPath);
       const ext = extname(pathname);
       res.writeHead(200, {
         'Content-Type': MIME[ext] || 'application/octet-stream',
         'Cache-Control': 'no-cache',
+        'Access-Control-Allow-Origin': '*',
       });
       res.end(data);
       return;

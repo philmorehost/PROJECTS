@@ -52,11 +52,29 @@ if ($route === 'api' || str_starts_with($route, 'api/')) {
     bp_halt();
 }
 
+// Serve public inline checkout SDK script (`/inline.js`) with CORS
+if ($route === 'inline.js') {
+    header('Content-Type: application/javascript; charset=UTF-8');
+    header('Access-Control-Allow-Origin: *');
+    header('Cache-Control: public, max-age=3600');
+    $inlinePath = is_file(__DIR__ . '/public/assets/inline.js') ? __DIR__ . '/public/assets/inline.js' : __DIR__ . '/inline.js';
+    bp_halt((string) file_get_contents($inlinePath), 200);
+}
+
+// Allow iframe embedding and cross-origin access for inline checkout requests
+if (!empty($_GET['inline']) || $route === 'inline.js' || str_contains($uriPath, 'inline')) {
+    $GLOBALS['BP_ALLOW_IFRAME'] = true;
+}
+
 // Intercept requests if `storage/installed` lockfile is missing
 CheckInstalled::handle(false);
 
 Security::startSession();
 Security::sendHeaders();
+if (!empty($GLOBALS['BP_ALLOW_IFRAME']) && !headers_sent()) {
+    header('Content-Security-Policy: frame-ancestors *');
+    header('Access-Control-Allow-Origin: *');
+}
 // Dynamic pages include CSRF tokens and sometimes a freshly unlocked admin KYC list.
 // Do not leave them in browser/proxy caches after sign-out.
 if (!headers_sent()) {
