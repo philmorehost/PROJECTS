@@ -72,6 +72,7 @@ for (const script of (testScripts.length ? testScripts : [
   'tests/unit.php', 'tests/e2e.php', 'tests/email-install.php',
   'tests/security-upgrade.php', 'tests/chain-fixtures.php', 'tests/payhub-fixtures.php',
   'tests/provider-fixtures.php', 'tests/provider-checkout-view.php', 'tests/provider-upgrade.php',
+  'tests/feature-suite.php',
 ])) {
   if (!/^tests\/[a-z0-9-]+\.php$/.test(script)) throw new Error('Invalid test script: ' + script);
   await runScript(script);

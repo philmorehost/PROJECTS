@@ -33,7 +33,7 @@ ob_start();
     <div class="bp-brand-row" style="font-size:13.5px;gap:8px;">
       <?= DynamicBrand::renderLogoBadge($siteTitle) ?>
       <span style="font-weight:700;"><?= bp_e($siteTitle) ?></span>
-      <span class="bp-badge <?= $isProviderRail ? 'bp-badge-info' : 'bp-badge-neutral' ?>" style="font-size:10px;padding:2px 6px;"><?= $isProviderRail ? 'Processed by NOWPayments' : 'Direct Wallet Pay' ?></span>
+      <span class="bp-badge <?= $isProviderRail ? 'bp-badge-info' : 'bp-badge-neutral' ?>" style="font-size:10px;padding:2px 6px;"><?= $isProviderRail ? 'Custody Rail &middot; Processed by NOWPayments' : 'Direct Wallet Pay' ?></span>
     </div>
     <button type="button" class="bp-inline-close-btn-standalone" onclick="if(window.parent&&window.parent!==window){window.parent.postMessage({type:'blockpayne:close'},'*');}" title="Close Checkout" aria-label="Close Checkout">&times;</button>
   </header>
@@ -46,7 +46,7 @@ ob_start();
       </a>
       <span class="bp-badge <?= $isProviderRail ? 'bp-badge-info' : 'bp-badge-neutral' ?>">
         <?= Icons::svg('shield', 13) ?>
-        <span><?= $isProviderRail ? 'Processed by NOWPayments' : 'Direct Wallet Pay' ?></span>
+        <span><?= $isProviderRail ? 'Custody Rail &middot; Processed by NOWPayments' : 'Direct Wallet Pay' ?></span>
       </span>
     </div>
   </header>
@@ -193,9 +193,9 @@ ob_start();
       <!-- Active QR & Copy Box -->
       <?php if ($isProviderRail): ?>
         <div class="bp-card-compact bp-mt-2" role="note" style="border-color:rgba(56,189,248,0.45);">
-          <strong>This payment is processed by NOWPayments.</strong>
+          <strong>This payment is processed by NOWPayments (Custody Rail).</strong>
           <p class="bp-muted" style="font-size:12.5px;margin:6px 0 0;">
-            Your funds go to the merchant's approved provider account under NOWPayments' own
+            Your funds go to the merchant's approved Custody provider account under NOWPayments' own
             settlement terms, not to a BLOCKPAYNE-held wallet. Send only
             <strong><?= bp_e((string) $invoice['currency']) ?></strong> on the network shown, and use the exact
             amount: anything else is treated as a partial payment and reviewed manually.

@@ -136,10 +136,16 @@ if (str_starts_with($subRoute, 'v1/')) {
     }
 
     $pdo = Database::connection();
-    $uStmt = $pdo->prepare("SELECT * FROM users WHERE api_key = ? AND status = 'active' LIMIT 1");
+    $uStmt = $pdo->prepare("SELECT * FROM users WHERE api_key = ? LIMIT 1");
     $uStmt->execute([$apiKey]);
     $merchant = $uStmt->fetch();
     if (!is_array($merchant)) {
+        bp_json(['ok' => false, 'error' => 'Invalid, suspended, or revoked API key.'], 401);
+    }
+    if (($merchant['status'] ?? '') === 'pending_deletion') {
+        bp_json(['ok' => false, 'error' => 'API access is locked. This merchant account is pending deletion.'], 403);
+    }
+    if (($merchant['status'] ?? '') !== 'active') {
         bp_json(['ok' => false, 'error' => 'Invalid, suspended, or revoked API key.'], 401);
     }
     if (!AccountSecurity::gatewayReady($merchant)) {
@@ -241,6 +247,16 @@ if (str_starts_with($subRoute, 'v1/')) {
 }
 
 // 3. Live Blockchain Address / xPub Inspector & Checkout Invoice Watcher
+if (($subRoute === 'rates' || $subRoute === 'v1/rates') && $method === 'GET') {
+    $node = new BlockchainNodeService();
+    bp_json([
+        'ok'             => true,
+        'rates'          => $node->getMarkedUpRates(true),
+        'markup_percent' => $node->getMarkupPercent(),
+        'timestamp'      => time(),
+    ]);
+}
+
 if ($subRoute === 'lookup' && $method === 'GET') {
     $q = (string) ($_GET['q'] ?? '');
     $node = new BlockchainNodeService();

@@ -16,6 +16,7 @@ use App\Services\Providers\NowPaymentsClient;
 use App\Services\Providers\ProviderAccounts;
 use App\Services\Providers\ProviderPayments;
 use App\Support\Database;
+use App\Support\Security;
 use App\Support\Settings;
 
 /**
@@ -166,6 +167,9 @@ final class DashboardManager
                 'unlocked_until' => AccountSecurity::isUnlocked($freshUser) ? (int) ($_SESSION['bp_stepup_until'] ?? 0) : 0,
                 'kyc_status' => $isAdmin ? 'not_applicable' : KycService::status($userId),
             ],
+            'referral'        => \App\Services\ReferralService::summary($userId),
+            'pending_deletion'=> (($freshUser['status'] ?? '') === 'pending_deletion'),
+            'deletion_requested_at' => (string) ($freshUser['deletion_requested_at'] ?? ''),
         ];
 
         if ($isAdmin) {
@@ -187,6 +191,12 @@ final class DashboardManager
         if (AccountSecurity::needsOnboarding($user)) {
             return ['ok' => false, 'error' => 'Complete security setup and any required identity review first.', 'redirect' => bp_url('onboarding')];
         }
+
+        // Accounts pending deletion can ONLY revoke deletion request or refresh
+        if (($user['status'] ?? '') === 'pending_deletion' && !in_array($action, ['account.revoke_delete', 'refresh'], true)) {
+            return ['ok' => false, 'error' => 'Your account is pending deletion and actions are locked. Revoke your deletion request to resume access.'];
+        }
+
         // Read-only refresh/preview can run without repeatedly prompting. Every dashboard
         // mutation requires a recent PIN + email OTP or authenticator step-up, checked server-side.
         if (!in_array($action, ['refresh', 'wallet.preview'], true) && !AccountSecurity::isUnlocked($user)) {
@@ -226,6 +236,11 @@ final class DashboardManager
             'profile.update'        => $auth->updateProfile($user, $payload),
             'profile.credentials'   => $this->revealCredentials($user),
 
+            // Account deletion & Referral system
+            'account.request_delete'        => self::requestAccountDeletion($user, $payload),
+            'account.revoke_delete'         => self::revokeAccountDeletion($user),
+            'referral.convert_credit'       => \App\Services\ReferralService::convertRewardToCredit((int) $user['id']),
+
             // Admin actions
             'admin.credit_merchant' => $pf->adminAdjustBalance($user, $payload),
             'admin.manual_topup_confirm' => $pf->confirmManualCryptoTopUp($user, $payload),
@@ -236,6 +251,10 @@ final class DashboardManager
             'admin.ip_rule'         => $sec->manageIpRule($user, $payload),
             'admin.platform_save'   => $sec->savePlatformSettings($user, $payload),
             'admin.kyc_review'      => KycService::review($user, (int) ($payload['user_id'] ?? 0), (string) ($payload['decision'] ?? ''), (string) ($payload['reason'] ?? '')),
+            'admin.approve_delete',
+            'admin.approve_delete_merchant' => self::approveDeleteMerchant($user, (int) ($payload['merchant_id'] ?? 0)),
+            'admin.reject_delete',
+            'admin.reject_delete_merchant'  => self::rejectDeleteMerchant($user, (int) ($payload['merchant_id'] ?? 0)),
             default                 => ['ok' => false, 'error' => 'Unknown SPA action: ' . $action],
         };
 
@@ -271,7 +290,138 @@ final class DashboardManager
         if (!is_array($row) || empty($row['api_key'])) {
             return ['ok' => false, 'error' => 'API credentials are unavailable until onboarding is complete.'];
         }
-        return ['ok' => true, 'api_key' => (string) $row['api_key'], 'webhook_secret' => (string) ($row['webhook_secret'] ?? '')];
+
+        try {
+            Database::connection()->prepare(
+                "INSERT INTO security_logs (ip_address, username_attempted, event_type, details, created_at) VALUES (?, ?, 'admin_alert', ?, ?)"
+            )->execute([Security::clientIp(), (string) ($user['email'] ?? ($user['name'] ?? 'user_' . ($user['id'] ?? 0))), 'credentials_revealed: Live API credentials revealed after step-up authentication', bp_now()]);
+        } catch (\Throwable) {}
+
+        return [
+            'ok'             => true,
+            'api_key'        => (string) $row['api_key'],
+            'webhook_secret' => (string) ($row['webhook_secret'] ?? ''),
+            'revealed_at'    => time(),
+            'auto_mask_secs' => 60,
+        ];
+    }
+
+    /**
+     * Merchant requests account deletion. Account becomes locked pending administrator approval.
+     *
+     * @param array<string,mixed> $user
+     * @param array<string,mixed> $payload
+     * @return array<string,mixed>
+     */
+    private static function requestAccountDeletion(array $user, array $payload): array
+    {
+        if (($user['role'] ?? '') === 'admin') {
+            return ['ok' => false, 'error' => 'Super Administrator accounts cannot be queued for deletion.'];
+        }
+        $pdo = Database::connection();
+        $upd = $pdo->prepare("UPDATE users SET status = 'pending_deletion', deletion_requested_at = ? WHERE id = ? AND status = 'active'");
+        $upd->execute([bp_now(), (int) $user['id']]);
+        if ($upd->rowCount() < 1) {
+            return ['ok' => false, 'error' => 'Account is already pending deletion or cannot be modified.'];
+        }
+
+        try {
+            $pdo->prepare("INSERT INTO security_logs (ip_address, username_attempted, event_type, details, created_at) VALUES (?, ?, 'admin_alert', ?, ?)")
+                ->execute([Security::clientIp(), (string) ($user['email'] ?? ($user['name'] ?? 'user_' . ($user['id'] ?? 0))), 'account_delete_requested: Merchant submitted request for permanent account deletion', bp_now()]);
+        } catch (\Throwable) {}
+
+        return [
+            'ok'      => true,
+            'message' => 'Account deletion requested. Your account is now locked pending administrator review. You can revoke this request at any time prior to approval.',
+        ];
+    }
+
+    /**
+     * Merchant revokes their deletion request, immediately restoring full account & API access.
+     *
+     * @param array<string,mixed> $user
+     * @return array<string,mixed>
+     */
+    private static function revokeAccountDeletion(array $user): array
+    {
+        $pdo = Database::connection();
+        $upd = $pdo->prepare("UPDATE users SET status = 'active', deletion_requested_at = NULL WHERE id = ? AND status = 'pending_deletion'");
+        $upd->execute([(int) $user['id']]);
+        if ($upd->rowCount() < 1) {
+            return ['ok' => false, 'error' => 'Your account is not pending deletion.'];
+        }
+
+        try {
+            $pdo->prepare("INSERT INTO security_logs (ip_address, username_attempted, event_type, details, created_at) VALUES (?, ?, 'admin_alert', ?, ?)")
+                ->execute([Security::clientIp(), (string) ($user['email'] ?? ($user['name'] ?? 'user_' . ($user['id'] ?? 0))), 'account_delete_revoked: Merchant revoked deletion request; account restored to active', bp_now()]);
+        } catch (\Throwable) {}
+
+        return [
+            'ok'      => true,
+            'message' => 'Account deletion request revoked! Your account, wallet derivation, and API access are fully active.',
+        ];
+    }
+
+    /**
+     * Super Admin approves permanent deletion of a merchant account.
+     *
+     * @param array<string,mixed> $admin
+     * @param int $merchantId
+     * @return array<string,mixed>
+     */
+    private static function approveDeleteMerchant(array $admin, int $merchantId): array
+    {
+        if (($admin['role'] ?? '') !== 'admin') {
+            return ['ok' => false, 'error' => 'Only administrators can approve account deletions.'];
+        }
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare("SELECT id, name, email, status FROM users WHERE id = ? AND role = 'merchant' AND status = 'pending_deletion' LIMIT 1");
+        $stmt->execute([$merchantId]);
+        $target = $stmt->fetch();
+        if (!is_array($target)) {
+            return ['ok' => false, 'error' => 'Target merchant is not found or is not pending deletion.'];
+        }
+
+        $del = $pdo->prepare('DELETE FROM users WHERE id = ?');
+        $del->execute([$merchantId]);
+
+        try {
+            $pdo->prepare("INSERT INTO security_logs (ip_address, username_attempted, event_type, details, created_at) VALUES (?, ?, 'admin_alert', ?, ?)")
+                ->execute([Security::clientIp(), (string) ($admin['email'] ?? ($admin['name'] ?? 'admin')), "merchant_deleted_permanently: Admin approved permanent deletion of merchant {$target['name']} ({$target['email']})", bp_now()]);
+        } catch (\Throwable) {}
+
+        return ['ok' => true, 'message' => "Merchant {$target['name']} ({$target['email']}) has been permanently deleted from the platform."];
+    }
+
+    /**
+     * Super Admin rejects deletion request and restores merchant to active.
+     *
+     * @param array<string,mixed> $admin
+     * @param int $merchantId
+     * @return array<string,mixed>
+     */
+    private static function rejectDeleteMerchant(array $admin, int $merchantId): array
+    {
+        if (($admin['role'] ?? '') !== 'admin') {
+            return ['ok' => false, 'error' => 'Only administrators can reject account deletions.'];
+        }
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare("SELECT id, name, email FROM users WHERE id = ? AND role = 'merchant' AND status = 'pending_deletion' LIMIT 1");
+        $stmt->execute([$merchantId]);
+        $target = $stmt->fetch();
+        if (!is_array($target)) {
+            return ['ok' => false, 'error' => 'Target merchant is not found or is not pending deletion.'];
+        }
+
+        $upd = $pdo->prepare("UPDATE users SET status = 'active', deletion_requested_at = NULL WHERE id = ?");
+        $upd->execute([$merchantId]);
+
+        try {
+            $pdo->prepare("INSERT INTO security_logs (ip_address, username_attempted, event_type, details, created_at) VALUES (?, ?, 'admin_alert', ?, ?)")
+                ->execute([Security::clientIp(), (string) ($admin['email'] ?? ($admin['name'] ?? 'admin')), "merchant_delete_rejected: Admin rejected deletion request for merchant {$target['name']}; account restored to active", bp_now()]);
+        } catch (\Throwable) {}
+
+        return ['ok' => true, 'message' => "Deletion request rejected. Merchant {$target['name']} has been restored to active."];
     }
 
     /**
@@ -360,6 +510,31 @@ final class DashboardManager
                 $manualPayments[] = $item;
             }
         }
+
+        $pendingDeletions = [];
+        try {
+            $pdStmt = $pdo->query("SELECT u.id, u.name, u.email, u.role, u.status, u.deletion_requested_at, u.created_at,
+                                    COALESCE(mb.balance, 0) AS prefund_balance
+                             FROM users u
+                             LEFT JOIN merchant_balances mb ON mb.user_id = u.id AND mb.currency = 'USD'
+                             WHERE u.status = 'pending_deletion'
+                             ORDER BY u.deletion_requested_at DESC LIMIT 50");
+            if ($pdStmt) {
+                foreach ($pdStmt->fetchAll() as $row) {
+                    $pendingDeletions[] = [
+                        'id'                    => (int) $row['id'],
+                        'name'                  => (string) $row['name'],
+                        'email'                 => (string) $row['email'],
+                        'role'                  => (string) $row['role'],
+                        'status'                => (string) $row['status'],
+                        'prefund_balance'       => number_format((float) $row['prefund_balance'], 2, '.', ''),
+                        'deletion_requested_at' => (string) ($row['deletion_requested_at'] ?? ''),
+                        'created_at'            => (string) $row['created_at'],
+                    ];
+                }
+            }
+        } catch (\Throwable) {}
+
         $out = [
             'stats' => [
                 'total_merchants'     => count($merchants),
@@ -367,6 +542,7 @@ final class DashboardManager
                 'total_fees_usd'      => number_format($totalFees, 2, '.', ''),
                 'blocked_countries'   => $blockedCountriesCount,
                 'active_ip_rules'     => count($ipRules),
+                'pending_deletions_count' => count($pendingDeletions),
             ],
             'merchants'     => $merchants,
             'security_logs' => $secLogs,
@@ -374,6 +550,7 @@ final class DashboardManager
             'settings'      => $publicSettings,
             'kyc_submissions' => $unlockedAdmin ? KycService::forAdmin($admin) : [],
             'manual_payments' => $manualPayments,
+            'pending_deletions' => $pendingDeletions,
             'provider' => [
                 'accounts'      => ProviderAccounts::allForAdmin(),
                 'outbox_health' => MerchantOutbox::health(),

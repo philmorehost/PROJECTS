@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `email` VARCHAR(191) UNIQUE NOT NULL,
   `password` VARCHAR(255) NOT NULL,
   `role` ENUM('admin', 'merchant') DEFAULT 'merchant',
-  `status` ENUM('active', 'suspended', 'locked') DEFAULT 'active',
+  `status` ENUM('active', 'suspended', 'locked', 'pending_deletion') DEFAULT 'active',
   `enable_login_notifications` BOOLEAN DEFAULT TRUE,
   `failed_login_attempts` INT DEFAULT 0,
   `last_failed_login` TIMESTAMP NULL,
@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS `users` (
   `api_key` VARCHAR(120) UNIQUE NULL,
   `webhook_secret` VARCHAR(120) NULL,
   `callback_url` TEXT NULL,
+  `referral_code` VARCHAR(32) NULL,
+  `referred_by_id` BIGINT NULL,
+  `deletion_requested_at` TIMESTAMP NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -312,4 +315,19 @@ CREATE TABLE IF NOT EXISTS `merchant_outbox` (
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   KEY `idx_outbox_due` (`status`, `next_attempt_at`),
   FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Refer & Earn Referral Ledger
+CREATE TABLE IF NOT EXISTS `referrals` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `user_id` BIGINT NOT NULL,
+  `source_user_id` BIGINT NOT NULL,
+  `type` ENUM('referrer_bonus', 'referred_bonus') NOT NULL DEFAULT 'referrer_bonus',
+  `reward_amount` DECIMAL(18,2) NOT NULL DEFAULT 5.00,
+  `status` ENUM('available', 'converted') NOT NULL DEFAULT 'available',
+  `converted_at` TIMESTAMP NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_ref_user` (`user_id`, `status`),
+  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
+  FOREIGN KEY (`source_user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

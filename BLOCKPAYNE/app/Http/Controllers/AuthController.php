@@ -34,7 +34,7 @@ final class AuthController
             $stmt = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
             $stmt->execute([$uid]);
             $user = $stmt->fetch();
-            if (!is_array($user) || ($user['status'] ?? '') !== 'active') {
+            if (!is_array($user) || !in_array(($user['status'] ?? ''), ['active', 'pending_deletion'], true)) {
                 unset($_SESSION['bp_user_id']);
                 AccountSecurity::clearUnlock();
                 return null;
@@ -124,7 +124,7 @@ final class AuthController
             unset($_SESSION['bp_pending_user_id'], $_SESSION['bp_pending_at']);
             return ['ok' => false, 'error' => 'Sign-in expired. Enter your password again.'];
         }
-        $stmt = Database::connection()->prepare("SELECT * FROM users WHERE id = ? AND status = 'active' LIMIT 1");
+        $stmt = Database::connection()->prepare("SELECT * FROM users WHERE id = ? AND status IN ('active', 'pending_deletion') LIMIT 1");
         $stmt->execute([$uid]);
         $user = $stmt->fetch();
         if (!is_array($user)) {
@@ -200,6 +200,12 @@ final class AuthController
                 bp_now(),
             ]);
             $userId = (int) $pdo->lastInsertId();
+
+            \App\Services\ReferralService::ensureCode($userId);
+            $refInput = trim((string) ($input['ref'] ?? ($input['ref_code'] ?? ($_GET['ref'] ?? ''))));
+            if ($refInput !== '') {
+                \App\Services\ReferralService::recordReferral($userId, $refInput);
+            }
 
             $balIns = $pdo->prepare(
                 'INSERT INTO merchant_balances (user_id, currency, balance, updated_at) VALUES (?, ?, ?, ?)'
