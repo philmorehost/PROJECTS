@@ -12,6 +12,19 @@ use App\Support\Settings;
 $siteTitle = bp_installed() ? Settings::get('site_title', 'BlockPayne') : 'BlockPayne';
 $accent = bp_installed() ? DynamicBrand::accentColor() : '#10b981';
 $fullTitle = isset($pageTitle) && $pageTitle !== '' ? ($pageTitle . ' · ' . $siteTitle) : $siteTitle;
+$isDashboard = (($pageTitle ?? '') === 'Dashboard');
+$themeColor = $isDashboard ? '#ffffff' : '#020617';
+
+$bodyClasses = [];
+if (!empty($_GET['inline'])) {
+    $bodyClasses[] = 'bp-inline-body';
+}
+if (!empty($bodyClass)) {
+    $bodyClasses[] = $bodyClass;
+} elseif ($isDashboard) {
+    $bodyClasses[] = 'bp-theme-light';
+}
+$bodyClassAttr = !empty($bodyClasses) ? ' class="' . bp_e(implode(' ', $bodyClasses)) . '"' : '';
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -19,7 +32,7 @@ $fullTitle = isset($pageTitle) && $pageTitle !== '' ? ($pageTitle . ' · ' . $si
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title><?= bp_e($fullTitle) ?></title>
-  <meta name="theme-color" content="#020617">
+  <meta name="theme-color" content="<?= bp_e($themeColor) ?>">
   <meta name="csrf-token" content="<?= bp_e(Security::csrfToken()) ?>">
   <meta name="bp-base" content="<?= bp_e(bp_base_path()) ?>">
   <link rel="icon" type="image/svg+xml" href="<?= bp_e(bp_url('favicon.svg')) ?>">
@@ -30,7 +43,7 @@ $fullTitle = isset($pageTitle) && $pageTitle !== '' ? ($pageTitle . ' · ' . $si
   <?php endif; ?>
   <style>:root { --bp-accent: <?= bp_e($accent) ?>; }</style>
 </head>
-<body class="<?= !empty($_GET['inline']) ? 'bp-inline-body' : '' ?>">
+<body<?= $bodyClassAttr ?>>
 <?= $bodyContent ?? '' ?>
 <script src="<?= bp_e(bp_asset('app.js')) ?>" defer></script>
 </body>

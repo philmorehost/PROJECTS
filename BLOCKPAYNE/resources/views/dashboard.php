@@ -42,7 +42,7 @@ ob_start();
       <button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-spa-tab="prefund" title="Prefund Fee Credit">
         <?= Icons::svg('zap', 15) ?>
         <span class="bp-hide-xs">Credit:</span>
-        <strong data-bind="prefund_balance" style="color:#34d399;">$<?= bp_e($initialState['prefund_balance']) ?></strong>
+        <strong data-bind="prefund_balance" style="color:var(--bp-accent);">$<?= bp_e($initialState['prefund_balance']) ?></strong>
       </button>
 
       <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm bp-hide-xs" title="Developer API Documentation">
@@ -165,7 +165,7 @@ ob_start();
         </div>
         <div class="bp-card-compact">
           <div class="bp-subtle" style="font-size:12px;">Fee Credit</div>
-          <div class="bp-kpi-val" style="color:#34d399;" data-bind="prefund_balance">$<?= bp_e($initialState['prefund_balance']) ?></div>
+          <div class="bp-kpi-val" style="color:var(--bp-accent);" data-bind="prefund_balance">$<?= bp_e($initialState['prefund_balance']) ?></div>
         </div>
       </div>
 
@@ -650,7 +650,7 @@ print(res["checkout_url"])</code></pre>
             </label>
           </div>
 
-          <hr style="border:none;border-top:1px solid #1e293b;margin:16px 0;">
+          <hr style="border:none;border-top:1px solid var(--bp-border);margin:16px 0;">
           <div class="bp-subtle bp-mb-2" style="font-size:12.5px;">Optional Password Change</div>
           <div class="bp-grid-2">
             <div class="bp-field">
@@ -900,7 +900,7 @@ print(res["checkout_url"])</code></pre>
             Require approved KYC/KYB for ALL merchants before payments, including existing accounts. Admin reviews IDs and camera selfies.
           </label></div>
 
-          <hr style="border:none;border-top:1px solid #1e293b;margin:16px 0;">
+          <hr style="border:none;border-top:1px solid var(--bp-border);margin:16px 0;">
           <h3 style="margin:0 0 6px;font-size:15.5px;">Checkout rails</h3>
           <p class="bp-subtle" style="font-size:12px;margin:0 0 12px;">
             These switches affect <strong>new invoices only</strong>. Existing invoices keep their rail, provider
@@ -959,7 +959,7 @@ print(res["checkout_url"])</code></pre>
             </p>
           </div>
 
-          <hr style="border:none;border-top:1px solid #1e293b;margin:16px 0;">
+          <hr style="border:none;border-top:1px solid var(--bp-border);margin:16px 0;">
           <h3 style="margin:0 0 12px;font-size:15.5px;">Live Payhub Fiat Top-Up Integration</h3>
           <div class="bp-grid-3">
             <div class="bp-field">
@@ -979,7 +979,7 @@ print(res["checkout_url"])</code></pre>
             Payhub Webhook URL: <code class="bp-mono"><?= bp_e(bp_abs_url('api/webhooks/payhub')) ?></code>
           </div>
 
-          <hr style="border:none;border-top:1px solid #1e293b;margin:16px 0;">
+          <hr style="border:none;border-top:1px solid var(--bp-border);margin:16px 0;">
           <h3 style="margin:0 0 12px;font-size:15.5px;">Admin Live Crypto Treasury Addresses (for Merchant Prefund Deposits)</h3>
           <div class="bp-grid-2">
             <div class="bp-field">
@@ -1008,7 +1008,7 @@ print(res["checkout_url"])</code></pre>
             </div>
           </div>
 
-          <hr style="border:none;border-top:1px solid #1e293b;margin:16px 0;">
+          <hr style="border:none;border-top:1px solid var(--bp-border);margin:16px 0;">
           <h3 style="margin:0 0 12px;font-size:15.5px;">Live Blockchain RPC / Explorer Endpoints &amp; Alerts</h3>
           <div class="bp-grid-2">
             <div class="bp-field">
@@ -1141,7 +1141,7 @@ print(res["checkout_url"])</code></pre>
         <p class="bp-subtle" style="font-size:12px;margin:6px 0 0;">Public keys derive m/0/index. Preview and compare them in your wallet before saving. A direct/static address needs manual invoice review unless a provider creates a verified unique forwarding address. Never paste a seed or private key.</p>
       </div>
 
-      <div id="bp-wallet-preview-box" class="bp-card-compact bp-hidden bp-mb-4" style="background:#020617;"></div>
+      <div id="bp-wallet-preview-box" class="bp-card-compact bp-hidden bp-mb-4" style="background:var(--bp-surface-elevated);"></div>
 
       <div class="bp-grid-2">
         <button type="button" id="bp-btn-preview-derivation" class="bp-btn bp-btn-secondary">Verify Derived Addresses</button>
@@ -1180,7 +1180,7 @@ print(res["checkout_url"])</code></pre>
 <!-- MODAL: Command Palette (Ctrl+K) -->
 <div id="bp-cmd-palette" class="bp-backdrop bp-hidden">
   <div class="bp-modal">
-    <div style="padding:12px 14px;border-bottom:1px solid #1e293b;display:flex;align-items:center;gap:10px;">
+    <div style="padding:12px 14px;border-bottom:1px solid var(--bp-border);display:flex;align-items:center;gap:10px;">
       <?= Icons::svg('search', 17) ?>
       <input id="bp-cmd-input" type="text" class="bp-input" style="border:none;padding:4px 0;min-height:32px;box-shadow:none;" placeholder="Search tabs, actions, API docs, or invoice ID… (Esc to close)">
     </div>
@@ -1194,4 +1194,5 @@ print(res["checkout_url"])</code></pre>
 <?php
 $bodyContent = (string) ob_get_clean();
 $pageTitle = 'Dashboard';
+$bodyClass = 'bp-theme-light';
 require __DIR__ . '/layout.php';
