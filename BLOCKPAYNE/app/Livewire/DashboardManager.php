@@ -11,6 +11,10 @@ use App\Services\AccountSecurity;
 use App\Services\BitcoinHDWalletService;
 use App\Services\KycService;
 use App\Services\BlockchainNodeService;
+use App\Services\Providers\MerchantOutbox;
+use App\Services\Providers\NowPaymentsClient;
+use App\Services\Providers\ProviderAccounts;
+use App\Services\Providers\ProviderPayments;
 use App\Support\Database;
 use App\Support\Settings;
 
@@ -141,6 +145,22 @@ final class DashboardManager
             'invoices'        => $invoices,
             'payment_links'   => $links,
             'transactions'    => $transactions,
+            'provider'        => [
+                'account'        => ProviderAccounts::publicView(ProviderAccounts::forMerchant($userId)),
+                'pilot_eligible' => ProviderAccounts::isPilotEligible($userId),
+                'rails'          => [
+                    'direct'      => (bool) Settings::bool('direct_new_invoices'),
+                    'nowpayments' => (static function () use ($userId): bool {
+                        $account = ProviderAccounts::forMerchant($userId);
+                        return is_array($account)
+                            && ProviderAccounts::isPilotEligible($userId)
+                            && ProviderAccounts::canCreate($account)['ok'];
+                    })(),
+                ],
+                'assets'         => array_values(NowPaymentsClient::assetMap()),
+                'outbox_health'  => MerchantOutbox::health(),
+                'outbox_recent'  => MerchantOutbox::recentForMerchant($userId, 8),
+            ],
             'security'        => [
                 'method' => AccountSecurity::method($freshUser),
                 'unlocked_until' => AccountSecurity::isUnlocked($freshUser) ? (int) ($_SESSION['bp_stepup_until'] ?? 0) : 0,
@@ -189,6 +209,15 @@ final class DashboardManager
             'wallet.toggle'         => $gw->toggleWallet($user, (int) ($payload['wallet_id'] ?? 0)),
             'wallet.delete'         => $gw->deleteWallet($user, (int) ($payload['wallet_id'] ?? 0)),
             'invoice.create'        => $gw->createInvoice((int) $user['id'], $payload, true),
+            'invoice.create_provider' => ProviderPayments::createInvoice($user, $payload),
+            'provider.connect'      => ProviderAccounts::connect(
+                $user,
+                (string) ($payload['provider_api_key'] ?? ''),
+                (string) ($payload['provider_ipn_secret'] ?? ''),
+                (string) ($payload['provider_payout_address'] ?? ''),
+                is_array($payload['provider_assets'] ?? null) ? $payload['provider_assets'] : []
+            ),
+            'provider.disconnect'   => self::disconnectProvider((int) $user['id']),
             'link.create'           => $gw->createPaymentLink($user, $payload),
             'link.delete'           => $gw->deletePaymentLink($user, (int) ($payload['link_id'] ?? 0)),
             'prefund.payhub_init'   => $pf->initializePayhub($user, $payload),
@@ -218,6 +247,19 @@ final class DashboardManager
         $includeCountries = str_starts_with($action, 'admin.country') || !empty($payload['include_countries']);
         $result['state'] = $this->buildState($user, $includeCountries);
         return $result;
+    }
+
+    /**
+     * Revoke a provider connection in one pass (never call the revoker twice).
+     *
+     * @return array<string,mixed>
+     */
+    private static function disconnectProvider(int $userId): array
+    {
+        if (!ProviderAccounts::disconnect($userId)) {
+            return ['ok' => false, 'error' => 'No provider connection to revoke.'];
+        }
+        return ['ok' => true, 'message' => 'Provider connection revoked. Existing invoices keep their original evidence.'];
     }
 
     /** @return array<string,mixed> */
@@ -332,6 +374,16 @@ final class DashboardManager
             'settings'      => $publicSettings,
             'kyc_submissions' => $unlockedAdmin ? KycService::forAdmin($admin) : [],
             'manual_payments' => $manualPayments,
+            'provider' => [
+                'accounts'      => ProviderAccounts::allForAdmin(),
+                'outbox_health' => MerchantOutbox::health(),
+                'flags'         => [
+                    'direct_new_invoices'      => Settings::bool('direct_new_invoices'),
+                    'nowpayments_new_invoices' => Settings::bool('nowpayments_new_invoices'),
+                    'provider_account_model'   => Settings::get('provider_account_model', 'merchant_owned'),
+                    'provider_pilot_allowlist' => Settings::get('provider_pilot_allowlist', ''),
+                ],
+            ],
         ];
 
         if ($includeCountries) {

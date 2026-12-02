@@ -670,6 +670,61 @@ System.out.println(res.body());</code></pre>
       </div>
     </section>
 
+    <!-- 4b. TWO CHECKOUT RAILS: DIRECT VS NOWPAYMENTS PROCESSED -->
+    <section id="checkout-rails" class="bp-card bp-mb-4">
+      <h2 style="margin:0 0 6px;font-size:18.5px;">Two checkout rails: direct vs NOWPayments processed</h2>
+      <p class="bp-muted" style="margin:0 0 12px;font-size:13.5px;">
+        Omitting <code class="bp-mono">checkout_mode</code> always creates a <strong>direct-to-wallet</strong> invoice, so
+        existing integrations keep their exact behaviour. A processed invoice is a different product with different
+        custody: NOWPayments generates the address and settles under its own account terms.
+      </p>
+      <div class="bp-grid-2" style="gap:10px;margin-bottom:14px;">
+        <div class="bp-card-compact">
+          <div class="bp-badge bp-badge-neutral bp-mb-2">checkout_mode: direct</div>
+          <p class="bp-muted" style="font-size:12.5px;margin:0;">Buyers pay an address your wallet controls. BLOCKPAYNE holds no keys and no merchant balance. BLOCKPAYNE's fee credit applies as documented.</p>
+        </div>
+        <div class="bp-card-compact">
+          <div class="bp-badge bp-badge-info bp-mb-2">checkout_mode: nowpayments</div>
+          <p class="bp-muted" style="font-size:12.5px;margin:0;">USD-priced, BTC and USDT-TRC20 only. <strong>Off by default and limited to an approved pilot allowlist.</strong> Enabled per merchant by an administrator after the connection is approved and its live status is proven.</p>
+        </div>
+      </div>
+      <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:none;border-radius:10px 10px 0 0;">
+        <span>Create a processed invoice (server-to-server)</span>
+        <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+      </div>
+      <pre class="bp-code-pre" style="border:1px solid #1e293b;border-radius:0 0 10px 10px;"><code class="bp-doc-code">curl -X POST <?= bp_e($baseUrl) ?>/api/v1/invoices \
+  -H "Authorization: Bearer <?= bp_e($placeholderKey) ?>" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-10042-attempt-1" \
+  -d '{
+    "checkout_mode": "nowpayments",
+    "fiat_amount": "49.99",
+    "fiat_currency": "USD",
+    "currency": "BTC",
+    "order_id": "10042",
+    "idempotency_key": "order-10042-attempt-1"
+  }'
+
+# 201 → { "ok": true, "invoice_id": "NP-9F82C1B04E12", "checkout_path": "/pay/NP-9F82C1B04E12",
+#         "rail": "nowpayments", "pay_currency": "btc", "network": "Bitcoin" }</code></pre>
+      <div class="bp-card-compact bp-mt-4" style="border-color:rgba(250,204,21,0.45);">
+        <strong style="font-size:13px;">Rules that matter for reconciliation</strong>
+        <ul class="bp-muted" style="font-size:12.5px;margin:8px 0 0 18px;padding:0;line-height:1.7;">
+          <li><strong>Idempotency is mandatory in practice.</strong> Repeat the same key and payload to recover the same invoice. Reusing a key with a different payload is an error.</li>
+          <li><strong>Never retry an unresolved create.</strong> A timeout returns <code class="bp-mono">creation_unknown</code> / <code class="bp-mono">reconciliation_required</code> and shows no address. Creating a second payment risks a double charge.</li>
+          <li><strong>A redirect never proves payment.</strong> Fulfil only on your signed webhook (<code class="bp-mono">invoice.confirmed</code>) plus a server-side invoice lookup.</li>
+          <li><strong>`partially_paid`, `expired`, `failed` and `refunded` are not outcomes you should fulfil on.</strong> Underpayments go to manual review.</li>
+          <li><strong>Provider fees are separate</strong> from BLOCKPAYNE's fee credit and from network costs. Show buyers who pays what.</li>
+        </ul>
+      </div>
+      <p class="bp-muted bp-mt-4" style="font-size:12.5px;margin-bottom:0;">
+        Provider callbacks are verified with <code class="bp-mono">x-nowpayments-sig</code> (HMAC-SHA512 over sorted-key
+        JSON) against the account that created the payment. BLOCKPAYNE persists each verified event, then re-reads the
+        payment server-to-server before any settlement. Check your own rail availability with
+        <code class="bp-mono">GET /api/v1/provider</code>.
+      </p>
+    </section>
+
     <!-- 5. SIGNED HOSTED HTML FORM REDIRECT (`POST /pay/hosted`) -->
     <section id="hosted-form" class="bp-card bp-mb-4">
       <h2 style="margin:0 0 6px;font-size:18.5px;">Signed Hosted Form Redirect (<code class="bp-mono">POST /pay/hosted</code>)</h2>
@@ -905,6 +960,30 @@ end</code></pre>
               <td class="bp-mono">/api/v1/rates</td>
               <td>Public / Key</td>
               <td>Indicative USD crypto prices and fiat conversion factors for the six supported symbols; may use stale or offline fallbacks. The timestamp is response time, not proof of a live quote.</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-success">POST</span></td>
+              <td class="bp-mono">/api/v1/invoices</td>
+              <td>Bearer / X-API-Key</td>
+              <td>Processed rail: send <code class="bp-mono">checkout_mode=nowpayments</code> with USD, <code class="bp-mono">BTC</code>/<code class="bp-mono">USDT-TRC20</code> and an <code class="bp-mono">idempotency_key</code>. Off unless your merchant is approved for the pilot.</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-info">GET</span></td>
+              <td class="bp-mono">/api/v1/provider</td>
+              <td>Bearer / X-API-Key</td>
+              <td>Your provider connection status, pilot eligibility and which rails are currently available. Never returns credentials.</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-info">GET</span></td>
+              <td class="bp-mono">/api/v1/outbox</td>
+              <td>Bearer / X-API-Key</td>
+              <td>Delivery health of your signed merchant notifications for the processed rail.</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-success">POST</span></td>
+              <td class="bp-mono">/api/webhooks/nowpayments</td>
+              <td>Provider HMAC</td>
+              <td>Server-to-server NOWPayments IPN. Verified with <code class="bp-mono">x-nowpayments-sig</code>, deduplicated, then reconciled against the provider status.</td>
             </tr>
             <tr>
               <td><span class="bp-badge bp-badge-info">GET</span></td>

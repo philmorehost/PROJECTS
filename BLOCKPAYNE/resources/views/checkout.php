@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+use App\Services\Providers\ProviderPayments;
 use App\Support\DynamicBrand;
 use App\Support\Icons;
 use App\Support\QrCode;
@@ -14,6 +15,15 @@ use App\Support\Settings;
  * - OR $paymentLink (link row array) + $availableCoins (list<string>) + $linkError (?string)
  */
 $siteTitle = Settings::get('site_title', 'BlockPayne');
+// Rail decides the whole buyer experience: a processed invoice must never be shown
+// a direct-wallet address, a chain button, or a "non-custodial" label.
+$isProviderRail = isset($invoice) && is_array($invoice)
+    && (string) ($invoice['rail'] ?? 'direct') === 'nowpayments';
+$providerMemo = '';
+if ($isProviderRail) {
+    $attempt = ProviderPayments::attemptForInvoice((int) $invoice['id']);
+    $providerMemo = trim((string) ($attempt['payin_extra_id'] ?? ''));
+}
 
 ob_start();
 ?>
@@ -23,9 +33,9 @@ ob_start();
       <?= DynamicBrand::renderLogoBadge($siteTitle) ?>
       <span><?= bp_e($siteTitle) ?></span>
     </a>
-    <span class="bp-badge bp-badge-neutral">
+    <span class="bp-badge <?= $isProviderRail ? 'bp-badge-info' : 'bp-badge-neutral' ?>">
       <?= Icons::svg('shield', 13) ?>
-      <span>Direct Wallet Pay</span>
+      <span><?= $isProviderRail ? 'Processed by NOWPayments' : 'Direct Wallet Pay' ?></span>
     </span>
   </div>
 </header>
@@ -162,6 +172,30 @@ ob_start();
       </div>
 
       <!-- Active QR & Copy Box -->
+      <?php if ($isProviderRail): ?>
+        <div class="bp-card-compact bp-mt-2" role="note" style="border-color:rgba(56,189,248,0.45);">
+          <strong>This payment is processed by NOWPayments.</strong>
+          <p class="bp-muted" style="font-size:12.5px;margin:6px 0 0;">
+            Your funds go to the merchant's approved provider account under NOWPayments' own
+            settlement terms, not to a BLOCKPAYNE-held wallet. Send only
+            <strong><?= bp_e((string) $invoice['currency']) ?></strong> on the network shown, and use the exact
+            amount: anything else is treated as a partial payment and reviewed manually.
+          </p>
+        </div>
+        <?php if (!empty($providerMemo)): ?>
+          <div class="bp-field bp-mt-2">
+            <label class="bp-label">Required memo / tag</label>
+            <div style="display:flex;gap:8px;">
+              <input id="bp-copy-memo" type="text" readonly class="bp-input bp-mono" value="<?= bp_e($providerMemo) ?>" style="font-weight:700;">
+              <button type="button" class="bp-btn bp-btn-secondary" onclick="BP.copyText(document.getElementById('bp-copy-memo').value, 'Memo')">
+                <?= Icons::svg('copy', 15) ?><span>Copy</span>
+              </button>
+            </div>
+            <div class="bp-subtle" style="font-size:12px;margin-top:4px;">The payment will not be credited without this memo.</div>
+          </div>
+        <?php endif; ?>
+      <?php endif; ?>
+
       <div id="bp-checkout-pay-box" class="<?= $st === 'confirmed' ? 'bp-hidden' : '' ?>">
         <div style="display:flex;justify-content:center;margin:16px 0;">
           <div id="bp-checkout-qr-wrap" style="background:#ffffff;padding:10px;border-radius:14px;display:inline-flex;">
@@ -196,7 +230,7 @@ ob_start();
           <span>Open in Wallet App</span>
         </a>
 
-        <?php if ($st !== 'expired'): ?>
+        <?php if ($st !== 'expired' && !$isProviderRail): ?>
           <div class="bp-grid-2 bp-mt-4" style="gap:8px;">
             <button type="button" id="bp-btn-check-chain" class="bp-btn bp-btn-secondary bp-btn-sm">
               <?= Icons::svg('refresh', 14) ?>
@@ -207,6 +241,12 @@ ob_start();
               <span>View on Explorer</span>
             </a>
           </div>
+        <?php elseif ($st !== 'expired'): ?>
+          <a class="bp-btn bp-btn-secondary bp-btn-block bp-mt-4 bp-btn-sm"
+             href="<?= bp_e(bp_url('pay/' . $invoice['invoice_id'])) ?>" rel="nofollow">
+            <?= Icons::svg('refresh', 14) ?>
+            <span>Refresh payment status</span>
+          </a>
         <?php endif; ?>
       </div>
 
@@ -222,6 +262,7 @@ ob_start();
           'remaining_seconds' => $invoice['remaining_seconds'],
           'explorer_url'      => $invoice['explorer_url'],
           'redirect_url'      => $invoice['redirect_url'],
+          'rail'              => $invoice['rail'] ?? 'direct',
       ], JSON_UNESCAPED_SLASHES) ?>;
     </script>
   <?php endif; ?>

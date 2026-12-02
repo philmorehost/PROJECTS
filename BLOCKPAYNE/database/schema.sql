@@ -137,11 +137,16 @@ CREATE TABLE IF NOT EXISTS `invoices` (
   `manual_review` BOOLEAN NOT NULL DEFAULT TRUE,
   `redirect_url` TEXT NULL,
   `metadata` TEXT NULL,
+  `rail` VARCHAR(24) NOT NULL DEFAULT 'direct',
+  `provider` VARCHAR(24) NULL,
+  `provider_account_id` BIGINT NULL,
+  `idempotency_key` VARCHAR(120) NULL,
   `expires_at` TIMESTAMP NULL,
   `confirmed_at` TIMESTAMP NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   INDEX `idx_inv_user_status` (`user_id`, `status`),
   INDEX `idx_inv_address` (`deposit_address`),
+  UNIQUE KEY `uniq_invoice_idem` (`user_id`, `idempotency_key`),
   FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -217,4 +222,94 @@ CREATE TABLE IF NOT EXISTS `notification_logs` (
   `event_type` VARCHAR(50) DEFAULT 'security',
   `status` ENUM('queued', 'sent', 'failed') DEFAULT 'queued',
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
+-- Processed-provider rail (NOWPayments) — additive, isolated from direct invoices.
+-- Every row is bound to one merchant and one invoice; a provider switch only
+-- affects invoices created afterwards.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `provider_accounts` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `user_id` BIGINT NOT NULL,
+  `provider` VARCHAR(24) NOT NULL DEFAULT 'nowpayments',
+  `ownership` ENUM('merchant_owned', 'operator_owned') NOT NULL DEFAULT 'merchant_owned',
+  `status` ENUM('unconfigured', 'testable', 'verified_for_pilot', 'active', 'paused', 'revoked') NOT NULL DEFAULT 'unconfigured',
+  `credential_sealed` MEDIUMTEXT NULL,
+  `ipn_sealed` MEDIUMTEXT NULL,
+  `payout_address` VARCHAR(255) NULL,
+  `allowed_assets` VARCHAR(191) NOT NULL DEFAULT 'BTC,USDT-TRC20',
+  `health` VARCHAR(24) NOT NULL DEFAULT 'unknown',
+  `last_error` VARCHAR(500) NULL,
+  `last_checked_at` TIMESTAMP NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY `uniq_provider_account` (`provider`, `user_id`),
+  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- One row per creation attempt against a provider. A refused attempt shares the
+-- same invoice; only a resolved attempt may present a payable address.
+CREATE TABLE IF NOT EXISTS `provider_payment_attempts` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `invoice_id` BIGINT NOT NULL,
+  `account_id` BIGINT NOT NULL,
+  `provider` VARCHAR(24) NOT NULL DEFAULT 'nowpayments',
+  `provider_payment_id` VARCHAR(64) NULL,
+  `provider_invoice_ref` VARCHAR(120) NULL,
+  `state` ENUM('pending', 'created', 'creation_unknown', 'denied', 'reconciled') NOT NULL DEFAULT 'pending',
+  `pay_address` VARCHAR(255) NULL,
+  `payin_extra_id` VARCHAR(191) NULL,
+  `pay_amount` DECIMAL(28,12) NULL,
+  `pay_currency` VARCHAR(24) NULL,
+  `network` VARCHAR(32) NULL,
+  `price_amount` DECIMAL(18,2) NOT NULL,
+  `price_currency` VARCHAR(8) NOT NULL DEFAULT 'USD',
+  `quoted_rate` DECIMAL(28,12) NULL,
+  `provider_status` VARCHAR(24) NULL,
+  `response_digest` CHAR(64) NULL,
+  `last_error` VARCHAR(500) NULL,
+  `quote_expires_at` TIMESTAMP NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY `uniq_provider_payment` (`provider`, `account_id`, `provider_payment_id`),
+  KEY `idx_attempt_invoice` (`invoice_id`),
+  FOREIGN KEY (`invoice_id`) REFERENCES `invoices`(`id`) ON DELETE CASCADE,
+  FOREIGN KEY (`account_id`) REFERENCES `provider_accounts`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Verified, deduplicated provider callbacks. Raw payload is digested, never trusted alone.
+CREATE TABLE IF NOT EXISTS `provider_payment_events` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `attempt_id` BIGINT NOT NULL,
+  `provider` VARCHAR(24) NOT NULL DEFAULT 'nowpayments',
+  `provider_payment_id` VARCHAR(64) NOT NULL,
+  `event_key` CHAR(64) NOT NULL,
+  `provider_status` VARCHAR(24) NOT NULL,
+  `payload_digest` CHAR(64) NOT NULL,
+  `payload` MEDIUMTEXT NULL,
+  `verified` BOOLEAN NOT NULL DEFAULT FALSE,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY `uniq_provider_event` (`event_key`),
+  KEY `idx_event_attempt` (`attempt_id`),
+  FOREIGN KEY (`attempt_id`) REFERENCES `provider_payment_attempts`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Durable merchant notification outbox for provider-rail settlement events.
+CREATE TABLE IF NOT EXISTS `merchant_outbox` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `user_id` BIGINT NOT NULL,
+  `invoice_id` BIGINT NULL,
+  `event` VARCHAR(64) NOT NULL,
+  `target_url` TEXT NULL,
+  `payload` MEDIUMTEXT NOT NULL,
+  `signature` VARCHAR(191) NULL,
+  `status` ENUM('queued', 'delivered', 'failed') NOT NULL DEFAULT 'queued',
+  `attempts` INT NOT NULL DEFAULT 0,
+  `next_attempt_at` TIMESTAMP NULL,
+  `last_error` VARCHAR(500) NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY `idx_outbox_due` (`status`, `next_attempt_at`),
+  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

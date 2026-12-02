@@ -13,6 +13,8 @@ require_once dirname(__DIR__) . '/app/bootstrap.php';
 
 use App\Http\Controllers\GatewayController;
 use App\Services\NotificationService;
+use App\Services\Providers\MerchantOutbox;
+use App\Services\Providers\ProviderPayments;
 use App\Support\Database;
 
 if (!bp_installed()) {
@@ -24,13 +26,20 @@ $pdo = Database::connection();
 Database::ensureSecuritySchema($pdo); // apply safe ledger/security upgrade before polling
 $gw = new GatewayController();
 
-// 1. Poll active pending/detected invoices
-$stmt = $pdo->query("SELECT invoice_id FROM invoices WHERE status IN ('pending', 'detected') ORDER BY id ASC LIMIT 50");
+// 1. Poll active pending/detected *direct* invoices. Provider invoices are settled
+// only by their own adapter (see step 1b) — never by the on-chain address poller.
+$stmt = $pdo->query("SELECT invoice_id FROM invoices
+                     WHERE status IN ('pending', 'detected') AND rail = 'direct'
+                     ORDER BY id ASC LIMIT 50");
 $polled = 0;
 foreach ($stmt->fetchAll() as $row) {
     $gw->getAndPollInvoice((string) $row['invoice_id'], true);
     $polled++;
 }
+
+// 1b. Reconcile bounded provider work, then flush the signed merchant outbox.
+$providerPolled = ProviderPayments::pollDue(15);
+$outbox = MerchantOutbox::flush(20);
 
 // 2. Clear expired IP blocks
 $clr = $pdo->prepare("UPDATE ip_firewall SET rule_type = 'tracker', expires_at = NULL, updated_at = ? WHERE rule_type = 'block' AND expires_at IS NOT NULL AND expires_at < ?");
@@ -39,4 +48,12 @@ $clr->execute([bp_now(), bp_now()]);
 // 3. Process queued email notifications
 $mailed = NotificationService::processQueue(30);
 
-echo sprintf("[BlockPayne %s] Polled %d invoice(s), dispatched %d notification(s).\n", bp_now(), $polled, $mailed);
+echo sprintf(
+    "[BlockPayne %s] Polled %d direct invoice(s), %d provider attempt(s), delivered %d merchant notification(s) (%d pending retry), dispatched %d email(s).\n",
+    bp_now(),
+    $polled,
+    $providerPolled,
+    $outbox['delivered'],
+    $outbox['failed'],
+    $mailed
+);

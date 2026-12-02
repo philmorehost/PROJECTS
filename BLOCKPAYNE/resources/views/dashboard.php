@@ -97,6 +97,9 @@ ob_start();
     <button type="button" class="bp-nav-item" data-spa-tab="api">
       <?= Icons::svg('code', 18) ?><span>API &amp; Webhooks</span>
     </button>
+    <button type="button" class="bp-nav-item" data-spa-tab="provider">
+      <?= Icons::svg('shield', 18) ?><span>NOWPayments Rail</span>
+    </button>
     <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-nav-item">
       <?= Icons::svg('book', 18) ?><span>API Documentation</span>
     </a>
@@ -499,6 +502,132 @@ print(res["checkout_url"])</code></pre>
       </div>
     </section>
 
+    <!-- 6b. PROCESSED PROVIDER RAIL (NOWPayments) -->
+    <section data-spa-panel="provider" class="bp-hidden">
+      <?php $prov = $initialState['provider'] ?? []; $pAcct = $prov['account'] ?? []; $pRails = $prov['rails'] ?? []; ?>
+      <div class="bp-row-between bp-mb-4">
+        <div>
+          <h1 style="margin:0;font-size:21px;">NOWPayments Processed Checkout</h1>
+          <div class="bp-muted" style="font-size:13.5px;">
+            A second, opt-in rail for buyers who prefer a hosted provider. Your direct-to-wallet invoices keep working unchanged.
+          </div>
+        </div>
+        <span class="bp-badge <?= !empty($pRails['nowpayments']) ? 'bp-badge-success' : 'bp-badge-neutral' ?>">
+          <?= !empty($pRails['nowpayments']) ? 'Enabled for new invoices' : 'Not enabled' ?>
+        </span>
+      </div>
+
+      <div class="bp-card bp-mb-4" role="note">
+        <strong style="font-size:13.5px;">How the two rails differ</strong>
+        <div class="bp-grid-2 bp-mt-2" style="gap:10px;">
+          <div class="bp-card-compact">
+            <div class="bp-badge bp-badge-neutral bp-mb-2">Direct wallet</div>
+            <p class="bp-muted" style="font-size:12.5px;margin:0;">
+              Buyers pay an address your wallet controls. BLOCKPAYNE holds no keys and no merchant balance.
+            </p>
+          </div>
+          <div class="bp-card-compact">
+            <div class="bp-badge bp-badge-info bp-mb-2">NOWPayments processed</div>
+            <p class="bp-muted" style="font-size:12.5px;margin:0;">
+              NOWPayments generates the address and processes the payment under <em>its own</em> settlement terms.
+              Funds are not held by BLOCKPAYNE, but this rail is not the direct rail's non-custodial path.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <form id="bp-form-provider" class="bp-card bp-mb-4">
+        <h3 style="margin:0 0 6px;font-size:15.5px;">Connect your approved NOWPayments account</h3>
+        <p class="bp-subtle" style="font-size:12px;margin:0 0 14px;">
+          BLOCKPAYNE stores these server-side, sealed with the site's private key, and never shows them again.
+          Never paste a master key into a plugin, a browser field on someone else's site, or a support chat.
+        </p>
+        <div class="bp-grid-2">
+          <div class="bp-field">
+            <label class="bp-label">Account API key</label>
+            <input type="password" name="provider_api_key" class="bp-input bp-mono" autocomplete="off"
+                   placeholder="<?= !empty($pAcct['has_credential']) ? 'Stored — enter a new key to rotate' : 'x-api-key from your NOWPayments dashboard' ?>">
+          </div>
+          <div class="bp-field">
+            <label class="bp-label">IPN secret</label>
+            <input type="password" name="provider_ipn_secret" class="bp-input bp-mono" autocomplete="off"
+                   placeholder="<?= !empty($pAcct['has_ipn_secret']) ? 'Stored — enter a new secret to rotate' : 'IPN secret from account settings' ?>">
+          </div>
+        </div>
+        <div class="bp-grid-2">
+          <div class="bp-field">
+            <label class="bp-label">Outcome wallet (optional)</label>
+            <input type="text" name="provider_payout_address" class="bp-input bp-mono"
+                   value="<?= bp_e((string) ($pAcct['payout_address'] ?? '')) ?>"
+                   placeholder="Address NOWPayments should settle this account to">
+          </div>
+          <div class="bp-field">
+            <label class="bp-label">Enabled assets</label>
+            <div class="bp-flex-gap" style="flex-wrap:wrap;gap:12px;padding-top:8px;">
+              <?php foreach (['BTC' => 'BTC', 'USDT-TRC20' => 'USDT-TRC20'] as $code => $label): ?>
+                <label style="display:flex;align-items:center;gap:7px;font-size:13px;">
+                  <input type="checkbox" name="provider_assets[]" value="<?= bp_e($code) ?>"
+                    <?= in_array($code, (array) ($pAcct['allowed_assets'] ?? []), true) ? 'checked' : '' ?>>
+                  <?= bp_e($label) ?>
+                </label>
+              <?php endforeach; ?>
+            </div>
+          </div>
+        </div>
+        <div class="bp-flex-gap">
+          <button type="submit" class="bp-btn bp-btn-primary bp-btn-sm">
+            <?= Icons::svg('shield', 15) ?><span>Save provider connection</span>
+          </button>
+          <?php if (!empty($pAcct['configured'])): ?>
+            <button type="button" id="bp-btn-provider-revoke" class="bp-btn bp-btn-ghost bp-btn-sm">Revoke connection</button>
+          <?php endif; ?>
+        </div>
+      </form>
+
+      <div class="bp-card bp-mb-4">
+        <h3 style="margin:0 0 10px;font-size:15.5px;">Connection status</h3>
+        <div class="bp-grid-3">
+          <div><div class="bp-subtle" style="font-size:11.5px;">Lifecycle</div><div style="font-weight:700;"><?= bp_e((string) ($pAcct['status'] ?? 'unconfigured')) ?></div></div>
+          <div><div class="bp-subtle" style="font-size:11.5px;">Account ownership</div><div style="font-weight:700;"><?= bp_e((string) ($pAcct['ownership'] ?? 'merchant_owned')) ?></div></div>
+          <div><div class="bp-subtle" style="font-size:11.5px;">Health</div><div style="font-weight:700;"><?= bp_e((string) ($pAcct['health'] ?? 'unknown')) ?></div></div>
+        </div>
+        <div class="bp-card-compact bp-mt-4">
+          <div class="bp-subtle" style="font-size:12px;">
+            IPN callback URL: <code class="bp-mono"><?= bp_e(bp_abs_url('api/webhooks/nowpayments')) ?></code><br>
+            Pilot eligibility: <strong><?= !empty($prov['pilot_eligible']) ? 'approved by the administrator' : 'not yet approved' ?></strong>
+          </div>
+          <?php if (!empty($pAcct['last_error'])): ?>
+            <div class="bp-muted bp-mt-2" style="font-size:12px;color:#fca5a5;">Last provider error: <?= bp_e((string) $pAcct['last_error']) ?></div>
+          <?php endif; ?>
+        </div>
+      </div>
+
+      <div class="bp-card">
+        <h3 style="margin:0 0 10px;font-size:15.5px;">Merchant notification outbox</h3>
+        <?php $entries = (array) ($prov['outbox_recent'] ?? []); ?>
+        <?php if ($entries === []): ?>
+          <p class="bp-muted" style="font-size:12.5px;margin:0;">No provider notifications yet. Settlement events are delivered to your webhook URL and retried automatically.</p>
+        <?php else: ?>
+          <div class="bp-table-wrap">
+            <table class="bp-table">
+              <thead><tr><th>Event</th><th>Invoice row</th><th>Status</th><th>Attempts</th><th>Last error</th></tr></thead>
+              <tbody>
+              <?php foreach ($entries as $e): ?>
+                <tr>
+                  <td class="bp-mono" style="font-size:12px;"><?= bp_e((string) $e['event']) ?></td>
+                  <td><?= (int) $e['invoice_id'] ?></td>
+                  <td><span class="bp-badge <?= $e['status'] === 'delivered' ? 'bp-badge-success' : ($e['status'] === 'failed' ? 'bp-badge-danger' : 'bp-badge-warn') ?>"><?= bp_e((string) $e['status']) ?></span></td>
+                  <td><?= (int) $e['attempts'] ?></td>
+                  <td class="bp-subtle" style="font-size:11.5px;"><?= bp_e((string) $e['last_error']) ?></td>
+                </tr>
+              <?php endforeach; ?>
+              </tbody>
+            </table>
+          </div>
+        <?php endif; ?>
+      </div>
+    </section>
+
     <!-- 7. PERSONAL SETTINGS PANEL -->
     <section data-spa-panel="settings" class="bp-hidden">
       <h1 style="margin:0 0 14px;font-size:21px;">Account Settings</h1>
@@ -770,6 +899,65 @@ print(res["checkout_url"])</code></pre>
             <input type="checkbox" name="kyc_enabled" value="1" <?= ($admSettings['kyc_enabled'] ?? '0') === '1' ? 'checked' : '' ?>>
             Require approved KYC/KYB for ALL merchants before payments, including existing accounts. Admin reviews IDs and camera selfies.
           </label></div>
+
+          <hr style="border:none;border-top:1px solid #1e293b;margin:16px 0;">
+          <h3 style="margin:0 0 6px;font-size:15.5px;">Checkout rails</h3>
+          <p class="bp-subtle" style="font-size:12px;margin:0 0 12px;">
+            These switches affect <strong>new invoices only</strong>. Existing invoices keep their rail, provider
+            account, destination, callbacks and reconciliation. A global switch never overrides an account hold.
+          </p>
+          <div class="bp-grid-2">
+            <div class="bp-field"><label style="display:flex;align-items:flex-start;gap:9px;font-size:13px;">
+              <input type="checkbox" name="direct_new_invoices" value="1" <?= ($admSettings['direct_new_invoices'] ?? '1') === '1' ? 'checked' : '' ?>>
+              Allow new <strong>direct-to-wallet</strong> invoices.
+            </label></div>
+            <div class="bp-field"><label style="display:flex;align-items:flex-start;gap:9px;font-size:13px;">
+              <input type="checkbox" name="nowpayments_new_invoices" value="1" <?= ($admSettings['nowpayments_new_invoices'] ?? '0') === '1' ? 'checked' : '' ?>>
+              Allow new <strong>NOWPayments processed</strong> invoices (still limited to the pilot allowlist).
+            </label></div>
+          </div>
+          <div class="bp-grid-2">
+            <div class="bp-field">
+              <label class="bp-label">Provider account model</label>
+              <select name="provider_account_model" class="bp-select">
+                <option value="merchant_owned" <?= ($admSettings['provider_account_model'] ?? 'merchant_owned') === 'merchant_owned' ? 'selected' : '' ?>>Merchant-owned (approved delegation)</option>
+                <option value="operator_owned" <?= ($admSettings['provider_account_model'] ?? 'merchant_owned') === 'operator_owned' ? 'selected' : '' ?>>Operator-owned (needs a signed-off arrangement)</option>
+              </select>
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">Pilot allowlist (merchant IDs, comma separated)</label>
+              <input type="text" name="provider_pilot_allowlist" class="bp-input bp-mono" value="<?= bp_e($admSettings['provider_pilot_allowlist'] ?? '') ?>" placeholder="e.g. 12,14">
+            </div>
+          </div>
+          <div class="bp-card-compact bp-mb-4">
+            <strong style="font-size:13px;">Provider connections</strong>
+            <?php $provAccounts = $initialState['admin']['provider']['accounts'] ?? []; ?>
+            <?php if ($provAccounts === []): ?>
+              <p class="bp-muted" style="font-size:12.5px;margin:6px 0 0;">No merchant has connected a provider account yet.</p>
+            <?php else: ?>
+              <div class="bp-table-wrap" style="margin-top:8px;">
+                <table class="bp-table">
+                  <thead><tr><th>Merchant</th><th>Status</th><th>Health</th><th>Assets</th><th>Last check</th></tr></thead>
+                  <tbody>
+                  <?php foreach ($provAccounts as $pa): ?>
+                    <tr>
+                      <td><?= bp_e($pa['name']) ?><br><span class="bp-subtle" style="font-size:11.5px;"><?= bp_e($pa['email']) ?></span></td>
+                      <td><span class="bp-badge <?= $pa['status'] === 'active' ? 'bp-badge-success' : 'bp-badge-neutral' ?>"><?= bp_e($pa['status']) ?></span></td>
+                      <td><?= bp_e($pa['health']) ?></td>
+                      <td class="bp-mono" style="font-size:11.5px;"><?= bp_e(implode(', ', $pa['allowed_assets'])) ?></td>
+                      <td class="bp-subtle" style="font-size:11.5px;"><?= bp_e($pa['last_checked_at'] !== '' ? $pa['last_checked_at'] : 'never') ?></td>
+                    </tr>
+                  <?php endforeach; ?>
+                  </tbody>
+                </table>
+              </div>
+            <?php endif; ?>
+            <?php $oh = $initialState['admin']['provider']['outbox_health'] ?? ['queued' => 0, 'failed' => 0, 'delivered' => 0]; ?>
+            <p class="bp-subtle" style="font-size:12px;margin:8px 0 0;">
+              Merchant notification outbox: <?= (int) $oh['queued'] ?> queued, <?= (int) $oh['delivered'] ?> delivered,
+              <?= (int) $oh['failed'] ?> failed. Provider credentials are sealed server-side and never shown here.
+            </p>
+          </div>
 
           <hr style="border:none;border-top:1px solid #1e293b;margin:16px 0;">
           <h3 style="margin:0 0 12px;font-size:15.5px;">Live Payhub Fiat Top-Up Integration</h3>
