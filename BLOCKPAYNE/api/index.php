@@ -12,6 +12,10 @@ use App\Livewire\DashboardManager;
 use App\Services\AccountSecurity;
 use App\Services\BlockchainNodeService;
 use App\Services\KycService;
+use App\Services\Providers\MerchantOutbox;
+use App\Services\Providers\NowPaymentsClient;
+use App\Services\Providers\ProviderAccounts;
+use App\Services\Providers\ProviderPayments;
 use App\Support\Database;
 use App\Support\Security;
 use App\Support\Settings;
@@ -28,6 +32,20 @@ try {
 
 $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $uriPath = (string) parse_url($_SERVER['REQUEST_URI'] ?? '/api', PHP_URL_PATH);
+
+// Cross-Origin Resource Sharing (CORS) for merchant websites & inline checkout
+if (!headers_sent()) {
+    header('Access-Control-Allow-Origin: *');
+    header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+    header('Access-Control-Allow-Headers: Authorization, X-API-Key, Content-Type, X-Requested-With, Accept, Origin');
+}
+if ($method === 'OPTIONS') {
+    if (!headers_sent()) {
+        header('Access-Control-Max-Age: 86400');
+    }
+    http_response_code(204);
+    bp_halt('', 204);
+}
 $basePath = bp_base_path();
 if ($basePath !== '' && str_starts_with($uriPath, $basePath)) {
     $uriPath = substr($uriPath, strlen($basePath));
@@ -41,6 +59,23 @@ if ($subRoute === 'webhooks/payhub' && $method === 'POST') {
     $pf = new PrefundController();
     $res = $pf->handlePayhubWebhook($rawBody, $sig);
     bp_json(['ok' => $res['ok'], 'message' => $res['message']], $res['status_code']);
+}
+
+// NOWPayments IPN: verify against the account bound to the stored payment id,
+// persist the verified event, then let the scheduler reconcile. Never fulfil here.
+if ($subRoute === 'webhooks/nowpayments' && $method === 'POST') {
+    $rawBody = isset($GLOBALS['BP_RAW_BODY']) ? (string) $GLOBALS['BP_RAW_BODY'] : (string) file_get_contents('php://input');
+    if (strlen($rawBody) > 65536) {
+        bp_json(['ok' => false, 'error' => 'Payload too large.'], 413);
+    }
+    $signature = (string) ($_SERVER['HTTP_X_NOWPAYMENTS_SIG'] ?? '');
+    $result = ProviderPayments::handleIpn($rawBody, $signature);
+    if (!$result['ok']) {
+        bp_json(['ok' => false, 'error' => $result['error']], 401);
+    }
+    // Reconciling here is bounded work; it still only settles on a re-read `finished`.
+    ProviderPayments::reconcile((int) $result['attempt_id']);
+    bp_json(['ok' => true], 200);
 }
 
 if ($subRoute === 'webhooks/blockbee') {
@@ -82,6 +117,15 @@ if (str_starts_with($subRoute, 'v1/')) {
         $apiKey = $m[1];
     } elseif (preg_match('/^(bp_live_[a-f0-9]+)$/i', $xApiKey, $m2)) {
         $apiKey = $m2[1];
+    } else {
+        $rawInput = Security::input();
+        if (!empty($rawInput['key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', (string) $rawInput['key'], $m3)) {
+            $apiKey = $m3[1];
+        } elseif (!empty($rawInput['api_key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', (string) $rawInput['api_key'], $m4)) {
+            $apiKey = $m4[1];
+        } elseif (!empty($_GET['key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', (string) $_GET['key'], $m5)) {
+            $apiKey = $m5[1];
+        }
     }
 
     if ($apiKey === '') {
@@ -122,9 +166,49 @@ if (str_starts_with($subRoute, 'v1/')) {
     }
 
     if ($subRoute === 'v1/invoices' && $method === 'POST') {
+        $payload = Security::input();
+        // Rail selection is explicit; omitting it keeps the v1 direct behaviour.
+        $rail = strtolower(trim((string) ($payload['checkout_mode'] ?? $payload['rail'] ?? 'direct')));
+        if ($rail === 'nowpayments' || $rail === 'provider') {
+            $res = ProviderPayments::createInvoice($merchant, $payload);
+            bp_json($res, $res['ok'] ? 201 : 422);
+        }
+        if ($rail !== 'direct') {
+            bp_json(['ok' => false, 'error' => 'Unknown checkout mode. Use direct or nowpayments.'], 422);
+        }
+        $gw = new GatewayController();
+        $res = $gw->createInvoice($merchantId, $payload, true);
+        bp_json($res, $res['ok'] ? 201 : 422);
+    }
+
+    if (($subRoute === 'v1/inline-checkout' || $subRoute === 'inline/checkout') && $method === 'POST') {
         $gw = new GatewayController();
         $res = $gw->createInvoice($merchantId, Security::input(), true);
         bp_json($res, $res['ok'] ? 201 : 422);
+    }
+
+    // Provider connection status for a merchant's own server-side integration.
+    if ($subRoute === 'v1/provider' && $method === 'GET') {
+        $account = ProviderAccounts::forMerchant($merchantId);
+        bp_json([
+            'ok'               => true,
+            'provider'         => ProviderAccounts::PROVIDER,
+            'account'          => ProviderAccounts::publicView($account),
+            'pilot_eligible'   => ProviderAccounts::isPilotEligible($merchantId),
+            'rails'            => (static function () use ($account): array {
+                $rails = ['direct' => true];
+                $rails['nowpayments'] = is_array($account) && ProviderAccounts::canCreate($account)['ok'];
+                return $rails;
+            })(),
+        ]);
+    }
+
+    if ($subRoute === 'v1/outbox' && $method === 'GET') {
+        bp_json([
+            'ok'      => true,
+            'health'  => MerchantOutbox::health(),
+            'recent'  => MerchantOutbox::recentForMerchant($merchantId),
+        ]);
     }
 
     if ($subRoute === 'v1/invoices' && $method === 'GET') {

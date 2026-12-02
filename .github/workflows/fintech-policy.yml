@@ -365,6 +365,7 @@ jobs:
           php -l VTU/tests/provider_smoke.php
           php -l VTU/tests/fintech_gate_test.php
           php -l VTU/tests/plate_migration_test.php
+          php -l VTU/tests/printhub_spa_test.php
           php -l VTU/tests/plate_bodies.php
           php -l VTU/tests/backoffice_regression_test.php
           php -l VTU/tests/upgrade25_test.php
@@ -384,6 +385,7 @@ jobs:
           php -n VTU/tests/plate_app_test.php
           php -n VTU/tests/plate_admin_test.php
           php -n VTU/tests/plate_migration_test.php
+          php -n VTU/tests/printhub_spa_test.php
           php -n VTU/tests/backoffice_regression_test.php
           php -n VTU/tests/lm_edition_test.php
           php -n VTU/tests/upgrade25_test.php

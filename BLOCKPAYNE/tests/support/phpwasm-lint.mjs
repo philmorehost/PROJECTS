@@ -62,5 +62,7 @@ if (/PARSE FAIL/.test(output)) {
 
 // Syntax check frontend JavaScript too
 execFileSync(process.execPath, ['--check', join(root, 'public/assets/app.js')], { stdio: 'inherit' });
+execFileSync(process.execPath, ['--check', join(root, 'public/assets/inline.js')], { stdio: 'inherit' });
+execFileSync(process.execPath, ['--check', join(root, 'inline.js')], { stdio: 'inherit' });
 execFileSync(process.execPath, ['--check', join(root, 'sw.js')], { stdio: 'inherit' });
-console.log('JS Lint: public/assets/app.js & sw.js passed node --check.');
+console.log('JS Lint: public/assets/app.js, inline.js & sw.js passed node --check.');

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 
+use App\Services\Providers\ProviderPayments;
 use App\Support\DynamicBrand;
 use App\Support\Icons;
 use App\Support\QrCode;
@@ -14,23 +15,44 @@ use App\Support\Settings;
  * - OR $paymentLink (link row array) + $availableCoins (list<string>) + $linkError (?string)
  */
 $siteTitle = Settings::get('site_title', 'BlockPayne');
+// Rail decides the whole buyer experience: a processed invoice must never be shown
+// a direct-wallet address, a chain button, or a "non-custodial" label.
+$isProviderRail = isset($invoice) && is_array($invoice)
+    && (string) ($invoice['rail'] ?? 'direct') === 'nowpayments';
+$providerMemo = '';
+if ($isProviderRail) {
+    $attempt = ProviderPayments::attemptForInvoice((int) $invoice['id']);
+    $providerMemo = trim((string) ($attempt['payin_extra_id'] ?? ''));
+}
+$isInline = !empty($_GET['inline']);
 
 ob_start();
 ?>
-<header class="bp-topbar">
-  <div class="bp-container bp-topbar-inner" style="max-width:520px;">
-    <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row">
+<?php if ($isInline): ?>
+  <header class="bp-inline-header bp-row-between" style="padding:10px 14px 8px;border-bottom:1px solid #1e293b;background:#090d16;">
+    <div class="bp-brand-row" style="font-size:13.5px;gap:8px;">
       <?= DynamicBrand::renderLogoBadge($siteTitle) ?>
-      <span><?= bp_e($siteTitle) ?></span>
-    </a>
-    <span class="bp-badge bp-badge-neutral">
-      <?= Icons::svg('shield', 13) ?>
-      <span>Direct Wallet Pay</span>
-    </span>
-  </div>
-</header>
+      <span style="font-weight:700;"><?= bp_e($siteTitle) ?></span>
+      <span class="bp-badge <?= $isProviderRail ? 'bp-badge-info' : 'bp-badge-neutral' ?>" style="font-size:10px;padding:2px 6px;"><?= $isProviderRail ? 'Processed by NOWPayments' : 'Direct Wallet Pay' ?></span>
+    </div>
+    <button type="button" class="bp-inline-close-btn-standalone" onclick="if(window.parent&&window.parent!==window){window.parent.postMessage({type:'blockpayne:close'},'*');}" title="Close Checkout" aria-label="Close Checkout">&times;</button>
+  </header>
+<?php else: ?>
+  <header class="bp-topbar">
+    <div class="bp-container bp-topbar-inner" style="max-width:520px;">
+      <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row">
+        <?= DynamicBrand::renderLogoBadge($siteTitle) ?>
+        <span><?= bp_e($siteTitle) ?></span>
+      </a>
+      <span class="bp-badge <?= $isProviderRail ? 'bp-badge-info' : 'bp-badge-neutral' ?>">
+        <?= Icons::svg('shield', 13) ?>
+        <span><?= $isProviderRail ? 'Processed by NOWPayments' : 'Direct Wallet Pay' ?></span>
+      </span>
+    </div>
+  </header>
+<?php endif; ?>
 
-<main class="bp-container" style="max-width:480px;padding-top:28px;padding-bottom:60px;">
+<main class="bp-container <?= $isInline ? 'bp-inline-checkout-main' : '' ?>" style="<?= $isInline ? 'max-width:100%;padding:10px 12px 20px;' : 'max-width:480px;padding-top:28px;padding-bottom:60px;' ?>">
   <?php if (isset($paymentLink) && is_array($paymentLink)): ?>
     <!-- Hosted Payment Link Coin & Amount Picker -->
     <div class="bp-card">
@@ -89,7 +111,7 @@ ob_start();
           ? 'Continue to Merchant Website'
           : ($invoice['is_prefund'] ? 'Return to Prefund Balance' : 'Return Home');
     ?>
-    <div class="bp-card">
+    <div class="<?= $isInline ? 'bp-card bp-card-inline' : 'bp-card' ?>">
       <div class="bp-row-between bp-mb-2">
         <div>
           <div class="bp-subtle bp-mono" style="font-size:12px;"><?= bp_e($invoice['invoice_id']) ?></div>
@@ -155,13 +177,44 @@ ob_start();
         <p class="bp-muted" style="margin:0 0 16px;font-size:14px;">
           <?= bp_e($invoice['crypto_amount']) ?> <?= bp_e($invoice['currency']) ?> verified on-chain.
         </p>
-        <a href="<?= bp_e($returnUrl) ?>" class="bp-btn bp-btn-primary bp-btn-block">
-          <span><?= bp_e($returnLabel) ?></span>
-          <?= Icons::svg('arrow-right', 16) ?>
-        </a>
+        <?php if ($isInline): ?>
+          <button type="button" class="bp-btn bp-btn-primary bp-btn-block" onclick="if(window.parent&&window.parent!==window){window.parent.postMessage({type:'blockpayne:close'},'*');}else if('<?= bp_e($returnUrl) ?>'){window.location.href='<?= bp_e($returnUrl) ?>';}">
+            <span><?= bp_e($returnLabel) ?></span>
+            <?= Icons::svg('arrow-right', 16) ?>
+          </button>
+        <?php else: ?>
+          <a href="<?= bp_e($returnUrl) ?>" class="bp-btn bp-btn-primary bp-btn-block">
+            <span><?= bp_e($returnLabel) ?></span>
+            <?= Icons::svg('arrow-right', 16) ?>
+          </a>
+        <?php endif; ?>
       </div>
 
       <!-- Active QR & Copy Box -->
+      <?php if ($isProviderRail): ?>
+        <div class="bp-card-compact bp-mt-2" role="note" style="border-color:rgba(56,189,248,0.45);">
+          <strong>This payment is processed by NOWPayments.</strong>
+          <p class="bp-muted" style="font-size:12.5px;margin:6px 0 0;">
+            Your funds go to the merchant's approved provider account under NOWPayments' own
+            settlement terms, not to a BLOCKPAYNE-held wallet. Send only
+            <strong><?= bp_e((string) $invoice['currency']) ?></strong> on the network shown, and use the exact
+            amount: anything else is treated as a partial payment and reviewed manually.
+          </p>
+        </div>
+        <?php if (!empty($providerMemo)): ?>
+          <div class="bp-field bp-mt-2">
+            <label class="bp-label">Required memo / tag</label>
+            <div style="display:flex;gap:8px;">
+              <input id="bp-copy-memo" type="text" readonly class="bp-input bp-mono" value="<?= bp_e($providerMemo) ?>" style="font-weight:700;">
+              <button type="button" class="bp-btn bp-btn-secondary" onclick="BP.copyText(document.getElementById('bp-copy-memo').value, 'Memo')">
+                <?= Icons::svg('copy', 15) ?><span>Copy</span>
+              </button>
+            </div>
+            <div class="bp-subtle" style="font-size:12px;margin-top:4px;">The payment will not be credited without this memo.</div>
+          </div>
+        <?php endif; ?>
+      <?php endif; ?>
+
       <div id="bp-checkout-pay-box" class="<?= $st === 'confirmed' ? 'bp-hidden' : '' ?>">
         <div style="display:flex;justify-content:center;margin:16px 0;">
           <div id="bp-checkout-qr-wrap" style="background:#ffffff;padding:10px;border-radius:14px;display:inline-flex;">
@@ -196,7 +249,7 @@ ob_start();
           <span>Open in Wallet App</span>
         </a>
 
-        <?php if ($st !== 'expired'): ?>
+        <?php if ($st !== 'expired' && !$isProviderRail): ?>
           <div class="bp-grid-2 bp-mt-4" style="gap:8px;">
             <button type="button" id="bp-btn-check-chain" class="bp-btn bp-btn-secondary bp-btn-sm">
               <?= Icons::svg('refresh', 14) ?>
@@ -207,6 +260,12 @@ ob_start();
               <span>View on Explorer</span>
             </a>
           </div>
+        <?php elseif ($st !== 'expired'): ?>
+          <a class="bp-btn bp-btn-secondary bp-btn-block bp-mt-4 bp-btn-sm"
+             href="<?= bp_e(bp_url('pay/' . $invoice['invoice_id'])) ?>" rel="nofollow">
+            <?= Icons::svg('refresh', 14) ?>
+            <span>Refresh payment status</span>
+          </a>
         <?php endif; ?>
       </div>
 
@@ -222,6 +281,8 @@ ob_start();
           'remaining_seconds' => $invoice['remaining_seconds'],
           'explorer_url'      => $invoice['explorer_url'],
           'redirect_url'      => $invoice['redirect_url'],
+          'rail'              => $invoice['rail'] ?? 'direct',
+          'is_inline'         => $isInline,
       ], JSON_UNESCAPED_SLASHES) ?>;
     </script>
   <?php endif; ?>

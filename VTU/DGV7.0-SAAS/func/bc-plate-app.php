@@ -1213,6 +1213,115 @@ if (!function_exists('bc_app_css')) {
         }
         .pk-app__wrap .btn-primary:hover { filter: none; }
         .pk-app__wrap :is(.btn-primary,.nav-pills .nav-link.active) :is(.text-primary,.text-dark,.text-dark-primary,.text-white,.text-muted) { color: var(--bc-context-fg) !important; }
+
+        /* ── Center Footer Menu Dock & Responsive Submenu Pop-Up ─────────── */
+        body.pk-has-quickdock .pk-app__foot { padding-bottom: 84px; }
+        .pk-quickpop__scrim {
+            position: fixed; inset: 0; z-index: 64; background: rgba(11, 18, 32, .42);
+            opacity: 0; pointer-events: none; transition: opacity .18s ease;
+        }
+        .pk-quickpop__scrim.is-open { opacity: 1; pointer-events: auto; }
+        .pk-quickdock {
+            position: fixed; bottom: 14px;
+            left: calc(var(--side-w) + (100vw - var(--side-w)) / 2);
+            transform: translateX(-50%);
+            z-index: 66; display: flex; flex-direction: column; align-items: center;
+            max-width: calc(100vw - var(--side-w) - 24px);
+            pointer-events: none;
+        }
+        .pk-quickdock__btn {
+            pointer-events: auto; display: inline-flex; align-items: center; gap: 10px;
+            padding: 10px 18px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .18);
+            background: linear-gradient(135deg, #0b1220 0%, #15223d 65%, color-mix(in srgb, var(--brand-dark) 55%, #0b1220) 100%);
+            color: #fff; font: inherit; font-size: .9rem; font-weight: 700; cursor: pointer;
+            box-shadow: 0 14px 30px -10px rgba(2, 6, 23, .65), 0 0 0 1px rgba(255, 255, 255, .08);
+            transition: transform .15s ease, box-shadow .15s ease;
+            white-space: nowrap; max-width: 100%;
+        }
+        .pk-quickdock__btn:hover { transform: translateY(-2px); box-shadow: 0 18px 36px -10px rgba(2, 6, 23, .75); }
+        .pk-quickdock__ic {
+            width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+            background: var(--brand); color: var(--brand-fg); font-size: .9rem; flex: 0 0 auto;
+        }
+        .pk-quickdock__sub {
+            font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+            background: rgba(255, 255, 255, .14); color: #e2e8f0;
+            max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .pk-quickdock__chev { font-size: .8rem; opacity: .82; transition: transform .18s ease; }
+        .pk-quickdock__btn[aria-expanded="true"] .pk-quickdock__chev { transform: rotate(180deg); }
+        .pk-quickpop {
+            pointer-events: auto; position: absolute; bottom: calc(100% + 12px); left: 50%;
+            transform: translateX(-50%) translateY(8px);
+            width: min(540px, calc(100vw - var(--side-w) - 32px));
+            background: var(--surface); border: 1px solid var(--line); border-radius: 20px;
+            box-shadow: 0 24px 54px -14px rgba(2, 6, 23, .38);
+            padding: 14px; opacity: 0; visibility: hidden;
+            transition: opacity .18s ease, transform .18s ease, visibility .18s ease;
+            max-height: min(68vh, 520px); overflow-y: auto;
+        }
+        .pk-quickpop.is-open { opacity: 1; visibility: visible; transform: translateX(-50%) translateY(0); }
+        .pk-quickpop__head {
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+            padding: 4px 4px 10px; margin-bottom: 10px; border-bottom: 1px solid var(--line);
+        }
+        .pk-quickpop__title { font-size: .9rem; font-weight: 800; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+        .pk-quickpop__close {
+            width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line);
+            background: var(--wash); color: var(--ink); display: grid; place-items: center;
+            cursor: pointer; font-size: 1rem; line-height: 1;
+        }
+        .pk-quickpop__grid {
+            display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+        }
+        .pk-quickpop__item {
+            display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+            border-radius: 14px; border: 1px solid var(--line); background: var(--wash);
+            text-decoration: none; color: var(--ink); transition: border-color .15s ease, background .15s ease, transform .12s ease;
+        }
+        .pk-quickpop__item:hover { border-color: var(--brand); background: var(--surface); transform: translateY(-1px); text-decoration: none; }
+        .pk-quickpop__item.is-active {
+            background: color-mix(in srgb, var(--brand) 12%, var(--surface));
+            border-color: var(--brand);
+        }
+        .pk-quickpop__item-ic {
+            width: 34px; height: 34px; border-radius: 10px; flex: 0 0 34px;
+            display: grid; place-items: center; background: var(--surface); color: var(--brand-ink);
+            border: 1px solid var(--line); font-size: .95rem;
+        }
+        .pk-quickpop__item.is-active .pk-quickpop__item-ic {
+            background: var(--brand); color: var(--brand-fg); border-color: transparent;
+        }
+        .pk-quickpop__item-txt { min-width: 0; flex: 1; }
+        .pk-quickpop__item-txt strong { display: block; font-size: .84rem; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .pk-quickpop__item-txt small { display: block; font-size: .72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .pk-quickpop__check { color: var(--brand-ink); font-size: .9rem; display: none; }
+        .pk-quickpop__item.is-active .pk-quickpop__check { display: inline-flex; }
+        @media (max-width: 1080px) {
+            .pk-quickdock { left: 50%; max-width: calc(100vw - 24px); }
+            .pk-quickpop { width: min(520px, calc(100vw - 24px)); }
+        }
+        @media (max-width: 640px) {
+            .pk-quickdock { bottom: 10px; max-width: calc(100vw - 16px); }
+            .pk-quickdock__btn { padding: 9px 14px; font-size: .84rem; gap: 8px; }
+            .pk-quickdock__sub { max-width: 112px; }
+            .pk-quickpop {
+                position: fixed; left: 10px; right: 10px; bottom: 64px;
+                width: auto; transform: translateY(10px); max-height: 70vh;
+                border-radius: 18px; padding: 12px;
+            }
+            .pk-quickpop.is-open { transform: translateY(0); }
+        }
+        @media (max-width: 440px) {
+            .pk-quickpop__grid { grid-template-columns: 1fr; }
+        }
+        @media print {
+            .pk-app__side, .pk-app__top, .pk-app__foot, .pk-app__scrim,
+            .pk-quickdock, .pk-quickpop__scrim, .no-print { display: none !important; }
+            .pk-app__main { margin-left: 0 !important; }
+            .pk-app__content { padding: 0 !important; }
+            .pk-app__wrap { max-width: none !important; }
+        }
 </style>
         <?php
     }
@@ -1371,8 +1480,8 @@ if (!function_exists('bc_app_topbar')) {
         <i class="bi bi-list" aria-hidden="true"></i>
     </button>
     <div>
-        <div class="pk-app__title"><?php echo htmlspecialchars($title); ?></div>
-        <?php if ($crumb !== ''): ?><div class="pk-app__crumb"><?php echo htmlspecialchars($crumb); ?></div><?php endif; ?>
+        <div class="pk-app__title" id="pkAppTopTitle"><?php echo htmlspecialchars($title); ?></div>
+        <?php if ($crumb !== ''): ?><div class="pk-app__crumb" id="pkAppTopCrumb"><?php echo htmlspecialchars($crumb); ?></div><?php endif; ?>
     </div>
     <div class="pk-app__actions">
         <a class="pk-app__iconbtn" href="<?php echo htmlspecialchars(bc_app_url('SiteMap.php')); ?>" title="Platform Guide">
@@ -1797,12 +1906,105 @@ if (!function_exists('bc_app_foot')) {
 
 </div>
 <?php endif; ?>
+<?php
+$quick_nav = isset($opts['quick_nav']) && is_array($opts['quick_nav'])
+    ? $opts['quick_nav']
+    : (isset($GLOBALS['bc_app_footer_nav']) && is_array($GLOBALS['bc_app_footer_nav']) ? $GLOBALS['bc_app_footer_nav'] : null);
+$has_quick_nav = (empty($opts['nonav']) && is_array($quick_nav) && !empty($quick_nav['items']));
+?>
 <?php if (empty($opts['nonav'])): ?>
 <footer class="pk-app__foot">
     <span>&copy; <?php echo date('Y'); ?> <?php echo htmlspecialchars($site['title']); ?></span>
     <?php if (!empty($opts['note'])): ?><span> &middot; <?php echo $opts['note']; ?></span><?php endif; ?>
     <a href="<?php echo htmlspecialchars(bc_app_url('SiteMap.php')); ?>">Platform Guide</a>
 </footer>
+<?php endif; ?>
+<?php if ($has_quick_nav):
+    $qn_label = isset($quick_nav['label']) ? (string)$quick_nav['label'] : 'Menu';
+    $qn_icon = isset($quick_nav['icon']) ? (string)$quick_nav['icon'] : 'grid';
+    $qn_active = isset($quick_nav['active_view']) ? (string)$quick_nav['active_view'] : '';
+    $qn_active_label = '';
+    foreach ($quick_nav['items'] as $qni) {
+        if ((string)($qni['view'] ?? '') === $qn_active) {
+            $qn_active_label = (string)($qni['label'] ?? '');
+            break;
+        }
+    }
+?>
+<div class="pk-quickpop__scrim" id="pkQuickPopScrim"></div>
+<div class="pk-quickdock" id="pkQuickDock">
+    <div class="pk-quickpop" id="pkQuickPop" role="dialog" aria-label="<?php echo htmlspecialchars($qn_label . ' Submenu'); ?>" aria-hidden="true">
+        <div class="pk-quickpop__head">
+            <span class="pk-quickpop__title"><?php echo bc_app_icon($qn_icon); ?> <?php echo htmlspecialchars($qn_label); ?> Menu</span>
+            <button type="button" class="pk-quickpop__close" id="pkQuickPopClose" aria-label="Close submenu">&times;</button>
+        </div>
+        <div class="pk-quickpop__grid">
+            <?php foreach ($quick_nav['items'] as $qni):
+                $q_view = (string)($qni['view'] ?? '');
+                $q_href = (string)($qni['href'] ?? '#');
+                $q_title = (string)($qni['label'] ?? '');
+                $q_sub = (string)($qni['sub'] ?? '');
+                $q_ic = (string)($qni['icon'] ?? 'circle');
+                $q_is_act = ($qn_active !== '' && $q_view === $qn_active);
+            ?>
+                <a class="pk-quickpop__item<?php echo $q_is_act ? ' is-active' : ''; ?>"
+                   href="<?php echo htmlspecialchars($q_href); ?>"
+                   data-pk-quick-item="<?php echo htmlspecialchars($q_view); ?>"
+                   <?php if ($q_view !== ''): ?>data-pk-spa-go="<?php echo htmlspecialchars($q_view); ?>"<?php endif; ?>>
+                    <span class="pk-quickpop__item-ic"><?php echo bc_app_icon($q_ic); ?></span>
+                    <span class="pk-quickpop__item-txt">
+                        <strong><?php echo htmlspecialchars($q_title); ?></strong>
+                        <?php if ($q_sub !== ''): ?><small><?php echo htmlspecialchars($q_sub); ?></small><?php endif; ?>
+                    </span>
+                    <span class="pk-quickpop__check"><?php echo bc_app_icon('check-circle-fill'); ?></span>
+                </a>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <button type="button" class="pk-quickdock__btn" id="pkQuickDockBtn" aria-expanded="false" aria-controls="pkQuickPop">
+        <span class="pk-quickdock__ic"><?php echo bc_app_icon($qn_icon); ?></span>
+        <span><?php echo htmlspecialchars($qn_label); ?></span>
+        <span class="pk-quickdock__sub" id="pkQuickDockCurrent"><?php echo htmlspecialchars($qn_active_label !== '' ? $qn_active_label : 'Menu'); ?></span>
+        <i class="bi bi-chevron-up pk-quickdock__chev" aria-hidden="true"></i>
+    </button>
+</div>
+<script>
+(function () {
+    document.body.classList.add('pk-has-quickdock');
+    var dockBtn = document.getElementById('pkQuickDockBtn');
+    var pop = document.getElementById('pkQuickPop');
+    var scrim = document.getElementById('pkQuickPopScrim');
+    var closeBtn = document.getElementById('pkQuickPopClose');
+    var curEl = document.getElementById('pkQuickDockCurrent');
+    if (!dockBtn || !pop) return;
+
+    function setOpen(open) {
+        pop.classList.toggle('is-open', open);
+        pop.setAttribute('aria-hidden', open ? 'false' : 'true');
+        dockBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (scrim) scrim.classList.toggle('is-open', open);
+    }
+    window.pkQuickPopClose = function () { setOpen(false); };
+    window.pkQuickDockSync = function (viewKey, labelText) {
+        pop.querySelectorAll('[data-pk-quick-item]').forEach(function (el) {
+            el.classList.toggle('is-active', el.getAttribute('data-pk-quick-item') === viewKey);
+        });
+        if (curEl && labelText) curEl.textContent = labelText;
+    };
+
+    dockBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        setOpen(!pop.classList.contains('is-open'));
+    });
+    if (closeBtn) closeBtn.addEventListener('click', function () { setOpen(false); });
+    if (scrim) scrim.addEventListener('click', function () { setOpen(false); });
+    pop.addEventListener('click', function (e) { e.stopPropagation(); });
+    document.addEventListener('click', function () { setOpen(false); });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' || e.key === 'Esc') setOpen(false);
+    });
+})();
+</script>
 <?php endif; ?>
 <script src="<?php echo htmlspecialchars($base, ENT_QUOTES, 'UTF-8'); ?>/assets-2/vendor/sweetalert2/sweetalert2.all.min.js?v=11.0.16" defer></script>
 <script src="<?php echo htmlspecialchars($base, ENT_QUOTES, 'UTF-8'); ?>/jsfile/bc-custom-all.js" defer></script>

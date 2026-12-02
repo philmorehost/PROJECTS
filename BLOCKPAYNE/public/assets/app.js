@@ -434,6 +434,17 @@
     let currentStatus = cfg.status || 'pending';
     const timerEl = document.getElementById('bp-checkout-timer');
 
+    // Notify parent window that inline checkout iframe is loaded & ready
+    if (window.parent && window.parent !== window) {
+      try {
+        window.parent.postMessage({
+          type: 'blockpayne:ready',
+          invoice_id: cfg.invoice_id,
+          status: currentStatus
+        }, '*');
+      } catch (_) {}
+    }
+
     if (timerEl && remaining > 0) {
       setInterval(function () {
         if (currentStatus === 'confirmed' || remaining <= 0) return;
@@ -511,6 +522,36 @@
             setTimeout(function () { window.location.href = inv.redirect_url; }, 2200);
           }
         }
+
+        // Notify parent merchant window via postMessage for inline checkout
+        if (window.parent && window.parent !== window) {
+          try {
+            if (currentStatus === 'detected') {
+              window.parent.postMessage({
+                type: 'blockpayne:detected',
+                event: 'invoice.detected',
+                invoice_id: inv.invoice_id || cfg.invoice_id,
+                status: 'detected',
+                invoice: inv
+              }, '*');
+            } else if (currentStatus === 'confirmed') {
+              window.parent.postMessage({
+                type: 'blockpayne:confirmed',
+                event: 'invoice.confirmed',
+                invoice_id: inv.invoice_id || cfg.invoice_id,
+                status: 'confirmed',
+                invoice: inv
+              }, '*');
+              window.parent.postMessage({
+                type: 'blockpayne:success',
+                event: 'payment.success',
+                invoice_id: inv.invoice_id || cfg.invoice_id,
+                status: 'confirmed',
+                invoice: inv
+              }, '*');
+            }
+          } catch (_) {}
+        }
       }
     }
 
@@ -581,6 +622,16 @@
         const qrWrap = document.getElementById('bp-checkout-qr-wrap');
         if (qrWrap && inv.qr_svg) qrWrap.innerHTML = inv.qr_svg;
         applyCheckoutStatus(inv);
+        if (window.parent && window.parent !== window) {
+          try {
+            window.parent.postMessage({
+              type: 'blockpayne:switch_coin',
+              invoice_id: cfg.invoice_id,
+              currency: inv.currency,
+              invoice: inv
+            }, '*');
+          } catch (_) {}
+        }
         toast('Switched payment network to ' + inv.currency);
       });
     });
@@ -1152,6 +1203,41 @@
         return res;
       });
     }
+
+    // Provider connection: repeated `provider_assets[]` fields must survive as an
+    // array, so this form is bound explicitly instead of through FormData collapsing.
+    (function bindProviderForm() {
+      const form = document.getElementById('bp-form-provider');
+      if (!form) return;
+      form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        const btn = form.querySelector('button[type="submit"]');
+        if (btn) btn.disabled = true;
+        const payload = {
+          provider_api_key: (form.querySelector('[name="provider_api_key"]') || {}).value || '',
+          provider_ipn_secret: (form.querySelector('[name="provider_ipn_secret"]') || {}).value || '',
+          provider_payout_address: (form.querySelector('[name="provider_payout_address"]') || {}).value || '',
+          provider_assets: Array.from(form.querySelectorAll('[name="provider_assets[]"]:checked')).map(function (cb) { return cb.value; })
+        };
+        await runAction('provider.connect', payload, function () {
+          form.querySelector('[name="provider_api_key"]').value = '';
+          form.querySelector('[name="provider_ipn_secret"]').value = '';
+          setTab('provider');
+        });
+        if (btn) btn.disabled = false;
+      });
+    })();
+
+    (function bindProviderRevoke() {
+      const btn = document.getElementById('bp-btn-provider-revoke');
+      if (!btn) return;
+      btn.addEventListener('click', async function () {
+        if (!window.confirm('Revoke the provider connection? New provider invoices stop immediately; existing invoices keep their evidence and are reconciled as normal.')) return;
+        btn.disabled = true;
+        await runAction('provider.disconnect', {}, function () { setTab('provider'); });
+        btn.disabled = false;
+      });
+    })();
 
     bindSpaForm('bp-form-new-invoice', 'invoice.create', function (res) {
       document.querySelectorAll('.bp-backdrop').forEach(function (b) { b.classList.add('bp-hidden'); });

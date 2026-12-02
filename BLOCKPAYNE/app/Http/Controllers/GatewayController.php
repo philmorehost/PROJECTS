@@ -358,9 +358,11 @@ final class GatewayController
             'available_coins' => $this->getMerchantActiveCoins($merchantId),
             'deposit_address' => $depositAddress,
             'payment_uri'     => BitcoinHDWalletService::buildPaymentUri($coin, $depositAddress, $cryptoAmount),
-            'checkout_url'    => bp_abs_url('pay/' . $invoiceId),
-            'checkout_path'   => bp_url('pay/' . $invoiceId),
-            'redirect_url'    => $redirectUrl,
+            'checkout_url'        => bp_abs_url('pay/' . $invoiceId),
+            'checkout_path'       => bp_url('pay/' . $invoiceId),
+            'inline_checkout_url' => bp_abs_url('pay/' . $invoiceId . '?inline=1'),
+            'inline_script_url'   => bp_abs_url('inline.js'),
+            'redirect_url'        => $redirectUrl,
             'metadata'        => $metadataDecoded,
             'status'          => 'pending',
             'manual_review'   => $needsReview,
@@ -588,6 +590,12 @@ final class GatewayController
             return $this->formatInvoice($inv);
         }
 
+        // A provider invoice has no chain address to watch. Its only settlement
+        // path is ProviderPayments::reconcile(), which re-reads the provider.
+        if ((string) ($inv['rail'] ?? 'direct') !== 'direct') {
+            return $this->formatInvoice($inv);
+        }
+
         $manualReview = $this->requiresManualReview($inv, $pdo);
         if ($manualReview && empty($inv['manual_review']) && in_array($inv['status'], ['pending', 'detected'], true)) {
             $pdo->prepare('UPDATE invoices SET manual_review = ? WHERE id = ?')
@@ -667,6 +675,14 @@ final class GatewayController
     public function markInvoiceConfirmed(string $invoiceId, string $receivedCrypto, int $confirmations = 1, ?string $txHash = null, ?string $expectedAddress = null, ?string $expectedCallbackHash = null, ?array $reviewingAdmin = null): bool
     {
         $pdo = Database::connection();
+        // A provider invoice is settled by its verified provider status, never by an
+        // operator typing a chain tx hash against it. Manual provider settlement is a
+        // separate, audited adjustment and is deliberately not wired into this path.
+        $railStmt = $pdo->prepare('SELECT rail FROM invoices WHERE invoice_id = ? LIMIT 1');
+        $railStmt->execute([$invoiceId]);
+        if ((string) ($railStmt->fetchColumn() ?: 'direct') !== 'direct') {
+            return false;
+        }
         $pdo->beginTransaction();
         try {
             $stmt = $pdo->prepare('SELECT * FROM invoices WHERE invoice_id = ? FOR UPDATE');
@@ -1064,6 +1080,8 @@ final class GatewayController
             'tx_hash'           => $txHash,
             'explorer_url'      => BlockchainNodeService::explorerUrl($coin, $txHash ?: null, $addr),
             'is_prefund'        => !empty($inv['is_prefund']),
+            'rail'              => (string) ($inv['rail'] ?? 'direct'),
+            'provider'          => (string) ($inv['provider'] ?? ''),
             'manual_review'     => $this->requiresManualReview($inv, Database::connection()),
             'status'            => (string) $inv['status'],
             'confirmations'     => (int) ($inv['confirmations'] ?? 0),

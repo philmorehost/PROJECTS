@@ -633,6 +633,60 @@ e2e_assert('Landing, dashboard and API docs link to pricing and the landing labe
     && str_contains($docsHtml, 'href="/pricing"')
     && str_contains($dashboardHtml, 'href="/pricing"')
     && str_contains($landingHtml, 'Indicative USD rates may be cached or offline fallbacks.'));
+
+// 12. Inline Checkout SDK, API Documentation & Merchant View
+$inlineJsContent = (string) file_get_contents(BP_ROOT . '/public/assets/inline.js');
+e2e_assert('Inline checkout client SDK exists and exposes universal BlockPayne API',
+    str_contains($inlineJsContent, 'BlockPayne = {')
+    && str_contains($inlineJsContent, 'setup: function')
+    && str_contains($inlineJsContent, 'open: function')
+    && str_contains($inlineJsContent, 'checkout: function')
+    && str_contains($inlineJsContent, 'close: function')
+    && str_contains($inlineJsContent, 'initDataAttributes: function')
+    && str_contains($inlineJsContent, 'bp-inline-backdrop')
+    && str_contains($inlineJsContent, 'blockpayne:ready')
+    && str_contains($inlineJsContent, 'data-blockpayne-checkout')
+);
+
+e2e_assert('Invoice creation returns inline_checkout_url and inline_script_url',
+    !empty($autoInv['inline_checkout_url'])
+    && str_ends_with($autoInv['inline_checkout_url'], '?inline=1')
+    && !empty($autoInv['inline_script_url'])
+    && str_ends_with($autoInv['inline_script_url'], '/inline.js')
+);
+
+// Verify checkout view in inline mode (?inline=1)
+$_GET['inline'] = '1';
+$invoice = $autoInv;
+$merchantCoins = ['BTC', 'LTC'];
+ob_start();
+require BP_ROOT . '/resources/views/checkout.php';
+$inlineCheckoutHtml = (string) ob_get_clean();
+unset($_GET['inline']);
+e2e_assert('Checkout page in inline mode renders compact header and close button without topbar',
+    str_contains($inlineCheckoutHtml, 'bp-inline-header')
+    && str_contains($inlineCheckoutHtml, 'bp-inline-close-btn-standalone')
+    && str_contains($inlineCheckoutHtml, 'bp-card-inline')
+    && str_contains($inlineCheckoutHtml, '"is_inline":true')
+    && !str_contains($inlineCheckoutHtml, '<header class="bp-topbar">')
+);
+
+e2e_assert('API docs comprehensively documents Inline Checkout SDK, patterns, postMessage and demo',
+    str_contains($docsHtml, 'id="inline-checkout"')
+    && str_contains($docsHtml, 'href="#inline-checkout"')
+    && str_contains($docsHtml, 'bp-demo-inline-btn')
+    && str_contains($docsHtml, 'BlockPayne.setup')
+    && str_contains($docsHtml, 'BlockPayne.open')
+    && str_contains($docsHtml, 'data-blockpayne-checkout')
+    && str_contains($docsHtml, 'blockpayne:ready')
+    && str_contains($docsHtml, 'blockpayne:detected')
+    && str_contains($docsHtml, 'blockpayne:confirmed')
+    && str_contains($docsHtml, 'useBlockPayne.jsx')
+    && str_contains($docsHtml, 'CryptoCheckout.vue')
+    && str_contains($docsHtml, '/inline.js')
+    && str_contains($docsHtml, '/api/v1/inline-checkout')
+);
+
 Settings::set('gateway_fee_percent', '1.00');
 Settings::set('welcome_credit_usd', '2.00');
 

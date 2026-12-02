@@ -60,7 +60,9 @@ The tests use PHP-WASM/PGlite, mocked node and Payhub responses, and a **test-on
 
 See `/pricing` for the instance's current gateway rate and fee-credit explanation. Authenticate with `Authorization: Bearer bp_live_...` (or `X-API-Key: bp_live_...`) after enrollment and any required KYC:
 
-- `POST /api/v1/invoices` — Create a receiving invoice (`amount`, `fiat_currency`, `currency`, `order_id`, `title`, `buyer_email`, `metadata`, `callback_url`, `redirect_url`). `AUTO` selects the first active wallet; the response includes `manual_review`. Public HTTPS callbacks only; never treat the redirect as payment proof.
+- `POST /api/v1/invoices` — Create a receiving invoice (`amount`, `fiat_currency`, `currency`, `order_id`, `title`, `buyer_email`, `metadata`, `callback_url`, `redirect_url`). `AUTO` selects the first active wallet; the response includes `manual_review`, `checkout_url`, `inline_checkout_url`, and `inline_script_url`. Public HTTPS callbacks only; never treat the redirect as payment proof.
+- `POST /api/v1/inline-checkout` — Initialize an inline checkout session; returns `inline_checkout_url` (`/pay/{id}?inline=1`) and invoice parameters for modal or embedded checkout.
+- `GET /inline.js` — Lightweight (&lt;5KB), zero-dependency client-side JavaScript SDK for merchant websites. Supports modal popup overlays with blur backdrops, embedded in-page container checkout, cross-origin `postMessage` events (`blockpayne:ready`, `blockpayne:detected`, `blockpayne:confirmed`, `blockpayne:close`, `blockpayne:switch_coin`), and declarative HTML data attributes (`data-blockpayne-checkout`).
 - `GET /api/v1/invoices/{invoice_id}` — Poll status, confirmations, `tx_hash`, and explorer URL.
 - `GET /api/v1/invoices` — List/filter merchant invoices (`status`, `order_id`, `limit`).
 - `GET /api/v1/rates` — Market rates (public endpoint; offline fallback rates are possible).
