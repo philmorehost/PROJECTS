@@ -681,7 +681,12 @@ if ($connection_server) {
 					}
 
 					// Security Question Check
-					if (bc_security_question_policy((int)$get_logged_user_details["vendor_id"])["web"] && empty($sec29_confined) && (!isset($_COOKIE["security_answer"]) || $_COOKIE["security_answer"] != $get_logged_user_details["security_answer"])) {
+					$bc_sq_ans_db = strtolower(trim((string)($get_logged_user_details["security_answer"] ?? '')));
+					$bc_sq_sess_ok = !empty($_SESSION['bc_security_quest_verified_user'])
+						&& (int)($_SESSION['bc_security_quest_verified_vid'] ?? 0) === (int)$get_logged_user_details["vendor_id"]
+						&& (string)$_SESSION['bc_security_quest_verified_user'] === (string)$get_logged_user_details["username"]
+						&& function_exists('bc_verify_security_answer') && $bc_sq_ans_db !== '' && bc_verify_security_answer($bc_sq_ans_db);
+					if (bc_security_question_policy((int)$get_logged_user_details["vendor_id"])["web"] && empty($sec29_confined) && (!isset($_COOKIE["security_answer"]) || strtolower(trim((string)$_COOKIE["security_answer"])) !== $bc_sq_ans_db || $bc_sq_ans_db === '') && !$bc_sq_sess_ok) {
 						if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/web/SecurityQuest.php", "/web/Login.php", "/web/Register.php", "/web/PasswordRecovery.php", "/web/PayRequest.php", "/web/ajax-unblock-request.php", "/web/LockoutResolution.php", "/web/KYCVerification.php", "/web/AISuite.php")) && !(explode("?", trim($_SERVER["REQUEST_URI"]))[0] === "/web/Hub.php" && ($_GET["g"] ?? "") === "settings-help")) {
 							header("Location: /web/SecurityQuest.php");
 							exit();

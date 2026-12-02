@@ -2465,7 +2465,8 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
     var CACHE_TTL_MS = 30000;
     var BLOCKED_FILES = {
         'logout.php': 1, 'DeleteAccount.php': 1, 'Login.php': 1, 'VerifyOTP.php': 1,
-        'SecurityPIN.php': 1, 'Inactive.php': 1, 'Suspended.php': 1, 'LockoutResolution.php': 1,
+        'SecurityPIN.php': 1, 'SecurityQuest.php': 1, 'SecuritySetup.php': 1,
+        'Inactive.php': 1, 'Suspended.php': 1, 'LockoutResolution.php': 1,
         'Error.php': 1, 'export-transactions.php': 1, 'ViewBankReceipt.php': 1, 'ViewCard.php': 1,
         'ViewElectric.php': 1, 'ViewDataBundleCard.php': 1, 'transaction-details.php': 1
     };
