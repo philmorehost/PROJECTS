@@ -18,6 +18,7 @@ $nons_shell = file_get_contents($root . '/DGV7.0-NON-SAAS/func/bc-plate-app.php'
 ph_chk($saas_shell === $nons_shell, 'bc-plate-app.php is byte-identical across SAAS and NON-SAAS');
 ph_chk(strpos($saas_shell, '.pk-quickdock') !== false && strpos($saas_shell, '.pk-quickpop') !== false, 'bc-plate-app.php defines center footer dock and popup CSS');
 ph_chk(strpos($saas_shell, 'id="pkQuickDockBtn"') !== false && strpos($saas_shell, 'id="pkQuickPop"') !== false, 'bc-plate-app.php renders quick dock trigger and popup');
+ph_chk(strpos($saas_shell, "pop.addEventListener('click'") === false, 'bc-plate-app.php does not trap clicks inside #pkQuickPop (allows SPA delegation)');
 ph_chk(strpos($saas_shell, 'id="pkAppTopTitle"') !== false && strpos($saas_shell, 'id="pkAppTopCrumb"') !== false, 'bc-plate-app.php topbar exposes dynamic title/crumb hooks');
 ph_chk(strpos($saas_shell, '@media print') !== false, 'bc-plate-app.php hides shell chrome during print');
 

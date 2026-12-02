@@ -1971,6 +1971,7 @@ $has_quick_nav = (empty($opts['nonav']) && is_array($quick_nav) && !empty($quick
 <script>
 (function () {
     document.body.classList.add('pk-has-quickdock');
+    var dock = document.getElementById('pkQuickDock');
     var dockBtn = document.getElementById('pkQuickDockBtn');
     var pop = document.getElementById('pkQuickPop');
     var scrim = document.getElementById('pkQuickPopScrim');
@@ -1992,14 +1993,15 @@ $has_quick_nav = (empty($opts['nonav']) && is_array($quick_nav) && !empty($quick
         if (curEl && labelText) curEl.textContent = labelText;
     };
 
-    dockBtn.addEventListener('click', function (e) {
-        e.stopPropagation();
+    dockBtn.addEventListener('click', function () {
         setOpen(!pop.classList.contains('is-open'));
     });
     if (closeBtn) closeBtn.addEventListener('click', function () { setOpen(false); });
     if (scrim) scrim.addEventListener('click', function () { setOpen(false); });
-    pop.addEventListener('click', function (e) { e.stopPropagation(); });
-    document.addEventListener('click', function () { setOpen(false); });
+    document.addEventListener('click', function (e) {
+        if (dock && dock.contains(e.target)) return;
+        setOpen(false);
+    });
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' || e.key === 'Esc') setOpen(false);
     });
