@@ -206,6 +206,17 @@ $adminPageHtml = ob_get_clean();
 fchk(strpos($adminPageHtml, 'data-bcf-toggle-slug="christmas"') !== false, 'admin UI renders per-festival toggle switch for Christmas');
 fchk(strpos($adminPageHtml, 'name="enabled[valentine]"') !== false, 'admin UI renders form enabled[] field for Valentine');
 fchk(strpos($adminPageHtml, 'bcfEnabledCounter') !== false, 'admin UI renders enabled festivals counter');
+fchk(strpos($adminPageHtml, '@media (max-width:640px)') !== false && strpos($adminPageHtml, 'flex-wrap justify-content-between') !== false, 'admin UI includes responsive mobile styles and wrapping header layout');
+
+// 4c. Responsive & mobile CSS/JS contract across all festive modes and categories
+$css = file_get_contents($saas . '/asset/bc-festive-celebrations.css');
+$js = file_get_contents($saas . '/asset/bc-festive-celebrations.js');
+fchk(strpos($css, '@media (max-width: 720px)') !== false && strpos($css, '@media (max-width: 480px)') !== false, 'generic festive stages define 720px and 480px mobile breakpoints');
+fchk(strpos($css, '.bc-festive-stage.bc-festive--valentine.bc-festive--design_1.bc-festive-mode--overlay') !== false && strpos($css, '.bc-festive-stage.bc-festive--valentine.bc-festive-mode--inline') !== false && strpos($css, '.bc-festive-stage.bc-festive--valentine.bc-festive-mode--preview') !== false, 'Valentine defines explicit overlay, inline, and preview stage rules');
+fchk(strpos($css, '.bc-val-preview-pill') !== false && strpos($css, 'white-space: normal;') !== false, 'Valentine preview pill wraps cleanly on narrow mobile viewports');
+fchk(strpos($css, '.bc-val2-modal-card') !== false && strpos($css, 'max-height: calc(100vh - 32px);') !== false, 'Valentine modal constrains height and scrolls cleanly on small mobile viewports');
+fchk(strpos($css, '.bc-val3-perks-grid') !== false && strpos($css, '.bc-festive--new_year.bc-festive-mode--overlay .bc-ny1-arrival-banner') !== false && strpos($css, '.bc-festive-mode--preview .bc-xmas2-tree') !== false, 'Christmas, New Year, and Valentine define mobile preview/overlay responsive rules');
+fchk(strpos($js, 'bindMobileAwarePropToggle') !== false && strpos($js, 'var isCompact = width < 768;') !== false, 'festive JS runtime includes mobile-aware prop toggles and compact highway layout');
 
 // Reset test toggles before parity checks
 setSuperAdminOption('festive_enabled_json', '');
