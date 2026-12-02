@@ -314,7 +314,7 @@
     display: inline-flex;
     align-items: center;
     gap: 10px;
-    max-width: min(720px, calc(100vw - 24px));
+    max-width: min(720px, calc(100% - 16px));
     padding: 7px 14px;
     border-radius: 999px;
     color: #ffffff;
@@ -453,12 +453,53 @@
         top: 64px;
         height: 82px;
     }
+    .bc-festive-pill {
+        padding: 6px 10px 6px 8px;
+        gap: 8px;
+    }
+    .bc-festive-pill-title {
+        font-size: 12px;
+    }
     .bc-festive-pill-meta {
         display: none;
     }
+    .bc-festive-orbit-track {
+        gap: 18px;
+    }
+    .bc-festive-lantern-sky {
+        gap: 12px;
+        padding: 0 10px;
+    }
     .bc-festive-medallion:nth-child(n+6),
-    .bc-festive-lantern:nth-child(n+6) {
+    .bc-festive-lantern:nth-child(n+6),
+    .bc-festive-wave-bar:nth-child(n+15) {
         display: none;
+    }
+}
+
+@media (max-width: 480px) {
+    .bc-festive-medallion {
+        width: 28px;
+        height: 28px;
+    }
+    .bc-festive-medallion:nth-child(n+5),
+    .bc-festive-lantern:nth-child(n+5) {
+        display: none;
+    }
+    .bc-festive-lantern-glass {
+        width: 26px;
+        height: 30px;
+    }
+    .bc-festive-pill-icon {
+        width: 24px;
+        height: 24px;
+    }
+    .bc-festive-pill-icon svg {
+        width: 14px;
+        height: 14px;
+    }
+    .bc-festive-pill-title {
+        font-size: 11.5px;
     }
 }
 
@@ -1469,6 +1510,12 @@
 }
 
 @media (max-width: 767px) {
+    .bc-festive-stage.bc-festive--christmas.bc-festive-mode--inline {
+        min-height: 240px;
+    }
+    .bc-festive-stage.bc-festive--christmas.bc-festive-mode--preview {
+        min-height: 360px;
+    }
     .bc-festive-mode--overlay .bc-xmas1-garland,
     .bc-festive-mode--overlay .bc-xmas2-top-garland,
     .bc-festive-mode--overlay .bc-xmas3-garland {
@@ -1480,18 +1527,91 @@
         display: none;
     }
     .bc-festive-mode--overlay .bc-xmas1-santa.force-mobile-show {
-        width: 124px;
+        width: 118px;
         right: 8px;
-        top: 56%;
+        top: 48%;
     }
     .bc-festive-mode--overlay .bc-xmas2-tree.force-mobile-show {
-        width: 132px;
-        right: 10px;
-        bottom: 84px;
+        width: 120px;
+        right: 8px;
+        bottom: 114px;
     }
     .bc-festive-mode--overlay .bc-xmas3-mascot.force-mobile-show {
-        left: 10px;
-        bottom: 84px;
+        left: 8px;
+        bottom: 114px;
+    }
+    .bc-festive-mode--preview .bc-xmas1-santa {
+        width: 124px;
+        right: 16px;
+        top: 42%;
+    }
+    .bc-festive-mode--inline .bc-xmas1-santa {
+        width: 112px;
+        right: 12px;
+        top: 46%;
+    }
+    .bc-festive-mode--preview .bc-xmas2-tree {
+        width: 158px;
+        bottom: 98px;
+    }
+    .bc-festive-mode--inline .bc-xmas2-tree {
+        width: 116px;
+        right: 14px;
+        bottom: 18px;
+    }
+    .bc-festive-mode--preview .bc-xmas2-bauble--left {
+        left: 12px;
+        top: 44px;
+    }
+    .bc-festive-mode--preview .bc-xmas2-bauble--right {
+        right: 12px;
+        top: 44px;
+    }
+    .bc-festive-mode--preview .bc-xmas2-bauble svg {
+        width: 46px;
+    }
+    .bc-festive-mode--preview .bc-xmas3-mascot {
+        bottom: 108px;
+    }
+    .bc-festive-mode--preview .bc-xmas3-star {
+        width: 82px;
+        height: 82px;
+    }
+    .bc-festive-mode--inline .bc-xmas3-mascot {
+        left: 14px;
+        bottom: 14px;
+    }
+    .bc-festive-mode--inline .bc-xmas3-star {
+        width: 64px;
+        height: 64px;
+    }
+    .bc-festive-mode--overlay .bc-festive-hud.bc-xmas-hud {
+        justify-content: center;
+        bottom: 10px;
+        padding: 0 10px;
+    }
+    .bc-festive-mode--preview .bc-festive-hud.bc-xmas-hud,
+    .bc-festive-mode--inline .bc-festive-hud.bc-xmas-hud {
+        left: 8px;
+        right: 8px;
+        bottom: 8px;
+        padding: 0;
+    }
+    .bc-xmas-pill {
+        width: 100%;
+        max-width: 100%;
+        border-radius: 16px;
+        padding: 7px 10px;
+        gap: 6px;
+        justify-content: center;
+    }
+    .bc-xmas-actions {
+        justify-content: center;
+        gap: 4px;
+    }
+    .bc-xmas-btn {
+        font-size: 10.5px;
+        padding: 3px 8px;
     }
     .bc-xmas1-garland .bulb-unit:nth-child(even),
     .bc-xmas2-top-garland .ornament-node:nth-child(n+10),
@@ -1503,7 +1623,8 @@
     .bc-festive-mode--inline .bc-xmas2-bauble {
         display: none;
     }
-    .bc-xmas3-bubble {
+    .bc-xmas3-bubble,
+    .bc-festive--christmas .ornament-tooltip {
         display: none;
     }
 }
@@ -1797,7 +1918,7 @@
     left: 50%;
     transform: translate(-50%, -50%);
     font-family: Georgia, 'Times New Roman', serif;
-    font-size: clamp(92px, 16vw, 220px);
+    font-size: clamp(64px, 16vw, 220px);
     font-weight: 900;
     letter-spacing: 0.06em;
     line-height: 1;
@@ -2038,7 +2159,7 @@
 
 .bc-ny3-watermark {
     font-family: Georgia, 'Times New Roman', serif;
-    font-size: clamp(92px, 16vw, 224px);
+    font-size: clamp(64px, 16vw, 224px);
     font-weight: 900;
     line-height: 0.95;
     letter-spacing: 0.08em;
@@ -2131,6 +2252,12 @@
 
 /* ---------- NEW YEAR RESPONSIVE SAFETY ---------- */
 @media (max-width: 767px) {
+    .bc-festive-stage.bc-festive--new_year.bc-festive-mode--inline {
+        min-height: 320px;
+    }
+    .bc-festive-stage.bc-festive--new_year.bc-festive-mode--preview {
+        min-height: 380px;
+    }
     .bc-festive--new_year.bc-festive-mode--overlay .bc-ny-garland {
         top: 72px;
     }
@@ -2138,22 +2265,94 @@
         display: none;
     }
     .bc-festive--new_year.bc-festive-mode--overlay .bc-ny-mascot.force-mobile-show {
+        left: 8px;
+        bottom: 116px;
+    }
+    .bc-festive--new_year.bc-festive-mode--preview .bc-ny-mascot,
+    .bc-festive--new_year.bc-festive-mode--inline .bc-ny-mascot {
         left: 10px;
-        bottom: 84px;
+        bottom: 108px;
+    }
+    .bc-festive--new_year .bc-ny-star-svg {
+        width: 68px;
+        height: 68px;
     }
     .bc-ny-garland .ornament-node:nth-child(n+11) {
         display: none;
     }
+    .bc-festive--new_year.bc-festive-mode--overlay .bc-ny2-egg-stage {
+        bottom: 118px;
+    }
     .bc-festive--new_year.bc-festive-mode--overlay .bc-ny2-egg-wrapper {
-        width: 146px;
-        height: 178px;
+        width: 138px;
+        height: 168px;
     }
     .bc-festive--new_year.bc-festive-mode--overlay .bc-ny2-reveal-year {
-        font-size: 42px;
+        font-size: 38px;
+    }
+    .bc-festive--new_year.bc-festive-mode--preview .bc-ny2-egg-stage,
+    .bc-festive--new_year.bc-festive-mode--inline .bc-ny2-egg-stage {
+        top: 44%;
+    }
+    .bc-festive--new_year.bc-festive-mode--preview .bc-ny2-egg-wrapper,
+    .bc-festive--new_year.bc-festive-mode--inline .bc-ny2-egg-wrapper {
+        width: 130px;
+        height: 158px;
+    }
+    .bc-festive--new_year.bc-festive-mode--preview .bc-ny2-reveal-year,
+    .bc-festive--new_year.bc-festive-mode--inline .bc-ny2-reveal-year {
+        font-size: 36px;
+    }
+    .bc-festive--new_year.bc-festive-mode--preview .bc-ny2-egg-sub,
+    .bc-festive--new_year.bc-festive-mode--inline .bc-ny2-egg-sub {
+        font-size: 9px;
+        letter-spacing: 0.14em;
     }
     .bc-festive--new_year .bc-ny1-arrival-banner {
-        top: 140px;
-        padding: 8px 16px;
+        width: max-content;
+        max-width: calc(100% - 24px);
+        padding: 7px 14px;
+    }
+    .bc-festive--new_year.bc-festive-mode--overlay .bc-ny1-arrival-banner {
+        top: 128px;
+    }
+    .bc-festive--new_year.bc-festive-mode--preview .bc-ny1-arrival-banner,
+    .bc-festive--new_year.bc-festive-mode--inline .bc-ny1-arrival-banner {
+        top: 72px;
+    }
+    .bc-festive--new_year .bc-ny1-arrival-kicker {
+        font-size: 9px;
+        letter-spacing: 0.14em;
+    }
+    .bc-festive--new_year .bc-ny3-submark {
+        max-width: calc(100% - 24px);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        padding: 4px 12px;
+        text-align: center;
+    }
+    .bc-festive--new_year .bc-festive-hud {
+        justify-content: center;
+        bottom: 10px;
+        padding: 0 10px;
+    }
+    .bc-festive--new_year.bc-festive-mode--preview .bc-festive-hud,
+    .bc-festive--new_year.bc-festive-mode--inline .bc-festive-hud {
+        left: 8px;
+        right: 8px;
+        bottom: 8px;
+        padding: 0;
+    }
+    .bc-ny-pill {
+        width: 100%;
+        max-width: 100%;
+        border-radius: 16px;
+        padding: 7px 10px;
+        gap: 6px;
+        justify-content: center;
+    }
+    .bc-festive--new_year .ornament-tooltip {
+        display: none;
     }
 }
 
@@ -2191,7 +2390,65 @@
 }
 
 .bc-festive-stage.bc-festive--valentine.bc-festive--design_1.bc-festive-mode--overlay {
+    position: fixed;
+    inset: 0;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    background: transparent;
+    border: 0;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
     pointer-events: none;
+    z-index: 38;
+    display: block;
+}
+
+.bc-festive-stage.bc-festive--valentine.bc-festive-mode--inline {
+    position: relative;
+    width: 100%;
+    min-height: 220px;
+    height: auto;
+    padding: 0;
+    display: block;
+    overflow: hidden;
+    background:
+        radial-gradient(circle at 22% 24%, rgba(244, 63, 94, 0.24), transparent 52%),
+        radial-gradient(circle at 80% 30%, rgba(236, 72, 153, 0.22), transparent 50%),
+        linear-gradient(155deg, #1b0614 0%, #2a0a24 52%, #130417 100%);
+    border-top: 1px solid rgba(251, 113, 133, 0.2);
+    border-bottom: 1px solid rgba(251, 113, 133, 0.24);
+}
+
+.bc-festive-stage.bc-festive--valentine.bc-festive-mode--preview {
+    position: relative;
+    width: 100%;
+    min-height: 340px;
+    height: auto;
+    border-radius: 16px;
+    padding: 0;
+    display: block;
+    overflow: hidden;
+    background:
+        radial-gradient(circle at 22% 24%, rgba(244, 63, 94, 0.24), transparent 52%),
+        radial-gradient(circle at 80% 30%, rgba(236, 72, 153, 0.22), transparent 50%),
+        linear-gradient(155deg, #1b0614 0%, #2a0a24 52%, #130417 100%);
+}
+
+.bc-festive-stage.bc-festive--valentine.bc-festive--design_3.bc-festive-mode--preview {
+    background:
+        radial-gradient(circle at 20% 20%, rgba(99, 102, 241, 0.24), transparent 48%),
+        radial-gradient(circle at 80% 72%, rgba(236, 72, 153, 0.22), transparent 48%),
+        linear-gradient(155deg, #0b0518 0%, #140b29 48%, #1e113a 100%);
+}
+
+.bc-festive-mode--inline.bc-festive--valentine .bc-val-hud {
+    position: absolute;
+    left: 50%;
+    bottom: 12px;
+    transform: translateX(-50%);
 }
 
 /* Ambient Romantic Backdrop Glow */
@@ -2431,6 +2688,8 @@
     bottom: 18px;
     transform: translateX(-50%);
     z-index: 30;
+    width: max-content;
+    max-width: calc(100% - 24px);
     padding: 8px 16px;
     border-radius: 999px;
     background: rgba(20, 10, 42, 0.84);
@@ -2438,7 +2697,9 @@
     color: #ffe4e6;
     font-size: 12px;
     font-weight: 600;
-    white-space: nowrap;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.35;
     pointer-events: none;
 }
 
@@ -3057,6 +3318,8 @@
     z-index: 2;
     width: 100%;
     max-width: 440px;
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
     background: linear-gradient(155deg, #1b1035, #0f0722);
     border: 1px solid rgba(251, 113, 133, 0.4);
     border-radius: 22px;
@@ -3719,31 +3982,192 @@
 }
 
 @media (max-width: 640px) {
+    .bc-festive-stage.bc-festive--valentine.bc-valentine-hero-takeover {
+        padding: 32px 12px 36px;
+        min-height: 0;
+    }
+    .bc-festive-stage.bc-festive--valentine.bc-valentine-hero-takeover.bc-valentine-has-fixed-nav {
+        padding-top: 84px;
+    }
+    .bc-festive-mode--preview.bc-festive--valentine .bc-val2-shell,
+    .bc-festive-mode--preview.bc-festive--valentine .bc-val3-shell {
+        padding: 10px;
+    }
     .bc-festive--valentine.bc-festive-mode--overlay:not(.bc-valentine-hero-takeover) .bc-val-garland {
         top: 72px;
     }
-    .bc-val-balloon--hero-left,
+    .bc-val-balloon--hero-left {
+        width: 66px;
+        left: 8px;
+    }
     .bc-val-balloon--hero-right {
-        width: 72px;
+        width: 66px;
+        right: 8px;
+    }
+    .bc-festive-mode--inline .bc-val-balloon--hero-left,
+    .bc-festive-mode--preview .bc-val-balloon--hero-left,
+    .bc-festive-mode--inline .bc-val-balloon--hero-right,
+    .bc-festive-mode--preview .bc-val-balloon--hero-right {
+        top: 68px;
+        width: 62px;
     }
     .bc-val-balloon--sub-left,
     .bc-val-balloon--sub-right {
         display: none;
     }
+    .bc-val-hud {
+        bottom: 10px;
+        width: calc(100vw - 20px);
+        max-width: calc(100vw - 20px);
+        border-radius: 16px;
+        padding: 7px 10px;
+        gap: 6px;
+    }
+    .bc-valentine-hero-takeover .bc-val-hud,
+    .bc-festive-mode--inline.bc-festive--valentine .bc-val-hud {
+        width: calc(100% - 16px);
+        max-width: 100%;
+        border-radius: 16px;
+    }
+    .bc-val-hud-btn {
+        font-size: 11px;
+        padding: 4px 9px;
+    }
     .bc-val-hud-tip {
         display: none;
     }
+    .bc-val-preview-pill {
+        bottom: 10px;
+        padding: 7px 12px;
+        border-radius: 14px;
+        font-size: 11px;
+    }
+    .bc-val2-card,
+    .bc-val3-card {
+        padding: 16px;
+        border-radius: 20px;
+    }
+    .bc-val2-title {
+        font-size: 1.38rem;
+    }
+    .bc-val3-title {
+        font-size: 1.35rem;
+    }
     .bc-val2-tier-tabs,
     .bc-val2-services-bar,
-    .bc-val3-presets,
+    .bc-festive-mode--preview.bc-festive--valentine .bc-val2-services-bar,
     .bc-val3-modes,
     .bc-val3-partners,
-    .bc-val3-dual-cards {
+    .bc-val3-dual-cards,
+    .bc-val3-perks-grid {
         grid-template-columns: 1fr;
+    }
+    .bc-val3-presets {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .bc-val2-item {
+        padding: 9px 10px;
+        gap: 8px;
+    }
+    .bc-val2-footer {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .bc-val2-actions {
+        width: 100%;
+        flex-wrap: wrap;
+    }
+    .bc-val2-actions .bc-val2-btn-ghost,
+    .bc-val2-actions .bc-val2-btn-cta {
+        flex: 1 1 auto;
+        justify-content: center;
+        text-align: center;
+    }
+    .bc-val2-hamper-stage {
+        min-height: 236px;
+    }
+    .bc-val2-hamper-aura {
+        width: 180px;
+        height: 180px;
+    }
+    .bc-val2-starburst {
+        width: 54px;
+        height: 54px;
+        top: 4px;
+        right: 4px;
+    }
+    .bc-val2-starburst strong {
+        font-size: 13px;
+    }
+    .bc-val2-peeks {
+        max-width: 264px;
+        height: 108px;
+    }
+    .bc-val2-peek {
+        width: 106px;
+        padding: 7px 8px;
+    }
+    .bc-val2-peek--1 {
+        left: 2px;
+        top: 24px;
+    }
+    .bc-val2-peek--3 {
+        right: 2px;
+        top: 24px;
+    }
+    .bc-val2-peek strong {
+        font-size: 10.5px;
+    }
+    .bc-val2-basket {
+        width: min(232px, 88%);
+        height: 106px;
+    }
+    .bc-val2-basket-rim {
+        left: -5px;
+        right: -5px;
+    }
+    .bc-val2-guarantees {
+        gap: 6px;
+    }
+    .bc-val2-guarantees strong {
+        font-size: 10.5px;
+    }
+    .bc-val2-guarantees span {
+        font-size: 9.5px;
     }
     .bc-val3-giftpack-body {
         flex-direction: column;
         align-items: flex-start;
+    }
+    .bc-val3-ctas,
+    .bc-val3-sim-row {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .bc-val3-ctas .bc-val3-btn-primary,
+    .bc-val3-ctas .bc-val3-btn-ghost,
+    .bc-val3-sim-btn {
+        width: 100%;
+        text-align: center;
+        justify-content: center;
+    }
+    .bc-val3-meter-nums {
+        flex-wrap: wrap;
+    }
+    .bc-val3-meter-right {
+        text-align: left;
+    }
+    .bc-val3-tabs {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .bc-val3-tab {
+        text-align: center;
+    }
+    .bc-val2-modal-card {
+        padding: 18px;
+        border-radius: 18px;
     }
 }
 

@@ -2777,6 +2777,15 @@ if (!function_exists('bc_festive_render_control_page')) {
             .bcf-design-opt input[type="radio"]{margin-right:8px}
             .bcf-design-effect{display:inline-block;font-size:.72rem;font-weight:700;padding:2px 8px;border-radius:999px;background:rgba(79,70,229,.1);color:#4338ca;margin-top:4px}
             .bcf-save-dock{position:sticky;bottom:14px;z-index:20;background:rgba(255,255,255,.94);backdrop-filter:blur(10px);border:1px solid #cbd5e1;border-radius:16px;padding:14px 20px;box-shadow:0 14px 30px -14px rgba(15,23,42,.35)}
+            @media (max-width:640px){
+                .bcf-admin-hero{padding:14px;border-radius:16px}
+                .bcf-preview-shell{padding:10px;border-radius:14px}
+                .bcf-fest-card{padding:14px;border-radius:14px}
+                .bcf-design-opt{padding:10px 12px}
+                .bcf-save-dock{padding:12px 14px;bottom:8px}
+                .bcf-save-dock .btn{width:100%}
+                .bcf-toast{left:14px;right:14px;bottom:16px;text-align:center}
+            }
         </style>
 
         <section class="section dashboard">
@@ -2884,7 +2893,7 @@ if (!function_exists('bc_festive_render_control_page')) {
                     ?>
                     <div class="col-lg-6">
                         <div class="bcf-fest-card<?php echo $is_fest_on ? '' : ' is-disabled'; ?>" data-bcf-card-slug="<?php echo bc_festive_e($slug); ?>">
-                            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
                                 <div>
                                     <div class="d-flex align-items-center gap-2 flex-wrap">
                                         <h5 class="fw-bold mb-0"><?php echo bc_festive_e($fest['name']); ?></h5>
@@ -2945,7 +2954,7 @@ if (!function_exists('bc_festive_render_control_page')) {
                                 $checked = ($cur_choice === $dkey) || (!$is_sp && !$is_saas && $cur_choice === 'default' && $dkey === 'design_1');
                             ?>
                             <label class="bcf-design-opt <?php echo $checked ? 'is-selected' : ''; ?>">
-                                <div class="d-flex justify-content-between align-items-start gap-2">
+                                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
                                     <div>
                                         <div class="fw-bold text-dark">
                                             <input type="radio"

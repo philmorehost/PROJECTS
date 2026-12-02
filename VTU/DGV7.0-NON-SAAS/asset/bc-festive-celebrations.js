@@ -27,8 +27,8 @@
         function resize() {
             var rect = stage.getBoundingClientRect();
             var nextW = isOverlay
-                ? Math.max(320, Math.floor(window.innerWidth || document.documentElement.clientWidth || rect.width || 1000))
-                : Math.max(320, Math.floor(rect.width || window.innerWidth || 1000));
+                ? Math.max(220, Math.floor(window.innerWidth || document.documentElement.clientWidth || rect.width || 1000))
+                : Math.max(220, Math.floor(rect.width || window.innerWidth || 1000));
             var nextH = isOverlay
                 ? Math.max(240, Math.floor(window.innerHeight || document.documentElement.clientHeight || rect.height || 640))
                 : Math.max(180, Math.floor(rect.height || window.innerHeight || 600));
@@ -205,6 +205,42 @@
         };
     }
 
+    function bindMobileAwarePropToggle(stage, propEl, closeBtn, toggleBtn, showLabel, hideLabel) {
+        if (!propEl) return;
+        function isMobileOverlay() {
+            return window.innerWidth < 768 && stage.classList.contains('bc-festive-mode--overlay');
+        }
+        function syncLabel() {
+            if (!toggleBtn) return;
+            var dismissed = propEl.classList.contains('is-dismissed');
+            var shownMobile = propEl.classList.contains('force-mobile-show');
+            toggleBtn.textContent = (dismissed || (isMobileOverlay() && !shownMobile)) ? showLabel : hideLabel;
+        }
+        if (closeBtn) {
+            closeBtn.addEventListener('click', function () {
+                propEl.classList.add('is-dismissed');
+                propEl.classList.remove('force-mobile-show');
+                syncLabel();
+            });
+        }
+        if (toggleBtn) {
+            toggleBtn.addEventListener('click', function () {
+                var mobile = isMobileOverlay();
+                if (propEl.classList.contains('is-dismissed')) {
+                    propEl.classList.remove('is-dismissed');
+                    if (mobile) propEl.classList.add('force-mobile-show');
+                } else if (mobile) {
+                    propEl.classList.toggle('force-mobile-show');
+                } else {
+                    propEl.classList.add('is-dismissed');
+                }
+                syncLabel();
+            });
+            window.addEventListener('resize', syncLabel);
+            syncLabel();
+        }
+    }
+
     function bindChristmasControls(stage, engine) {
         var design = stage.getAttribute('data-bc-design') || 'design_1';
 
@@ -215,36 +251,7 @@
             var toggleGifts = stage.querySelector('[data-bcx-toggle-gifts]');
             var toggleDim = stage.querySelector('[data-bcx-toggle-dim]');
 
-            function syncSantaLabel() {
-                if (!santa || !toggleSanta) return;
-                var isMobile = window.innerWidth < 768 && stage.classList.contains('bc-festive-mode--overlay');
-                var dismissed = santa.classList.contains('is-dismissed');
-                var shownMobile = santa.classList.contains('force-mobile-show');
-                toggleSanta.textContent = (dismissed || (isMobile && !shownMobile)) ? 'Show Santa' : 'Hide Santa';
-            }
-
-            if (closeSanta && santa) {
-                closeSanta.addEventListener('click', function () {
-                    santa.classList.add('is-dismissed');
-                    santa.classList.remove('force-mobile-show');
-                    syncSantaLabel();
-                });
-            }
-            if (toggleSanta && santa) {
-                toggleSanta.addEventListener('click', function () {
-                    var isMobile = window.innerWidth < 768 && stage.classList.contains('bc-festive-mode--overlay');
-                    if (santa.classList.contains('is-dismissed')) {
-                        santa.classList.remove('is-dismissed');
-                        if (isMobile) santa.classList.add('force-mobile-show');
-                    } else if (isMobile) {
-                        santa.classList.toggle('force-mobile-show');
-                    } else {
-                        santa.classList.add('is-dismissed');
-                    }
-                    syncSantaLabel();
-                });
-                syncSantaLabel();
-            }
+            bindMobileAwarePropToggle(stage, santa, closeSanta, toggleSanta, 'Show Santa', 'Hide Santa');
             if (toggleGifts) {
                 toggleGifts.addEventListener('click', function () {
                     var bright = stage.classList.toggle('bright-gifts');
@@ -309,36 +316,12 @@
         var tree = stage.querySelector('[data-bcx-tree]');
         var closeTree = stage.querySelector('[data-bcx-close-tree]');
         var toggleTree = stage.querySelector('[data-bcx-toggle-tree]');
-        if (closeTree && tree) {
-            closeTree.addEventListener('click', function () {
-                tree.classList.add('is-dismissed');
-                if (toggleTree) toggleTree.textContent = 'Show Tree';
-            });
-        }
-        if (toggleTree && tree) {
-            toggleTree.addEventListener('click', function () {
-                var hidden = tree.classList.toggle('is-dismissed');
-                if (!hidden) tree.classList.add('force-mobile-show');
-                toggleTree.textContent = hidden ? 'Show Tree' : 'Hide Tree';
-            });
-        }
+        bindMobileAwarePropToggle(stage, tree, closeTree, toggleTree, 'Show Tree', 'Hide Tree');
 
         var mascot = stage.querySelector('[data-bcx-mascot]');
         var closeMascot = stage.querySelector('[data-bcx-close-mascot]');
         var toggleMascot = stage.querySelector('[data-bcx-toggle-mascot]');
-        if (closeMascot && mascot) {
-            closeMascot.addEventListener('click', function () {
-                mascot.classList.add('is-dismissed');
-                if (toggleMascot) toggleMascot.textContent = 'Show Spark';
-            });
-        }
-        if (toggleMascot && mascot) {
-            toggleMascot.addEventListener('click', function () {
-                var hidden = mascot.classList.toggle('is-dismissed');
-                if (!hidden) mascot.classList.add('force-mobile-show');
-                toggleMascot.textContent = hidden ? 'Show Spark' : 'Hide Spark';
-            });
-        }
+        bindMobileAwarePropToggle(stage, mascot, closeMascot, toggleMascot, 'Show Spark', 'Hide Spark');
     }
 
     function getNewYearPair(stage) {
@@ -396,20 +379,7 @@
         var mascot = stage.querySelector('[data-bcny-mascot]');
         var closeMascot = stage.querySelector('[data-bcny-close-mascot]');
         var toggleMascot = stage.querySelector('[data-bcny-toggle-mascot]');
-        if (closeMascot && mascot) {
-            closeMascot.addEventListener('click', function () {
-                mascot.classList.add('is-dismissed');
-                mascot.classList.remove('force-mobile-show');
-                if (toggleMascot) toggleMascot.textContent = 'Show Spark';
-            });
-        }
-        if (toggleMascot && mascot) {
-            toggleMascot.addEventListener('click', function () {
-                var hidden = mascot.classList.toggle('is-dismissed');
-                if (!hidden) mascot.classList.add('force-mobile-show');
-                toggleMascot.textContent = hidden ? 'Show Spark' : 'Hide Spark';
-            });
-        }
+        bindMobileAwarePropToggle(stage, mascot, closeMascot, toggleMascot, 'Show Spark', 'Hide Spark');
 
         var fwBtn = stage.querySelector('[data-bcny-fireworks]');
         if (fwBtn && engine && engine.launchBarrage) {
@@ -452,11 +422,11 @@
         function resize() {
             var rect = stage.getBoundingClientRect();
             var nextW = isOverlay
-                ? Math.max(320, Math.floor(window.innerWidth || document.documentElement.clientWidth || rect.width || 1000))
-                : Math.max(320, Math.floor(rect.width || window.innerWidth || 1000));
+                ? Math.max(220, Math.floor(window.innerWidth || document.documentElement.clientWidth || rect.width || 1000))
+                : Math.max(220, Math.floor(rect.width || window.innerWidth || 1000));
             var nextH = isOverlay
                 ? Math.max(240, Math.floor(window.innerHeight || document.documentElement.clientHeight || rect.height || 640))
-                : Math.max(260, Math.floor(rect.height || window.innerHeight || 420));
+                : Math.max(240, Math.floor(rect.height || window.innerHeight || 420));
             var grew = (nextW > width + 40) || (nextH > height + 40);
             width = nextW;
             height = nextH;
@@ -685,10 +655,13 @@
             }
 
             var cx = width * 0.5;
-            var hy = isOverlay ? height * 0.64 : height * 0.56;
+            var isCompact = width < 768;
+            var hy = isOverlay
+                ? (isCompact ? height * 0.54 : height * 0.64)
+                : (isCompact ? height * 0.44 : height * 0.56);
             var by = height;
-            var halfTop = Math.max(18, width * 0.022);
-            var halfBot = Math.min(width * 0.34, 340);
+            var halfTop = Math.max(16, width * 0.022);
+            var halfBot = Math.min(width * 0.36, 340);
 
             // Distant glowing horizon beacon ring
             var ringR = Math.max(22, Math.min(width, height) * 0.055) * (isArrived ? 1.15 : 1);
@@ -761,8 +734,8 @@
 
             // Perspective road year text transitioning outgoing <-> incoming
             var showYear = isArrived ? incomingYear : outgoingYear;
-            var yearY = hy + (by - hy) * 0.72;
-            ctx.font = '900 ' + Math.round(Math.min(34, Math.max(20, width * 0.026))) + 'px Georgia, serif';
+            var yearY = hy + (by - hy) * (isCompact ? 0.42 : 0.72);
+            ctx.font = '900 ' + Math.round(Math.min(34, Math.max(18, width * 0.026))) + 'px Georgia, serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillStyle = isArrived ? '#fef08a' : '#e2e8f0';
@@ -1111,11 +1084,11 @@
             if (!canvas || !ctx) return;
             var rect = stage.getBoundingClientRect();
             var nextW = isOverlayFixed()
-                ? Math.max(320, Math.floor(window.innerWidth || document.documentElement.clientWidth || rect.width || 1000))
-                : Math.max(320, Math.floor(rect.width || window.innerWidth || 1000));
+                ? Math.max(220, Math.floor(window.innerWidth || document.documentElement.clientWidth || rect.width || 1000))
+                : Math.max(220, Math.floor(rect.width || window.innerWidth || 1000));
             var nextH = isOverlayFixed()
                 ? Math.max(240, Math.floor(window.innerHeight || document.documentElement.clientHeight || rect.height || 640))
-                : Math.max(260, Math.floor(rect.height || window.innerHeight || 620));
+                : Math.max(220, Math.floor(rect.height || window.innerHeight || 620));
             width = nextW;
             height = nextH;
             var dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1622,7 +1595,7 @@
 
         function resize() {
             var rect = stage.getBoundingClientRect();
-            width = Math.max(320, Math.floor(rect.width || window.innerWidth || 1000));
+            width = Math.max(220, Math.floor(rect.width || window.innerWidth || 1000));
             height = Math.max(76, Math.floor(rect.height || 90));
             var dpr = Math.min(window.devicePixelRatio || 1, 2);
             canvas.width = width * dpr;
