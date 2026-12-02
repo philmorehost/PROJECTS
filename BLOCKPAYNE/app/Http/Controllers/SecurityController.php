@@ -177,6 +177,7 @@ final class SecurityController
         $allowedKeys = [
             'site_title', 'site_tagline', 'brand_color', 'custom_logo_url',
             'gateway_fee_percent', 'welcome_credit_usd', 'invoice_expiry_minutes',
+            'exchange_rate_markup_percent',
             'usd_ngn_rate',
             'blockchain_provider', 'blockbee_api_key',
             'btc_rpc_or_api_url', 'ltc_api_url', 'eth_rpc_url', 'tron_api_url',

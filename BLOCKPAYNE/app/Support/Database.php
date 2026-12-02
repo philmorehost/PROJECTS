@@ -122,6 +122,33 @@ final class Database
     }
 
     /**
+     * Execute a closure inside a database transaction.
+     *
+     * @param callable(PDO): mixed $callback
+     * @return mixed
+     */
+    public static function transaction(callable $callback, ?PDO $pdo = null): mixed
+    {
+        $conn = $pdo ?? self::connection();
+        $isNested = $conn->inTransaction();
+        if (!$isNested) {
+            $conn->beginTransaction();
+        }
+        try {
+            $res = $callback($conn);
+            if (!$isNested && $conn->inTransaction()) {
+                $conn->commit();
+            }
+            return $res;
+        } catch (\Throwable $e) {
+            if (!$isNested && $conn->inTransaction()) {
+                $conn->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
      * Portable boolean bind value for MySQL TINYINT(1) and PostgreSQL BOOLEAN columns.
      */
     public static function boolVal(bool $value, ?PDO $pdo = null): int|string
@@ -221,7 +248,7 @@ final class Database
         }
         $stmt = $conn->prepare("SELECT key_value FROM settings WHERE key_name = 'security_schema_version' LIMIT 1");
         $stmt->execute();
-        if ((string) $stmt->fetchColumn() !== '5') {
+        if ((string) $stmt->fetchColumn() !== '6') {
             if (self::isPostgres($conn)) {
                 $statements = self::securityPostgresDdls();
             } else {
@@ -248,6 +275,23 @@ final class Database
                     $conn->exec($sql);
                 }
                 self::ensureProviderPostgres($conn);
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code VARCHAR(32) NULL');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_id BIGINT NULL');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS deletion_requested_at TIMESTAMP NULL');
+                try {
+                    $conn->exec('ALTER TABLE users DROP CONSTRAINT IF EXISTS users_status_check');
+                    $conn->exec("ALTER TABLE users ADD CONSTRAINT users_status_check CHECK (status IN ('active', 'suspended', 'locked', 'pending_deletion'))");
+                } catch (\Throwable) {}
+                $conn->exec("CREATE TABLE IF NOT EXISTS referrals (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    source_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    type VARCHAR(32) NOT NULL DEFAULT 'referrer_bonus',
+                    reward_amount DECIMAL(18,2) NOT NULL DEFAULT 5.00,
+                    status VARCHAR(20) NOT NULL DEFAULT 'available',
+                    converted_at TIMESTAMP NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )");
             } else {
                 if (!$conn->query("SHOW COLUMNS FROM `invoices` LIKE 'metadata'")->fetch()) {
                     $conn->exec('ALTER TABLE `invoices` ADD COLUMN `metadata` TEXT NULL AFTER `redirect_url`');
@@ -265,10 +309,35 @@ final class Database
                     $conn->exec('ALTER TABLE `transactions` ADD COLUMN `gateway_currency` VARCHAR(8) NULL AFTER `gateway_amount_minor`');
                 }
                 self::ensureProviderMysql($conn);
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'referral_code'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `referral_code` VARCHAR(32) NULL AFTER `callback_url`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'referred_by_id'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `referred_by_id` BIGINT NULL AFTER `referral_code`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'deletion_requested_at'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `deletion_requested_at` TIMESTAMP NULL AFTER `referred_by_id`');
+                }
+                try {
+                    $conn->exec("ALTER TABLE `users` MODIFY COLUMN `status` ENUM('active', 'suspended', 'locked', 'pending_deletion') DEFAULT 'active'");
+                } catch (\Throwable) {}
+                $conn->exec("CREATE TABLE IF NOT EXISTS `referrals` (
+                  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+                  `user_id` BIGINT NOT NULL,
+                  `source_user_id` BIGINT NOT NULL,
+                  `type` ENUM('referrer_bonus', 'referred_bonus') NOT NULL DEFAULT 'referrer_bonus',
+                  `reward_amount` DECIMAL(18,2) NOT NULL DEFAULT 5.00,
+                  `status` ENUM('available', 'converted') NOT NULL DEFAULT 'available',
+                  `converted_at` TIMESTAMP NULL,
+                  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  INDEX `idx_ref_user` (`user_id`, `status`),
+                  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
+                  FOREIGN KEY (`source_user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             }
             self::upsert('settings', [
                 'key_name' => 'security_schema_version',
-                'key_value' => '5',
+                'key_value' => '6',
                 'updated_at' => bp_now(),
             ], ['key_name'], ['key_value', 'updated_at'], $conn);
         }
@@ -293,7 +362,7 @@ final class Database
                 email VARCHAR(191) UNIQUE NOT NULL,
                 password VARCHAR(255) NOT NULL,
                 role VARCHAR(20) DEFAULT 'merchant' CHECK (role IN ('admin', 'merchant')),
-                status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'locked')),
+                status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'locked', 'pending_deletion')),
                 enable_login_notifications BOOLEAN DEFAULT TRUE,
                 failed_login_attempts INT DEFAULT 0,
                 last_failed_login TIMESTAMP NULL,
@@ -301,6 +370,9 @@ final class Database
                 api_key VARCHAR(120) UNIQUE NULL,
                 webhook_secret VARCHAR(120) NULL,
                 callback_url TEXT NULL,
+                referral_code VARCHAR(32) NULL,
+                referred_by_id BIGINT NULL,
+                deletion_requested_at TIMESTAMP NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )",
@@ -418,6 +490,16 @@ final class Database
                 body TEXT NOT NULL,
                 event_type VARCHAR(50) DEFAULT 'security',
                 status VARCHAR(20) DEFAULT 'queued' CHECK (status IN ('queued', 'sent', 'failed')),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )",
+            "CREATE TABLE IF NOT EXISTS referrals (
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                source_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                type VARCHAR(32) NOT NULL DEFAULT 'referrer_bonus',
+                reward_amount DECIMAL(18,2) NOT NULL DEFAULT 5.00,
+                status VARCHAR(20) NOT NULL DEFAULT 'available',
+                converted_at TIMESTAMP NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )",
         ];

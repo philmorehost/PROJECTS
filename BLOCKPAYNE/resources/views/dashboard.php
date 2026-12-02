@@ -33,27 +33,34 @@ ob_start();
     </div>
 
     <div class="bp-flex-gap">
-      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-open-cmd title="Command Palette (Ctrl+K)">
-        <?= Icons::svg('search', 15) ?>
-        <span class="bp-hide-xs">Search</span>
-        <span class="bp-kbd bp-hide-xs">Ctrl+K</span>
-      </button>
+      <?php if (!empty($initialState['pending_deletion'])): ?>
+        <span class="bp-badge bp-badge-danger" style="font-size:12px;padding:4px 10px;">
+          <?= Icons::svg('trash', 14) ?>
+          <span>Deletion Pending</span>
+        </span>
+      <?php else: ?>
+        <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-open-cmd title="Command Palette (Ctrl+K)">
+          <?= Icons::svg('search', 15) ?>
+          <span class="bp-hide-xs">Search</span>
+          <span class="bp-kbd bp-hide-xs">Ctrl+K</span>
+        </button>
 
-      <button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-spa-tab="prefund" title="Prefund Fee Credit">
-        <?= Icons::svg('zap', 15) ?>
-        <span class="bp-hide-xs">Credit:</span>
-        <strong data-bind="prefund_balance" style="color:var(--bp-accent);">$<?= bp_e($initialState['prefund_balance']) ?></strong>
-      </button>
+        <button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-spa-tab="prefund" title="Prefund Fee Credit">
+          <?= Icons::svg('zap', 15) ?>
+          <span class="bp-hide-xs">Credit:</span>
+          <strong data-bind="prefund_balance" style="color:var(--bp-accent);">$<?= bp_e($initialState['prefund_balance']) ?></strong>
+        </button>
 
-      <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm bp-hide-xs" title="Developer API Documentation">
-        <?= Icons::svg('book', 15) ?>
-        <span>API Docs</span>
-      </a>
+        <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm bp-hide-xs" title="Developer API Documentation">
+          <?= Icons::svg('book', 15) ?>
+          <span>API Docs</span>
+        </a>
 
-      <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-new-invoice">
-        <?= Icons::svg('plus', 16) ?>
-        <span>Invoice</span>
-      </button>
+        <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-new-invoice">
+          <?= Icons::svg('plus', 16) ?>
+          <span>Invoice</span>
+        </button>
+      <?php endif; ?>
 
       <form method="post" action="<?= bp_e(bp_url('logout')) ?>" style="margin:0;">
         <input type="hidden" name="_token" value="<?= bp_e(Security::csrfToken()) ?>">
@@ -78,37 +85,47 @@ ob_start();
       </button>
     </div>
 
-    <div class="bp-nav-section-label">Merchant</div>
-    <button type="button" class="bp-nav-item active" data-spa-tab="overview">
-      <?= Icons::svg('grid', 18) ?><span>Overview</span>
-    </button>
-    <button type="button" class="bp-nav-item" data-spa-tab="invoices">
-      <?= Icons::svg('receipt', 18) ?><span>Invoices</span>
-    </button>
-    <button type="button" class="bp-nav-item" data-spa-tab="wallets">
-      <?= Icons::svg('wallet', 18) ?><span>Receiving Wallets</span>
-    </button>
-    <button type="button" class="bp-nav-item" data-spa-tab="links">
-      <?= Icons::svg('link', 18) ?><span>Payment Links</span>
-    </button>
-    <button type="button" class="bp-nav-item" data-spa-tab="prefund">
-      <?= Icons::svg('zap', 18) ?><span>Prefund Credit</span>
-    </button>
-    <button type="button" class="bp-nav-item" data-spa-tab="api">
-      <?= Icons::svg('code', 18) ?><span>API &amp; Webhooks</span>
-    </button>
-    <button type="button" class="bp-nav-item" data-spa-tab="provider">
-      <?= Icons::svg('shield', 18) ?><span>NOWPayments Rail</span>
-    </button>
-    <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-nav-item">
-      <?= Icons::svg('book', 18) ?><span>API Documentation</span>
-    </a>
-    <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-nav-item">
-      <?= Icons::svg('zap', 18) ?><span>Pricing &amp; Fees</span>
-    </a>
-    <button type="button" class="bp-nav-item" data-spa-tab="settings">
-      <?= Icons::svg('sliders', 18) ?><span>Account Settings</span>
-    </button>
+    <?php if (!empty($initialState['pending_deletion'])): ?>
+      <div class="bp-nav-section-label" style="color:#ef4444;">Account Locked</div>
+      <div style="padding:12px 14px;color:#ef4444;font-size:12.5px;line-height:1.5;">
+        Account is pending permanent deletion review. Revoke your request to unlock navigation.
+      </div>
+    <?php else: ?>
+      <div class="bp-nav-section-label">Merchant</div>
+      <button type="button" class="bp-nav-item active" data-spa-tab="overview">
+        <?= Icons::svg('grid', 18) ?><span>Overview</span>
+      </button>
+      <button type="button" class="bp-nav-item" data-spa-tab="invoices">
+        <?= Icons::svg('receipt', 18) ?><span>Invoices</span>
+      </button>
+      <button type="button" class="bp-nav-item" data-spa-tab="wallets">
+        <?= Icons::svg('wallet', 18) ?><span>Receiving Wallets</span>
+      </button>
+      <button type="button" class="bp-nav-item" data-spa-tab="links">
+        <?= Icons::svg('link', 18) ?><span>Payment Links</span>
+      </button>
+      <button type="button" class="bp-nav-item" data-spa-tab="prefund">
+        <?= Icons::svg('zap', 18) ?><span>Prefund Credit</span>
+      </button>
+      <button type="button" class="bp-nav-item" data-spa-tab="api">
+        <?= Icons::svg('code', 18) ?><span>API &amp; Webhooks</span>
+      </button>
+      <button type="button" class="bp-nav-item" data-spa-tab="provider">
+        <?= Icons::svg('shield', 18) ?><span>Custody Rail</span>
+      </button>
+      <button type="button" class="bp-nav-item" data-spa-tab="referral">
+        <?= Icons::svg('gift', 18) ?><span>Refer &amp; Earn ($5)</span>
+      </button>
+      <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-nav-item">
+        <?= Icons::svg('book', 18) ?><span>API Documentation</span>
+      </a>
+      <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-nav-item">
+        <?= Icons::svg('zap', 18) ?><span>Pricing &amp; Fees</span>
+      </a>
+      <button type="button" class="bp-nav-item" data-spa-tab="settings">
+        <?= Icons::svg('sliders', 18) ?><span>Account Settings</span>
+      </button>
+    <?php endif; ?>
 
     <?php if ($isAdmin): ?>
       <div class="bp-nav-section-label">Admin &amp; Security</div>
@@ -132,6 +149,34 @@ ob_start();
 
   <!-- Main SPA Workspace -->
   <main class="bp-main">
+  <?php if (!empty($initialState['pending_deletion'])): ?>
+    <div style="max-width:640px;margin:40px auto;padding:20px;">
+      <div class="bp-card" style="border:2px solid #ef4444;padding:36px;text-align:center;box-shadow:0 12px 30px rgba(239,68,68,0.12);">
+        <div style="width:64px;height:64px;border-radius:50%;background:rgba(239,68,68,0.12);color:#ef4444;display:inline-flex;align-items:center;justify-content:center;margin:0 auto 20px;">
+          <?= Icons::svg('trash', 32) ?>
+        </div>
+        <h1 style="font-size:24px;margin:0 0 12px;color:var(--bp-text);">Account Pending Permanent Deletion</h1>
+        <p style="color:var(--bp-muted);font-size:14.5px;line-height:1.6;margin:0 0 20px;">
+          You submitted a formal deletion request for this account on <strong><?= bp_e((string)($initialState['deletion_requested_at'] ?? 'recently')) ?></strong>.
+          Your account is currently locked pending administrator approval.
+        </p>
+        <div class="bp-card-compact bp-mb-4" style="text-align:left;background:var(--bp-bg);border:1px solid var(--bp-border);font-size:13px;padding:16px;">
+          <strong>Enforced Restrictions:</strong>
+          <ul style="margin:8px 0 0;padding-left:20px;color:var(--bp-muted);line-height:1.6;">
+            <li>REST API keys and webhook dispatches are blocked.</li>
+            <li>New invoice generation and checkout links are disabled.</li>
+            <li>Wallet derivations and configuration changes are frozen.</li>
+          </ul>
+        </div>
+        <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+          <button type="button" class="bp-btn bp-btn-primary" id="bp-btn-revoke-delete" style="background:#10b981;border-color:#10b981;">
+            <?= Icons::svg('refresh', 16) ?>
+            <span>Revoke Deletion Request &amp; Resume Access</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  <?php else: ?>
 
     <!-- 1. OVERVIEW PANEL -->
     <section data-spa-panel="overview">
@@ -363,8 +408,12 @@ ob_start();
       </div>
 
       <div class="bp-card bp-mb-4">
-        <p class="bp-muted" style="font-size:12.5px;margin:0 0 14px;">Keys are hidden until you confirm your PIN and one-time code. Never share them in screenshots.</p>
-        <button id="bp-btn-reveal-api" type="button" class="bp-btn bp-btn-secondary bp-btn-sm bp-mb-4"><?= Icons::svg('key', 15) ?><span>Verify &amp; Reveal Credentials</span></button>
+        <p class="bp-muted" style="font-size:12.5px;margin:0 0 14px;">Keys are hidden behind step-up security. Confirm your PIN and one-time code to reveal them. Never share keys in public or screenshots.</p>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
+          <button id="bp-btn-reveal-api" type="button" class="bp-btn bp-btn-secondary bp-btn-sm"><?= Icons::svg('key', 15) ?><span>Verify &amp; Reveal Credentials</span></button>
+          <button id="bp-btn-hide-api" type="button" class="bp-btn bp-btn-ghost bp-btn-sm bp-hidden"><?= Icons::svg('close', 14) ?><span>Hide Credentials</span></button>
+          <span id="bp-api-timer" class="bp-badge bp-badge-warn bp-hidden" style="font-size:11.5px;padding:3px 8px;">Auto-masking in 60s</span>
+        </div>
         <div class="bp-field">
           <label class="bp-label">Live Merchant API Key (<code class="bp-mono">Authorization: Bearer ...</code>)</label>
           <div style="display:flex;gap:8px;">
@@ -502,14 +551,14 @@ print(res["checkout_url"])</code></pre>
       </div>
     </section>
 
-    <!-- 6b. PROCESSED PROVIDER RAIL (NOWPayments) -->
+    <!-- 6b. PROCESSED PROVIDER RAIL (Custody) -->
     <section data-spa-panel="provider" class="bp-hidden">
       <?php $prov = $initialState['provider'] ?? []; $pAcct = $prov['account'] ?? []; $pRails = $prov['rails'] ?? []; ?>
       <div class="bp-row-between bp-mb-4">
         <div>
-          <h1 style="margin:0;font-size:21px;">NOWPayments Processed Checkout</h1>
+          <h1 style="margin:0;font-size:21px;">Custody Processed Checkout</h1>
           <div class="bp-muted" style="font-size:13.5px;">
-            A second, opt-in rail for buyers who prefer a hosted provider. Your direct-to-wallet invoices keep working unchanged.
+            A second, opt-in rail for buyers who prefer a managed custody provider. Your direct-to-wallet invoices keep working unchanged.
           </div>
         </div>
         <span class="bp-badge <?= !empty($pRails['nowpayments']) ? 'bp-badge-success' : 'bp-badge-neutral' ?>">
@@ -527,9 +576,9 @@ print(res["checkout_url"])</code></pre>
             </p>
           </div>
           <div class="bp-card-compact">
-            <div class="bp-badge bp-badge-info bp-mb-2">NOWPayments processed</div>
+            <div class="bp-badge bp-badge-info bp-mb-2">Custody processed</div>
             <p class="bp-muted" style="font-size:12.5px;margin:0;">
-              NOWPayments generates the address and processes the payment under <em>its own</em> settlement terms.
+              Custody provider generates the address and processes the payment under <em>its own</em> settlement terms.
               Funds are not held by BLOCKPAYNE, but this rail is not the direct rail's non-custodial path.
             </p>
           </div>
@@ -537,7 +586,7 @@ print(res["checkout_url"])</code></pre>
       </div>
 
       <form id="bp-form-provider" class="bp-card bp-mb-4">
-        <h3 style="margin:0 0 6px;font-size:15.5px;">Connect your approved NOWPayments account</h3>
+        <h3 style="margin:0 0 6px;font-size:15.5px;">Connect your approved Custody provider account</h3>
         <p class="bp-subtle" style="font-size:12px;margin:0 0 14px;">
           BLOCKPAYNE stores these server-side, sealed with the site's private key, and never shows them again.
           Never paste a master key into a plugin, a browser field on someone else's site, or a support chat.
@@ -546,7 +595,7 @@ print(res["checkout_url"])</code></pre>
           <div class="bp-field">
             <label class="bp-label">Account API key</label>
             <input type="password" name="provider_api_key" class="bp-input bp-mono" autocomplete="off"
-                   placeholder="<?= !empty($pAcct['has_credential']) ? 'Stored — enter a new key to rotate' : 'x-api-key from your NOWPayments dashboard' ?>">
+                   placeholder="<?= !empty($pAcct['has_credential']) ? 'Stored — enter a new key to rotate' : 'x-api-key from your Custody provider dashboard' ?>">
           </div>
           <div class="bp-field">
             <label class="bp-label">IPN secret</label>
@@ -559,7 +608,7 @@ print(res["checkout_url"])</code></pre>
             <label class="bp-label">Outcome wallet (optional)</label>
             <input type="text" name="provider_payout_address" class="bp-input bp-mono"
                    value="<?= bp_e((string) ($pAcct['payout_address'] ?? '')) ?>"
-                   placeholder="Address NOWPayments should settle this account to">
+                   placeholder="Address Custody provider should settle this account to">
           </div>
           <div class="bp-field">
             <label class="bp-label">Enabled assets</label>
@@ -628,6 +677,110 @@ print(res["checkout_url"])</code></pre>
       </div>
     </section>
 
+    <!-- 6c. REFER & EARN PANEL -->
+    <section data-spa-panel="referral" class="bp-hidden">
+      <div class="bp-row-between bp-mb-4">
+        <div>
+          <h1 style="margin:0;font-size:21px;">Refer &amp; Earn Program</h1>
+          <div class="bp-muted" style="font-size:13.5px;">Invite fellow merchants and developers. Both you and your invited friend earn $5.00 wallet coin!</div>
+        </div>
+        <div>
+          <span class="bp-badge bp-badge-success" style="font-size:13px;padding:6px 12px;">$5.00 Reward / Referral</span>
+        </div>
+      </div>
+
+      <div class="bp-card bp-mb-4" style="border:1px solid rgba(16,185,129,0.3);">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;">
+          <div style="max-width:540px;">
+            <div class="bp-badge bp-badge-success bp-mb-2">Dual $5.00 Incentive</div>
+            <h2 style="margin:4px 0 8px;font-size:19px;">Share Your Unique Merchant Invitation Link</h2>
+            <p style="margin:0;color:var(--bp-muted);font-size:13.5px;line-height:1.6;">
+              When a new merchant registers with your referral code or link, you both receive <strong>$5.00</strong> in referral wallet coin. You can convert your rewards anytime into USD gateway fee credit!
+            </p>
+          </div>
+          <div class="bp-card-compact" style="background:var(--bp-card-bg);border:1px solid var(--bp-border);padding:16px 20px;text-align:center;min-width:200px;">
+            <div class="bp-subtle" style="font-size:12px;margin-bottom:4px;">Your Referral Code</div>
+            <div class="bp-mono" style="font-size:22px;font-weight:800;color:var(--bp-accent);letter-spacing:0.05em;" id="bp-ref-code-display"><?= bp_e((string)($initialState['referrals']['code'] ?? 'BLOCKPAYNE')) ?></div>
+          </div>
+        </div>
+
+        <div style="margin-top:20px;">
+          <label class="bp-label" style="font-weight:600;">Your Dedicated Referral URL</label>
+          <div style="display:flex;gap:8px;">
+            <input id="bp-ref-url-inp" type="text" readonly class="bp-input bp-mono" value="<?= bp_e((string)($initialState['referrals']['link'] ?? '')) ?>" style="background:var(--bp-bg);">
+            <button type="button" class="bp-btn bp-btn-primary" data-copy-target="bp-ref-url-inp">
+              <?= Icons::svg('copy', 15) ?><span>Copy Referral Link</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Referral Metrics Grid -->
+      <div class="bp-grid-4 bp-mb-4">
+        <div class="bp-card-compact">
+          <div class="bp-subtle" style="font-size:12px;">Total Referred Friends</div>
+          <div class="bp-kpi-val" id="bp-ref-count"><?= (int)($initialState['referrals']['total_referred'] ?? 0) ?></div>
+        </div>
+        <div class="bp-card-compact">
+          <div class="bp-subtle" style="font-size:12px;">Total Rewards Earned</div>
+          <div class="bp-kpi-val" style="color:var(--bp-accent);" id="bp-ref-earned">$<?= bp_e((string)($initialState['referrals']['total_earned_usd'] ?? '0.00')) ?></div>
+        </div>
+        <div class="bp-card-compact">
+          <div class="bp-subtle" style="font-size:12px;">Available to Convert</div>
+          <div class="bp-kpi-val" style="color:#10b981;" id="bp-ref-available">$<?= bp_e((string)($initialState['referrals']['available_usd'] ?? '0.00')) ?></div>
+        </div>
+        <div class="bp-card-compact">
+          <div class="bp-subtle" style="font-size:12px;">Converted to Fee Credit</div>
+          <div class="bp-kpi-val" id="bp-ref-converted">$<?= bp_e((string)($initialState['referrals']['converted_usd'] ?? '0.00')) ?></div>
+        </div>
+      </div>
+
+      <!-- Conversion Action Card -->
+      <div class="bp-card bp-mb-4">
+        <div class="bp-row-between" style="flex-wrap:wrap;gap:12px;">
+          <div>
+            <h3 style="margin:0 0 4px;font-size:16px;">Convert Referral Coin to Fee Credit</h3>
+            <p class="bp-muted" style="margin:0;font-size:13px;">Transfer your earned referral balance straight into your USD prefund fee balance to offset checkout fees.</p>
+          </div>
+          <button type="button" class="bp-btn bp-btn-primary" id="bp-btn-convert-referral">
+            <?= Icons::svg('zap', 15) ?><span>Convert All Available Rewards</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Referral Ledger Table -->
+      <div class="bp-card">
+        <h3 style="margin:0 0 12px;font-size:16px;">Referral Activity Ledger</h3>
+        <div class="bp-table-wrap">
+          <table class="bp-table">
+            <thead>
+              <tr>
+                <th>Referred Merchant</th>
+                <th>Reward</th>
+                <th>Status</th>
+                <th>Credit Date</th>
+              </tr>
+            </thead>
+            <tbody id="bp-referrals-tbody">
+              <?php $refList = (array)($initialState['referrals']['recent'] ?? []); ?>
+              <?php if ($refList === []): ?>
+                <tr><td colspan="4" class="bp-subtle" style="text-align:center;padding:24px;">No referrals yet. Share your referral link above to start earning $5.00 rewards!</td></tr>
+              <?php else: ?>
+                <?php foreach ($refList as $rf): ?>
+                  <tr>
+                    <td><strong><?= bp_e((string)$rf['referee_name']) ?></strong></td>
+                    <td class="bp-mono" style="color:#10b981;font-weight:700;">+$<?= bp_e((string)$rf['reward_amount']) ?></td>
+                    <td><span class="bp-badge <?= $rf['status'] === 'converted' ? 'bp-badge-info' : 'bp-badge-success' ?>"><?= bp_e(ucfirst((string)$rf['status'])) ?></span></td>
+                    <td class="bp-subtle" style="font-size:12px;"><?= bp_e((string)$rf['created_at']) ?></td>
+                  </tr>
+                <?php endforeach; ?>
+              <?php endif; ?>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <!-- 7. PERSONAL SETTINGS PANEL -->
     <section data-spa-panel="settings" class="bp-hidden">
       <h1 style="margin:0 0 14px;font-size:21px;">Account Settings</h1>
@@ -668,6 +821,23 @@ print(res["checkout_url"])</code></pre>
         <a class="bp-btn bp-btn-secondary bp-mt-4" href="<?= bp_e(bp_url('security/setup')) ?>"><?= Icons::svg('shield', 15) ?><span>Change PIN or Authenticator</span></a>
         <p class="bp-subtle" style="font-size:11.5px;margin:8px 0 0;">Changing security requires your existing PIN and code first.</p>
       </div>
+
+      <?php if (!$isAdmin): ?>
+        <!-- Danger Zone / Delete Account -->
+        <div class="bp-card bp-mt-4" style="border:1px solid #ef4444;max-width:560px;">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+            <div style="color:#ef4444;"><?= Icons::svg('trash', 20) ?></div>
+            <h3 style="margin:0;font-size:16px;color:#ef4444;">Danger Zone: Delete My Account</h3>
+          </div>
+          <p class="bp-muted" style="font-size:13px;line-height:1.6;margin:0 0 16px;">
+            Submitting an account deletion request will immediately lock your merchant account and block all REST API keys and payment checkouts. An administrator will review and permanently delete your account records. You may revoke this request prior to administrative approval.
+          </p>
+          <button type="button" class="bp-btn bp-btn-danger" id="bp-btn-request-delete" style="background:#ef4444;border-color:#ef4444;color:#ffffff;">
+            <?= Icons::svg('trash', 14) ?>
+            <span>Request Account Deletion</span>
+          </button>
+        </div>
+      <?php endif; ?>
     </section>
 
     <?php if ($isAdmin): ?>
@@ -687,6 +857,43 @@ print(res["checkout_url"])</code></pre>
             <table class="bp-table">
               <thead><tr><th>Merchant</th><th>Prefund Credit</th><th>Paid</th><th>Status</th><th></th></tr></thead>
               <tbody id="bp-admin-merchants-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Admin: Pending Account Deletion Requests -->
+        <div class="bp-card bp-mt-4" id="bp-admin-deletions-card">
+          <div class="bp-row-between bp-mb-2">
+            <div>
+              <h2 style="margin:0;font-size:17px;color:#ef4444;">Pending Account Deletion Requests</h2>
+              <div class="bp-subtle" style="font-size:12.5px;">Merchants requesting permanent account and record erasure.</div>
+            </div>
+            <span class="bp-badge bp-badge-danger" id="bp-admin-deletions-badge">
+              <?= count($initialState['admin']['pending_deletions'] ?? []) ?> Pending
+            </span>
+          </div>
+          <div class="bp-table-wrap">
+            <table class="bp-table">
+              <thead><tr><th>Merchant</th><th>Email</th><th>Prefund</th><th>Requested At</th><th>Actions</th></tr></thead>
+              <tbody id="bp-admin-deletions-tbody">
+                <?php $pDels = (array)($initialState['admin']['pending_deletions'] ?? []); ?>
+                <?php if ($pDels === []): ?>
+                  <tr><td colspan="5" class="bp-muted" style="text-align:center;padding:16px;">No merchants pending account deletion.</td></tr>
+                <?php else: ?>
+                  <?php foreach ($pDels as $pd): ?>
+                    <tr>
+                      <td><strong><?= bp_e((string)$pd['name']) ?></strong></td>
+                      <td><span class="bp-mono" style="font-size:12.5px;"><?= bp_e((string)$pd['email']) ?></span></td>
+                      <td class="bp-mono">$<?= bp_e((string)$pd['prefund_balance']) ?></td>
+                      <td class="bp-subtle" style="font-size:12px;"><?= bp_e((string)$pd['deletion_requested_at']) ?></td>
+                      <td style="text-align:right;">
+                        <button type="button" class="bp-btn bp-btn-danger bp-btn-sm" data-admin-approve-delete="<?= (int)$pd['id'] ?>" data-merchant-name="<?= bp_e((string)$pd['name']) ?>">Approve Permanent Delete</button>
+                        <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-admin-reject-delete="<?= (int)$pd['id'] ?>">Reject / Restore</button>
+                      </td>
+                    </tr>
+                  <?php endforeach; ?>
+                <?php endif; ?>
+              </tbody>
             </table>
           </div>
         </div>
@@ -880,9 +1087,9 @@ print(res["checkout_url"])</code></pre>
             </div>
           </div>
 
-          <div class="bp-grid-3">
+          <div class="bp-grid-4">
             <div class="bp-field">
-              <label class="bp-label">Custom Logo URL (blank = First-Letter Badge)</label>
+              <label class="bp-label">Custom Logo URL (blank = Badge)</label>
               <input type="text" name="custom_logo_url" class="bp-input" value="<?= bp_e($admSettings['custom_logo_url'] ?? '') ?>" placeholder="Leave blank for dynamic badge">
             </div>
             <div class="bp-field">
@@ -892,6 +1099,10 @@ print(res["checkout_url"])</code></pre>
             <div class="bp-field">
               <label class="bp-label">USD / NGN Rate (Payhub)</label>
               <input type="number" step="1" name="usd_ngn_rate" class="bp-input" value="<?= bp_e($admSettings['usd_ngn_rate'] ?? '1600') ?>">
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">Exchange Markup (%)</label>
+              <input type="number" step="0.1" min="0" max="25" name="exchange_rate_markup_percent" class="bp-input" value="<?= bp_e((string)($admSettings['exchange_rate_markup_percent'] ?? '0.0')) ?>" placeholder="e.g. 1.5">
             </div>
           </div>
 
@@ -913,7 +1124,7 @@ print(res["checkout_url"])</code></pre>
             </label></div>
             <div class="bp-field"><label style="display:flex;align-items:flex-start;gap:9px;font-size:13px;">
               <input type="checkbox" name="nowpayments_new_invoices" value="1" <?= ($admSettings['nowpayments_new_invoices'] ?? '0') === '1' ? 'checked' : '' ?>>
-              Allow new <strong>NOWPayments processed</strong> invoices (still limited to the pilot allowlist).
+              Allow new <strong>Custody processed</strong> invoices (still limited to the pilot allowlist).
             </label></div>
           </div>
           <div class="bp-grid-2">
@@ -1034,9 +1245,11 @@ print(res["checkout_url"])</code></pre>
       </section>
     <?php endif; ?>
 
+  <?php endif; ?>
   </main>
 </div>
 
+<?php if (empty($initialState['pending_deletion'])): ?>
 <!-- Mobile-First Sticky Bottom Navigation Bar (Crisp Vector Icons) -->
 <nav class="bp-mobile-nav" aria-label="Primary Mobile Navigation">
   <button type="button" class="bp-mobile-tab active" data-spa-tab="overview">
@@ -1055,6 +1268,7 @@ print(res["checkout_url"])</code></pre>
     <?= Icons::svg('zap', 20) ?><span>Credit</span>
   </button>
 </nav>
+<?php endif; ?>
 
 <!-- MODAL: + New Invoice -->
 <div id="bp-modal-new-invoice" class="bp-backdrop bp-hidden">

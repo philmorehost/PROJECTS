@@ -50,7 +50,7 @@ Database::setConnection($pdo);
 Database::ensureSecuritySchema($pdo);
 
 $checks = [];
-$checks['security schema version upgraded to 5'] = (string) $pdo->query("SELECT key_value FROM settings WHERE key_name = 'security_schema_version'")->fetchColumn() === '5';
+$checks['security schema version upgraded to 6'] = (string) $pdo->query("SELECT key_value FROM settings WHERE key_name = 'security_schema_version'")->fetchColumn() === '6';
 $checks['existing invoice rows are preserved'] = (int) $pdo->query('SELECT COUNT(*) FROM invoices')->fetchColumn() === $before;
 $row = $pdo->query("SELECT rail, provider, deposit_address, status, fiat_amount FROM invoices WHERE invoice_id='INV-LEGACY0001'")->fetch();
 $checks['a legacy invoice backfills as direct with no provider'] = $row['rail'] === 'direct' && $row['provider'] === null;

@@ -167,9 +167,54 @@ final class BlockchainNodeService
         $coin = strtoupper(trim($coinSymbol));
         $coinPriceUsd = $rates[$coin] ?? self::FALLBACK_USD_RATES[$coin] ?? 1.0;
 
+        $markup = $this->getMarkupPercent();
+        if ($markup > 0.0) {
+            // Apply markup buffer so merchant receives full amount even with price volatility
+            $coinPriceUsd = $coinPriceUsd * (1.0 - ($markup / 100.0));
+        }
+
         $decimals = in_array($coin, ['USDT-TRC20', 'USDT-ERC20'], true) ? 2 : 8;
         $crypto = $usdAmount / max(0.0001, $coinPriceUsd);
         return number_format($crypto, $decimals, '.', '');
+    }
+
+    /**
+     * Percentage markup added to exchange rate quotes.
+     */
+    public function getMarkupPercent(): float
+    {
+        return max(0.0, min(50.0, Settings::float('exchange_rate_markup_percent', 0.0)));
+    }
+
+    /**
+     * Apply configured administrator markup to a single base USD exchange rate quote.
+     */
+    public function applyMarkup(float $rate): float
+    {
+        $markup = $this->getMarkupPercent();
+        if ($markup <= 0.0) {
+            return $rate;
+        }
+        return round($rate * (1.0 + ($markup / 100.0)), 2);
+    }
+
+    /**
+     * Get live USD exchange rates with configured administrator markup percentage applied.
+     *
+     * @return array<string, float>
+     */
+    public function getMarkedUpRates(bool $allowNetwork = true): array
+    {
+        $rates = $this->getUsdRates($allowNetwork);
+        $markup = $this->getMarkupPercent();
+        if ($markup <= 0.0) {
+            return $rates;
+        }
+        $out = [];
+        foreach ($rates as $coin => $rate) {
+            $out[$coin] = round($rate * (1.0 + ($markup / 100.0)), in_array($coin, ['USDT-TRC20', 'USDT-ERC20'], true) ? 4 : 2);
+        }
+        return $out;
     }
 
     public function toUsd(float $amount, string $fiatCurrency): float
@@ -490,6 +535,36 @@ final class BlockchainNodeService
         $q = trim($query);
         if ($q === '') {
             return ['ok' => false, 'error' => 'Enter a wallet address, xPub, or invoice ID.'];
+        }
+
+        // 1. Direct Invoice lookup
+        if (preg_match('/^(INV|NP|TOPUP)-[A-Z0-9_\-]+$/i', $q)) {
+            try {
+                $invStmt = \App\Support\Database::connection()->prepare(
+                    'SELECT invoice_id, title, crypto_amount, currency, fiat_amount, fiat_currency, deposit_address, status, created_at FROM invoices WHERE UPPER(invoice_id) = ? LIMIT 1'
+                );
+                $invStmt->execute([strtoupper($q)]);
+                $inv = $invStmt->fetch();
+                if (is_array($inv)) {
+                    return [
+                        'ok'              => true,
+                        'type'            => 'invoice',
+                        'invoice_id'      => (string) $inv['invoice_id'],
+                        'title'           => (string) ($inv['title'] ?? 'Invoice'),
+                        'crypto_amount'   => (string) $inv['crypto_amount'],
+                        'currency'        => (string) $inv['currency'],
+                        'fiat_amount'     => (string) $inv['fiat_amount'],
+                        'fiat_currency'   => (string) $inv['fiat_currency'],
+                        'deposit_address' => (string) ($inv['deposit_address'] ?? ''),
+                        'status'          => (string) $inv['status'],
+                        'rail'            => (string) ($inv['rail'] ?? 'direct'),
+                        'checkout_url'    => bp_url('pay/' . rawurlencode((string) $inv['invoice_id'])),
+                        'created_at'      => (string) $inv['created_at'],
+                    ];
+                }
+            } catch (\Throwable $e) {
+                return ['ok' => false, 'error' => $e->getMessage()];
+            }
         }
 
         if (BitcoinHDWalletService::isExtendedPubKey($q)) {
