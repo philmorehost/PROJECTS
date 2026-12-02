@@ -311,9 +311,25 @@ require_once __DIR__ . '/../func/bc-user-action-confirm.php';
         $force_res = mysqli_query($connection_server, "SELECT id, username FROM sas_users WHERE vendor_id='".(int)$get_logged_admin_details["id"]."' && username='$account_user' LIMIT 1");
         $force_row = $force_res ? mysqli_fetch_array($force_res) : null;
         if ($force_row && function_exists('bc_force_password_change') && bc_force_password_change((int)$get_logged_admin_details["id"], (int)$force_row["id"])) {
-            $_SESSION["product_purchase_response"] = ucwords($force_row["username"]." must change their password at next sign-in; their app sessions were revoked.");
+            $_SESSION["product_purchase_response"] = ucwords($force_row["username"]." must change their password and security PIN at next sign-in; their app sessions were revoked.");
         } else {
             $_SESSION["product_purchase_response"] = "Error: Could not force a password change for that account.";
+        }
+        header("Location: /bc-admin/Users.php");
+        exit();
+    }
+
+    // Stop forced password + security PIN change for a single user so they can log in normally.
+    if(isset($_POST["clear-user-password-change"])){
+        if (!function_exists('bc_validate_csrf')) { http_response_code(503); exit('Verification is unavailable.'); }
+        bc_validate_csrf();
+        $account_user = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["account-username"] ?? "")));
+        $clear_res = mysqli_query($connection_server, "SELECT id, username FROM sas_users WHERE vendor_id='".(int)$get_logged_admin_details["id"]."' && username='$account_user' LIMIT 1");
+        $clear_row = $clear_res ? mysqli_fetch_array($clear_res) : null;
+        if ($clear_row && function_exists('bc_clear_force_password_change') && bc_clear_force_password_change((int)$get_logged_admin_details["id"], (int)$clear_row["id"])) {
+            $_SESSION["product_purchase_response"] = ucwords($clear_row["username"]." is no longer required to complete a forced password and security PIN change and can log in normally.");
+        } else {
+            $_SESSION["product_purchase_response"] = "Error: Could not clear forced password and security PIN change for that account.";
         }
         header("Location: /bc-admin/Users.php");
         exit();
@@ -326,9 +342,24 @@ require_once __DIR__ . '/../func/bc-user-action-confirm.php';
         bc_validate_csrf();
         $sec29_err = function_exists('bc_stepup_admin_verify') ? bc_stepup_admin_verify($get_logged_admin_details, $_POST, 'force_password_change_all') : 'Verification is unavailable.';
         if ($sec29_err === '' && function_exists('bc_force_password_change') && bc_force_password_change((int)$get_logged_admin_details["id"], 0)) {
-            $_SESSION["product_purchase_response"] = "All users must now change their password at next sign-in; app sessions were revoked.";
+            $_SESSION["product_purchase_response"] = "All users must now change their password and security PIN at next sign-in; app sessions were revoked.";
         } else {
             $_SESSION["product_purchase_response"] = "Error: " . ($sec29_err !== '' ? $sec29_err : "Could not force password changes.");
+        }
+        header("Location: /bc-admin/Users.php");
+        exit();
+    }
+
+    // Stop forced password + security PIN change for ALL pending users of this vendor
+    // (CSRF + admin PIN + authenticator/email step-up).
+    if(isset($_POST["clear-all-password-change"])){
+        if (!function_exists('bc_validate_csrf')) { http_response_code(503); exit('Verification is unavailable.'); }
+        bc_validate_csrf();
+        $sec29_err = function_exists('bc_stepup_admin_verify') ? bc_stepup_admin_verify($get_logged_admin_details, $_POST, 'force_password_change_all') : 'Verification is unavailable.';
+        if ($sec29_err === '' && function_exists('bc_clear_force_password_change') && bc_clear_force_password_change((int)$get_logged_admin_details["id"], 0)) {
+            $_SESSION["product_purchase_response"] = "Forced password and security PIN change has been stopped for all pending users; they can now log in normally.";
+        } else {
+            $_SESSION["product_purchase_response"] = "Error: " . ($sec29_err !== '' ? $sec29_err : "Could not stop forced password and security PIN changes.");
         }
         header("Location: /bc-admin/Users.php");
         exit();
@@ -673,6 +704,8 @@ bc_adm_head("Users | " . ($get_all_super_admin_site_details["site_title"] ?? 'DG
                             <option value="1">Active Accounts</option>
                             <option value="2">Blocked Accounts</option>
                             <option value="3">Deleted Accounts</option>
+                            <option value="pending_reset">Pending Password &amp; PIN Reset</option>
+                            <option value="complied_reset">Complied (Password &amp; PIN Ready)</option>
                             <option value="all">All Accounts</option>
                         </select>
                     </div>
@@ -714,16 +747,27 @@ bc_adm_head("Users | " . ($get_all_super_admin_site_details["site_title"] ?? 'DG
                 <h6 class="fw-bold mb-0 text-primary" id="user-table-header">Users List</h6>
                 <div id="pagination-top"></div>
             </div>
-                        <div class="px-4 py-2 border-bottom bg-warning bg-opacity-10">
+            <?php $sec29_compliance = function_exists('bc_force_password_compliance_stats') ? bc_force_password_compliance_stats((int)$get_logged_admin_details["id"]) : array('total' => 0, 'pending' => 0, 'complied' => 0, 'pin_ready' => 0, 'completed_forced' => 0); ?>
+            <div class="px-4 py-2 border-bottom bg-warning bg-opacity-10">
+                <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-2">
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <span class="small fw-bold text-dark"><i class="bi bi-shield-check me-1 text-success"></i>Password &amp; Security PIN Compliance:</span>
+                        <span class="badge bg-success text-white px-2 py-1">Complied: <span id="stat-forced-complied"><?php echo (int)$sec29_compliance['complied']; ?></span></span>
+                        <span class="badge bg-warning text-dark px-2 py-1">Pending Reset: <span id="stat-forced-pending"><?php echo (int)$sec29_compliance['pending']; ?></span></span>
+                        <span class="badge bg-primary bg-opacity-10 text-primary px-2 py-1">PIN Ready (No Reset Pending): <span id="stat-pin-ready"><?php echo (int)$sec29_compliance['pin_ready']; ?></span></span>
+                    </div>
+                    <span class="small text-muted">Users forced to reset cannot log in until they complete password + security PIN setup or you stop it below.</span>
+                </div>
                 <form method="post" class="d-flex align-items-center gap-2 flex-wrap m-0">
                     <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
                     <span class="small fw-bold text-dark"><i class="bi bi-shield-lock me-1"></i>Security:</span>
-                    <span class="small text-muted">Force every user to change password (kills app sessions):</span>
+                    <span class="small text-muted">Force or stop password &amp; security PIN change for all users:</span>
                     <input type="password" name="pin" maxlength="4" inputmode="numeric" placeholder="PIN" class="form-control form-control-sm" style="width:80px;">
                     <input type="text" name="otp_code" maxlength="6" inputmode="numeric" placeholder="2FA code" class="form-control form-control-sm" style="width:110px;">
                     <input type="hidden" name="totp_code" value="">
                     <button type="submit" name="send_stepup_code" value="1" formnovalidate class="btn btn-sm btn-outline-primary">Email me a code</button>
-                    <button type="submit" name="force-all-password-change" value="1" class="btn btn-sm btn-warning" onclick="return confirm('Force ALL users to change their password at next sign-in?')">Force for all users</button>
+                    <button type="submit" name="force-all-password-change" value="1" class="btn btn-sm btn-warning" onclick="return confirm('Force ALL users to change their password and security PIN at next sign-in?')">Force for all users</button>
+                    <button type="submit" name="clear-all-password-change" value="1" class="btn btn-sm btn-success" onclick="return confirm('Stop forced password and security PIN change for all pending users so they can log in normally?')">Stop force change for all users</button>
                 </form>
             </div>
             <div class="card-body p-0">
@@ -813,11 +857,21 @@ bc_adm_head("Users | " . ($get_all_super_admin_site_details["site_title"] ?? 'DG
                                  <button class="btn btn-sm btn-light border text-danger" onclick="permanentlyDeleteUser('${u.username}')" title="Permanently Delete"><i class="bi bi-trash-fill"></i></button>`;
             }
 
-            statusActions += ` <button class="btn btn-sm btn-light border text-warning" onclick="forceUserPasswordChange('${u.username}')" title="Force Password Change"><i class="bi bi-key-fill"></i></button>`;
+            if (Number(u.force_password_change) === 1) {
+                statusActions += ` <button class="btn btn-sm btn-light border text-success" onclick="clearUserPasswordChange('${u.username}')" title="Stop Force Password &amp; PIN Change"><i class="bi bi-unlock-fill"></i></button>`;
+            } else {
+                statusActions += ` <button class="btn btn-sm btn-light border text-warning" onclick="forceUserPasswordChange('${u.username}')" title="Force Password Change"><i class="bi bi-key-fill"></i></button>`;
+            }
 
             const apiBadge = (u.api_status == '1')
                 ? `<button type="button" class="badge border-0 bg-success bg-opacity-10 text-success rounded-pill px-2 py-1" onclick="updateUserAccountAPIStatus('2','${u.username}')">API Enabled <i class="bi bi-toggle-on ms-1"></i></button>`
                 : `<button type="button" class="badge border-0 bg-secondary bg-opacity-10 text-secondary rounded-pill px-2 py-1" onclick="updateUserAccountAPIStatus('1','${u.username}')">API Disabled <i class="bi bi-toggle-off ms-1"></i></button>`;
+
+            const resetBadge = (Number(u.force_password_change) === 1)
+                ? `<span class="badge bg-warning text-dark rounded-pill px-2 py-1">Reset Pending</span>`
+                : ((Number(u.pin_set) === 1)
+                    ? `<span class="badge bg-success bg-opacity-10 text-success rounded-pill px-2 py-1">Password &amp; PIN Complied</span>`
+                    : `<span class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill px-2 py-1">No PIN Set</span>`);
 
             html += `
                 <tr>
@@ -838,6 +892,7 @@ bc_adm_head("Users | " . ($get_all_super_admin_site_details["site_title"] ?? 'DG
                         <div class="small text-muted">Wallet Balance</div>
                     </td>
                     <td>
+                        <div class="mb-1">${resetBadge}</div>
                         <div class="mb-2">${apiBadge}</div>
                         <div class="small text-muted">Ans: <span class="fw-bold text-dark">${u.security_answer || 'N/A'}</span></div>
                         <div class="small text-muted">Key: <span class="fw-bold text-dark">${u.api_key.substring(0,8)}...</span> <i class="bi bi-copy text-primary a-cursor" onclick="copyText('API Key copied','${u.api_key}')"></i></div>
@@ -893,6 +948,15 @@ bc_adm_head("Users | " . ($get_all_super_admin_site_details["site_title"] ?? 'DG
         document.getElementById("stat-active-users").textContent = s.active;
         document.getElementById("stat-blocked-users").textContent = s.blocked;
         document.getElementById("stat-deleted-users").textContent = s.deleted;
+        if (typeof s.force_reset_complied !== 'undefined') {
+            document.getElementById("stat-forced-complied").textContent = s.force_reset_complied;
+        }
+        if (typeof s.force_reset_pending !== 'undefined') {
+            document.getElementById("stat-forced-pending").textContent = s.force_reset_pending;
+        }
+        if (typeof s.force_reset_pin_ready !== 'undefined') {
+            document.getElementById("stat-pin-ready").textContent = s.force_reset_pin_ready;
+        }
     }
 
     function updateUserAccountStatus(status, username) {
@@ -913,7 +977,7 @@ bc_adm_head("Users | " . ($get_all_super_admin_site_details["site_title"] ?? 'DG
     function forceUserPasswordChange(username) {
         Swal.fire({
             title: 'Force password change?',
-            text: "@" + username + " must set a new password at next sign-in and will be signed out of the app.",
+            text: "@" + username + " must set a new password and security PIN at next sign-in and will be signed out of the app.",
             icon: 'question',
             showCancelButton: true,
             confirmButtonText: 'Yes, force it'
@@ -923,6 +987,29 @@ bc_adm_head("Users | " . ($get_all_super_admin_site_details["site_title"] ?? 'DG
             form.method = 'POST';
             form.action = 'Users.php';
             const fields = { '_csrf_token': BC_CSRF_TOKEN, 'force-user-password-change': '1', 'account-username': username };
+            Object.keys(fields).forEach(function (k) {
+                const i = document.createElement('input');
+                i.type = 'hidden'; i.name = k; i.value = fields[k];
+                form.appendChild(i);
+            });
+            document.body.appendChild(form);
+            form.submit();
+        });
+    }
+
+    function clearUserPasswordChange(username) {
+        Swal.fire({
+            title: 'Stop forced password & PIN change?',
+            text: "@" + username + " will no longer be required to complete a forced password and security PIN reset and can log in normally.",
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: 'Yes, allow normal login'
+        }).then((result) => {
+            if (!result.isConfirmed) return;
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = 'Users.php';
+            const fields = { '_csrf_token': BC_CSRF_TOKEN, 'clear-user-password-change': '1', 'account-username': username };
             Object.keys(fields).forEach(function (k) {
                 const i = document.createElement('input');
                 i.type = 'hidden'; i.name = k; i.value = fields[k];

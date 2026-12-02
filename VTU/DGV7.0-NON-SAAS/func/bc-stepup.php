@@ -1202,3 +1202,88 @@ if (!function_exists('bc_force_password_change')) {
         return $ok === true;
     }
 }
+
+if (!function_exists('bc_clear_force_password_change')) {
+    /** bc-admin action: clear forced password + security PIN requirement for one or all users. */
+    function bc_clear_force_password_change($vendor_id, $user_id = 0) {
+        global $connection_server;
+        if (!($connection_server instanceof mysqli)) return false;
+        bc_security_ensure_schema();
+        if ((int)$user_id > 0) {
+            $ok = bc_q("UPDATE sas_users SET force_password_change=0 WHERE id=? AND vendor_id=?",
+                array((int)$user_id, (int)$vendor_id));
+        } else {
+            $ok = bc_q("UPDATE sas_users SET force_password_change=0 WHERE vendor_id=? AND force_password_change=1",
+                array((int)$vendor_id));
+        }
+        if ($ok === true) {
+            bc_sec_audit((int)$vendor_id, 'admin', 'bc-admin', 'clear_force_password_change',
+                (int)$user_id > 0 ? ('user#' . (int)$user_id) : 'all-users',
+                'Forced password and security PIN change stopped by admin');
+        }
+        return $ok === true;
+    }
+}
+
+if (!function_exists('bc_force_password_compliance_stats')) {
+    /**
+     * Summarize how many of a vendor's users are still pending a forced
+     * password + security PIN reset vs already complied / PIN-ready.
+     */
+    function bc_force_password_compliance_stats($vendor_id) {
+        global $connection_server;
+        $vid = (int)$vendor_id;
+        $stats = array(
+            'total' => 0,
+            'pending' => 0,
+            'complied' => 0,
+            'pin_ready' => 0,
+            'completed_forced' => 0,
+            'no_pin' => 0,
+        );
+        if ($vid <= 0 || !($connection_server instanceof mysqli)) return $stats;
+        bc_security_ensure_schema();
+
+        $has_sec_pin = false;
+        $has_tx_pin = false;
+        $col_res = mysqli_query($connection_server, "SHOW COLUMNS FROM sas_users");
+        if ($col_res) {
+            while ($c = mysqli_fetch_assoc($col_res)) {
+                $f = $c['Field'] ?? '';
+                if ($f === 'security_pin') $has_sec_pin = true;
+                if ($f === 'transaction_pin') $has_tx_pin = true;
+            }
+        }
+        $pin_parts = array();
+        if ($has_sec_pin) $pin_parts[] = "COALESCE(security_pin, '') <> ''";
+        if ($has_tx_pin) $pin_parts[] = "(transaction_pin IS NOT NULL AND transaction_pin <> 0)";
+        $pin_expr = $pin_parts ? ('(' . implode(' OR ', $pin_parts) . ')') : '0=1';
+
+        $q = mysqli_query($connection_server, "SELECT
+            COUNT(*) AS total,
+            COALESCE(SUM(CASE WHEN COALESCE(force_password_change, 0) = 1 THEN 1 ELSE 0 END), 0) AS pending,
+            COALESCE(SUM(CASE WHEN COALESCE(force_password_change, 0) = 0 AND $pin_expr THEN 1 ELSE 0 END), 0) AS pin_ready,
+            COALESCE(SUM(CASE WHEN COALESCE(force_password_change, 0) = 0 AND NOT $pin_expr THEN 1 ELSE 0 END), 0) AS no_pin
+            FROM sas_users WHERE vendor_id='$vid'");
+        if ($q && ($row = mysqli_fetch_assoc($q))) {
+            $stats['total'] = (int)($row['total'] ?? 0);
+            $stats['pending'] = (int)($row['pending'] ?? 0);
+            $stats['pin_ready'] = (int)($row['pin_ready'] ?? 0);
+            $stats['no_pin'] = (int)($row['no_pin'] ?? 0);
+        }
+
+        $since_id = 0;
+        $fq = mysqli_query($connection_server, "SELECT id FROM sas_security_audit_log WHERE vendor_id='$vid' AND actor_type='admin' AND action='force_password_change' AND subject='all-users' ORDER BY id DESC LIMIT 1");
+        if ($fq && ($frow = mysqli_fetch_assoc($fq))) {
+            $since_id = (int)($frow['id'] ?? 0);
+        }
+        $cq = mysqli_query($connection_server, "SELECT COUNT(DISTINCT subject) AS cnt FROM sas_security_audit_log WHERE vendor_id='$vid' AND actor_type='user' AND action='password_changed' AND details='Forced password and PIN change completed'" . ($since_id > 0 ? " AND id > $since_id" : ""));
+        if ($cq && ($crow = mysqli_fetch_assoc($cq))) {
+            $stats['completed_forced'] = (int)($crow['cnt'] ?? 0);
+        }
+        $stats['complied'] = ($since_id > 0 || $stats['completed_forced'] > 0)
+            ? $stats['completed_forced']
+            : $stats['pin_ready'];
+        return $stats;
+    }
+}

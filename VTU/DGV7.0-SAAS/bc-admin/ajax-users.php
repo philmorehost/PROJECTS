@@ -21,7 +21,7 @@ $name = isset($_GET['name']) ? mysqli_real_escape_string($connection_server, tri
 
 // Status is a closed set - the request never reaches the SQL.
 $status = isset($_GET['status']) ? trim($_GET['status']) : '1';
-if (!in_array($status, array('1', '2', '3', 'all'), true)) {
+if (!in_array($status, array('1', '2', '3', 'all', 'pending_reset', 'complied_reset'), true)) {
     $status = '1';
 }
 
@@ -47,7 +47,15 @@ if ($wallet_max !== null) {
     $wallet_statement .= " AND u.balance <= $wallet_max";
 }
 
-$status_statement = ($status === 'all') ? "" : " AND u.status='$status'";
+if ($status === 'all') {
+    $status_statement = "";
+} elseif ($status === 'pending_reset') {
+    $status_statement = " AND COALESCE(u.force_password_change, 0)=1";
+} elseif ($status === 'complied_reset') {
+    $status_statement = " AND COALESCE(u.force_password_change, 0)=0 AND (COALESCE(u.security_pin, '') <> '' OR (u.transaction_pin IS NOT NULL AND u.transaction_pin <> 0))";
+} else {
+    $status_statement = " AND u.status='$status'";
+}
 
 // ORDER BY can never take request text - fixed whitelist only, defaulting to newest first.
 $sort_options = array(
@@ -102,11 +110,14 @@ while ($row = mysqli_fetch_assoc($result)) {
     // Sanitize fields for JS
     $row['username'] = $row['username'] ?? '';
     $row['api_key'] = $row['api_key'] ?? '';
+    $row['force_password_change'] = (int)($row['force_password_change'] ?? 0);
+    $row['pin_set'] = (!empty($row['security_pin']) || !empty($row['transaction_pin'])) ? 1 : 0;
+    unset($row['password'], $row['security_pin'], $row['transaction_pin'], $row['totp_secret']);
 
     $users[] = $row;
 }
 
-// Get global stats (Total, Active, Blocked, Deleted)
+// Get global stats (Total, Active, Blocked, Deleted) + forced password/PIN compliance stats
 $stats_q = mysqli_query($connection_server, "SELECT
     COUNT(*) as total,
     COALESCE(SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END), 0) as active,
@@ -114,6 +125,14 @@ $stats_q = mysqli_query($connection_server, "SELECT
     COALESCE(SUM(CASE WHEN status = 3 THEN 1 ELSE 0 END), 0) as deleted
     FROM sas_users WHERE vendor_id='$vid'");
 $stats = mysqli_fetch_assoc($stats_q);
+if (function_exists('bc_force_password_compliance_stats')) {
+    $compliance = bc_force_password_compliance_stats($vid);
+    $stats['force_reset_pending'] = $compliance['pending'];
+    $stats['force_reset_complied'] = $compliance['complied'];
+    $stats['force_reset_pin_ready'] = $compliance['pin_ready'];
+    $stats['force_reset_completed_audit'] = $compliance['completed_forced'];
+    $stats['force_reset_no_pin'] = $compliance['no_pin'];
+}
 
 echo json_encode([
     "status" => "success",
