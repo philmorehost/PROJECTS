@@ -20,7 +20,7 @@ $pdo = new PDO('pgsql:memory://provider_upgrade', 'postgres', 'postgres', [
 Database::setConnection($pdo);
 Database::migrate($pdo);
 
-// Simulate a pre-rail installation.
+// Simulate a pre-rail installation on security schema version 4.
 foreach ([
     'DROP TABLE IF EXISTS merchant_outbox',
     'DROP TABLE IF EXISTS provider_payment_events',
@@ -33,6 +33,7 @@ foreach ([
 ] as $sql) {
     $pdo->exec($sql);
 }
+$pdo->prepare("UPDATE settings SET key_value = '4' WHERE key_name = 'security_schema_version'")->execute();
 
 $pdo->prepare('INSERT INTO users (name,email,password,role,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)')
     ->execute(['Legacy Merchant', 'legacy@blockpayne.com', 'x', 'merchant', 'active', bp_now(), bp_now()]);
@@ -43,14 +44,13 @@ $pdo->prepare(
 )->execute([$uid, bp_now()]);
 $before = (int) $pdo->query('SELECT COUNT(*) FROM invoices')->fetchColumn();
 
-// The normal production upgrade path, twice, to prove it is idempotent.
+// The normal production upgrade path (ensureSecuritySchema runs on incoming requests), twice, to prove it is idempotent.
 Database::ensureSecuritySchema($pdo);
-Database::migrate($pdo);
 Database::setConnection($pdo);
 Database::ensureSecuritySchema($pdo);
-Database::migrate($pdo);
 
 $checks = [];
+$checks['security schema version upgraded to 5'] = (string) $pdo->query("SELECT key_value FROM settings WHERE key_name = 'security_schema_version'")->fetchColumn() === '5';
 $checks['existing invoice rows are preserved'] = (int) $pdo->query('SELECT COUNT(*) FROM invoices')->fetchColumn() === $before;
 $row = $pdo->query("SELECT rail, provider, deposit_address, status, fiat_amount FROM invoices WHERE invoice_id='INV-LEGACY0001'")->fetch();
 $checks['a legacy invoice backfills as direct with no provider'] = $row['rail'] === 'direct' && $row['provider'] === null;
@@ -60,6 +60,8 @@ foreach (['provider_accounts', 'provider_payment_attempts', 'provider_payment_ev
     $checks["table {$table} exists after upgrade"] = (bool) $pdo->query("SELECT to_regclass('{$table}')")->fetchColumn();
 }
 $checks['rail columns are queryable after upgrade'] = $pdo->query('SELECT rail FROM invoices LIMIT 1')->fetch() !== false;
+$checks['ProviderAccounts::forMerchant returns null without throwing'] = \App\Services\Providers\ProviderAccounts::forMerchant($uid) === null;
+$checks['MerchantOutbox::health returns valid structure'] = \App\Services\Providers\MerchantOutbox::health() === ['queued' => 0, 'failed' => 0, 'delivered' => 0];
 
 $failed = 0;
 foreach ($checks as $name => $ok) {

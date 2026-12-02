@@ -63,11 +63,13 @@ $column = $pdo->query("SELECT column_name FROM information_schema.columns WHERE 
 $manualColumn = $pdo->query("SELECT column_name FROM information_schema.columns WHERE table_name = 'invoices' AND column_name = 'manual_review'")->fetchColumn();
 $claimTable = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_name = 'chain_tx_claims'")->fetchColumn();
 $minorColumn = $pdo->query("SELECT column_name FROM information_schema.columns WHERE table_name = 'transactions' AND column_name = 'gateway_amount_minor'")->fetchColumn();
+$providerAccountsTable = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_name = 'provider_accounts'")->fetchColumn();
 $admin = $pdo->query("SELECT * FROM users WHERE role = 'admin' LIMIT 1")->fetch();
 $merchant = $pdo->query("SELECT * FROM users WHERE role = 'merchant' LIMIT 1")->fetch();
 upgrade_assert('Existing database adds security/KYC tables, payment claims, and safe-review columns',
-    $version === '4' && $column === 'callback_token_hash' && $manualColumn === 'manual_review'
+    $version === '5' && $column === 'callback_token_hash' && $manualColumn === 'manual_review'
     && $claimTable === 'chain_tx_claims' && $minorColumn === 'gateway_amount_minor'
+    && $providerAccountsTable === 'provider_accounts'
     && AccountSecurity::record($adminId) === null
     && (bool) $pdo->query("SELECT manual_review FROM invoices WHERE invoice_id = 'INV-OLD-SHARED'")->fetchColumn());
 upgrade_assert('Existing live API key cannot use gateway without account security',
