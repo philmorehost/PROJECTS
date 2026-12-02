@@ -74,12 +74,20 @@ $fee_mode_raw = strtolower(trim((string)($input['fee_mode'] ?? '')));
 $apply_fee_on_top = ($fee_mode_raw === 'customer_pays') || !empty($input['apply_fee_on_top']);
 $fee_mode = $apply_fee_on_top ? 'customer_pays' : 'deduct_from_deposit';
 
-if ($gateway === 'payhub') {
+$use_hosted_checkout = ($gateway === 'payhub');
+if ($gateway === 'flutterwave') {
+    $flw_cfg = bc_pg_gateway_config($connection_server, $vendor_id, 'flutterwave', true);
+    if ($flw_cfg && trim((string)($flw_cfg['public_key'] ?? '')) === '') {
+        $use_hosted_checkout = true;
+    }
+}
+
+if ($use_hosted_checkout) {
     $init = bc_pg_init_gateway_checkout(
         $connection_server,
         $vendor_id,
         $user,
-        'payhub',
+        $gateway,
         $amount,
         bc_pg_scheme_host(),
         $preferred_ref,
@@ -94,10 +102,10 @@ if ($gateway === 'payhub') {
         ]);
         exit;
     }
-    echo json_encode([
+    $local_ref = $init['local_reference'] ?? $init['reference'];
+    $resp_payload = [
         'status' => 'success',
-        'reference' => $init['local_reference'] ?: $init['reference'],
-        'payhub_reference' => $init['reference'],
+        'reference' => $local_ref,
         'amount' => number_format((float)$init['charge_amount'], 2, '.', ''),
         'user_pay_amount' => number_format((float)($init['user_pay_amount'] ?? $init['charge_amount']), 2, '.', ''),
         'credit_amount' => number_format((float)$init['credit_amount'], 2, '.', ''),
@@ -106,7 +114,11 @@ if ($gateway === 'payhub') {
         'total_fee' => number_format((float)($init['fee'] ?? 0), 2, '.', ''),
         'fee_mode' => $fee_mode,
         'authorization_url' => $init['authorization_url'],
-    ]);
+    ];
+    if ($gateway === 'payhub') {
+        $resp_payload['payhub_reference'] = $init['reference'];
+    }
+    echo json_encode($resp_payload);
     exit;
 }
 

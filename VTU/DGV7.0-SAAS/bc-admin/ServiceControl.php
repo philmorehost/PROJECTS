@@ -122,7 +122,7 @@ if (isset($_POST['save-provider-credentials'])) {
     $vid = (int)$get_logged_admin_details['id'];
     $upsert_key = function ($gateway, $secret) use ($connection_server, $vid) {
         $gateway_e = mysqli_real_escape_string($connection_server, $gateway);
-        $existing = mysqli_query($connection_server, "SELECT id, secret_key FROM sas_payment_gateways WHERE vendor_id='$vid' && gateway_name='$gateway_e' LIMIT 1");
+        $existing = mysqli_query($connection_server, "SELECT vendor_id, secret_key FROM sas_payment_gateways WHERE vendor_id='$vid' && gateway_name='$gateway_e' LIMIT 1");
         $row = $existing ? mysqli_fetch_assoc($existing) : null;
         $secret = trim((string)$secret);
         if ($secret === '' && $row) $secret = (string)$row['secret_key'];

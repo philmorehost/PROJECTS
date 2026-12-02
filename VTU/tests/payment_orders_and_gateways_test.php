@@ -159,6 +159,18 @@ pcheck(strpos($pgSettleSrc, "'api/transaction/verify/' . rawurlencode(\$verify_r
 pcheck(strpos($pgSettleSrc, "bc_pg_payhub_secret_candidates(") !== false, 'PayHub webhook checks vendor and platform secrets');
 pcheck(strpos($pgSettleSrc, "\$meta_local_ref") !== false && strpos($pgSettleSrc, "provider_reference") !== false, 'Checkout webhook & verify link local_reference and provider_reference');
 pcheck(strpos($pgSettleSrc, "ENGINE=InnoDB") !== false && strpos($pgSettleSrc, "api_reference") !== false, 'Webhook bootstrap heals InnoDB and api_reference');
+pcheck(preg_match('/FROM\s+sas_payment_gateways[\s\S]*?ORDER\s+BY[^\n;]*,\s*id\s+DESC/i', $pgSettleSrc) !== 1, 'bc_pg_gateway_config must not ORDER BY nonexistent id column on sas_payment_gateways');
+pcheck(strpos($pgSettleSrc, 'CREATE TABLE IF NOT EXISTS sas_payment_gateways') !== false && strpos($pgSettleSrc, 'CREATE TABLE IF NOT EXISTS sas_service_control') !== false, 'bc_pg_ensure_tables bootstraps sas_payment_gateways and sas_service_control');
+foreach (['DGV7.0-SAAS', 'DGV7.0-NON-SAAS'] as $ed) {
+    $scSrc = file_get_contents("$root/$ed/bc-admin/ServiceControl.php");
+    pcheck(strpos($scSrc, 'SELECT id, secret_key FROM sas_payment_gateways') === false, "$ed ServiceControl must not query nonexistent id column on sas_payment_gateways");
+    $fundSrc = file_get_contents("$root/$ed/web/Fund.php");
+    pcheck(strpos($fundSrc, 'bc_pg_ensure_tables($connection_server)') !== false, "$ed web/Fund.php calls bc_pg_ensure_tables");
+    $fcSrc = file_get_contents("$root/$ed/web/api/funding-config.php");
+    pcheck(strpos($fcSrc, 'bc_pg_ensure_tables($connection_server)') !== false, "$ed web/api/funding-config.php calls bc_pg_ensure_tables");
+    $pgAdminSrc = file_get_contents("$root/$ed/bc-admin/PaymentGateway.php");
+    pcheck(strpos($pgAdminSrc, 'Blocked in Service Control:') !== false, "$ed bc-admin/PaymentGateway.php warns when Service Control blocks a gateway");
+}
 
 $rawBody = '{"event":"charge.success","data":{"reference":"CHK_123"}}';
 $goodSig512 = hash_hmac('sha512', $rawBody, 'sk_live_secret');

@@ -30,6 +30,7 @@ if (mysqli_num_rows($check_user) == 1) {
         exit;
     }
 
+    bc_pg_ensure_tables($connection_server);
     $gateways = [];
     $gateway_names = ["monnify", "paystack", "flutterwave", "beewave", "payhub"];
     $pricing = bc_pg_default_gateway_pricing($connection_server);
