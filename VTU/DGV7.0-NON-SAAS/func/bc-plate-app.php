@@ -304,6 +304,152 @@ if (!function_exists('bc_app_hub_render')) {
     }
 }
 
+if (!function_exists('bc_app_group_quick_nav')) {
+    /**
+     * Resolve the active labelled parent group and build the center-footer quick-nav
+     * configuration automatically for any page inside that group.
+     */
+    function bc_app_group_quick_nav($active = null, $user = null) {
+        if ($active === null) $active = bc_app_current_page();
+        if ($user === null) {
+            $site = bc_app_site();
+            $user = $site['user'];
+        }
+        $menu = bc_app_menu();
+        $target_group = null;
+        $g_param = isset($_GET['g']) ? (string)$_GET['g'] : '';
+
+        if ($active === 'Dashboard.php' || ($active === 'Hub.php' && $g_param === '')) {
+            $items = array(
+                array(
+                    'view'  => 'Dashboard.php',
+                    'label' => 'Dashboard Home',
+                    'sub'   => 'Balances & shortcuts',
+                    'icon'  => 'grid',
+                    'href'  => bc_app_url('Dashboard.php'),
+                ),
+            );
+            foreach ($menu as $group) {
+                if (empty($group['label'])) {
+                    foreach ((array)($group['items'] ?? array()) as $it) {
+                        if ((string)($it['href'] ?? '') === 'Dashboard.php') continue;
+                        if (!bc_app_item_visible($it, $user)) continue;
+                        $items[] = array(
+                            'view'  => (string)$it['href'],
+                            'label' => (string)$it['label'],
+                            'sub'   => 'Cards & printing',
+                            'icon'  => !empty($it['icon']) ? (string)$it['icon'] : 'circle',
+                            'href'  => bc_app_url((string)$it['href']),
+                        );
+                    }
+                    continue;
+                }
+                $has_visible = false;
+                foreach ((array)($group['items'] ?? array()) as $it) {
+                    if (bc_app_item_visible($it, $user)) {
+                        $has_visible = true;
+                        break;
+                    }
+                }
+                if (!$has_visible) continue;
+                $gid = (string)$group['id'];
+                $items[] = array(
+                    'view'  => 'Hub.php?g=' . $gid,
+                    'label' => (string)$group['label'],
+                    'sub'   => 'Open section',
+                    'icon'  => !empty($group['icon']) ? (string)$group['icon'] : 'grid',
+                    'href'  => bc_app_url('Hub.php?g=' . urlencode($gid)),
+                );
+            }
+            return array(
+                'group_id'    => 'dashboard',
+                'label'       => 'Dashboard',
+                'icon'        => 'grid',
+                'active_view' => ($active === 'Dashboard.php') ? 'Dashboard.php' : 'Hub.php',
+                'items'       => $items,
+            );
+        }
+
+        if ($active === 'Hub.php' && $g_param !== '') {
+            $target_group = bc_app_hub_group($g_param);
+        } else {
+            // APIDocs.php appears in both tools-api and settings-help; preserve settings-help
+            // when navigated from that section.
+            $pref_group = '';
+            if ($active === 'APIDocs.php') {
+                $ref = (string)($_SERVER['HTTP_REFERER'] ?? '');
+                if (isset($_GET['group']) && (string)$_GET['group'] === 'settings-help') {
+                    $pref_group = 'settings-help';
+                } elseif (strpos($ref, 'settings-help') !== false || strpos($ref, 'AccountSettings.php') !== false || strpos($ref, 'SiteMap.php') !== false) {
+                    $pref_group = 'settings-help';
+                }
+            }
+            foreach ($menu as $group) {
+                if (empty($group['label']) || empty($group['id'])) continue;
+                if ($pref_group !== '' && (string)$group['id'] !== $pref_group) continue;
+                $matches = !empty($group['match']) ? (array)$group['match'] : array();
+                $found = in_array($active, $matches, true);
+                if (!$found && !empty($group['items'])) {
+                    foreach ((array)$group['items'] as $it) {
+                        $it_file = basename(explode('?', (string)($it['href'] ?? ''), 2)[0]);
+                        if ($it_file !== '' && $it_file === $active) {
+                            $found = true;
+                            break;
+                        }
+                    }
+                }
+                if ($found) {
+                    $target_group = $group;
+                    break;
+                }
+            }
+        }
+
+        if (!$target_group) return null;
+
+        $gid = (string)$target_group['id'];
+        $glabel = (string)$target_group['label'];
+        $gicon = !empty($target_group['icon']) ? (string)$target_group['icon'] : 'grid';
+        $hub_href = 'Hub.php?g=' . urlencode($gid);
+        $active_view = ($active === 'Hub.php' && $g_param === $gid) ? $hub_href : $active;
+
+        $items = array(
+            array(
+                'view'  => $hub_href,
+                'label' => $glabel . ' Home',
+                'sub'   => 'All in section',
+                'icon'  => $gicon,
+                'href'  => bc_app_url($hub_href),
+            ),
+        );
+
+        foreach ((array)$target_group['items'] as $it) {
+            if (!bc_app_item_visible($it, $user)) continue;
+            $raw_href = (string)($it['href'] ?? '');
+            if ($raw_href === '') continue;
+            $it_file = basename(explode('?', explode('#', $raw_href, 2)[0], 2)[0]);
+            if ($active === $it_file && strpos($raw_href, '#') === false) {
+                $active_view = $raw_href;
+            }
+            $items[] = array(
+                'view'  => $raw_href,
+                'label' => (string)($it['label'] ?? ''),
+                'sub'   => !empty($it['badge']) ? (string)$it['badge'] : '',
+                'icon'  => !empty($it['icon']) ? (string)$it['icon'] : 'circle',
+                'href'  => bc_app_url($raw_href),
+            );
+        }
+
+        return array(
+            'group_id'    => $gid,
+            'label'       => $glabel,
+            'icon'        => $gicon,
+            'active_view' => $active_view,
+            'items'       => $items,
+        );
+    }
+}
+
 if (!function_exists('bc_app_item_visible')) {
     /**
      * Apply an item's gates. Every gate defaults to visible, so a shell included before the
@@ -382,7 +528,7 @@ if (!function_exists('bc_app_css')) {
         $bc_palette = bc_theme_palette($brand);
         $bc_brand_fg = $bc_palette['modes']['light']['on_primary'];
         $bc_brand_ink = $bc_palette['modes']['light']['primary_text'];
-        ?><style>
+        ?><style id="pkShellBaseCss">
         :root {
             --brand: <?php echo $brand; ?>;
             /* Legacy aliases. Pages written against Bootstrap 5 or the retired template
@@ -1213,6 +1359,121 @@ if (!function_exists('bc_app_css')) {
         }
         .pk-app__wrap .btn-primary:hover { filter: none; }
         .pk-app__wrap :is(.btn-primary,.nav-pills .nav-link.active) :is(.text-primary,.text-dark,.text-dark-primary,.text-white,.text-muted) { color: var(--bc-context-fg) !important; }
+
+        /* ── Center Footer Menu Dock & Responsive Submenu Pop-Up ─────────── */
+        #pkSpaBar {
+            position: fixed; top: 0; left: 0; height: 2.5px; width: 0;
+            background: var(--brand); z-index: 9999; opacity: 0; pointer-events: none;
+            transition: width .22s ease, opacity .15s ease;
+        }
+        #pkAppWrap.is-spa-busy { opacity: .68; transition: opacity .12s ease; }
+        body.pk-has-quickdock .pk-app__foot { padding-bottom: 84px; }
+        .pk-quickpop__scrim {
+            position: fixed; inset: 0; z-index: 64; background: rgba(11, 18, 32, .42);
+            opacity: 0; pointer-events: none; transition: opacity .18s ease;
+        }
+        .pk-quickpop__scrim.is-open { opacity: 1; pointer-events: auto; }
+        .pk-quickdock {
+            position: fixed; bottom: 14px;
+            left: calc(var(--side-w) + (100vw - var(--side-w)) / 2);
+            transform: translateX(-50%);
+            z-index: 66; display: flex; flex-direction: column; align-items: center;
+            max-width: calc(100vw - var(--side-w) - 24px);
+            pointer-events: none;
+        }
+        .pk-quickdock__btn {
+            pointer-events: auto; display: inline-flex; align-items: center; gap: 10px;
+            padding: 10px 18px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .18);
+            background: linear-gradient(135deg, #0b1220 0%, #15223d 65%, color-mix(in srgb, var(--brand-dark) 55%, #0b1220) 100%);
+            color: #fff; font: inherit; font-size: .9rem; font-weight: 700; cursor: pointer;
+            box-shadow: 0 14px 30px -10px rgba(2, 6, 23, .65), 0 0 0 1px rgba(255, 255, 255, .08);
+            transition: transform .15s ease, box-shadow .15s ease;
+            white-space: nowrap; max-width: 100%;
+        }
+        .pk-quickdock__btn:hover { transform: translateY(-2px); box-shadow: 0 18px 36px -10px rgba(2, 6, 23, .75); }
+        .pk-quickdock__ic {
+            width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+            background: var(--brand); color: var(--brand-fg); font-size: .9rem; flex: 0 0 auto;
+        }
+        .pk-quickdock__sub {
+            font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+            background: rgba(255, 255, 255, .14); color: #e2e8f0;
+            max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        }
+        .pk-quickdock__chev { font-size: .8rem; opacity: .82; transition: transform .18s ease; }
+        .pk-quickdock__btn[aria-expanded="true"] .pk-quickdock__chev { transform: rotate(180deg); }
+        .pk-quickpop {
+            pointer-events: auto; position: absolute; bottom: calc(100% + 12px); left: 50%;
+            transform: translateX(-50%) translateY(8px);
+            width: min(540px, calc(100vw - var(--side-w) - 32px));
+            background: var(--surface); border: 1px solid var(--line); border-radius: 20px;
+            box-shadow: 0 24px 54px -14px rgba(2, 6, 23, .38);
+            padding: 14px; opacity: 0; visibility: hidden;
+            transition: opacity .18s ease, transform .18s ease, visibility .18s ease;
+            max-height: min(68vh, 520px); overflow-y: auto;
+        }
+        .pk-quickpop.is-open { opacity: 1; visibility: visible; transform: translateX(-50%) translateY(0); }
+        .pk-quickpop__head {
+            display: flex; align-items: center; justify-content: space-between; gap: 10px;
+            padding: 4px 4px 10px; margin-bottom: 10px; border-bottom: 1px solid var(--line);
+        }
+        .pk-quickpop__title { font-size: .9rem; font-weight: 800; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+        .pk-quickpop__close {
+            width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line);
+            background: var(--wash); color: var(--ink); display: grid; place-items: center;
+            cursor: pointer; font-size: 1rem; line-height: 1;
+        }
+        .pk-quickpop__grid {
+            display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+        }
+        .pk-quickpop__item {
+            display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+            border-radius: 14px; border: 1px solid var(--line); background: var(--wash);
+            text-decoration: none; color: var(--ink); transition: border-color .15s ease, background .15s ease, transform .12s ease;
+        }
+        .pk-quickpop__item:hover { border-color: var(--brand); background: var(--surface); transform: translateY(-1px); text-decoration: none; }
+        .pk-quickpop__item.is-active {
+            background: color-mix(in srgb, var(--brand) 12%, var(--surface));
+            border-color: var(--brand);
+        }
+        .pk-quickpop__item-ic {
+            width: 34px; height: 34px; border-radius: 10px; flex: 0 0 34px;
+            display: grid; place-items: center; background: var(--surface); color: var(--brand-ink);
+            border: 1px solid var(--line); font-size: .95rem;
+        }
+        .pk-quickpop__item.is-active .pk-quickpop__item-ic {
+            background: var(--brand); color: var(--brand-fg); border-color: transparent;
+        }
+        .pk-quickpop__item-txt { min-width: 0; flex: 1; }
+        .pk-quickpop__item-txt strong { display: block; font-size: .84rem; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .pk-quickpop__item-txt small { display: block; font-size: .72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .pk-quickpop__check { color: var(--brand-ink); font-size: .9rem; display: none; }
+        .pk-quickpop__item.is-active .pk-quickpop__check { display: inline-flex; }
+        @media (max-width: 1080px) {
+            .pk-quickdock { left: 50%; max-width: calc(100vw - 24px); }
+            .pk-quickpop { width: min(520px, calc(100vw - 24px)); }
+        }
+        @media (max-width: 640px) {
+            .pk-quickdock { bottom: 10px; max-width: calc(100vw - 16px); }
+            .pk-quickdock__btn { padding: 9px 14px; font-size: .84rem; gap: 8px; }
+            .pk-quickdock__sub { max-width: 112px; }
+            .pk-quickpop {
+                position: fixed; left: 10px; right: 10px; bottom: 64px;
+                width: auto; transform: translateY(10px); max-height: 70vh;
+                border-radius: 18px; padding: 12px;
+            }
+            .pk-quickpop.is-open { transform: translateY(0); }
+        }
+        @media (max-width: 440px) {
+            .pk-quickpop__grid { grid-template-columns: 1fr; }
+        }
+        @media print {
+            .pk-app__side, .pk-app__top, .pk-app__foot, .pk-app__scrim,
+            .pk-quickdock, .pk-quickpop__scrim, .no-print { display: none !important; }
+            .pk-app__main { margin-left: 0 !important; }
+            .pk-app__content { padding: 0 !important; }
+            .pk-app__wrap { max-width: none !important; }
+        }
 </style>
         <?php
     }
@@ -1371,8 +1632,8 @@ if (!function_exists('bc_app_topbar')) {
         <i class="bi bi-list" aria-hidden="true"></i>
     </button>
     <div>
-        <div class="pk-app__title"><?php echo htmlspecialchars($title); ?></div>
-        <?php if ($crumb !== ''): ?><div class="pk-app__crumb"><?php echo htmlspecialchars($crumb); ?></div><?php endif; ?>
+        <div class="pk-app__title" id="pkAppTopTitle"><?php echo htmlspecialchars($title); ?></div>
+        <div class="pk-app__crumb" id="pkAppTopCrumb"<?php echo $crumb === '' ? ' hidden' : ''; ?>><?php echo htmlspecialchars($crumb); ?></div>
     </div>
     <div class="pk-app__actions">
         <a class="pk-app__iconbtn" href="<?php echo htmlspecialchars(bc_app_url('SiteMap.php')); ?>" title="Platform Guide">
@@ -1445,7 +1706,7 @@ if (!function_exists('bc_app_topbar')) {
     </div>
 </header>
 <main class="pk-app__content">
-<div class="pk-app__wrap">
+<div class="pk-app__wrap" id="pkAppWrap">
         <?php
     }
 }
@@ -1459,7 +1720,7 @@ if (!function_exists('bc_app_flash')) {
      * A page that never set the session key prints nothing at all.
      */
     function bc_app_flash() {
-        if (empty($_SESSION['product_purchase_response'])) return;
+        if (empty($_SESSION['product_purchase_response']) || (($_SERVER['HTTP_X_PK_PREFETCH'] ?? '') === '1')) return;
 
         $msg   = (string)$_SESSION['product_purchase_response'];
         $state = isset($_SESSION['product_purchase_status']) ? $_SESSION['product_purchase_status'] : null;
@@ -1496,7 +1757,7 @@ if (!function_exists('bc_app_flash')) {
         unset($_SESSION['product_purchase_status']);
         unset($_SESSION['last_transaction_ref']);
         ?>
-<script>
+<script data-pk-shell-script="1">
 (function () {
     var msg = <?php echo json_encode($msg); ?>;
     var type = <?php echo json_encode($type); ?>;
@@ -1616,9 +1877,11 @@ if (!function_exists('bc_app_foot')) {
         $base = bc_app_base();
         // Page-level widgets the old chrome injected (AI assistant, referral modal,
         // support chat) — still inside the wrap so the shell's modal CSS applies.
+        echo '<div id="pkShellWidgets" data-pk-shell-region="1">';
         bc_app_widgets();
         require_once __DIR__ . '/bc-float-services.php';
         bc_float_services_render();
+        echo '</div>';
         // 'bare' is for pages that own their own layout (print targets, full-screen terminals):
         // they still get the flash dialog and the shell script, but not the wrapper-closing tags.
         if (empty($opts['bare'])): ?></div>
@@ -1797,17 +2060,128 @@ if (!function_exists('bc_app_foot')) {
 
 </div>
 <?php endif; ?>
+<?php
+$quick_nav = isset($opts['quick_nav']) && is_array($opts['quick_nav'])
+    ? $opts['quick_nav']
+    : (isset($GLOBALS['bc_app_footer_nav']) && is_array($GLOBALS['bc_app_footer_nav'])
+        ? $GLOBALS['bc_app_footer_nav']
+        : (empty($opts['nonav']) && empty($opts['bare']) ? bc_app_group_quick_nav() : null));
+$has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($quick_nav) && !empty($quick_nav['items']));
+?>
 <?php if (empty($opts['nonav'])): ?>
+<div id="pkSpaBar" aria-hidden="true"></div>
 <footer class="pk-app__foot">
     <span>&copy; <?php echo date('Y'); ?> <?php echo htmlspecialchars($site['title']); ?></span>
     <?php if (!empty($opts['note'])): ?><span> &middot; <?php echo $opts['note']; ?></span><?php endif; ?>
     <a href="<?php echo htmlspecialchars(bc_app_url('SiteMap.php')); ?>">Platform Guide</a>
 </footer>
 <?php endif; ?>
-<script src="<?php echo htmlspecialchars($base, ENT_QUOTES, 'UTF-8'); ?>/assets-2/vendor/sweetalert2/sweetalert2.all.min.js?v=11.0.16" defer></script>
-<script src="<?php echo htmlspecialchars($base, ENT_QUOTES, 'UTF-8'); ?>/jsfile/bc-custom-all.js" defer></script>
+<?php if (empty($opts['nonav']) && empty($opts['bare'])):
+    $qn_label = $has_quick_nav && isset($quick_nav['label']) ? (string)$quick_nav['label'] : 'Menu';
+    $qn_icon = $has_quick_nav && isset($quick_nav['icon']) ? (string)$quick_nav['icon'] : 'grid';
+    $qn_active = $has_quick_nav && isset($quick_nav['active_view']) ? (string)$quick_nav['active_view'] : '';
+    $qn_items = $has_quick_nav ? (array)$quick_nav['items'] : array();
+    $qn_is_local = $has_quick_nav && !empty($quick_nav['local_spa']);
+    $qn_active_label = '';
+    foreach ($qn_items as $qni) {
+        if ((string)($qni['view'] ?? '') === $qn_active) {
+            $qn_active_label = (string)($qni['label'] ?? '');
+            break;
+        }
+    }
+?>
+<div class="pk-quickpop__scrim" id="pkQuickPopScrim"></div>
+<div class="pk-quickdock" id="pkQuickDock"<?php echo $has_quick_nav ? '' : ' hidden'; ?>>
+    <div class="pk-quickpop" id="pkQuickPop" role="dialog" aria-label="<?php echo htmlspecialchars($qn_label . ' Submenu'); ?>" aria-hidden="true">
+        <div class="pk-quickpop__head">
+            <span class="pk-quickpop__title"><?php echo bc_app_icon($qn_icon); ?> <?php echo htmlspecialchars($qn_label); ?> Menu</span>
+            <button type="button" class="pk-quickpop__close" id="pkQuickPopClose" aria-label="Close submenu">&times;</button>
+        </div>
+        <div class="pk-quickpop__grid">
+            <?php foreach ($qn_items as $qni):
+                $q_view = (string)($qni['view'] ?? '');
+                $q_href = (string)($qni['href'] ?? '#');
+                $q_title = (string)($qni['label'] ?? '');
+                $q_sub = (string)($qni['sub'] ?? '');
+                $q_ic = (string)($qni['icon'] ?? 'circle');
+                $q_is_act = ($qn_active !== '' && $q_view === $qn_active);
+                $q_use_local = $qn_is_local || ($q_view !== '' && strpos($q_view, '.php') === false);
+            ?>
+                <a class="pk-quickpop__item<?php echo $q_is_act ? ' is-active' : ''; ?>"
+                   href="<?php echo htmlspecialchars($q_href); ?>"
+                   data-pk-quick-item="<?php echo htmlspecialchars($q_view); ?>"
+                   <?php if ($q_use_local && $q_view !== ''): ?>data-pk-spa-go="<?php echo htmlspecialchars($q_view); ?>"<?php endif; ?>>
+                    <span class="pk-quickpop__item-ic"><?php echo bc_app_icon($q_ic); ?></span>
+                    <span class="pk-quickpop__item-txt">
+                        <strong><?php echo htmlspecialchars($q_title); ?></strong>
+                        <?php if ($q_sub !== ''): ?><small><?php echo htmlspecialchars($q_sub); ?></small><?php endif; ?>
+                    </span>
+                    <span class="pk-quickpop__check"><?php echo bc_app_icon('check-circle-fill'); ?></span>
+                </a>
+            <?php endforeach; ?>
+        </div>
+    </div>
+    <button type="button" class="pk-quickdock__btn" id="pkQuickDockBtn" aria-expanded="false" aria-controls="pkQuickPop">
+        <span class="pk-quickdock__ic"><?php echo bc_app_icon($qn_icon); ?></span>
+        <span><?php echo htmlspecialchars($qn_label); ?></span>
+        <span class="pk-quickdock__sub" id="pkQuickDockCurrent"><?php echo htmlspecialchars($qn_active_label !== '' ? $qn_active_label : 'Menu'); ?></span>
+        <i class="bi bi-chevron-up pk-quickdock__chev" aria-hidden="true"></i>
+    </button>
+</div>
+<script data-pk-shell-script="1">
+(function () {
+    var dock = document.getElementById('pkQuickDock');
+    var scrim = document.getElementById('pkQuickPopScrim');
+    if (!dock) return;
+    if (!dock.hidden) document.body.classList.add('pk-has-quickdock');
+
+    function getPop() { return document.getElementById('pkQuickPop'); }
+    function getBtn() { return document.getElementById('pkQuickDockBtn'); }
+    function getCur() { return document.getElementById('pkQuickDockCurrent'); }
+
+    function setOpen(open) {
+        var pop = getPop(), btn = getBtn();
+        if (!pop || !btn) return;
+        pop.classList.toggle('is-open', open);
+        pop.setAttribute('aria-hidden', open ? 'false' : 'true');
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (scrim) scrim.classList.toggle('is-open', open);
+    }
+    window.pkQuickPopClose = function () { setOpen(false); };
+    window.pkQuickDockSync = function (viewKey, labelText) {
+        var pop = getPop(), cur = getCur();
+        if (!pop) return;
+        pop.querySelectorAll('[data-pk-quick-item]').forEach(function (el) {
+            el.classList.toggle('is-active', el.getAttribute('data-pk-quick-item') === viewKey);
+        });
+        if (cur && labelText) cur.textContent = labelText;
+    };
+
+    dock.addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('#pkQuickDockBtn') : null;
+        if (btn) {
+            var pop = getPop();
+            setOpen(!(pop && pop.classList.contains('is-open')));
+            return;
+        }
+        var cls = e.target && e.target.closest ? e.target.closest('#pkQuickPopClose') : null;
+        if (cls) setOpen(false);
+    });
+    if (scrim) scrim.addEventListener('click', function () { setOpen(false); });
+    document.addEventListener('click', function (e) {
+        if (dock && dock.contains(e.target)) return;
+        setOpen(false);
+    });
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' || e.key === 'Esc') setOpen(false);
+    });
+})();
+</script>
+<?php endif; ?>
+<script src="<?php echo htmlspecialchars($base, ENT_QUOTES, 'UTF-8'); ?>/assets-2/vendor/sweetalert2/sweetalert2.all.min.js?v=11.0.16" defer data-pk-shell-script="1"></script>
+<script src="<?php echo htmlspecialchars($base, ENT_QUOTES, 'UTF-8'); ?>/jsfile/bc-custom-all.js" defer data-pk-shell-script="1"></script>
 <?php bc_app_flash(); if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); } ?>
-<script>
+<script data-pk-shell-script="1">
 (function () {
     'use strict';
     var side = document.getElementById('pkAppSide');
@@ -1997,10 +2371,10 @@ if (!function_exists('bc_app_foot')) {
     });
 }());
 </script>
-<style>
+<style data-pk-shell-style="1">
 .bc-btn-locked{opacity:.55!important;pointer-events:none!important}
 </style>
-<script>
+<script data-pk-shell-script="1">
 /* §34: buy/payment submit lock. The instant a form is submitted, every
    submit control in it locks (disabled + spinner) so a double click, a
    double tap or a second Enter can never fire the same purchase/payment
@@ -2073,6 +2447,519 @@ if (!function_exists('bc_app_foot')) {
     });
 })();
 </script>
+<?php if (empty($opts['bare']) && empty($opts['nonav'])): ?>
+<script data-pk-shell-script="1">
+/* Zero-reload group SPA router + prefetcher for all Plate console menu groups. */
+(function () {
+    'use strict';
+    var wrap = document.getElementById('pkAppWrap');
+    if (!wrap || !window.history || typeof window.history.pushState !== 'function' || typeof window.DOMParser !== 'function') {
+        return;
+    }
+
+    var htmlCache = new Map();
+    var inflight = new Map();
+    var extCache = new Map();
+    var pageListeners = [];
+    var navSeq = 0;
+    var CACHE_TTL_MS = 30000;
+    var BLOCKED_FILES = {
+        'logout.php': 1, 'DeleteAccount.php': 1, 'Login.php': 1, 'VerifyOTP.php': 1,
+        'SecurityPIN.php': 1, 'Inactive.php': 1, 'Suspended.php': 1, 'LockoutResolution.php': 1,
+        'Error.php': 1, 'export-transactions.php': 1, 'ViewBankReceipt.php': 1, 'ViewCard.php': 1,
+        'ViewElectric.php': 1, 'ViewDataBundleCard.php': 1, 'transaction-details.php': 1
+    };
+
+    function cacheKey(urlStr) {
+        try {
+            var u = new URL(urlStr, window.location.href);
+            return u.pathname + u.search;
+        } catch (e) {
+            return String(urlStr || '');
+        }
+    }
+
+    function fileOf(urlStr) {
+        try {
+            var u = new URL(urlStr, window.location.href);
+            return (u.pathname.split('/').pop() || '');
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function isEligibleHref(href) {
+        if (!href) return false;
+        var s = String(href).trim();
+        if (!s || s.charAt(0) === '#' || /^(mailto:|tel:|javascript:)/i.test(s)) return false;
+        try {
+            var u = new URL(s, window.location.href);
+            if (u.origin !== window.location.origin) return false;
+            var f = fileOf(u.href);
+            if (!f || BLOCKED_FILES[f]) return false;
+            if (u.pathname.indexOf('/web/') === -1) return false;
+            if (/[?&](requery|delete|remove|logout|export|download|print|bc_mark_user_notifs)=/i.test(u.search)) return false;
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function setBar(pct, visible) {
+        var bar = document.getElementById('pkSpaBar');
+        if (!bar) return;
+        bar.style.opacity = visible ? '1' : '0';
+        bar.style.width = pct + '%';
+    }
+
+    function normalizeTopLevelConstLet(code) {
+        var out = '';
+        var i = 0, len = code.length, depth = 0;
+        var inStr = '', inComment = '', prevNonWs = '';
+        while (i < len) {
+            var ch = code[i];
+            var nx = (i + 1 < len) ? code[i + 1] : '';
+            if (inComment === 'line') {
+                out += ch;
+                if (ch === '\n' || ch === '\r') inComment = '';
+                i++; continue;
+            }
+            if (inComment === 'block') {
+                out += ch;
+                if (ch === '*' && nx === '/') { out += '/'; i += 2; inComment = ''; continue; }
+                i++; continue;
+            }
+            if (inStr) {
+                out += ch;
+                if (ch === '\\' && i + 1 < len) { out += nx; i += 2; continue; }
+                if (ch === inStr) inStr = '';
+                i++; continue;
+            }
+            if (ch === '/' && nx === '/') { inComment = 'line'; out += '//'; i += 2; continue; }
+            if (ch === '/' && nx === '*') { inComment = 'block'; out += '/*'; i += 2; continue; }
+            if (ch === '"' || ch === "'" || ch === '`') { inStr = ch; out += ch; i++; continue; }
+            if (ch === '{') { depth++; out += ch; prevNonWs = ch; i++; continue; }
+            if (ch === '}') { if (depth > 0) depth--; out += ch; prevNonWs = ch; i++; continue; }
+
+            if (depth === 0 && (ch === 'c' || ch === 'l')) {
+                var prevOk = (i === 0) || !(/[A-Za-z0-9_$.]/.test(code[i - 1]));
+                if (prevOk) {
+                    var kw = (code.substr(i, 5) === 'const' && /\s/.test(code[i + 5] || '')) ? 'const'
+                        : ((code.substr(i, 3) === 'let' && /\s/.test(code[i + 3] || '')) ? 'let' : '');
+                    if (kw) {
+                        var afterWs = code.slice(i + kw.length).match(/^\s+([A-Za-z_${[])/);
+                        if (afterWs) {
+                            out += 'var';
+                            i += kw.length;
+                            prevNonWs = 'r';
+                            continue;
+                        }
+                    }
+                }
+            }
+            out += ch;
+            if (!/\s/.test(ch)) prevNonWs = ch;
+            i++;
+        }
+        return out;
+    }
+
+    function cleanupPrevPage() {
+        while (pageListeners.length) {
+            var item = pageListeners.pop();
+            try { item.target.removeEventListener(item.type, item.fn, item.opts); } catch (e) {}
+        }
+        document.querySelectorAll('.pk-app__wrap .modal.show, .modal-backdrop').forEach(function (el) {
+            if (el.classList.contains('modal-backdrop')) el.remove();
+            else el.classList.remove('show');
+        });
+        if (typeof window.pkQuickPopClose === 'function') window.pkQuickPopClose();
+        var side = document.getElementById('pkAppSide');
+        var scrim = document.getElementById('pkAppScrim');
+        if (side) side.classList.remove('is-open');
+        if (scrim) scrim.classList.remove('is-open');
+    }
+
+    function fetchPageHtml(url, isPrefetch) {
+        var key = cacheKey(url);
+        var cached = htmlCache.get(key);
+        if (cached && (Date.now() - cached.ts) < CACHE_TTL_MS) {
+            return Promise.resolve(cached);
+        }
+        if (inflight.has(key)) return inflight.get(key);
+        var headers = {};
+        if (isPrefetch) headers['X-PK-Prefetch'] = '1';
+        var p = fetch(url, { credentials: 'same-origin', headers: headers })
+            .then(function (res) {
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                var finalUrl = res.url || url;
+                if (BLOCKED_FILES[fileOf(finalUrl)]) {
+                    throw new Error('Redirected to ' + fileOf(finalUrl));
+                }
+                return res.text().then(function (html) {
+                    if (html.indexOf('id="pkAppWrap"') === -1 && html.indexOf("id='pkAppWrap'") === -1) {
+                        throw new Error('Non-shell response');
+                    }
+                    var entry = { html: html, finalUrl: finalUrl, ts: Date.now() };
+                    htmlCache.set(key, entry);
+                    return entry;
+                });
+            })
+            .finally(function () { inflight.delete(key); });
+        inflight.set(key, p);
+        return p;
+    }
+
+    function collectGroupUrls() {
+        var urls = [];
+        var seen = {};
+        var isPrinHub = !!document.querySelector('[data-pk-spa-root="printhub"]');
+        var selector = isPrinHub
+            ? '#pkAppSide a[href]'
+            : '#pkQuickPop a.pk-quickpop__item, #pkAppSide a[href], #pkAppWrap .pk-matrix a.pk-matrix__card, #pkAppWrap a.db-round, #pkAppWrap a.db-action, #pkAppWrap a.db-fund, #pkAppWrap a.svc-tile, #pkAppWrap .db-feature, #pkAppWrap a[href]';
+        document.querySelectorAll(selector).forEach(function (node) {
+            var a = (node.tagName === 'A') ? node : (node.closest ? node.closest('a[href]') : null);
+            if (!a) return;
+            if (a.hasAttribute('data-pk-spa-go') || a.hasAttribute('data-pk-logout') || a.hasAttribute('download')) return;
+            var h = a.getAttribute('href');
+            if (!isEligibleHref(h)) return;
+            var key = cacheKey(h);
+            if (key === cacheKey(window.location.href) || seen[key]) return;
+            seen[key] = 1;
+            urls.push(new URL(h, window.location.href).href);
+        });
+        return urls;
+    }
+
+    function prefetchGroup() {
+        var queue = collectGroupUrls();
+        if (!queue.length) return;
+        var workers = 4;
+        function next() {
+            if (!queue.length) return;
+            var u = queue.shift();
+            fetchPageHtml(u, true).catch(function () {}).finally(next);
+        }
+        for (var i = 0; i < Math.min(workers, queue.length); i++) next();
+    }
+
+    function runPageScripts(scripts) {
+        var readyQueue = [];
+        var origDocAdd = document.addEventListener.bind(document);
+        var origWinAdd = window.addEventListener.bind(window);
+
+        document.addEventListener = function (type, fn, opts) {
+            if (type === 'DOMContentLoaded') {
+                if (typeof fn === 'function') readyQueue.push(fn);
+                return;
+            }
+            pageListeners.push({ target: document, type: type, fn: fn, opts: opts });
+            return origDocAdd(type, fn, opts);
+        };
+        window.addEventListener = function (type, fn, opts) {
+            if (type === 'DOMContentLoaded' || type === 'load') {
+                if (typeof fn === 'function') readyQueue.push(fn);
+                return;
+            }
+            pageListeners.push({ target: window, type: type, fn: fn, opts: opts });
+            return origWinAdd(type, fn, opts);
+        };
+
+        function execOne(idx) {
+            if (idx >= scripts.length) {
+                document.addEventListener = origDocAdd;
+                window.addEventListener = origWinAdd;
+                readyQueue.forEach(function (fn) {
+                    try { fn(); } catch (err) { console.error(err); }
+                });
+                return Promise.resolve();
+            }
+            var sc = scripts[idx];
+            var src = sc.getAttribute('src');
+            var scType = (sc.getAttribute('type') || '').toLowerCase();
+            if (src) {
+                var abs = new URL(src, window.location.href).href;
+                if (extCache.has(abs)) {
+                    var elC = document.createElement('script');
+                    if (scType === 'module') elC.type = 'module';
+                    elC.text = (scType === 'module') ? extCache.get(abs) : normalizeTopLevelConstLet(extCache.get(abs));
+                    document.body.appendChild(elC);
+                    elC.remove();
+                    return execOne(idx + 1);
+                }
+                return fetch(abs, { credentials: 'same-origin' })
+                    .then(function (r) { if (!r.ok) throw new Error('Script fetch failed'); return r.text(); })
+                    .then(function (code) {
+                        extCache.set(abs, code);
+                        var el = document.createElement('script');
+                        if (scType === 'module') el.type = 'module';
+                        el.text = (scType === 'module') ? code : normalizeTopLevelConstLet(code);
+                        document.body.appendChild(el);
+                        el.remove();
+                    })
+                    .catch(function () {
+                        return new Promise(function (resolve) {
+                            var s = document.createElement('script');
+                            s.src = abs;
+                            s.onload = resolve; s.onerror = resolve;
+                            document.body.appendChild(s);
+                        });
+                    })
+                    .then(function () { return execOne(idx + 1); });
+            }
+            var raw = sc.textContent || '';
+            if (raw.trim()) {
+                try {
+                    var inlineEl = document.createElement('script');
+                    inlineEl.text = normalizeTopLevelConstLet(raw);
+                    document.body.appendChild(inlineEl);
+                    inlineEl.remove();
+                } catch (err) {
+                    console.error('SPA inline script error:', err);
+                }
+            }
+            return execOne(idx + 1);
+        }
+
+        return execOne(0);
+    }
+
+    function mountSpaEntry(entry, targetUrl, pushState) {
+        var doc = new window.DOMParser().parseFromString(entry.html, 'text/html');
+        var newWrap = doc.getElementById('pkAppWrap');
+        var liveWrap = document.getElementById('pkAppWrap');
+        if (!newWrap || !liveWrap) {
+            window.location.assign(targetUrl);
+            return Promise.resolve();
+        }
+
+        cleanupPrevPage();
+
+        // Preserve shell widgets node across page swaps
+        var liveWidgets = document.getElementById('pkShellWidgets');
+        if (liveWidgets && liveWidgets.parentNode) liveWidgets.parentNode.removeChild(liveWidgets);
+
+        // Title & Topbar sync
+        if (doc.title) document.title = doc.title;
+        var newTitle = doc.getElementById('pkAppTopTitle');
+        var liveTitle = document.getElementById('pkAppTopTitle');
+        if (newTitle && liveTitle) liveTitle.textContent = newTitle.textContent;
+        var newCrumb = doc.getElementById('pkAppTopCrumb');
+        var liveCrumb = document.getElementById('pkAppTopCrumb');
+        if (newCrumb && liveCrumb) {
+            liveCrumb.textContent = newCrumb.textContent;
+            liveCrumb.hidden = newCrumb.hasAttribute('hidden');
+        }
+
+        // Page-specific <link rel="stylesheet"> + <style> sync
+        document.head.querySelectorAll('style').forEach(function (el) {
+            if (el.id === 'pkShellBaseCss' || el.hasAttribute('data-pk-shell-style')) return;
+            el.remove();
+        });
+        var existingLinks = {};
+        document.querySelectorAll('link[rel="stylesheet"][href]').forEach(function (lk) {
+            try { existingLinks[new URL(lk.getAttribute('href'), window.location.href).href] = 1; } catch (e) {}
+        });
+        doc.querySelectorAll('link[rel="stylesheet"][href]').forEach(function (lk) {
+            try {
+                var absHref = new URL(lk.getAttribute('href'), entry.finalUrl || targetUrl).href;
+                if (!existingLinks[absHref]) {
+                    existingLinks[absHref] = 1;
+                    var linkEl = document.createElement('link');
+                    linkEl.rel = 'stylesheet';
+                    linkEl.href = absHref;
+                    linkEl.setAttribute('data-pk-spa-link', '1');
+                    document.head.appendChild(linkEl);
+                }
+            } catch (e) {}
+        });
+        doc.querySelectorAll('style').forEach(function (st) {
+            if (st.id === 'pkShellBaseCss' || st.hasAttribute('data-pk-shell-style')) return;
+            if (st.closest && st.closest('[data-pk-shell-region]')) return;
+            var newSt = document.createElement('style');
+            newSt.setAttribute('data-pk-spa-style', '1');
+            newSt.textContent = st.textContent;
+            document.head.appendChild(newSt);
+        });
+
+        // Sync page <meta> tags such as feature-action-csrf
+        var stdMetas = { viewport: 1, 'theme-color': 1, author: 1, description: 1 };
+        document.head.querySelectorAll('meta[data-pk-spa-meta]').forEach(function (m) { m.remove(); });
+        doc.querySelectorAll('meta[name]').forEach(function (m) {
+            var nm = m.getAttribute('name');
+            if (!nm || stdMetas[nm]) return;
+            var prev = document.head.querySelector('meta[name="' + CSS.escape(nm) + '"]');
+            if (prev) prev.setAttribute('content', m.getAttribute('content') || '');
+            else {
+                var cloneM = document.createElement('meta');
+                cloneM.setAttribute('name', nm);
+                cloneM.setAttribute('content', m.getAttribute('content') || '');
+                cloneM.setAttribute('data-pk-spa-meta', '1');
+                document.head.appendChild(cloneM);
+            }
+        });
+
+        // Extract page scripts BEFORE moving DOM nodes
+        var pageScripts = [];
+        doc.querySelectorAll('script').forEach(function (sc) {
+            if (sc.hasAttribute('data-pk-shell-script')) return;
+            if (sc.closest && (sc.closest('[data-pk-shell-region]') || sc.closest('.bc-receipt-host'))) return;
+            var t = (sc.getAttribute('type') || '').toLowerCase();
+            if (t && t !== 'text/javascript' && t !== 'application/javascript' && t !== 'module') return;
+            var src = sc.getAttribute('src') || '';
+            if (src && /(?:sweetalert2|bc-custom-all\.js|bc-support-chat)/i.test(src)) return;
+            if (!src && (sc.textContent || '').indexOf('window.showTransactionDetails =') !== -1) return;
+            pageScripts.push(sc);
+        });
+
+        // Remove scripts inside newWrap before mounting markup, then swap content
+        newWrap.querySelectorAll('script, [data-pk-shell-region]').forEach(function (el) { el.remove(); });
+        liveWrap.innerHTML = newWrap.innerHTML;
+        if (liveWidgets) liveWrap.appendChild(liveWidgets);
+
+        // Ensure forms with empty action submit to targetUrl
+        var resolvedTarget = new URL(targetUrl, window.location.href);
+        var cleanActionUrl = resolvedTarget.pathname + resolvedTarget.search;
+        liveWrap.querySelectorAll('form').forEach(function (f) {
+            var act = f.getAttribute('action');
+            if (act === null || act.trim() === '') f.setAttribute('action', cleanActionUrl);
+        });
+
+        // Sync Center Footer Dock (#pkQuickDock)
+        var newDock = doc.getElementById('pkQuickDock');
+        var liveDock = document.getElementById('pkQuickDock');
+        if (liveDock) {
+            if (newDock && !newDock.hasAttribute('hidden')) {
+                liveDock.innerHTML = newDock.innerHTML;
+                liveDock.hidden = false;
+                document.body.classList.add('pk-has-quickdock');
+            } else {
+                liveDock.hidden = true;
+                document.body.classList.remove('pk-has-quickdock');
+            }
+        }
+
+        // Sync sidebar active state
+        var newActiveMap = {};
+        doc.querySelectorAll('.pk-app__nav a.pk-app__glink.is-active').forEach(function (a) {
+            newActiveMap[cacheKey(a.getAttribute('href') || '')] = 1;
+        });
+        document.querySelectorAll('.pk-app__nav a.pk-app__glink').forEach(function (a) {
+            a.classList.toggle('is-active', !!newActiveMap[cacheKey(a.getAttribute('href') || '')]);
+        });
+
+        if (pushState) {
+            try {
+                window.history.pushState({ pkSpa: 1, url: resolvedTarget.href }, '', resolvedTarget.href);
+            } catch (e) {}
+        }
+
+        return runPageScripts(pageScripts).then(function () {
+            if (resolvedTarget.hash) {
+                var targetEl = document.getElementById(resolvedTarget.hash.slice(1));
+                if (targetEl) {
+                    targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            } else {
+                window.scrollTo({ top: 0, behavior: 'auto' });
+            }
+            setTimeout(prefetchGroup, 60);
+        });
+    }
+
+    function navigateSpa(targetUrl, pushState) {
+        var resolved = new URL(targetUrl, window.location.href);
+        var targetKey = cacheKey(resolved.href);
+        var currentKey = cacheKey(window.location.href);
+
+        // Same page with hash jump (e.g. Support button inside Settings & Help)
+        if (targetKey === currentKey && resolved.hash) {
+            if (typeof window.pkQuickPopClose === 'function') window.pkQuickPopClose();
+            var hEl = document.getElementById(resolved.hash.slice(1));
+            if (hEl) hEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            return Promise.resolve();
+        }
+
+        var seq = ++navSeq;
+        var cached = htmlCache.get(targetKey);
+        var isFresh = cached && (Date.now() - cached.ts) < CACHE_TTL_MS;
+        if (!isFresh) {
+            wrap.classList.add('is-spa-busy');
+            setBar(68, true);
+        }
+
+        return fetchPageHtml(resolved.href, false)
+            .then(function (entry) {
+                if (seq !== navSeq) return;
+                setBar(100, true);
+                return mountSpaEntry(entry, resolved.href, pushState);
+            })
+            .catch(function () {
+                if (seq === navSeq) window.location.assign(resolved.href);
+            })
+            .finally(function () {
+                if (seq === navSeq) {
+                    wrap.classList.remove('is-spa-busy');
+                    setTimeout(function () { setBar(0, false); }, 140);
+                }
+            });
+    }
+
+    // Warm cache immediately on hover/touch for 0ms instant navigation
+    ['pointerenter', 'touchstart'].forEach(function (evName) {
+        document.addEventListener(evName, function (e) {
+            var a = e.target && e.target.closest ? e.target.closest('#pkQuickPop a[href], #pkAppWrap a[href], #pkAppSide a[href], #pkAppProfileMenu a[href], .bc-float-services a[href]') : null;
+            if (!a || a.hasAttribute('data-pk-spa-go') || a.hasAttribute('data-pk-logout') || a.hasAttribute('download')) return;
+            var h = a.getAttribute('href');
+            if (!isEligibleHref(h)) return;
+            var abs = new URL(h, window.location.href).href;
+            if (cacheKey(abs) === cacheKey(window.location.href)) return;
+            fetchPageHtml(abs, true).catch(function () {});
+        }, { capture: true, passive: true });
+    });
+
+    // Intercept clicks inside footer pop-up, Dashboard/Hub icons & cards, sidebar, profile menu, and float shortcuts
+    document.addEventListener('click', function (e) {
+        if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        var link = e.target && e.target.closest ? e.target.closest('#pkQuickPop a[href], #pkAppWrap a[href], #pkAppSide a[href], #pkAppProfileMenu a[href], #pkAppNoticeMenu a[href], .bc-float-services a[href]') : null;
+        if (!link) return;
+        if (link.hasAttribute('data-pk-spa-go') || link.hasAttribute('data-pk-logout') || link.hasAttribute('download') || link.hasAttribute('data-bs-toggle') || link.hasAttribute('onclick')) return;
+        if ((link.getAttribute('target') || '').toLowerCase() === '_blank') return;
+        var href = link.getAttribute('href');
+        if (!isEligibleHref(href)) return;
+        e.preventDefault();
+        navigateSpa(href, true);
+    });
+
+    // Clear stale cache after POST mutations / form submissions
+    document.addEventListener('submit', function (e) {
+        var form = e.target;
+        if (form && ((form.getAttribute('method') || 'get').toLowerCase()) === 'post') {
+            htmlCache.clear();
+        }
+    });
+
+    window.addEventListener('popstate', function (e) {
+        if (e.state && e.state.view && document.querySelector('[data-pk-spa-root="printhub"]')) return;
+        if (e.state && e.state.pkSpa && e.state.url && isEligibleHref(e.state.url)) {
+            navigateSpa(e.state.url, false);
+        }
+    });
+
+    if (!window.history.state && !document.querySelector('[data-pk-spa-root="printhub"]')) {
+        try {
+            window.history.replaceState({ pkSpa: 1, url: window.location.href }, '', window.location.href);
+        } catch (e) {}
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () { setTimeout(prefetchGroup, 80); });
+    } else {
+        setTimeout(prefetchGroup, 80);
+    }
+})();
+</script>
+<?php endif; ?>
 </body>
 </html>
         <?php
