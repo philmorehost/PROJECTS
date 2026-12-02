@@ -195,6 +195,7 @@ final class Database
             } catch (\Throwable) {
                 // Column already exists
             }
+            self::ensureProviderMysql($conn);
         }
 
         // Seed ISO countries if empty
@@ -417,6 +418,141 @@ final class Database
         foreach (self::securityPostgresDdls() as $sql) {
             $conn->exec($sql);
         }
+        foreach (self::providerPostgresDdls() as $sql) {
+            $conn->exec($sql);
+        }
+        self::ensureProviderPostgres($conn);
+    }
+
+    /**
+     * Additive provider-rail schema for existing MySQL installations.
+     *
+     * Everything is `IF NOT EXISTS`/column-checked, so re-running is safe and no
+     * existing direct invoice, address or fee history is rewritten.
+     */
+    private static function ensureProviderMysql(PDO $conn): void
+    {
+        $tables = ['provider_accounts', 'provider_payment_attempts', 'provider_payment_events', 'merchant_outbox'];
+        $all = self::splitStatements((string) file_get_contents(BP_ROOT . '/database/schema.sql'));
+        $wanted = [];
+        foreach ($all as $sql) {
+            foreach ($tables as $table) {
+                if (preg_match('/^CREATE TABLE IF NOT EXISTS `' . $table . '`/i', $sql)) {
+                    $wanted[$table] = $sql;
+                }
+            }
+        }
+        if (count($wanted) !== count($tables)) {
+            throw new RuntimeException('Provider database schema is incomplete.');
+        }
+        foreach ($tables as $table) {
+            $conn->exec($wanted[$table]);
+        }
+        // Existing invoices default to the direct rail; provider columns are additive.
+        $columns = [
+            'rail'                => "VARCHAR(24) NOT NULL DEFAULT 'direct'",
+            'provider'            => 'VARCHAR(24) NULL',
+            'provider_account_id' => 'BIGINT NULL',
+            'idempotency_key'     => 'VARCHAR(120) NULL',
+        ];
+        foreach ($columns as $column => $definition) {
+            if (!$conn->query("SHOW COLUMNS FROM `invoices` LIKE '" . $column . "'")->fetch()) {
+                $conn->exec('ALTER TABLE `invoices` ADD COLUMN `' . $column . '` ' . $definition);
+            }
+        }
+        if (!$conn->query("SHOW INDEX FROM `invoices` WHERE Key_name = 'uniq_invoice_idem'")->fetch()) {
+            $conn->exec('ALTER TABLE `invoices` ADD UNIQUE KEY `uniq_invoice_idem` (`user_id`, `idempotency_key`)');
+        }
+    }
+
+    private static function ensureProviderPostgres(PDO $conn): void
+    {
+        $conn->exec("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS rail VARCHAR(24) NOT NULL DEFAULT 'direct'");
+        $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS provider VARCHAR(24) NULL');
+        $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS provider_account_id BIGINT NULL');
+        $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(120) NULL');
+        try {
+            $conn->exec('CREATE UNIQUE INDEX IF NOT EXISTS uniq_invoice_idem ON invoices (user_id, idempotency_key)');
+        } catch (\Throwable) {
+            // Index already exists under a different name.
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function providerPostgresDdls(): array
+    {
+        return [
+            "CREATE TABLE IF NOT EXISTS provider_accounts (
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                provider VARCHAR(24) NOT NULL DEFAULT 'nowpayments',
+                ownership VARCHAR(24) NOT NULL DEFAULT 'merchant_owned',
+                status VARCHAR(24) NOT NULL DEFAULT 'unconfigured',
+                credential_sealed TEXT NULL,
+                ipn_sealed TEXT NULL,
+                payout_address VARCHAR(255) NULL,
+                allowed_assets VARCHAR(191) NOT NULL DEFAULT 'BTC,USDT-TRC20',
+                health VARCHAR(24) NOT NULL DEFAULT 'unknown',
+                last_error VARCHAR(500) NULL,
+                last_checked_at TIMESTAMP NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (provider, user_id)
+            )",
+            "CREATE TABLE IF NOT EXISTS provider_payment_attempts (
+                id BIGSERIAL PRIMARY KEY,
+                invoice_id BIGINT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+                account_id BIGINT NOT NULL REFERENCES provider_accounts(id) ON DELETE CASCADE,
+                provider VARCHAR(24) NOT NULL DEFAULT 'nowpayments',
+                provider_payment_id VARCHAR(64) NULL,
+                provider_invoice_ref VARCHAR(120) NULL,
+                state VARCHAR(24) NOT NULL DEFAULT 'pending',
+                pay_address VARCHAR(255) NULL,
+                payin_extra_id VARCHAR(191) NULL,
+                pay_amount DECIMAL(28,12) NULL,
+                pay_currency VARCHAR(24) NULL,
+                network VARCHAR(32) NULL,
+                price_amount DECIMAL(18,2) NOT NULL,
+                price_currency VARCHAR(8) NOT NULL DEFAULT 'USD',
+                quoted_rate DECIMAL(28,12) NULL,
+                provider_status VARCHAR(24) NULL,
+                response_digest CHAR(64) NULL,
+                last_error VARCHAR(500) NULL,
+                quote_expires_at TIMESTAMP NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (provider, account_id, provider_payment_id)
+            )",
+            "CREATE TABLE IF NOT EXISTS provider_payment_events (
+                id BIGSERIAL PRIMARY KEY,
+                attempt_id BIGINT NOT NULL REFERENCES provider_payment_attempts(id) ON DELETE CASCADE,
+                provider VARCHAR(24) NOT NULL DEFAULT 'nowpayments',
+                provider_payment_id VARCHAR(64) NOT NULL,
+                event_key CHAR(64) NOT NULL UNIQUE,
+                provider_status VARCHAR(24) NOT NULL,
+                payload_digest CHAR(64) NOT NULL,
+                payload TEXT NULL,
+                verified BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )",
+            "CREATE TABLE IF NOT EXISTS merchant_outbox (
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                invoice_id BIGINT NULL,
+                event VARCHAR(64) NOT NULL,
+                target_url TEXT NULL,
+                payload TEXT NOT NULL,
+                signature VARCHAR(191) NULL,
+                status VARCHAR(24) NOT NULL DEFAULT 'queued',
+                attempts INT NOT NULL DEFAULT 0,
+                next_attempt_at TIMESTAMP NULL,
+                last_error VARCHAR(500) NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )",
+        ];
     }
 
     /**

@@ -65,6 +65,14 @@ final class Settings
             'mail_from_name'              => 'BlockPayne Security',
             'admin_alert_email'           => '',
             'maintenance_mode'            => '0',
+
+            // Processed provider rail (NOWPayments) — off until an operator turns it on
+            // for an approved account, and only ever in a pilot allowlist.
+            'direct_new_invoices'         => '1',
+            'nowpayments_new_invoices'    => '0',
+            'provider_account_model'      => 'merchant_owned', // merchant_owned | operator_owned
+            'provider_pilot_allowlist'    => '',
+            'nowpayments_new_invoice_asset' => 'BTC,USDT-TRC20',
         ];
     }
 

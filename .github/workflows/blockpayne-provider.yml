@@ -1,0 +1,49 @@
+name: BLOCKPAYNE provider rail
+
+on:
+  push:
+    paths:
+      - 'BLOCKPAYNE/**'
+      - 'docs/BLOCKPAYNE-*.md'
+      - '.github/workflows/blockpayne-provider.yml'
+  pull_request:
+    paths:
+      - 'BLOCKPAYNE/**'
+      - 'docs/BLOCKPAYNE-*.md'
+      - '.github/workflows/blockpayne-provider.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Provider fixtures, upgrade and view
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: BLOCKPAYNE
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install the php-wasm / PGlite harness
+        run: npm install --no-audit --no-fund
+
+      - name: Lint PHP and JavaScript
+        run: npm run lint
+
+      - name: Provider fixtures
+        run: node tests/support/phpwasm-test.mjs tests/provider-fixtures.php
+
+      - name: Provider checkout view
+        run: node tests/support/phpwasm-test.mjs tests/provider-checkout-view.php
+
+      - name: Provider schema upgrade on an existing install
+        run: node tests/support/phpwasm-test.mjs tests/provider-upgrade.php
+
+      - name: Direct-rail regression (all suites)
+        run: npm test

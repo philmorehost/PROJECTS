@@ -183,6 +183,9 @@ final class SecurityController
             'admin_btc_address', 'admin_ltc_address', 'admin_bch_address', 'admin_usdt_trc20_address', 'admin_eth_address',
             'payhub_enabled', 'payhub_base_url', 'payhub_public_key', 'payhub_secret_key',
             'mail_from_address', 'admin_alert_email', 'maintenance_mode', 'kyc_enabled',
+            // Processed provider rail: global new-invoice switch, account model and pilot list.
+            'direct_new_invoices', 'nowpayments_new_invoices', 'provider_account_model',
+            'provider_pilot_allowlist',
         ];
 
         $toSave = [];
@@ -207,6 +210,28 @@ final class SecurityController
         }
         if (isset($toSave['kyc_enabled'])) {
             $toSave['kyc_enabled'] = !empty($toSave['kyc_enabled']) ? '1' : '0';
+        }
+        foreach (['direct_new_invoices', 'nowpayments_new_invoices'] as $switchKey) {
+            if (isset($toSave[$switchKey])) {
+                $toSave[$switchKey] = !empty($toSave[$switchKey]) ? '1' : '0';
+            }
+        }
+        if (isset($toSave['provider_account_model'])
+            && !in_array($toSave['provider_account_model'], ['merchant_owned', 'operator_owned'], true)) {
+            return ['ok' => false, 'error' => 'Choose merchant_owned or operator_owned as the provider account model.'];
+        }
+        if (isset($toSave['provider_pilot_allowlist'])) {
+            $ids = [];
+            foreach (preg_split('/[\s,]+/', $toSave['provider_pilot_allowlist']) ?: [] as $entry) {
+                if ($entry === '') {
+                    continue;
+                }
+                if (!ctype_digit($entry)) {
+                    return ['ok' => false, 'error' => 'The pilot allowlist accepts numeric merchant IDs only.'];
+                }
+                $ids[(int) $entry] = true;
+            }
+            $toSave['provider_pilot_allowlist'] = implode(',', array_keys($ids));
         }
         if (isset($toSave['mail_from_address']) && !filter_var($toSave['mail_from_address'], FILTER_VALIDATE_EMAIL)) {
             return ['ok' => false, 'error' => 'Enter a valid sender email for security codes.'];
