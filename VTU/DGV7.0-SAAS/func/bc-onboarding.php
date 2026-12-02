@@ -102,9 +102,13 @@ if (!function_exists('bc_web_next_onboarding_url')) {
             return '/web/SecurityPIN.php';
         }
         if ($f['security_quest_required_web']) {
-            $cookie_ans = (string)($_COOKIE['security_answer'] ?? '');
-            $user_ans = (string)($user['security_answer'] ?? '');
-            if (!$f['security_quest_set'] || $cookie_ans === '' || $cookie_ans !== $user_ans) {
+            $cookie_ans = strtolower(trim((string)($_COOKIE['security_answer'] ?? '')));
+            $user_ans = strtolower(trim((string)($user['security_answer'] ?? '')));
+            $sess_ok = !empty($_SESSION['bc_security_quest_verified_user'])
+                && (int)($_SESSION['bc_security_quest_verified_vid'] ?? 0) === (int)($user['vendor_id'] ?? $vendor_id)
+                && (string)$_SESSION['bc_security_quest_verified_user'] === (string)($user['username'] ?? '')
+                && function_exists('bc_verify_security_answer') && $user_ans !== '' && bc_verify_security_answer($user_ans);
+            if (!$f['security_quest_set'] || (!$sess_ok && ($cookie_ans === '' || $cookie_ans !== $user_ans))) {
                 return '/web/SecurityQuest.php';
             }
         }
