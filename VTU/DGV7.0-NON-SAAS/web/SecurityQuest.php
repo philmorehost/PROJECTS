@@ -57,6 +57,12 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                     $next_url = function_exists('bc_web_next_onboarding_url')
                         ? bc_web_next_onboarding_url($connection_server, $get_logged_user_details, (int)$get_logged_user_details["vendor_id"])
                         : '/web/Dashboard.php';
+                    if (!$next_url || stripos($next_url, 'SecurityQuest.php') !== false) {
+                        $next_url = '/web/Dashboard.php';
+                    }
+                    if (session_status() === PHP_SESSION_ACTIVE) {
+                        @session_write_close();
+                    }
                     header("Location: " . $next_url);
                     exit();
                 }else{
@@ -132,6 +138,28 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         header("Location: ".$_SERVER["REQUEST_URI"]);
         exit();
     }
+
+    $sq_db_ans = strtolower(trim((string)($get_logged_user_details["security_answer"] ?? '')));
+    $sq_cookie_ans = strtolower(trim((string)($_COOKIE["security_answer"] ?? '')));
+    $sq_sess_ok = !empty($_SESSION['bc_security_quest_verified_user'])
+        && (int)($_SESSION['bc_security_quest_verified_vid'] ?? 0) === (int)$get_logged_user_details["vendor_id"]
+        && (string)$_SESSION['bc_security_quest_verified_user'] === (string)$get_logged_user_details["username"]
+        && function_exists('bc_verify_security_answer') && $sq_db_ans !== '' && bc_verify_security_answer($sq_db_ans);
+    $sq_verified = $sq_db_ans !== '' && (($sq_cookie_ans !== '' && hash_equals($sq_db_ans, $sq_cookie_ans)) || $sq_sess_ok);
+
+    if ($sq_verified && !isset($_SESSION["reset-security-detail"])) {
+        $next_url = function_exists('bc_web_next_onboarding_url')
+            ? bc_web_next_onboarding_url($connection_server, $get_logged_user_details, (int)$get_logged_user_details["vendor_id"])
+            : '/web/Dashboard.php';
+        if (!$next_url || stripos($next_url, 'SecurityQuest.php') !== false) {
+            $next_url = '/web/Dashboard.php';
+        }
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+        header("Location: " . $next_url);
+        exit();
+    }
 ?>
 <?php
 // Plate app shell: one shared chrome for the signed-in console.
@@ -154,13 +182,6 @@ bc_app_head("Security Question | " . ($get_all_site_details["site_title"]));
                 </div>
 
                 <?php
-                $sq_db_ans = strtolower(trim((string)($get_logged_user_details["security_answer"] ?? '')));
-                $sq_cookie_ans = strtolower(trim((string)($_COOKIE["security_answer"] ?? '')));
-                $sq_sess_ok = !empty($_SESSION['bc_security_quest_verified_user'])
-                    && (int)($_SESSION['bc_security_quest_verified_vid'] ?? 0) === (int)$get_logged_user_details["vendor_id"]
-                    && (string)$_SESSION['bc_security_quest_verified_user'] === (string)$get_logged_user_details["username"]
-                    && function_exists('bc_verify_security_answer') && $sq_db_ans !== '' && bc_verify_security_answer($sq_db_ans);
-                $sq_verified = $sq_db_ans !== '' && (($sq_cookie_ans !== '' && hash_equals($sq_db_ans, $sq_cookie_ans)) || $sq_sess_ok);
                 if(!$sq_verified){ ?>
                     <?php if(!isset($_SESSION["reset-security-detail"])){ ?>
                         <?php if(empty(trim((string)($get_logged_user_details["security_quest"] ?? ''))) || empty($sq_db_ans) || (strlen($sq_db_ans) < 3) || (strlen($sq_db_ans) > 20)){ ?>
