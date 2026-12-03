@@ -176,7 +176,10 @@ $stepupSetupUrl = (($user['role'] ?? '') === 'admin')
         return true;
     }
 
-    document.addEventListener('submit', function (e) {
+    window.__phStepupActiveHandler = function (e) {
+        if (!document.documentElement.contains(modal)) {
+            return;
+        }
         var form = e.target;
         var submitter = e.submitter || null;
         if (!formNeedsModalStepup(form, submitter)) {
@@ -201,7 +204,16 @@ $stepupSetupUrl = (($user['role'] ?? '') === 'admin')
         setTimeout(function () {
             (pinInput.value ? codeInput : pinInput).focus();
         }, 40);
-    }, true);
+    };
+
+    if (!window.__phStepupGlobalSubmitBound) {
+        window.__phStepupGlobalSubmitBound = true;
+        document.addEventListener('submit', function (e) {
+            if (typeof window.__phStepupActiveHandler === 'function') {
+                window.__phStepupActiveHandler(e);
+            }
+        }, true);
+    }
 
     sendOtpBtn.addEventListener('click', async function () {
         sendOtpBtn.disabled = true;
@@ -278,6 +290,9 @@ $stepupSetupUrl = (($user['role'] ?? '') === 'admin')
         }
 
         form.setAttribute('data-stepup-bypassed', '1');
+        if (window.PayHubInstantNav && typeof window.PayHubInstantNav.clearCache === 'function') {
+            window.PayHubInstantNav.clearCache();
+        }
         closeModal();
         HTMLFormElement.prototype.submit.call(form);
     }

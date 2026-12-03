@@ -12,14 +12,17 @@ $db = Database::connect();
 require_once __DIR__.'/../includes/webhook-retry.php';
 
 // Reserve and commit a single transaction-wide retry BEFORE opening HTTP.
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'retry') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['action'] ?? '', ['retry', 'retry_503'], true)) {
     if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
         $error_msg = 'Invalid security token. Refresh the page and try again.';
     } elseif (!function_exists('curl_init')) {
         $error_msg = 'PHP cURL is unavailable; no retry was claimed or sent.';
     } else {
         try {
-            $claim = payhub_claim_webhook_retry($db, (int)($_POST['log_id'] ?? 0), ($_POST['confirm_reconciled'] ?? '') === '1');
+            $is503Redelivery = ($_POST['action'] ?? '') === 'retry_503';
+            $claim = $is503Redelivery
+                ? payhub_claim_503_webhook_redelivery($db, (int)($_POST['log_id'] ?? 0), ($_POST['confirm_reconciled'] ?? '') === '1')
+                : payhub_claim_webhook_retry($db, (int)($_POST['log_id'] ?? 0), ($_POST['confirm_reconciled'] ?? '') === '1');
             $delivery = $claim['delivery'];
             $payload = (string)$delivery['payload'];
             $signature = payhub_merchant_webhook_signature($payload, $delivery, $delivery['is_test'] ?? null);
@@ -142,7 +145,14 @@ include '../includes/dashboard-head.php';
                                         ?>
                                     </td>
                                     <td class="px-4 sm:px-6 py-4">
-                                        <?php if ($retrySchemaReady && ($l['status'] ?? '') === 'failed' && !isset($retryStates[$l['transaction_id']])): ?>
+                                        <?php
+                                        $txClaimState = $retryStates[$l['transaction_id']] ?? null;
+                                        $can503Redeliver = $retrySchemaReady
+                                            && ($l['status'] ?? '') === 'failed'
+                                            && $txClaimState === 'unknown'
+                                            && strpos(trim((string)($l['response'] ?? '')), 'HTTP 503') === 0;
+                                        ?>
+                                        <?php if ($retrySchemaReady && ($l['status'] ?? '') === 'failed' && $txClaimState === null): ?>
                                         <form method="POST" class="inline">
                                             <label class="block text-xs text-slate-600 mb-2"><input type="checkbox" name="confirm_reconciled" value="1" required> Independently checked: merchant has not credited this payment; authorize one retry.</label>
                                             <input type="hidden" name="action" value="retry">
@@ -152,8 +162,18 @@ include '../includes/dashboard-head.php';
                                                 <i data-lucide="refresh-ccw" class="w-4 h-4"></i>
                                             </button>
                                         </form>
+                                        <?php elseif ($can503Redeliver): ?>
+                                        <form method="POST" class="inline">
+                                            <label class="block text-xs text-amber-700 mb-2"><input type="checkbox" name="confirm_reconciled" value="1" required> Merchant endpoint returned HTTP 503 (uncredited hold). Confirm merchant wallet is uncredited and re-send.</label>
+                                            <input type="hidden" name="action" value="retry_503">
+                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                            <input type="hidden" name="log_id" value="<?php echo (int)$l['id']; ?>">
+                                            <button type="submit" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 text-xs font-semibold" title="Re-send HTTP 503 Delivery">
+                                                <i data-lucide="refresh-ccw" class="w-3.5 h-3.5"></i> Retry 503
+                                            </button>
+                                        </form>
                                         <?php else: ?>
-                                            <span class="text-xs text-slate-500"><?php echo isset($retryStates[$l['transaction_id']]) ? (($retryStates[$l['transaction_id']] === 'succeeded') ? 'Delivery acknowledged; blocked from replay' : 'Delivery claimed; reconciliation required') : 'No retry'; ?></span>
+                                            <span class="text-xs text-slate-500"><?php echo $txClaimState !== null ? (($txClaimState === 'succeeded') ? 'Delivery acknowledged; blocked from replay' : 'Delivery claimed; reconciliation required') : 'No retry'; ?></span>
                                         <?php endif; ?>
                                     </td>
                                 </tr>

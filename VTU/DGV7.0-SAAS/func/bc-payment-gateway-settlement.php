@@ -448,6 +448,10 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
                 KEY idx_upc_ref (reference),
                 KEY idx_upc_vendor (vendor_id)
             ) ENGINE=InnoDB",
+            "CREATE TABLE IF NOT EXISTS sas_super_admin_options (
+                option_name VARCHAR(225) NOT NULL,
+                option_value LONGTEXT NULL
+            ) ENGINE=InnoDB",
         ];
         foreach ($ddls as $sql) {
             if (@mysqli_query($db, $sql) === false) {
@@ -507,6 +511,10 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
                     }
                 }
             }
+        }
+        require_once __DIR__ . '/bc-payhub-deposits.php';
+        if (function_exists('bc_ph_ensure_deposit_schema')) {
+            bc_ph_ensure_deposit_schema($db);
         }
         $pg_schema_ready[$db_id] = true;
         return true;
@@ -869,7 +877,7 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
         $ref_esc = mysqli_real_escape_string($db, $ref);
         $vid_clause = $vendor_id > 0 ? " AND vendor_id='" . (int)$vendor_id . "'" : "";
 
-        $q = mysqli_query($db, "SELECT * FROM sas_secure_payment_intents WHERE reference='$ref_esc'$vid_clause LIMIT 1");
+        $q = mysqli_query($db, "SELECT * FROM sas_secure_payment_intents WHERE (reference='$ref_esc' OR provider_reference='$ref_esc')$vid_clause LIMIT 1");
         if ($q && mysqli_num_rows($q) === 1) {
             return mysqli_fetch_assoc($q);
         }
@@ -1648,12 +1656,16 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
     function bc_pg_payhub_base_url($db)
     {
         if ($db instanceof mysqli) {
-            $q = @mysqli_query($db, "SELECT option_value FROM sas_super_admin_options WHERE option_name='payhub_base_url' LIMIT 1");
-            if ($q && ($r = mysqli_fetch_assoc($q))) {
-                $val = trim((string)($r['option_value'] ?? ''));
-                if ($val !== '') {
-                    return rtrim($val, '/') . '/';
+            try {
+                $q = @mysqli_query($db, "SELECT option_value FROM sas_super_admin_options WHERE option_name='payhub_base_url' LIMIT 1");
+                if ($q && ($r = mysqli_fetch_assoc($q))) {
+                    $val = trim((string)($r['option_value'] ?? ''));
+                    if ($val !== '') {
+                        return rtrim($val, '/') . '/';
+                    }
                 }
+            } catch (Throwable $e) {
+                // Fall back to canonical PayHub URL when options table is absent.
             }
         }
         return 'https://merchant.payhub.com.ng/';
@@ -1719,7 +1731,8 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
         if ($vid <= 0 || $reference === '') {
             return ['ok' => false, 'code' => 'INVALID_REFERENCE', 'message' => 'Invalid payment reference.'];
         }
-        $intent = ($db instanceof mysqli) ? bc_pg_lookup_intent($db, $reference, $vid) : null;
+        $intent = (is_array($extra['intent'] ?? null) ? $extra['intent'] : null)
+            ?: (($db instanceof mysqli) ? bc_pg_lookup_intent($db, $reference, $vid) : null);
         $is_vendor = !empty($extra['is_vendor']) || (is_array($intent) && (($intent['target'] ?? 'user') === 'vendor'));
         if ($is_vendor) {
             $cfg = bc_pg_platform_gateway_config($db, $provider, false);
@@ -1856,6 +1869,9 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
                 $ph_intent = bc_pg_lookup_intent($db, $verify_ref, $vid);
                 if ($ph_intent && !empty($ph_intent['credit_amount'])) {
                     $intent = $ph_intent;
+                } elseif (!empty($meta['checkout_reference'])) {
+                    $chk_intent = bc_pg_lookup_intent($db, (string)$meta['checkout_reference'], $vid);
+                    if ($chk_intent) $intent = $chk_intent;
                 } elseif (!empty($meta['local_reference'])) {
                     $loc_intent = bc_pg_lookup_intent($db, (string)$meta['local_reference'], $vid);
                     if ($loc_intent) $intent = $loc_intent;
@@ -3190,10 +3206,6 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
 
         $data = is_array($payload['data'] ?? null) ? $payload['data'] : $payload;
         $receiving_acct = trim((string)($data['receiving_account_number'] ?? ($payload['receiving_account_number'] ?? '')));
-        if ($receiving_acct !== '') {
-            // DVA deposit: always route to strict bc_ph_endpoint($target_scope).
-            return false;
-        }
 
         $meta = is_array($data['metadata'] ?? null) ? $data['metadata'] : [];
         $ref = bc_pg_sanitize_reference((string)($data['reference'] ?? ($payload['reference'] ?? '')));
@@ -3201,15 +3213,45 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
         $meta_local_ref = bc_pg_sanitize_reference((string)($meta['local_reference'] ?? ''));
         if ($ref === '' && $meta_checkout_ref === '' && $meta_local_ref === '') return false;
 
+        // Standing virtual accounts in sas_user_banks / sas_vendor_banks ALWAYS route to strict bc_ph_endpoint().
+        // Only Hosted Checkout bank-transfer VAs (created per checkout by PayHub initialize.php with checkout_reference
+        // and NOT bound as a standing DVA, AND backed by an authoritative server-created sas_secure_payment_intents row)
+        // are settled here.
+        if ($receiving_acct !== '') {
+            if ($meta_checkout_ref === '' && $meta_local_ref === '') {
+                return false;
+            }
+            if (!($db instanceof mysqli)) {
+                return false;
+            }
+        }
+
         $meta_target = trim((string)($meta['target'] ?? ''));
         $is_checkout_payload = ($meta_target === $target_scope)
             || ($target_scope === 'user' && $meta_target === '' && ($meta_local_ref !== '' || $meta_checkout_ref !== '' || (is_array($data['source'] ?? null) && (($data['source']['source'] ?? '') === 'checkout'))));
 
         bc_pg_ensure_tables($db);
+        if ($receiving_acct !== '' && ($db instanceof mysqli)) {
+            $acct_esc = mysqli_real_escape_string($db, $receiving_acct);
+            foreach (['sas_user_banks', 'sas_vendor_banks'] as $b_tbl) {
+                $bq = @mysqli_query($db, "SELECT 1 FROM `$b_tbl` WHERE account_number='$acct_esc' AND status='1' AND LOWER(TRIM(gateway_name))='payhub' LIMIT 1");
+                if ($bq instanceof mysqli_result) {
+                    $has_standing = mysqli_num_rows($bq) > 0;
+                    mysqli_free_result($bq);
+                    if ($has_standing) {
+                        return false;
+                    }
+                }
+            }
+        }
         $host_vid = ($target_scope === 'user' && function_exists('resolveVendorID')) ? (int)resolveVendorID() : 0;
         $intent = ($ref !== '' ? bc_pg_lookup_intent($db, $ref, $host_vid > 0 ? $host_vid : 0) : null)
             ?: ($meta_checkout_ref !== '' ? bc_pg_lookup_intent($db, $meta_checkout_ref, $host_vid > 0 ? $host_vid : 0) : null)
             ?: ($meta_local_ref !== '' ? bc_pg_lookup_intent($db, $meta_local_ref, $host_vid > 0 ? $host_vid : 0) : null);
+
+        if ($receiving_acct !== '' && !$intent) {
+            return false;
+        }
 
         if ($intent && (($intent['target'] ?? 'user') !== $target_scope)) {
             return false;
@@ -3288,7 +3330,10 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
         }
 
         $verify_ref = $ref !== '' ? $ref : $meta_checkout_ref;
-        $verified = bc_pg_verify_with_provider($db, $vid, 'payhub', $verify_ref, ['is_vendor' => ($target_scope === 'vendor')]);
+        $verified = bc_pg_verify_with_provider($db, $vid, 'payhub', $verify_ref, [
+            'is_vendor' => ($target_scope === 'vendor'),
+            'intent' => $intent,
+        ]);
         if (empty($verified['ok'])) {
             bc_pg_emit_webhook_json(200, ['status' => 'ignored', 'code' => $verified['code'] ?? 'VERIFY_FAILED', 'message' => $verified['message'] ?? 'Verification skipped']);
             return true;

@@ -228,6 +228,7 @@ if ($pending_user_id) {
         body { font-family: 'Inter', sans-serif; }
     </style>
     <script defer src="assets/js/upload-shield.js"></script>
+    <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js"></script>
 </head>
 <body class="min-h-screen bg-slate-50 flex items-center justify-center p-4 font-sans">
     <div class="max-w-md w-full">

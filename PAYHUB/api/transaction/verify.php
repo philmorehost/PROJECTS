@@ -4,14 +4,28 @@ require_once '../../includes/functions.php';
 
 header('Content-Type: application/json');
 
-$apiAuth = authenticate_merchant_api_request(['allow_unverified_live' => true]);
+$apiAuth = authenticate_merchant_api_request([
+    'allow_unverified_live' => true,
+    'allow_security_setup_pending' => true,
+]);
 $user = $apiAuth['user'];
 $sk = $apiAuth['secret_key'];
 $is_test_key = $apiAuth['is_test'];
 $db = Database::connect();
 
-// Extract reference from URL (assuming rewrite or simple query)
+// Extract reference from URL (rewrite query param, PATH_INFO, or /api/transaction/verify/{ref} URI fallback)
 $ref = trim((string)($_GET['reference'] ?? ''));
+if ($ref === '') {
+    $pathCandidate = (string)($_SERVER['PATH_INFO'] ?? '');
+    if ($pathCandidate !== '') {
+        $ref = trim(rawurldecode(ltrim($pathCandidate, '/')));
+    } elseif (!empty($_SERVER['REQUEST_URI'])) {
+        $reqPath = (string)parse_url((string)$_SERVER['REQUEST_URI'], PHP_URL_PATH);
+        if (preg_match('~/api/transaction/verify(?:\.php)?/([^/?#]+)\z~i', $reqPath, $m)) {
+            $ref = trim(rawurldecode($m[1]));
+        }
+    }
+}
 
 if ($ref === '') {
     http_response_code(400);

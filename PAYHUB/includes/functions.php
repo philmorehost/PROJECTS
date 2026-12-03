@@ -3094,6 +3094,7 @@ function verify_admin_stepup(array $adminUser, string $pin, ?string $totpCode = 
 function authenticate_merchant_api_request(array $options = []): array {
     $requirePayoutApi = !empty($options['require_payout_api']);
     $allowUnverifiedLive = !empty($options['allow_unverified_live']);
+    $allowSecuritySetupPending = !empty($options['allow_security_setup_pending']);
     $ip = getClientIp();
 
     // 0. Automated IP / CIDR Pool / Computer Device Firewall check
@@ -3144,10 +3145,10 @@ function authenticate_merchant_api_request(array $options = []): array {
         }
     }
     if ($auth === '') {
-        $auth = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ''));
+        $auth = (string)($_SERVER['HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ($_SERVER['REDIRECT_REDIRECT_HTTP_AUTHORIZATION'] ?? '')));
     }
 
-    if (!preg_match('/^\s*Bearer\s+(sk_(live|test)_[A-Za-z0-9]{20,128})\s*$/', $auth, $matches)) {
+    if (!preg_match('/^\s*Bearer\s+(sk_(live|test)_[A-Za-z0-9_-]{8,200})\s*$/', $auth, $matches)) {
         security_rate_limit_record('api_auth_fail', $ip);
         log_security_event('api_invalid_key', 'Missing or malformed Merchant Bearer token from IP ' . $ip, 'warning');
         http_response_code(401);
@@ -3246,8 +3247,9 @@ function authenticate_merchant_api_request(array $options = []): array {
     // 6c. Admin-Forced Security PIN + 2FA Setup Gate:
     //     When forced by Admin and the merchant has NOT set up their Security PIN + Google Auth/Email OTP,
     //     their API stops working until they complete setup in the Merchant Security Center.
-    //     Once completed, their website's payment-receiving API works seamlessly with zero extra parameters.
-    if (merchant_security_setup_forced($merchant) && !has_completed_security_setup($merchant)) {
+    //     Read-only transaction verification (allow_security_setup_pending) remains available so downstream
+    //     merchant webhook receivers can always verify already-paid transactions without HTTP 503 holds.
+    if (!$allowSecuritySetupPending && merchant_security_setup_forced($merchant) && !has_completed_security_setup($merchant)) {
         http_response_code(403);
         echo json_encode([
             'status' => false,
@@ -3296,6 +3298,80 @@ function authenticate_merchant_api_request(array $options = []): array {
         'is_test' => $isTestKey,
         'secret_key' => $sk,
     ];
+}
+
+/**
+ * Audited admin-authorized re-delivery of a webhook that previously failed with HTTP 503
+ * (merchant hold / temporary unavailable — zero credit performed by VTU on 503).
+ * Leaves standard payhub_claim_webhook_retry() invariants untouched.
+ */
+function payhub_claim_503_webhook_redelivery(PDO $db, $logId, $reconciled): array {
+    if ($db->inTransaction()) {
+        throw new RuntimeException('Retry requires a separate database transaction.');
+    }
+    if ($reconciled !== true || !is_int($logId) || $logId < 1) {
+        throw new RuntimeException('Confirm independent reconciliation before requesting a 503 re-delivery.');
+    }
+    $engines = $db->query("SELECT TABLE_NAME, ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('transactions','users','webhook_logs','webhook_retry_claims')")->fetchAll(PDO::FETCH_KEY_PAIR);
+    foreach (['transactions', 'users', 'webhook_logs', 'webhook_retry_claims'] as $table) {
+        if (strtolower((string)($engines[$table] ?? '')) !== 'innodb') {
+            throw new RuntimeException('Retry schema is unavailable; apply and verify the required InnoDB migrations.');
+        }
+    }
+    if ((int)$db->query('SELECT @@autocommit')->fetchColumn() !== 1) {
+        throw new RuntimeException('Retry requires autocommit before claiming.');
+    }
+    $db->beginTransaction();
+    try {
+        $stmt = $db->prepare("SELECT w.id, w.transaction_id, w.status AS delivery_status, w.payload, w.response, w.attempt_count, w.last_attempt_at, t.reference, t.status AS transaction_status, t.is_test, u.webhook_url, u.secret_key, u.test_secret_key FROM webhook_logs w JOIN transactions t ON w.transaction_id=t.id JOIN users u ON t.user_id=u.id WHERE w.id=? FOR UPDATE");
+        $stmt->execute([$logId]);
+        $delivery = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$delivery || $delivery['transaction_status'] !== 'success' || $delivery['delivery_status'] !== 'failed') {
+            throw new RuntimeException('Only a linked failed HTTP 503 delivery for a successful payment can be re-sent.');
+        }
+        $ack = $db->prepare("SELECT id FROM webhook_logs WHERE transaction_id=? AND status='success' LIMIT 1");
+        $ack->execute([(int)$delivery['transaction_id']]);
+        if ($ack->fetchColumn() !== false) {
+            throw new RuntimeException('This payment already has an acknowledged delivery; do not replay it.');
+        }
+        $claimStmt = $db->prepare('SELECT log_id, state, http_code FROM webhook_retry_claims WHERE transaction_id=? FOR UPDATE');
+        $claimStmt->execute([(int)$delivery['transaction_id']]);
+        $existingClaim = $claimStmt->fetch(PDO::FETCH_ASSOC);
+        $respText = trim((string)($delivery['response'] ?? ''));
+        $is503 = ($existingClaim && (int)($existingClaim['http_code'] ?? 0) === 503) || strpos($respText, 'HTTP 503') === 0;
+        if (!$existingClaim || ($existingClaim['state'] ?? '') !== 'unknown' || !$is503) {
+            throw new RuntimeException('Only an HTTP 503 hold delivery in unknown state is eligible for 503 re-delivery.');
+        }
+        $payload = (string)$delivery['payload'];
+        $data = json_decode($payload, true);
+        if (!is_array($data) || ($data['data']['reference'] ?? null) !== $delivery['reference']) {
+            throw new RuntimeException('Stored payload does not match this transaction.');
+        }
+        $url = (string)$delivery['webhook_url'];
+        $parts = parse_url($url);
+        if (!$parts || strtolower($parts['scheme'] ?? '') !== 'https' || empty($parts['host']) || isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment'])) {
+            throw new RuntimeException('Retry requires a valid canonical HTTPS merchant endpoint.');
+        }
+        $signature = payhub_merchant_webhook_signature($payload, $delivery, $delivery['is_test'] ?? null);
+        if ($signature === '') {
+            throw new RuntimeException('Webhook signing refused: check mode-specific merchant key and payload domain.');
+        }
+        $token = bin2hex(random_bytes(32));
+        $reclaim = $db->prepare("UPDATE webhook_retry_claims SET log_id=?, claim_token=?, state='attempting', http_code=NULL, completed_at=NULL, endpoint_sha256=?, prior_response=?, prior_status=?, prior_attempt_count=?, prior_last_attempt_at=? WHERE transaction_id=? AND state='unknown'");
+        $reclaim->execute([$logId, $token, hash('sha256', $url), $delivery['response'], $delivery['delivery_status'], $delivery['attempt_count'], $delivery['last_attempt_at'], (int)$delivery['transaction_id']]);
+        if ($reclaim->rowCount() !== 1) {
+            throw new RuntimeException('Could not reserve 503 re-delivery claim.');
+        }
+        $updLog = $db->prepare('UPDATE webhook_logs SET attempt_count=COALESCE(attempt_count,0)+1, last_attempt_at=CURRENT_TIMESTAMP WHERE id=? AND transaction_id=?');
+        $updLog->execute([$logId, (int)$delivery['transaction_id']]);
+        $db->commit();
+        return ['delivery' => $delivery, 'token' => $token, 'signature' => $signature];
+    } catch (Throwable $e) {
+        if ($db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
 }
 
 /**

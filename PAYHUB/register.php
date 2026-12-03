@@ -160,6 +160,7 @@ $pending_email = htmlspecialchars($_SESSION['pending_registration']['email'] ?? 
         body { font-family: 'Inter', sans-serif; }
     </style>
     <script defer src="assets/js/upload-shield.js"></script>
+    <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js"></script>
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex">
     <!-- Left Side - Form -->

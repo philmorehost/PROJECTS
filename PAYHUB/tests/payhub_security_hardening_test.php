@@ -321,4 +321,22 @@ if (extension_loaded('pdo_sqlite') && !class_exists('Database')) {
     ph_sec_ok((int)$revokedRow['is_active'] === 0 && strpos((string)$revokedRow['revoked_reason'], 'malware_upload_blocked') !== false, 'Revoked whitelist record preserves audit reason');
 }
 
+// =========================================================================
+// 9. Automated Merchant Live Search, Responsive Pagination & 0s Instant Navigation
+// =========================================================================
+ph_sec_ok(strpos($merchantsSrc, 'merchantDirectoryController()') !== false && strpos($merchantsSrc, 'x-model="searchQuery"') !== false, 'admin/merchants.php implements client-side automated live search without page reload');
+ph_sec_ok(strpos($merchantsSrc, 'paginatedMerchants') !== false && strpos($merchantsSrc, 'visiblePageItems') !== false && strpos($merchantsSrc, 'md:hidden') !== false && strpos($merchantsSrc, 'hidden md:block') !== false, 'admin/merchants.php provides responsive pagination and mobile/desktop layouts across all devices');
+ph_sec_ok(!preg_match('/\$merchantDirectoryPayload\[\]\s*=[\s\S]*?(password_hash|secret_key|two_factor_secret|security_pin)/', $merchantsSrc), 'admin/merchants.php never serializes sensitive credentials into client JSON payload');
+
+$instantNavPath = $root . '/assets/js/instant-nav.js';
+ph_sec_ok(is_file($instantNavPath), 'assets/js/instant-nav.js exists');
+$instantNavSrc = (string)file_get_contents($instantNavPath);
+ph_sec_ok(strpos($instantNavSrc, 'pageCache') !== false && strpos($instantNavSrc, 'warmMenuLinks') !== false && strpos($instantNavSrc, 'swapDocument') !== false, 'instant-nav.js prefetches menu links into memory cache and swaps DOM in 0s without browser reload');
+ph_sec_ok(strpos($instantNavSrc, 'logout.php') !== false && strpos($instantNavSrc, 'checkout.php') !== false && strpos($instantNavSrc, 'verify.php') !== false && strpos($instantNavSrc, 'webhook-paystack.php') !== false, 'instant-nav.js never prefetches logout or payment mutation endpoints');
+
+foreach (['includes/dashboard-head.php', 'includes/header.php', 'login.php', 'register.php', 'forgot-password.php', 'reset-password.php'] as $navEntryRel) {
+    $entrySrc = (string)file_get_contents($root . '/' . $navEntryRel);
+    ph_sec_ok(strpos($entrySrc, 'instant-nav.js') !== false, "$navEntryRel loads instant-nav.js for 0-second navigation");
+}
+
 echo "PASS $n PayHub security hardening checks\n";

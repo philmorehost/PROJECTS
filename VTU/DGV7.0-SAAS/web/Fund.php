@@ -27,7 +27,7 @@ $enabled_gateways = bc_pg_list_enabled_gateways($connection_server, $vendor_id);
 $dva_available = false;
 $dva_error = '';
 try {
-    if (getenv('BC_PAYHUB_DEPOSITS_ENABLED') === '1') {
+    if (bc_ph_deposits_enabled($connection_server)) {
         if (!bc_kyc_approval_current($get_logged_user_details)) {
             throw new RuntimeException('Complete your current KYC approval before using virtual-account funding.');
         }

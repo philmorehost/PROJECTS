@@ -60,4 +60,5 @@ require_once __DIR__ . '/functions.php';
         });
     </script>
     <script defer src="<?php echo BASE_URL; ?>assets/js/upload-shield.js"></script>
+    <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js"></script>
 </head>
