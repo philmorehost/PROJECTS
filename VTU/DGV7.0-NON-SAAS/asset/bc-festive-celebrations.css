@@ -4171,5 +4171,697 @@
     }
 }
 
+/* ==========================================================================
+   BESPOKE GLOSSY 3D CULTURAL DESIGNS (10 GLOBAL FESTIVALS x 3 DESIGNS)
+   ========================================================================== */
+
+.bc-festive-stage.bc-festive--nigeria_independence,
+.bc-festive-stage.bc-festive--ramadan,
+.bc-festive-stage.bc-festive--eid_fitr,
+.bc-festive-stage.bc-festive--easter,
+.bc-festive-stage.bc-festive--africa_day,
+.bc-festive-stage.bc-festive--eid_adha,
+.bc-festive-stage.bc-festive--independence_midyear,
+.bc-festive-stage.bc-festive--diwali,
+.bc-festive-stage.bc-festive--thanksgiving,
+.bc-festive-stage.bc-festive--hanukkah {
+    --bcfx-bg: linear-gradient(145deg, #090d1a 0%, #111827 100%);
+    --bcfx-card: linear-gradient(155deg, rgba(255, 255, 255, 0.10) 0%, rgba(15, 23, 42, 0.78) 45%, rgba(8, 12, 24, 0.92) 100%);
+    --bcfx-border: rgba(255, 255, 255, 0.22);
+    --bcfx-accent: #10b981;
+    --bcfx-accent-2: #fbbf24;
+    --bcfx-title-grad: linear-gradient(95deg, #ffffff 0%, #34d399 48%, #fde68a 100%);
+    --bcfx-cta-grad: linear-gradient(135deg, #059669 0%, #10b981 52%, #fbbf24 100%);
+    --bcfx-cta-ink: #03150d;
+    --bcfx-glow-a: rgba(16, 185, 129, 0.28);
+    --bcfx-glow-b: rgba(255, 255, 255, 0.14);
+}
+
+/* 1. Nigeria Independence — Glossy Dark / White / Green 3D Aesthetic */
+.bc-festive-stage.bc-festive--nigeria_independence {
+    --bcfx-bg:
+        radial-gradient(circle at 14% 18%, rgba(255, 255, 255, 0.16) 0%, transparent 40%),
+        radial-gradient(circle at 84% 22%, rgba(16, 185, 129, 0.30) 0%, transparent 46%),
+        radial-gradient(circle at 52% 88%, rgba(0, 135, 81, 0.34) 0%, transparent 52%),
+        linear-gradient(145deg, #02120b 0%, #06301f 52%, #03140c 100%);
+    --bcfx-card: linear-gradient(155deg, rgba(255, 255, 255, 0.13) 0%, rgba(5, 39, 25, 0.78) 42%, rgba(2, 16, 10, 0.92) 100%);
+    --bcfx-border: rgba(255, 255, 255, 0.26);
+    --bcfx-accent: #008751;
+    --bcfx-accent-2: #ffffff;
+    --bcfx-title-grad: linear-gradient(95deg, #ffffff 0%, #6ee7b7 42%, #ffffff 74%, #fde68a 100%);
+    --bcfx-cta-grad: linear-gradient(135deg, #008751 0%, #10b981 55%, #f8fafc 100%);
+    --bcfx-cta-ink: #02180e;
+    --bcfx-glow-a: rgba(0, 135, 81, 0.34);
+    --bcfx-glow-b: rgba(255, 255, 255, 0.18);
+}
+
+/* 2. Ramadan Mubarak */
+.bc-festive-stage.bc-festive--ramadan {
+    --bcfx-bg:
+        radial-gradient(circle at 18% 20%, rgba(251, 191, 36, 0.18) 0%, transparent 44%),
+        radial-gradient(circle at 82% 24%, rgba(5, 150, 105, 0.28) 0%, transparent 46%),
+        linear-gradient(145deg, #03151d 0%, #07292a 52%, #0a1834 100%);
+    --bcfx-card: linear-gradient(155deg, rgba(255, 255, 255, 0.10) 0%, rgba(6, 44, 43, 0.80) 45%, rgba(6, 18, 36, 0.92) 100%);
+    --bcfx-border: rgba(251, 191, 36, 0.32);
+    --bcfx-accent: #059669;
+    --bcfx-accent-2: #fbbf24;
+    --bcfx-title-grad: linear-gradient(95deg, #fde68a 0%, #34d399 55%, #ffffff 100%);
+    --bcfx-cta-grad: linear-gradient(135deg, #059669 0%, #fbbf24 100%);
+    --bcfx-cta-ink: #041d17;
+    --bcfx-glow-a: rgba(5, 150, 105, 0.30);
+    --bcfx-glow-b: rgba(251, 191, 36, 0.20);
+}
+
+/* 3. Eid al-Fitr */
+.bc-festive-stage.bc-festive--eid_fitr {
+    --bcfx-bg:
+        radial-gradient(circle at 16% 20%, rgba(168, 85, 247, 0.24) 0%, transparent 44%),
+        radial-gradient(circle at 84% 24%, rgba(13, 148, 136, 0.30) 0%, transparent 48%),
+        linear-gradient(145deg, #051821 0%, #0d2b36 50%, #1c1033 100%);
+    --bcfx-card: linear-gradient(155deg, rgba(255, 255, 255, 0.11) 0%, rgba(13, 46, 56, 0.78) 44%, rgba(18, 13, 38, 0.92) 100%);
+    --bcfx-border: rgba(45, 212, 191, 0.34);
+    --bcfx-accent: #0d9488;
+    --bcfx-accent-2: #fbbf24;
+    --bcfx-title-grad: linear-gradient(95deg, #5eead4 0%, #fde68a 52%, #e879f9 100%);
+    --bcfx-cta-grad: linear-gradient(135deg, #0d9488 0%, #f59e0b 100%);
+    --bcfx-cta-ink: #041a1a;
+    --bcfx-glow-a: rgba(13, 148, 136, 0.30);
+    --bcfx-glow-b: rgba(168, 85, 247, 0.22);
+}
+
+/* 4. Easter & Spring */
+.bc-festive-stage.bc-festive--easter {
+    --bcfx-bg:
+        radial-gradient(circle at 16% 20%, rgba(167, 139, 250, 0.28) 0%, transparent 44%),
+        radial-gradient(circle at 84% 26%, rgba(52, 211, 153, 0.24) 0%, transparent 46%),
+        linear-gradient(145deg, #130b29 0%, #1e153f 50%, #0b2626 100%);
+    --bcfx-card: linear-gradient(155deg, rgba(255, 255, 255, 0.12) 0%, rgba(36, 24, 71, 0.78) 44%, rgba(14, 24, 38, 0.92) 100%);
+    --bcfx-border: rgba(196, 181, 253, 0.34);
+    --bcfx-accent: #8b5cf6;
+    --bcfx-accent-2: #34d399;
+    --bcfx-title-grad: linear-gradient(95deg, #ddd6fe 0%, #6ee7b7 52%, #fde68a 100%);
+    --bcfx-cta-grad: linear-gradient(135deg, #8b5cf6 0%, #10b981 100%);
+    --bcfx-cta-ink: #06141a;
+    --bcfx-glow-a: rgba(139, 92, 246, 0.28);
+    --bcfx-glow-b: rgba(16, 185, 129, 0.22);
+}
+
+/* 5. Africa Day */
+.bc-festive-stage.bc-festive--africa_day {
+    --bcfx-bg:
+        radial-gradient(circle at 18% 22%, rgba(245, 158, 11, 0.24) 0%, transparent 44%),
+        radial-gradient(circle at 82% 20%, rgba(5, 150, 105, 0.28) 0%, transparent 46%),
+        radial-gradient(circle at 50% 90%, rgba(220, 38, 38, 0.22) 0%, transparent 48%),
+        linear-gradient(145deg, #07140d 0%, #132517 50%, #1d1108 100%);
+    --bcfx-card: linear-gradient(155deg, rgba(255, 255, 255, 0.11) 0%, rgba(16, 39, 25, 0.80) 44%, rgba(18, 12, 8, 0.92) 100%);
+    --bcfx-border: rgba(251, 191, 36, 0.34);
+    --bcfx-accent: #059669;
+    --bcfx-accent-2: #f59e0b;
+    --bcfx-title-grad: linear-gradient(95deg, #34d399 0%, #fbbf24 52%, #f87171 100%);
+    --bcfx-cta-grad: linear-gradient(135deg, #059669 0%, #f59e0b 100%);
+    --bcfx-cta-ink: #09130a;
+    --bcfx-glow-a: rgba(5, 150, 105, 0.30);
+    --bcfx-glow-b: rgba(245, 158, 11, 0.24);
+}
+
+/* 6. Eid al-Adha */
+.bc-festive-stage.bc-festive--eid_adha {
+    --bcfx-bg:
+        radial-gradient(circle at 18% 18%, rgba(59, 130, 246, 0.26) 0%, transparent 44%),
+        radial-gradient(circle at 84% 26%, rgba(217, 119, 6, 0.24) 0%, transparent 46%),
+        linear-gradient(145deg, #071226 0%, #0f2447 50%, #142230 100%);
+    --bcfx-card: linear-gradient(155deg, rgba(255, 255, 255, 0.11) 0%, rgba(16, 36, 74, 0.80) 44%, rgba(8, 16, 34, 0.92) 100%);
+    --bcfx-border: rgba(251, 191, 36, 0.30);
+    --bcfx-accent: #2563eb;
+    --bcfx-accent-2: #fbbf24;
+    --bcfx-title-grad: linear-gradient(95deg, #93c5fd 0%, #fde68a 52%, #6ee7b7 100%);
+    --bcfx-cta-grad: linear-gradient(135deg, #1d4ed8 0%, #d97706 100%);
+    --bcfx-cta-ink: #ffffff;
+    --bcfx-glow-a: rgba(37, 99, 235, 0.28);
+    --bcfx-glow-b: rgba(217, 119, 6, 0.22);
+}
+
+/* 7. Mid-Year Independence */
+.bc-festive-stage.bc-festive--independence_midyear {
+    --bcfx-bg:
+        radial-gradient(circle at 16% 20%, rgba(37, 99, 235, 0.30) 0%, transparent 44%),
+        radial-gradient(circle at 84% 22%, rgba(239, 68, 68, 0.26) 0%, transparent 46%),
+        linear-gradient(145deg, #060e24 0%, #101d42 52%, #200d1c 100%);
+    --bcfx-card: linear-gradient(155deg, rgba(255, 255, 255, 0.12) 0%, rgba(17, 29, 66, 0.80) 44%, rgba(12, 14, 30, 0.92) 100%);
+    --bcfx-border: rgba(248, 250, 252, 0.26);
+    --bcfx-accent: #2563eb;
+    --bcfx-accent-2: #ef4444;
+    --bcfx-title-grad: linear-gradient(95deg, #93c5fd 0%, #ffffff 50%, #fca5a5 100%);
+    --bcfx-cta-grad: linear-gradient(135deg, #2563eb 0%, #ef4444 100%);
+    --bcfx-cta-ink: #ffffff;
+    --bcfx-glow-a: rgba(37, 99, 235, 0.28);
+    --bcfx-glow-b: rgba(239, 68, 68, 0.24);
+}
+
+/* 8. Diwali */
+.bc-festive-stage.bc-festive--diwali {
+    --bcfx-bg:
+        radial-gradient(circle at 18% 20%, rgba(245, 158, 11, 0.28) 0%, transparent 44%),
+        radial-gradient(circle at 84% 24%, rgba(219, 39, 119, 0.28) 0%, transparent 46%),
+        linear-gradient(145deg, #160721 0%, #2a0d38 52%, #291214 100%);
+    --bcfx-card: linear-gradient(155deg, rgba(255, 255, 255, 0.11) 0%, rgba(44, 15, 58, 0.80) 44%, rgba(22, 8, 28, 0.92) 100%);
+    --bcfx-border: rgba(251, 191, 36, 0.34);
+    --bcfx-accent: #f59e0b;
+    --bcfx-accent-2: #db2777;
+    --bcfx-title-grad: linear-gradient(95deg, #fde68a 0%, #f472b6 54%, #c084fc 100%);
+    --bcfx-cta-grad: linear-gradient(135deg, #f59e0b 0%, #db2777 100%);
+    --bcfx-cta-ink: #1e071d;
+    --bcfx-glow-a: rgba(245, 158, 11, 0.30);
+    --bcfx-glow-b: rgba(219, 39, 119, 0.26);
+}
+
+/* 9. Thanksgiving */
+.bc-festive-stage.bc-festive--thanksgiving {
+    --bcfx-bg:
+        radial-gradient(circle at 18% 20%, rgba(245, 158, 11, 0.24) 0%, transparent 44%),
+        radial-gradient(circle at 84% 24%, rgba(234, 88, 12, 0.26) 0%, transparent 46%),
+        linear-gradient(145deg, #1a0d05 0%, #2f1709 52%, #1d1106 100%);
+    --bcfx-card: linear-gradient(155deg, rgba(255, 255, 255, 0.11) 0%, rgba(50, 24, 10, 0.80) 44%, rgba(24, 11, 4, 0.92) 100%);
+    --bcfx-border: rgba(251, 191, 36, 0.32);
+    --bcfx-accent: #ea580c;
+    --bcfx-accent-2: #fbbf24;
+    --bcfx-title-grad: linear-gradient(95deg, #fed7aa 0%, #fbbf24 52%, #fb923c 100%);
+    --bcfx-cta-grad: linear-gradient(135deg, #ea580c 0%, #fbbf24 100%);
+    --bcfx-cta-ink: #1c0b04;
+    --bcfx-glow-a: rgba(234, 88, 12, 0.28);
+    --bcfx-glow-b: rgba(251, 191, 36, 0.22);
+}
+
+/* 10. Hanukkah */
+.bc-festive-stage.bc-festive--hanukkah {
+    --bcfx-bg:
+        radial-gradient(circle at 18% 20%, rgba(56, 189, 248, 0.26) 0%, transparent 44%),
+        radial-gradient(circle at 84% 24%, rgba(251, 191, 36, 0.22) 0%, transparent 46%),
+        linear-gradient(145deg, #06122e 0%, #0d2252 52%, #071636 100%);
+    --bcfx-card: linear-gradient(155deg, rgba(255, 255, 255, 0.12) 0%, rgba(14, 34, 82, 0.80) 44%, rgba(6, 16, 40, 0.92) 100%);
+    --bcfx-border: rgba(125, 211, 252, 0.32);
+    --bcfx-accent: #0284c7;
+    --bcfx-accent-2: #fbbf24;
+    --bcfx-title-grad: linear-gradient(95deg, #bae6fd 0%, #ffffff 50%, #fde68a 100%);
+    --bcfx-cta-grad: linear-gradient(135deg, #1d4ed8 0%, #38bdf8 56%, #fbbf24 100%);
+    --bcfx-cta-ink: #04132c;
+    --bcfx-glow-a: rgba(56, 189, 248, 0.26);
+    --bcfx-glow-b: rgba(251, 191, 36, 0.22);
+}
+
+/* Bespoke Design 1 Full-Viewport Overlay, Inline & Preview Modes */
+.bc-festive-stage.bc-festive--nigeria_independence.bc-festive--design_1.bc-festive-mode--overlay,
+.bc-festive-stage.bc-festive--ramadan.bc-festive--design_1.bc-festive-mode--overlay,
+.bc-festive-stage.bc-festive--eid_fitr.bc-festive--design_1.bc-festive-mode--overlay,
+.bc-festive-stage.bc-festive--easter.bc-festive--design_1.bc-festive-mode--overlay,
+.bc-festive-stage.bc-festive--africa_day.bc-festive--design_1.bc-festive-mode--overlay,
+.bc-festive-stage.bc-festive--eid_adha.bc-festive--design_1.bc-festive-mode--overlay,
+.bc-festive-stage.bc-festive--independence_midyear.bc-festive--design_1.bc-festive-mode--overlay,
+.bc-festive-stage.bc-festive--diwali.bc-festive--design_1.bc-festive-mode--overlay,
+.bc-festive-stage.bc-festive--thanksgiving.bc-festive--design_1.bc-festive-mode--overlay,
+.bc-festive-stage.bc-festive--hanukkah.bc-festive--design_1.bc-festive-mode--overlay {
+    position: fixed;
+    inset: 0;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    background: transparent;
+    border: 0;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    pointer-events: none;
+    z-index: 38;
+    display: block;
+}
+
+.bc-festive-stage.bc-festive--nigeria_independence.bc-festive-mode--inline,
+.bc-festive-stage.bc-festive--ramadan.bc-festive-mode--inline,
+.bc-festive-stage.bc-festive--eid_fitr.bc-festive-mode--inline,
+.bc-festive-stage.bc-festive--easter.bc-festive-mode--inline,
+.bc-festive-stage.bc-festive--africa_day.bc-festive-mode--inline,
+.bc-festive-stage.bc-festive--eid_adha.bc-festive-mode--inline,
+.bc-festive-stage.bc-festive--independence_midyear.bc-festive-mode--inline,
+.bc-festive-stage.bc-festive--diwali.bc-festive-mode--inline,
+.bc-festive-stage.bc-festive--thanksgiving.bc-festive-mode--inline,
+.bc-festive-stage.bc-festive--hanukkah.bc-festive-mode--inline {
+    position: relative;
+    width: 100%;
+    min-height: 240px;
+    height: auto;
+    padding: 0;
+    display: block;
+    overflow: hidden;
+    background: var(--bcfx-bg);
+}
+
+.bc-festive-stage.bc-festive--nigeria_independence.bc-festive-mode--preview,
+.bc-festive-stage.bc-festive--ramadan.bc-festive-mode--preview,
+.bc-festive-stage.bc-festive--eid_fitr.bc-festive-mode--preview,
+.bc-festive-stage.bc-festive--easter.bc-festive-mode--preview,
+.bc-festive-stage.bc-festive--africa_day.bc-festive-mode--preview,
+.bc-festive-stage.bc-festive--eid_adha.bc-festive-mode--preview,
+.bc-festive-stage.bc-festive--independence_midyear.bc-festive-mode--preview,
+.bc-festive-stage.bc-festive--diwali.bc-festive-mode--preview,
+.bc-festive-stage.bc-festive--thanksgiving.bc-festive-mode--preview,
+.bc-festive-stage.bc-festive--hanukkah.bc-festive-mode--preview {
+    position: relative;
+    width: 100%;
+    min-height: 340px;
+    height: auto;
+    border-radius: 16px;
+    padding: 0;
+    display: block;
+    overflow: hidden;
+    background: var(--bcfx-bg);
+}
+
+/* Bespoke Design 2 & 3 Hero Takeover */
+.bc-festive-stage.bcfx-hero-takeover {
+    position: relative !important;
+    inset: auto !important;
+    width: 100%;
+    min-height: 600px;
+    height: auto !important;
+    z-index: 25 !important;
+    pointer-events: auto !important;
+    overflow: hidden;
+    padding: 46px 22px 52px;
+    background: var(--bcfx-bg);
+    color: #ffffff;
+    box-sizing: border-box;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.bc-festive-stage.bcfx-hero-takeover.bc-valentine-has-fixed-nav {
+    padding-top: 96px;
+}
+
+.bcfx-ambient-glow {
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 20% 25%, var(--bcfx-glow-a), transparent 48%),
+        radial-gradient(circle at 80% 72%, var(--bcfx-glow-b), transparent 52%);
+    pointer-events: none;
+    z-index: 1;
+}
+
+.bc-festive-stage.is-glow-radiant .bcfx-ambient-glow,
+.bc-festive-stage.is-glow-radiant .bcfx-d1-ambient-glow {
+    filter: brightness(1.35) saturate(1.22);
+}
+
+.bc-festive-stage.is-glow-whisper .bcfx-ambient-glow,
+.bc-festive-stage.is-glow-whisper .bcfx-d1-ambient-glow {
+    opacity: 0.45;
+}
+
+.bc-festive-stage.is-dimmed .bcfx-d1-garland,
+.bc-festive-stage.is-dimmed .bcfx-d1-crest-float,
+.bc-festive-stage.is-dimmed .bc-festive-canvas {
+    opacity: 0.35;
+}
+
+/* Glossy 3D Glass Card System */
+.bcfx-gloss-card {
+    background: var(--bcfx-card) !important;
+    border: 1px solid var(--bcfx-border) !important;
+    box-shadow:
+        0 26px 64px rgba(0, 0, 0, 0.45),
+        inset 0 1px 0 rgba(255, 255, 255, 0.32),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.06) !important;
+    backdrop-filter: blur(18px) saturate(135%);
+    overflow: hidden;
+}
+
+.bcfx-gloss-card::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, transparent 0%, var(--bcfx-accent) 24%, #ffffff 50%, var(--bcfx-accent-2) 76%, transparent 100%);
+    opacity: 0.9;
+    pointer-events: none;
+}
+
+.bc-festive--nigeria_independence .bcfx-gloss-card::before {
+    background: linear-gradient(90deg, #008751 0%, #008751 33%, #ffffff 34%, #ffffff 66%, #008751 67%, #008751 100%);
+    height: 4px;
+}
+
+.bcfx-badge {
+    background: rgba(255, 255, 255, 0.12) !important;
+    border-color: rgba(255, 255, 255, 0.28) !important;
+    color: #ffffff !important;
+}
+
+.bcfx-pill-off {
+    background: linear-gradient(120deg, var(--bcfx-accent), var(--bcfx-accent-2)) !important;
+    color: var(--bcfx-cta-ink) !important;
+}
+
+.bcfx-title span,
+.bcfx-d3-title span {
+    background: var(--bcfx-title-grad) !important;
+    -webkit-background-clip: text !important;
+    background-clip: text !important;
+    color: transparent !important;
+}
+
+.bcfx-tier-btn.is-active {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.06)) !important;
+    border-color: rgba(255, 255, 255, 0.65) !important;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.36);
+}
+
+.bcfx-item {
+    background: rgba(255, 255, 255, 0.07) !important;
+    border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+.bcfx-btn-cta {
+    background: var(--bcfx-cta-grad) !important;
+    color: var(--bcfx-cta-ink) !important;
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+}
+
+.bcfx-eyebrow {
+    color: #fde68a !important;
+}
+
+.bcfx-instant-pill {
+    background: rgba(255, 255, 255, 0.14) !important;
+    border-color: rgba(255, 255, 255, 0.28) !important;
+    color: #ffffff !important;
+}
+
+.bcfx-starburst {
+    background: linear-gradient(135deg, #fde68a 0%, #fbbf24 55%, #f59e0b 100%) !important;
+    color: #1c1003 !important;
+    box-shadow: 0 12px 26px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+/* 3D Showcase Stage inside Design 2 Right Column */
+.bcfx-showcase-stage {
+    position: relative;
+    border-radius: 20px;
+    padding: 16px 14px 14px;
+    margin: 6px 0 14px;
+    background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.12) 0%, rgba(0, 0, 0, 0.28) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 18px 40px rgba(0, 0, 0, 0.32);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+
+.bcfx-hero-art-wrap {
+    width: 100%;
+    max-width: 330px;
+    margin: 0 auto;
+    animation: bcvalHamperFloat 5.2s ease-in-out infinite;
+    filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.48));
+}
+
+.bcfx-art-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+.bcfx-flag-wave {
+    transform-origin: 84px 86px;
+    animation: bcfxFlagRipple 4.4s ease-in-out infinite;
+}
+
+@keyframes bcfxFlagRipple {
+    0%, 100% { transform: skewY(0deg) scaleX(1); }
+    50% { transform: skewY(-1.4deg) scaleX(0.985); }
+}
+
+.bcfx-peeks-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+}
+
+.bcfx-peek-card {
+    border-radius: 13px;
+    padding: 9px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    box-shadow: 0 10px 20px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+    color: #ffffff;
+    text-align: left;
+    transition: transform 0.2s ease;
+}
+
+.bcfx-peek-card:hover {
+    transform: translateY(-2px);
+}
+
+.bcfx-peek-tone--primary {
+    background: linear-gradient(145deg, var(--bcfx-accent), rgba(15, 23, 42, 0.85));
+}
+
+.bcfx-peek-tone--dark {
+    background: linear-gradient(145deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.85));
+}
+
+.bcfx-peek-tone--accent {
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.20), rgba(15, 23, 42, 0.80));
+}
+
+.bcfx-peek-card strong {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 800;
+    margin-top: 3px;
+}
+
+.bcfx-peek-card small {
+    display: block;
+    font-size: 10px;
+    opacity: 0.82;
+}
+
+.bcfx-hangtag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.32);
+    color: #ffffff;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+}
+
+.bcfx-svc-chip {
+    background: var(--bcfx-card) !important;
+    border-color: var(--bcfx-border) !important;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* Design 3 Theme Accents */
+.bcfx-live-pill {
+    background: rgba(255, 255, 255, 0.12) !important;
+    border-color: rgba(255, 255, 255, 0.28) !important;
+    color: #ffffff !important;
+}
+
+.bcfx-live-pill i {
+    background: var(--bcfx-accent-2) !important;
+    box-shadow: 0 0 10px var(--bcfx-accent-2) !important;
+}
+
+.bcfx-season-tag {
+    background: rgba(255, 255, 255, 0.10) !important;
+    border-color: rgba(255, 255, 255, 0.24) !important;
+    color: #fde68a !important;
+}
+
+.bcfx-giftpack {
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.12), rgba(0, 0, 0, 0.28)) !important;
+    border-color: rgba(255, 255, 255, 0.24) !important;
+}
+
+.bcfx-bar-fill {
+    background: var(--bcfx-cta-grad) !important;
+}
+
+.bcfx-slider {
+    accent-color: var(--bcfx-accent-2);
+}
+
+.bcfx-avatar-accent {
+    background: var(--bcfx-cta-grad) !important;
+    color: var(--bcfx-cta-ink) !important;
+}
+
+.bcfx-vcard-1 {
+    background: linear-gradient(145deg, var(--bcfx-accent), #0f172a) !important;
+    box-shadow: 0 12px 26px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.bcfx-vcard-2 {
+    background: linear-gradient(145deg, #0f172a, var(--bcfx-accent-2)) !important;
+    box-shadow: 0 12px 26px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* Design 1 Bespoke Garland, Floating 3D Crests & Interactive HUD */
+.bcfx-d1-garland {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 112px;
+    pointer-events: none;
+    z-index: 3;
+    transition: opacity 0.3s ease;
+}
+
+.bcfx-d1-garland-svg {
+    width: 100%;
+    height: 112px;
+    display: block;
+}
+
+.bcfx-d1-bulb {
+    animation: bcvalFairyTwinkle 2.2s ease-in-out infinite;
+}
+
+.bcfx-d1-charms-row {
+    position: absolute;
+    top: 40px;
+    left: 4%;
+    right: 4%;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    pointer-events: none;
+}
+
+.bcfx-d1-charm {
+    display: inline-flex;
+    width: 34px;
+    height: 34px;
+    padding: 5px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.28), rgba(15, 23, 42, 0.68));
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    transform-origin: top center;
+    animation: bcvalCharmSway 3.4s ease-in-out infinite;
+}
+
+.bcfx-charm-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.bcfx-d1-crest-float {
+    position: absolute;
+    top: 104px;
+    width: 108px;
+    pointer-events: none;
+    z-index: 2;
+    filter: drop-shadow(0 16px 24px rgba(0, 0, 0, 0.42));
+    transition: opacity 0.3s ease;
+}
+
+.bcfx-d1-crest-float svg {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+
+.bcfx-d1-crest-float--left {
+    left: 24px;
+    animation: bcvalBalloonSwingLR 5.5s ease-in-out infinite;
+}
+
+.bcfx-d1-crest-float--right {
+    right: 24px;
+    animation: bcvalBalloonSwingRL 5.8s ease-in-out infinite;
+}
+
+.bc-festive-mode--preview .bcfx-d1-crest-float {
+    top: 66px;
+    width: 80px;
+}
+
+.bcfx-d1-ambient-glow {
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 50% 0%, var(--bcfx-glow-a), transparent 55%),
+        radial-gradient(circle at 80% 50%, var(--bcfx-glow-b), transparent 50%);
+    pointer-events: none;
+    z-index: 1;
+}
+
+.bc-festive-mode--overlay.bc-festive--design_1 .bcfx-d1-banner {
+    top: 86px;
+}
+
+.bc-festive-mode--preview.bc-festive--design_2 .bc-val2-shell,
+.bc-festive-mode--preview.bc-festive--design_3 .bc-val3-shell {
+    padding: 14px;
+}
+
+.bc-festive-mode--preview.bc-festive--design_2 .bc-val2-hero-grid,
+.bc-festive-mode--preview.bc-festive--design_3 .bc-val3-hero-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+}
+
+.bc-festive-mode--preview.bc-festive--design_2 .bc-val2-services-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 960px) {
+    .bc-festive-stage.bcfx-hero-takeover {
+        padding: 36px 14px 40px;
+    }
+    .bcfx-d1-crest-float {
+        width: 82px;
+        top: 90px;
+    }
+}
+
+@media (max-width: 640px) {
+    .bc-festive-stage.bcfx-hero-takeover {
+        padding: 28px 12px 34px;
+        min-height: 0;
+    }
+    .bc-festive-stage.bcfx-hero-takeover.bc-valentine-has-fixed-nav {
+        padding-top: 82px;
+    }
+    .bcfx-peeks-strip {
+        grid-template-columns: 1fr;
+    }
+    .bcfx-d1-crest-float {
+        display: none;
+    }
+    .bcfx-d1-charm {
+        width: 26px;
+        height: 26px;
+    }
+    .bc-festive-mode--preview.bc-festive--design_2 .bc-val2-services-bar {
+        grid-template-columns: 1fr;
+    }
+}
+
+
 
 

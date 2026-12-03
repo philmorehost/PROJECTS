@@ -19,6 +19,8 @@ if (!function_exists('bc_festive_e')) {
     }
 }
 
+require_once __DIR__ . '/bc-festive-bespoke.php';
+
 if (!function_exists('bc_festive_easter_ymd')) {
     /**
      * Anonymous Gregorian Easter algorithm (works without ext-calendar).
@@ -232,19 +234,19 @@ if (!function_exists('bc_festive_catalog')) {
                 'motifs' => array('crescent', 'fanous', 'octagram', 'star'),
                 'designs' => array(
                     'design_1' => array(
-                        'name' => 'Moonlit Emerald Ribbon & Crescent Orbit',
-                        'effect' => 'Emerald-Indigo Glow · Rotating Crescent Seals',
-                        'summary' => 'Serene emerald & twilight silk wave illuminated by orbiting golden crescent crests.',
+                        'name' => 'Moonlit Crescent Garland & Interactive HUD',
+                        'effect' => 'Crescent Garland · Floating 3D Hilal Crests · Starlight HUD',
+                        'summary' => 'Emerald-and-gold draped crescent garland, floating 3D moon medallions, and an interactive starlight glow controller.',
                     ),
                     'design_2' => array(
-                        'name' => 'Swaying Fanous Lanterns & Celestial Mist',
-                        'effect' => 'Brass Fanous Sway · Twinkling Starlight',
-                        'summary' => 'Faceted golden fanous lanterns glowing against drifting sapphire-gold stardust.',
+                        'name' => 'Brass Fanous & Ramadan Blessing Packs (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · 3D Islamic Arch & Fanous · Zero-Fee Zakat Packs',
+                        'summary' => 'Glossy 3D Hero Section takeover featuring a moonlit arch, brass fanous lanterns, and interactive Suhoor, Iftar & Zakat packs.',
                     ),
                     'design_3' => array(
-                        'name' => 'Arabesque Star Wave & Rolling Gold Seals',
-                        'effect' => 'Geometric Wave · Rolling Octagram Medallions',
-                        'summary' => 'Kinetic eight-point star marquee flowing on an illuminated emerald-amber wave.',
+                        'name' => 'Iftar & Sadaqah Blessing Vault (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · Live Sadaqah Vault · Dual Virtual Passes',
+                        'summary' => 'Glossy 3D Hero Section takeover with an interactive Ramadan Sadaqah pool slider, +5% bonus meter, and dual blessing passes.',
                     ),
                 ),
             ),
@@ -262,19 +264,19 @@ if (!function_exists('bc_festive_catalog')) {
                 'motifs' => array('crescent', 'octagram', 'fanous', 'sparkburst'),
                 'designs' => array(
                     'design_1' => array(
-                        'name' => 'Royal Hilal Aurora & Spinning Gold Stars',
-                        'effect' => 'Teal-Gold Glow · Wave · 3D Hilal Seals',
-                        'summary' => 'Luminous royal teal & gold wave with spinning crescent and star medallions.',
+                        'name' => 'Royal Hilal Garland & Octagram Seals',
+                        'effect' => 'Teal-Gold Garland · 3D Octagram Crests · Eid Confetti HUD',
+                        'summary' => 'Jewel-toned octagonal star garland, 3D crescent emblems, and an interactive golden Eid celebration HUD.',
                     ),
                     'design_2' => array(
-                        'name' => 'Radiant Eid Lanterns & Gold Sparkfall',
-                        'effect' => 'Floating Lantern Glow · Falling Gold Dust',
-                        'summary' => 'Festive jewel-toned lanterns swaying gently above shimmering golden celebratory sparks.',
+                        'name' => 'Eidiya Gift Stack & Hilal Crown (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · 3D Eidiya Boxes · Up to 30% Off Gift Packs',
+                        'summary' => 'Glossy 3D Hero Section takeover showcasing stacked turquoise, amethyst & gold Eidiya gift boxes with interactive tier deals.',
                     ),
                     'design_3' => array(
-                        'name' => 'Mubarak Prism Wave & Rolling Crests',
-                        'effect' => 'Kinetic Ribbon · Rolling Starlight Prisms',
-                        'summary' => 'Joyful amethyst-gold spectrum wave pulsing with rolling geometric Eid motifs.',
+                        'name' => 'Live Eidiya Split Vault & Feast Pot (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · Live Eidiya Pot · 50% Off Global Eidiya FX',
+                        'summary' => 'Glossy 3D Hero Section takeover with a live sibling & family Eidiya split meter, +6% bonus match, and dual festive cards.',
                     ),
                 ),
             ),
@@ -292,19 +294,19 @@ if (!function_exists('bc_festive_catalog')) {
                 'motifs' => array('blossom', 'sunburst', 'butterfly', 'diamond'),
                 'designs' => array(
                     'design_1' => array(
-                        'name' => 'Spring Aurora Ribbon & Botanical Orbit',
-                        'effect' => 'Lavender-Mint Glow · Spinning Sun Seals',
-                        'summary' => 'Fresh lavender & mint-gold aurora wave with 3D rotating spring blossom crests.',
+                        'name' => 'Spring Blossom Garland & Crystal Egg Crests',
+                        'effect' => 'Spring Floral Garland · 3D Egg Seals · Petal Gust HUD',
+                        'summary' => 'Pastel floral garland, iridescent 3D spring egg crests, and an interactive petal-gust celebration controller.',
                     ),
                     'design_2' => array(
-                        'name' => 'Floating Pastel Glass Orbs & Petal Mist',
-                        'effect' => 'Glowing Pastel Capsules · Drifting Petals',
-                        'summary' => 'Iridescent frosted glass capsules bobbing lightly with soft springtime sparkles.',
+                        'name' => 'Iridescent Easter Basket & Spring Deals (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · 3D Spring Basket & Eggs · 25% Off Bundles',
+                        'summary' => 'Glossy 3D Hero Section takeover with a golden woven spring basket, patterned Easter eggs, and interactive holiday gift packs.',
                     ),
                     'design_3' => array(
-                        'name' => 'Sunlit Blossom Wave & Rolling Crests',
-                        'effect' => 'Pastel Kinetic Wave · Rolling Spring Seals',
-                        'summary' => 'Vibrant prism ribbon gliding with blooming petals and golden morning shimmer.',
+                        'name' => 'Spring Renewal Getaway Vault (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · Live Spring Pot · Dual Holiday Cards',
+                        'summary' => 'Glossy 3D Hero Section takeover featuring a crystal Easter egg crest, live holiday goal slider, and dual spring cards.',
                     ),
                 ),
             ),
@@ -322,19 +324,19 @@ if (!function_exists('bc_festive_catalog')) {
                 'motifs' => array('sunburst', 'crown', 'diamond', 'star'),
                 'designs' => array(
                     'design_1' => array(
-                        'name' => 'Pan-African Silk Ribbon & Sun Orbit',
-                        'effect' => 'Emerald-Gold-Ruby Wave · 3D Sun Crests',
-                        'summary' => 'Radiant emerald, gold & crimson aurora ribbon with rotating unity sun medallions.',
+                        'name' => 'Pan-African Sun Garland & Heritage Crests',
+                        'effect' => 'Kente-Palette Garland · 3D Continent Crests · Unity Burst HUD',
+                        'summary' => 'Emerald, gold & crimson sun garland, floating 3D golden continent medallions, and interactive unity sparks.',
                     ),
                     'design_2' => array(
-                        'name' => 'Heritage Sky Lanterns & Savanna Sparks',
-                        'effect' => 'Warm Gold Lanterns · Rising Amber Dust',
-                        'summary' => 'Glowing pan-African heritage lanterns drifting over warm golden spark particles.',
+                        'name' => 'Golden Continent & Creator Heritage Packs (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · 3D Africa Globe & Kente Gifts · 30% Off',
+                        'summary' => 'Glossy 3D Hero Section takeover showcasing a golden Africa globe with orbital rings and interactive diaspora & creator packs.',
                     ),
                     'design_3' => array(
-                        'name' => 'Ubuntu Rhythm Wave & Rolling Prism Seals',
-                        'effect' => 'Geometric Kente Wave · Rolling Gold Crests',
-                        'summary' => 'Bold rhythmic ribbon waving with kinetic geometric crests and celebratory glow.',
+                        'name' => 'Ubuntu Borderless Venture Vault (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · Cross-Border FX -50% · Dual Founder Cards',
+                        'summary' => 'Glossy 3D Hero Section takeover with a live Pan-African venture pool, +6% match bonus, and dual global founder cards.',
                     ),
                 ),
             ),
@@ -352,19 +354,19 @@ if (!function_exists('bc_festive_catalog')) {
                 'motifs' => array('crescent', 'fanous', 'octagram', 'star'),
                 'designs' => array(
                     'design_1' => array(
-                        'name' => 'Sapphire Crescent Ribbon & Star Orbit',
-                        'effect' => 'Sapphire-Amber Glow · Rolling Star Seals',
-                        'summary' => 'Deep sapphire and burnished amber aurora ribbon with spinning celestial medallions.',
+                        'name' => 'Sapphire Sanctuary Garland & Astrolabe Crests',
+                        'effect' => 'Sapphire-Gold Garland · 3D Crescent Seals · Blessing Spark HUD',
+                        'summary' => 'Sapphire and burnished-gold crescent garland with floating 3D astrolabe emblems and ambient glow controls.',
                     ),
                     'design_2' => array(
-                        'name' => 'Sanctuary Glass Lanterns & Starry Drift',
-                        'effect' => 'Golden Lantern Sway · Celestial Stardust',
-                        'summary' => 'Suspended sapphire-gold lanterns breathing warm light over drifting stardust.',
+                        'name' => 'Sanctuary Dome & Qurbani Gift Coffers (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · 3D Dome Arch & Coffers · 0% Sharing Fee',
+                        'summary' => 'Glossy 3D Hero Section takeover with a sapphire-gold sanctuary arch, wrapped sharing coffers, and fee-free Qurbani packs.',
                     ),
                     'design_3' => array(
-                        'name' => 'Golden Heritage Wave & Orbiting Prisms',
-                        'effect' => 'Emerald-Gold Wave · Rolling Crescent Crests',
-                        'summary' => 'Smooth festive wave carousel adorned with rotating crescents and warm spark bursts.',
+                        'name' => 'Community Qurbani & Feast Vault (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · Pooled Sharing Vault · 50% Off Global FX',
+                        'summary' => 'Glossy 3D Hero Section takeover enabling pooled family Qurbani contributions with +5% match and dual sharing passes.',
                     ),
                 ),
             ),
@@ -382,19 +384,19 @@ if (!function_exists('bc_festive_catalog')) {
                 'motifs' => array('sparkburst', 'star', 'compass', 'ribbon'),
                 'designs' => array(
                     'design_1' => array(
-                        'name' => 'Starlight Aurora & Orbiting Liberty Stars',
-                        'effect' => 'Cobalt-Crimson Glow · Rolling Star Seals',
-                        'summary' => 'Electric cobalt-crimson ribbon gliding behind 3D spinning starlight medallions.',
+                        'name' => 'Starlight Liberty Garland & Prism Star Seals',
+                        'effect' => 'Cobalt-Crimson Garland · 3D Star Shields · Firework HUD',
+                        'summary' => 'Draped cobalt, crimson & silver star garland with 3D metallic star crests and interactive firework bursts.',
                     ),
                     'design_2' => array(
-                        'name' => 'Skyline Sparkler Lanterns & Comet Mist',
-                        'effect' => 'Glowing Sky Capsules · Firework Sparks',
-                        'summary' => 'Luminous floating glass capsules illuminated by rising silver-ruby firework sparks.',
+                        'name' => 'Liberty Shield & Summer Travel Packs (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · 3D Star Shield & Fireworks · 30% Off',
+                        'summary' => 'Glossy 3D Hero Section takeover starring a cobalt-crimson Liberty shield, fireworks, and travel & gift card bundles.',
                     ),
                     'design_3' => array(
-                        'name' => 'Kinetic Liberty Wave & Rolling Starbursts',
-                        'effect' => 'Tricolor Spectrum Wave · Confetti Burst',
-                        'summary' => 'High-energy kinetic wave ribbon rippling with rotating starburst crests.',
+                        'name' => 'Summer Trip & Fireworks Pool Vault (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · Live Travel Vault · Dual Global Cards',
+                        'summary' => 'Glossy 3D Hero Section takeover with a live summer trip pool, +5% bonus meter, and dual Starlight virtual cards.',
                     ),
                 ),
             ),
@@ -412,19 +414,19 @@ if (!function_exists('bc_festive_catalog')) {
                 'motifs' => array('star', 'crown', 'sunburst', 'ribbon'),
                 'designs' => array(
                     'design_1' => array(
-                        'name' => 'Emerald-Ivory Silk Ribbon & Unity Orbit',
-                        'effect' => 'Naija Emerald Glow · Rolling Unity Seals',
-                        'summary' => 'Flowing Nigerian emerald & ivory silk wave with spinning gold unity star seals.',
+                        'name' => 'Green-White-Green Garland & 3D Unity Shield',
+                        'effect' => 'Nigerian Flag Garland · 3D Unity Shields · Naija Confetti HUD',
+                        'summary' => 'Draped Green-White-Green flag charm garland, 3D Nigerian emerald unity shields, and interactive Oct 1 confetti.',
                     ),
                     'design_2' => array(
-                        'name' => 'Green-Gold Heritage Lanterns & Emerald Mist',
-                        'effect' => 'Swaying Emerald Lanterns · Gold Shimmer',
-                        'summary' => 'Radiant emerald & champagne glass lanterns floating above ascending golden dust.',
+                        'name' => '3D Waving Nigeria Flag & Gift Hampers (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · Glossy Dark/White/Green 3D · Flag & Gifts',
+                        'summary' => 'Glossy dark/white/green 3D Hero Section takeover featuring a waving Nigerian flag, wrapped Independence gifts & Oct 1 hampers.',
                     ),
                     'design_3' => array(
-                        'name' => 'Naija Pride Kinetic Wave & Prism Crests',
-                        'effect' => 'Emerald Spectrum Wave · Rolling Starbursts',
-                        'summary' => 'Electric green-white-gold celebratory ribbon with kinetic tumbling crests.',
+                        'name' => 'Naija Unity Vault & Oct 1 Freedom Cards (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · Glossy Emerald 3D Vault · +8% Bonus Match',
+                        'summary' => 'Glossy dark/white/green 3D Hero Section takeover with an Oct 1 Unity Vault, +8% match, and dual Green-White virtual cards.',
                     ),
                 ),
             ),
@@ -442,19 +444,19 @@ if (!function_exists('bc_festive_catalog')) {
                 'motifs' => array('diya', 'lotus', 'sparkburst', 'star'),
                 'designs' => array(
                     'design_1' => array(
-                        'name' => 'Saffron-Plum Aurora & Lotus Mandala Orbit',
-                        'effect' => 'Saffron-Magenta Glow · 3D Lotus Seals',
-                        'summary' => 'Rich saffron, magenta & royal plum silk aurora with spinning lotus mandalas.',
+                        'name' => 'Glowing Diya Garland & Lotus Mandala Seals',
+                        'effect' => 'Saffron-Magenta Garland · 3D Diya Crests · Sparkler HUD',
+                        'summary' => 'Radiant diya flame garland, floating 3D lotus-diya medallions, and an interactive golden Diwali sparkler HUD.',
                     ),
                     'design_2' => array(
-                        'name' => 'Floating Glowing Diyas & Golden Spark Rise',
-                        'effect' => 'Flickering Diya Lanterns · Ember Sparkfall',
-                        'summary' => 'Luminous floating diya light capsules swaying over ascending golden festive sparks.',
+                        'name' => 'Brass Diyas, Rangoli & Shagun Boxes (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · 3D Diya & Rangoli · 30% Off Shagun',
+                        'summary' => 'Glossy 3D Hero Section takeover featuring brass diya lamps over a lotus rangoli mandala with interactive Shagun gift hampers.',
                     ),
                     'design_3' => array(
-                        'name' => 'Rangoli Prism Wave & Sparkler Carousel',
-                        'effect' => 'Vibrant Rangoli Wave · Rolling Gold Crests',
-                        'summary' => 'Multi-layered rangoli spectrum ribbon bursting with kinetic firework sparkles.',
+                        'name' => 'Lakshmi Prosperity Shagun Vault (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · Live Shagun Pot · 50% Off Global FX',
+                        'summary' => 'Glossy 3D Hero Section takeover with an interactive Diwali prosperity pool, +6% match bonus, and dual gold passes.',
                     ),
                 ),
             ),
@@ -472,19 +474,19 @@ if (!function_exists('bc_festive_catalog')) {
                 'motifs' => array('sunburst', 'diamond', 'blossom', 'star'),
                 'designs' => array(
                     'design_1' => array(
-                        'name' => 'Autumn Silk Aurora & Harvest Sun Orbit',
-                        'effect' => 'Amber-Copper Glow · Rolling Sun Seals',
-                        'summary' => 'Warm burnished amber & copper silk wave with 3D spinning harvest sun crests.',
+                        'name' => 'Autumn Maple Garland & Copper Harvest Seals',
+                        'effect' => 'Amber-Copper Garland · 3D Harvest Crests · Maple Ember HUD',
+                        'summary' => 'Burnished autumn maple leaf garland, 3D harvest crests, and an interactive warm fireside glow controller.',
                     ),
                     'design_2' => array(
-                        'name' => 'Warm Amber Lanterns & Maple Spark Drift',
-                        'effect' => 'Amber Glass Lanterns · Drifting Gold Sparks',
-                        'summary' => 'Cozy amber-lit glass lanterns floating gently amidst falling autumn gold sparks.',
+                        'name' => 'Golden Cornucopia & Gratitude Hampers (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · 3D Cornucopia & Crates · 25% Off Feast',
+                        'summary' => 'Glossy 3D Hero Section takeover featuring a golden autumn cornucopia, wrapped gratitude crates & family feast deals.',
                     ),
                     'design_3' => array(
-                        'name' => 'Golden Harvest Wave & Rolling Gratitude Seals',
-                        'effect' => 'Autumn Spectrum Wave · Kinetic Crests',
-                        'summary' => 'Smooth terracotta-gold wave marquee celebrating harvest abundance in motion.',
+                        'name' => 'Harvest Abundance & Feast Vault (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · Live Feast Vault · Dual Gratitude Passes',
+                        'summary' => 'Glossy 3D Hero Section takeover with a pooled Thanksgiving feast goal slider, +5% bonus match, and dual cards.',
                     ),
                 ),
             ),
@@ -502,19 +504,19 @@ if (!function_exists('bc_festive_catalog')) {
                 'motifs' => array('star', 'diamond', 'sparkburst', 'compass'),
                 'designs' => array(
                     'design_1' => array(
-                        'name' => 'Cobalt-Silver Aurora & Starlight Orbit',
-                        'effect' => 'Cobalt-Frost Glow · Spinning Star Seals',
-                        'summary' => 'Royal cobalt and frost-silver wave illuminated by 3D spinning star medallions.',
+                        'name' => 'Sapphire Star Garland & Candlelight Seals',
+                        'effect' => 'Cobalt-Frost Garland · 3D Star Seals · Candlelight HUD',
+                        'summary' => 'Sapphire and silver Star of David garland with 3D frosted crystal crests and interactive candlelight glow.',
                     ),
                     'design_2' => array(
-                        'name' => 'Candlelight Glass Lanterns & Silver Dust',
-                        'effect' => 'Warm Candle Glow · Drifting Silver Mist',
-                        'summary' => 'Luminous cobalt-gold glass capsules breathing gentle candlelight over silver dust.',
+                        'name' => 'Golden Menorah & Eight-Night Gelt Packs (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · 3D 9-Branch Menorah · 25% Off Gelt',
+                        'summary' => 'Glossy 3D Hero Section takeover with a glowing 9-branch golden Menorah, cobalt gift boxes & eight-night gelt bundles.',
                     ),
                     'design_3' => array(
-                        'name' => 'Festival of Lights Wave & Prism Crests',
-                        'effect' => 'Sapphire Spectrum Wave · Rolling Gold Stars',
-                        'summary' => 'Smooth sapphire-gold kinetic ribbon celebrating the Festival of Lights.',
+                        'name' => 'Eight Nights Gelt & Lights Vault (Hero Takeover)',
+                        'effect' => 'Hero Section Takeover · Live Gelt Pot · 50% Off Global FX',
+                        'summary' => 'Glossy 3D Hero Section takeover with a live eight-night gelt pool, +5% bonus meter, and dual Festival of Lights cards.',
                     ),
                 ),
             ),
@@ -2406,7 +2408,7 @@ if (!function_exists('bc_festive_render_stage_markup')) {
         }
 
         $val_extra_attrs = '';
-        if ($slug === 'valentine' && in_array($design, array('design_2', 'design_3'), true) && $mode !== 'preview') {
+        if (($slug === 'valentine' || bc_festive_is_bespoke_slug($slug)) && in_array($design, array('design_2', 'design_3'), true) && $mode !== 'preview') {
             $val_extra_attrs = ' data-bc-hero-takeover="1"';
         }
 
@@ -2420,7 +2422,7 @@ if (!function_exists('bc_festive_render_stage_markup')) {
         ob_start();
         if ($with_assets && !$assets_emitted) {
             $assets_emitted = true;
-            echo '<link rel="stylesheet" href="/asset/bc-festive-celebrations.css?v=6">' . "\n";
+            echo '<link rel="stylesheet" href="/asset/bc-festive-celebrations.css?v=7">' . "\n";
         }
         ?>
 <div class="bc-festive-stage bc-festive--<?php echo bc_festive_e($slug); ?> bc-festive--<?php echo bc_festive_e($design); ?> bc-festive-mode--<?php echo bc_festive_e($mode); ?>"
@@ -2441,6 +2443,8 @@ if (!function_exists('bc_festive_render_stage_markup')) {
         <?php echo bc_festive_render_new_year_layers($festival, $design, $mode, $ny_outgoing, $ny_incoming); ?>
     <?php elseif ($slug === 'valentine'): ?>
         <?php echo bc_festive_render_valentine_layers($festival, $design, $mode); ?>
+    <?php elseif (bc_festive_is_bespoke_slug($slug)): ?>
+        <?php echo bc_festive_render_bespoke_layers($festival, $design, $mode); ?>
     <?php else: ?>
         <?php if ($design === 'design_1'): ?>
             <div class="bc-festive-aurora" aria-hidden="true">
@@ -2506,7 +2510,7 @@ if (!function_exists('bc_festive_render_stage_markup')) {
             static $js_emitted = false;
             if (!$js_emitted) {
                 $js_emitted = true;
-                echo '<script src="/asset/bc-festive-celebrations.js?v=6" defer></script>' . "\n";
+                echo '<script src="/asset/bc-festive-celebrations.js?v=7" defer></script>' . "\n";
             }
         }
         return ob_get_clean();
@@ -2756,7 +2760,7 @@ if (!function_exists('bc_festive_render_control_page')) {
             $motif_svgs[$mk] = bc_festive_motif_svg($mk);
         }
         ?>
-        <link rel="stylesheet" href="../asset/bc-festive-celebrations.css?v=6">
+        <link rel="stylesheet" href="../asset/bc-festive-celebrations.css?v=7">
         <style>
             .bcf-admin-hero{background:linear-gradient(135deg,#0f172a,#1e293b);color:#fff;border-radius:20px;padding:24px;margin-bottom:20px;position:relative;overflow:hidden}
             .bcf-preview-shell{background:linear-gradient(160deg,#090d1f,#171336);border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:18px;margin-top:14px;overflow:hidden}
@@ -3010,8 +3014,21 @@ if (!function_exists('bc_festive_render_control_page')) {
             'design_2' => bc_festive_render_stage_markup($catalog['valentine'], 'design_2', 'preview', false),
             'design_3' => bc_festive_render_stage_markup($catalog['valentine'], 'design_3', 'preview', false),
         ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES); ?>;
+        window.BC_FESTIVE_BESPOKE_PREVIEWS = <?php
+            $bespoke_previews = array();
+            foreach (bc_festive_bespoke_slugs() as $bslug) {
+                if (isset($catalog[$bslug])) {
+                    $bespoke_previews[$bslug] = array(
+                        'design_1' => bc_festive_render_stage_markup($catalog[$bslug], 'design_1', 'preview', false),
+                        'design_2' => bc_festive_render_stage_markup($catalog[$bslug], 'design_2', 'preview', false),
+                        'design_3' => bc_festive_render_stage_markup($catalog[$bslug], 'design_3', 'preview', false),
+                    );
+                }
+            }
+            echo json_encode($bespoke_previews, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES);
+        ?>;
         </script>
-        <script src="../asset/bc-festive-celebrations.js?v=6" defer></script>
+        <script src="../asset/bc-festive-celebrations.js?v=7" defer></script>
         <?php
     }
 }

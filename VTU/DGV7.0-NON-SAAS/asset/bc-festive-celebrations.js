@@ -1561,6 +1561,495 @@
         };
     }
 
+    var BESPOKE_FESTIVE_SLUGS = {
+        nigeria_independence: true,
+        ramadan: true,
+        eid_fitr: true,
+        easter: true,
+        africa_day: true,
+        eid_adha: true,
+        independence_midyear: true,
+        diwali: true,
+        thanksgiving: true,
+        hanukkah: true
+    };
+
+    function createBespokeFestivalEngine(stage, slug, design) {
+        var canvas = stage.querySelector('.bc-festive-canvas');
+        var isPreview = stage.classList.contains('bc-festive-mode--preview');
+        var isTakeover = !isPreview && stage.getAttribute('data-bc-hero-takeover') === '1';
+        var restoredHero = null;
+
+        if (isTakeover) {
+            var targetHero = document.querySelector('section.t1-hero, section.hero#hero, section.t2-hero, section.t3-hero, section.pk-hero, section.hero-section#who');
+            if (targetHero && targetHero.parentNode) {
+                restoredHero = targetHero;
+                targetHero.parentNode.insertBefore(stage, targetHero);
+                stage.classList.remove('bc-festive-mode--overlay');
+                stage.classList.add('bc-valentine-hero-takeover', 'bcfx-hero-takeover');
+                targetHero.classList.add('bc-valentine-hero-replaced');
+                var navEl = document.querySelector('header, .pc-header, .t2-header, .t3-header, nav');
+                if (navEl && window.getComputedStyle) {
+                    var navPos = window.getComputedStyle(navEl).position;
+                    if (navPos === 'fixed') {
+                        stage.classList.add('bc-valentine-has-fixed-nav');
+                    }
+                }
+            }
+        }
+
+        var ctx = (canvas && canvas.getContext) ? canvas.getContext('2d') : null;
+        var mode = stage.getAttribute('data-bc-particle') || 'stardust';
+        var c1 = stage.getAttribute('data-bc-c1') || '#10B981';
+        var c2 = stage.getAttribute('data-bc-c2') || '#FFFFFF';
+        var c3 = stage.getAttribute('data-bc-c3') || '#FBBF24';
+        var palette = (slug === 'nigeria_independence')
+            ? ['#008751', '#10B981', '#FFFFFF', '#FBBF24']
+            : [c1, c2, c3, '#FFFFFF'];
+
+        var width = 0;
+        var height = 0;
+        var particles = [];
+        var bursts = [];
+        var rafId = 0;
+        var destroyed = false;
+        var resizeObserver = null;
+
+        var hudEl = stage.querySelector('.bcfx-hud');
+        var glowNames = ['Radiant Sheen', 'Festive Pulse', 'Soft Calm'];
+        if (hudEl && hudEl.getAttribute('data-bcfx-glow-names')) {
+            try {
+                var parsedGlow = JSON.parse(hudEl.getAttribute('data-bcfx-glow-names'));
+                if (Array.isArray(parsedGlow) && parsedGlow.length) glowNames = parsedGlow;
+            } catch (e) {}
+        }
+        var glowClasses = ['', 'is-glow-radiant', 'is-glow-whisper'];
+        var glowIdx = 0;
+
+        function isOverlayFixed() {
+            return stage.classList.contains('bc-festive-mode--overlay') && !stage.classList.contains('bc-valentine-hero-takeover');
+        }
+
+        function resize() {
+            if (!canvas || !ctx) return;
+            var rect = stage.getBoundingClientRect();
+            width = Math.max(240, Math.floor(rect.width || window.innerWidth || 1000));
+            if (isOverlayFixed()) {
+                height = Math.max(300, Math.floor(window.innerHeight || 640));
+            } else {
+                height = Math.max(180, Math.floor(rect.height || 520));
+            }
+            var dpr = Math.min(window.devicePixelRatio || 1, 2);
+            canvas.width = width * dpr;
+            canvas.height = height * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+
+        function spawnParticle(initial) {
+            var color = palette[Math.floor(Math.random() * palette.length)];
+            var rising = (mode === 'embers' || mode === 'fireworks');
+            var x = Math.random() * width;
+            var y = initial ? Math.random() * height : (rising ? height + 10 : -10);
+            var vx = (Math.random() - 0.5) * (mode === 'petals' ? 1.1 : 0.7);
+            var vy = rising ? -(0.45 + Math.random() * 1.1) : (0.38 + Math.random() * 0.9);
+            var size = 1.6 + Math.random() * 3.0;
+            return {
+                x: x,
+                y: y,
+                vx: vx,
+                vy: vy,
+                size: size,
+                alpha: 0.42 + Math.random() * 0.5,
+                phase: Math.random() * Math.PI * 2,
+                rot: Math.random() * Math.PI * 2,
+                vrot: (Math.random() - 0.5) * 0.07,
+                color: color
+            };
+        }
+
+        function initParticles() {
+            particles = [];
+            var count = isPreview ? 26 : Math.min(54, Math.max(24, Math.floor(width / 28)));
+            for (var i = 0; i < count; i++) {
+                particles.push(spawnParticle(true));
+            }
+        }
+
+        function spawnBurst(cx, cy, forceCenter) {
+            var bx = (typeof cx === 'number') ? cx : (width * (0.25 + Math.random() * 0.5));
+            var by = (typeof cy === 'number') ? cy : (height * (forceCenter ? 0.45 : (0.22 + Math.random() * 0.45)));
+            var total = 22;
+            for (var i = 0; i < total; i++) {
+                var ang = (Math.PI * 2 * i) / total + Math.random() * 0.25;
+                var spd = 1.4 + Math.random() * 3.2;
+                bursts.push({
+                    x: bx,
+                    y: by,
+                    vx: Math.cos(ang) * spd,
+                    vy: Math.sin(ang) * spd - 0.4,
+                    life: 1.0,
+                    size: 2.0 + Math.random() * 2.5,
+                    color: palette[i % palette.length]
+                });
+            }
+        }
+
+        function step() {
+            if (destroyed || !ctx) return;
+            ctx.clearRect(0, 0, width, height);
+
+            for (var i = 0; i < particles.length; i++) {
+                var p = particles[i];
+                p.phase += 0.03;
+                p.x += p.vx + Math.sin(p.phase) * (mode === 'petals' ? 0.55 : 0.28);
+                p.y += p.vy;
+                p.rot += p.vrot;
+
+                if (p.y < -16 || p.y > height + 16 || p.x < -22 || p.x > width + 22) {
+                    particles[i] = spawnParticle(false);
+                    continue;
+                }
+
+                ctx.save();
+                ctx.globalAlpha = p.alpha * (0.7 + 0.3 * Math.sin(p.phase * 1.4));
+                ctx.fillStyle = p.color;
+                ctx.translate(p.x, p.y);
+                ctx.rotate(p.rot);
+                if (mode === 'goldconfetti' || mode === 'fireworks') {
+                    ctx.fillRect(-p.size, -p.size * 0.5, p.size * 2, p.size);
+                } else if (mode === 'petals') {
+                    ctx.beginPath();
+                    ctx.ellipse(0, 0, p.size * 1.35, p.size * 0.72, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    ctx.beginPath();
+                    ctx.arc(0, 0, p.size * 0.78, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+
+            for (var j = bursts.length - 1; j >= 0; j--) {
+                var b = bursts[j];
+                b.x += b.vx;
+                b.y += b.vy;
+                b.vy += 0.04;
+                b.life -= 0.022;
+                if (b.life <= 0) {
+                    bursts.splice(j, 1);
+                    continue;
+                }
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, b.life);
+                ctx.fillStyle = b.color;
+                ctx.beginPath();
+                ctx.arc(b.x, b.y, b.size * b.life, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            rafId = window.requestAnimationFrame(step);
+        }
+
+        function escHtml(s) {
+            return String(s || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        // HUD controls (Design 1 & Design 2)
+        var glowBtn = stage.querySelector('[data-bcfx-action="glow"]');
+        var glowLabel = stage.querySelector('[data-bcfx-glow-label]');
+        if (glowBtn) {
+            glowBtn.addEventListener('click', function () {
+                glowIdx = (glowIdx + 1) % glowClasses.length;
+                for (var gc = 0; gc < glowClasses.length; gc++) {
+                    if (glowClasses[gc]) stage.classList.remove(glowClasses[gc]);
+                }
+                if (glowClasses[glowIdx]) stage.classList.add(glowClasses[glowIdx]);
+                if (glowLabel) glowLabel.textContent = glowNames[glowIdx] || glowNames[0];
+            });
+        }
+
+        var burstBtn = stage.querySelector('[data-bcfx-action="burst"]');
+        if (burstBtn) {
+            burstBtn.addEventListener('click', function () {
+                spawnBurst(null, null, true);
+            });
+        }
+
+        var dimBtn = stage.querySelector('[data-bcfx-action="dim"]');
+        if (dimBtn) {
+            dimBtn.addEventListener('click', function () {
+                var dimmed = stage.classList.toggle('is-dimmed');
+                dimBtn.textContent = dimmed ? 'Bright' : 'Dim';
+            });
+        }
+
+        // Design 2 interactive Gift Pack Tier Selector + Modal
+        var d2Shell = stage.querySelector('.bcfx-d2-shell');
+        if (d2Shell) {
+            var tiersData = {};
+            try {
+                tiersData = JSON.parse(d2Shell.getAttribute('data-bcfx-tiers') || '{}');
+            } catch (e) {}
+
+            var itemsEl = d2Shell.querySelector('[data-bcfx-items]');
+            var peeksEl = d2Shell.querySelector('[data-bcfx-peeks]');
+            var saveEl = d2Shell.querySelector('[data-bcfx-save]');
+            var priceEl = d2Shell.querySelector('[data-bcfx-price]');
+            var wasEl = d2Shell.querySelector('[data-bcfx-was]');
+            var pctEl = d2Shell.querySelector('[data-bcfx-pct]');
+            var pctBadgeEl = d2Shell.querySelector('[data-bcfx-pct-badge]');
+            var packNameEl = d2Shell.querySelector('[data-bcfx-packname]');
+            var modalTitleEl = d2Shell.querySelector('[data-bcfx-modal-title]');
+            var modalPctEl = d2Shell.querySelector('[data-bcfx-modal-pct]');
+            var activeTier = null;
+
+            function applyTier(key) {
+                var tier = tiersData[key];
+                if (!tier) return;
+                activeTier = tier;
+
+                var tierBtns = d2Shell.querySelectorAll('[data-bcfx-tier]');
+                for (var i = 0; i < tierBtns.length; i++) {
+                    var on = tierBtns[i].getAttribute('data-bcfx-tier') === key;
+                    tierBtns[i].classList.toggle('is-active', on);
+                    tierBtns[i].setAttribute('aria-selected', on ? 'true' : 'false');
+                }
+                if (saveEl) saveEl.textContent = tier.save || '';
+                if (priceEl) priceEl.textContent = tier.price || '';
+                if (wasEl) wasEl.textContent = tier.was || '';
+                if (pctEl) pctEl.textContent = tier.pct || '';
+                if (pctBadgeEl) pctBadgeEl.textContent = tier.pct || '';
+                if (packNameEl) packNameEl.textContent = tier.name || '';
+                if (modalPctEl) modalPctEl.textContent = (tier.pct || '') + ' OFF';
+
+                if (itemsEl && Array.isArray(tier.items)) {
+                    var html = '';
+                    for (var j = 0; j < tier.items.length; j++) {
+                        var it = tier.items[j];
+                        html += '<div class="bc-val2-item bcfx-item">' +
+                            '<span class="bc-val2-item-ico" aria-hidden="true">' + (it.icon || '🎁') + '</span>' +
+                            '<div class="bc-val2-item-copy">' +
+                            '<div class="bc-val2-item-title">' + escHtml(it.title) + '</div>' +
+                            '<div class="bc-val2-item-sub">' + escHtml(it.sub) + '</div>' +
+                            '</div>' +
+                            '<div class="bc-val2-item-nums"><strong>' + escHtml(it.price) + '</strong><span>' + escHtml(it.was) + '</span></div>' +
+                            '</div>';
+                    }
+                    itemsEl.innerHTML = html;
+                }
+
+                if (peeksEl && Array.isArray(tier.peeks)) {
+                    var phtml = '';
+                    for (var k = 0; k < tier.peeks.length; k++) {
+                        var pk = tier.peeks[k];
+                        phtml += '<div class="bcfx-peek-card bcfx-peek-tone--' + escHtml(pk.tone || 'primary') + '">' +
+                            '<div class="bc-val2-peek-top"><span>' + escHtml(pk.tag) + '</span><em>' + escHtml(pk.off) + '</em></div>' +
+                            '<strong>' + escHtml(pk.title) + '</strong>' +
+                            '<small>' + escHtml(pk.sub) + '</small>' +
+                            '</div>';
+                    }
+                    peeksEl.innerHTML = phtml;
+                }
+            }
+
+            var tierBtnsInit = d2Shell.querySelectorAll('[data-bcfx-tier]');
+            for (var tb = 0; tb < tierBtnsInit.length; tb++) {
+                tierBtnsInit[tb].addEventListener('click', function () {
+                    applyTier(this.getAttribute('data-bcfx-tier'));
+                    spawnBurst(null, null, true);
+                });
+            }
+
+            var d2Modal = d2Shell.querySelector('[data-bcfx-modal]');
+            var openD2ModalBtns = d2Shell.querySelectorAll('[data-bcfx-open-modal]');
+            for (var om = 0; om < openD2ModalBtns.length; om++) {
+                openD2ModalBtns[om].addEventListener('click', function () {
+                    if (!d2Modal) return;
+                    var modeKind = this.getAttribute('data-bcfx-open-modal');
+                    var label = activeTier ? activeTier.name : (packNameEl ? packNameEl.textContent : 'Gift Pack');
+                    if (modalTitleEl) {
+                        modalTitleEl.textContent = (modeKind === 'customize' ? 'Customize ' : 'Claim ') + label;
+                    }
+                    d2Modal.hidden = false;
+                });
+            }
+            var closeD2ModalBtns = d2Shell.querySelectorAll('[data-bcfx-close-modal]');
+            for (var cm = 0; cm < closeD2ModalBtns.length; cm++) {
+                closeD2ModalBtns[cm].addEventListener('click', function () {
+                    if (d2Modal) d2Modal.hidden = true;
+                });
+            }
+        }
+
+        // Design 3 interactive Celebration Vault, Slider, Split Modes & Dual Cards
+        var d3Shell = stage.querySelector('.bcfx-d3-shell');
+        if (d3Shell) {
+            var d3Goal = parseInt(d3Shell.getAttribute('data-bcfx-d3-goal') || '120000', 10) || 120000;
+            var d3MatchPct = parseFloat(d3Shell.getAttribute('data-bcfx-d3-match') || '0.05') || 0.05;
+            var d3Amt = 50000;
+            var d3Ratio = 0.5;
+            var d3BonusExtra = 0;
+
+            var d3Slider = d3Shell.querySelector('[data-bcfx-d3-slider]');
+            var d3AmtEl = d3Shell.querySelector('[data-bcfx-d3-amt]');
+            var d3TotalEl = d3Shell.querySelector('[data-bcfx-d3-total]');
+            var d3GoalEl = d3Shell.querySelector('[data-bcfx-d3-goal-label]');
+            var d3BarEl = d3Shell.querySelector('[data-bcfx-d3-bar]');
+            var d3MatchEl = d3Shell.querySelector('[data-bcfx-d3-match-label]');
+            var d3HostEl = d3Shell.querySelector('[data-bcfx-d3-host]');
+            var d3PartnerEl = d3Shell.querySelector('[data-bcfx-d3-partner]');
+            var d3C1El = d3Shell.querySelector('[data-bcfx-d3-c1]');
+            var d3C2El = d3Shell.querySelector('[data-bcfx-d3-c2]');
+            var d3ModalTotalEl = d3Shell.querySelector('[data-bcfx-d3-modal-total]');
+
+            function fmtN(n) {
+                return '₦' + Math.round(n).toLocaleString('en-US');
+            }
+
+            function renderD3() {
+                var hostAmt = d3Amt + d3BonusExtra;
+                var partnerAmt = (d3Ratio >= 0.99) ? 0 : Math.round(hostAmt * ((1 - d3Ratio) / d3Ratio));
+                var matchAmt = Math.round((hostAmt + partnerAmt) * d3MatchPct);
+                var total = hostAmt + partnerAmt + matchAmt;
+                var pct = Math.min(100, Math.round((total / Math.max(1, d3Goal)) * 100));
+                var hostPct = Math.round(d3Ratio * 100);
+                var partnerPct = Math.max(0, 100 - hostPct);
+
+                if (d3AmtEl) d3AmtEl.textContent = fmtN(d3Amt);
+                if (d3TotalEl) d3TotalEl.textContent = fmtN(total);
+                if (d3GoalEl) d3GoalEl.textContent = fmtN(d3Goal) + ' (' + pct + '%)';
+                if (d3BarEl) d3BarEl.style.width = pct + '%';
+                if (d3MatchEl) d3MatchEl.textContent = '+' + fmtN(matchAmt) + ' Celebration Match (+' + Math.round(d3MatchPct * 100) + '%)';
+                if (d3HostEl) d3HostEl.textContent = fmtN(hostAmt) + ' (' + hostPct + '%)';
+                if (d3PartnerEl) d3PartnerEl.textContent = fmtN(partnerAmt) + ' (' + partnerPct + '%)';
+                if (d3C1El) d3C1El.textContent = hostPct + '% Split Limit';
+                if (d3C2El) d3C2El.textContent = partnerPct + '% Split Limit';
+                if (d3ModalTotalEl) d3ModalTotalEl.textContent = fmtN(total);
+            }
+
+            if (d3Slider) {
+                d3Slider.addEventListener('input', function () {
+                    d3Amt = parseInt(this.value || '50000', 10) || 50000;
+                    var pre = d3Shell.querySelectorAll('[data-bcfx-d3-preset]');
+                    for (var i = 0; i < pre.length; i++) {
+                        pre[i].classList.toggle('is-active', parseInt(pre[i].getAttribute('data-bcfx-d3-preset'), 10) === d3Amt);
+                    }
+                    renderD3();
+                });
+            }
+
+            var presetBtns = d3Shell.querySelectorAll('[data-bcfx-d3-preset]');
+            for (var pb = 0; pb < presetBtns.length; pb++) {
+                presetBtns[pb].addEventListener('click', function () {
+                    d3Amt = parseInt(this.getAttribute('data-bcfx-d3-preset') || '50000', 10) || 50000;
+                    if (d3Slider) d3Slider.value = String(d3Amt);
+                    for (var j = 0; j < presetBtns.length; j++) {
+                        presetBtns[j].classList.toggle('is-active', presetBtns[j] === this);
+                    }
+                    renderD3();
+                });
+            }
+
+            var modeBtns = d3Shell.querySelectorAll('[data-bcfx-d3-mode]');
+            for (var mb = 0; mb < modeBtns.length; mb++) {
+                modeBtns[mb].addEventListener('click', function () {
+                    d3Ratio = parseFloat(this.getAttribute('data-bcfx-d3-ratio') || '0.5') || 0.5;
+                    for (var j = 0; j < modeBtns.length; j++) {
+                        modeBtns[j].classList.toggle('is-active', modeBtns[j] === this);
+                    }
+                    renderD3();
+                });
+            }
+
+            var switchBtns = d3Shell.querySelectorAll('[data-bcfx-d3-switch]');
+            var panels = d3Shell.querySelectorAll('[data-bcfx-d3-panel]');
+            var tabs = d3Shell.querySelectorAll('.bc-val3-tab[data-bcfx-d3-switch]');
+            for (var sb = 0; sb < switchBtns.length; sb++) {
+                switchBtns[sb].addEventListener('click', function () {
+                    var target = this.getAttribute('data-bcfx-d3-switch');
+                    for (var p = 0; p < panels.length; p++) {
+                        panels[p].hidden = panels[p].getAttribute('data-bcfx-d3-panel') !== target;
+                    }
+                    for (var t = 0; t < tabs.length; t++) {
+                        tabs[t].classList.toggle('is-active', tabs[t].getAttribute('data-bcfx-d3-switch') === target);
+                    }
+                });
+            }
+
+            var topupBtn = d3Shell.querySelector('[data-bcfx-d3-topup]');
+            if (topupBtn) {
+                topupBtn.addEventListener('click', function () {
+                    d3BonusExtra += 5000;
+                    renderD3();
+                    spawnBurst(null, null, true);
+                });
+            }
+
+            var d3Modal = d3Shell.querySelector('[data-bcfx-d3-modal]');
+            var d3OpenBtn = d3Shell.querySelector('[data-bcfx-d3-open]');
+            if (d3OpenBtn && d3Modal) {
+                d3OpenBtn.addEventListener('click', function () {
+                    d3Modal.hidden = false;
+                });
+            }
+            var d3CloseBtns = d3Shell.querySelectorAll('[data-bcfx-d3-close]');
+            for (var dc = 0; dc < d3CloseBtns.length; dc++) {
+                d3CloseBtns[dc].addEventListener('click', function () {
+                    if (d3Modal) d3Modal.hidden = true;
+                });
+            }
+            renderD3();
+        }
+
+        function onPointerSparkle(e) {
+            if (!canvas || !ctx || isPreview || prefersReduced) return;
+            var rect = canvas.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            var x = e.clientX - rect.left;
+            var y = e.clientY - rect.top;
+            if (x >= 0 && y >= 0 && x <= rect.width && y <= rect.height) {
+                spawnBurst(x, y, false);
+            }
+        }
+
+        if (!prefersReduced && canvas && ctx) {
+            resize();
+            initParticles();
+            if (window.ResizeObserver) {
+                resizeObserver = new window.ResizeObserver(resize);
+                resizeObserver.observe(stage);
+            }
+            window.addEventListener('resize', resize);
+            window.addEventListener('load', resize);
+            stage.addEventListener('pointerdown', onPointerSparkle, true);
+            step();
+        }
+
+        return {
+            burst: function () {
+                spawnBurst(null, null, true);
+            },
+            restoreHero: function () {
+                if (restoredHero) {
+                    restoredHero.classList.remove('bc-valentine-hero-replaced');
+                }
+            },
+            destroy: function () {
+                destroyed = true;
+                if (rafId && window.cancelAnimationFrame) window.cancelAnimationFrame(rafId);
+                if (resizeObserver) resizeObserver.disconnect();
+                stage.removeEventListener('pointerdown', onPointerSparkle, true);
+                window.removeEventListener('resize', resize);
+                window.removeEventListener('load', resize);
+            }
+        };
+    }
+
     function createParticleEngine(stage) {
         var slug = stage.getAttribute('data-bc-festive') || '';
         var design = stage.getAttribute('data-bc-design') || 'design_1';
@@ -1574,6 +2063,9 @@
         }
         if (slug === 'valentine') {
             return createValentineEngine(stage, design);
+        }
+        if (BESPOKE_FESTIVE_SLUGS[slug]) {
+            return createBespokeFestivalEngine(stage, slug, design);
         }
         var canvas = stage.querySelector('.bc-festive-canvas');
         if (!canvas || !canvas.getContext || prefersReduced) return null;
@@ -1807,12 +2299,15 @@
             var xmasPreviews = window.BC_FESTIVE_CHRISTMAS_PREVIEWS || {};
             var nyPreviews = window.BC_FESTIVE_NEW_YEAR_PREVIEWS || {};
             var valPreviews = window.BC_FESTIVE_VALENTINE_PREVIEWS || {};
+            var bespokePreviews = window.BC_FESTIVE_BESPOKE_PREVIEWS || {};
             if (slug === 'christmas' && xmasPreviews[design]) {
                 mount.innerHTML = xmasPreviews[design];
             } else if (slug === 'new_year' && nyPreviews[design]) {
                 mount.innerHTML = nyPreviews[design];
             } else if (slug === 'valentine' && valPreviews[design]) {
                 mount.innerHTML = valPreviews[design];
+            } else if (bespokePreviews[slug] && bespokePreviews[slug][design]) {
+                mount.innerHTML = bespokePreviews[slug][design];
             } else {
                 var c1 = (fest.palette && fest.palette[0]) || '#287BFF';
                 var c2 = (fest.palette && fest.palette[1]) || '#10B981';
