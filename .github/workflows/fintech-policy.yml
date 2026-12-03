@@ -158,10 +158,15 @@ on:
       - 'VTU/tests/upgrade25_test.php'
       - 'VTU/tests/provider_live_test.php'
       - 'VTU/tests/db_table_cleaner_test.php'
+      - 'VTU/tests/antimalware_and_spa_test.php'
       - 'VTU/DGV7.0-SAAS/func/bc-db-table-cleaner.php'
       - 'VTU/DGV7.0-NON-SAAS/func/bc-db-table-cleaner.php'
       - 'VTU/DGV7.0-SAAS/func/bc-db-table-cleaner-view.php'
       - 'VTU/DGV7.0-NON-SAAS/func/bc-db-table-cleaner-view.php'
+      - 'VTU/DGV7.0-SAAS/func/bc-antimalware*.php'
+      - 'VTU/DGV7.0-NON-SAAS/func/bc-antimalware*.php'
+      - 'VTU/DGV7.0-SAAS/cron/antimalware_autoscan.php'
+      - 'VTU/DGV7.0-NON-SAAS/cron/antimalware_autoscan.php'
       - 'VTU/DGV7.0-SAAS/.htaccess'
       - 'VTU/DGV7.0-NON-SAAS/.htaccess'
       - '.github/workflows/fintech-policy.yml'
@@ -308,10 +313,15 @@ on:
       - 'VTU/tests/provider_live_test.php'
       - 'VTU/tests/fintech_ledger_mysql_test.php'
       - 'VTU/tests/db_table_cleaner_test.php'
+      - 'VTU/tests/antimalware_and_spa_test.php'
       - 'VTU/DGV7.0-SAAS/func/bc-db-table-cleaner.php'
       - 'VTU/DGV7.0-NON-SAAS/func/bc-db-table-cleaner.php'
       - 'VTU/DGV7.0-SAAS/func/bc-db-table-cleaner-view.php'
       - 'VTU/DGV7.0-NON-SAAS/func/bc-db-table-cleaner-view.php'
+      - 'VTU/DGV7.0-SAAS/func/bc-antimalware*.php'
+      - 'VTU/DGV7.0-NON-SAAS/func/bc-antimalware*.php'
+      - 'VTU/DGV7.0-SAAS/cron/antimalware_autoscan.php'
+      - 'VTU/DGV7.0-NON-SAAS/cron/antimalware_autoscan.php'
       - 'VTU/DGV7.0-SAAS/bc-spadmin/*.php'
       - 'VTU/DGV7.0-SAAS/.htaccess'
       - 'VTU/DGV7.0-NON-SAAS/.htaccess'
@@ -392,6 +402,10 @@ jobs:
           lint VTU/tests/upgrade25_test.php
           lint VTU/tests/provider_live_test.php
           lint VTU/tests/db_table_cleaner_test.php
+          lint VTU/tests/antimalware_and_spa_test.php
+          lint VTU/DGV7.0-SAAS/func/bc-antimalware.php
+          lint VTU/DGV7.0-SAAS/func/bc-antimalware-view.php
+          lint VTU/DGV7.0-SAAS/cron/antimalware_autoscan.php
           lint VTU/DGV7.0-SAAS/func/bc-spadmin-config.php
           lint VTU/DGV7.0-SAAS/func/bc-levelup.php
           lint LM/check-update.php
@@ -414,6 +428,7 @@ jobs:
           php -n VTU/tests/upgrade25_test.php
           php -n VTU/tests/provider_live_test.php
           php -n VTU/tests/db_table_cleaner_test.php
+          php -n VTU/tests/antimalware_and_spa_test.php
       - name: Apache .htaccess context and parity
         run: |
           set -e

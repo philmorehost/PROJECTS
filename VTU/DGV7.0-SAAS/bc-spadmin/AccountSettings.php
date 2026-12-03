@@ -1587,6 +1587,9 @@ bc_adm_head('', array("area" => "spadmin"));
                                 <p class="small text-muted mb-4">Safely optimize SAAS database tables, clean update staging files, delete redundant log files, and remove old zip backups.</p>
 
                                 <div class="d-flex flex-wrap gap-2">
+                                    <a href="AntiMalware.php" class="btn btn-dark btn-sm rounded-pill fw-bold px-4 py-2">
+                                        <i class="bi bi-shield-shaded me-1"></i> Anti-Malware &amp; Device Defense
+                                    </a>
                                     <a href="DatabaseTableCleaner.php" class="btn btn-danger btn-sm rounded-pill fw-bold px-4 py-2">
                                         <i class="bi bi-database-x me-1"></i> Database Table Cleaner
                                     </a>

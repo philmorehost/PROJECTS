@@ -367,6 +367,7 @@ if (!function_exists('bc_adm_menu')) {
                     array('label' => 'Reports',         'href' => 'SubscriptionReports.php','icon' => 'bar-chart',   'match' => array('SubscriptionReports.php')),
                     array('label' => 'Account Settings', 'href' => 'AccountSettings.php',   'icon' => 'gear',         'match' => array('AccountSettings.php')),
                     array('label' => 'Session Security', 'href' => 'BruteForceSecurity.php','icon' => 'shield-exclamation','match' => array('BruteForceSecurity.php')),
+                    array('label' => 'Anti-Malware',     'href' => 'AntiMalware.php',       'icon' => 'shield-shaded', 'match' => array('AntiMalware.php')),
                     array('label' => 'Cron Jobs',       'href' => 'CronJobs.php',           'icon' => 'clock-history','match' => array('CronJobs.php')),
                     array('label' => 'Update System',   'href' => 'UpdateSystem.php',       'icon' => 'cloud-arrow-up','match' => array('UpdateSystem.php')),
                 )),
@@ -386,6 +387,7 @@ if (!function_exists('bc_adm_menu')) {
                     array('label' => 'AI Marketing Studio',     'href' => 'AIMarketing.php',             'match' => array('AIMarketing.php')),
                 )),
                 array('label' => 'USSD Channel', 'href' => 'USSDChannel.php',   'icon' => 'phone',         'match' => array('USSDChannel.php')),
+                array('label' => 'Anti-Malware', 'href' => 'AntiMalware.php',   'icon' => 'shield-shaded', 'match' => array('AntiMalware.php')),
                 array('label' => 'Festive Celebrations', 'href' => 'FestiveCelebrations.php', 'icon' => 'stars', 'match' => array('FestiveCelebrations.php')),
             )),
             array('label' => 'Business Management', 'items' => array(
@@ -529,7 +531,31 @@ if (!function_exists('bc_adm_head')) {
 if (!function_exists('bc_adm_css')) {
     /** Back-office additions: nav group headings, the topbar profile menu, print tweaks. */
     function bc_adm_css($brand, $area) {
-        ?><style>
+        ?><style data-pk-shell-style="1">
+        #pkAdmSpaBar {
+            position: fixed; top: 0; left: 0; height: 2.5px; width: 0; opacity: 0; z-index: 2600;
+            background: linear-gradient(90deg, var(--brand), #38bdf8);
+            transition: width .16s ease, opacity .14s ease; pointer-events: none;
+        }
+        #pkAdmMain.is-spa-busy { opacity: .68; transition: opacity .1s ease; }
+        .pk-adm-subbar {
+            background: var(--surface); border-bottom: 1px solid var(--line);
+            padding: 8px 22px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+        }
+        .pk-adm-subbar[hidden] { display: none !important; }
+        .pk-adm-subbar::-webkit-scrollbar { display: none; }
+        .pk-adm-subbar__inner { display: flex; align-items: center; gap: 6px; width: max-content; min-width: 100%; }
+        .pk-adm-subtab {
+            display: inline-flex; align-items: center; gap: 6px; padding: 6px 13px; border-radius: 999px;
+            font-size: .8rem; font-weight: 600; color: var(--muted); background: var(--wash);
+            border: 1px solid var(--line); text-decoration: none; white-space: nowrap;
+            transition: background .12s ease, color .12s ease, border-color .12s ease;
+        }
+        .pk-adm-subtab:hover { color: var(--brand-ink, var(--brand)); border-color: var(--brand); text-decoration: none; }
+        .pk-adm-subtab.is-active { background: var(--brand); border-color: var(--brand); color: var(--brand-fg, #fff); }
+        .pk-app__glink[data-pk-adm-group] .pk-app__chev { transition: transform .16s ease; }
+        .pk-app__glink[data-pk-adm-group][aria-expanded="true"] .pk-app__chev { transform: rotate(90deg); }
+        @media (max-width: 1080px) { .pk-adm-subbar { padding: 8px 14px; } }
         /* User confirmations can live after the content wrapper. Never depend on
            wrapper-scoped Bootstrap compatibility rules for these security forms. */
         #sec33UserModal:not([open]):not(.show) { display: none !important; }
@@ -719,17 +745,38 @@ if (!function_exists('bc_adm_sidebar')) {
                         <span class="pk-app__glabel"><?php echo htmlspecialchars($item['label']); ?></span>
                     </a><?php
                 else:
+                    $gslug = bc_adm_hub_slug($item['label']);
+                    $visible_children = array();
+                    foreach ((array)$item['children'] as $child) {
+                        if (!bc_adm_item_visible($child, $area)) continue;
+                        $chref = isset($child['href']) ? (string)$child['href'] : '';
+                        if ($chref === '') continue;
+                        $visible_children[] = array(
+                            'label' => (string)($child['label'] ?? ''),
+                            'href'  => $chref,
+                            'match' => !empty($child['match']) ? array_values((array)$child['match']) : array(explode('?', $chref)[0]),
+                        );
+                    }
+                    $adm_menu_groups[] = array(
+                        'slug'     => $gslug,
+                        'label'    => (string)$item['label'],
+                        'hub'      => 'Hub.php?g=' . rawurlencode($gslug),
+                        'children' => $visible_children,
+                    );
                     ?><a class="pk-app__glink<?php echo $item_active ? ' is-active' : ''; ?>"
-                       href="<?php echo htmlspecialchars(bc_adm_url('Hub.php?g=' . urlencode(bc_adm_hub_slug($item['label'])), $area)); ?>">
+                       href="<?php echo htmlspecialchars(bc_adm_url('Hub.php?g=' . urlencode($gslug), $area)); ?>"
+                       data-pk-adm-group="<?php echo htmlspecialchars($gslug, ENT_QUOTES, 'UTF-8'); ?>"
+                       aria-expanded="<?php echo $item_active ? 'true' : 'false'; ?>">
                         <span class="pk-app__gicon"><?php echo bc_adm_icon($icon); ?></span>
                         <span class="pk-app__glabel"><?php echo htmlspecialchars($item['label']); ?></span>
-                        <i class="bi bi-arrow-right-circle pk-app__chev" aria-hidden="true"></i>
+                        <i class="bi bi-chevron-right pk-app__chev" aria-hidden="true"></i>
                     </a><?php
                 endif;
             endforeach;
         endforeach;
         ?>
     </nav>
+    <script type="application/json" id="pkAdmMenuData" data-area="<?php echo htmlspecialchars($area, ENT_QUOTES, 'UTF-8'); ?>"><?php echo json_encode(isset($adm_menu_groups) ? $adm_menu_groups : array(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP); ?></script>
     <a class="pk-app__user" href="<?php echo htmlspecialchars(bc_adm_url('AccountSettings.php', $area)); ?>">
         <span class="pk-app__avatar"><?php echo htmlspecialchars(strtoupper(substr($name, 0, 1))); ?></span>
         <span class="pk-app__usertxt">
@@ -768,20 +815,21 @@ if (!function_exists('bc_adm_topbar')) {
             $adm_conn = isset($GLOBALS['connection_server']) ? $GLOBALS['connection_server'] : null;
             $adm_vid = ($area === 'spadmin') ? 0 : (int)($GLOBALS['get_logged_admin_details']['id'] ?? 0);
             if ($adm_conn instanceof mysqli && ($area === 'spadmin' || $adm_vid > 0)) {
-                if (isset($_GET['bc_mark_adm_notifs']) && $_GET['bc_mark_adm_notifs'] === '1') {
+                if (isset($_GET['bc_mark_adm_notifs']) && $_GET['bc_mark_adm_notifs'] === '1' && (($_SERVER['HTTP_X_PK_PREFETCH'] ?? '') !== '1')) {
                     bc_compliance_mark_admin_notifications_read($adm_conn, $adm_vid, $area);
                 }
                 $adm_notifs = bc_compliance_fetch_admin_notifications($adm_conn, $adm_vid, $area, 10);
             }
         }
         ?><div class="pk-app__main">
+<div id="pkAdmSpaBar" aria-hidden="true"></div>
 <header class="pk-app__top">
     <button class="pk-app__burger" type="button" id="pkAppBurger" aria-label="Open navigation" aria-expanded="false">
         <i class="bi bi-list" aria-hidden="true"></i>
     </button>
     <div class="pk-app__titletxt">
-        <h1 class="pk-app__title"><?php echo $title; ?></h1>
-        <?php if ($crumb !== ''): ?><p class="pk-app__crumb"><?php echo htmlspecialchars($crumb); ?></p><?php endif; ?>
+        <h1 class="pk-app__title" id="pkAdmTopTitle"><?php echo $title; ?></h1>
+        <p class="pk-app__crumb" id="pkAdmTopCrumb"<?php echo $crumb === '' ? ' hidden' : ''; ?>><?php echo htmlspecialchars($crumb); ?></p>
     </div>
     <div class="pk-app__actions">
         <?php if ($area === 'admin' && $bc_top_saas): ?>
@@ -849,6 +897,7 @@ if (!function_exists('bc_adm_topbar')) {
         </div>
     </div>
 </header>
+<nav class="pk-adm-subbar" id="pkAdmSubBar" aria-label="Section submenu" hidden></nav>
 <main class="pk-app__wrap">
 <?php if ($area === 'admin' && function_exists('bc_is_temporary_vendor_host') && bc_is_temporary_vendor_host() && !empty($_SESSION['tmp_vendor_override'])): ?>
     <div class="alert alert-warning" role="status" style="margin-bottom:18px;">
@@ -856,6 +905,7 @@ if (!function_exists('bc_adm_topbar')) {
         Changes saved here are stored for your website and will appear there as soon as your domain is accessible.
     </div>
 <?php endif; ?>
+<div id="pkAdmMain">
         <?php
     }
 }
@@ -867,7 +917,7 @@ if (!function_exists('bc_adm_flash')) {
      * classifies it, renders a SweetAlert dialog, then clears the keys.
      */
     function bc_adm_flash() {
-        if (empty($_SESSION['product_purchase_response'])) return;
+        if (empty($_SESSION['product_purchase_response']) || (($_SERVER['HTTP_X_PK_PREFETCH'] ?? '') === '1')) return;
         $message = (string)$_SESSION['product_purchase_response'];
         $status  = isset($_SESSION['product_purchase_status']) ? (string)$_SESSION['product_purchase_status'] : '';
         $ref     = isset($_SESSION['last_transaction_ref']) ? (string)$_SESSION['last_transaction_ref'] : '';
@@ -888,7 +938,7 @@ if (!function_exists('bc_adm_flash')) {
         if ($ref !== '') $body .= '<br><small style="opacity:.7">Ref: ' . htmlspecialchars($ref, ENT_QUOTES, 'UTF-8') . '</small>';
         unset($_SESSION['product_purchase_response'], $_SESSION['product_purchase_status'], $_SESSION['last_transaction_ref']);
         ?>
-<script>
+<script data-pk-flash-script="1">
 (function () {
     var payload = {
         title: <?php echo json_encode($title, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
@@ -966,10 +1016,10 @@ if (!function_exists('bc_adm_widgets')) {
                 'adminName'   => $admin_name,
             );
             ?>
-<script>
+<script data-pk-shell-script="1">
   window.__bc_admin_chat = <?php echo json_encode($chat_cfg, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE); ?>;
 </script>
-<script src="<?php echo htmlspecialchars($adm_base, ENT_QUOTES, 'UTF-8'); ?>/jsfile/ai-assistant.js" defer></script>
+<script src="<?php echo htmlspecialchars($adm_base, ENT_QUOTES, 'UTF-8'); ?>/jsfile/ai-assistant.js" defer data-pk-shell-script="1"></script>
             <?php
         endif;
 
@@ -1072,16 +1122,18 @@ if (!function_exists('bc_adm_foot')) {
         $area = bc_adm_area($opts);
         $site = bc_adm_site($area);
         $base = bc_adm_base();
-        // Page-level features the retired bc-admin-header.php injected (admin AI
-        // assistant, forced PIN setup) — inside the wrap so the modal CSS applies.
-        bc_adm_widgets($area);
-        if (empty($opts['bare'])): ?></div>
+        if (empty($opts['bare'])): ?></div><!-- #pkAdmMain -->
+<?php endif; ?>
+        <div id="pkAdmWidgets" data-pk-shell-region="1">
+        <?php bc_adm_widgets($area); ?>
+        </div>
+        <?php if (empty($opts['bare'])): ?></div>
 </main>
 <!-- §32 transaction receipt: history rows + post-purchase "View Receipt" call
      showTransactionDetails(ref[, isAdmin]); it fetches a scoped JSON payload
      (provider internals are staff-only) and offers PDF / image downloads. -->
 <!-- Keep the footer receipt in the shell CSS scope after main has closed. -->
-<div class="pk-app__wrap bc-receipt-host">
+<div class="pk-app__wrap bc-receipt-host" data-pk-shell-region="1">
 <div class="modal" id="bcReceiptModal" tabindex="-1" aria-hidden="true" style="display:none;z-index:2000;">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content border-0 shadow">
@@ -1265,9 +1317,9 @@ if (!function_exists('bc_adm_foot')) {
 </footer>
 <?php endif; ?>
 <?php bc_adm_assets($area, $opts); ?>
-<script src="../assets-2/vendor/sweetalert2/sweetalert2.all.min.js?v=11.0.16" defer></script>
-<?php bc_adm_flash(); ?>
-<script>
+<script src="../assets-2/vendor/sweetalert2/sweetalert2.all.min.js?v=11.0.16" defer data-pk-shell-script="1"></script>
+<?php bc_adm_flash(); if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); } ?>
+<script data-pk-shell-script="1">
 (function () {
     'use strict';
     var side = document.getElementById('pkAppSide');
@@ -1479,10 +1531,10 @@ if (!function_exists('bc_adm_foot')) {
     }
 })();
 </script>
-<style>
+<style data-pk-shell-style="1">
 .bc-btn-locked{opacity:.55!important;pointer-events:none!important}
 </style>
-<script>
+<script data-pk-shell-script="1">
 /* §34: buy/payment submit lock. The instant a form is submitted, every
    submit control in it locks (disabled + spinner) so a double click, a
    double tap or a second Enter can never fire the same purchase/payment
@@ -1553,8 +1605,686 @@ if (!function_exists('bc_adm_foot')) {
     window.addEventListener('pageshow', function () {
         document.querySelectorAll('form[data-bc-locked]').forEach(unlockForm);
     });
+    window.addEventListener('pagehide', function () {
+        document.querySelectorAll('form[data-bc-locked]').forEach(unlockForm);
+    });
 })();
 </script>
+<?php if (empty($opts['bare']) && empty($opts['nonav'])): ?>
+<script data-pk-shell-script="1">
+/* 0ms Sidebar Submenu Tabs + Zero-Reload Back-Office SPA Router & Prefetcher */
+(function () {
+    'use strict';
+    var mainEl = document.getElementById('pkAdmMain');
+    var sideEl = document.getElementById('pkAppSide');
+    var subBarEl = document.getElementById('pkAdmSubBar');
+    var menuDataEl = document.getElementById('pkAdmMenuData');
+    if (!mainEl || !sideEl || !window.history || typeof window.history.pushState !== 'function' || typeof window.DOMParser !== 'function') {
+        return;
+    }
+
+    var areaDir = window.location.pathname.replace(/\/[^\/]*$/, '/');
+    var areaPrefix = areaDir;
+    var htmlCache = new Map();
+    var inflight = new Map();
+    var extCache = new Map();
+    var pageListeners = [];
+    var navSeq = 0;
+    var CACHE_TTL_MS = 30000;
+    var BLOCKED_FILES = {
+        'Login.php': 1, 'PasswordRecovery.php': 1, 'VerifyOTP.php': 1, 'Error.php': 1,
+        'VendorReg.php': 1, 'UpdateSystem.php': 1, 'ServiceControl.php': 1,
+        'DatabaseTableCleaner.php': 1, 'RetiredProviderRepair.php': 1,
+        'cleanup_platform.php': 1, 'CronJobs.php': 1,
+        'spadmin-logout.php': 1, 'admin-logout.php': 1, 'logout.php': 1
+    };
+
+    var groups = [];
+    var groupBySlug = {};
+    try {
+        groups = menuDataEl ? JSON.parse(menuDataEl.textContent || '[]') : [];
+    } catch (e) { groups = []; }
+    groups.forEach(function (g) {
+        if (g && g.slug) groupBySlug[g.slug] = g;
+    });
+
+    function cacheKey(urlStr) {
+        try {
+            var u = new URL(urlStr, window.location.href);
+            return u.pathname + u.search;
+        } catch (e) {
+            return String(urlStr || '');
+        }
+    }
+
+    function fileOf(urlStr) {
+        try {
+            var u = new URL(urlStr, window.location.href);
+            return (u.pathname.split('/').pop() || '');
+        } catch (e) {
+            return '';
+        }
+    }
+
+    if (BLOCKED_FILES[fileOf(window.location.href)]) return;
+
+    function resolveAreaUrl(relHref) {
+        return areaDir + String(relHref || '').replace(/^\/+/, '');
+    }
+
+    function isEligibleHref(href) {
+        if (!href) return false;
+        var s = String(href).trim();
+        if (!s || s.charAt(0) === '#' || /^(mailto:|tel:|javascript:)/i.test(s)) return false;
+        try {
+            var u = new URL(s, window.location.href);
+            if (u.origin !== window.location.origin) return false;
+            if (u.pathname.indexOf(areaPrefix) === -1) return false;
+            var f = fileOf(u.href);
+            if (!f || BLOCKED_FILES[f]) return false;
+            if (/[?&](export|download|print|delete|remove|logout|logVendorToken|bc_mark_adm_notifs)=/i.test(u.search)) return false;
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function detectGroupForUrl(urlStr) {
+        try {
+            var u = new URL(urlStr, window.location.href);
+            var f = fileOf(u.href);
+            if (f === 'Hub.php') {
+                var gParam = u.searchParams.get('g') || '';
+                if (gParam && groupBySlug[gParam]) return groupBySlug[gParam];
+            }
+            var relCur = f + u.search;
+            for (var i = 0; i < groups.length; i++) {
+                var g = groups[i];
+                var children = g.children || [];
+                for (var j = 0; j < children.length; j++) {
+                    if (children[j].href === relCur) return g;
+                }
+                for (var k = 0; k < children.length; k++) {
+                    var cFile = String(children[k].href || '').split('?')[0];
+                    if (cFile === f || (Array.isArray(children[k].match) && children[k].match.indexOf(f) !== -1)) {
+                        return g;
+                    }
+                }
+            }
+        } catch (e) {}
+        return null;
+    }
+
+    function childMatchesUrl(child, urlStr) {
+        try {
+            var u = new URL(urlStr, window.location.href);
+            var f = fileOf(u.href);
+            var ch = String(child.href || '');
+            if (ch.indexOf('?') !== -1) {
+                return (f + u.search) === ch;
+            }
+            if (f === ch && !u.searchParams.get('tab') && !u.searchParams.get('type')) return true;
+            if (f === ch && (!u.search || ch === 'DataBundleCard.php')) return false;
+            return (f === ch);
+        } catch (e) { return false; }
+    }
+
+    function renderSubBar(group, activeUrl) {
+        if (!subBarEl) return;
+        if (!group || !group.children || !group.children.length) {
+            subBarEl.innerHTML = '';
+            subBarEl.hidden = true;
+            return;
+        }
+        var curUrl = activeUrl || window.location.href;
+        var curFile = fileOf(curUrl);
+        var curG = '';
+        try { curG = new URL(curUrl, window.location.href).searchParams.get('g') || ''; } catch (e) {}
+
+        var inner = document.createElement('div');
+        inner.className = 'pk-adm-subbar__inner';
+
+        var hubA = document.createElement('a');
+        hubA.className = 'pk-adm-subtab' + ((curFile === 'Hub.php' && curG === group.slug) ? ' is-active' : '');
+        hubA.href = resolveAreaUrl(group.hub);
+        hubA.innerHTML = '<i class="bi bi-grid-3x3-gap" aria-hidden="true"></i>';
+        var hubTxt = document.createElement('span');
+        hubTxt.textContent = group.label + ' Hub';
+        hubA.appendChild(hubTxt);
+        inner.appendChild(hubA);
+
+        group.children.forEach(function (ch) {
+            var a = document.createElement('a');
+            var active = childMatchesUrl(ch, curUrl);
+            a.className = 'pk-adm-subtab' + (active ? ' is-active' : '');
+            a.href = resolveAreaUrl(ch.href);
+            a.textContent = ch.label;
+            inner.appendChild(a);
+        });
+
+        subBarEl.innerHTML = '';
+        subBarEl.appendChild(inner);
+        subBarEl.hidden = false;
+
+        var activeTab = subBarEl.querySelector('.pk-adm-subtab.is-active');
+        if (activeTab && typeof activeTab.scrollIntoView === 'function') {
+            try { activeTab.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' }); } catch (e) {}
+        }
+    }
+
+    function buildSidebarDrawers() {
+        var links = sideEl.querySelectorAll('a[data-pk-adm-group]');
+        links.forEach(function (gLink) {
+            var slug = gLink.getAttribute('data-pk-adm-group');
+            var group = groupBySlug[slug];
+            if (!group || !group.children || !group.children.length) return;
+            if (gLink.nextElementSibling && gLink.nextElementSibling.classList && gLink.nextElementSibling.classList.contains('pk-adm__side-sub')) return;
+
+            var ul = document.createElement('ul');
+            ul.className = 'pk-app__sub pk-adm__side-sub';
+            ul.setAttribute('data-pk-adm-drawer', slug);
+
+            var hubLi = document.createElement('li');
+            var hubA = document.createElement('a');
+            hubA.className = 'pk-app__slink';
+            hubA.href = resolveAreaUrl(group.hub);
+            hubA.textContent = group.label + ' Overview';
+            hubLi.appendChild(hubA);
+            ul.appendChild(hubLi);
+
+            group.children.forEach(function (ch) {
+                var li = document.createElement('li');
+                var a = document.createElement('a');
+                a.className = 'pk-app__slink';
+                a.href = resolveAreaUrl(ch.href);
+                a.setAttribute('data-pk-child-href', ch.href);
+                a.textContent = ch.label;
+                li.appendChild(a);
+                ul.appendChild(li);
+            });
+            gLink.insertAdjacentElement('afterend', ul);
+        });
+    }
+
+    function syncSidebarDrawers(openSlug, activeUrl, toggleIfOpen) {
+        var curUrl = activeUrl || window.location.href;
+        var curFile = fileOf(curUrl);
+        var curSearch = '';
+        try { curSearch = new URL(curUrl, window.location.href).search; } catch (e) {}
+
+        sideEl.querySelectorAll('a[data-pk-adm-group]').forEach(function (gLink) {
+            var slug = gLink.getAttribute('data-pk-adm-group');
+            var drawer = sideEl.querySelector('[data-pk-adm-drawer="' + slug + '"]');
+            var isTarget = (slug === openSlug);
+            var alreadyOpen = drawer && drawer.classList.contains('is-open');
+            var shouldOpen = isTarget ? (toggleIfOpen ? !alreadyOpen : true) : false;
+            gLink.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+            if (drawer) {
+                drawer.classList.toggle('is-open', shouldOpen);
+                drawer.querySelectorAll('a.pk-app__slink').forEach(function (slink) {
+                    var chHref = slink.getAttribute('data-pk-child-href');
+                    if (chHref) {
+                        var match = (chHref.indexOf('?') !== -1) ? ((curFile + curSearch) === chHref) : (curFile === chHref && !curSearch);
+                        slink.classList.toggle('is-active', match);
+                    } else {
+                        slink.classList.toggle('is-active', curFile === 'Hub.php' && curSearch.indexOf('g=' + slug) !== -1);
+                    }
+                });
+            }
+        });
+    }
+
+    function prefetchUrls(urls) {
+        if (!urls || !urls.length) return;
+        var q = urls.slice(0, 14);
+        var workers = 4;
+        function next() {
+            if (!q.length) return;
+            var u = q.shift();
+            fetchPageHtml(u, true).catch(function () {}).finally(next);
+        }
+        for (var i = 0; i < Math.min(workers, q.length); i++) next();
+    }
+
+    function setBar(pct, visible) {
+        var bar = document.getElementById('pkAdmSpaBar');
+        if (!bar) return;
+        bar.style.opacity = visible ? '1' : '0';
+        bar.style.width = pct + '%';
+    }
+
+    function normalizeTopLevelConstLet(code) {
+        var out = '';
+        var i = 0, len = code.length, depth = 0;
+        var inStr = '', inComment = '';
+        while (i < len) {
+            var ch = code[i];
+            var nx = (i + 1 < len) ? code[i + 1] : '';
+            if (inComment === 'line') {
+                out += ch;
+                if (ch === '\n' || ch === '\r') inComment = '';
+                i++; continue;
+            }
+            if (inComment === 'block') {
+                out += ch;
+                if (ch === '*' && nx === '/') { out += '/'; i += 2; inComment = ''; continue; }
+                i++; continue;
+            }
+            if (inStr) {
+                out += ch;
+                if (ch === '\\' && i + 1 < len) { out += nx; i += 2; continue; }
+                if (ch === inStr) inStr = '';
+                i++; continue;
+            }
+            if (ch === '/' && nx === '/') { inComment = 'line'; out += '//'; i += 2; continue; }
+            if (ch === '/' && nx === '*') { inComment = 'block'; out += '/*'; i += 2; continue; }
+            if (ch === '"' || ch === "'" || ch === '`') { inStr = ch; out += ch; i++; continue; }
+            if (ch === '{') { depth++; out += ch; i++; continue; }
+            if (ch === '}') { if (depth > 0) depth--; out += ch; i++; continue; }
+            if (depth === 0 && (ch === 'c' || ch === 'l')) {
+                var prevOk = (i === 0) || !(/[A-Za-z0-9_$.]/.test(code[i - 1]));
+                if (prevOk) {
+                    var kw = (code.substr(i, 5) === 'const' && /\s/.test(code[i + 5] || '')) ? 'const'
+                        : ((code.substr(i, 3) === 'let' && /\s/.test(code[i + 3] || '')) ? 'let' : '');
+                    if (kw) {
+                        var afterWs = code.slice(i + kw.length).match(/^\s+([A-Za-z_${[])/);
+                        if (afterWs) {
+                            out += 'var';
+                            i += kw.length;
+                            continue;
+                        }
+                    }
+                }
+            }
+            out += ch;
+            i++;
+        }
+        return out;
+    }
+
+    function cleanupPrevPage() {
+        while (pageListeners.length) {
+            var item = pageListeners.pop();
+            try { item.target.removeEventListener(item.type, item.fn, item.opts); } catch (e) {}
+        }
+        if (window.tinymce && typeof window.tinymce.remove === 'function') {
+            try { window.tinymce.remove(); } catch (e) {}
+        }
+        document.querySelectorAll('.pk-app__wrap .modal.show, .modal-backdrop').forEach(function (el) {
+            if (el.classList.contains('modal-backdrop')) el.remove();
+            else el.classList.remove('show');
+        });
+        var scrim = document.getElementById('pkAppScrim');
+        var burger = document.getElementById('pkAppBurger');
+        sideEl.classList.remove('is-open');
+        if (scrim) scrim.classList.remove('is-open');
+        if (burger) burger.setAttribute('aria-expanded', 'false');
+    }
+
+    function fetchPageHtml(url, isPrefetch) {
+        var key = cacheKey(url);
+        var cached = htmlCache.get(key);
+        if (cached && (Date.now() - cached.ts) < CACHE_TTL_MS) {
+            return Promise.resolve(cached);
+        }
+        if (inflight.has(key)) return inflight.get(key);
+        var headers = {};
+        if (isPrefetch) headers['X-PK-Prefetch'] = '1';
+        var p = fetch(url, { credentials: 'same-origin', headers: headers })
+            .then(function (res) {
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                var finalUrl = res.url || url;
+                if (BLOCKED_FILES[fileOf(finalUrl)]) throw new Error('Blocked target');
+                return res.text().then(function (html) {
+                    if (html.indexOf('id="pkAdmMain"') === -1 && html.indexOf("id='pkAdmMain'") === -1) {
+                        throw new Error('Non-shell response');
+                    }
+                    var entry = { html: html, finalUrl: finalUrl, ts: Date.now() };
+                    htmlCache.set(key, entry);
+                    return entry;
+                });
+            })
+            .finally(function () { inflight.delete(key); });
+        inflight.set(key, p);
+        return p;
+    }
+
+    function vendorBundleLoaded(src) {
+        var map = [
+            ['apex' + 'charts', 'ApexCharts'],
+            ['chart.umd.js', 'Chart'],
+            ['ec' + 'harts', 'echarts'],
+            ['quill/quill.js', 'Quill'],
+            ['tinym' + 'ce', 'tinymce'],
+            ['simple-datatables', 'simpleDatatables']
+        ];
+        for (var i = 0; i < map.length; i++) {
+            if (src.indexOf(map[i][0]) !== -1 && typeof window[map[i][1]] !== 'undefined') return true;
+        }
+        return false;
+    }
+
+    function runPageScripts(scripts) {
+        var readyQueue = [];
+        var origDocAdd = document.addEventListener.bind(document);
+        var origWinAdd = window.addEventListener.bind(window);
+
+        document.addEventListener = function (type, fn, opts) {
+            if (type === 'DOMContentLoaded') {
+                if (typeof fn === 'function') readyQueue.push(fn);
+                return;
+            }
+            pageListeners.push({ target: document, type: type, fn: fn, opts: opts });
+            return origDocAdd(type, fn, opts);
+        };
+        window.addEventListener = function (type, fn, opts) {
+            if (type === 'DOMContentLoaded' || type === 'load') {
+                if (typeof fn === 'function') readyQueue.push(fn);
+                return;
+            }
+            pageListeners.push({ target: window, type: type, fn: fn, opts: opts });
+            return origWinAdd(type, fn, opts);
+        };
+
+        function execOne(idx) {
+            if (idx >= scripts.length) {
+                document.addEventListener = origDocAdd;
+                window.addEventListener = origWinAdd;
+                readyQueue.forEach(function (fn) {
+                    try { fn(); } catch (err) { console.error(err); }
+                });
+                return Promise.resolve();
+            }
+            var sc = scripts[idx];
+            var src = sc.getAttribute('src');
+            var scType = (sc.getAttribute('type') || '').toLowerCase();
+            if (src) {
+                if (vendorBundleLoaded(src)) return execOne(idx + 1);
+                var abs = new URL(src, window.location.href).href;
+                if (extCache.has(abs)) {
+                    var elC = document.createElement('script');
+                    if (scType === 'module') elC.type = 'module';
+                    elC.text = (scType === 'module') ? extCache.get(abs) : normalizeTopLevelConstLet(extCache.get(abs));
+                    document.body.appendChild(elC);
+                    elC.remove();
+                    return execOne(idx + 1);
+                }
+                return fetch(abs, { credentials: 'same-origin' })
+                    .then(function (r) { if (!r.ok) throw new Error('Script fetch failed'); return r.text(); })
+                    .then(function (code) {
+                        extCache.set(abs, code);
+                        var el = document.createElement('script');
+                        if (scType === 'module') el.type = 'module';
+                        el.text = (scType === 'module') ? code : normalizeTopLevelConstLet(code);
+                        document.body.appendChild(el);
+                        el.remove();
+                    })
+                    .catch(function () {
+                        return new Promise(function (resolve) {
+                            var s = document.createElement('script');
+                            s.src = abs;
+                            s.onload = resolve; s.onerror = resolve;
+                            document.body.appendChild(s);
+                        });
+                    })
+                    .then(function () { return execOne(idx + 1); });
+            }
+            var raw = sc.textContent || '';
+            if (raw.trim()) {
+                try {
+                    var inlineEl = document.createElement('script');
+                    inlineEl.text = normalizeTopLevelConstLet(raw);
+                    document.body.appendChild(inlineEl);
+                    inlineEl.remove();
+                } catch (err) {
+                    console.error('Admin SPA script error:', err);
+                }
+            }
+            return execOne(idx + 1);
+        }
+
+        return execOne(0);
+    }
+
+    function mountSpaEntry(entry, targetUrl, pushState) {
+        var doc = new window.DOMParser().parseFromString(entry.html, 'text/html');
+        var newMain = doc.getElementById('pkAdmMain');
+        var liveMain = document.getElementById('pkAdmMain');
+        if (!newMain || !liveMain) {
+            window.location.assign(targetUrl);
+            return Promise.resolve();
+        }
+
+        cleanupPrevPage();
+
+        if (doc.title) document.title = doc.title;
+        var newTitle = doc.getElementById('pkAdmTopTitle');
+        var liveTitle = document.getElementById('pkAdmTopTitle');
+        if (newTitle && liveTitle) liveTitle.textContent = newTitle.textContent;
+        var newCrumb = doc.getElementById('pkAdmTopCrumb');
+        var liveCrumb = document.getElementById('pkAdmTopCrumb');
+        if (newCrumb && liveCrumb) {
+            liveCrumb.textContent = newCrumb.textContent;
+            liveCrumb.hidden = newCrumb.hasAttribute('hidden');
+        }
+
+        // Page-specific <link> and <style> sync
+        document.head.querySelectorAll('style').forEach(function (el) {
+            if (el.hasAttribute('data-pk-shell-style')) return;
+            if (el.id === 'pkShellBaseCss') return;
+            var txt = el.textContent || '';
+            if (txt.indexOf('--brand:') !== -1 || txt.indexOf('.pk-app__side') !== -1 || txt.indexOf('#sec33UserModal') !== -1) return;
+            el.remove();
+        });
+        var existingLinks = {};
+        document.querySelectorAll('link[rel="stylesheet"][href]').forEach(function (lk) {
+            try { existingLinks[new URL(lk.getAttribute('href'), window.location.href).href] = 1; } catch (e) {}
+        });
+        doc.querySelectorAll('link[rel="stylesheet"][href]').forEach(function (lk) {
+            try {
+                var absHref = new URL(lk.getAttribute('href'), entry.finalUrl || targetUrl).href;
+                if (!existingLinks[absHref]) {
+                    existingLinks[absHref] = 1;
+                    var linkEl = document.createElement('link');
+                    linkEl.rel = 'stylesheet';
+                    linkEl.href = absHref;
+                    linkEl.setAttribute('data-pk-spa-link', '1');
+                    document.head.appendChild(linkEl);
+                }
+            } catch (e) {}
+        });
+        doc.querySelectorAll('style').forEach(function (st) {
+            if (st.hasAttribute('data-pk-shell-style') || st.id === 'pkShellBaseCss') return;
+            if (st.closest && st.closest('[data-pk-shell-region]')) return;
+            var txt = st.textContent || '';
+            if (txt.indexOf('--brand:') !== -1 || txt.indexOf('.pk-app__side') !== -1 || txt.indexOf('#sec33UserModal') !== -1) return;
+            var newSt = document.createElement('style');
+            newSt.setAttribute('data-pk-spa-style', '1');
+            newSt.textContent = txt;
+            document.head.appendChild(newSt);
+        });
+
+        var pageScripts = [];
+        doc.querySelectorAll('script').forEach(function (sc) {
+            if (sc.hasAttribute('data-pk-shell-script')) return;
+            if (sc.getAttribute('type') === 'application/json') return;
+            if (sc.closest && (sc.closest('[data-pk-shell-region]') || sc.closest('.bc-receipt-host'))) return;
+            var t = (sc.getAttribute('type') || '').toLowerCase();
+            if (t && t !== 'text/javascript' && t !== 'application/javascript' && t !== 'module') return;
+            var src = sc.getAttribute('src') || '';
+            if (src && /(?:jquery|sweetalert2|bc-custom-all|bc-custom-vendor|bc-custom-super|ai-assistant)/i.test(src)) return;
+            if (!src && (sc.textContent || '').indexOf('window.showTransactionDetails =') !== -1) return;
+            pageScripts.push(sc);
+        });
+
+        newMain.querySelectorAll('script').forEach(function (el) { el.remove(); });
+        liveMain.innerHTML = newMain.innerHTML;
+
+        var resolvedTarget = new URL(targetUrl, window.location.href);
+        var cleanActionUrl = resolvedTarget.pathname + resolvedTarget.search;
+        liveMain.querySelectorAll('form').forEach(function (f) {
+            var act = f.getAttribute('action');
+            if (act === null || act.trim() === '') f.setAttribute('action', cleanActionUrl);
+        });
+
+        var newActiveMap = {};
+        doc.querySelectorAll('.pk-app__nav a.pk-app__glink.is-active').forEach(function (a) {
+            newActiveMap[cacheKey(a.getAttribute('href') || '')] = 1;
+        });
+        document.querySelectorAll('.pk-app__nav a.pk-app__glink').forEach(function (a) {
+            a.classList.toggle('is-active', !!newActiveMap[cacheKey(a.getAttribute('href') || '')]);
+        });
+
+        var activeGroup = detectGroupForUrl(resolvedTarget.href);
+        renderSubBar(activeGroup, resolvedTarget.href);
+        syncSidebarDrawers(activeGroup ? activeGroup.slug : '', resolvedTarget.href, false);
+
+        if (pushState) {
+            try {
+                window.history.pushState({ pkAdmSpa: 1, url: resolvedTarget.href }, '', resolvedTarget.href);
+            } catch (e) {}
+        }
+
+        return runPageScripts(pageScripts).then(function () {
+            if (resolvedTarget.hash) {
+                var targetEl = document.getElementById(resolvedTarget.hash.slice(1));
+                if (targetEl) targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            } else {
+                window.scrollTo({ top: 0, behavior: 'auto' });
+            }
+            setTimeout(collectAndPrefetch, 60);
+        });
+    }
+
+    function navigateSpa(targetUrl, pushState) {
+        var resolved = new URL(targetUrl, window.location.href);
+        var targetKey = cacheKey(resolved.href);
+        var currentKey = cacheKey(window.location.href);
+        if (targetKey === currentKey && resolved.hash) {
+            var hEl = document.getElementById(resolved.hash.slice(1));
+            if (hEl) hEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            return Promise.resolve();
+        }
+
+        var seq = ++navSeq;
+        var cached = htmlCache.get(targetKey);
+        var isFresh = cached && (Date.now() - cached.ts) < CACHE_TTL_MS;
+        if (!isFresh) {
+            mainEl.classList.add('is-spa-busy');
+            setBar(68, true);
+        }
+
+        return fetchPageHtml(resolved.href, false)
+            .then(function (entry) {
+                if (seq !== navSeq) return;
+                setBar(100, true);
+                return mountSpaEntry(entry, resolved.href, pushState);
+            })
+            .catch(function () {
+                if (seq === navSeq) window.location.assign(resolved.href);
+            })
+            .finally(function () {
+                if (seq === navSeq) {
+                    mainEl.classList.remove('is-spa-busy');
+                    setTimeout(function () { setBar(0, false); }, 140);
+                }
+            });
+    }
+
+    function collectAndPrefetch() {
+        var urls = [];
+        var seen = {};
+        document.querySelectorAll('#pkAdmSubBar a[href], #pkAppSide a[href]:not([data-pk-adm-group]), #pkAdmMain .pk-matrix a.pk-matrix__card[href], #pkAdmMain a[href]').forEach(function (a) {
+            if (a.hasAttribute('data-pk-logout') || a.hasAttribute('download')) return;
+            var h = a.getAttribute('href');
+            if (!isEligibleHref(h)) return;
+            var key = cacheKey(h);
+            if (key === cacheKey(window.location.href) || seen[key]) return;
+            seen[key] = 1;
+            urls.push(new URL(h, window.location.href).href);
+        });
+        prefetchUrls(urls);
+    }
+
+    // Initialize 0ms sidebar submenu drawers & top submenu tab bar immediately
+    buildSidebarDrawers();
+    var initialGroup = detectGroupForUrl(window.location.href);
+    renderSubBar(initialGroup, window.location.href);
+    syncSidebarDrawers(initialGroup ? initialGroup.slug : '', window.location.href, false);
+
+    // 0ms reload-free sidebar submenu switching on group click
+    sideEl.addEventListener('click', function (e) {
+        if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        var gLink = e.target && e.target.closest ? e.target.closest('a[data-pk-adm-group]') : null;
+        if (!gLink) return;
+        e.preventDefault();
+        var slug = gLink.getAttribute('data-pk-adm-group');
+        var group = groupBySlug[slug];
+        syncSidebarDrawers(slug, window.location.href, true);
+        if (group) {
+            renderSubBar(group, window.location.href);
+            var gUrls = [new URL(resolveAreaUrl(group.hub), window.location.href).href];
+            (group.children || []).forEach(function (ch) {
+                var u = resolveAreaUrl(ch.href);
+                if (isEligibleHref(u)) gUrls.push(new URL(u, window.location.href).href);
+            });
+            prefetchUrls(gUrls);
+        }
+    });
+
+    // Warm cache immediately on hover/touch for 0ms clicks
+    ['pointerenter', 'touchstart'].forEach(function (evName) {
+        document.addEventListener(evName, function (e) {
+            var a = e.target && e.target.closest ? e.target.closest('#pkAppSide a[href], #pkAdmSubBar a[href], #pkAdmMain a[href], #pkAppProfileMenu a[href], #pkAdmNoticeMenu a[href]') : null;
+            if (!a || a.hasAttribute('data-pk-adm-group') || a.hasAttribute('data-pk-logout') || a.hasAttribute('download')) return;
+            var h = a.getAttribute('href');
+            if (!isEligibleHref(h)) return;
+            var abs = new URL(h, window.location.href).href;
+            if (cacheKey(abs) === cacheKey(window.location.href)) return;
+            fetchPageHtml(abs, true).catch(function () {});
+        }, { capture: true, passive: true });
+    });
+
+    // 0ms SPA click interception across sidebar sub-items, top submenu tabs, workspace cards/links, profile & notice menus
+    document.addEventListener('click', function (e) {
+        if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+        var link = e.target && e.target.closest ? e.target.closest('#pkAppSide a[href], #pkAdmSubBar a[href], #pkAdmMain a[href], #pkAppProfileMenu a[href], #pkAdmNoticeMenu a[href]') : null;
+        if (!link) return;
+        if (link.hasAttribute('data-pk-adm-group') || link.hasAttribute('data-pk-logout') || link.hasAttribute('download') || link.hasAttribute('data-bs-toggle') || link.hasAttribute('onclick')) return;
+        if ((link.getAttribute('target') || '').toLowerCase() === '_blank') return;
+        var href = link.getAttribute('href');
+        if (!isEligibleHref(href)) return;
+        e.preventDefault();
+        navigateSpa(href, true);
+    });
+
+    document.addEventListener('submit', function (e) {
+        var form = e.target;
+        if (form && ((form.getAttribute('method') || 'get').toLowerCase()) === 'post') {
+            htmlCache.clear();
+        }
+    });
+
+    window.addEventListener('popstate', function (e) {
+        if (e.state && e.state.pkAdmSpa && e.state.url && isEligibleHref(e.state.url)) {
+            navigateSpa(e.state.url, false);
+        }
+    });
+
+    if (!window.history.state) {
+        try {
+            window.history.replaceState({ pkAdmSpa: 1, url: window.location.href }, '', window.location.href);
+        } catch (e) {}
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () { setTimeout(collectAndPrefetch, 80); });
+    } else {
+        setTimeout(collectAndPrefetch, 80);
+    }
+})();
+</script>
+<?php endif; ?>
 </body>
 </html>
         <?php
@@ -1577,7 +2307,7 @@ if (!function_exists('bc_adm_assets')) {
         $editor = array('AccountSettings.php', 'SiteSettings.php', 'Announcement.php', 'StatusMessage.php', 'EmailTemplates.php');
         $tables = array('Transactions.php', 'UserManagement.php', 'PaymentOrders.php', 'GiftCard.php', 'Users.php', 'BatchTransactions.php', 'Withdrawals.php', 'FundTransferRequests.php', 'MarketPlace.php', 'APIRequests.php', 'KnowledgeBase.php');
 
-        echo '<script src="https://code.jquery.com/jquery-3.3.1.min.js" defer></script>' . "\n";
+        echo '<script src="https://code.jquery.com/jquery-3.3.1.min.js" defer data-pk-shell-script="1"></script>' . "\n";
         if (in_array($page, $charts, true)) {
             echo '<script src="' . $vendor . 'apexcharts/apexcharts.min.js" defer></script>' . "\n";
             echo '<script src="' . $vendor . 'chart.js/chart.umd.js" defer></script>' . "\n";
@@ -1590,11 +2320,11 @@ if (!function_exists('bc_adm_assets')) {
         if (in_array($page, $tables, true)) {
             echo '<script src="' . $vendor . 'simple-datatables/simple-datatables.js" defer></script>' . "\n";
         }
-        echo '<script src="' . htmlspecialchars($root, ENT_QUOTES, 'UTF-8') . '/jsfile/bc-custom-all.js" defer></script>' . "\n";
+        echo '<script src="' . htmlspecialchars($root, ENT_QUOTES, 'UTF-8') . '/jsfile/bc-custom-all.js" defer data-pk-shell-script="1"></script>' . "\n";
         // Content version prevents a stale footer helper from replacing repaired page handlers.
         $helper_file = __DIR__ . '/../jsfile/bc-custom-' . $area_prefix . '.js';
         $helper_version = is_file($helper_file) ? substr(hash_file('sha256', $helper_file), 0, 12) : '1';
-        echo '<script src="' . htmlspecialchars($root, ENT_QUOTES, 'UTF-8') . '/jsfile/bc-custom-' . $area_prefix . '.js?v=' . $helper_version . '" defer></script>' . "\n";
+        echo '<script src="' . htmlspecialchars($root, ENT_QUOTES, 'UTF-8') . '/jsfile/bc-custom-' . $area_prefix . '.js?v=' . $helper_version . '" defer data-pk-shell-script="1"></script>' . "\n";
         if (!empty($opts['assets']) && is_array($opts['assets'])) {
             foreach ($opts['assets'] as $src) {
                 echo '<script src="' . htmlspecialchars((string)$src, ENT_QUOTES, 'UTF-8') . '"></script>' . "\n";

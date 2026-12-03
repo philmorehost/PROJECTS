@@ -687,6 +687,12 @@ if (!function_exists('bc_kyc_av_scan_upload')) {
                     $uq = @mysqli_query($conn, "SELECT username FROM sas_users WHERE id='$user_id' LIMIT 1");
                     $uname = ($uq && ($ur = mysqli_fetch_assoc($uq))) ? (string)$ur['username'] : ('user#' . $user_id);
                     bc_log_security_event('AV_BLOCKED', 'upload_av_threat_' . $tcode, $vendor_id . ':' . $uname, $doc_kind . ': ' . $reason);
+                    if (is_file(__DIR__ . '/bc-antimalware.php')) {
+                        include_once __DIR__ . '/bc-antimalware.php';
+                        if (function_exists('bc_am_record_device_threat')) {
+                            bc_am_record_device_threat($conn, $vendor_id, 'malicious_upload_' . $tcode, 'critical', 60, $doc_kind . ' (' . basename($original_name) . '): ' . $reason, ['username' => $uname]);
+                        }
+                    }
                     if (function_exists('bc_ai_sentinel_settings') && function_exists('bc_ai_sentinel_auto_block') && $uname !== '' && strpos($uname, 'user#') !== 0) {
                         $ss = bc_ai_sentinel_settings($conn, $vendor_id);
                         if (($ss['sentinel_auto_block'] ?? '0') === '1' && ($ss['sentinel_av_auto_flag'] ?? '1') === '1') {
