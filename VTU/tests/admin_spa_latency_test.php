@@ -85,10 +85,22 @@ foreach (['SAAS' => $saas, 'NON-SAAS' => $nons] as $name => $root) {
         "$name bc-plate-admin implements stale-while-revalidate & click-priority prefetch queue");
     asl_chk(strpos($plate, "'show.bs.modal'") !== false && strpos($plate, "'hidden.bs.modal'") !== false && strpos($plate, 'relatedTarget') !== false,
         "$name bc-plate-admin dispatches Bootstrap modal lifecycle events with relatedTarget");
+    asl_chk(strpos($plate, '<link href="https://fonts.googleapis.com') === false && strpos($plate, 'loadOptionalFont') !== false,
+        "$name bc-plate-admin defers Google Fonts until after window load");
+    asl_chk(strpos($plate, 'MAX_PREFETCH_BATCH = 4') !== false && strpos($plate, 'MAX_PREFETCH_CONCURRENCY = 1') !== false && strpos($plate, 'abortAllPrefetches') !== false,
+        "$name bc-plate-admin caps background prefetching and aborts on navigation");
+    asl_chk(strpos($plate, 'hasBsCollapse') !== false && strpos($plate, 'PkModal.__pkShim = true') !== false && strpos($plate, 'isBlockedCurrent') !== false,
+        "$name bc-plate-admin prevents Bootstrap double-toggle and keeps sidebar drawers active on blocked pages");
 
     $appPlate = file_get_contents($root . '/func/bc-plate-app.php');
     asl_chk(strpos($appPlate, "'show.bs.modal'") !== false && strpos($appPlate, "'hidden.bs.modal'") !== false && strpos($appPlate, 'relatedTarget') !== false,
         "$name bc-plate-app dispatches Bootstrap modal lifecycle events with relatedTarget");
+    asl_chk(strpos($appPlate, '<link href="https://fonts.googleapis.com') === false && strpos($appPlate, 'loadOptionalFont') !== false,
+        "$name bc-plate-app defers Google Fonts until after window load");
+    asl_chk(strpos($appPlate, '.pk-app__wrap .collapse:not(.show)') !== false && strpos($appPlate, '.pk-app__wrap .form-switch .form-check-input') !== false,
+        "$name bc-plate-app styles .collapse visibility and .form-switch toggles");
+    asl_chk(strpos($appPlate, 'hasBsCollapse') !== false && strpos($appPlate, 'hasBsDrop') !== false && strpos($appPlate, 'abortAllPrefetches') !== false,
+        "$name bc-plate-app wires dropdown/collapse compat guards and bounded prefetching");
 }
 
 $spPo = file_get_contents($saas . '/bc-spadmin/PaymentOrders.php');
