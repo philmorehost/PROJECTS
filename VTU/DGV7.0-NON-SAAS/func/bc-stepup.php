@@ -589,6 +589,10 @@ if (!function_exists('bc_web_sessions_ensure_schema')) {
         if ($done) return true;
         global $connection_server;
         if (!($connection_server instanceof mysqli)) return false;
+        if (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['bc_web_sessions_schema_ready'])) {
+            $done = true;
+            return true;
+        }
         $ok = @mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_web_sessions (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
             session_token_hash CHAR(64) NOT NULL,
@@ -608,7 +612,12 @@ if (!function_exists('bc_web_sessions_ensure_schema')) {
             KEY idx_actor (role, vendor_id, actor_id, ended_at),
             KEY idx_started (started_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-        if ($ok) $done = true;
+        if ($ok) {
+            $done = true;
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['bc_web_sessions_schema_ready'] = true;
+            }
+        }
         return (bool)$ok;
     }
 }
@@ -652,7 +661,7 @@ if (!function_exists('bc_web_session_touch_and_check')) {
                     return false;
                 }
                 $last_ts = (int)($_SESSION['bc_web_session_touch_ts'] ?? 0);
-                if (time() - $last_ts >= 60) {
+                if ((($_SERVER['HTTP_X_PK_PREFETCH'] ?? '') !== '1') && (time() - $last_ts >= 60)) {
                     bc_q("UPDATE sas_web_sessions SET last_seen_at = NOW(), ip_address = ?, user_agent = ?, epoch = ? WHERE id = ?", array($ip, $ua, $epoch, (int)$row['id']));
                     $_SESSION['bc_web_session_touch_ts'] = time();
                 }

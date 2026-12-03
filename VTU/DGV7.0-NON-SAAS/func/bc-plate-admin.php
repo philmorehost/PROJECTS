@@ -490,6 +490,16 @@ if (!function_exists('bc_adm_head')) {
      * 'brand' (brand colour override), 'title' handled by the first argument.
      */
     function bc_adm_head($title, $opts = array()) {
+        $req_method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+        $is_prefetch = (($_SERVER['HTTP_X_PK_PREFETCH'] ?? '') === '1');
+        if ($req_method === 'GET' && session_status() === PHP_SESSION_ACTIVE) {
+            if ($is_prefetch || (empty($_SESSION['product_purchase_response']) && empty($_SESSION['admin_to_user_redirect']))) {
+                if (function_exists('bc_generate_csrf_token')) {
+                    bc_generate_csrf_token();
+                }
+                @session_write_close();
+            }
+        }
         $area   = bc_adm_area($opts);
         $site   = bc_adm_site($area);
         $brand  = isset($opts['brand']) ? (string)$opts['brand'] : bc_adm_colour($site['details']);
@@ -1630,7 +1640,13 @@ if (!function_exists('bc_adm_foot')) {
     var extCache = new Map();
     var pageListeners = [];
     var navSeq = 0;
-    var CACHE_TTL_MS = 30000;
+    var CACHE_TTL_MS = 300000;
+    var FRESH_TTL_MS = 60000;
+    var activeNavigations = 0;
+    var prefetchQueue = [];
+    var prefetchQueued = new Set();
+    var prefetchInflight = 0;
+    var MAX_PREFETCH_CONCURRENCY = 2;
     var BLOCKED_FILES = {
         'Login.php': 1, 'PasswordRecovery.php': 1, 'VerifyOTP.php': 1, 'Error.php': 1,
         'VendorReg.php': 1, 'UpdateSystem.php': 1, 'ServiceControl.php': 1,
@@ -1834,24 +1850,44 @@ if (!function_exists('bc_adm_foot')) {
         });
     }
 
-    function prefetchUrls(urls, maxCount, concurrency) {
+    function pumpPrefetch() {
+        while (activeNavigations === 0 && prefetchInflight < MAX_PREFETCH_CONCURRENCY && prefetchQueue.length) {
+            var u = prefetchQueue.shift();
+            prefetchQueued.delete(cacheKey(u));
+            var k = cacheKey(u);
+            var hit = htmlCache.get(k);
+            if (hit && (Date.now() - hit.ts) < FRESH_TTL_MS) continue;
+            prefetchInflight++;
+            fetchPageHtml(u, true)
+                .catch(function () {})
+                .finally(function () {
+                    prefetchInflight = Math.max(0, prefetchInflight - 1);
+                    if (activeNavigations === 0) pumpPrefetch();
+                });
+        }
+    }
+
+    function prefetchUrls(urls, maxCount, concurrency, priority) {
         if (!urls || !urls.length) return;
         var limit = maxCount || 32;
-        var q = [];
-        for (var i = 0; i < urls.length && q.length < limit; i++) {
+        var added = 0;
+        var batch = [];
+        for (var i = 0; i < urls.length && added < limit; i++) {
             var k = cacheKey(urls[i]);
             var hit = htmlCache.get(k);
-            if (hit && (Date.now() - hit.ts) < CACHE_TTL_MS) continue;
-            q.push(urls[i]);
+            if (hit && (Date.now() - hit.ts) < FRESH_TTL_MS) continue;
+            if (prefetchQueued.has(k) || inflight.has(k)) continue;
+            prefetchQueued.add(k);
+            batch.push(urls[i]);
+            added++;
         }
-        if (!q.length) return;
-        var workers = concurrency || 3;
-        function next() {
-            if (!q.length) return;
-            var u = q.shift();
-            fetchPageHtml(u, true).catch(function () {}).finally(next);
+        if (!batch.length) return;
+        if (priority) {
+            for (var p = batch.length - 1; p >= 0; p--) prefetchQueue.unshift(batch[p]);
+        } else {
+            for (var q = 0; q < batch.length; q++) prefetchQueue.push(batch[q]);
         }
-        for (var j = 0; j < Math.min(workers, q.length); j++) next();
+        pumpPrefetch();
     }
 
     function setBar(pct, visible) {
@@ -2002,6 +2038,24 @@ if (!function_exists('bc_adm_foot')) {
             return origWinAdd(type, fn, opts);
         };
 
+        // Pre-fetch any uncached external scripts in parallel while preserving DOM execution order.
+        var preloadJobs = [];
+        scripts.forEach(function (sc) {
+            var src = sc.getAttribute('src');
+            if (!src || vendorBundleLoaded(src)) return;
+            try {
+                var abs = new URL(src, window.location.href).href;
+                if (!extCache.has(abs)) {
+                    preloadJobs.push(
+                        fetch(abs, { credentials: 'same-origin' })
+                            .then(function (r) { if (!r.ok) throw new Error('Script fetch failed'); return r.text(); })
+                            .then(function (code) { extCache.set(abs, code); })
+                            .catch(function () {})
+                    );
+                }
+            } catch (e) {}
+        });
+
         function execOne(idx) {
             if (idx >= scripts.length) {
                 document.addEventListener = origDocAdd;
@@ -2059,7 +2113,7 @@ if (!function_exists('bc_adm_foot')) {
             return execOne(idx + 1);
         }
 
-        return execOne(0);
+        return Promise.all(preloadJobs).then(function () { return execOne(0); });
     }
 
     function mountSpaEntry(entry, targetUrl, pushState) {
@@ -2203,11 +2257,20 @@ if (!function_exists('bc_adm_foot')) {
 
         var seq = ++navSeq;
         var cached = htmlCache.get(targetKey);
-        var isFresh = cached && (Date.now() - cached.ts) < CACHE_TTL_MS;
-        if (!isFresh) {
-            mainEl.classList.add('is-spa-busy');
-            setBar(68, true);
+        var age = cached ? (Date.now() - cached.ts) : Infinity;
+        if (cached && age < CACHE_TTL_MS) {
+            if (age > FRESH_TTL_MS) {
+                fetchPageHtml(resolved.href, true, true).catch(function () {});
+            }
+            return mountSpaEntry(cached, resolved.href, pushState)
+                .catch(function () {
+                    if (seq === navSeq) window.location.assign(resolved.href);
+                });
         }
+
+        activeNavigations++;
+        mainEl.classList.add('is-spa-busy');
+        setBar(68, true);
 
         return fetchPageHtml(resolved.href, false)
             .then(function (entry) {
@@ -2219,10 +2282,12 @@ if (!function_exists('bc_adm_foot')) {
                 if (seq === navSeq) window.location.assign(resolved.href);
             })
             .finally(function () {
+                activeNavigations = Math.max(0, activeNavigations - 1);
                 if (seq === navSeq) {
                     mainEl.classList.remove('is-spa-busy');
                     setTimeout(function () { setBar(0, false); }, 140);
                 }
+                if (activeNavigations === 0) pumpPrefetch();
             });
     }
 
@@ -2238,7 +2303,7 @@ if (!function_exists('bc_adm_foot')) {
             seen[key] = 1;
             urls.push(new URL(h, window.location.href).href);
         });
-        prefetchUrls(urls, 32, 3);
+        prefetchUrls(urls, 32, 2, true);
     }
 
     var menuWarmed = false;
@@ -2246,7 +2311,8 @@ if (!function_exists('bc_adm_foot')) {
         if (menuWarmed) return;
         menuWarmed = true;
         var runWarm = function () {
-            var mUrls = [];
+            var hubUrls = [];
+            var childUrls = [];
             var seen = {};
             groups.forEach(function (g) {
                 if (!g) return;
@@ -2255,7 +2321,7 @@ if (!function_exists('bc_adm_foot')) {
                     if (isEligibleHref(hu)) {
                         var hAbs = new URL(hu, window.location.href).href;
                         var hk = cacheKey(hAbs);
-                        if (!seen[hk]) { seen[hk] = 1; mUrls.push(hAbs); }
+                        if (!seen[hk]) { seen[hk] = 1; hubUrls.push(hAbs); }
                     }
                 }
                 (g.children || []).forEach(function (ch) {
@@ -2263,15 +2329,22 @@ if (!function_exists('bc_adm_foot')) {
                     if (!isEligibleHref(cu)) return;
                     var cAbs = new URL(cu, window.location.href).href;
                     var ck = cacheKey(cAbs);
-                    if (!seen[ck]) { seen[ck] = 1; mUrls.push(cAbs); }
+                    if (!seen[ck]) { seen[ck] = 1; childUrls.push(cAbs); }
                 });
             });
-            prefetchUrls(mUrls, 64, 2);
+            prefetchUrls(hubUrls.concat(childUrls), 64, 2, false);
         };
-        if (typeof window.requestIdleCallback === 'function') {
-            window.requestIdleCallback(runWarm, { timeout: 1500 });
+        var startAfterLoad = function () {
+            if (typeof window.requestIdleCallback === 'function') {
+                window.requestIdleCallback(runWarm, { timeout: 1500 });
+            } else {
+                setTimeout(runWarm, 250);
+            }
+        };
+        if (document.readyState === 'complete') {
+            startAfterLoad();
         } else {
-            setTimeout(runWarm, 450);
+            window.addEventListener('load', startAfterLoad, { once: true });
         }
     }
 
@@ -2298,13 +2371,13 @@ if (!function_exists('bc_adm_foot')) {
                 var u = resolveAreaUrl(ch.href);
                 if (isEligibleHref(u)) gUrls.push(new URL(u, window.location.href).href);
             });
-            prefetchUrls(gUrls, 32, 3);
+            prefetchUrls(gUrls, 32, 2, true);
         }
     });
 
     var SPA_CLICK_SELECTOR = '#pkAppSide a[href], #pkAdmSubBar a[href], .pk-app__top .pk-app__actions a[href], #pkAdmMain a[href], #pkAdmMain button[data-href], #pkAdmMain [data-pk-href], #pkAppProfileMenu a[href], #pkAdmNoticeMenu a[href]';
 
-    // Warm cache immediately on hover/touch for 0ms clicks (and silently revalidate stale entries >15s)
+    // Warm cache immediately on hover/touch for 0ms clicks (and silently revalidate stale entries >60s)
     ['pointerenter', 'touchstart'].forEach(function (evName) {
         document.addEventListener(evName, function (e) {
             var el = e.target && e.target.closest ? e.target.closest(SPA_CLICK_SELECTOR) : null;
@@ -2315,7 +2388,8 @@ if (!function_exists('bc_adm_foot')) {
             var key = cacheKey(abs);
             if (key === cacheKey(window.location.href)) return;
             var cached = htmlCache.get(key);
-            var stale = cached && (Date.now() - cached.ts) > 15000;
+            var stale = cached && (Date.now() - cached.ts) > FRESH_TTL_MS;
+            if (cached && !stale) return;
             fetchPageHtml(abs, true, stale).catch(function () {});
         }, { capture: true, passive: true });
     });
@@ -2352,10 +2426,10 @@ if (!function_exists('bc_adm_foot')) {
         } catch (e) {}
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', function () { setTimeout(collectAndPrefetch, 80); });
+    if (document.readyState === 'complete') {
+        setTimeout(collectAndPrefetch, 120);
     } else {
-        setTimeout(collectAndPrefetch, 80);
+        window.addEventListener('load', function () { setTimeout(collectAndPrefetch, 120); }, { once: true });
     }
 })();
 </script>
@@ -2368,8 +2442,8 @@ if (!function_exists('bc_adm_foot')) {
 
 if (!function_exists('bc_adm_assets')) {
     /**
-     * The back-office script bundles, loaded with the same per-page conditions the old
-     * footers used, so DataTables / Quill / charts only load where they are needed.
+     * The back-office script bundles, loaded only where actually needed so heavy
+     * unused vendor bundles never stall initial load or SPA warmup.
      */
     function bc_adm_assets($area, $opts = array()) {
         $page = bc_adm_current_page();
@@ -2379,18 +2453,11 @@ if (!function_exists('bc_adm_assets')) {
         $area_prefix = $area === 'spadmin' ? 'super' : 'vendor';
 
         $charts = array('Dashboard.php', 'SalesAnalysis.php', 'SalesCalculator.php', 'SubscriptionReports.php');
-        $editor = array('AccountSettings.php', 'SiteSettings.php', 'Announcement.php', 'StatusMessage.php', 'EmailTemplates.php');
-        $tables = array('Transactions.php', 'UserManagement.php', 'PaymentOrders.php', 'GiftCard.php', 'Users.php', 'BatchTransactions.php', 'Withdrawals.php', 'FundTransferRequests.php', 'MarketPlace.php', 'APIRequests.php', 'KnowledgeBase.php');
+        $tables = array('Transactions.php', 'UserManagement.php', 'PaymentOrders.php', 'GiftCard.php', 'Users.php', 'BatchTransactions.php', 'Withdrawals.php', 'FundTransferRequests.php', 'MarketPlace.php', 'APIRequests.php', 'KnowledgeBase.php', 'BlogPosts.php', 'TransactionLimits.php');
 
-        echo '<script src="https://code.jquery.com/jquery-3.3.1.min.js" defer data-pk-shell-script="1"></script>' . "\n";
+        echo '<script src="' . $vendor . 'jquery/jquery-3.3.1.min.js" defer data-pk-shell-script="1"></script>' . "\n";
         if (in_array($page, $charts, true)) {
             echo '<script src="' . $vendor . 'apexcharts/apexcharts.min.js" defer></script>' . "\n";
-            echo '<script src="' . $vendor . 'chart.js/chart.umd.js" defer></script>' . "\n";
-            echo '<script src="' . $vendor . 'echarts/echarts.min.js" defer></script>' . "\n";
-        }
-        if (in_array($page, $editor, true)) {
-            echo '<script src="' . $vendor . 'quill/quill.js" defer></script>' . "\n";
-            echo '<script src="' . $vendor . 'tinymce/tinymce.min.js" defer></script>' . "\n";
         }
         if (in_array($page, $tables, true)) {
             echo '<script src="' . $vendor . 'simple-datatables/simple-datatables.js" defer></script>' . "\n";

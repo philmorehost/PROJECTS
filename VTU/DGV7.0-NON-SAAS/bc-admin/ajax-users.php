@@ -10,6 +10,10 @@ if (!isset($get_logged_admin_details["id"])) {
     exit;
 }
 
+if (session_status() === PHP_SESSION_ACTIVE) {
+    @session_write_close();
+}
+
 $vid = $get_logged_admin_details["id"];
 $page = isset($_GET['page']) ? (int)$_GET['page'] : 1;
 $limit = 10;

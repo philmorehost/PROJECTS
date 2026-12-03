@@ -44,8 +44,6 @@ bc_adm_head('', array("area" => "spadmin"));
     }
     @media (max-width: 767px) { .sp-hero { padding: 1.3rem; } }
   </style>
-<link href="../assets-2/vendor/quill/quill.snow.css" rel="stylesheet">
-<link href="../assets-2/vendor/quill/quill.bubble.css" rel="stylesheet">
 <?php bc_adm_sidebar(array("area" => "spadmin")); ?>
 <?php bc_adm_topbar(array("area" => "spadmin", "title" => "DASHBOARD", "crumb" => "Home / Dashboard")); ?><!-- End Page Title -->
 

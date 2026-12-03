@@ -292,9 +292,14 @@ if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === tr
             exit();
 		}
 	}
-	include_once(__DIR__ . "/bc-tables.php");
 	include_once(__DIR__ . "/email-design.php");
 	include_once(__DIR__ . "/bc-security.php"); // DGV6.90 AI Edition — Security utilities
+
+	$bc_req_method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+	$bc_is_prefetch = (($_SERVER['HTTP_X_PK_PREFETCH'] ?? '') === '1') && ($bc_req_method === 'GET' || $bc_req_method === 'HEAD');
+	if ($bc_req_method === 'POST') {
+		unset($_SESSION['bc_sp_site_details_cache'], $_SESSION['bc_sp_style_cache']);
+	}
 
 	if($connection_server){
     // Branch DG6.7 Optimization: Only run migrations if not already done in current session
@@ -309,7 +314,7 @@ if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === tr
 	$checkmate_super_admin_table_exists = mysqli_query($connection_server, "SELECT id FROM sas_super_admin LIMIT 1");
 	if($checkmate_super_admin_table_exists && mysqli_num_rows($checkmate_super_admin_table_exists) >= 1){
 	//Select Super Admin Table
-	$select_super_admin_table = mysqli_query($connection_server, "SELECT * FROM sas_super_admin");
+	$select_super_admin_table = mysqli_query($connection_server, "SELECT * FROM sas_super_admin LIMIT 1");
 	if(mysqli_num_rows($select_super_admin_table) > 0){
 		if(isset($_SESSION["spadmin_session"])){
             $email = $_SESSION["spadmin_session"];
@@ -346,7 +351,16 @@ if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === tr
 					}else{
 						
 					}
-					mysqli_query($connection_server, "UPDATE sas_super_admin SET last_login='".date('Y-m-d H:i:s')."' WHERE id='".$get_logged_spadmin_details["id"]."'");
+					if (!$bc_is_prefetch && (time() - (int)($_SESSION['bc_spadmin_last_login_ts'] ?? 0) >= 300)) {
+						mysqli_query($connection_server, "UPDATE sas_super_admin SET last_login='".date('Y-m-d H:i:s')."' WHERE id='".$get_logged_spadmin_details["id"]."'");
+						$_SESSION['bc_spadmin_last_login_ts'] = time();
+					}
+					if (function_exists('bc_generate_csrf_token')) {
+						bc_generate_csrf_token();
+					}
+					if (empty($_SESSION['domain_request_csrf'])) {
+						$_SESSION['domain_request_csrf'] = bin2hex(random_bytes(32));
+					}
 				}else{
 					header("Location: /spadmin-logout.php");
                     exit();
@@ -385,28 +399,42 @@ if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === tr
 		}
 	}
 
-    // Migration: Ensure primary_color column exists for spadmin
-    $check_sp_col = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_spadmin_style_templates` LIKE 'primary_color'");
-    if ($check_sp_col && mysqli_num_rows($check_sp_col) == 0) {
-        mysqli_query($connection_server, "ALTER TABLE `sas_spadmin_style_templates` ADD `primary_color` VARCHAR(20) DEFAULT '#0d6efd'");
+    // Migration: Ensure primary_color column exists for spadmin (once per session)
+    if (!$bc_is_prefetch && empty($_SESSION['bc_sp_style_col_ok'])) {
+        $check_sp_col = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_spadmin_style_templates` LIKE 'primary_color'");
+        if ($check_sp_col && mysqli_num_rows($check_sp_col) == 0) {
+            mysqli_query($connection_server, "ALTER TABLE `sas_spadmin_style_templates` ADD `primary_color` VARCHAR(20) DEFAULT '#0d6efd'");
+        }
+        $_SESSION['bc_sp_style_col_ok'] = true;
     }
 
 	//CSS Template Update
-    $get_all_super_admin_site_details_query = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_site_details LIMIT 1");
-    $get_all_super_admin_site_details = $get_all_super_admin_site_details_query ? mysqli_fetch_array($get_all_super_admin_site_details_query) : null;
-
-    // Every back-office page prints its <title> from this row. When the row has not been
-    // seeded yet the value must still be an array, or each of those pages emits
-    // "Trying to access array offset on null".
-    if (!is_array($get_all_super_admin_site_details)) {
-        $get_all_super_admin_site_details = array('site_title' => 'Admin Panel', 'site_desc' => 'Admin Panel');
+    $bc_sp_site_cache = $_SESSION['bc_sp_site_details_cache'] ?? null;
+    if (!is_array($bc_sp_site_cache) || (time() - (int)($bc_sp_site_cache['ts'] ?? 0) > 60)) {
+        $get_all_super_admin_site_details_query = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_site_details LIMIT 1");
+        $get_all_super_admin_site_details = $get_all_super_admin_site_details_query ? mysqli_fetch_array($get_all_super_admin_site_details_query) : null;
+        if (!is_array($get_all_super_admin_site_details)) {
+            $get_all_super_admin_site_details = array('site_title' => 'Admin Panel', 'site_desc' => 'Admin Panel');
+        }
+        $_SESSION['bc_sp_site_details_cache'] = array('ts' => time(), 'row' => $get_all_super_admin_site_details);
+    } else {
+        $get_all_super_admin_site_details = $bc_sp_site_cache['row'];
     }
 
     $css_style_template_location = "/cssfile/template/bc-style-template-1.css";
     $spadmin_primary_color = "#0d6efd";
-    $select_spadmin_style_template = mysqli_query($connection_server, "SELECT * FROM sas_spadmin_style_templates LIMIT 1");
-    if($select_spadmin_style_template && mysqli_num_rows($select_spadmin_style_template) >= 1){
-        $get_spadmin_style_template = mysqli_fetch_array($select_spadmin_style_template);
+    $bc_sp_style_cache = $_SESSION['bc_sp_style_cache'] ?? null;
+    if (!is_array($bc_sp_style_cache) || (time() - (int)($bc_sp_style_cache['ts'] ?? 0) > 60)) {
+        $bc_sp_style_row = null;
+        $select_spadmin_style_template = mysqli_query($connection_server, "SELECT * FROM sas_spadmin_style_templates LIMIT 1");
+        if ($select_spadmin_style_template && mysqli_num_rows($select_spadmin_style_template) >= 1) {
+            $bc_sp_style_row = mysqli_fetch_array($select_spadmin_style_template);
+        }
+        $bc_sp_style_cache = array('ts' => time(), 'row' => $bc_sp_style_row);
+        $_SESSION['bc_sp_style_cache'] = $bc_sp_style_cache;
+    }
+    $get_spadmin_style_template = $bc_sp_style_cache['row'] ?? null;
+    if(is_array($get_spadmin_style_template)){
         $style_template_name = $get_spadmin_style_template["template_name"];
         if(!empty($style_template_name)){
             $style_template_location = "/cssfile/template/".$style_template_name;
@@ -418,6 +446,10 @@ if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === tr
         if (preg_match('/^#[0-9a-fA-F]{6}$/', $cand_sp_color)) {
             $spadmin_primary_color = $cand_sp_color;
         }
+    }
+
+    if (!empty($bc_is_prefetch) && session_status() === PHP_SESSION_ACTIVE) {
+        @session_write_close();
     }
     
 	/*if(emailTemplateTableExist('student-reg','','verify') == false){

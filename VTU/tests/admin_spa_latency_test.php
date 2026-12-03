@@ -1,0 +1,87 @@
+<?php
+/**
+ * Regression guards for admin/spadmin 0ms SPA latency & session-lock optimizations.
+ * Runs offline under `php -n`.
+ */
+chdir(dirname(__DIR__));
+$fail = 0;
+function asl_chk($cond, $label) {
+    global $fail;
+    echo ($cond ? 'PASS ' : 'FAIL ') . $label . PHP_EOL;
+    if (!$cond) $fail++;
+}
+
+$saas = 'DGV7.0-SAAS';
+$nons = 'DGV7.0-NON-SAAS';
+
+// 1. Byte-identical parity files remain identical
+foreach ([
+    'func/bc-plate-admin.php',
+    'func/bc-antimalware.php',
+    'func/bc-compliance-notifications.php',
+    'func/bc-stepup.php',
+    'bc-admin/Dashboard.php',
+    'bc-admin/PaymentOrders.php',
+    'assets-2/vendor/jquery/jquery-3.3.1.min.js',
+] as $rel) {
+    $a = @file_get_contents($saas . '/' . $rel);
+    $b = @file_get_contents($nons . '/' . $rel);
+    asl_chk(is_string($a) && is_string($b) && $a === $b, "edition parity: $rel");
+}
+
+// 2. Session-lock release & per-request DDL elimination
+foreach (['SAAS' => $saas, 'NON-SAAS' => $nons] as $name => $root) {
+    $acfg = file_get_contents($root . '/func/bc-admin-config.php');
+    asl_chk(strpos($acfg, 'HTTP_X_PK_PREFETCH') !== false && strpos($acfg, '@session_write_close()') !== false,
+        "$name bc-admin-config releases session lock early on SPA prefetch");
+    asl_chk(strpos($acfg, 'bc_blog_seeded_') !== false && strpos($acfg, 'bc_admin_last_login_ts') !== false,
+        "$name bc-admin-config throttles blog seeding & last_login writes");
+    asl_chk(strpos($acfg, 'bc_kyc_policy_cache') !== false && strpos($acfg, 'bc_vendor_style_cache') !== false,
+        "$name bc-admin-config session-caches KYC policy & vendor style template");
+    $migPos = strpos($acfg, 'if (!bc_migrations_current())');
+    $tblPos = strpos($acfg, 'include_once(__DIR__ . "/bc-tables.php")');
+    asl_chk($migPos !== false && $tblPos !== false && $tblPos > $migPos,
+        "$name bc-admin-config gates bc-tables.php behind bc_migrations_current()");
+
+    $am = file_get_contents($root . '/func/bc-antimalware.php');
+    asl_chk(strpos($am, 'bc_am_schema_ready') !== false, "$name bc-antimalware caches schema DDL readiness in session");
+
+    $cn = file_get_contents($root . '/func/bc-compliance-notifications.php');
+    asl_chk(strpos($cn, 'bc_compliance_tables_ready') !== false, "$name bc-compliance-notifications caches table DDL readiness in session");
+
+    $su = file_get_contents($root . '/func/bc-stepup.php');
+    asl_chk(strpos($su, 'bc_web_sessions_schema_ready') !== false, "$name bc-stepup caches sas_web_sessions DDL readiness in session");
+
+    $dash = file_get_contents($root . '/bc-admin/Dashboard.php');
+    asl_chk(strpos($dash, 'makeMonnifyRequest') === false && strpos($dash, 'makePayvesselRequest') === false,
+        "$name bc-admin/Dashboard avoids blocking synchronous gateway HTTP calls on render");
+    asl_chk(strpos($dash, '$dash_virtual_banks_cache') !== false,
+        "$name bc-admin/Dashboard reuses cached getVendorVirtualBank() result");
+
+    $sync = file_get_contents($root . '/bc-admin/ajax-sync-vendor-accounts.php');
+    asl_chk(strpos($sync, 'session_write_close()') !== false, "$name ajax-sync-vendor-accounts releases session lock before gateway APIs");
+
+    $users = file_get_contents($root . '/bc-admin/ajax-users.php');
+    asl_chk(strpos($users, 'session_write_close()') !== false, "$name ajax-users releases session lock before querying");
+
+    $po = file_get_contents($root . '/bc-admin/PaymentOrders.php');
+    asl_chk(strpos($po, "SUM(status='2')") !== false, "$name PaymentOrders aggregates tab badge counts in single-pass queries");
+
+    $plate = file_get_contents($root . '/func/bc-plate-admin.php');
+    $assetsFn = substr($plate, (int)strpos($plate, 'function bc_adm_assets'));
+    asl_chk(strpos($assetsFn, 'jquery/jquery-3.3.1.min.js') !== false && strpos($assetsFn, '../assets-2/vendor/') !== false && strpos($plate, 'code.jquery.com') === false,
+        "$name bc-plate-admin loads local jQuery instead of external CDN");
+    asl_chk(strpos($assetsFn, 'chart.umd.js') === false && strpos($assetsFn, 'echarts.min.js') === false && strpos($assetsFn, 'tinymce.min.js') === false && strpos($assetsFn, 'quill/quill.js') === false,
+        "$name bc_adm_assets omits unused chart.js/echarts/editor bundles");
+    asl_chk(strpos($plate, 'FRESH_TTL_MS') !== false && strpos($plate, 'activeNavigations') !== false && strpos($plate, 'pumpPrefetch') !== false,
+        "$name bc-plate-admin implements stale-while-revalidate & click-priority prefetch queue");
+}
+
+$spcfg = file_get_contents($saas . '/func/bc-spadmin-config.php');
+asl_chk(strpos($spcfg, 'HTTP_X_PK_PREFETCH') !== false && strpos($spcfg, '@session_write_close()') !== false,
+    'SAAS bc-spadmin-config releases session lock early on SPA prefetch');
+asl_chk(strpos($spcfg, 'bc_sp_style_col_ok') !== false && strpos($spcfg, 'bc_spadmin_last_login_ts') !== false,
+    'SAAS bc-spadmin-config gates column check & throttles last_login write');
+
+echo PHP_EOL . ($fail === 0 ? 'admin_spa_latency: all checks passed' : "admin_spa_latency: $fail FAILURES") . PHP_EOL;
+exit($fail === 0 ? 0 : 1);
