@@ -84,5 +84,5 @@ function bc_action_settings_banner($scope,$actor) {
         $factor='';
         $desc='PIN-only mode selected; this is less secure.';
     }
-    return '<div class="alert alert-warning rounded-4 mb-4"><h5>Unlock settings using your action verification policy</h5><p>'.$desc.'</p><form method="post" data-channel-policy>'.$csrf.'<label class="d-block">Security PIN<input type="password" name="pin" class="form-control" required autocomplete="off"></label>'.$factor.'<p data-wallet-status role="status" aria-live="polite"></p><button name="gauth-unlock" value="1" class="btn btn-primary">Unlock settings</button></form></div><script src="../asset/bc-admin-wallet.js"></script>';
+    return '<div class="alert alert-warning rounded-4 mb-4"><h5>Unlock settings using your action verification policy</h5><p>'.$desc.'</p><form method="post" data-channel-policy>'.$csrf.'<label class="d-block">Security PIN<input type="password" name="pin" class="form-control" required autocomplete="off"></label>'.$factor.'<p data-wallet-status role="status" aria-live="polite"></p><button name="gauth-unlock" value="1" class="btn btn-primary">Unlock settings</button></form></div><script src="../asset/bc-admin-wallet.js" defer></script>';
 }

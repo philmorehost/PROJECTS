@@ -37,7 +37,7 @@ bc_adm_head("USSD Channel | Vendor Admin", array("area" => "admin"));
         }
         .btn-activate:hover { transform: translateY(-2px); box-shadow: 0 4px 15px rgba(13,110,253,0.3); color: white; }
     </style>
-<link href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css" rel="stylesheet" media="print" onload="this.media='all'">
 <?php bc_adm_sidebar(array("area" => "admin")); ?>
 <?php bc_adm_topbar(array("area" => "admin", "title" => "USSD Channel Manager", "crumb" => "Home / USSD Channel")); ?>
 

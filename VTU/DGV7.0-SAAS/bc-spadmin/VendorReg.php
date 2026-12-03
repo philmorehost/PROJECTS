@@ -884,7 +884,7 @@ bc_adm_head("Vendor Onboarding | Platform Registration", array("area" => "spadmi
 
 
     <?php if($vreg_mailbox): ?>
-    <script src="../assets-2/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+    <script src="../assets-2/vendor/bootstrap/js/bootstrap.bundle.min.js" defer></script>
     <script>
     let domainFee = 0;
 

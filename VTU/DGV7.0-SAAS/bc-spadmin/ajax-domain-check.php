@@ -3,7 +3,13 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 
 bc_secure_session_start();
 include("../func/bc-connect.php");
-include_once("../func/bc-tables.php");
+include_once("../func/bc-security.php");
+if (!function_exists('bc_migrations_current') || !bc_migrations_current()) {
+    include_once("../func/bc-tables.php");
+}
+if (session_status() === PHP_SESSION_ACTIVE) {
+    @session_write_close();
+}
 include_once("../func/bc-func.php");
 include_once("../func/whmp-func.php");
 

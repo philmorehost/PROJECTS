@@ -1488,6 +1488,18 @@ if (!function_exists('bc_app_head')) {
      * @param mixed  $site_details Tenant row, or null to resolve from globals.
      */
     function bc_app_head($title, $site_details = null) {
+        $req_method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+        $is_prefetch = (($_SERVER['HTTP_X_PK_PREFETCH'] ?? '') === '1');
+        $cur_page = function_exists('bc_app_current_page') ? bc_app_current_page() : '';
+        $has_flash = !empty($_SESSION['product_purchase_response']) || !empty($_SESSION['transfer_result']) || !empty($_SESSION['batch_action_msg']);
+        if ($req_method === 'GET' && session_status() === PHP_SESSION_ACTIVE) {
+            if ($is_prefetch || (!$has_flash && empty($_GET['requery']) && empty($_GET['ref']) && $cur_page !== 'Transactions.php' && $cur_page !== 'BatchTransactions.php')) {
+                if (function_exists('bc_generate_csrf_token')) {
+                    bc_generate_csrf_token();
+                }
+                @session_write_close();
+            }
+        }
         if (!is_array($site_details) && isset($GLOBALS['get_all_site_details']) && is_array($GLOBALS['get_all_site_details'])) {
             $site_details = $GLOBALS['get_all_site_details'];
         }
@@ -2463,7 +2475,13 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
     var extCache = new Map();
     var pageListeners = [];
     var navSeq = 0;
-    var CACHE_TTL_MS = 30000;
+    var CACHE_TTL_MS = 300000;
+    var FRESH_TTL_MS = 60000;
+    var activeNavigations = 0;
+    var prefetchQueue = [];
+    var prefetchQueued = new Set();
+    var prefetchInflight = 0;
+    var MAX_PREFETCH_CONCURRENCY = 2;
     var BLOCKED_FILES = {
         'logout.php': 1, 'DeleteAccount.php': 1, 'Login.php': 1, 'VerifyOTP.php': 1,
         'SecurityPIN.php': 1, 'SecurityQuest.php': 1, 'SecuritySetup.php': 1,
@@ -2584,10 +2602,11 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
         if (scrim) scrim.classList.remove('is-open');
     }
 
-    function fetchPageHtml(url, isPrefetch) {
+    function fetchPageHtml(url, isPrefetch, forceRefresh) {
         var key = cacheKey(url);
         var cached = htmlCache.get(key);
-        if (cached && (Date.now() - cached.ts) < CACHE_TTL_MS) {
+        var maxAge = isPrefetch ? FRESH_TTL_MS : CACHE_TTL_MS;
+        if (!forceRefresh && cached && (Date.now() - cached.ts) < maxAge) {
             return Promise.resolve(cached);
         }
         if (inflight.has(key)) return inflight.get(key);
@@ -2635,16 +2654,35 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
         return urls;
     }
 
+    function pumpPrefetch() {
+        while (activeNavigations === 0 && prefetchInflight < MAX_PREFETCH_CONCURRENCY && prefetchQueue.length) {
+            var u = prefetchQueue.shift();
+            prefetchQueued.delete(cacheKey(u));
+            var k = cacheKey(u);
+            var hit = htmlCache.get(k);
+            if (hit && (Date.now() - hit.ts) < FRESH_TTL_MS) continue;
+            prefetchInflight++;
+            fetchPageHtml(u, true)
+                .catch(function () {})
+                .finally(function () {
+                    prefetchInflight = Math.max(0, prefetchInflight - 1);
+                    if (activeNavigations === 0) pumpPrefetch();
+                });
+        }
+    }
+
     function prefetchGroup() {
         var queue = collectGroupUrls();
         if (!queue.length) return;
-        var workers = 4;
-        function next() {
-            if (!queue.length) return;
-            var u = queue.shift();
-            fetchPageHtml(u, true).catch(function () {}).finally(next);
+        for (var i = 0; i < queue.length; i++) {
+            var k = cacheKey(queue[i]);
+            var hit = htmlCache.get(k);
+            if (hit && (Date.now() - hit.ts) < FRESH_TTL_MS) continue;
+            if (prefetchQueued.has(k) || inflight.has(k)) continue;
+            prefetchQueued.add(k);
+            prefetchQueue.push(queue[i]);
         }
-        for (var i = 0; i < Math.min(workers, queue.length); i++) next();
+        pumpPrefetch();
     }
 
     function runPageScripts(scripts) {
@@ -2668,6 +2706,24 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
             pageListeners.push({ target: window, type: type, fn: fn, opts: opts });
             return origWinAdd(type, fn, opts);
         };
+
+        // Pre-fetch uncached external scripts concurrently while preserving DOM execution order.
+        var preloadJobs = [];
+        scripts.forEach(function (sc) {
+            var src = sc.getAttribute('src');
+            if (!src) return;
+            try {
+                var abs = new URL(src, window.location.href).href;
+                if (!extCache.has(abs)) {
+                    preloadJobs.push(
+                        fetch(abs, { credentials: 'same-origin' })
+                            .then(function (r) { if (!r.ok) throw new Error('Script fetch failed'); return r.text(); })
+                            .then(function (code) { extCache.set(abs, code); })
+                            .catch(function () {})
+                    );
+                }
+            } catch (e) {}
+        });
 
         function execOne(idx) {
             if (idx >= scripts.length) {
@@ -2725,7 +2781,7 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
             return execOne(idx + 1);
         }
 
-        return execOne(0);
+        return Promise.all(preloadJobs).then(function () { return execOne(0); });
     }
 
     function mountSpaEntry(entry, targetUrl, pushState) {
@@ -2886,11 +2942,20 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
 
         var seq = ++navSeq;
         var cached = htmlCache.get(targetKey);
-        var isFresh = cached && (Date.now() - cached.ts) < CACHE_TTL_MS;
-        if (!isFresh) {
-            wrap.classList.add('is-spa-busy');
-            setBar(68, true);
+        var age = cached ? (Date.now() - cached.ts) : Infinity;
+        if (cached && age < CACHE_TTL_MS) {
+            if (age > FRESH_TTL_MS) {
+                fetchPageHtml(resolved.href, true, true).catch(function () {});
+            }
+            return mountSpaEntry(cached, resolved.href, pushState)
+                .catch(function () {
+                    if (seq === navSeq) window.location.assign(resolved.href);
+                });
         }
+
+        activeNavigations++;
+        wrap.classList.add('is-spa-busy');
+        setBar(68, true);
 
         return fetchPageHtml(resolved.href, false)
             .then(function (entry) {
@@ -2902,14 +2967,16 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
                 if (seq === navSeq) window.location.assign(resolved.href);
             })
             .finally(function () {
+                activeNavigations = Math.max(0, activeNavigations - 1);
                 if (seq === navSeq) {
                     wrap.classList.remove('is-spa-busy');
                     setTimeout(function () { setBar(0, false); }, 140);
                 }
+                if (activeNavigations === 0) pumpPrefetch();
             });
     }
 
-    // Warm cache immediately on hover/touch for 0ms instant navigation
+    // Warm cache immediately on hover/touch for 0ms instant navigation (revalidate stale >60s)
     ['pointerenter', 'touchstart'].forEach(function (evName) {
         document.addEventListener(evName, function (e) {
             var a = e.target && e.target.closest ? e.target.closest('#pkQuickPop a[href], #pkAppWrap a[href], #pkAppSide a[href], #pkAppProfileMenu a[href], .bc-float-services a[href]') : null;
@@ -2917,8 +2984,12 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
             var h = a.getAttribute('href');
             if (!isEligibleHref(h)) return;
             var abs = new URL(h, window.location.href).href;
-            if (cacheKey(abs) === cacheKey(window.location.href)) return;
-            fetchPageHtml(abs, true).catch(function () {});
+            var key = cacheKey(abs);
+            if (key === cacheKey(window.location.href)) return;
+            var cached = htmlCache.get(key);
+            var stale = cached && (Date.now() - cached.ts) > FRESH_TTL_MS;
+            if (cached && !stale) return;
+            fetchPageHtml(abs, true, stale).catch(function () {});
         }, { capture: true, passive: true });
     });
 
@@ -2956,10 +3027,17 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
         } catch (e) {}
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', function () { setTimeout(prefetchGroup, 80); });
+    var startPrefetch = function () {
+        if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(prefetchGroup, { timeout: 1200 });
+        } else {
+            setTimeout(prefetchGroup, 120);
+        }
+    };
+    if (document.readyState === 'complete') {
+        startPrefetch();
     } else {
-        setTimeout(prefetchGroup, 80);
+        window.addEventListener('load', startPrefetch, { once: true });
     }
 })();
 </script>

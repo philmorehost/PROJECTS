@@ -5,6 +5,10 @@ bc_secure_session_start();
 include_once("../func/bc-spadmin-config.php");
 include_once("../func/whmp-func.php");
 
+if (session_status() === PHP_SESSION_ACTIVE) {
+    @session_write_close();
+}
+
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 

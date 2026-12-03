@@ -58,7 +58,7 @@ if ($verify_ref !== '' || $local_ref !== '') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Payment Status</title>
-    <script src="../assets-2/vendor/sweetalert2/sweetalert2.all.min.js?v=11.0.16"></script>
+    <script src="../assets-2/vendor/sweetalert2/sweetalert2.all.min.js?v=11.0.16" defer></script>
 </head>
 <body style="font-family:sans-serif;background:#f6f9fc;padding:32px;text-align:center;">
     <noscript>
@@ -67,7 +67,7 @@ if ($verify_ref !== '' || $local_ref !== '') {
         <p><a href="Dashboard.php">Return to Dashboard</a></p>
     </noscript>
     <script>
-        (function () {
+        document.addEventListener('DOMContentLoaded', function () {
             var status = <?php echo json_encode($credit_status); ?>;
             var msg = <?php echo json_encode($credit_message); ?>;
             var ref = <?php echo json_encode($verify_ref ?: $local_ref); ?>;
@@ -105,7 +105,7 @@ if ($verify_ref !== '' || $local_ref !== '') {
                 alert(msg || 'Payment processed.');
                 window.location.href = status === 'error' ? 'Fund.php' : redirectTarget;
             }
-        })();
+        });
     </script>
 </body>
 </html>

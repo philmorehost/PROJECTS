@@ -211,7 +211,6 @@ bc_adm_head("Users Management | Super Admin", array("area" => "spadmin"));
 
 .pk-app__wrap .avatar,.pk-app__wrap .user-avatar{box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
 </style>
-<link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
 <?php bc_adm_sidebar(array("area" => "spadmin")); ?>
 <?php bc_adm_topbar(array("area" => "spadmin", "title" => "PLATFORM USERS", "crumb" => "Home / Users")); ?>
 
@@ -371,7 +370,6 @@ bc_adm_head("Users Management | Super Admin", array("area" => "spadmin"));
       </div>
     </section>
 
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script>
     document.addEventListener("DOMContentLoaded", function() {
         const urlParams = new URLSearchParams(window.location.search);

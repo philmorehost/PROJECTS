@@ -31,6 +31,9 @@ function bc_chat_json($payload, $status = 200) {
 if (!isset($get_logged_user_details) || !is_array($get_logged_user_details) || empty($get_logged_user_details['id'])) {
     bc_chat_json(['ok' => false, 'error' => 'Not signed in.'], 401);
 }
+if (session_status() === PHP_SESSION_ACTIVE) {
+    @session_write_close();
+}
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     bc_chat_json(['ok' => false, 'error' => 'POST required.'], 405);

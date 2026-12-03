@@ -10,6 +10,9 @@ if (!isset($get_logged_spadmin_details["id"])) {
     echo json_encode(["status" => "error", "message" => "Unauthorized access"]);
     exit;
 }
+if (session_status() === PHP_SESSION_ACTIVE) {
+    @session_write_close();
+}
 
 $page = isset($_GET['page']) ? (int)$_GET['page'] : 1;
 $limit = 10;

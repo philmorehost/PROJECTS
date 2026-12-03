@@ -210,9 +210,4 @@ bc_adm_head("Transaction Limits Monitor | " . ($get_all_super_admin_site_details
     </section>
     
     
-    <script src="../assets-2/vendor/simple-datatables/simple-datatables.js"></script>
-    <script src="../assets-2/js/main.js"></script>
-
-
-
 <?php bc_adm_foot(array("area" => "admin")); ?>

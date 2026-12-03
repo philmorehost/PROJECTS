@@ -139,7 +139,7 @@ bc_adm_head("Marketing Suite | Super Admin", array("area" => "spadmin"));
             background: #f8fafc;
         }
     </style>
-<link href="https://cdn.quilljs.com/1.3.6/quill.snow.css" rel="stylesheet">
+<link href="../assets-2/vendor/quill/quill.snow.css" rel="stylesheet">
 <?php bc_adm_sidebar(array("area" => "spadmin")); ?>
 <?php bc_adm_topbar(array("area" => "spadmin", "title" => "MARKETING SUITE", "crumb" => "Home / Send Mail")); ?>
 
@@ -236,9 +236,11 @@ bc_adm_head("Marketing Suite | Super Admin", array("area" => "spadmin"));
 
     
 
-    <script src="https://cdn.quilljs.com/1.3.6/quill.js"></script>
+    <script src="../assets-2/vendor/quill/quill.js" defer></script>
     <script>
-        var quill = new Quill('#editor-container', {
+        var quill;
+        document.addEventListener('DOMContentLoaded', function() {
+        quill = new Quill('#editor-container', {
             theme: 'snow',
             placeholder: 'Write your email content here...',
             modules: {
@@ -315,6 +317,8 @@ bc_adm_head("Marketing Suite | Super Admin", array("area" => "spadmin"));
                     else { btn.disabled = false; btn.textContent = 'Cancel'; }
                 })
                 .catch(() => { btn.disabled = false; btn.textContent = 'Cancel'; });
+        });
+        window.saveDraft = saveDraft;
         });
     </script>
 

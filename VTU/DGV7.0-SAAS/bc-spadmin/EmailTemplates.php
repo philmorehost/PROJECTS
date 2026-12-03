@@ -68,11 +68,9 @@ bc_adm_head("Email Template", array("area" => "spadmin"));
         min-height: 100vh;
     }
   </style>
-<link href="../assets-2/vendor/quill/quill.snow.css" rel="stylesheet">
-<link href="../assets-2/vendor/quill/quill.bubble.css" rel="stylesheet">
-<link href="https://unpkg.com/grapesjs/dist/css/grapes.min.css" rel="stylesheet">
-<script src="https://unpkg.com/grapesjs"></script>
-<script src="https://unpkg.com/grapesjs-preset-newsletter"></script>
+<link href="https://unpkg.com/grapesjs/dist/css/grapes.min.css" rel="stylesheet" media="print" onload="this.media='all'">
+<script src="https://unpkg.com/grapesjs" defer></script>
+<script src="https://unpkg.com/grapesjs-preset-newsletter" defer></script>
 <?php bc_adm_sidebar(array("area" => "spadmin")); ?>
 <?php bc_adm_topbar(array("area" => "spadmin", "title" => "EMAIL TEMPLATE", "crumb" => "Home / Email Template")); ?><!-- End Page Title -->
 

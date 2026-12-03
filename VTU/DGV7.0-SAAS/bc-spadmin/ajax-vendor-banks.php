@@ -4,6 +4,10 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 bc_secure_session_start();
 include("../func/bc-spadmin-config.php");
 
+if (session_status() === PHP_SESSION_ACTIVE) {
+    @session_write_close();
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['toggle_bank_status'])) {
     $reference = mysqli_real_escape_string($connection_server, $_POST['reference']);
     $status = (int)$_POST['status'];

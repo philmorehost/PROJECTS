@@ -240,8 +240,7 @@ bc_adm_head("USSD Channel Access | Super Admin", array("area" => "spadmin"));
 
 
 <?php if (isset($_SESSION["product_purchase_response"])): ?>
-<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js"></script>
-<script>Swal.fire({ icon: 'success', title: 'Action Successful', text: '<?php echo addslashes($_SESSION["product_purchase_response"]); ?>', borderRadius: '1rem' });</script>
+<script>document.addEventListener('DOMContentLoaded',function(){if(typeof Swal!=='undefined')Swal.fire({ icon: 'success', title: 'Action Successful', text: '<?php echo addslashes($_SESSION["product_purchase_response"]); ?>', borderRadius: '1rem' });});</script>
 <?php unset($_SESSION["product_purchase_response"]); endif; ?>
 
 
