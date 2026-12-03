@@ -29,7 +29,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
 </style>
 
 <?php bc_app_sidebar(); ?>
-<?php bc_app_topbar(array("title" => "<i class=\"bi bi-tags-fill me-2 text-primary\"></i>Service Pricing & Discounts", "crumb" => "Home / Pricing")); ?>
+<?php bc_app_topbar(array("title" => "Service Pricing & Discounts", "crumb" => "Home / Pricing")); ?>
 
         <div class="alert alert-info border-0 rounded-4 shadow-sm mb-4 d-flex align-items-center">
             <i class="bi bi-info-circle-fill fs-4 me-3"></i>

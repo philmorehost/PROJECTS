@@ -11,7 +11,6 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         exit();
     }
 ?>
-?>
 <?php
 // Plate app shell: one shared chrome for the signed-in console.
 include_once(__DIR__ . "/../func/bc-plate-app.php");
@@ -189,7 +188,7 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
         .badge-tier-api { background: rgba(111, 66, 193, 0.1); color: #6f42c1; }
     </style>
 <?php bc_app_sidebar(); ?>
-<?php bc_app_topbar(array("title" => "<i class=\"bi bi-tags-fill me-2 text-primary\"></i>Service Pricing & Discounts", "crumb" => "Home / Pricing")); ?>
+<?php bc_app_topbar(array("title" => "Service Pricing & Discounts", "crumb" => "Home / Pricing")); ?>
 
     <?php
         // ── Pricing Generator Helper Functions ──
