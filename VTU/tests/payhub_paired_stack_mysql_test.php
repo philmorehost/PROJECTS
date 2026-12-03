@@ -264,6 +264,7 @@ try {
     // G. Hosted Checkout paid via Bank Transfer (checkout VA with receiving_account_number + checkout_reference)
     require_once __DIR__ . '/../DGV7.0-' . $edition . '/func/bc-payment-gateway-settlement.php';
     $GLOBALS['connection_server'] = $vtu;
+    $vtu->query("CREATE TABLE IF NOT EXISTS sas_site_details(vendor_id INT PRIMARY KEY, site_title VARCHAR(225) DEFAULT 'Test VTU') ENGINE=InnoDB");
     foreach (['sas_payment_gateways', 'sas_super_admin_payment_gateways'] as $gwTbl) {
         $vtu->query("ALTER TABLE $gwTbl ADD COLUMN public_key VARCHAR(225) DEFAULT '', ADD COLUMN encrypt_key VARCHAR(225) DEFAULT '', ADD COLUMN percentage VARCHAR(32) DEFAULT '0'");
     }
