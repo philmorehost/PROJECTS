@@ -1824,7 +1824,7 @@ if (!function_exists('bc_adm_foot')) {
                 drawer.querySelectorAll('a.pk-app__slink').forEach(function (slink) {
                     var chHref = slink.getAttribute('data-pk-child-href');
                     if (chHref) {
-                        var match = (chHref.indexOf('?') !== -1) ? ((curFile + curSearch) === chHref) : (curFile === chHref && !curSearch);
+                        var match = childMatchesUrl({ href: chHref }, curUrl);
                         slink.classList.toggle('is-active', match);
                     } else {
                         slink.classList.toggle('is-active', curFile === 'Hub.php' && curSearch.indexOf('g=' + slug) !== -1);
@@ -1834,16 +1834,24 @@ if (!function_exists('bc_adm_foot')) {
         });
     }
 
-    function prefetchUrls(urls) {
+    function prefetchUrls(urls, maxCount, concurrency) {
         if (!urls || !urls.length) return;
-        var q = urls.slice(0, 14);
-        var workers = 4;
+        var limit = maxCount || 32;
+        var q = [];
+        for (var i = 0; i < urls.length && q.length < limit; i++) {
+            var k = cacheKey(urls[i]);
+            var hit = htmlCache.get(k);
+            if (hit && (Date.now() - hit.ts) < CACHE_TTL_MS) continue;
+            q.push(urls[i]);
+        }
+        if (!q.length) return;
+        var workers = concurrency || 3;
         function next() {
             if (!q.length) return;
             var u = q.shift();
             fetchPageHtml(u, true).catch(function () {}).finally(next);
         }
-        for (var i = 0; i < Math.min(workers, q.length); i++) next();
+        for (var j = 0; j < Math.min(workers, q.length); j++) next();
     }
 
     function setBar(pct, visible) {
@@ -1910,6 +1918,14 @@ if (!function_exists('bc_adm_foot')) {
         if (window.tinymce && typeof window.tinymce.remove === 'function') {
             try { window.tinymce.remove(); } catch (e) {}
         }
+        if (window.Chart && window.Chart.instances) {
+            try {
+                Object.keys(window.Chart.instances).forEach(function (cid) {
+                    var inst = window.Chart.instances[cid];
+                    if (inst && typeof inst.destroy === 'function') inst.destroy();
+                });
+            } catch (e) {}
+        }
         document.querySelectorAll('.pk-app__wrap .modal.show, .modal-backdrop').forEach(function (el) {
             if (el.classList.contains('modal-backdrop')) el.remove();
             else el.classList.remove('show');
@@ -1921,10 +1937,10 @@ if (!function_exists('bc_adm_foot')) {
         if (burger) burger.setAttribute('aria-expanded', 'false');
     }
 
-    function fetchPageHtml(url, isPrefetch) {
+    function fetchPageHtml(url, isPrefetch, forceRefresh) {
         var key = cacheKey(url);
         var cached = htmlCache.get(key);
-        if (cached && (Date.now() - cached.ts) < CACHE_TTL_MS) {
+        if (!forceRefresh && cached && (Date.now() - cached.ts) < CACHE_TTL_MS) {
             return Promise.resolve(cached);
         }
         if (inflight.has(key)) return inflight.get(key);
@@ -2139,6 +2155,25 @@ if (!function_exists('bc_adm_foot')) {
         renderSubBar(activeGroup, resolvedTarget.href);
         syncSidebarDrawers(activeGroup ? activeGroup.slug : '', resolvedTarget.href, false);
 
+        var newNoticeMenu = doc.getElementById('pkAdmNoticeMenu');
+        var liveNoticeMenu = document.getElementById('pkAdmNoticeMenu');
+        if (newNoticeMenu && liveNoticeMenu) {
+            liveNoticeMenu.innerHTML = newNoticeMenu.innerHTML;
+        }
+        var newNoticeBtn = doc.getElementById('pkAdmNotice');
+        var liveNoticeBtn = document.getElementById('pkAdmNotice');
+        if (newNoticeBtn && liveNoticeBtn) {
+            var newBadge = newNoticeBtn.querySelector('#pkAdmNoticeBadge');
+            var liveBadge = liveNoticeBtn.querySelector('#pkAdmNoticeBadge');
+            if (newBadge && liveBadge) {
+                liveBadge.textContent = newBadge.textContent;
+            } else if (newBadge && !liveBadge) {
+                liveNoticeBtn.appendChild(newBadge.cloneNode(true));
+            } else if (!newBadge && liveBadge) {
+                liveBadge.remove();
+            }
+        }
+
         if (pushState) {
             try {
                 window.history.pushState({ pkAdmSpa: 1, url: resolvedTarget.href }, '', resolvedTarget.href);
@@ -2194,7 +2229,7 @@ if (!function_exists('bc_adm_foot')) {
     function collectAndPrefetch() {
         var urls = [];
         var seen = {};
-        document.querySelectorAll('#pkAdmSubBar a[href], #pkAppSide a[href]:not([data-pk-adm-group]), #pkAdmMain .pk-matrix a.pk-matrix__card[href], #pkAdmMain a[href]').forEach(function (a) {
+        document.querySelectorAll('#pkAdmSubBar a[href], .pk-app__top .pk-app__actions a[href], #pkAdmMain .pk-matrix a.pk-matrix__card[href], #pkAppSide a[href]:not([data-pk-adm-group]), #pkAdmMain a[href]').forEach(function (a) {
             if (a.hasAttribute('data-pk-logout') || a.hasAttribute('download')) return;
             var h = a.getAttribute('href');
             if (!isEligibleHref(h)) return;
@@ -2203,7 +2238,41 @@ if (!function_exists('bc_adm_foot')) {
             seen[key] = 1;
             urls.push(new URL(h, window.location.href).href);
         });
-        prefetchUrls(urls);
+        prefetchUrls(urls, 32, 3);
+    }
+
+    var menuWarmed = false;
+    function scheduleMenuWarmup() {
+        if (menuWarmed) return;
+        menuWarmed = true;
+        var runWarm = function () {
+            var mUrls = [];
+            var seen = {};
+            groups.forEach(function (g) {
+                if (!g) return;
+                if (g.hub) {
+                    var hu = resolveAreaUrl(g.hub);
+                    if (isEligibleHref(hu)) {
+                        var hAbs = new URL(hu, window.location.href).href;
+                        var hk = cacheKey(hAbs);
+                        if (!seen[hk]) { seen[hk] = 1; mUrls.push(hAbs); }
+                    }
+                }
+                (g.children || []).forEach(function (ch) {
+                    var cu = resolveAreaUrl(ch.href);
+                    if (!isEligibleHref(cu)) return;
+                    var cAbs = new URL(cu, window.location.href).href;
+                    var ck = cacheKey(cAbs);
+                    if (!seen[ck]) { seen[ck] = 1; mUrls.push(cAbs); }
+                });
+            });
+            prefetchUrls(mUrls, 64, 2);
+        };
+        if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(runWarm, { timeout: 1500 });
+        } else {
+            setTimeout(runWarm, 450);
+        }
     }
 
     // Initialize 0ms sidebar submenu drawers & top submenu tab bar immediately
@@ -2211,6 +2280,7 @@ if (!function_exists('bc_adm_foot')) {
     var initialGroup = detectGroupForUrl(window.location.href);
     renderSubBar(initialGroup, window.location.href);
     syncSidebarDrawers(initialGroup ? initialGroup.slug : '', window.location.href, false);
+    scheduleMenuWarmup();
 
     // 0ms reload-free sidebar submenu switching on group click
     sideEl.addEventListener('click', function (e) {
@@ -2228,31 +2298,36 @@ if (!function_exists('bc_adm_foot')) {
                 var u = resolveAreaUrl(ch.href);
                 if (isEligibleHref(u)) gUrls.push(new URL(u, window.location.href).href);
             });
-            prefetchUrls(gUrls);
+            prefetchUrls(gUrls, 32, 3);
         }
     });
 
-    // Warm cache immediately on hover/touch for 0ms clicks
+    var SPA_CLICK_SELECTOR = '#pkAppSide a[href], #pkAdmSubBar a[href], .pk-app__top .pk-app__actions a[href], #pkAdmMain a[href], #pkAdmMain button[data-href], #pkAdmMain [data-pk-href], #pkAppProfileMenu a[href], #pkAdmNoticeMenu a[href]';
+
+    // Warm cache immediately on hover/touch for 0ms clicks (and silently revalidate stale entries >15s)
     ['pointerenter', 'touchstart'].forEach(function (evName) {
         document.addEventListener(evName, function (e) {
-            var a = e.target && e.target.closest ? e.target.closest('#pkAppSide a[href], #pkAdmSubBar a[href], #pkAdmMain a[href], #pkAppProfileMenu a[href], #pkAdmNoticeMenu a[href]') : null;
-            if (!a || a.hasAttribute('data-pk-adm-group') || a.hasAttribute('data-pk-logout') || a.hasAttribute('download')) return;
-            var h = a.getAttribute('href');
+            var el = e.target && e.target.closest ? e.target.closest(SPA_CLICK_SELECTOR) : null;
+            if (!el || el.hasAttribute('data-pk-adm-group') || el.hasAttribute('data-pk-logout') || el.hasAttribute('download')) return;
+            var h = el.getAttribute('href') || el.getAttribute('data-href') || el.getAttribute('data-pk-href');
             if (!isEligibleHref(h)) return;
             var abs = new URL(h, window.location.href).href;
-            if (cacheKey(abs) === cacheKey(window.location.href)) return;
-            fetchPageHtml(abs, true).catch(function () {});
+            var key = cacheKey(abs);
+            if (key === cacheKey(window.location.href)) return;
+            var cached = htmlCache.get(key);
+            var stale = cached && (Date.now() - cached.ts) > 15000;
+            fetchPageHtml(abs, true, stale).catch(function () {});
         }, { capture: true, passive: true });
     });
 
-    // 0ms SPA click interception across sidebar sub-items, top submenu tabs, workspace cards/links, profile & notice menus
+    // 0ms SPA click interception across sidebar sub-items, top submenu tabs, topbar actions, workspace cards/buttons/icons, profile & notice menus
     document.addEventListener('click', function (e) {
         if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
-        var link = e.target && e.target.closest ? e.target.closest('#pkAppSide a[href], #pkAdmSubBar a[href], #pkAdmMain a[href], #pkAppProfileMenu a[href], #pkAdmNoticeMenu a[href]') : null;
+        var link = e.target && e.target.closest ? e.target.closest(SPA_CLICK_SELECTOR) : null;
         if (!link) return;
         if (link.hasAttribute('data-pk-adm-group') || link.hasAttribute('data-pk-logout') || link.hasAttribute('download') || link.hasAttribute('data-bs-toggle') || link.hasAttribute('onclick')) return;
         if ((link.getAttribute('target') || '').toLowerCase() === '_blank') return;
-        var href = link.getAttribute('href');
+        var href = link.getAttribute('href') || link.getAttribute('data-href') || link.getAttribute('data-pk-href');
         if (!isEligibleHref(href)) return;
         e.preventDefault();
         navigateSpa(href, true);
