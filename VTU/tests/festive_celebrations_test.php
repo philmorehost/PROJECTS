@@ -184,7 +184,7 @@ foreach ($bespokeSlugs as $bslug) {
 $ng2 = bc_festive_render_stage_markup($catalog['nigeria_independence'], 'design_2', 'overlay', false);
 fchk(strpos($ng2, 'bcfx-flag-wave') !== false && strpos($ng2, '#008751') !== false && strpos($ng2, 'Nigeria Independence Gift Packs') !== false, 'nigeria_independence design_2 renders waving Green-White-Green flag & Independence gifts');
 $ng3 = bc_festive_render_stage_markup($catalog['nigeria_independence'], 'design_3', 'inline', false);
-fchk(strpos($ng3, 'Naija Unity & Family Vault') !== false && strpos($ng3, 'NAIJA GREEN CARD') !== false, 'nigeria_independence design_3 renders Naija Unity Vault & Green card');
+fchk(strpos($ng3, 'Naija Unity &amp; Family Vault') !== false && strpos($ng3, 'NAIJA GREEN CARD') !== false, 'nigeria_independence design_3 renders Naija Unity Vault & Green card');
 
 // Disabled in Service Control Center -> renders empty
 $GLOBALS['__festive_test_enabled'] = false;
