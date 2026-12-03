@@ -17,6 +17,7 @@ $nons = 'DGV7.0-NON-SAAS';
 // 1. Byte-identical parity files remain identical
 foreach ([
     'func/bc-plate-admin.php',
+    'func/bc-plate-app.php',
     'func/bc-antimalware.php',
     'func/bc-compliance-notifications.php',
     'func/bc-stepup.php',
@@ -63,6 +64,13 @@ foreach (['SAAS' => $saas, 'NON-SAAS' => $nons] as $name => $root) {
 
     $users = file_get_contents($root . '/bc-admin/ajax-users.php');
     asl_chk(strpos($users, 'session_write_close()') !== false, "$name ajax-users releases session lock before querying");
+    asl_chk(strpos($users, 'JSON_INVALID_UTF8_SUBSTITUTE') !== false, "$name ajax-users handles invalid UTF-8 safely");
+
+    $usersPage = file_get_contents($root . '/bc-admin/Users.php');
+    asl_chk(strpos($usersPage, 'window.fetchUsers = fetchUsers;') !== false
+        && strpos($usersPage, '__pkAdmSpaMounting') !== false
+        && strpos($usersPage, 'AbortController') !== false,
+        "$name bc-admin/Users.php uses IIFE scope, SPA mount sync, and fetch timeout/abort");
 
     $po = file_get_contents($root . '/bc-admin/PaymentOrders.php');
     asl_chk(strpos($po, "SUM(status='2')") !== false, "$name PaymentOrders aggregates tab badge counts in single-pass queries");
@@ -75,7 +83,17 @@ foreach (['SAAS' => $saas, 'NON-SAAS' => $nons] as $name => $root) {
         "$name bc_adm_assets omits unused chart.js/echarts/editor bundles");
     asl_chk(strpos($plate, 'FRESH_TTL_MS') !== false && strpos($plate, 'activeNavigations') !== false && strpos($plate, 'pumpPrefetch') !== false,
         "$name bc-plate-admin implements stale-while-revalidate & click-priority prefetch queue");
+    asl_chk(strpos($plate, "'show.bs.modal'") !== false && strpos($plate, "'hidden.bs.modal'") !== false && strpos($plate, 'relatedTarget') !== false,
+        "$name bc-plate-admin dispatches Bootstrap modal lifecycle events with relatedTarget");
+
+    $appPlate = file_get_contents($root . '/func/bc-plate-app.php');
+    asl_chk(strpos($appPlate, "'show.bs.modal'") !== false && strpos($appPlate, "'hidden.bs.modal'") !== false && strpos($appPlate, 'relatedTarget') !== false,
+        "$name bc-plate-app dispatches Bootstrap modal lifecycle events with relatedTarget");
 }
+
+$spPo = file_get_contents($saas . '/bc-spadmin/PaymentOrders.php');
+asl_chk(strpos($spPo, 'prepareApproveModal') !== false && strpos($spPo, 'prepareSpBulkDeleteModal') !== false && strpos($spPo, 'action="PaymentOrders.php"') !== false,
+    'SAAS bc-spadmin/PaymentOrders.php populates approve/reject/bulk-delete modals reliably');
 
 $spcfg = file_get_contents($saas . '/func/bc-spadmin-config.php');
 asl_chk(strpos($spcfg, 'HTTP_X_PK_PREFETCH') !== false && strpos($spcfg, '@session_write_close()') !== false,

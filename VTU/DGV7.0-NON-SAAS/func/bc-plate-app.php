@@ -2277,6 +2277,38 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
 
     // Bootstrap-compat: the retired bundle is gone, so the handful of data attributes the
     // compat layer renders are wired here instead of shipping all of Bootstrap's JS.
+    function dispatchModalEvent(el, name, relatedTarget) {
+        if (!el) return true;
+        var ev;
+        try {
+            ev = new CustomEvent(name, { bubbles: true, cancelable: name === 'show.bs.modal' || name === 'hide.bs.modal' });
+        } catch (err) {
+            ev = document.createEvent('CustomEvent');
+            ev.initCustomEvent(name, true, name === 'show.bs.modal' || name === 'hide.bs.modal', undefined);
+        }
+        if (relatedTarget !== undefined) {
+            try { Object.defineProperty(ev, 'relatedTarget', { value: relatedTarget, configurable: true }); }
+            catch (err2) { ev.relatedTarget = relatedTarget; }
+        }
+        return el.dispatchEvent(ev);
+    }
+    function showModalEl(m, relatedTarget) {
+        if (!m) return;
+        if (!dispatchModalEvent(m, 'show.bs.modal', relatedTarget)) return;
+        m.classList.add('show');
+        m.setAttribute('aria-modal', 'true');
+        m.removeAttribute('aria-hidden');
+        dispatchModalEvent(m, 'shown.bs.modal', relatedTarget);
+    }
+    function hideModalEl(m) {
+        if (!m) return;
+        if (!dispatchModalEvent(m, 'hide.bs.modal')) return;
+        m.classList.remove('show');
+        m.removeAttribute('aria-modal');
+        m.setAttribute('aria-hidden', 'true');
+        dispatchModalEvent(m, 'hidden.bs.modal');
+    }
+
     document.addEventListener('click', function (e) {
         var dismiss = e.target.closest('[data-bs-dismiss]');
         if (dismiss) {
@@ -2286,13 +2318,24 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
                 if (alert) alert.parentNode.removeChild(alert);
             } else if (kind === 'modal') {
                 var modal = dismiss.closest('.modal');
-                if (modal) modal.classList.remove('show');
+                if (modal) hideModalEl(modal);
             }
         }
         var toggle = e.target.closest('[data-bs-toggle]');
         if (toggle && toggle.getAttribute('data-bs-toggle') === 'modal') {
-            var m = document.getElementById((toggle.getAttribute('data-bs-target') || '').replace('#', ''));
-            if (m) m.classList.toggle('show');
+            var modalSelector = (toggle.getAttribute('data-bs-target') || toggle.getAttribute('href') || '').trim();
+            if (modalSelector.charAt(0) === '#') {
+                e.preventDefault();
+                var m = document.getElementById(modalSelector.slice(1));
+                if (m) {
+                    if (m.classList.contains('show')) hideModalEl(m);
+                    else showModalEl(m, toggle);
+                }
+            }
+        } else if (e.target && e.target.classList && e.target.classList.contains('modal') && e.target.classList.contains('show')) {
+            if (e.target.id !== 'bcReceiptModal') {
+                hideModalEl(e.target);
+            }
         }
 
         var collapseToggle = e.target.closest('[data-bs-toggle="collapse"]');
@@ -2363,9 +2406,13 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
     // class is provided here on top of the compat layer's .modal.show display rule.
     if (!window.bootstrap || !window.bootstrap.Modal) {
         var PkModal = function (el) { this._el = el; };
-        PkModal.prototype.show = function () { if (this._el) this._el.classList.add('show'); };
-        PkModal.prototype.hide = function () { if (this._el) this._el.classList.remove('show'); };
-        PkModal.prototype.toggle = function () { if (this._el) this._el.classList.toggle('show'); };
+        PkModal.prototype.show = function (relatedTarget) { if (this._el) showModalEl(this._el, relatedTarget); };
+        PkModal.prototype.hide = function () { if (this._el) hideModalEl(this._el); };
+        PkModal.prototype.toggle = function (relatedTarget) {
+            if (!this._el) return;
+            if (this._el.classList.contains('show')) hideModalEl(this._el);
+            else showModalEl(this._el, relatedTarget);
+        };
         PkModal.getInstance = function (el) { return (el && el.__pkModal) ? el.__pkModal : null; };
         PkModal.getOrCreateInstance = function (el) {
             if (!el) return new PkModal(null);
@@ -2380,7 +2427,7 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
     var modals = document.querySelectorAll('.pk-app__wrap .modal');
     Array.prototype.forEach.call(modals, function (m) {
         var close = m.querySelector('[data-pk-close]');
-        if (close) close.addEventListener('click', function () { m.classList.remove('show'); });
+        if (close) close.addEventListener('click', function () { hideModalEl(m); });
     });
 }());
 </script>

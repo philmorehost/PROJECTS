@@ -853,11 +853,17 @@ bc_adm_head("Users | " . ($get_all_super_admin_site_details["site_title"] ?? 'DG
 
 
     <script>
+    (function () {
     // Accounts ticked for a bulk action. Kept across pages of the same filter so a larger batch
     // can be assembled, and dropped whenever the filter itself changes.
     let selectedUserIds = new Set();
+    let usersFetchController = null;
+    let usersFetchSeq = 0;
+    let usersPageInitialized = false;
 
-    document.addEventListener("DOMContentLoaded", function() {
+    function initUsersPage() {
+        if (usersPageInitialized) return;
+        usersPageInitialized = true;
         fetchUsers(1);
 
         // Any free-text filter re-queries after a pause.
@@ -870,31 +876,44 @@ bc_adm_head("Users | " . ($get_all_super_admin_site_details["site_title"] ?? 'DG
             }, 500);
         };
         ["user-search-input", "user-name-filter", "user-wallet-min", "user-wallet-max"].forEach((id) => {
-            document.getElementById(id).addEventListener("input", onFilterTyped);
+            const el = document.getElementById(id);
+            if (el) el.addEventListener("input", onFilterTyped);
         });
 
         ["user-status-filter", "user-sort-filter"].forEach((id) => {
-            document.getElementById(id).addEventListener("change", function() {
-                clearUserSelection();
-                fetchUsers(1);
-            });
+            const el = document.getElementById(id);
+            if (el) {
+                el.addEventListener("change", function() {
+                    clearUserSelection();
+                    fetchUsers(1);
+                });
+            }
         });
 
-        document.getElementById("user-select-all").addEventListener("change", function() {
-            toggleSelectAll(this.checked);
-        });
-    });
+        const selectAllEl = document.getElementById("user-select-all");
+        if (selectAllEl) {
+            selectAllEl.addEventListener("change", function() {
+                toggleSelectAll(this.checked);
+            });
+        }
+    }
+
+    if (window.__pkAdmSpaMounting || document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", initUsersPage);
+    } else {
+        initUsersPage();
+    }
 
     // Every filter the table sends to ajax-users.php. The status and sort values come from closed
     // <select> sets, and the server whitelists them again.
     function currentUserFilters() {
         return {
-            searchq: document.getElementById("user-search-input").value.trim(),
-            name: document.getElementById("user-name-filter").value.trim(),
-            status: document.getElementById("user-status-filter").value,
-            wallet_min: document.getElementById("user-wallet-min").value.trim(),
-            wallet_max: document.getElementById("user-wallet-max").value.trim(),
-            sort: document.getElementById("user-sort-filter").value
+            searchq: (document.getElementById("user-search-input")?.value || "").trim(),
+            name: (document.getElementById("user-name-filter")?.value || "").trim(),
+            status: document.getElementById("user-status-filter")?.value || "1",
+            wallet_min: (document.getElementById("user-wallet-min")?.value || "").trim(),
+            wallet_max: (document.getElementById("user-wallet-max")?.value || "").trim(),
+            sort: document.getElementById("user-sort-filter")?.value || "newest"
         };
     }
 
@@ -912,23 +931,54 @@ bc_adm_head("Users | " . ($get_all_super_admin_site_details["site_title"] ?? 'DG
     function fetchUsers(page) {
         const query = new URLSearchParams(Object.assign({ page: page }, currentUserFilters()));
         const body = document.getElementById("user-table-body");
+        if (!body) return;
 
         // Show loading state
         body.innerHTML = `<tr><td colspan="8" class="text-center py-5"><div class="spinner-border text-primary"></div></td></tr>`;
 
-        fetch(`ajax-users.php?${query.toString()}`)
-            .then(r => r.json())
+        if (usersFetchController) {
+            try { usersFetchController.abort(); } catch (e) {}
+        }
+        const seq = ++usersFetchSeq;
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        usersFetchController = controller;
+        const timeoutId = controller ? setTimeout(() => controller.abort(), 25000) : null;
+
+        fetch(`ajax-users.php?${query.toString()}`, {
+            credentials: "same-origin",
+            headers: { "X-Requested-With": "XMLHttpRequest" },
+            signal: controller ? controller.signal : undefined
+        })
+            .then(r => r.text().then(txt => {
+                if (!r.ok) {
+                    throw new Error(`HTTP ${r.status}`);
+                }
+                try {
+                    return JSON.parse(txt);
+                } catch (parseErr) {
+                    throw new Error("Invalid server response");
+                }
+            }))
             .then(res => {
-                if (res.status === 'success') {
-                    renderTable(res.users, res.pagination.current_page);
-                    renderPagination(res.pagination);
-                    updateStats(res.stats);
+                if (seq !== usersFetchSeq) return;
+                if (res && res.status === 'success') {
+                    renderTable(Array.isArray(res.users) ? res.users : [], (res.pagination && res.pagination.current_page) || page);
+                    renderPagination(res.pagination || { current_page: page, total_pages: 1 });
+                    if (res.stats) updateStats(res.stats);
                 } else {
-                    body.innerHTML = `<tr><td colspan="8" class="text-center py-5 text-danger">${res.message}</td></tr>`;
+                    const msg = (res && res.message) ? jsStr(res.message) : "Unable to load users.";
+                    body.innerHTML = `<tr><td colspan="8" class="text-center py-5 text-danger">${msg} <button type="button" class="btn btn-sm btn-outline-primary ms-2" onclick="fetchUsers(${Number(page) || 1})">Retry</button></td></tr>`;
                 }
             })
             .catch(e => {
-                body.innerHTML = `<tr><td colspan="8" class="text-center py-5 text-danger">Network Error</td></tr>`;
+                if (seq !== usersFetchSeq) return;
+                if (e && e.name === "AbortError" && usersFetchController !== controller) return;
+                const label = (e && e.name === "AbortError") ? "Request timed out loading users." : "Network Error loading users.";
+                body.innerHTML = `<tr><td colspan="8" class="text-center py-5 text-danger">${label} <button type="button" class="btn btn-sm btn-outline-primary ms-2" onclick="fetchUsers(${Number(page) || 1})">Retry</button></td></tr>`;
+            })
+            .finally(() => {
+                if (timeoutId) clearTimeout(timeoutId);
+                if (usersFetchController === controller) usersFetchController = null;
             });
     }
 
@@ -1253,17 +1303,33 @@ bc_adm_head("Users | " . ($get_all_super_admin_site_details["site_title"] ?? 'DG
     function permanentlyDeleteUser(username, id) {
         sec33OpenUserModal('permanent', '', id, username, 'Permanently delete?', "This will permanently delete the account for @" + username + ". This cannot be undone! Security PIN + verification code required. Audited.", 'Delete permanently');
     }
+
+    window.fetchUsers = fetchUsers;
+    window.resetUserFilters = resetUserFilters;
+    window.toggleUserSelection = toggleUserSelection;
+    window.toggleSelectAll = toggleSelectAll;
+    window.clearUserSelection = clearUserSelection;
+    window.applyBulkAction = applyBulkAction;
+    window.updateUserAccountStatus = updateUserAccountStatus;
+    window.updateUserAccountAPIStatus = updateUserAccountAPIStatus;
+    window.loginUserAccount = loginUserAccount;
+    window.forceUserPasswordChange = forceUserPasswordChange;
+    window.clearUserPasswordChange = clearUserPasswordChange;
+    window.permanentlyDeleteUser = permanentlyDeleteUser;
+    })();
     </script>
 
 
 
 
     <script>
+    (function () {
     function sec33OpenUserModal(mode, status, id, username, title, text, btn) {
         // A full document avoids modal clipping, unsupported dialog APIs and stale shell CSS.
         const query = new URLSearchParams({ mode: mode, status: status || '', id: id || '', username: username || '' });
         window.location.assign('UserAction.php?' + query.toString());
     }
+    window.sec33OpenUserModal = sec33OpenUserModal;
 
     <?php $sec33_draft = $_SESSION['sec33_user_draft'] ?? null; unset($_SESSION['sec33_user_draft']); ?>
     const sec33Draft = <?php echo json_encode($sec33_draft, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
@@ -1272,6 +1338,7 @@ bc_adm_head("Users | " . ($get_all_super_admin_site_details["site_title"] ?? 'DG
             sec33Draft['account-user-id'], sec33Draft['account-username'],
             'Verify user action', 'Confirm ' + sec33Draft.sec33_user_action + ' for @' + sec33Draft['account-username'] + '. Enter your Security PIN and verification code.', 'Confirm');
     }
+    })();
     </script>
 
 <?php bc_adm_foot(array("area" => "admin")); ?>
