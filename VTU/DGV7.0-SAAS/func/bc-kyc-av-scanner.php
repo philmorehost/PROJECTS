@@ -313,21 +313,21 @@ if (!function_exists('bc_kyc_av_scan_signatures')) {
         if ($mz_pos !== false && strpos(substr($bytes, $mz_pos, 512), "PE\x00\x00") !== false) {
             return ['clean' => false, 'threat' => 'embedded_pe_trojan', 'reason' => 'Embedded Windows executable (trojan/polyglot) detected inside file. Upload blocked.'];
         }
-        if (strpos($bytes, "\x7FELF") !== false) {
+        if (preg_match('/\x7FELF[\x01\x02][\x01\x02]\x01/', $bytes)) {
             return ['clean' => false, 'threat' => 'embedded_elf_trojan', 'reason' => 'Embedded Linux executable detected inside file. Upload blocked.'];
         }
 
-        // 3. Embedded web-shell / script / macro trojan payloads (skip binary video streams for generic substrings except explicit PHP/script tags)
-        $is_video = in_array($ext, ['mp4', 'webm', 'mov', 'mkv'], true);
+        // 3. Embedded web-shell / script / macro trojan payloads (never false-flag random compressed bytes in verified binary images/videos/PDFs)
+        $is_binary_media_or_pdf = in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp', 'pdf', 'mp4', 'webm', 'mov', 'mkv'], true);
         $script_patterns = [
-            'php_webshell'      => '/<\?(?:php|=)\b/i',
+            'php_webshell'      => '/<\?php(?:\s|$|@|\/)|<\?=\s*(?:\$_|\$[a-zA-Z_][a-zA-Z0-9_]*\s*[;(\[]|(?:eval|assert|system|passthru|shell_exec|exec|proc_open|popen|base64_decode|gzinflate|echo|print|include|require)\b)/i',
             'html_script_tag'   => '/<script\b[^>]*>/i',
             'js_uri_payload'    => '/(?:javascript|vbscript)\s*:/i',
             'php_exec_payload'  => '/\b(?:eval|assert|shell_exec|passthru|proc_open|popen)\s*\(/i',
             'wsh_powershell'    => '/(?:WScript\.Shell|CreateObject\s*\(|powershell(?:\.exe)?\s+-(?:enc|e|nop|w)|cmd\.exe\s*\/c)/i',
         ];
         foreach ($script_patterns as $threat_name => $rx) {
-            if ($is_video && in_array($threat_name, ['php_exec_payload'], true)) {
+            if ($is_binary_media_or_pdf && in_array($threat_name, ['php_exec_payload', 'js_uri_payload'], true)) {
                 continue;
             }
             if (preg_match($rx, $bytes)) {
@@ -342,15 +342,15 @@ if (!function_exists('bc_kyc_av_scan_signatures')) {
         // 4. PDF active-content / exploit object check + blank PDF check
         if ($ext === 'pdf') {
             $dangerous_pdf = [
-                '/\/JavaScript\b/i'     => 'Embedded PDF JavaScript',
-                '/\/JS\b/i'             => 'Embedded PDF JS action',
-                '/\/Launch\b/i'         => 'PDF external program launch action',
-                '/\/OpenAction\b/i'     => 'PDF automatic OpenAction payload',
-                '/\/AA\b/'              => 'PDF Additional Action trigger',
-                '/\/EmbeddedFile\b/i'   => 'PDF embedded executable/file payload',
-                '/\/RichMedia\b/i'      => 'PDF Flash/RichMedia payload',
-                '/\/SubmitForm\b/i'     => 'PDF hidden form submission payload',
-                '/\/ImportData\b/i'     => 'PDF external data import payload',
+                '/\/JavaScript\b/i'                     => 'Embedded PDF JavaScript',
+                '/\/JS\s*(?:\(|<<|\d+\s+\d+\s+R)/i'     => 'Embedded PDF JS action',
+                '/\/Launch\b/i'                         => 'PDF external program launch action',
+                '/\/OpenAction\b/i'                     => 'PDF automatic OpenAction payload',
+                '/\/AA\s*(?:<<|\d+\s+\d+\s+R)/'         => 'PDF Additional Action trigger',
+                '/\/EmbeddedFile\b/i'                   => 'PDF embedded executable/file payload',
+                '/\/RichMedia\b/i'                      => 'PDF Flash/RichMedia payload',
+                '/\/SubmitForm\b/i'                     => 'PDF hidden form submission payload',
+                '/\/ImportData\b/i'                     => 'PDF external data import payload',
             ];
             foreach ($dangerous_pdf as $rx => $label) {
                 if (preg_match($rx, $bytes)) {
