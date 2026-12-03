@@ -313,4 +313,26 @@ pcheck(strpos($spPo, "sec30_verify_spadmin_pin_only(\$get_logged_spadmin_details
 pcheck(strpos($spPo, "DELETE FROM sas_super_admin_submitted_payments WHERE status='2'") !== false, 'SAAS spadmin bulk delete restricts deletes to status=2');
 pcheck(strpos($spPo, "'vendor_payment_orders_bulk_deleted'") !== false, 'SAAS spadmin bulk delete writes security audit entry');
 
+// ── 6. Single pending transaction actions & redirect/modal reliability ───────
+pcheck(
+    md5_file("$root/DGV7.0-SAAS/func/history-table.php") === md5_file("$root/DGV7.0-NON-SAAS/func/history-table.php"),
+    'history-table.php is byte-identical across SAAS and NON-SAAS'
+);
+pcheck(
+    md5_file("$root/DGV7.0-SAAS/bc-admin/FundTransferRequests.php") === md5_file("$root/DGV7.0-NON-SAAS/bc-admin/FundTransferRequests.php"),
+    'FundTransferRequests.php is byte-identical across SAAS and NON-SAAS'
+);
+pcheck(strpos($po, 'prepareBulkDeleteModal(') !== false, 'PaymentOrders bulk delete modal prepares inputs directly on button click for PkModal compatibility');
+foreach (['DGV7.0-SAAS', 'DGV7.0-NON-SAAS'] as $ed) {
+    $ht_src = file_get_contents("$root/$ed/func/history-table.php");
+    pcheck(strpos($ht_src, '$bc_mk_tx_form') !== false && strpos($ht_src, 'this.form._bcLastSubmitter=null') !== false, "$ed history-table renders secured single-transaction action form with cancelled-confirm submitter reset");
+    pcheck(strpos($ht_src, 'mark-success') === false, "$ed history-table does not emit legacy mark-success button");
+    $tx_src = file_get_contents("$root/$ed/bc-admin/Transactions.php");
+    pcheck(strpos($tx_src, "'transaction_cancel_refund'") !== false && strpos($tx_src, "'transaction_mark_success'") !== false, "$ed Transactions.php verifies step-up for cancel_provider_pending and recover_success");
+    pcheck(strpos($tx_src, "Refund for Ref:<i>'\" . \$tx_ref_orig . \"'</i>") !== false, "$ed Transactions.php cancel_provider_pending uses quoted Ref for strict incident-wallet refund ledger");
+    pcheck(strpos($tx_src, 'session_write_close()') !== false && strpos($tx_src, '$tx_redirect_url') !== false, "$ed Transactions.php flushes session before redirecting with preserved query parameters");
+    $ft_src = file_get_contents("$root/$ed/bc-admin/FundTransferRequests.php");
+    pcheck(strpos($ft_src, 'session_write_close()') !== false, "$ed FundTransferRequests.php flushes session before redirecting");
+}
+
 echo "PASS $checks payment orders, gateway settlement, Service Control, and mobile checks\n";
