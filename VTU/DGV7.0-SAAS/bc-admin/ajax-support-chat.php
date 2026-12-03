@@ -25,6 +25,9 @@ function bc_agent_chat_json($arr, $code = 200) {
 if (empty($get_logged_admin_details['id'])) {
     bc_agent_chat_json(array('ok' => false, 'error' => 'Not signed in.'), 403);
 }
+if (session_status() === PHP_SESSION_ACTIVE) {
+    @session_write_close();
+}
 $vid = (int)$get_logged_admin_details['id'];
 $agent_name = trim((string)($get_logged_admin_details['username'] ?? $get_logged_admin_details['email'] ?? 'agent'));
 

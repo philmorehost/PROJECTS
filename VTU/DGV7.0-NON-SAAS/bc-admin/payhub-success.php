@@ -133,17 +133,23 @@ if (!empty($reference) || !empty($payhub_ref)) {
 <html>
 <head>
     <title>Payment Status</title>
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="../assets-2/vendor/sweetalert2/sweetalert2.all.min.js?v=11.0.16" defer></script>
 </head>
 <body>
     <script>
-        Swal.fire({
-            title: <?php echo json_encode($credit_status === 'success' ? 'Payment Received!' : 'Payment Status'); ?>,
-            text: <?php echo json_encode($credit_message); ?>,
-            icon: <?php echo json_encode($credit_status === 'success' ? 'success' : ($credit_status === 'error' ? 'error' : 'info')); ?>,
-            confirmButtonText: 'Back to Dashboard'
-        }).then(() => {
-            window.parent.location.href = 'Dashboard.php';
+        document.addEventListener('DOMContentLoaded', function () {
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    title: <?php echo json_encode($credit_status === 'success' ? 'Payment Received!' : 'Payment Status'); ?>,
+                    text: <?php echo json_encode($credit_message); ?>,
+                    icon: <?php echo json_encode($credit_status === 'success' ? 'success' : ($credit_status === 'error' ? 'error' : 'info')); ?>,
+                    confirmButtonText: 'Back to Dashboard'
+                }).then(() => {
+                    window.parent.location.href = 'Dashboard.php';
+                });
+            } else {
+                window.parent.location.href = 'Dashboard.php';
+            }
         });
     </script>
 </body>

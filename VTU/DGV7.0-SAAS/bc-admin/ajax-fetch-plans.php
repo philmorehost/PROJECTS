@@ -9,6 +9,9 @@ if (!isset($_SESSION["admin_session"])) {
     echo json_encode(["success" => false, "message" => "Unauthorized"]);
     exit();
 }
+if (session_status() === PHP_SESSION_ACTIVE) {
+    @session_write_close();
+}
 
 $gateway = $_GET['gateway'] ?? '';
 if (bc_retired_vtu_provider($gateway)) { http_response_code(410); echo json_encode(['success'=>false,'message'=>'Provider removed']); exit; }

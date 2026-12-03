@@ -131,5 +131,5 @@ bc_adm_head("Share Fund | " . ($get_all_super_admin_site_details["site_title"]),
 
 
 
-<script src="../asset/bc-admin-wallet.js"></script>
+<script src="../asset/bc-admin-wallet.js" defer></script>
 <?php bc_adm_foot(array("area" => "admin")); ?>

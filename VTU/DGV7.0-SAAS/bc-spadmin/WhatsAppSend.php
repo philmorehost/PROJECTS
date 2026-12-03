@@ -107,8 +107,7 @@ bc_adm_head("Send WhatsApp | Super Admin", array("area" => "spadmin"));
 
 
 <?php if(isset($_SESSION["product_purchase_response"])): ?>
-<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js"></script>
-<script>Swal.fire('Notification','<?php echo addslashes($_SESSION["product_purchase_response"]); ?>','info');</script>
+<script>document.addEventListener('DOMContentLoaded',function(){if(typeof Swal!=='undefined')Swal.fire('Notification','<?php echo addslashes($_SESSION["product_purchase_response"]); ?>','info');});</script>
 <?php unset($_SESSION["product_purchase_response"]); endif; ?>
 
 

@@ -967,7 +967,7 @@ bc_adm_head("AI Business Suite | " . ($get_all_super_admin_site_details["site_ti
     </div>
 </section>
 
-<script src="../assets-2/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+<script src="../assets-2/vendor/bootstrap/js/bootstrap.bundle.min.js" defer></script>
 <script>
     const pricePer1k = <?php echo json_encode((float)$price_1k); ?>;
     const tkAmtInput = document.getElementById('tk_amt');

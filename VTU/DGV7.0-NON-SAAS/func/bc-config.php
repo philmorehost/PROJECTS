@@ -21,6 +21,12 @@ include_once(__DIR__ . "/bc-connect.php");
 include_once(__DIR__ . "/bc-security.php"); // DGV6.90 AI Edition — Security utilities
 include_once(__DIR__ . "/bc-url.php");      // DGV6.90 v7.0 — Clean URL helper (bc_url())
 
+$bc_req_method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+$bc_is_prefetch = (($_SERVER['HTTP_X_PK_PREFETCH'] ?? '') === '1') && ($bc_req_method === 'GET' || $bc_req_method === 'HEAD');
+if ($bc_req_method === 'POST' && session_status() === PHP_SESSION_ACTIVE) {
+    unset($_SESSION['site_details_cache'], $_SESSION['vendor_details_cache'], $_SESSION['vendor_style_template_cache'], $_SESSION['kyc_data_cache'], $_SESSION['bc_min_funding_cache'], $_SESSION['total_funding_cache']);
+}
+
 if (!$connection_server) {
 	if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/index.php"))) {
 		header("Location: /index.php");
@@ -428,7 +434,7 @@ if ($connection_server) {
     // (We don't want to skip this globally because each vendor needs their own rows)
     $vendor_id_for_seed = resolveVendorID();
     $seed_key = 'templates_seeded_v' . $vendor_id_for_seed;
-    if (!isset($_SESSION[$seed_key])) {
+    if (!$bc_is_prefetch && !isset($_SESSION[$seed_key])) {
         include_once(__DIR__ . "/bc-email-templates.php");
         seedVendorBlog($vendor_id_for_seed);
         $_SESSION[$seed_key] = true;
@@ -574,7 +580,7 @@ if ($connection_server) {
 					$current_uri = explode("?", trim($_SERVER["REQUEST_URI"] ?? ""))[0];
 					$is_config_page = in_array($current_uri, ["/web/AccountSettings.php", "/web/KYCVerification.php", "/web/SecurityQuest.php"]);
 
-					if ($is_config_page || !isset($_SESSION['kyc_data_cache']) || !isset($_SESSION['kyc_data_vid']) || $_SESSION['kyc_data_vid'] != $vendor_id || !isset($_SESSION['kyc_data_time']) || (time() - $_SESSION['kyc_data_time'] > 30)) {
+					if ($is_config_page || !isset($_SESSION['kyc_data_cache']) || !isset($_SESSION['kyc_data_vid']) || $_SESSION['kyc_data_vid'] != $vendor_id || !isset($_SESSION['kyc_data_time']) || (time() - $_SESSION['kyc_data_time'] > 60)) {
 						$kyc_data = bc_kyc_effective_statuses($connection_server, $vendor_id);
 						$_SESSION['kyc_data_cache'] = $kyc_data;
 						$_SESSION['kyc_data_vid'] = $vendor_id;
@@ -658,8 +664,15 @@ if ($connection_server) {
 						// Minimum funding check - only if not already verified
 						$is_verified = (isset($kyc_data['bvn']) && $kyc_data['bvn'] == 2) || (isset($kyc_data['nin']) && $kyc_data['nin'] == 2);
 						if(!$is_verified) {
-							$min_funding_q = mysqli_query($connection_server, "SELECT min_amount FROM sas_user_minimum_funding WHERE vendor_id='$vendor_id' LIMIT 1");
-							$min_funding = ($row_mf = mysqli_fetch_assoc($min_funding_q)) ? (float)$row_mf['min_amount'] : 0;
+							if (!isset($_SESSION['bc_min_funding_cache']) || ($_SESSION['bc_min_funding_vid'] ?? 0) != $vendor_id || (time() - ($_SESSION['bc_min_funding_ts'] ?? 0) > 60)) {
+								$min_funding_q = mysqli_query($connection_server, "SELECT min_amount FROM sas_user_minimum_funding WHERE vendor_id='$vendor_id' LIMIT 1");
+								$min_funding = ($min_funding_q && $row_mf = mysqli_fetch_assoc($min_funding_q)) ? (float)$row_mf['min_amount'] : 0;
+								$_SESSION['bc_min_funding_cache'] = $min_funding;
+								$_SESSION['bc_min_funding_vid'] = $vendor_id;
+								$_SESSION['bc_min_funding_ts'] = time();
+							} else {
+								$min_funding = (float)$_SESSION['bc_min_funding_cache'];
+							}
 
 							if ($min_funding > 0 && !($master_force_kyc && !empty($sec33_required_checks) && !bc_kyc_approval_current($get_logged_user_details))) {
 								// Branch DG6.7 Optimization: Cache total funding to prevent heavy SUM queries on every request
@@ -699,8 +712,8 @@ if ($connection_server) {
 					}
 
 
-					// Update last login (Branch DG6.7 Optimization: Throttled update)
-					if (!isset($_SESSION['last_login_update']) || (time() - $_SESSION['last_login_update'] > 900)) {
+					// Update last login (Branch DG6.7 Optimization: Throttled update, skipped on prefetch)
+					if (!$bc_is_prefetch && (!isset($_SESSION['last_login_update']) || (time() - $_SESSION['last_login_update'] > 900))) {
 						mysqli_query($connection_server, "UPDATE sas_users SET last_login = NOW() WHERE id = '".$get_logged_user_details['id']."'");
 						$_SESSION['last_login_update'] = time();
 					}
@@ -784,6 +797,17 @@ if ($connection_server && isset($select_vendor_table["id"])) {
         if (preg_match('/^#[0-9a-fA-F]{6}$/', $cand_color)) {
             $vendor_primary_color = $cand_color;
         }
+    }
+}
+
+// Pre-seed CSRF token and release session write lock early on SPA prefetches so
+// background warmup never blocks concurrent user clicks or form submissions.
+if (session_status() === PHP_SESSION_ACTIVE) {
+    if (function_exists('bc_generate_csrf_token')) {
+        bc_generate_csrf_token();
+    }
+    if ($bc_is_prefetch) {
+        @session_write_close();
     }
 }
 

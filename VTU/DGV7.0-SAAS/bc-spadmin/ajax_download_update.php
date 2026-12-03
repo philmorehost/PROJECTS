@@ -33,6 +33,9 @@ if (!isset($_SESSION["spadmin_session"])) {
     http_response_code(403);
     die(json_encode(['status' => 'error', 'message' => 'Unauthorized Access']));
 }
+if (session_status() === PHP_SESSION_ACTIVE) {
+    @session_write_close();
+}
 
 // Prevent timeout on slow networks
 set_time_limit(0);

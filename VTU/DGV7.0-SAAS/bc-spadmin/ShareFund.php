@@ -174,5 +174,5 @@ bc_adm_head("Super Fund Management | Super Admin", array("area" => "spadmin"));
     });
     </script>
 
-<script src="../asset/bc-admin-wallet.js"></script>
+<script src="../asset/bc-admin-wallet.js" defer></script>
 <?php bc_adm_foot(array("area" => "spadmin")); ?>

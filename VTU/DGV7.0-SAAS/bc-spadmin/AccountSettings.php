@@ -1229,7 +1229,7 @@ bc_adm_head('', array("area" => "spadmin"));
                     <?php endif; ?>
                     <?php bc_enrollment_policy_form(true, 0); ?>
                     <?php bc_action_policy_form(true,$get_logged_spadmin_details); ?>
-                    <script src="../asset/bc-admin-wallet.js"></script>
+                    <script src="../asset/bc-admin-wallet.js" defer></script>
                     <div class="card shadow-sm border-0 rounded-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Global Security Policy</h5></div>
                         <div class="card-body p-4">

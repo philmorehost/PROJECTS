@@ -29,10 +29,10 @@ require_once __DIR__ . '/func/bc-secure-session.php';
 <meta name="theme-color" content="skyblue" />
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <link rel="stylesheet" href="/css/site.css">
-<script src="/scripts/auth.js"></script>
-<script type="text/javascript" src="https://sdk.monnify.com/plugin/monnify.js"></script>
-<script src="https://checkout.flutterwave.com/v3.js"></script>
-<script src="https://js.paystack.co/v1/inline.js"></script> 
+<script src="/scripts/auth.js" defer></script>
+<script type="text/javascript" src="https://sdk.monnify.com/plugin/monnify.js" defer></script>
+<script src="https://checkout.flutterwave.com/v3.js" defer></script>
+<script src="https://js.paystack.co/v1/inline.js" defer></script> 
 </head>
 <body>
 <?php include(__DIR__."/include/header-html.php"); ?>

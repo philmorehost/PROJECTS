@@ -69,7 +69,8 @@
     <link rel="stylesheet" href="/asset/meridian-1/meridian-theme.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"></noscript>
     <script>window.MERIDIAN_CONFIG = <?php echo json_encode($js_config_post, JSON_UNESCAPED_SLASHES); ?>;</script>
     <script type='text/javascript' src='https://platform-api.sharethis.com/js/sharethis.js#property=65c490a071c82a001275d46a&product=inline-share-buttons' async='async'></script>
     <style>
@@ -136,6 +137,6 @@
     </main>
 
     <?php echo bc_meridian_footer($m_ctx); ?>
-    <script src="/asset/meridian-1/meridian-1.js"></script>
+    <script src="/asset/meridian-1/meridian-1.js" defer></script>
 </body>
 </html>

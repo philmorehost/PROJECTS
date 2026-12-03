@@ -286,7 +286,7 @@ bc_adm_head("Marketing Suite | " . ($get_all_super_admin_site_details["site_titl
         .ai-spinner { display: inline-block; width: 1rem; height: 1rem; border: 2px solid rgba(255,255,255,0.4); border-top-color: #fff; border-radius: 50%; animation: ai-spin 0.7s linear infinite; }
         @keyframes ai-spin { to { transform: rotate(360deg); } }
     </style>
-<link href="https://cdn.quilljs.com/1.3.6/quill.snow.css" rel="stylesheet">
+<link href="../assets-2/vendor/quill/quill.snow.css" rel="stylesheet">
 <?php bc_adm_sidebar(array("area" => "admin")); ?>
 <?php bc_adm_topbar(array("area" => "admin", "title" => "MARKETING SUITE", "crumb" => "Home / Send Mail")); ?>
 
@@ -448,9 +448,11 @@ bc_adm_head("Marketing Suite | " . ($get_all_super_admin_site_details["site_titl
 
     
 
-    <script src="https://cdn.quilljs.com/1.3.6/quill.js"></script>
+    <script src="../assets-2/vendor/quill/quill.js" defer></script>
     <script>
-        var quill = new Quill('#editor-container', {
+        var quill;
+        document.addEventListener('DOMContentLoaded', function() {
+        quill = new Quill('#editor-container', {
             theme: 'snow',
             placeholder: 'Write your email content here...',
             modules: {
@@ -516,9 +518,9 @@ bc_adm_head("Marketing Suite | " . ($get_all_super_admin_site_details["site_titl
             });
 
             function toggleRefineBar() {
-                refineBar.style.setProperty('display', quill.getText().trim() ? 'flex' : 'none', 'important');
+                if (quill) refineBar.style.setProperty('display', quill.getText().trim() ? 'flex' : 'none', 'important');
             }
-            quill.on('text-change', toggleRefineBar);
+            if (quill) quill.on('text-change', toggleRefineBar);
             toggleRefineBar();
 
             function setBusy(btn, busy, busyLabel) {
@@ -643,6 +645,8 @@ bc_adm_head("Marketing Suite | " . ($get_all_super_admin_site_details["site_titl
                     else { btn.disabled = false; btn.textContent = 'Cancel'; }
                 })
                 .catch(() => { btn.disabled = false; btn.textContent = 'Cancel'; });
+        });
+        window.saveDraft = saveDraft;
         });
     </script>
 

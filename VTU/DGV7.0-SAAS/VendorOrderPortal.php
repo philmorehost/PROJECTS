@@ -292,8 +292,9 @@ $package_download_link = $has_package_dl ? getOrCreateDownloadToken($vendor['id'
     <meta name="viewport" content="width=device-width, initial-scale=1"/>
     <link href="assets-2/vendor/bootstrap/css/bootstrap.min.css" rel="stylesheet">
     <link href="assets-2/vendor/bootstrap-icons/bootstrap-icons.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css"/>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css" media="print" onload="this.media='all'"/>
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css"/></noscript>
     <style>
         :root {
             --primary: #6366f1;
@@ -820,7 +821,7 @@ $package_download_link = $has_package_dl ? getOrCreateDownloadToken($vendor['id'
         </div>
     </div>
 
-    <script src="assets-2/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+    <script src="assets-2/vendor/bootstrap/js/bootstrap.bundle.min.js" defer></script>
     <script>
         function escapeDomainHtml(value) {
             return String(value).replace(/[&<>\"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[char]));
