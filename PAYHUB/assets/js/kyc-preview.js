@@ -4,6 +4,9 @@ function initKYCPreview() {
     const fileInputs = document.querySelectorAll('input[type="file"]');
 
     fileInputs.forEach(input => {
+        if (input.dataset.kycBound === '1') return;
+        input.dataset.kycBound = '1';
+
         // Create preview container if not exists
         let previewContainer = input.parentElement.querySelector('.kyc-preview-container');
         if (!previewContainer) {
@@ -73,3 +76,4 @@ function resetInput(btn) {
 }
 
 document.addEventListener('DOMContentLoaded', initKYCPreview);
+document.addEventListener('payhub:page-load', initKYCPreview);
