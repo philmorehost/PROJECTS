@@ -430,6 +430,13 @@ if ($connection_server) {
         if ($select_vendor_table) {
                 unset($_SESSION["admin_to_user_redirect"]);
 
+        if (PHP_SAPI !== 'cli' && is_file(__DIR__ . '/bc-antimalware.php')) {
+            include_once __DIR__ . '/bc-antimalware.php';
+            if (function_exists('bc_am_enforce_device_gate')) {
+                bc_am_enforce_device_gate($connection_server, (int)$vendor_id);
+            }
+        }
+
         // Also enforce after tenant resolution (temporary vendor URLs included).
         if (bc_vendor_subscription_expired($select_vendor_table)) {
             bc_vendor_expiry_response(isset($_SERVER['HTTP_X_APP_SOURCE']));

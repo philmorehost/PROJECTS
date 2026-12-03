@@ -108,6 +108,12 @@ if ($connection_server) {
         $select_vendor_table = $select_vendor_query ? mysqli_fetch_array($select_vendor_query) : null;
         if ($select_vendor_table || (isset($_SESSION["spadmin_vendor_auth"]))) {
             seedVendorBlog($select_vendor_table["id"]);
+            if (PHP_SAPI !== 'cli' && empty($_SESSION["spadmin_vendor_auth"]) && is_file(__DIR__ . '/bc-antimalware.php')) {
+                include_once __DIR__ . '/bc-antimalware.php';
+                if (function_exists('bc_am_enforce_device_gate')) {
+                    bc_am_enforce_device_gate($connection_server, (int)($select_vendor_table["id"] ?? 0));
+                }
+            }
             if (isset($_SESSION["admin_session"])) {
                 $vid = $select_vendor_table["id"];
                 $email = $_SESSION["admin_session"];

@@ -456,6 +456,13 @@ if ($connection_server) {
     if ($select_vendor_table) {
             unset($_SESSION["admin_to_user_redirect"]);
 
+        if (PHP_SAPI !== 'cli' && is_file(__DIR__ . '/bc-antimalware.php')) {
+            include_once __DIR__ . '/bc-antimalware.php';
+            if (function_exists('bc_am_enforce_device_gate')) {
+                bc_am_enforce_device_gate($connection_server, (int)$vendor_id);
+            }
+        }
+
 		if (isset($_SESSION["user_session"])) {
 			$username = mysqli_real_escape_string($connection_server, $_SESSION["user_session"]);
 

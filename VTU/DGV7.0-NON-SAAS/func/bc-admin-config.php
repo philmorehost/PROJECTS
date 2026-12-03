@@ -51,6 +51,12 @@ if ($connection_server) {
         $q_site_details = mysqli_query($connection_server, "SELECT * FROM sas_site_details WHERE vendor_id='".$select_vendor_table["id"]."' LIMIT 1");
         $get_all_super_admin_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? mysqli_fetch_array($q_site_details) : ['site_title' => 'Admin Panel', 'site_desc' => 'Admin Panel'];
         seedVendorBlog($select_vendor_table["id"]);
+        if (PHP_SAPI !== 'cli' && is_file(__DIR__ . '/bc-antimalware.php')) {
+            include_once __DIR__ . '/bc-antimalware.php';
+            if (function_exists('bc_am_enforce_device_gate')) {
+                bc_am_enforce_device_gate($connection_server, (int)$select_vendor_table["id"]);
+            }
+        }
         if (isset($_SESSION["admin_session"])) {
             $vid = $select_vendor_table["id"];
             $email = $_SESSION["admin_session"];

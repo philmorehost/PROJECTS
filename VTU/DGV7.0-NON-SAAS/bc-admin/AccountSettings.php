@@ -2381,6 +2381,9 @@ bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_tit
                             <div class="mb-1">
                                 <label class="form-label small fw-bold text-muted text-uppercase d-block">System Tools & Maintenance</label>
                                 <div class="d-flex flex-wrap gap-2 mt-1">
+                                    <a href="AntiMalware.php" class="btn btn-dark btn-sm rounded-pill fw-bold px-3 py-2">
+                                        <i class="bi bi-shield-shaded me-1"></i> Anti-Malware &amp; Device Defense
+                                    </a>
                                     <a href="DatabaseTableCleaner.php" class="btn btn-danger btn-sm rounded-pill fw-bold px-3 py-2">
                                         <i class="bi bi-database-x me-1"></i> Database Table Cleaner
                                     </a>
