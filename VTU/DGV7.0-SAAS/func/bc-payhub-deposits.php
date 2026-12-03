@@ -64,6 +64,10 @@ function bc_ph_ensure_deposit_schema($db) {
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             INDEX wallet_event_lookup(vendor_id, reference)
         ) ENGINE=InnoDB");
+        @$db->query("CREATE TABLE IF NOT EXISTS sas_super_admin_options (
+            option_name VARCHAR(225) NOT NULL,
+            option_value LONGTEXT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
         $colRes = @$db->query("SHOW COLUMNS FROM `sas_transactions` LIKE 'api_reference'");
         if ($colRes instanceof mysqli_result) {
             $hasCol = $colRes->num_rows > 0;

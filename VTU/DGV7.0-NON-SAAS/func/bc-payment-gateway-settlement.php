@@ -448,6 +448,10 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
                 KEY idx_upc_ref (reference),
                 KEY idx_upc_vendor (vendor_id)
             ) ENGINE=InnoDB",
+            "CREATE TABLE IF NOT EXISTS sas_super_admin_options (
+                option_name VARCHAR(225) NOT NULL,
+                option_value LONGTEXT NULL
+            ) ENGINE=InnoDB",
         ];
         foreach ($ddls as $sql) {
             if (@mysqli_query($db, $sql) === false) {
@@ -1652,12 +1656,16 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
     function bc_pg_payhub_base_url($db)
     {
         if ($db instanceof mysqli) {
-            $q = @mysqli_query($db, "SELECT option_value FROM sas_super_admin_options WHERE option_name='payhub_base_url' LIMIT 1");
-            if ($q && ($r = mysqli_fetch_assoc($q))) {
-                $val = trim((string)($r['option_value'] ?? ''));
-                if ($val !== '') {
-                    return rtrim($val, '/') . '/';
+            try {
+                $q = @mysqli_query($db, "SELECT option_value FROM sas_super_admin_options WHERE option_name='payhub_base_url' LIMIT 1");
+                if ($q && ($r = mysqli_fetch_assoc($q))) {
+                    $val = trim((string)($r['option_value'] ?? ''));
+                    if ($val !== '') {
+                        return rtrim($val, '/') . '/';
+                    }
                 }
+            } catch (Throwable $e) {
+                // Fall back to canonical PayHub URL when options table is absent.
             }
         }
         return 'https://merchant.payhub.com.ng/';
