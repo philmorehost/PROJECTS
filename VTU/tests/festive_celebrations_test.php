@@ -123,8 +123,8 @@ fchk(strpos($html, 'bc-festive--design_2') !== false, 'selected design_2 class r
 fchk(strpos($html, 'bc-xmas2-top-garland') !== false && strpos($html, 'bc-xmas2-left-garland') !== false && strpos($html, 'bc-xmas2-right-garland') !== false, 'Christmas design_2 renders 3-sided country flag garlands');
 fchk(strpos($html, 'santa-bauble-swing-1') !== false && strpos($html, 'santa-bauble-swing-2') !== false, 'Christmas design_2 renders hanging Father Christmas baubles');
 fchk(strpos($html, 'bc-xmas2-tree') !== false && strpos($html, 'tree-star-glow') !== false, 'Christmas design_2 renders illuminated Christmas tree');
-fchk(strpos($html, '/asset/bc-festive-celebrations.css?v=6') !== false, 'loads root-relative festive stylesheet');
-fchk(strpos($html, '/asset/bc-festive-celebrations.js?v=6') !== false, 'loads root-relative festive script');
+fchk(strpos($html, '/asset/bc-festive-celebrations.css?v=7') !== false, 'loads root-relative festive stylesheet');
+fchk(strpos($html, '/asset/bc-festive-celebrations.js?v=7') !== false, 'loads root-relative festive script');
 fchk(strpos($html, 'class="flags"') === false, 'does not reuse retired flags class');
 
 // Render Christmas design_1 & design_3 explicitly
@@ -166,13 +166,25 @@ $val3 = bc_festive_render_stage_markup($catalog['valentine'], 'design_3', 'overl
 fchk(strpos($val3, 'data-bc-hero-takeover="1"') !== false, 'Valentine design_3 enables hero section takeover');
 fchk(strpos($val3, 'bc-val3-shell') !== false && strpos($val3, 'bc-val3-giftpack') !== false && strpos($val3, 'Global Transfer 50% OFF') !== false && strpos($val3, 'bc-val3-dual-cards') !== false, 'Valentine design_3 renders Live Split Vault, Love Gift Pack & Global Transfer 50% OFF');
 
-// Render other festivals explicitly
-$html2 = bc_festive_render_stage_markup($catalog['ramadan'], 'design_2', 'overlay', false);
-fchk(strpos($html2, 'bc-festive--design_2') !== false && strpos($html2, 'bc-festive-lantern-sky') !== false, 'non-Christmas design_2 renders kinetic lantern sky');
-$html3 = bc_festive_render_stage_markup($catalog['diwali'], 'design_3', 'inline', false);
-fchk(strpos($html3, 'bc-festive--design_3') !== false && strpos($html3, 'bc-festive-prism-wave') !== false, 'design_3 renders kinetic prism wave & rolling carousel');
-$html1 = bc_festive_render_stage_markup($catalog['eid_fitr'], 'design_1', 'overlay', false);
-fchk(strpos($html1, 'bc-festive--design_1') !== false && strpos($html1, 'bc-festive-aurora') !== false && strpos($html1, 'bc-festive-medallion-spin') !== false, 'design_1 renders aurora ribbon & 3D rolling medallions');
+// Render bespoke festivals explicitly (all 10 remaining festivals x 3 designs)
+$bespokeSlugs = bc_festive_bespoke_slugs();
+fchk(count($bespokeSlugs) === 10, '10 remaining festivals have bespoke 3D designs');
+foreach ($bespokeSlugs as $bslug) {
+    $b1 = bc_festive_render_stage_markup($catalog[$bslug], 'design_1', 'overlay', false);
+    $b2 = bc_festive_render_stage_markup($catalog[$bslug], 'design_2', 'overlay', false);
+    $b3 = bc_festive_render_stage_markup($catalog[$bslug], 'design_3', 'overlay', false);
+    $b2Prev = bc_festive_render_stage_markup($catalog[$bslug], 'design_2', 'preview', false);
+    fchk(strpos($b1, 'bcfx-d1-garland') !== false && strpos($b1, 'bcfx-hud') !== false && strpos($b1, 'data-bc-hero-takeover') === false, "$bslug design_1 renders draped cultural garland & HUD without hero takeover");
+    fchk(strpos($b2, 'data-bc-hero-takeover="1"') !== false && strpos($b2, 'bcfx-d2-shell') !== false && strpos($b2, 'bcfx-art-svg') !== false, "$bslug design_2 renders glossy 3D Hero Section takeover & artwork");
+    fchk(strpos($b3, 'data-bc-hero-takeover="1"') !== false && strpos($b3, 'bcfx-d3-shell') !== false && strpos($b3, 'bc-val3-dual-cards') !== false, "$bslug design_3 renders glossy 3D Vault Hero Section takeover & dual cards");
+    fchk(strpos($b2Prev, 'data-bc-hero-takeover') === false, "$bslug design_2 preview mode stays inside admin preview mount");
+}
+
+// Specific checks for Nigeria Independence waving flag, gifts & Oct 1 hampers
+$ng2 = bc_festive_render_stage_markup($catalog['nigeria_independence'], 'design_2', 'overlay', false);
+fchk(strpos($ng2, 'bcfx-flag-wave') !== false && strpos($ng2, '#008751') !== false && strpos($ng2, 'Nigeria Independence Gift Packs') !== false, 'nigeria_independence design_2 renders waving Green-White-Green flag & Independence gifts');
+$ng3 = bc_festive_render_stage_markup($catalog['nigeria_independence'], 'design_3', 'inline', false);
+fchk(strpos($ng3, 'Naija Unity &amp; Family Vault') !== false && strpos($ng3, 'NAIJA GREEN CARD') !== false, 'nigeria_independence design_3 renders Naija Unity Vault & Green card');
 
 // Disabled in Service Control Center -> renders empty
 $GLOBALS['__festive_test_enabled'] = false;
@@ -206,12 +218,15 @@ $adminPageHtml = ob_get_clean();
 fchk(strpos($adminPageHtml, 'data-bcf-toggle-slug="christmas"') !== false, 'admin UI renders per-festival toggle switch for Christmas');
 fchk(strpos($adminPageHtml, 'name="enabled[valentine]"') !== false, 'admin UI renders form enabled[] field for Valentine');
 fchk(strpos($adminPageHtml, 'bcfEnabledCounter') !== false, 'admin UI renders enabled festivals counter');
+fchk(strpos($adminPageHtml, 'BC_FESTIVE_BESPOKE_PREVIEWS') !== false, 'admin UI injects pre-rendered bespoke previews for all 10 newly redesigned festivals');
 fchk(strpos($adminPageHtml, '@media (max-width:640px)') !== false && strpos($adminPageHtml, 'flex-wrap justify-content-between') !== false, 'admin UI includes responsive mobile styles and wrapping header layout');
 
 // 4c. Responsive & mobile CSS/JS contract across all festive modes and categories
 $css = file_get_contents($saas . '/asset/bc-festive-celebrations.css');
 $js = file_get_contents($saas . '/asset/bc-festive-celebrations.js');
 fchk(strpos($css, '@media (max-width: 720px)') !== false && strpos($css, '@media (max-width: 480px)') !== false, 'generic festive stages define 720px and 480px mobile breakpoints');
+fchk(strpos($css, '.bc-festive-stage.bc-festive--nigeria_independence') !== false && strpos($css, '.bcfx-hero-takeover') !== false && strpos($css, '.bcfx-gloss-card') !== false, 'CSS defines glossy 3D bespoke themes, dark/white/green Nigeria Independence theme & hero takeover');
+fchk(strpos($js, 'createBespokeFestivalEngine') !== false && strpos($js, 'BC_FESTIVE_BESPOKE_PREVIEWS') !== false, 'JS runtime includes bespoke festival interactive engine & preview loader');
 fchk(strpos($css, '.bc-festive-stage.bc-festive--valentine.bc-festive--design_1.bc-festive-mode--overlay') !== false && strpos($css, '.bc-festive-stage.bc-festive--valentine.bc-festive-mode--inline') !== false && strpos($css, '.bc-festive-stage.bc-festive--valentine.bc-festive-mode--preview') !== false, 'Valentine defines explicit overlay, inline, and preview stage rules');
 fchk(strpos($css, '.bc-val-preview-pill') !== false && strpos($css, 'white-space: normal;') !== false, 'Valentine preview pill wraps cleanly on narrow mobile viewports');
 fchk(strpos($css, '.bc-val2-modal-card') !== false && strpos($css, 'max-height: calc(100vh - 32px);') !== false, 'Valentine modal constrains height and scrolls cleanly on small mobile viewports');
@@ -224,6 +239,7 @@ setVendorOption(42, 'festive_enabled_json', '');
 
 // 5. Edition parity & wiring checks across SAAS and NON-SAAS
 $identicalFiles = array(
+    'func/bc-festive-bespoke.php',
     'func/bc-festive-celebrations.php',
     'asset/bc-festive-celebrations.css',
     'asset/bc-festive-celebrations.js',
