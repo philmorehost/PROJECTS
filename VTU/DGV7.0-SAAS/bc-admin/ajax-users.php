@@ -128,7 +128,10 @@ $stats_q = mysqli_query($connection_server, "SELECT
     COALESCE(SUM(CASE WHEN status = 2 THEN 1 ELSE 0 END), 0) as blocked,
     COALESCE(SUM(CASE WHEN status = 3 THEN 1 ELSE 0 END), 0) as deleted
     FROM sas_users WHERE vendor_id='$vid'");
-$stats = mysqli_fetch_assoc($stats_q);
+$stats = $stats_q ? mysqli_fetch_assoc($stats_q) : ["total" => 0, "active" => 0, "blocked" => 0, "deleted" => 0];
+if (!is_array($stats)) {
+    $stats = ["total" => 0, "active" => 0, "blocked" => 0, "deleted" => 0];
+}
 if (function_exists('bc_force_password_compliance_stats')) {
     $compliance = bc_force_password_compliance_stats($vid);
     $stats['force_reset_pending'] = $compliance['pending'];
@@ -138,7 +141,8 @@ if (function_exists('bc_force_password_compliance_stats')) {
     $stats['force_reset_no_pin'] = $compliance['no_pin'];
 }
 
-echo json_encode([
+$json_flags = defined('JSON_INVALID_UTF8_SUBSTITUTE') ? JSON_INVALID_UTF8_SUBSTITUTE : 0;
+$payload = json_encode([
     "status" => "success",
     "users" => $users,
     "pagination" => [
@@ -147,5 +151,12 @@ echo json_encode([
         "total_records" => $total_records
     ],
     "stats" => $stats
-]);
+], $json_flags);
+if ($payload === false) {
+    $payload = json_encode([
+        "status" => "error",
+        "message" => "Failed to encode user list response."
+    ]);
+}
+echo $payload;
 exit;
