@@ -11,19 +11,48 @@ if (isset($_GET['mark_success']) || isset($_GET['requery'])) {
         $_SESSION["bc_admin_transactions_csrf"] = bin2hex(random_bytes(24));
     }
 
+    $tx_redirect_params = array();
+    $tx_ref_params = array();
+    if (!empty($_SERVER['HTTP_REFERER'])) {
+        $tx_ref_parts = @parse_url((string)$_SERVER['HTTP_REFERER']);
+        if (is_array($tx_ref_parts) && !empty($tx_ref_parts['query']) && stripos((string)($tx_ref_parts['path'] ?? ''), 'Transactions.php') !== false) {
+            @parse_str((string)$tx_ref_parts['query'], $tx_ref_params);
+        }
+    }
+    foreach (array('searchq', 'category', 'start_date', 'end_date', 'page') as $tx_pk) {
+        $tx_pv = $_POST[$tx_pk] ?? ($_GET[$tx_pk] ?? ($tx_ref_params[$tx_pk] ?? ''));
+        $tx_pv = trim(strip_tags((string)$tx_pv));
+        if ($tx_pv !== '') {
+            if ($tx_pk === 'page' && (!is_numeric($tx_pv) || (int)$tx_pv <= 1)) {
+                continue;
+            }
+            $tx_redirect_params[$tx_pk] = $tx_pv;
+        }
+    }
+    $tx_redirect_url = '/bc-admin/Transactions.php' . (!empty($tx_redirect_params) ? ('?' . http_build_query($tx_redirect_params)) : '');
+    $tx_finish_redirect = function ($url) {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+        header('Location: ' . $url);
+        exit();
+    };
+
     // §29: emailed step-up code sender for transaction approvals, cancellations, and requery.
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_stepup_code'])) {
         if (!hash_equals((string)$_SESSION['bc_admin_transactions_csrf'], (string)($_POST['csrf_token'] ?? ''))) {
             if (function_exists('bc_validate_csrf')) bc_validate_csrf();
         }
         $stepup_ctx_map = array(
-            'wallet_funding_approve' => 'Wallet Funding Approval',
-            'wallet_funding_cancel'  => 'Wallet Funding Cancellation',
-            'transaction_requery'    => 'Transaction Requery',
+            'transaction_cancel_refund' => 'Pending Order Cancel & Refund',
+            'transaction_mark_success'  => 'Mark Order Successful',
+            'wallet_funding_approve'    => 'Wallet Funding Approval',
+            'wallet_funding_cancel'     => 'Wallet Funding Cancellation',
+            'transaction_requery'       => 'Transaction Requery',
         );
-        $req_ctx = trim((string)($_POST['stepup_context'] ?? 'wallet_funding_approve'));
+        $req_ctx = trim((string)($_POST['stepup_context'] ?? 'transaction_cancel_refund'));
         if (!isset($stepup_ctx_map[$req_ctx])) {
-            $req_ctx = 'wallet_funding_approve';
+            $req_ctx = 'transaction_cancel_refund';
         }
         $send_err = function_exists('bc_stepup_send_email_otp')
             ? bc_stepup_send_email_otp((int)$get_logged_admin_details['id'], (string)$get_logged_admin_details['email'], (string)$get_logged_admin_details['email'], $req_ctx, $stepup_ctx_map[$req_ctx])
@@ -31,9 +60,11 @@ if (isset($_GET['mark_success']) || isset($_GET['requery'])) {
         $_SESSION['product_purchase_response'] = $send_err === ''
             ? 'Verification code sent to your email for ' . $stepup_ctx_map[$req_ctx] . '. Enter it with your Security PIN.'
             : "Error: $send_err";
-        $redir_qs = !empty($_POST['review_requery']) ? ('?review_requery=' . urlencode((string)$_POST['review_requery'])) : '';
-        header('Location: /bc-admin/Transactions.php' . $redir_qs);
-        exit();
+        $stepup_redir_params = $tx_redirect_params;
+        if (!empty($_POST['review_requery'])) {
+            $stepup_redir_params['review_requery'] = trim(strip_tags((string)$_POST['review_requery']));
+        }
+        $tx_finish_redirect('/bc-admin/Transactions.php' . (!empty($stepup_redir_params) ? ('?' . http_build_query($stepup_redir_params)) : ''));
     }
 
     // Manual reconciliation has the same financial step-up as other admin actions.
@@ -58,7 +89,180 @@ if (isset($_GET['mark_success']) || isset($_GET['requery'])) {
                 $_SESSION['product_purchase_response'] = $result['desc'] ?? 'No confirmed provider update.';
             } else $_SESSION['product_purchase_response'] = 'Transaction not found.';
         }
-        header('Location: /bc-admin/Transactions.php'); exit;
+        $tx_finish_redirect($tx_redirect_url);
+    }
+
+    // Admin-reviewed cancellation for an individual pending order.
+    if ($_SERVER["REQUEST_METHOD"] === "POST" && ($_POST["bulk_action"] ?? "") === "cancel_provider_pending") {
+        if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+        $csrf = (string)($_POST["csrf_token"] ?? "");
+        $ref = trim(strip_tags($_POST["transaction_ref"] ?? ""));
+        $ref_sql = mysqli_real_escape_string($connection_server, $ref);
+        if (!hash_equals((string)$_SESSION["bc_admin_transactions_csrf"], $csrf)) {
+            $_SESSION["product_purchase_response"] = "Invalid security token. Please refresh and try again.";
+        } elseif ($ref === "") {
+            $_SESSION["product_purchase_response"] = "Transaction reference is missing.";
+        } else {
+            $sec29_tx_err = function_exists('bc_stepup_admin_verify')
+                ? bc_stepup_admin_verify($get_logged_admin_details, $_POST, 'transaction_cancel_refund')
+                : 'Verification is unavailable.';
+            if ($sec29_tx_err !== '') {
+                $_SESSION["product_purchase_response"] = $sec29_tx_err;
+                $tx_finish_redirect($tx_redirect_url);
+            }
+            $vendor_id = (int)$get_logged_admin_details["id"];
+            if (function_exists('bc_sec_audit')) {
+                bc_sec_audit($vendor_id, 'admin', (string)$get_logged_admin_details['email'], 'transaction_cancel_refund', $ref, 'Admin cancelled & refunded pending transaction');
+            }
+            $tx_query = mysqli_query($connection_server,
+                "SELECT * FROM sas_transactions
+                 WHERE vendor_id='$vendor_id' AND reference='$ref_sql' AND status='2'
+                   AND product_unique_id NOT IN ('wallet_funding', 'manual_funding')
+                   AND COALESCE(type_alternative, '') NOT LIKE '%Wallet Funding%'
+                   AND COALESCE(type_alternative, '') NOT LIKE '%Wallet Credit%'
+                   AND COALESCE(type_alternative, '') NOT LIKE '%Refund%'
+                 LIMIT 1"
+            );
+            $tx_row = $tx_query ? mysqli_fetch_assoc($tx_query) : null;
+            if (!$tx_row) {
+                $_SESSION["product_purchase_response"] = "Pending transaction not found or already processed.";
+            } else {
+                $tx_id = (int)$tx_row["id"];
+                $old_description = (string)$tx_row["description"];
+                $cancel_description = mysqli_real_escape_string(
+                    $connection_server,
+                    "Cancelled by admin after confirming provider failure. Previous provider response: " . $old_description
+                );
+                @set_time_limit(120);
+                if (function_exists('bc_ensure_wallet_transactional_schema')) {
+                    bc_ensure_wallet_transactional_schema($connection_server);
+                }
+                $GLOBALS['vendor_id'] = $vendor_id;
+                $_SESSION['tmp_vendor_override'] = $vendor_id;
+                if (function_exists('resolveVendorID')) resolveVendorID(true);
+                $claimed = mysqli_query($connection_server,
+                    "UPDATE sas_transactions SET status='3', description='$cancel_description'
+                     WHERE id='$tx_id' AND vendor_id='$vendor_id' AND status='2' LIMIT 1"
+                );
+
+                if (!$claimed || mysqli_affected_rows($connection_server) !== 1) {
+                    unset($_SESSION['tmp_vendor_override']);
+                    if (function_exists('resolveVendorID')) resolveVendorID(true);
+                    $_SESSION["product_purchase_response"] = "This transaction changed while you were reviewing it. Refresh and check its current status.";
+                } else {
+                    $tx_ref_orig = (string)$tx_row["reference"];
+                    $refund_ref = 'TXCAN_' . substr(hash('sha256', $vendor_id . ':' . $tx_ref_orig), 0, 20);
+                    $refund = chargeOtherUser(
+                        $tx_row["username"], "credit", $tx_row["product_unique_id"], "Refund",
+                        $refund_ref, "cancel_pending:" . $tx_ref_orig, $tx_row["amount"], $tx_row["discounted_amount"],
+                        "Refund for Ref:<i>'" . $tx_ref_orig . "'</i> (Cancelled by admin)",
+                        !empty($tx_row["mode"]) ? $tx_row["mode"] : "WEB", $_SERVER["HTTP_HOST"] ?? "WEB", "1"
+                    );
+                    unset($_SESSION['tmp_vendor_override']);
+                    if (function_exists('resolveVendorID')) resolveVendorID(true);
+
+                    if ($refund === "success") {
+                        @mysqli_query($connection_server, "DELETE FROM sas_dashboard_cache WHERE vendor_id='$vendor_id' AND cache_key='admin_stats'");
+                        $_SESSION["product_purchase_response"] = "Transaction cancelled and the customer was refunded. Their funds are available again.";
+                    } else {
+                        $old_description_sql = mysqli_real_escape_string($connection_server, $old_description);
+                        mysqli_query($connection_server,
+                            "UPDATE sas_transactions SET status='2', description='$old_description_sql'
+                             WHERE id='$tx_id' AND vendor_id='$vendor_id' AND status='3' LIMIT 1"
+                        );
+                        error_log("Admin-reviewed cancel refund failed for vendor=$vendor_id transaction=" . $tx_ref_orig);
+                        $fail_reason = !empty($GLOBALS['bc_charge_failure_reason']) ? (string)$GLOBALS['bc_charge_failure_reason'] : "The refund failed, so the transaction was left pending and the customer was not marked as refunded.";
+                        $_SESSION["product_purchase_response"] = $fail_reason;
+                    }
+                }
+            }
+        }
+        $tx_finish_redirect($tx_redirect_url);
+    }
+
+    // Recover a delayed provider success. Pending rows were already debited at purchase time;
+    // failed/refunded rows must be debited again before they can be marked successful.
+    if ($_SERVER["REQUEST_METHOD"] === "POST" && ($_POST["bulk_action"] ?? "") === "recover_success") {
+        if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+        $csrf = (string)($_POST["csrf_token"] ?? "");
+        $ref = trim(strip_tags($_POST["transaction_ref"] ?? ""));
+        $ref_sql = mysqli_real_escape_string($connection_server, $ref);
+        if (!hash_equals((string)$_SESSION["bc_admin_transactions_csrf"], $csrf)) {
+            $_SESSION["product_purchase_response"] = "Invalid security token. Please refresh and try again.";
+        } elseif ($ref === "") {
+            $_SESSION["product_purchase_response"] = "Transaction reference is missing.";
+        } else {
+            $sec29_tx_err = function_exists('bc_stepup_admin_verify')
+                ? bc_stepup_admin_verify($get_logged_admin_details, $_POST, 'transaction_mark_success')
+                : 'Verification is unavailable.';
+            if ($sec29_tx_err !== '') {
+                $_SESSION["product_purchase_response"] = $sec29_tx_err;
+                $tx_finish_redirect($tx_redirect_url);
+            }
+            $vendor_id = (int)$get_logged_admin_details["id"];
+            if (function_exists('bc_sec_audit')) {
+                bc_sec_audit($vendor_id, 'admin', (string)$get_logged_admin_details['email'], 'transaction_mark_success', $ref, 'Admin confirmed/restored transaction delivery');
+            }
+            $tx_query = mysqli_query($connection_server,
+                "SELECT * FROM sas_transactions
+                 WHERE vendor_id='$vendor_id' AND reference='$ref_sql' AND status IN ('2','3')
+                   AND product_unique_id NOT IN ('wallet_funding', 'manual_funding')
+                   AND COALESCE(type_alternative, '') NOT LIKE '%Wallet Funding%'
+                   AND COALESCE(type_alternative, '') NOT LIKE '%Wallet Credit%'
+                   AND COALESCE(type_alternative, '') NOT LIKE '%Refund%'
+                 LIMIT 1"
+            );
+            $tx_row = $tx_query ? mysqli_fetch_assoc($tx_query) : null;
+            if (!$tx_row) {
+                $_SESSION["product_purchase_response"] = "Pending/failed transaction not found or already completed.";
+            } elseif ((string)$tx_row["status"] === "2") {
+                $updated = mysqli_query($connection_server, "UPDATE sas_transactions SET status='1', description='Transaction Successful | manually confirmed delivered by admin' WHERE vendor_id='$vendor_id' AND reference='$ref_sql' AND status='2' LIMIT 1");
+                if ($updated && mysqli_affected_rows($connection_server) === 1) {
+                    @mysqli_query($connection_server, "DELETE FROM sas_dashboard_cache WHERE vendor_id='$vendor_id' AND cache_key='admin_stats'");
+                    $_SESSION["product_purchase_response"] = "Transaction marked successful. The user was already billed when the purchase was created.";
+                } else {
+                    $_SESSION["product_purchase_response"] = "Unable to update the pending transaction.";
+                }
+            } else {
+                $tx_id = (int)$tx_row["id"];
+                $old_description = (string)$tx_row["description"];
+                $tx_ref_orig = (string)$tx_row["reference"];
+                $restored_desc = mysqli_real_escape_string($connection_server, 'Transaction Successful | restored by admin after provider delivery');
+                @set_time_limit(120);
+                if (function_exists('bc_ensure_wallet_transactional_schema')) {
+                    bc_ensure_wallet_transactional_schema($connection_server);
+                }
+                $GLOBALS['vendor_id'] = $vendor_id;
+                $_SESSION['tmp_vendor_override'] = $vendor_id;
+                if (function_exists('resolveVendorID')) resolveVendorID(true);
+                $claimed = mysqli_query($connection_server, "UPDATE sas_transactions SET status='1', description='$restored_desc' WHERE id='$tx_id' AND vendor_id='$vendor_id' AND status='3' LIMIT 1");
+                if (!$claimed || mysqli_affected_rows($connection_server) !== 1) {
+                    unset($_SESSION['tmp_vendor_override']);
+                    if (function_exists('resolveVendorID')) resolveVendorID(true);
+                    $_SESSION["product_purchase_response"] = "This transaction changed while you were reviewing it. Refresh and check its current status.";
+                } else {
+                    $recover_ref = 'TXREC_' . substr(hash('sha256', $vendor_id . ':' . $tx_ref_orig), 0, 20);
+                    $charge = chargeOtherUser(
+                        $tx_row["username"], "debit", $tx_row["product_unique_id"], "Charge",
+                        $recover_ref, "recover_success:" . $tx_ref_orig, $tx_row["amount"], $tx_row["discounted_amount"],
+                        "Charge for restored successful Ref:<i>'$tx_ref_orig'</i>",
+                        !empty($tx_row["mode"]) ? $tx_row["mode"] : "WEB", $_SERVER["HTTP_HOST"] ?? "WEB", "1"
+                    );
+                    unset($_SESSION['tmp_vendor_override']);
+                    if (function_exists('resolveVendorID')) resolveVendorID(true);
+                    if ($charge === "success") {
+                        @mysqli_query($connection_server, "DELETE FROM sas_dashboard_cache WHERE vendor_id='$vendor_id' AND cache_key='admin_stats'");
+                        $_SESSION["product_purchase_response"] = "Transaction restored to successful and the user was billed.";
+                    } else {
+                        $old_description_sql = mysqli_real_escape_string($connection_server, $old_description);
+                        mysqli_query($connection_server, "UPDATE sas_transactions SET status='3', description='$old_description_sql' WHERE id='$tx_id' AND vendor_id='$vendor_id' AND status='1' LIMIT 1");
+                        $fail_reason = !empty($GLOBALS['bc_charge_failure_reason']) ? (string)$GLOBALS['bc_charge_failure_reason'] : "Unable to bill the user, so the failed transaction was not changed.";
+                        $_SESSION["product_purchase_response"] = $fail_reason;
+                    }
+                }
+            }
+        }
+        $tx_finish_redirect($tx_redirect_url);
     }
 
     // Handle approve / cancel of pending wallet-funding transactions in sas_transactions
@@ -73,8 +277,7 @@ if (isset($_GET['mark_success']) || isset($_GET['requery'])) {
             : 'Verification is unavailable.';
         if ($sec29_tx_err !== '') {
             $_SESSION["product_purchase_response"] = $sec29_tx_err;
-            header("Location: /bc-admin/Transactions.php");
-            exit();
+            $tx_finish_redirect($tx_redirect_url);
         }
         if (function_exists('bc_sec_audit')) bc_sec_audit((int)$get_logged_admin_details['id'], 'admin', (string)$get_logged_admin_details['email'], 'transaction_admin_action', trim(strip_tags((string)($_POST["order-ref"] ?? ''))), 'action=' . trim(strip_tags((string)($_POST["order-status"] ?? ''))));
 
@@ -289,9 +492,7 @@ if (isset($_GET['mark_success']) || isset($_GET['requery'])) {
                 $_SESSION["product_purchase_response"] = "Transaction not found or already processed.";
             }
         }
-        if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); }
-        header("Location: /bc-admin/Transactions.php");
-        exit();
+        $tx_finish_redirect($tx_redirect_url);
     }
 ?>
 <?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
@@ -305,12 +506,14 @@ bc_adm_head("Users Transaction | " . ($get_all_super_admin_site_details["site_ti
       <h2>Confirm provider reconciliation</h2>
       <p>This checks the provider and may update the transaction or refund a confirmed cancellation. It does not buy the service again.</p>
       <form method="post" action="Transactions.php" class="mb-2">
+        <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['bc_admin_transactions_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
         <input type="hidden" name="stepup_context" value="transaction_requery">
         <input type="hidden" name="review_requery" value="<?php echo htmlspecialchars((string)$_GET['review_requery'], ENT_QUOTES, 'UTF-8'); ?>">
         <button type="submit" name="send_stepup_code" value="1" class="btn btn-outline-primary btn-sm rounded-pill">Email me a requery code</button>
       </form>
       <form method="post" action="Transactions.php" class="d-flex flex-wrap gap-2 align-items-end">
+        <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
         <input type="hidden" name="requery" value="<?php echo htmlspecialchars((string)$_GET['review_requery'], ENT_QUOTES, 'UTF-8'); ?>">
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['bc_admin_transactions_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
         <label>Security PIN <input type="password" name="pin" inputmode="numeric" required autocomplete="off"></label>
@@ -366,14 +569,17 @@ bc_adm_head("Users Transaction | " . ($get_all_super_admin_site_details["site_ti
                             <h5 class="fw-bold mb-0 text-primary">Transaction History</h5>
                             <p class="text-muted small mb-2">Monitor all user activities and payment statuses</p>
                             <form method="post" action="Transactions.php" class="d-inline-flex flex-wrap gap-2 align-items-center m-0">
+                                <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['bc_admin_transactions_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
                                 <select name="stepup_context" class="form-select form-select-sm" style="width:auto;">
+                                    <option value="transaction_cancel_refund">Pending Order Cancel &amp; Refund</option>
+                                    <option value="transaction_mark_success">Mark Order Successful</option>
                                     <option value="wallet_funding_approve">Wallet Funding Approval</option>
                                     <option value="wallet_funding_cancel">Wallet Funding Cancellation</option>
                                 </select>
                                 <button type="submit" name="send_stepup_code" value="1" class="btn btn-outline-primary btn-sm rounded-pill">Email me an approval code</button>
                             </form>
-                            <span class="small text-muted d-block mt-1">Approve/Cancel funding actions require your Security PIN + authenticator/email code.</span>
+                            <span class="small text-muted d-block mt-1">Order &amp; funding actions require your Security PIN + authenticator/email code.</span>
                         </div>
                         <div class="col-12 mt-4">
                             <form method="get" action="Transactions.php" class="row g-3 align-items-end">

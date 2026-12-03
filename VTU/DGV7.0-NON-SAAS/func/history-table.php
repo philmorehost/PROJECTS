@@ -105,6 +105,7 @@ if ($query_result && mysqli_num_rows($query_result) >= 1) {
                 // never GET links — a GET approval can be fired by an <img>
                 // tag on any page a logged-in admin happens to open.
                 $bc_order_csrf = function_exists('bc_csrf_field') ? bc_csrf_field() : '';
+                $bc_tx_csrf_val = (string)($_SESSION['bc_admin_transactions_csrf'] ?? '');
                 $bc_mk_order_form = function ($page, $buttons) use ($bc_order_csrf, $ref) {
                     $h = '<form method="post" action="' . $page . '" class="d-flex gap-1 align-items-center justify-content-center flex-wrap" onclick="event.stopPropagation();">'
                         . $bc_order_csrf
@@ -117,23 +118,53 @@ if ($query_result && mysqli_num_rows($query_result) >= 1) {
                     }
                     return $h . '</form>';
                 };
+                $bc_mk_tx_form = function ($buttons) use ($bc_order_csrf, $bc_tx_csrf_val, $ref) {
+                    $h = '<form method="post" action="Transactions.php" class="d-flex gap-1 align-items-center justify-content-center flex-wrap" onclick="event.stopPropagation();">'
+                        . $bc_order_csrf
+                        . '<input type="hidden" name="csrf_token" value="' . htmlspecialchars($bc_tx_csrf_val, ENT_QUOTES, 'UTF-8') . '">'
+                        . '<input type="hidden" name="transaction_ref" value="' . htmlspecialchars($ref, ENT_QUOTES, 'UTF-8') . '">'
+                        . '<input type="password" name="pin" maxlength="8" inputmode="numeric" autocomplete="off" placeholder="PIN" title="Security PIN" style="width:68px;min-width:68px;font-size:11px;" class="form-control form-control-sm py-0">'
+                        . '<input type="text" name="otp_code" maxlength="8" inputmode="numeric" autocomplete="off" placeholder="2FA" title="Authenticator or email code" style="width:68px;min-width:68px;font-size:11px;" class="form-control form-control-sm py-0">'
+                        . '<input type="hidden" name="totp_code" value="">';
+                    foreach ($buttons as $b) {
+                        $confirm_attr = '';
+                        if (!empty($b[3])) {
+                            $confirm_js = 'if(!confirm(' . json_encode($b[3]) . ')){if(this.form)this.form._bcLastSubmitter=null;return false;}';
+                            $confirm_attr = ' onclick="' . htmlspecialchars($confirm_js, ENT_QUOTES, 'UTF-8') . '"';
+                        }
+                        $h .= '<button type="submit" name="bulk_action" value="' . htmlspecialchars($b[0], ENT_QUOTES, 'UTF-8') . '" class="' . htmlspecialchars($b[2], ENT_QUOTES, 'UTF-8') . '" style="font-size:11px;"' . $confirm_attr . '>' . htmlspecialchars($b[1], ENT_QUOTES, 'UTF-8') . '</button>';
+                    }
+                    return $h . '</form>';
+                };
+                $is_wallet_funding_row = (
+                    ($row['product_unique_id'] ?? '') == 'wallet_funding' ||
+                    ($row['product_unique_id'] ?? '') == 'manual_funding' ||
+                    stripos($row['type_alternative'] ?? '', 'Wallet Funding') !== false ||
+                    stripos($row['type_alternative'] ?? '', 'Wallet Credit') !== false ||
+                    stripos($row['type_alternative'] ?? '', 'Refund') !== false
+                );
         if ($show_actions) {
             echo '<td class="text-center" onclick="event.stopPropagation();">';
             if ($row['status'] == 2) {
-                echo '<div class="d-flex gap-1 justify-content-center">';
+                echo '<div class="d-flex gap-1 justify-content-center align-items-center flex-wrap">';
                 if ($is_admin) {
 
                     // Use inline_approve_page for Transactions.php-sourced wallet-funding entries
                     $approve_page = isset($inline_approve_page) ? $inline_approve_page : null;
-                    if ($approve_page && (
-                        $row['product_unique_id'] == 'wallet_funding' ||
-                        $row['product_unique_id'] == 'manual_funding' ||
-                        stripos($row['type_alternative'] ?? '', 'Wallet Funding') !== false ||
-                        stripos($row['type_alternative'] ?? '', 'Wallet Credit') !== false
-                    )) {
+                    if ($approve_page && $is_wallet_funding_row) {
                         echo $bc_mk_order_form($approve_page, array(array('approve', 'Approve', 'btn btn-primary btn-sm py-1 px-2'), array('cancel', 'Cancel', 'btn btn-danger btn-sm py-1 px-2')));
                     } else if (isset($is_payment_order) && $is_payment_order) {
-                        echo $bc_mk_order_form('PaymentOrders.php', array(array('2', 'Approve', 'btn btn-primary btn-sm py-1 px-2'), array('1', 'Reject', 'btn btn-danger btn-sm py-1 px-2')));
+                        if (isset($inline_approve_page) && $inline_approve_page === 'Transactions.php') {
+                            if ((int)($row['api_id'] ?? 0) > 0) {
+                                echo '<a href="Transactions.php?review_requery=' . urlencode($ref) . '" class="btn btn-warning btn-sm py-1 px-2 text-dark" style="font-size:11px;" title="Check current status with the provider">Requery</a>';
+                            }
+                            echo $bc_mk_tx_form(array(
+                                array('recover_success', 'Confirm Delivered', 'btn btn-success btn-sm py-1 px-2', 'Confirm that the provider delivered this transaction and mark it successful?'),
+                                array('cancel_provider_pending', 'Cancel & Refund', 'btn btn-outline-danger btn-sm py-1 px-2', 'Confirm the provider failed this transaction? The customer will be refunded immediately.'),
+                            ));
+                        } else {
+                            echo $bc_mk_order_form('PaymentOrders.php', array(array('2', 'Approve', 'btn btn-primary btn-sm py-1 px-2'), array('1', 'Reject', 'btn btn-danger btn-sm py-1 px-2')));
+                        }
                     } else if (isset($is_fund_transfer) && $is_fund_transfer) {
                         echo $bc_mk_order_form('FundTransferRequests.php', array(array('2', 'Approve', 'btn btn-primary btn-sm py-1 px-2'), array('1', 'Reject', 'btn btn-danger btn-sm py-1 px-2'), array('3', 'Cancel', 'btn btn-dark btn-sm py-1 px-2')));
                     }
@@ -147,10 +178,14 @@ if ($query_result && mysqli_num_rows($query_result) >= 1) {
                     }
                 }
                 echo '</div>';
-            } else if ($row['status'] == 3 && $is_admin && strpos($_SERVER['SCRIPT_NAME'], 'Transactions.php') !== false) {
-                echo '<div class="d-flex gap-1 justify-content-center">';
-                echo $bc_mk_order_form('Transactions.php', array(array('mark-success', 'Mark Success', 'btn btn-success btn-sm py-1 px-2')));
-                echo '<a href="Transactions.php?review_requery=' . $ref . '" class="btn btn-primary btn-sm py-1 px-2" style="font-size:11px;">Requery</a>';
+            } elseif ($row['status'] == 3 && $is_admin && isset($inline_approve_page) && $inline_approve_page === 'Transactions.php' && !$is_wallet_funding_row) {
+                echo '<div class="d-flex gap-1 justify-content-center align-items-center flex-wrap">';
+                if ((int)($row['api_id'] ?? 0) > 0) {
+                    echo '<a href="' . $inline_approve_page . '?review_requery=' . urlencode($ref) . '" class="btn btn-warning btn-sm py-1 px-2 text-dark" style="font-size:11px;" title="Check status with Provider">Requery</a>';
+                }
+                echo $bc_mk_tx_form(array(
+                    array('recover_success', 'Restore Success', 'btn btn-success btn-sm py-1 px-2', 'Confirm provider delivery? The user will be billed again to reverse the refund.'),
+                ));
                 echo '</div>';
             } else {
                 echo '-';

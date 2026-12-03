@@ -73,6 +73,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                     $sec29_err = sec29_require_stepup($get_logged_admin_details, 'payment_order_approve');
                     if ($sec29_err !== '') {
                         $_SESSION["product_purchase_response"] = $sec29_err;
+                        if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); }
                         header("Location: " . $po_redirect_url);
                         exit();
                     }
@@ -124,6 +125,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                     $sec29_pin_err = sec29_verify_admin_pin_only($get_logged_admin_details, $_POST, 'payment_order_reject');
                     if ($sec29_pin_err !== '') {
                         $_SESSION["product_purchase_response"] = $sec29_pin_err;
+                        if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); }
                         header("Location: " . $po_redirect_url);
                         exit();
                     }
@@ -152,6 +154,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
             ? bc_stepup_send_email_otp((int)$get_logged_admin_details['id'], (string)$get_logged_admin_details['email'], (string)$get_logged_admin_details['email'], 'payment_order_approve', 'Payment Approval')
             : 'Verification is unavailable.';
         $_SESSION["product_purchase_response"] = $send_err === '' ? "Verification code sent to your email. Enter it with your PIN in the action row." : "Error: $send_err";
+        if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); }
         header("Location: " . $po_redirect_url);
         exit();
     }
@@ -714,9 +717,7 @@ bc_adm_head("Payment Orders | " . ($get_all_super_admin_site_details["site_title
         });
     }
 
-    modalEl.addEventListener('show.bs.modal', function (ev) {
-        var btn = ev.relatedTarget;
-        var mode = btn ? btn.getAttribute('data-mode') : 'selected';
+    function prepareBulkDeleteModal(mode) {
         var selectedBox = document.getElementById('poBulkSelectedInputs');
         var scopeGroup = document.getElementById('poBulkScopeGroup');
         var title = document.getElementById('poBulkModalTitle');
@@ -751,6 +752,19 @@ bc_adm_head("Payment Orders | " . ($get_all_super_admin_site_details["site_title
             title.textContent = 'Delete ' + total + ' Selected Pending Order(s)';
             desc.textContent = 'Permanently delete ' + total + ' selected pending order(s) (Website: ' + webChecked.length + ', App: ' + appChecked.length + '). Approved and rejected orders are never affected.';
         }
+    }
+
+    [delSelectedBtn, delAllBtn].forEach(function (triggerBtn) {
+        if (triggerBtn) {
+            triggerBtn.addEventListener('click', function () {
+                prepareBulkDeleteModal(triggerBtn.getAttribute('data-mode') || 'selected');
+            });
+        }
+    });
+
+    modalEl.addEventListener('show.bs.modal', function (ev) {
+        var btn = ev.relatedTarget;
+        prepareBulkDeleteModal(btn ? btn.getAttribute('data-mode') : 'selected');
     });
 })();
 </script>
