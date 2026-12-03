@@ -2380,11 +2380,16 @@ bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_tit
 
                             <div class="mb-1">
                                 <label class="form-label small fw-bold text-muted text-uppercase d-block">System Tools & Maintenance</label>
-                                <a href="RetiredProviderRepair.php" class="btn btn-outline-danger btn-sm">Retired Provider Database Repair</a>
-                                <a href="cleanup_platform.php" target="_blank" class="btn btn-outline-primary btn-sm rounded-pill fw-bold px-4 py-2 mt-1">
-                                    <i class="bi bi-trash-fill me-1"></i> Launch Platform Cleanup Utility
-                                </a>
-                                <div class="small text-muted mt-1">Safely optimize database storage logs, delete redundant cache folders, and clean outdated ZIP backups.</div>
+                                <div class="d-flex flex-wrap gap-2 mt-1">
+                                    <a href="DatabaseTableCleaner.php" class="btn btn-danger btn-sm rounded-pill fw-bold px-3 py-2">
+                                        <i class="bi bi-database-x me-1"></i> Database Table Cleaner
+                                    </a>
+                                    <a href="RetiredProviderRepair.php" class="btn btn-outline-danger btn-sm rounded-pill fw-bold px-3 py-2">Retired Provider Database Repair</a>
+                                    <a href="cleanup_platform.php" target="_blank" class="btn btn-outline-primary btn-sm rounded-pill fw-bold px-4 py-2">
+                                        <i class="bi bi-trash-fill me-1"></i> Launch Platform Cleanup Utility
+                                    </a>
+                                </div>
+                                <div class="small text-muted mt-2">Scan and safely archive or drop redundant/unused database tables (protected by Security PIN + 2FA), or run maintenance cleanup.</div>
                             </div>
                         </div>
                     </div>
