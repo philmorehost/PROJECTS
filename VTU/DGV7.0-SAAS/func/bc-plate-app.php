@@ -1309,7 +1309,41 @@ if (!function_exists('bc_app_css')) {
         .pk-app__wrap .accordion-button:not(.collapsed)::after { transform: rotate(180deg); }
         .pk-app__wrap .accordion-collapse { display: none; }
         .pk-app__wrap .accordion-collapse.show { display: block; }
+        .pk-app__wrap .collapse:not(.show) { display: none; }
+        .pk-app__wrap .collapse.show { display: block; }
         .pk-app__wrap .accordion-body { padding: 4px 18px 18px; color: var(--muted); line-height: 1.65; }
+        /* Bootstrap-compatible pill toggle switches (.form-check.form-switch) */
+        .pk-app__wrap .form-switch {
+            display: flex; align-items: center; gap: .6rem; padding-left: 0; min-height: 1.5rem;
+        }
+        .pk-app__wrap .form-switch .form-check-input {
+            appearance: none; -webkit-appearance: none;
+            position: relative; flex: 0 0 auto; margin: 0;
+            width: 2.5rem; height: 1.35rem; border-radius: 999px;
+            background-color: #CBD5E1; border: 1px solid #94A3B8;
+            cursor: pointer; vertical-align: middle;
+            transition: background-color .18s ease, border-color .18s ease, box-shadow .18s ease;
+        }
+        .pk-app__wrap .form-switch .form-check-input::after {
+            content: ""; position: absolute; top: 2px; left: 2px;
+            width: calc(1.35rem - 6px); height: calc(1.35rem - 6px);
+            border-radius: 50%; background: #FFFFFF;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, .25);
+            transition: transform .18s ease;
+        }
+        .pk-app__wrap .form-switch .form-check-input:checked {
+            background-color: var(--brand); border-color: var(--brand);
+        }
+        .pk-app__wrap .form-switch .form-check-input:checked::after {
+            transform: translateX(1.15rem);
+        }
+        .pk-app__wrap .form-switch .form-check-input:focus-visible {
+            outline: none; box-shadow: 0 0 0 3px var(--brand-soft);
+        }
+        .pk-app__wrap .form-switch .form-check-input:disabled {
+            opacity: .55; cursor: not-allowed;
+        }
+        .pk-app__wrap .form-switch .form-check-label { cursor: pointer; }
         /* Context-aware foregrounds: faint panels are NOT filled brand buttons.
            Neutral nested cards/inputs restore their own text and link context. */
         .pk-app__wrap, .pk-app__wrap :is(.card,.bg-white,.bg-light,.form-control,.form-select,.input-group-text) {
@@ -1517,11 +1551,6 @@ if (!function_exists('bc_app_head')) {
     <meta name="description" content="<?php echo htmlspecialchars((string)$site['details']['site_desc'], ENT_QUOTES, 'UTF-8'); ?>">
     <?php endif; ?>
     <title><?php echo htmlspecialchars($title, ENT_QUOTES, 'UTF-8'); ?></title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <!-- Optional typography must not hold the wallet UI's first paint hostage. -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-    <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"></noscript>
     <link rel="stylesheet" href="<?php echo htmlspecialchars(bc_app_base(), ENT_QUOTES, 'UTF-8'); ?>/assets-2/vendor/bootstrap-icons/bootstrap-icons.min.css">
         <?php bc_app_css($brand); ?>
 </head>
@@ -2309,20 +2338,58 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
         dispatchModalEvent(m, 'hidden.bs.modal');
     }
 
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            Array.prototype.forEach.call(document.querySelectorAll('.dropdown-menu.show'), function (m) { m.classList.remove('show'); });
+            Array.prototype.forEach.call(document.querySelectorAll('[data-bs-toggle="dropdown"][aria-expanded="true"]'), function (t) { t.setAttribute('aria-expanded', 'false'); });
+            Array.prototype.forEach.call(document.querySelectorAll('.pk-app__wrap .modal.show'), function (m) {
+                if (m.id === 'bcReceiptModal') return;
+                hideModalEl(m);
+            });
+        }
+    });
+
     document.addEventListener('click', function (e) {
+        if (!e.target || typeof e.target.closest !== 'function') return;
+        var hasBsModal = !!(window.bootstrap && window.bootstrap.Modal && !window.bootstrap.Modal.__pkShim);
+        var hasBsDrop = !!(window.bootstrap && window.bootstrap.Dropdown);
+        var hasBsCollapse = !!(window.bootstrap && window.bootstrap.Collapse);
+        var hasBsTab = !!(window.bootstrap && window.bootstrap.Tab);
+
         var dismiss = e.target.closest('[data-bs-dismiss]');
         if (dismiss) {
             var kind = dismiss.getAttribute('data-bs-dismiss');
             if (kind === 'alert') {
                 var alert = dismiss.closest('.alert');
                 if (alert) alert.parentNode.removeChild(alert);
-            } else if (kind === 'modal') {
+            } else if (kind === 'modal' && !hasBsModal) {
                 var modal = dismiss.closest('.modal');
                 if (modal) hideModalEl(modal);
             }
         }
+
+        if (!hasBsDrop) {
+            var dropToggle = e.target.closest('[data-bs-toggle="dropdown"]');
+            var openMenus = document.querySelectorAll('.dropdown-menu.show');
+            if (!dropToggle) {
+                Array.prototype.forEach.call(openMenus, function (m) { m.classList.remove('show'); });
+                Array.prototype.forEach.call(document.querySelectorAll('[data-bs-toggle="dropdown"][aria-expanded="true"]'), function (t) { t.setAttribute('aria-expanded', 'false'); });
+            } else {
+                e.preventDefault();
+                var dropWrap = dropToggle.closest('.dropdown, .btn-group, .dropdown-center');
+                var dropMenu = dropWrap ? dropWrap.querySelector('.dropdown-menu') : null;
+                var willOpen = !(dropMenu && dropMenu.classList.contains('show'));
+                Array.prototype.forEach.call(openMenus, function (m) { m.classList.remove('show'); });
+                Array.prototype.forEach.call(document.querySelectorAll('[data-bs-toggle="dropdown"][aria-expanded="true"]'), function (t) { t.setAttribute('aria-expanded', 'false'); });
+                if (dropMenu && willOpen) {
+                    dropMenu.classList.add('show');
+                    dropToggle.setAttribute('aria-expanded', 'true');
+                }
+            }
+        }
+
         var toggle = e.target.closest('[data-bs-toggle]');
-        if (toggle && toggle.getAttribute('data-bs-toggle') === 'modal') {
+        if (!hasBsModal && toggle && toggle.getAttribute('data-bs-toggle') === 'modal') {
             var modalSelector = (toggle.getAttribute('data-bs-target') || toggle.getAttribute('href') || '').trim();
             if (modalSelector.charAt(0) === '#') {
                 e.preventDefault();
@@ -2332,23 +2399,24 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
                     else showModalEl(m, toggle);
                 }
             }
-        } else if (e.target && e.target.classList && e.target.classList.contains('modal') && e.target.classList.contains('show')) {
+        } else if (!hasBsModal && e.target && e.target.classList && e.target.classList.contains('modal') && e.target.classList.contains('show')) {
             if (e.target.id !== 'bcReceiptModal') {
                 hideModalEl(e.target);
             }
         }
 
         var collapseToggle = e.target.closest('[data-bs-toggle="collapse"]');
-        if (collapseToggle) {
+        if (!hasBsCollapse && collapseToggle) {
             var collapseTarget = collapseToggle.getAttribute('data-bs-target') || collapseToggle.getAttribute('href');
             var collapsePane = collapseTarget ? document.querySelector(collapseTarget) : null;
             if (collapsePane) {
                 e.preventDefault();
                 var willShow = !collapsePane.classList.contains('show');
-                var accordion = collapsePane.closest('.accordion');
+                var parentSel = collapsePane.getAttribute('data-bs-parent');
+                var accordion = parentSel ? document.querySelector(parentSel) : collapsePane.closest('.accordion');
                 if (accordion && willShow) {
-                    Array.prototype.forEach.call(accordion.querySelectorAll('.accordion-collapse.show'), function (p) {
-                        p.classList.remove('show');
+                    Array.prototype.forEach.call(accordion.querySelectorAll('.collapse.show, .accordion-collapse.show'), function (p) {
+                        if (p !== collapsePane) p.classList.remove('show');
                     });
                     Array.prototype.forEach.call(accordion.querySelectorAll('[data-bs-toggle="collapse"]'), function (b) {
                         b.classList.add('collapsed'); b.setAttribute('aria-expanded', 'false');
@@ -2357,11 +2425,17 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
                 collapsePane.classList.toggle('show', willShow);
                 collapseToggle.classList.toggle('collapsed', !willShow);
                 collapseToggle.setAttribute('aria-expanded', willShow ? 'true' : 'false');
+                if (collapsePane.id) {
+                    Array.prototype.forEach.call(
+                        document.querySelectorAll('[data-bs-toggle="collapse"][data-bs-target="#' + collapsePane.id + '"], [data-bs-toggle="collapse"][href="#' + collapsePane.id + '"]'),
+                        function (b) { b.classList.toggle('collapsed', !willShow); b.setAttribute('aria-expanded', willShow ? 'true' : 'false'); }
+                    );
+                }
             }
         }
 
         var tabToggle = e.target.closest('[data-bs-toggle="pill"], [data-bs-toggle="tab"]');
-        if (tabToggle) {
+        if (!hasBsTab && tabToggle) {
             e.preventDefault();
             var tabList = tabToggle.closest('.nav, [role="tablist"]');
             if (tabList) {
@@ -2406,6 +2480,7 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
     // class is provided here on top of the compat layer's .modal.show display rule.
     if (!window.bootstrap || !window.bootstrap.Modal) {
         var PkModal = function (el) { this._el = el; };
+        PkModal.__pkShim = true;
         PkModal.prototype.show = function (relatedTarget) { if (this._el) showModalEl(this._el, relatedTarget); };
         PkModal.prototype.hide = function () { if (this._el) hideModalEl(this._el); };
         PkModal.prototype.toggle = function (relatedTarget) {
@@ -2528,7 +2603,9 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
     var prefetchQueue = [];
     var prefetchQueued = new Set();
     var prefetchInflight = 0;
-    var MAX_PREFETCH_CONCURRENCY = 2;
+    var MAX_PREFETCH_CONCURRENCY = 1;
+    var MAX_PREFETCH_BATCH = 4;
+    var prefetchControllers = new Set();
     var BLOCKED_FILES = {
         'logout.php': 1, 'DeleteAccount.php': 1, 'Login.php': 1, 'VerifyOTP.php': 1,
         'SecurityPIN.php': 1, 'SecurityQuest.php': 1, 'SecuritySetup.php': 1,
@@ -2649,6 +2726,23 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
         if (scrim) scrim.classList.remove('is-open');
     }
 
+    function shouldSkipBackgroundPrefetch() {
+        try {
+            var c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+            if (c && (c.saveData || /(?:^|\b)(?:slow-)?2g\b/i.test(String(c.effectiveType || '')))) return true;
+        } catch (e) {}
+        return false;
+    }
+
+    function abortAllPrefetches() {
+        prefetchQueue.length = 0;
+        prefetchQueued.clear();
+        prefetchControllers.forEach(function (ctrl) {
+            try { ctrl.abort(); } catch (e) {}
+        });
+        prefetchControllers.clear();
+    }
+
     function fetchPageHtml(url, isPrefetch, forceRefresh) {
         var key = cacheKey(url);
         var cached = htmlCache.get(key);
@@ -2659,7 +2753,15 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
         if (inflight.has(key)) return inflight.get(key);
         var headers = {};
         if (isPrefetch) headers['X-PK-Prefetch'] = '1';
-        var p = fetch(url, { credentials: 'same-origin', headers: headers })
+        var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+        var timer = null;
+        if (ctrl && isPrefetch) {
+            prefetchControllers.add(ctrl);
+            timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 6000);
+        }
+        var fetchOpts = { credentials: 'same-origin', headers: headers };
+        if (ctrl) fetchOpts.signal = ctrl.signal;
+        var p = fetch(url, fetchOpts)
             .then(function (res) {
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 var finalUrl = res.url || url;
@@ -2675,7 +2777,11 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
                     return entry;
                 });
             })
-            .finally(function () { inflight.delete(key); });
+            .finally(function () {
+                if (timer) clearTimeout(timer);
+                if (ctrl) prefetchControllers.delete(ctrl);
+                inflight.delete(key);
+            });
         inflight.set(key, p);
         return p;
     }
@@ -2719,15 +2825,18 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
     }
 
     function prefetchGroup() {
+        if (shouldSkipBackgroundPrefetch()) return;
         var queue = collectGroupUrls();
         if (!queue.length) return;
-        for (var i = 0; i < queue.length; i++) {
+        var added = 0;
+        for (var i = 0; i < queue.length && added < MAX_PREFETCH_BATCH; i++) {
             var k = cacheKey(queue[i]);
             var hit = htmlCache.get(k);
             if (hit && (Date.now() - hit.ts) < FRESH_TTL_MS) continue;
             if (prefetchQueued.has(k) || inflight.has(k)) continue;
             prefetchQueued.add(k);
             prefetchQueue.push(queue[i]);
+            added++;
         }
         pumpPrefetch();
     }
@@ -3001,6 +3110,7 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
         }
 
         activeNavigations++;
+        abortAllPrefetches();
         wrap.classList.add('is-spa-busy');
         setBar(68, true);
 
@@ -3055,11 +3165,15 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
 
     // Clear stale cache after POST mutations / form submissions
     document.addEventListener('submit', function (e) {
+        abortAllPrefetches();
         var form = e.target;
         if (form && ((form.getAttribute('method') || 'get').toLowerCase()) === 'post') {
             htmlCache.clear();
         }
     });
+
+    window.addEventListener('pagehide', abortAllPrefetches);
+    window.addEventListener('beforeunload', abortAllPrefetches);
 
     window.addEventListener('popstate', function (e) {
         if (e.state && e.state.view && document.querySelector('[data-pk-spa-root="printhub"]')) return;
@@ -3078,7 +3192,7 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
         if (typeof window.requestIdleCallback === 'function') {
             window.requestIdleCallback(prefetchGroup, { timeout: 1200 });
         } else {
-            setTimeout(prefetchGroup, 120);
+            setTimeout(prefetchGroup, 180);
         }
     };
     if (document.readyState === 'complete') {
@@ -3089,6 +3203,35 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
 })();
 </script>
 <?php endif; ?>
+<script data-pk-shell-script="1">
+(function () {
+    function loadOptionalFont() {
+        try {
+            if (navigator.onLine === false) return;
+            var c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+            if (c && c.saveData) return;
+            if (document.getElementById('pkInterFontCss')) return;
+            var l = document.createElement('link');
+            l.id = 'pkInterFontCss';
+            l.rel = 'stylesheet';
+            l.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap';
+            document.head.appendChild(l);
+        } catch (e) {}
+    }
+    var queueFont = function () {
+        if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(loadOptionalFont, { timeout: 2500 });
+        } else {
+            setTimeout(loadOptionalFont, 150);
+        }
+    };
+    if (document.readyState === 'complete') {
+        setTimeout(queueFont, 80);
+    } else {
+        window.addEventListener('load', function () { setTimeout(queueFont, 80); }, { once: true });
+    }
+})();
+</script>
 </body>
 </html>
         <?php
