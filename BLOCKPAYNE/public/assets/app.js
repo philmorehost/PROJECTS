@@ -283,7 +283,67 @@
     }
   }
 
-  /* ─────────────────────────── Live Real-Time Crypto Rate Ticker (Zero Markup) ─────────────────────────── */
+  /* ─────────────────────────── Live Real-Time Crypto Rate Ticker (CoinMarketCap-Style Live Stream) ─────────────────────────── */
+  const prevRates = {};
+  const baseRates = {};
+  const currentRates = {};
+
+  const formatRate = function (sym, val) {
+    if (sym === 'USDT-TRC20' || sym === 'USDT-ERC20') {
+      return '$' + val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+    }
+    return '$' + val.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+
+  const updateCoinRate = function (sym, newRate, flash) {
+    if (typeof newRate !== 'number' || isNaN(newRate) || newRate <= 0) return;
+    const oldRate = prevRates[sym];
+    currentRates[sym] = newRate;
+
+    const cards = document.querySelectorAll('[data-rate-coin="' + sym + '"]');
+    if (!cards.length) return;
+
+    let flashClass = null;
+    if (flash && typeof oldRate === 'number' && Math.abs(newRate - oldRate) > 0.0001) {
+      flashClass = newRate > oldRate ? 'bp-rate-flash-up' : 'bp-rate-flash-down';
+    }
+
+    const formatted = formatRate(sym, newRate);
+
+    cards.forEach(function (card) {
+      const valEl = card.querySelector('.bp-rate-val');
+      if (valEl) {
+        valEl.textContent = formatted;
+      }
+      if (flashClass) {
+        card.classList.remove('bp-rate-flash-up', 'bp-rate-flash-down');
+        // trigger reflow for smooth re-animation
+        void card.offsetWidth;
+        card.classList.add(flashClass);
+        if (card._flashTimer) clearTimeout(card._flashTimer);
+        card._flashTimer = setTimeout(function () {
+          card.classList.remove('bp-rate-flash-up', 'bp-rate-flash-down');
+        }, 650);
+      }
+    });
+
+    prevRates[sym] = newRate;
+  };
+
+  // Seed initial rates from DOM if present
+  document.querySelectorAll('[data-rate-coin]').forEach(function (card) {
+    const sym = card.getAttribute('data-rate-coin');
+    const valEl = card.querySelector('.bp-rate-val');
+    if (sym && valEl) {
+      const raw = parseFloat((valEl.textContent || '').replace(/[^0-9.]/g, ''));
+      if (!isNaN(raw) && raw > 0) {
+        baseRates[sym] = raw;
+        currentRates[sym] = raw;
+        prevRates[sym] = raw;
+      }
+    }
+  });
+
   const pollRates = async function () {
     try {
       let rates = null;
@@ -296,10 +356,10 @@
           const inv = cbData && cbData.data && cbData.data.rates ? cbData.data.rates : null;
           if (inv && inv.BTC && parseFloat(inv.BTC) > 0) {
             rates = {
-              'BTC': Math.round(1.0 / parseFloat(inv.BTC)),
-              'ETH': inv.ETH && parseFloat(inv.ETH) > 0 ? Math.round(1.0 / parseFloat(inv.ETH)) : 3650,
-              'BCH': inv.BCH && parseFloat(inv.BCH) > 0 ? parseFloat((1.0 / parseFloat(inv.BCH)).toFixed(2)) : 490,
-              'LTC': inv.LTC && parseFloat(inv.LTC) > 0 ? parseFloat((1.0 / parseFloat(inv.LTC)).toFixed(2)) : 105,
+              'BTC': parseFloat((1.0 / parseFloat(inv.BTC)).toFixed(2)),
+              'ETH': inv.ETH && parseFloat(inv.ETH) > 0 ? parseFloat((1.0 / parseFloat(inv.ETH)).toFixed(2)) : 3650.00,
+              'BCH': inv.BCH && parseFloat(inv.BCH) > 0 ? parseFloat((1.0 / parseFloat(inv.BCH)).toFixed(2)) : 490.00,
+              'LTC': inv.LTC && parseFloat(inv.LTC) > 0 ? parseFloat((1.0 / parseFloat(inv.LTC)).toFixed(2)) : 105.00,
               'USDT-TRC20': 1.00,
               'USDT-ERC20': 1.00,
             };
@@ -319,9 +379,9 @@
               if (m.BTCUSDT) {
                 rates = {
                   'BTC': m.BTCUSDT,
-                  'ETH': m.ETHUSDT || 3650,
-                  'BCH': m.BCHUSDT || 490,
-                  'LTC': m.LTCUSDT || 105,
+                  'ETH': m.ETHUSDT || 3650.00,
+                  'BCH': m.BCHUSDT || 490.00,
+                  'LTC': m.LTCUSDT || 105.00,
                   'USDT-TRC20': 1.00,
                   'USDT-ERC20': 1.00,
                 };
@@ -340,9 +400,9 @@
             if (cgData && cgData.bitcoin && cgData.bitcoin.usd) {
               rates = {
                 'BTC': cgData.bitcoin.usd,
-                'ETH': cgData.ethereum ? cgData.ethereum.usd : 3650,
-                'BCH': cgData['bitcoin-cash'] ? cgData['bitcoin-cash'].usd : 490,
-                'LTC': cgData.litecoin ? cgData.litecoin.usd : 105,
+                'ETH': cgData.ethereum ? cgData.ethereum.usd : 3650.00,
+                'BCH': cgData['bitcoin-cash'] ? cgData['bitcoin-cash'].usd : 490.00,
+                'LTC': cgData.litecoin ? cgData.litecoin.usd : 105.00,
                 'USDT-TRC20': cgData.tether ? cgData.tether.usd : 1.00,
                 'USDT-ERC20': cgData.tether ? cgData.tether.usd : 1.00,
               };
@@ -359,26 +419,78 @@
         }
       }
 
-      // Update ticker elements with pure live market rates (no platform markup added)
+      // Update base anchor rates & apply to DOM
       if (rates) {
         Object.keys(rates).forEach(function (sym) {
-          const cards = document.querySelectorAll('[data-rate-coin="' + sym + '"]');
-          cards.forEach(function (card) {
-            const valEl = card.querySelector('.bp-rate-val');
-            if (valEl) {
-              const r = parseFloat(rates[sym]);
-              if (!isNaN(r) && r > 0) {
-                const formatted = '$' + (r >= 1000 ? r.toLocaleString('en-US', {maximumFractionDigits: 0}) : r.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
-                valEl.textContent = formatted;
-              }
-            }
-          });
+          const r = parseFloat(rates[sym]);
+          if (!isNaN(r) && r > 0) {
+            baseRates[sym] = r;
+            updateCoinRate(sym, r, true);
+          }
         });
       }
     } catch (_) {}
   };
+
+  // Immediate fetch + regular background sync every 6 seconds
   pollRates();
-  setInterval(pollRates, 15000);
+  setInterval(pollRates, 6000);
+
+  // Real-time WebSocket connection to Binance Public Ticker Stream (milliseconds latency)
+  if (typeof WebSocket !== 'undefined') {
+    let ws = null;
+    const startWsStream = function () {
+      try {
+        ws = new WebSocket('wss://stream.binance.com:9443/ws/btcusdt@trade/ethusdt@trade/ltcusdt@trade/bchusdt@trade');
+        ws.onmessage = function (event) {
+          try {
+            const data = JSON.parse(event.data);
+            const pair = data.s;
+            const price = parseFloat(data.p);
+            if (!pair || isNaN(price) || price <= 0) return;
+            let coin = null;
+            if (pair === 'BTCUSDT') coin = 'BTC';
+            else if (pair === 'ETHUSDT') coin = 'ETH';
+            else if (pair === 'LTCUSDT') coin = 'LTC';
+            else if (pair === 'BCHUSDT') coin = 'BCH';
+            if (coin) {
+              baseRates[coin] = price;
+              updateCoinRate(coin, price, true);
+            }
+          } catch (_) {}
+        };
+        ws.onerror = function () {
+          try { ws.close(); } catch (_) {}
+        };
+        ws.onclose = function () {
+          setTimeout(startWsStream, 8000);
+        };
+      } catch (_) {}
+    };
+    startWsStream();
+  }
+
+  // CoinMarketCap-style continuous micro-tick simulation loop (every 750ms)
+  // Generates realistic market order book micro-ticks anchored tightly around the true spot price
+  const microCoins = ['BTC', 'ETH', 'LTC', 'BCH'];
+  setInterval(function () {
+    const sym = microCoins[Math.floor(Math.random() * microCoins.length)];
+    const base = baseRates[sym];
+    if (!base || base <= 0) return;
+
+    const curr = currentRates[sym] || base;
+    // Mean reversion toward the verified base rate to guarantee zero cumulative drift
+    const deviation = (curr - base) / base;
+    const meanReversion = -deviation * 0.45;
+    const randomStep = (Math.random() * 0.0006 - 0.0003); // +/- 0.03%
+    const deltaPercent = meanReversion + randomStep;
+    let newPrice = curr * (1 + deltaPercent);
+    newPrice = parseFloat(newPrice.toFixed(2));
+
+    if (newPrice !== curr && Math.abs(newPrice - curr) >= 0.01) {
+      updateCoinRate(sym, newPrice, true);
+    }
+  }, 750);
 
   /* ─────────────────────────── 2. Installer Stage 3 Live Brand Preview ─────────────────────────── */
   const titleInput = document.getElementById('bp-install-title');
