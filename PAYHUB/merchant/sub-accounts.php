@@ -108,8 +108,8 @@ include '../includes/dashboard-head.php';
                     <div class="mb-6 p-4 bg-indigo-50 text-indigo-800 rounded-2xl border border-indigo-100 flex gap-3 items-start">
                         <i data-lucide="info" class="w-5 h-5 text-indigo-600 shrink-0 mt-0.5"></i>
                         <div class="text-sm leading-relaxed">
-                            <p class="font-bold">Sub-accounts use your main login</p>
-                            <p class="text-indigo-700/80 mt-1">Your businesses share one login: <strong><?php echo htmlspecialchars($user['email'], ENT_QUOTES, 'UTF-8'); ?></strong>. Sub-accounts cannot sign in directly — after logging in as the main account, switch to any business from the account switcher (top bar) or the cards below. Security PIN &amp; 2FA for each business remain independent and can be configured after switching.</p>
+                            <p class="font-bold">Sub-accounts use your main login & unified security</p>
+                            <p class="text-indigo-700/80 mt-1">Your businesses share one login: <strong><?php echo htmlspecialchars($user['email'], ENT_QUOTES, 'UTF-8'); ?></strong>. Sub-accounts cannot sign in directly — after logging in as the main account, switch to any business from the account switcher (top bar) or the cards below. Security is centrally managed on your master account: one PIN and one Authenticator/Email OTP protect all companies.</p>
                         </div>
                     </div>
                 <?php else: ?>
@@ -127,7 +127,7 @@ include '../includes/dashboard-head.php';
                         $mainEmailForSub = '';
                         try { $mStmt = $db->prepare("SELECT email FROM users WHERE id = ? LIMIT 1"); $mStmt->execute([(int)$user['parent_id']]); $mRow = $mStmt->fetch(PDO::FETCH_ASSOC); if ($mRow) $mainEmailForSub = (string)$mRow['email']; } catch (\Throwable $e) {}
                         ?>
-                        <p class="text-amber-700 mt-1">This business is managed via your main account<?php echo $mainEmailForSub !== '' ? ' (<strong>' . htmlspecialchars($mainEmailForSub, ENT_QUOTES, 'UTF-8') . '</strong>)' : ''; ?>. Next time, log in with your main account and switch here from the account switcher.</p>
+                        <p class="text-amber-700 mt-1">This business is protected under your primary master account<?php echo $mainEmailForSub !== '' ? ' (<strong>' . htmlspecialchars($mainEmailForSub, ENT_QUOTES, 'UTF-8') . '</strong>)' : ''; ?> — one PIN &amp; one Authenticator/Email OTP for all companies. Verification codes are delivered to your master email. Next time, log in with your main account and switch here.</p>
                     </div>
                 </div>
             <?php endif; ?>
@@ -156,7 +156,7 @@ include '../includes/dashboard-head.php';
                             <input type="hidden" name="sub_id" value="<?php echo $acc['id']; ?>">
                             <button type="submit" class="w-full py-3 bg-slate-50 text-slate-600 font-bold rounded-xl hover:bg-indigo-600 hover:text-white transition-all text-sm">Switch to Account</button>
                         </form>
-                        <p class="text-[11px] text-slate-400 text-center mt-3">Access after logging in with your main account — direct sub-account login is disabled.</p>
+                        <p class="text-[11px] text-slate-400 text-center mt-3">Protected by master PIN & 2FA — access after logging in with your main account.</p>
                     </div>
                 <?php endforeach; ?>
                 <?php if (empty($otherAccounts) && $user['parent_id'] !== null): ?>

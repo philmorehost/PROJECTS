@@ -2949,10 +2949,50 @@ function log_security_event(string $eventType, string $details, string $severity
 }
 
 /**
+ * Unified Security Delegation: sub-accounts inherit the primary master account's security enrollment.
+ * Master is resolved via parent_id. All PIN/TOTP/Email OTP checks, rate-limits and lockouts are
+ * centrally managed on the master record; session-wide unlock is shared across master + its subs.
+ */
+function payhub_is_subaccount(array $user): bool {
+    return !empty($user['parent_id']);
+}
+function payhub_resolve_master_user(array $user): array {
+    if (empty($user['parent_id'])) return $user;
+    $pid = (int)$user['parent_id'];
+    if ($pid <= 0) return $user;
+    try {
+        $db = Database::connect();
+        $stmt = $db->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
+        $stmt->execute([$pid]);
+        $master = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (is_array($master) && !empty($master['id'])) return $master;
+    } catch (\Throwable $e) {}
+    return $user;
+}
+function payhub_effective_security_user(array $user): array {
+    if (($user['role'] ?? 'merchant') !== 'merchant') return $user;
+    if (empty($user['parent_id'])) return $user;
+    $master = payhub_resolve_master_user($user);
+    // If master fetch fails, fall back to original
+    return is_array($master) && !empty($master['id']) ? $master : $user;
+}
+function payhub_master_display_info(array $currentUser): array {
+    $master = payhub_resolve_master_user($currentUser);
+    return [
+        'master_id' => (int)($master['id'] ?? $currentUser['id']),
+        'master_email' => (string)($master['email'] ?? $currentUser['email'] ?? ''),
+        'master_name' => (string)($master['business_name'] ?? $master['name'] ?? $currentUser['business_name'] ?? ''),
+        'is_sub' => payhub_is_subaccount($currentUser),
+    ];
+}
+
+/**
  * Returns true if the user has configured BOTH a 4-digit Security PIN AND a second factor
  * (Google Authenticator TOTP or verified Email OTP 2FA).
  */
 function has_completed_security_setup(array $user): bool {
+    // Delegated: sub-accounts inherit master's enrollment
+    $user = payhub_effective_security_user($user);
     if (empty($user['security_pin'])) {
         return false;
     }
@@ -2965,11 +3005,14 @@ function has_completed_security_setup(array $user): bool {
  * Returns true when mandatory Security PIN + 2FA setup is enforced globally or specifically on this merchant.
  */
 function merchant_security_setup_forced(array $merchant): bool {
-    if (($merchant['role'] ?? 'merchant') !== 'merchant') {
+    // Delegated: check master when called with sub-account context
+    $eff = payhub_effective_security_user($merchant);
+    // Use effective merchant for role check but also check original master flag
+    if (($eff['role'] ?? 'merchant') !== 'merchant') {
         return false;
     }
     return getConfig('force_merchant_security_setup', '0') === '1'
-        || (int)($merchant['force_security_setup'] ?? 0) === 1;
+        || (int)($eff['force_security_setup'] ?? 0) === 1;
 }
 
 /**
@@ -2978,10 +3021,19 @@ function merchant_security_setup_forced(array $merchant): bool {
  * Set $requireTotpOnly = true for ultra-critical admin operations like live payout disbursement.
  */
 function verify_user_stepup(array $user, string $pin, ?string $code = null, bool $requireTotpOnly = false): array {
-    $userId = (int)($user['id'] ?? 0);
-    $email = strtolower(trim((string)($user['email'] ?? '')));
+    // Unified delegation: sub-accounts use master security enrollment (PIN, TOTP, Email OTP, lockout)
+    $effective = payhub_effective_security_user($user);
+    $masterId = (int)($effective['id'] ?? $user['id']);
+    $actingUserId = (int)($user['id'] ?? 0);
+    $userId = $masterId;
+    $email = strtolower(trim((string)($effective['email'] ?? $user['email'] ?? '')));
     $pin = trim($pin);
     $cleanCode = preg_replace('/\s+/', '', (string)$code);
+    // Preserve original actor for audit but use effective for verification
+    $auditUserId = $actingUserId;
+    $effectivePinHash = (string)($effective['security_pin'] ?? '');
+    $effectiveTotpEnabled = !empty($effective['two_factor_enabled']) && !empty($effective['two_factor_secret']);
+    $effectiveTotpSecret = (string)($effective['two_factor_secret'] ?? '');
 
     // Same-request idempotence: if the central portal guard already verified this exact (user, pin, code) in this HTTP request, avoid double-consuming single-use codes
     $prev = $GLOBALS['__payhub_stepup_verified_request'] ?? null;
@@ -2999,19 +3051,19 @@ function verify_user_stepup(array $user, string $pin, ?string $code = null, bool
         return ['ok' => false, 'error' => 'Too many failed security verification attempts. Please wait 15 minutes before trying again.'];
     }
 
-    if (empty($user['security_pin'])) {
-        $setupPath = (($user['role'] ?? '') === 'admin') ? 'Admin Security Settings' : 'Merchant Security Center';
+    if (empty($effectivePinHash)) {
+        $setupPath = (($effective['role'] ?? '') === 'admin') ? 'Admin Security Settings' : 'Merchant Security Center';
         return ['ok' => false, 'error' => "Configure your 4-digit Security PIN in {$setupPath} before performing actions."];
     }
 
-    if (!preg_match('/^\d{4}$/', $pin) || !password_verify($pin, (string)$user['security_pin'])) {
+    if (!preg_match('/^\d{4}$/', $pin) || !password_verify($pin, $effectivePinHash)) {
         record_payout_approval_failure($email);
-        $ev = (($user['role'] ?? '') === 'admin') ? 'admin_stepup_failed' : 'user_stepup_failed';
-        log_security_event($ev, 'Invalid 4-digit Security PIN entered during action step-up.', 'warning', $userId);
+        $ev = (($effective['role'] ?? '') === 'admin') ? 'admin_stepup_failed' : 'user_stepup_failed';
+        log_security_event($ev, 'Invalid 4-digit Security PIN entered during action step-up.', 'warning', $auditUserId);
         return ['ok' => false, 'error' => 'Invalid 4-digit Security PIN.'];
     }
 
-    $hasTotp = !empty($user['two_factor_enabled']) && !empty($user['two_factor_secret']);
+    $hasTotp = $effectiveTotpEnabled;
     if ($requireTotpOnly && !$hasTotp) {
         return ['ok' => false, 'error' => 'Google Authenticator 2FA is mandatory for this action. Enable Google Authenticator in Security Settings first.'];
     }
@@ -3033,16 +3085,16 @@ function verify_user_stepup(array $user, string $pin, ?string $code = null, bool
                 record_payout_approval_failure($email);
                 return ['ok' => false, 'error' => 'This Google Authenticator code was just used. Wait for the next 6-digit code and try again.'];
             }
-        } elseif (TOTP::verifyCode((string)$user['two_factor_secret'], $cleanCode)) {
+        } elseif (TOTP::verifyCode($effectiveTotpSecret, $cleanCode)) {
             $_SESSION['last_used_stepup_totp_' . $userId] = ['code' => $cleanCode, 'slot' => $replaySlot];
             $verifiedMethod = 'totp';
         }
     }
 
-    // 2. Try Email OTP when TOTP wasn't used and $requireTotpOnly is false
+    // 2. Try Email OTP when TOTP wasn't used and $requireTotpOnly is false (delegated to master email)
     if ($verifiedMethod === '' && !$requireTotpOnly) {
-        foreach (['action_stepup', 'merchant_payout_request', 'merchant_settings_change'] as $otpPurpose) {
-            if (verify_otp((string)$user['email'], $cleanCode, $otpPurpose)) {
+        foreach (['action_stepup', 'merchant_payout_request', 'merchant_settings_change', 'email_2fa_setup'] as $otpPurpose) {
+            if (verify_otp($email, $cleanCode, $otpPurpose)) {
                 $verifiedMethod = 'email_otp';
                 break;
             }
@@ -3051,8 +3103,8 @@ function verify_user_stepup(array $user, string $pin, ?string $code = null, bool
 
     if ($verifiedMethod === '') {
         record_payout_approval_failure($email);
-        $ev = (($user['role'] ?? '') === 'admin') ? 'admin_stepup_failed' : 'user_stepup_failed';
-        log_security_event($ev, 'Invalid or expired 6-digit 2FA / Email OTP code entered during action step-up.', 'warning', $userId);
+        $ev = (($effective['role'] ?? '') === 'admin') ? 'admin_stepup_failed' : 'user_stepup_failed';
+        log_security_event($ev, 'Invalid or expired 6-digit 2FA / Email OTP code entered during action step-up.', 'warning', $auditUserId);
         return [
             'ok' => false,
             'error' => $requireTotpOnly
@@ -3062,12 +3114,18 @@ function verify_user_stepup(array $user, string $pin, ?string $code = null, bool
     }
 
     clear_payout_approval_failures($email);
+    // Session-wide unlock: store under master id so sub-accounts share unlock within same session/request
     $GLOBALS['__payhub_stepup_verified_request'] = [
         'user_id' => $userId,
         'pin' => $pin,
         'code' => $cleanCode,
         'method' => $verifiedMethod,
+        'master_id' => $masterId,
+        'acting_user_id' => $auditUserId,
     ];
+    // Also mirror for backward compat and session-wide master unlock
+    $_SESSION['__payhub_master_stepup_unlocked'] = $masterId;
+    try { $_SESSION['__payhub_stepup_unlocked_master_' . $masterId] = time(); } catch (\Throwable $e) {}
     return ['ok' => true, 'error' => '', 'method' => $verifiedMethod];
 }
 
@@ -3961,6 +4019,24 @@ function payhub_enforce_portal_security_guard(): void {
     $pin = trim((string)($_POST['stepup_pin'] ?? ($_POST['security_pin'] ?? '')));
     $code = trim((string)($_POST['stepup_code'] ?? ($_POST['totp_code'] ?? ($_POST['auth_code'] ?? ($_POST['otp_code'] ?? '')))));
 
+    // Session-wide delegated unlock: if master already unlocked within 15 min (900s), trust without re-prompting when switching companies
+    try {
+        $eff = payhub_effective_security_user($authUser);
+        $mid = (int)($eff['id'] ?? $authUser['id']);
+        $unlockKey = '__payhub_stepup_unlocked_master_' . $mid;
+        $unlockedAt = (int)($_SESSION[$unlockKey] ?? 0);
+        if ($unlockedAt > 0 && (time() - $unlockedAt) < 900) {
+            // Session has valid delegated master unlock — skip re-verification for this sensitive POST
+            $GLOBALS['__payhub_stepup_verified_request'] = [
+                'user_id' => $mid,
+                'pin' => '__session_unlocked__',
+                'code' => '__session_unlocked__',
+                'method' => 'session_master_unlock',
+                'master_id' => $mid,
+            ];
+            return;
+        }
+    } catch (\Throwable $e) {}
     $stepCheck = verify_user_stepup($authUser, $pin, $code, false);
     if (!$stepCheck['ok']) {
         $GLOBALS['__payhub_stepup_flash_error'] = $stepCheck['error'];

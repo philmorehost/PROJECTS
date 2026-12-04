@@ -17,7 +17,11 @@ requireCompliance();
 
 $user = getAuthUser(true);
 $db = Database::connect();
-$merchantHas2fa = !empty($user['two_factor_enabled']) && !empty($user['two_factor_secret']);
+// Unified delegation for payouts: sub-accounts use master's PIN/TOTP/OTP
+$isSubAccount = function_exists('payhub_is_subaccount') ? payhub_is_subaccount($user) : !empty($user['parent_id']);
+$masterUser = function_exists('payhub_effective_security_user') ? payhub_effective_security_user($user) : $user;
+$masterInfo = function_exists('payhub_master_display_info') ? payhub_master_display_info($user) : ['master_email'=>($masterUser['email'] ?? $user['email'])];
+$merchantHas2fa = !empty($masterUser['two_factor_enabled']) && !empty($masterUser['two_factor_secret']);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'send_payout_otp') {
     header('Content-Type: application/json; charset=UTF-8');
@@ -26,15 +30,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'send_
         echo json_encode(['status' => false, 'message' => 'Invalid security token. Reload and try again.']);
         exit;
     }
-    if (!email_send_allowed((string)$user['email'], 'merchant_payout_request')) {
+    $effEmail = (string)($masterUser['email'] ?? $user['email']);
+    if (!email_send_allowed($effEmail, 'merchant_payout_request')) {
         http_response_code(429);
         echo json_encode(['status' => false, 'message' => 'Too many OTP emails requested. Please wait before requesting another code.']);
         exit;
     }
-    $ok = generate_and_send_otp((string)$user['email'], 'merchant_payout_request');
+    $ok = generate_and_send_otp($effEmail, 'merchant_payout_request');
     echo json_encode([
         'status' => (bool)$ok,
-        'message' => $ok ? ('6-digit code sent to ' . mask_email_address((string)$user['email'])) : 'Could not send verification email. Try again shortly.'
+        'message' => $ok ? ('6-digit code sent to ' . mask_email_address($effEmail)) : 'Could not send verification email. Try again shortly.'
     ]);
     exit;
 }
@@ -120,7 +125,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
                     if (!empty($_SESSION['admin_id']) && (int)$_SESSION['admin_id'] !== (int)$user['id']) {
                         $error_msg = "Payouts cannot be requested while impersonating a merchant account.";
-                    } elseif (security_rate_limit_exceeded('merchant_payout_auth', (string)$user['email'], 5, 900)) {
+                    } elseif (security_rate_limit_exceeded('merchant_payout_auth', (string)($masterUser['email'] ?? $user['email']), 5, 900)) {
                         $error_msg = "Too many failed payout verification attempts. Please wait 15 minutes.";
                     } elseif (!is_finite($amount) || $amount < $min_payout) {
                         $error_msg = "Minimum payout amount is " . formatCurrency($min_payout);
@@ -129,24 +134,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     } elseif ((int)($user['is_kyc_verified'] ?? 0) !== 1) {
                         $error_msg = "Approved KYC compliance is required before requesting payouts.";
                     } elseif (!password_verify($currentPassword, (string)$user['password_hash'])) {
-                        security_rate_limit_record('merchant_payout_auth', (string)$user['email']);
+                        security_rate_limit_record('merchant_payout_auth', (string)($masterUser['email'] ?? $user['email']));
                         $error_msg = "Incorrect account password. Payout request was rejected.";
                     } elseif (!preg_match('/^\d{6}$/', $otpOrTotp)) {
                         $error_msg = "Enter a valid 6-digit verification code.";
                     } else {
                         $codeValid = $merchantHas2fa
-                            ? TOTP::verifyCode((string)$user['two_factor_secret'], $otpOrTotp)
-                            : verify_otp((string)$user['email'], $otpOrTotp, 'merchant_payout_request');
+                            ? TOTP::verifyCode((string)$masterUser['two_factor_secret'], $otpOrTotp)
+                            : verify_otp((string)($masterUser['email'] ?? $user['email']), $otpOrTotp, 'merchant_payout_request');
 
                         if (!$codeValid) {
-                            security_rate_limit_record('merchant_payout_auth', (string)$user['email']);
+                            security_rate_limit_record('merchant_payout_auth', (string)($masterUser['email'] ?? $user['email']));
                             $error_msg = $merchantHas2fa
                                 ? "Invalid Google Authenticator code."
                                 : "Invalid or expired 6-digit Email OTP code. Click 'Send OTP' to request a fresh code.";
                         } elseif (empty($user['settlement_bank']) || empty($user['settlement_account_number'])) {
                             $error_msg = "Please set up your settlement bank details in settings first.";
                         } else {
-                            security_rate_limit_clear('merchant_payout_auth', (string)$user['email']);
+                            security_rate_limit_clear('merchant_payout_auth', (string)($masterUser['email'] ?? $user['email']));
                             $fee = round((float)calculate_payout_fee($amount), 2);
                             $total_deduction = round($amount + $fee, 2);
 
