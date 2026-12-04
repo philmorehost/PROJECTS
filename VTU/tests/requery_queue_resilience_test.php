@@ -49,9 +49,9 @@ rq_assert(bc_requery_rotate_vendors(array(1, 2, 3, 4), 0) === array(1, 2, 3, 4),
 rq_assert(bc_requery_rotate_vendors(array(1, 2, 3, 4), 2) === array(3, 4, 1, 2), 'cursor at vendor 2 rotates 3,4 before 1,2');
 rq_assert(bc_requery_rotate_vendors(array(1, 2, 3, 4), 4) === array(1, 2, 3, 4), 'cursor at last vendor wraps cleanly');
 
-// 2. Backoff schedule keeps first 3 attempts every minute, then backs off.
-rq_assert(bc_requery_backoff_seconds(1) === 60, 'attempt 1 -> 60s');
-rq_assert(bc_requery_backoff_seconds(3) === 60, 'attempt 3 -> 60s');
+// 2. Backoff schedule keeps first 3 attempts every minute (45s avoids 1-min cron jitter skips), then backs off.
+rq_assert(bc_requery_backoff_seconds(1) === 45, 'attempt 1 -> 45s');
+rq_assert(bc_requery_backoff_seconds(3) === 45, 'attempt 3 -> 45s');
 rq_assert(bc_requery_backoff_seconds(4) === 180, 'attempt 4 -> 180s');
 rq_assert(bc_requery_backoff_seconds(7) === 600, 'attempt 7 -> 600s');
 rq_assert(bc_requery_backoff_seconds(15) === 1800, 'attempt 15 -> 1800s');
