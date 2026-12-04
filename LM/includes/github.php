@@ -1229,7 +1229,15 @@ if (!function_exists('lm_github_recent_commits')) {
     {
         $limit = max(1, min(100, (int) $limit));
         $path = '/repos/' . rawurlencode($owner) . '/' . rawurlencode($repo) . '/commits?sha=' . rawurlencode($branch) . '&per_page=' . $limit;
-        $res = lm_github_request($path, $token);
+        if (isset($options['path'])) {
+            $selectorPath = trim(str_replace('\\', '/', (string) $options['path']), '/');
+            if ($selectorPath !== '') {
+                $path .= '&path=' . rawurlencode($selectorPath);
+            }
+        }
+        $reqOptions = $options;
+        unset($reqOptions['path']);
+        $res = lm_github_request($path, $token, $reqOptions);
 
         if (!$res['ok'] || !is_array($res['data'])) {
             return array('ok' => false, 'error' => $res['error'], 'commits' => array());
@@ -1261,7 +1269,7 @@ if (!function_exists('lm_github_compare')) {
     {
         $path = '/repos/' . rawurlencode($owner) . '/' . rawurlencode($repo) . '/compare/'
             . rawurlencode($base) . '...' . rawurlencode($head);
-        $res = lm_github_request($path, $token);
+        $res = lm_github_request($path, $token, $options);
 
         if (!$res['ok'] || !is_array($res['data'])) {
             return array('ok' => false, 'error' => $res['error'], 'commits' => array(), 'files' => array(), 'ahead_by' => 0);
@@ -1636,6 +1644,387 @@ if (!function_exists('lm_github_filter_changelog_files')) {
             }
         }
         return $kept;
+    }
+}
+
+if (!function_exists('lm_github_selector_commit_paths')) {
+    /**
+     * Collapse a project's selectors into a compact, ancestor-deduplicated set
+     * of repository paths for `/commits?path=…` without blowing GitHub API rate
+     * limits.
+     *
+     * - Selectors already covered by an ancestor selector are dropped.
+     * - When `compare` already resolved `$matchedFiles`, only selectors with at
+     *   least one changed file need a commit lookup.
+     * - When a fine-grained picker selection still exceeds `$maxQueries` (e.g.
+     *   after unticking one file inside a large directory), deepest leaf paths
+     *   are rolled up to their parent directories until within budget, never
+     *   collapsing to the repository root `''`.
+     *
+     * @param array $selectors
+     * @param array $matchedFiles
+     * @param int   $maxQueries
+     * @return array
+     */
+    function lm_github_selector_commit_paths(array $selectors, array $matchedFiles = array(), $maxQueries = 5)
+    {
+        $maxQueries = max(1, (int) $maxQueries);
+        $clean = array();
+        foreach ($selectors as $selector) {
+            $path = trim(str_replace('\\', '/', (string) $selector), '/');
+            if ($path === '' || strpos($path, '..') !== false) {
+                continue;
+            }
+            $clean[$path] = true;
+        }
+        if (empty($clean)) {
+            return array();
+        }
+
+        $dedupe = function (array $list) {
+            usort($list, function ($a, $b) {
+                $lenDiff = strlen($a) - strlen($b);
+                return $lenDiff !== 0 ? $lenDiff : strcmp($a, $b);
+            });
+            $kept = array();
+            foreach ($list as $candidate) {
+                $covered = false;
+                foreach ($kept as $parent) {
+                    if ($candidate === $parent || strpos($candidate, $parent . '/') === 0) {
+                        $covered = true;
+                        break;
+                    }
+                }
+                if (!$covered) {
+                    $kept[] = $candidate;
+                }
+            }
+            return $kept;
+        };
+
+        $paths = $dedupe(array_keys($clean));
+
+        if (!empty($matchedFiles) && count($paths) > 1) {
+            $active = array();
+            foreach ($paths as $sel) {
+                foreach ($matchedFiles as $file) {
+                    $fname = isset($file['filename']) ? trim(str_replace('\\', '/', (string) $file['filename']), '/') : '';
+                    if ($fname !== '' && ($fname === $sel || strpos($fname, $sel . '/') === 0)) {
+                        $active[] = $sel;
+                        break;
+                    }
+                }
+            }
+            if (!empty($active)) {
+                $paths = $active;
+            }
+        }
+
+        while (count($paths) > $maxQueries) {
+            $maxDepth = 0;
+            foreach ($paths as $p) {
+                $depth = substr_count($p, '/');
+                if ($depth > $maxDepth) {
+                    $maxDepth = $depth;
+                }
+            }
+            if ($maxDepth <= 0) {
+                $paths = array_slice($paths, 0, $maxQueries);
+                break;
+            }
+            $rolled = array();
+            foreach ($paths as $p) {
+                if (substr_count($p, '/') === $maxDepth) {
+                    $slash = strrpos($p, '/');
+                    $parent = $slash !== false ? substr($p, 0, $slash) : $p;
+                    if ($parent !== '') {
+                        $rolled[$parent] = true;
+                        continue;
+                    }
+                }
+                $rolled[$p] = true;
+            }
+            $paths = $dedupe(array_keys($rolled));
+        }
+
+        sort($paths);
+        return $paths;
+    }
+}
+
+if (!function_exists('lm_github_filter_changelog_commits')) {
+    /**
+     * Scope a `compare` commit list to commits that touched `$selectors`.
+     *
+     * Intersects `$commits` (`last_sha..headSha`) by SHA with `$selectorCommits`
+     * returned for `$selectors`, keeping the order of `$commits`.
+     *
+     * Fallbacks:
+     * - Empty `$selectors`: returns `$commits` unchanged (whole-repository tier).
+     * - Empty intersection while `$matchedFiles` is non-empty (e.g. GitHub path
+     *   history simplification on merge/rename or transient path-query miss):
+     *   falls back to `$commits` so a release with matched files keeps commits.
+     * - Empty intersection and empty `$matchedFiles`: returns `array()` so
+     *   commits from sibling monorepo projects never appear in this changelog.
+     *
+     * @param array $commits
+     * @param array $selectors
+     * @param array $selectorCommits
+     * @param array $matchedFiles
+     * @return array
+     */
+    function lm_github_filter_changelog_commits(array $commits, array $selectors, array $selectorCommits, array $matchedFiles = array())
+    {
+        $hasSelector = false;
+        foreach ($selectors as $selector) {
+            if (trim(str_replace('\\', '/', (string) $selector), '/') !== '') {
+                $hasSelector = true;
+                break;
+            }
+        }
+        if (!$hasSelector) {
+            return $commits;
+        }
+        if (empty($commits)) {
+            return array();
+        }
+
+        $allowed = array();
+        foreach ($selectorCommits as $item) {
+            $sha = is_array($item) ? (string) ($item['sha'] ?? '') : (string) $item;
+            $sha = strtolower(trim($sha));
+            if ($sha !== '') {
+                $allowed[$sha] = true;
+            }
+        }
+
+        $kept = array();
+        $seen = array();
+        foreach ($commits as $commit) {
+            $sha = strtolower(trim((string) ($commit['sha'] ?? '')));
+            if ($sha !== '' && isset($allowed[$sha]) && !isset($seen[$sha])) {
+                $seen[$sha] = true;
+                $kept[] = $commit;
+            }
+        }
+
+        if (!empty($kept)) {
+            return $kept;
+        }
+
+        if (!empty($matchedFiles)) {
+            return $commits;
+        }
+
+        return array();
+    }
+}
+
+if (!function_exists('lm_github_commits_for_selectors')) {
+    /**
+     * Query `/repos/{owner}/{repo}/commits?sha={ref}&path={selector}` across a
+     * bounded set of collapsed selector paths and merge unique commits.
+     *
+     * @param string $owner
+     * @param string $repo
+     * @param string $ref
+     * @param array  $selectors
+     * @param string $token
+     * @param int    $limit
+     * @param array  $options
+     * @param array  $matchedFiles
+     * @return array{ok:bool,error:string,commits:array,all_commits:array,queries:int,paths:array}
+     */
+    function lm_github_commits_for_selectors($owner, $repo, $ref, array $selectors, $token = '', $limit = 30, array $options = array(), array $matchedFiles = array())
+    {
+        $maxQueries = isset($options['max_queries']) ? max(1, (int) $options['max_queries']) : 5;
+        $reqBase = $options;
+        unset($reqBase['max_queries'], $reqBase['path']);
+
+        $paths = lm_github_selector_commit_paths($selectors, $matchedFiles, $maxQueries);
+        if (empty($paths)) {
+            return array(
+                'ok' => true,
+                'error' => '',
+                'commits' => array(),
+                'all_commits' => array(),
+                'queries' => 0,
+                'paths' => array(),
+            );
+        }
+
+        $perPage = max(1, min(100, (int) $limit));
+        $bySha = array();
+        $order = 0;
+        $anyOk = false;
+        $lastError = '';
+        $queries = 0;
+
+        foreach ($paths as $selectorPath) {
+            $queries++;
+            $res = lm_github_recent_commits(
+                $owner,
+                $repo,
+                $ref,
+                $token,
+                $perPage,
+                array_merge($reqBase, array('path' => $selectorPath))
+            );
+
+            if (!$res['ok']) {
+                $lastError = (string) $res['error'];
+                if (stripos($lastError, 'rate limit') !== false || strpos($lastError, '(401)') !== false || strpos($lastError, '(403)') !== false) {
+                    break;
+                }
+                continue;
+            }
+
+            $anyOk = true;
+            foreach ($res['commits'] as $commit) {
+                $sha = isset($commit['sha']) ? strtolower(trim((string) $commit['sha'])) : '';
+                if ($sha === '') {
+                    continue;
+                }
+                if (!isset($bySha[$sha])) {
+                    $bySha[$sha] = array(
+                        'commit' => $commit,
+                        'ts' => isset($commit['date']) && $commit['date'] !== '' ? (int) @strtotime((string) $commit['date']) : 0,
+                        'idx' => $order++,
+                    );
+                }
+            }
+        }
+
+        if (!$anyOk) {
+            return array(
+                'ok' => false,
+                'error' => $lastError,
+                'commits' => array(),
+                'all_commits' => array(),
+                'queries' => $queries,
+                'paths' => $paths,
+            );
+        }
+
+        $entries = array_values($bySha);
+        if (count($paths) > 1 && count($entries) > 1) {
+            usort($entries, function ($a, $b) {
+                if ($a['ts'] !== $b['ts']) {
+                    return $b['ts'] - $a['ts'];
+                }
+                return $a['idx'] - $b['idx'];
+            });
+        }
+
+        $allCommits = array();
+        foreach ($entries as $entry) {
+            $allCommits[] = $entry['commit'];
+        }
+        $commits = ($limit > 0 && count($allCommits) > $limit)
+            ? array_slice($allCommits, 0, (int) $limit)
+            : $allCommits;
+
+        return array(
+            'ok' => true,
+            'error' => '',
+            'commits' => $commits,
+            'all_commits' => $allCommits,
+            'queries' => $queries,
+            'paths' => $paths,
+        );
+    }
+}
+
+if (!function_exists('lm_github_collect_changes')) {
+    /**
+     * Resolve changelog `$commits` and `$files` for preview and pull, filtering
+     * both to the tier's `$selectors` in a monorepo with clean fallbacks when
+     * `$selectors` is empty or when a selector commit query yields no match
+     * despite `$files` matching.
+     *
+     * @param string $owner
+     * @param string $repo
+     * @param string $lastSha
+     * @param string $headRef
+     * @param array  $selectors
+     * @param string $token
+     * @param array  $options
+     * @return array{commits:array,files:array,compared:bool}
+     */
+    function lm_github_collect_changes($owner, $repo, $lastSha, $headRef, array $selectors, $token = '', array $options = array())
+    {
+        $commits = array();
+        $files = array();
+        $compared = false;
+
+        if ($lastSha !== '' && $lastSha !== $headRef) {
+            $compare = lm_github_compare($owner, $repo, $lastSha, $headRef, $token, $options);
+            if ($compare['ok']) {
+                $compared = true;
+                $commits = $compare['commits'];
+                $files = $compare['files'];
+            }
+        }
+
+        // The changelog must describe this project's package, not the whole
+        // monorepo (see lm_github_filter_changelog_files).
+        if (!empty($selectors) && !empty($files)) {
+            $files = lm_github_filter_changelog_files($files, $selectors);
+        }
+
+        if ($compared) {
+            if (!empty($selectors) && !empty($commits)) {
+                $scoped = lm_github_commits_for_selectors(
+                    $owner,
+                    $repo,
+                    $headRef,
+                    $selectors,
+                    $token,
+                    100,
+                    $options,
+                    $files
+                );
+                $selectorCommits = isset($scoped['all_commits']) ? $scoped['all_commits'] : $scoped['commits'];
+                $commits = lm_github_filter_changelog_commits($commits, $selectors, $selectorCommits, $files);
+            }
+
+            if (empty($commits) && (empty($selectors) || !empty($files))) {
+                if (empty($selectors)) {
+                    $recent = lm_github_recent_commits($owner, $repo, $headRef, $token, 15, $options);
+                    if ($recent['ok']) {
+                        $commits = $recent['commits'];
+                    }
+                } else {
+                    $scopedRecent = lm_github_commits_for_selectors($owner, $repo, $headRef, $selectors, $token, 15, $options, $files);
+                    if ($scopedRecent['ok'] && !empty($scopedRecent['commits'])) {
+                        $commits = $scopedRecent['commits'];
+                    } else {
+                        $fallbackRecent = lm_github_recent_commits($owner, $repo, $headRef, $token, 15, $options);
+                        if ($fallbackRecent['ok']) {
+                            $commits = $fallbackRecent['commits'];
+                        }
+                    }
+                }
+            }
+        } else {
+            if (empty($selectors)) {
+                $recent = lm_github_recent_commits($owner, $repo, $headRef, $token, 15, $options);
+                if ($recent['ok']) {
+                    $commits = $recent['commits'];
+                }
+            } else {
+                $scoped = lm_github_commits_for_selectors($owner, $repo, $headRef, $selectors, $token, 15, $options);
+                if ($scoped['ok']) {
+                    $commits = $scoped['commits'];
+                }
+            }
+        }
+
+        return array(
+            'commits' => $commits,
+            'files' => $files,
+            'compared' => $compared,
+        );
     }
 }
 
@@ -2233,8 +2622,14 @@ if (!function_exists('lm_github_preview')) {
         // "Up to date" only when the commit AND the ticked folders match the
         // last pull — changing the selection republishes the package.
         $previewSelectors = $config['includes'];
-        if (isset($options['paths']) && is_array($options['paths'])) {
-            $previewSelectors = $options['paths'];
+        if (isset($options['paths'])) {
+            $previewSelectors = is_array($options['paths'])
+                ? $options['paths']
+                : preg_split('/[\r\n,]+/', (string) $options['paths']);
+        } elseif (array_key_exists('includes', $options) && $options['includes'] !== null) {
+            $previewSelectors = is_array($options['includes'])
+                ? $options['includes']
+                : array($options['includes']);
         }
         $previewClean = array();
         foreach ((array) $previewSelectors as $selector) {
@@ -2249,31 +2644,28 @@ if (!function_exists('lm_github_preview')) {
         $previewSignature = empty($previewClean) ? '' : json_encode($previewClean, JSON_UNESCAPED_SLASHES);
         $previewLast = lm_github_signature((string) ($tier['github_pulled_includes'] ?? ''));
 
+        $headSha = (string) ($head['commit']['sha'] ?? '');
+        $compareRef = $headSha !== '' ? $headSha : $branch;
+
         $preview['up_to_date'] = ($config['last_sha'] !== ''
-            && $config['last_sha'] === $head['commit']['sha']
+            && $config['last_sha'] === $headSha
             && $previewLast === $previewSignature);
         $preview['selection'] = $previewClean;
         $preview['selection_changed'] = ($config['last_sha'] !== ''
-            && $config['last_sha'] === $head['commit']['sha']
+            && $config['last_sha'] === $headSha
             && $previewLast !== $previewSignature);
 
-        $commits = array();
-        $files = array();
-
-        if ($config['last_sha'] !== '' && $config['last_sha'] !== $head['commit']['sha']) {
-            $compare = lm_github_compare($config['owner'], $config['repo'], $config['last_sha'], $branch, $config['token'], $cache);
-            if ($compare['ok']) {
-                $commits = $compare['commits'];
-                $files = $compare['files'];
-            }
-        }
-
-        if (empty($commits)) {
-            $recent = lm_github_recent_commits($config['owner'], $config['repo'], $branch, $config['token'], 15, $cache);
-            if ($recent['ok']) {
-                $commits = $recent['commits'];
-            }
-        }
+        $changes = lm_github_collect_changes(
+            $config['owner'],
+            $config['repo'],
+            $config['last_sha'],
+            $compareRef,
+            $previewClean,
+            $config['token'],
+            $cache
+        );
+        $commits = $changes['commits'];
+        $files = $changes['files'];
 
         $latestLocal = lm_latest_update_for_tier($pdo, (int) $tier['id'], false);
         $preview['previous_version'] = $latestLocal ? $latestLocal['version_number'] : '';
@@ -2488,28 +2880,17 @@ if (!function_exists('lm_github_pull')) {
             return $result;
         }
 
-        $commits = array();
-        $files = array();
-
-        if ($config['last_sha'] !== '') {
-            $compare = lm_github_compare($config['owner'], $config['repo'], $config['last_sha'], $headSha, $config['token']);
-            if ($compare['ok']) {
-                $commits = $compare['commits'];
-                $files = $compare['files'];
-            }
-        }
-        if (empty($commits)) {
-            $recent = lm_github_recent_commits($config['owner'], $config['repo'], $ref, $config['token'], 15);
-            if ($recent['ok']) {
-                $commits = $recent['commits'];
-            }
-        }
-
-        // The changelog must describe this project's package, not the whole
-        // monorepo (see lm_github_filter_changelog_files).
-        if (!empty($selectors) && !empty($files)) {
-            $files = lm_github_filter_changelog_files($files, $selectors);
-        }
+        $compareRef = $headSha !== '' ? $headSha : $ref;
+        $changes = lm_github_collect_changes(
+            $config['owner'],
+            $config['repo'],
+            $config['last_sha'],
+            $compareRef,
+            $selectors,
+            $config['token']
+        );
+        $commits = $changes['commits'];
+        $files = $changes['files'];
 
         $latestLocal = lm_latest_update_for_tier($pdo, (int) $tier['id'], false);
         $result['previous_version'] = $latestLocal ? $latestLocal['version_number'] : '';

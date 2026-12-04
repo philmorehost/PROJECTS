@@ -406,7 +406,7 @@ if ($action === 'test') {
 if ($action === 'preview') {
     $previewPaths = isset($_POST['paths'])
         ? (is_array($_POST['paths']) ? $_POST['paths'] : array())
-        : null;
+        : (isset($_POST['selection_cleared']) ? array() : null);
 
     // Stored selectors for this project (the preview may target another repo,
     // but the saved folder selection still belongs to the tier).
