@@ -1694,6 +1694,13 @@ if (!function_exists('bc_adm_foot')) {
     if (!mainEl || !sideEl || !window.history || typeof window.history.pushState !== 'function' || typeof window.DOMParser !== 'function') {
         return;
     }
+    try {
+        if (window.location && window.location.search && window.location.search.indexOf('_unlocked=') !== -1 && typeof window.history.replaceState === 'function') {
+            var cleanU = new URL(window.location.href);
+            cleanU.searchParams.delete('_unlocked');
+            window.history.replaceState(null, '', cleanU.pathname + cleanU.search + cleanU.hash);
+        }
+    } catch (e) {}
 
     var areaDir = window.location.pathname.replace(/\/[^\/]*$/, '/');
     var areaPrefix = areaDir;
