@@ -537,16 +537,23 @@ if (!function_exists('lm_github_forbidden_error')) {
             || stripos($message, 'abuse') !== false;
 
         if ($rateLimited) {
+            // GitHub's own sentence already ends in a full stop more often than
+            // not, and "…213.194.. It resets" reads like a bug. Trim it, then
+            // add exactly one terminator of our own.
+            $detail = trim($message);
+            $detail = rtrim($detail, '. ') ;
+            $detail = $detail !== '' ? ': ' . $detail . '.' : '.';
+
             $when = $reset > time()
                 ? ' It resets at ' . gmdate('H:i', $reset) . ' UTC (' . max(1, (int) ceil(($reset - time()) / 60)) . ' min from now).'
                 : '';
 
             return array(
-                'error' => 'GitHub rate limit reached (403)'
-                    . ($message !== '' ? ': ' . $message : '') . '.' . $when
+                'error' => 'GitHub rate limit reached (403)' . $detail . $when
                     . ($tokenUsed
                         ? ' A token is saved but GitHub is counting an anonymous request — clear it in Settings and save it again.'
-                        : ' No token is saved. Add one in Settings → GitHub token: GitHub allows 60 anonymous requests an hour per address.'),
+                        : ' No token is saved. Add one in Settings → GitHub token: GitHub allows 60 anonymous requests an hour per address,'
+                            . ' and that hour is shared by everyone using this install.'),
                 'hints' => array(),
                 'rate_limited' => true,
                 'remaining' => $remaining,
@@ -582,13 +589,192 @@ if (!function_exists('lm_github_forbidden_error')) {
     }
 }
 
+if (!function_exists('lm_github_cache_dir')) {
+    /**
+     * Where short-lived GitHub responses are kept.
+     *
+     * @return string
+     */
+    function lm_github_cache_dir()
+    {
+        return lm_storage_dir() . DIRECTORY_SEPARATOR . 'cache';
+    }
+}
+
+if (!function_exists('lm_github_cache_get')) {
+    /**
+     * Read a cached GitHub response.
+     *
+     * The anonymous quota is 60 requests an hour *per IP*, shared by every
+     * operator using this install. The picker asks for a preview on every
+     * folder tick and each preview costs 2-4 requests, so without a cache a
+     * single browsing session can exhaust the hour and leave the pull — the
+     * thing the operator actually needs — unable to start.
+     *
+     * @param string $key
+     * @param int    $ttl Seconds the entry stays fresh
+     * @return array|null
+     */
+    function lm_github_cache_get($key, $ttl)
+    {
+        $ttl = (int) $ttl;
+        if ($ttl <= 0) {
+            return null;
+        }
+
+        $file = lm_github_cache_dir() . DIRECTORY_SEPARATOR . 'gh-' . sha1((string) $key) . '.json';
+        if (!is_file($file)) {
+            return null;
+        }
+        if ((time() - (int) @filemtime($file)) >= $ttl) {
+            return null;
+        }
+
+        $raw = @file_get_contents($file);
+        if (!is_string($raw) || $raw === '') {
+            return null;
+        }
+
+        $decoded = json_decode($raw, true);
+        return is_array($decoded) ? $decoded : null;
+    }
+}
+
+if (!function_exists('lm_github_cache_put')) {
+    /**
+     * Store a GitHub response for a short while.
+     *
+     * @param string $key
+     * @param array  $value
+     * @return void
+     */
+    function lm_github_cache_put($key, array $value)
+    {
+        $dir = lm_github_cache_dir();
+        if (!lm_ensure_dir($dir, 0700)) {
+            return;
+        }
+
+        // Sweep anything well past the longest TTL in use, so the folder cannot
+        // grow forever on an install that never exhausts its quota and never
+        // pulls. Cheap: one glob, and only once per write.
+        lm_github_cache_forget(86400);
+
+        $file = $dir . DIRECTORY_SEPARATOR . 'gh-' . sha1((string) $key) . '.json';
+        if (@file_put_contents($file, json_encode($value)) !== false) {
+            @chmod($file, 0600);
+        }
+    }
+}
+
+if (!function_exists('lm_github_cache_forget')) {
+    /**
+     * Drop every cached GitHub response.
+     *
+     * Used after a pull publishes: everything the preview knows about the
+     * branch is now stale, and a pull should never be served from cache.
+     *
+     * @return int Number of entries removed
+     */
+    function lm_github_cache_forget($olderThan = 0)
+    {
+        $dir = lm_github_cache_dir();
+        if (!is_dir($dir)) {
+            return 0;
+        }
+
+        $olderThan = (int) $olderThan;
+        $cutoff = $olderThan > 0 ? time() - $olderThan : 0;
+
+        $removed = 0;
+        foreach ((array) @glob($dir . DIRECTORY_SEPARATOR . 'gh-*.json') as $file) {
+            if (!is_string($file)) {
+                continue;
+            }
+            // With an age given, only drop what has certainly expired. Without
+            // one, drop everything — what a pull and a quota reset want.
+            if ($cutoff > 0 && (int) @filemtime($file) > $cutoff) {
+                continue;
+            }
+            if (@unlink($file)) {
+                $removed++;
+            }
+        }
+        return $removed;
+    }
+}
+
+if (!function_exists('lm_github_quota_report')) {
+    /**
+     * What is left of the GitHub quota, from the last response we saw.
+     *
+     * GitHub sends x-ratelimit-* on every reply, so this costs nothing to
+     * record and lets the console warn before the operator hits the wall
+     * instead of after a pull has already failed.
+     *
+     * @return array{remaining:int|null,limit:int|null,reset:int,recorded_at:int,authenticated:bool}
+     */
+    function lm_github_quota_report()
+    {
+        $stored = lm_setting('github_quota', array());
+        if (!is_array($stored)) {
+            $stored = array();
+        }
+
+        return array(
+            'remaining' => isset($stored['remaining']) ? (int) $stored['remaining'] : null,
+            'limit' => isset($stored['limit']) ? (int) $stored['limit'] : null,
+            'reset' => isset($stored['reset']) ? (int) $stored['reset'] : 0,
+            'recorded_at' => isset($stored['recorded_at']) ? (int) $stored['recorded_at'] : 0,
+            'authenticated' => !empty($stored['authenticated']),
+        );
+    }
+}
+
+if (!function_exists('lm_github_quota_record')) {
+    /**
+     * Remember the quota GitHub reported on a response.
+     *
+     * Only writes when something changed, so a long pull does not rewrite
+     * settings.json on every API call.
+     *
+     * @param array $headers Lower-cased response headers
+     * @param bool  $tokenUsed
+     * @return void
+     */
+    function lm_github_quota_record(array $headers, $tokenUsed)
+    {
+        if (!isset($headers['x-ratelimit-remaining'])) {
+            return;
+        }
+
+        $fresh = array(
+            'remaining' => (int) $headers['x-ratelimit-remaining'],
+            'limit' => isset($headers['x-ratelimit-limit']) ? (int) $headers['x-ratelimit-limit'] : null,
+            'reset' => isset($headers['x-ratelimit-reset']) ? (int) $headers['x-ratelimit-reset'] : 0,
+            'recorded_at' => time(),
+            'authenticated' => (bool) $tokenUsed,
+        );
+
+        $current = lm_github_quota_report();
+        if ($current['remaining'] === $fresh['remaining']
+            && $current['limit'] === $fresh['limit']
+            && $current['reset'] === $fresh['reset']
+            && $current['authenticated'] === $fresh['authenticated']) {
+            return;
+        }
+
+        lm_update_setting(array('github_quota' => $fresh));
+    }
+}
+
 if (!function_exists('lm_github_request')) {
     /**
      * Perform a GitHub REST API request.
      *
      * @param string $path  e.g. "/repos/owner/repo/commits"
      * @param string $token
-     * @param array  $options method, body, accept
+     * @param array  $options method, body, accept, cache (seconds), no_cache
      * @return array{ok:bool,status:int,data:mixed,error:string,headers:array,rate_limit:array}
      */
     function lm_github_request($path, $token = '', array $options = array())
@@ -604,6 +790,7 @@ if (!function_exists('lm_github_request')) {
             'ref_missing' => false,
             'headers' => array(),
             'rate_limit' => array('remaining' => null, 'limit' => null),
+            'cached' => false,
         );
 
         if (!lm_github_available()) {
@@ -615,6 +802,30 @@ if (!function_exists('lm_github_request')) {
         $method = strtoupper($options['method'] ?? 'GET');
         $accept = $options['accept'] ?? 'application/vnd.github+json';
 
+        /*
+         * Cache only idempotent reads, and only when the caller opted in with a
+         * positive TTL. The pull never opts in: it must see the branch as it is
+         * now. The picker does, because it re-reads the same two or three
+         * endpoints on every tick.
+         */
+        $cacheTtl = isset($options['cache']) ? (int) $options['cache'] : 0;
+        $cacheKey = '';
+        if ($method === 'GET' && $cacheTtl > 0 && empty($options['no_cache'])) {
+            $cacheKey = $path . '|' . $accept . '|' . sha1((string) trim($token));
+            $cached = lm_github_cache_get($cacheKey, $cacheTtl);
+            if (is_array($cached) && array_key_exists('data', $cached)) {
+                $out['ok'] = true;
+                $out['status'] = (int) ($cached['status'] ?? 200);
+                $out['data'] = $cached['data'];
+                $out['headers'] = is_array($cached['headers'] ?? null) ? $cached['headers'] : array();
+                $out['rate_limit'] = array(
+                    'remaining' => isset($out['headers']['x-ratelimit-remaining']) ? (int) $out['headers']['x-ratelimit-remaining'] : null,
+                    'limit' => isset($out['headers']['x-ratelimit-limit']) ? (int) $out['headers']['x-ratelimit-limit'] : null,
+                );
+                $out['cached'] = true;
+                return $out;
+            }
+        }
         $headers = array(
             'Accept: ' . $accept,
             'User-Agent: Philmore-License-Manager/' . LM_VERSION,
@@ -679,6 +890,19 @@ if (!function_exists('lm_github_request')) {
 
         if ($out['status'] >= 200 && $out['status'] < 300) {
             $out['ok'] = true;
+
+            // Track the budget on every successful call, so the console can
+            // warn before the quota runs out rather than after a pull fails.
+            lm_github_quota_record($responseHeaders, trim((string) $token) !== '');
+
+            if ($cacheKey !== '' && isset($out['data'])) {
+                lm_github_cache_put($cacheKey, array(
+                    'status' => $out['status'],
+                    'data' => $out['data'],
+                    'headers' => $responseHeaders,
+                ));
+            }
+
             return $out;
         }
 
@@ -696,6 +920,13 @@ if (!function_exists('lm_github_request')) {
 
             case 403:
                 $verdict = lm_github_forbidden_error($responseHeaders, $message, trim((string) $token) !== '');
+
+                if (!empty($verdict['rate_limited'])) {
+                    // Every cached entry was fetched inside the window that just
+                    // ran out; serving them after the reset would hide a change.
+                    lm_github_cache_forget();
+                    lm_github_quota_record($responseHeaders, trim((string) $token) !== '');
+                }
                 $out['error'] = $verdict['error'];
                 $out['hints'] = $verdict['hints'];
                 $out['rate_limited'] = $verdict['rate_limited'];
@@ -835,7 +1066,7 @@ if (!function_exists('lm_github_branch_check')) {
      * @param string $token
      * @return array{ok:bool,head:array|null,branch:string,error:string,missing:bool,branches:array,suggested:string}
      */
-    function lm_github_branch_check($owner, $repo, $branch, $token = '')
+    function lm_github_branch_check($owner, $repo, $branch, $token = '', array $options = array())
     {
         $out = array(
             'ok' => false,
@@ -847,7 +1078,7 @@ if (!function_exists('lm_github_branch_check')) {
             'suggested' => '',
         );
 
-        $head = lm_github_branch_head($owner, $repo, $branch, $token);
+        $head = lm_github_branch_head($owner, $repo, $branch, $token, $options);
         if ($head['ok']) {
             $out['ok'] = true;
             $out['head'] = $head['commit'];
@@ -908,9 +1139,9 @@ if (!function_exists('lm_github_repo_info')) {
      * @param string $token
      * @return array{ok:bool,error:string,data:array|null}
      */
-    function lm_github_repo_info($owner, $repo, $token = '')
+    function lm_github_repo_info($owner, $repo, $token = '', array $options = array())
     {
-        $res = lm_github_request('/repos/' . rawurlencode($owner) . '/' . rawurlencode($repo), $token);
+        $res = lm_github_request('/repos/' . rawurlencode($owner) . '/' . rawurlencode($repo), $token, $options);
         return array('ok' => $res['ok'], 'error' => $res['error'], 'data' => is_array($res['data']) ? $res['data'] : null);
     }
 }
@@ -959,10 +1190,10 @@ if (!function_exists('lm_github_branch_head')) {
      * @param string $token
      * @return array{ok:bool,error:string,commit:array|null,data:array|null}
      */
-    function lm_github_branch_head($owner, $repo, $branch, $token = '')
+    function lm_github_branch_head($owner, $repo, $branch, $token = '', array $options = array())
     {
         $path = '/repos/' . rawurlencode($owner) . '/' . rawurlencode($repo) . '/commits/' . rawurlencode($branch);
-        $res = lm_github_request($path, $token);
+        $res = lm_github_request($path, $token, $options);
 
         if (!$res['ok'] || !is_array($res['data'])) {
             return array(
@@ -994,7 +1225,7 @@ if (!function_exists('lm_github_recent_commits')) {
      * @param int    $limit
      * @return array{ok:bool,error:string,commits:array}
      */
-    function lm_github_recent_commits($owner, $repo, $branch, $token = '', $limit = 15)
+    function lm_github_recent_commits($owner, $repo, $branch, $token = '', $limit = 15, array $options = array())
     {
         $limit = max(1, min(100, (int) $limit));
         $path = '/repos/' . rawurlencode($owner) . '/' . rawurlencode($repo) . '/commits?sha=' . rawurlencode($branch) . '&per_page=' . $limit;
@@ -1026,7 +1257,7 @@ if (!function_exists('lm_github_compare')) {
      * @param string $token
      * @return array{ok:bool,error:string,commits:array,files:array,ahead_by:int}
      */
-    function lm_github_compare($owner, $repo, $base, $head, $token = '')
+    function lm_github_compare($owner, $repo, $base, $head, $token = '', array $options = array())
     {
         $path = '/repos/' . rawurlencode($owner) . '/' . rawurlencode($repo) . '/compare/'
             . rawurlencode($base) . '...' . rawurlencode($head);
@@ -1267,7 +1498,7 @@ if (!function_exists('lm_github_tree')) {
      * @param int    $limit  Max entries per top-level folder
      * @return array{ok:bool,error:string,files:array,dirs:array,truncated:bool,sha:string,total:int,elided:int}
      */
-    function lm_github_tree($owner, $repo, $ref, $token = '', $limit = 8000)
+    function lm_github_tree($owner, $repo, $ref, $token = '', $limit = 8000, array $options = array())
     {
         $out = array(
             'ok' => false,
@@ -1289,7 +1520,14 @@ if (!function_exists('lm_github_tree')) {
 
         $path = '/repos/' . rawurlencode($owner) . '/' . rawurlencode($repo)
             . '/git/trees/' . rawurlencode($ref) . '?recursive=1';
-        $res = lm_github_request($path, $token);
+        /*
+         * The tree is by far the most expensive read: one request that returns
+         * a megabyte for this repository, and the browser asks for it every
+         * time "Load files" is pressed. `$ref` is a commit SHA, so an answer is
+         * immutable — caching it by SHA cannot go stale, unlike caching by
+         * branch name. The pull passes no TTL and so always re-reads.
+         */
+        $res = lm_github_request($path, $token, $options);
 
         if (!$res['ok'] || !is_array($res['data']) || !isset($res['data']['tree'])) {
             $out['error'] = $res['error'] !== '' ? $res['error'] : 'Could not read the repository file list.';
@@ -1951,7 +2189,21 @@ if (!function_exists('lm_github_preview')) {
             return $preview;
         }
 
-        $info = lm_github_repo_info($config['owner'], $config['repo'], $config['token']);
+        /*
+         * These reads are cached, and that is the point.
+         *
+         * A preview costs 2-4 API requests and the console asks for one on every
+         * folder tick, so without a cache a few seconds of ticking spends the
+         * anonymous hour (60 requests, shared by the whole server IP) and the
+         * *pull* then cannot start. The pull itself never caches anything.
+         *
+         * 30 s is short enough that a commit pushed a moment ago still appears
+         * on the next tick after the window, and long enough that clicking
+         * around a 94-folder tree costs a handful of requests, not hundreds.
+         */
+        $cache = array('cache' => 30);
+
+        $info = lm_github_repo_info($config['owner'], $config['repo'], $config['token'], $cache);
         if (!$info['ok']) {
             $preview['error'] = $info['error'];
             return $preview;
@@ -1963,7 +2215,7 @@ if (!function_exists('lm_github_preview')) {
         // A saved branch can be deleted between pulls (a temporary arena/…
         // branch goes away when the work is merged). Say that, instead of
         // passing GitHub's "No commit found for SHA" straight through.
-        $check = lm_github_branch_check($config['owner'], $config['repo'], $branch, $config['token']);
+        $check = lm_github_branch_check($config['owner'], $config['repo'], $branch, $config['token'], $cache);
         if (!$check['ok']) {
             $preview['error'] = $check['error'];
             $preview['branch_missing'] = !empty($check['missing']);
@@ -2009,7 +2261,7 @@ if (!function_exists('lm_github_preview')) {
         $files = array();
 
         if ($config['last_sha'] !== '' && $config['last_sha'] !== $head['commit']['sha']) {
-            $compare = lm_github_compare($config['owner'], $config['repo'], $config['last_sha'], $branch, $config['token']);
+            $compare = lm_github_compare($config['owner'], $config['repo'], $config['last_sha'], $branch, $config['token'], $cache);
             if ($compare['ok']) {
                 $commits = $compare['commits'];
                 $files = $compare['files'];
@@ -2017,7 +2269,7 @@ if (!function_exists('lm_github_preview')) {
         }
 
         if (empty($commits)) {
-            $recent = lm_github_recent_commits($config['owner'], $config['repo'], $branch, $config['token'], 15);
+            $recent = lm_github_recent_commits($config['owner'], $config['repo'], $branch, $config['token'], 15, $cache);
             if ($recent['ok']) {
                 $commits = $recent['commits'];
             }
@@ -2309,7 +2561,18 @@ if (!function_exists('lm_github_pull')) {
             $tree = lm_github_tree($config['owner'], $config['repo'], $headSha, $config['token']);
 
             if (!$tree['ok']) {
-                $result['message'] = 'Could not read the repository file list: ' . $tree['error'];
+                /*
+                 * A pull is where an exhausted quota hurts most: the branch was
+                 * read a moment ago and the package could not be described. Say
+                 * what fixes it and what was NOT done, so nobody waits for a
+                 * release that was never published.
+                 */
+                $result['rate_limited'] = !empty($tree['rate_limited']);
+                $result['message'] = $result['rate_limited']
+                    ? 'GitHub stopped the pull before it packaged anything: the API quota for this server is used up. '
+                        . 'Nothing was published and no version was created. '
+                        . $tree['error']
+                    : 'Could not read the repository file list: ' . $tree['error'];
                 return $result;
             }
 
@@ -2516,6 +2779,16 @@ if (!function_exists('lm_github_pull')) {
             $storedIncludes = null;
             if (!empty($selectors)) {
                 $storedIncludes = json_encode(array_values($selectors), JSON_UNESCAPED_SLASHES);
+            }
+
+            /*
+             * The branch just moved: every cached read is now describing the
+             * commit before this one. Drop them, so the console's next preview
+             * reflects the release that was just published instead of the state
+             * it cached while the pull was running.
+             */
+            if (function_exists('lm_github_cache_forget')) {
+                lm_github_cache_forget();
             }
 
             $pdo->prepare(
