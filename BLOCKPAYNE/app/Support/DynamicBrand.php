@@ -52,6 +52,28 @@ SVG;
     }
 
     /**
+     * Check whether a brand logo image is currently active (either custom uploaded or default seeded).
+     */
+    public static function hasLogo(): bool
+    {
+        $customLogo = trim(Settings::get('custom_logo_url', ''));
+        if ($customLogo !== '') {
+            return true;
+        }
+        $seeded = defined('BP_PUBLIC') ? BP_PUBLIC . '/assets/logo.png' : dirname(__DIR__, 2) . '/public/assets/logo.png';
+        return file_exists($seeded);
+    }
+
+    /**
+     * CSS class for the site title text next to the logo.
+     * When a logo image is active, hides the text title so the logo can expand cleanly.
+     */
+    public static function titleClass(): string
+    {
+        return self::hasLogo() ? 'bp-brand-title bp-sr-only' : 'bp-brand-title';
+    }
+
+    /**
      * Render inline HTML logo badge (uses custom logo URL if uploaded, otherwise dynamic First-Letter badge).
      */
     public static function renderLogoBadge(?string $siteTitle = null, string $sizeClass = 'bp-brand-badge'): string

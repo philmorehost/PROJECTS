@@ -204,6 +204,8 @@ $logoPath = defined('BP_PUBLIC') ? BP_PUBLIC . '/assets/logo.png' : dirname(__DI
 $check('Seeded logo file exists in public assets', file_exists($logoPath));
 $badgeHtml = \App\Support\DynamicBrand::renderLogoBadge('BlockPayne');
 $check('DynamicBrand renders logo image tag', str_contains($badgeHtml, '<img src=') && str_contains($badgeHtml, 'logo.png'));
+$check('DynamicBrand::hasLogo recognizes active logo', \App\Support\DynamicBrand::hasLogo() === true);
+$check('DynamicBrand::titleClass hides title text when logo active', \App\Support\DynamicBrand::titleClass() === 'bp-brand-title bp-sr-only');
 
 $btcLogo = \App\Support\Icons::cryptoLogo('BTC');
 $ethLogo = \App\Support\Icons::cryptoLogo('ETH');

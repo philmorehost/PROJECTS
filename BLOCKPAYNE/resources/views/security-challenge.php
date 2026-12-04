@@ -12,7 +12,7 @@ $account = $isLoginChallenge ? $pendingUser : $user;
 ob_start();
 ?>
 <header class="bp-topbar"><div class="bp-container bp-topbar-inner">
-  <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row"><?= DynamicBrand::renderLogoBadge(Settings::get('site_title')) ?><span><?= bp_e(Settings::get('site_title')) ?></span></a>
+  <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row bp-brand-has-logo" aria-label="<?= bp_e(Settings::get('site_title')) ?>"><?= DynamicBrand::renderLogoBadge(Settings::get('site_title')) ?><span class="<?= DynamicBrand::titleClass() ?>"><?= bp_e(Settings::get('site_title')) ?></span></a>
   <a href="<?= bp_e(bp_url($isLoginChallenge ? 'login' : 'dashboard')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">&larr; Back</a>
 </div></header>
 <main class="bp-container" style="max-width:450px;padding-top:45px;padding-bottom:64px;">
