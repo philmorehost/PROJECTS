@@ -168,6 +168,7 @@ final class DashboardManager
                 'kyc_status' => $isAdmin ? 'not_applicable' : KycService::status($userId),
             ],
             'referral'        => \App\Services\ReferralService::summary($userId),
+            'referrals'       => \App\Services\ReferralService::summary($userId),
             'pending_deletion'=> (($freshUser['status'] ?? '') === 'pending_deletion'),
             'deletion_requested_at' => (string) ($freshUser['deletion_requested_at'] ?? ''),
         ];

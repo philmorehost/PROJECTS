@@ -1068,6 +1068,28 @@
                 '<td class="bp-subtle" style="font-size:12px;">' + esc(rf.created_at) + '</td></tr>';
             }).join('');
         }
+
+        // Update social sharing URLs
+        if (state.referrals.link) {
+          const refEnc = encodeURIComponent(state.referrals.link);
+          const msgEnc = encodeURIComponent('Accept crypto payments with 0% platform custody on BlockPayne! Sign up with my link to claim $5.00 in welcome fee credits:');
+          const tw = document.getElementById('bp-ref-share-tw');
+          if (tw) tw.href = 'https://twitter.com/intent/tweet?text=' + msgEnc + '&url=' + refEnc;
+          const tg = document.getElementById('bp-ref-share-tg');
+          if (tg) tg.href = 'https://t.me/share/url?url=' + refEnc + '&text=' + msgEnc;
+          const wa = document.getElementById('bp-ref-share-wa');
+          if (wa) wa.href = 'https://api.whatsapp.com/send?text=' + msgEnc + '%20' + refEnc;
+          const li = document.getElementById('bp-ref-share-li');
+          if (li) li.href = 'https://www.linkedin.com/sharing/share-offsite/?url=' + refEnc;
+        }
+
+        // Cache ad banners in window scope and update preview
+        if (Array.isArray(state.referrals.ad_banners)) {
+          window.__bpAdBanners = state.referrals.ad_banners;
+          if (typeof window.__bpUpdateAdPreview === 'function') {
+            window.__bpUpdateAdPreview();
+          }
+        }
       }
 
       if (state.admin) {
@@ -1523,6 +1545,87 @@
           setTab('referral');
         });
         convertRefBtn.disabled = false;
+      });
+    }
+
+    // Interactive Website Ad & Banner Generator Controller
+    var activeAdIdx = 0;
+    var activeAdFmt = 'html';
+
+    function updateAdDisplay() {
+      var banners = window.__bpAdBanners || (state.referrals ? state.referrals.ad_banners : null) || [];
+      if (!banners.length) return;
+      var cur = banners[activeAdIdx] || banners[0];
+      var previewInner = document.getElementById('bp-ad-preview-inner');
+      if (previewInner) {
+        previewInner.innerHTML = cur.html || '';
+      }
+      var codeArea = document.getElementById('bp-ad-code-snippet');
+      if (codeArea) {
+        if (activeAdFmt === 'iframe') {
+          codeArea.value = cur.iframe || '';
+        } else if (activeAdFmt === 'script') {
+          codeArea.value = cur.script || '';
+        } else {
+          codeArea.value = cur.html || '';
+        }
+      }
+      var standalone = document.getElementById('bp-ad-standalone-link');
+      if (standalone && state.referrals) {
+        standalone.href = url('referral/ad?design=' + (activeAdIdx + 1) + '&ref=' + encodeURIComponent(state.referrals.code || ''));
+      }
+    }
+    window.__bpUpdateAdPreview = updateAdDisplay;
+
+    document.querySelectorAll('.bp-ad-design-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        document.querySelectorAll('.bp-ad-design-btn').forEach(function (b) {
+          b.classList.remove('bp-btn-primary');
+          b.classList.add('bp-btn-secondary');
+        });
+        btn.classList.remove('bp-btn-secondary');
+        btn.classList.add('bp-btn-primary');
+        activeAdIdx = parseInt(btn.getAttribute('data-ad-idx') || '0', 10);
+        updateAdDisplay();
+      });
+    });
+
+    document.querySelectorAll('.bp-ad-fmt-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        document.querySelectorAll('.bp-ad-fmt-btn').forEach(function (b) {
+          b.classList.remove('active');
+          b.style.fontWeight = 'normal';
+        });
+        btn.classList.add('active');
+        btn.style.fontWeight = '700';
+        activeAdFmt = btn.getAttribute('data-ad-fmt') || 'html';
+        updateAdDisplay();
+      });
+    });
+
+    var copyAdBtn = document.getElementById('bp-btn-copy-ad-code');
+    if (copyAdBtn) {
+      copyAdBtn.addEventListener('click', async function () {
+        var codeArea = document.getElementById('bp-ad-code-snippet');
+        if (codeArea && codeArea.value) {
+          await copyText(codeArea.value, 'Ad embed code');
+          var lbl = document.getElementById('bp-copy-ad-code-label');
+          if (lbl) {
+            var orig = lbl.textContent;
+            lbl.textContent = 'Copied to Clipboard!';
+            setTimeout(function () { lbl.textContent = orig; }, 2000);
+          }
+        }
+      });
+    }
+
+    var copyRefLinkBtn = document.getElementById('bp-btn-copy-ref-link');
+    if (copyRefLinkBtn) {
+      copyRefLinkBtn.addEventListener('click', async function () {
+        var refUrlInp = document.getElementById('bp-ref-url-inp');
+        if (refUrlInp && refUrlInp.value) {
+          await copyText(refUrlInp.value, 'Referral link');
+        }
       });
     }
     const reqDelBtn = document.getElementById('bp-btn-request-delete');

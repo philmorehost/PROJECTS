@@ -69,7 +69,7 @@ final class Guide
         'referral' => [
             'title' => 'Refer & Earn ($5 Dual Bonus Program)',
             'steps' => [
-                ['step' => 1, 'title' => 'Share Your Invite Link', 'desc' => 'Distribute your unique 8-character referral code or direct invite link to merchant peers.'],
+                ['step' => 1, 'title' => 'Share Link or Embed Ads', 'desc' => 'Distribute your 8-character invite URL or copy one of 4 high-converting banner ads for your site.'],
                 ['step' => 2, 'title' => 'Dual $5 Reward Credit', 'desc' => 'When your invited merchant completes security enrollment, both of you earn a $5.00 USD reward.'],
                 ['step' => 3, 'title' => 'One-Click Balance Boost', 'desc' => 'Convert accumulated referral rewards directly into prefund fee credits with zero deductions.'],
             ],

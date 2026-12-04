@@ -30,6 +30,10 @@ ob_start();
       </a>
       <nav class="bp-flex-gap" aria-label="Main Navigation">
         <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm">Pricing</a>
+        <a href="<?= bp_e(bp_url('referral')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm">
+          <?= Icons::svg('gift', 14) ?>
+          <span>Refer &amp; Earn</span>
+        </a>
         <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm bp-hide-xs">
           <?= Icons::svg('code', 15) ?>
           <span>API Docs</span>
@@ -370,6 +374,8 @@ ob_start();
           <a href="<?= bp_e(bp_url('api-docs')) ?>" style="color:#334155;font-weight:500;">API Documentation</a>
           <span style="color:#cbd5e1;">&middot;</span>
           <a href="<?= bp_e(bp_url('pricing')) ?>" style="color:#334155;font-weight:500;">Pricing</a>
+          <span style="color:#cbd5e1;">&middot;</span>
+          <a href="<?= bp_e(bp_url('referral')) ?>" style="color:#334155;font-weight:500;">Refer &amp; Earn</a>
           <span style="color:#cbd5e1;">&middot;</span>
           <a href="<?= bp_e(bp_url('login')) ?>" style="color:#334155;font-weight:500;">Merchant Login</a>
           <span style="color:#cbd5e1;">&middot;</span>

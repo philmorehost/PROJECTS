@@ -742,10 +742,33 @@ print(res["checkout_url"])</code></pre>
         <div style="margin-top:20px;">
           <label class="bp-label" style="font-weight:600;">Your Dedicated Referral URL</label>
           <div style="display:flex;gap:8px;">
-            <input id="bp-ref-url-inp" type="text" readonly class="bp-input bp-mono" value="<?= bp_e((string)($initialState['referrals']['link'] ?? '')) ?>" style="background:var(--bp-bg);">
-            <button type="button" class="bp-btn bp-btn-primary" data-copy-target="bp-ref-url-inp">
+        <div style="margin-top:20px;">
+          <div class="bp-row-between" style="margin-bottom:6px;">
+            <label class="bp-label" style="font-weight:600;margin:0;">Your Dedicated Referral URL</label>
+            <a href="<?= bp_e(bp_url('referral')) ?>" target="_blank" style="font-size:12.5px;color:var(--bp-accent);font-weight:600;text-decoration:underline;">View Referral Program Page &amp; System Diagram &rarr;</a>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="bp-ref-url-inp" type="text" readonly class="bp-input bp-mono" value="<?= bp_e((string)($initialState['referrals']['link'] ?? '')) ?>" style="background:var(--bp-bg);flex:1;min-width:240px;">
+            <button type="button" class="bp-btn bp-btn-primary" id="bp-btn-copy-ref-link" data-copy-target="bp-ref-url-inp">
               <?= Icons::svg('copy', 15) ?><span>Copy Referral Link</span>
             </button>
+          </div>
+          <!-- Quick Social Share Links -->
+          <?php $refUrlEncoded = rawurlencode((string)($initialState['referrals']['link'] ?? '')); $refShareMsg = rawurlencode('Accept crypto payments with 0% platform custody on BlockPayne! Sign up with my link to claim $5.00 in welcome fee credits:'); ?>
+          <div style="display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap;">
+            <span style="font-size:12px;color:var(--bp-muted);font-weight:600;">Share link:</span>
+            <a id="bp-ref-share-tw" href="https://twitter.com/intent/tweet?text=<?= $refShareMsg ?>&url=<?= $refUrlEncoded ?>" target="_blank" rel="noopener noreferrer" class="bp-btn bp-btn-secondary bp-btn-sm" style="font-size:12px;padding:3px 10px;">
+              <span>X / Twitter</span>
+            </a>
+            <a id="bp-ref-share-tg" href="https://t.me/share/url?url=<?= $refUrlEncoded ?>&text=<?= $refShareMsg ?>" target="_blank" rel="noopener noreferrer" class="bp-btn bp-btn-secondary bp-btn-sm" style="font-size:12px;padding:3px 10px;">
+              <span>Telegram</span>
+            </a>
+            <a id="bp-ref-share-wa" href="https://api.whatsapp.com/send?text=<?= $refShareMsg ?>%20<?= $refUrlEncoded ?>" target="_blank" rel="noopener noreferrer" class="bp-btn bp-btn-secondary bp-btn-sm" style="font-size:12px;padding:3px 10px;">
+              <span>WhatsApp</span>
+            </a>
+            <a id="bp-ref-share-li" href="https://www.linkedin.com/sharing/share-offsite/?url=<?= $refUrlEncoded ?>" target="_blank" rel="noopener noreferrer" class="bp-btn bp-btn-secondary bp-btn-sm" style="font-size:12px;padding:3px 10px;">
+              <span>LinkedIn</span>
+            </a>
           </div>
         </div>
       </div>
@@ -767,6 +790,55 @@ print(res["checkout_url"])</code></pre>
         <div class="bp-card-compact">
           <div class="bp-subtle" style="font-size:12px;">Converted to Fee Credit</div>
           <div class="bp-kpi-val" id="bp-ref-converted">$<?= bp_e((string)($initialState['referrals']['converted_usd'] ?? '0.00')) ?></div>
+        </div>
+      </div>
+
+      <!-- Website Promotional Ads & Embed Code Generator (4 Designs) -->
+      <div class="bp-card bp-mb-4">
+        <div class="bp-row-between bp-mb-3" style="flex-wrap:wrap;gap:10px;">
+          <div>
+            <div class="bp-badge bp-badge-info bp-mb-1">Embeddable Banners &amp; Widgets</div>
+            <h3 style="margin:4px 0 2px;font-size:18px;">Website Ad Banners &amp; Embed Code Generator</h3>
+            <p class="bp-muted" style="margin:0;font-size:13px;">Paste these 4 conversion-tested ad designs on your website, blog, or store. Any visitor who clicks and registers will automatically be attributed to your account, earning you $5.00!</p>
+          </div>
+        </div>
+
+        <?php $adDesigns = (array)($initialState['referrals']['ad_banners'] ?? \App\Services\ReferralService::adBanners((string)($initialState['referrals']['code'] ?? 'BLOCKPAYNE'))); ?>
+
+        <!-- Ad Design Selector Buttons -->
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;border-bottom:1px solid var(--bp-border);padding-bottom:12px;" role="tablist">
+          <?php foreach ($adDesigns as $idx => $ad): ?>
+            <button type="button" class="bp-btn bp-btn-sm <?= $idx === 0 ? 'bp-btn-primary' : 'bp-btn-secondary' ?> bp-ad-design-btn" data-ad-idx="<?= $idx ?>" style="font-size:12.5px;">
+              <span><?= bp_e((string)$ad['name']) ?></span>
+            </button>
+          <?php endforeach; ?>
+        </div>
+
+        <!-- Ad Preview Container -->
+        <div style="background:var(--bp-bg);border:1.5px dashed var(--bp-border);border-radius:14px;padding:24px 16px;display:flex;align-items:center;justify-content:center;min-height:160px;margin-bottom:18px;overflow-x:auto;" id="bp-ad-preview-wrap">
+          <div id="bp-ad-preview-inner" style="max-width:100%;display:flex;justify-content:center;">
+            <?= (string)($adDesigns[0]['html'] ?? '') ?>
+          </div>
+        </div>
+
+        <!-- Embed Code Format Tabs & Snippet Box -->
+        <div>
+          <div class="bp-row-between" style="margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="bp-btn bp-btn-sm bp-btn-secondary bp-ad-fmt-btn active" data-ad-fmt="html" style="font-size:12px;font-weight:700;">Responsive HTML</button>
+              <button type="button" class="bp-btn bp-btn-sm bp-btn-secondary bp-ad-fmt-btn" data-ad-fmt="iframe" style="font-size:12px;">iFrame Embed</button>
+              <button type="button" class="bp-btn bp-btn-sm bp-btn-secondary bp-ad-fmt-btn" data-ad-fmt="script" style="font-size:12px;">Drop-in Script</button>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <a id="bp-ad-standalone-link" href="<?= bp_e(bp_url('referral/ad?design=1&ref=' . rawurlencode((string)($initialState['referrals']['code'] ?? '')))) ?>" target="_blank" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:12px;">
+                <?= Icons::svg('maximize', 13) ?><span>Test Standalone</span>
+              </a>
+              <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" id="bp-btn-copy-ad-code">
+                <?= Icons::svg('copy', 13) ?><span id="bp-copy-ad-code-label">Copy Embed Code</span>
+              </button>
+            </div>
+          </div>
+          <textarea id="bp-ad-code-snippet" class="bp-textarea bp-mono" readonly rows="3" style="font-size:11.8px;background:var(--bp-surface);"><?= bp_e((string)($adDesigns[0]['html'] ?? '')) ?></textarea>
         </div>
       </div>
 

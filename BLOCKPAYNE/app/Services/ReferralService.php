@@ -187,6 +187,7 @@ final class ReferralService
                 'converted_usd'      => number_format((float) ($row['converted_reward'] ?? 0), 2, '.', ''),
                 'recent'             => $history,
                 'history'            => $history,
+                'ad_banners'         => self::adBanners($code),
             ];
         } catch (\Throwable) {
             return [
@@ -205,6 +206,7 @@ final class ReferralService
                 'converted_usd'     => '0.00',
                 'recent'            => [],
                 'history'           => [],
+                'ad_banners'        => self::adBanners($code),
             ];
         }
     }
@@ -270,5 +272,187 @@ final class ReferralService
         } catch (\Throwable $e) {
             return ['ok' => false, 'error' => 'Failed to convert referral rewards: ' . $e->getMessage()];
         }
+    }
+
+    /**
+     * Build the 4 promotional website banner & widget ad designs with embed codes.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function adBanners(string $referralCode, ?string $siteUrl = null): array
+    {
+        $code = trim($referralCode);
+        $baseUrl = rtrim($siteUrl ?? bp_url(''), '/');
+        $targetUrl = $baseUrl . '/register?ref=' . rawurlencode($code);
+        $logoUrl = $baseUrl . '/assets/logo.png';
+        $iconUrl = $baseUrl . '/assets/logo-icon.png';
+        $adEndpoint = $baseUrl . '/referral/ad';
+        $scriptUrl = $baseUrl . '/referral/ad.js';
+
+        // 1. Leaderboard 728x90 Banner
+        $html1 = '<div style="max-width:728px;width:100%;min-height:90px;background:linear-gradient(135deg,#0a1120 0%,#0f172a 100%);border:1.5px solid #c27848;border-radius:12px;padding:12px 18px;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;color:#f8fafc;box-shadow:0 8px 25px rgba(0,0,0,0.3);position:relative;overflow:hidden;">'
+            . '<a href="' . bp_e($targetUrl) . '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:flex;align-items:center;gap:14px;flex:1;min-width:0;">'
+            . '<img src="' . bp_e($logoUrl) . '" alt="BlockPayne" style="height:48px;width:auto;object-fit:contain;flex-shrink:0;">'
+            . '<div style="min-width:0;">'
+            . '<div style="font-size:15px;font-weight:800;color:#ffffff;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Accept Bitcoin &amp; Crypto on Your Website</div>'
+            . '<div style="font-size:12px;color:#94a3b8;margin-top:3px;display:flex;align-items:center;gap:8px;">'
+            . '<span style="color:#c27848;font-weight:700;">Zero Custody Risk</span> &bull; <span>1% Flat Fee</span> &bull; <span style="color:#34d399;font-weight:600;">$2 Welcome + $5 Bonus</span>'
+            . '</div></div></a>'
+            . '<a href="' . bp_e($targetUrl) . '" target="_blank" rel="noopener noreferrer" style="background:linear-gradient(135deg,#c27848 0%,#ab6537 100%);color:#ffffff;font-size:13px;font-weight:700;padding:9px 16px;border-radius:8px;text-decoration:none;white-space:nowrap;margin-left:12px;box-shadow:0 4px 12px rgba(194,120,72,0.35);display:inline-flex;align-items:center;gap:6px;">'
+            . '<span>Start Free</span> &rarr;</a></div>';
+
+        // 2. Medium Rectangle 300x250 Sidebar Card
+        $html2 = '<div style="max-width:300px;width:100%;min-height:250px;background:linear-gradient(180deg,#0b1325 0%,#0f172a 100%);border:1.5px solid rgba(194,120,72,0.4);border-radius:14px;padding:18px;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;color:#f8fafc;box-shadow:0 10px 30px rgba(0,0,0,0.35);text-align:center;display:flex;flex-direction:column;justify-content:space-between;">'
+            . '<div>'
+            . '<div style="display:flex;justify-content:center;margin-bottom:10px;">'
+            . '<img src="' . bp_e($logoUrl) . '" alt="BlockPayne" style="height:52px;width:auto;object-fit:contain;">'
+            . '</div>'
+            . '<div style="display:inline-block;background:rgba(194,120,72,0.15);border:1px solid rgba(194,120,72,0.4);color:#f59e0b;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;margin-bottom:8px;text-transform:uppercase;letter-spacing:0.04em;">Next-Gen Crypto Gateway</div>'
+            . '<div style="font-size:15.5px;font-weight:800;color:#ffffff;line-height:1.25;margin-bottom:10px;">Accept Crypto Straight to Your Wallet</div>'
+            . '<div style="font-size:12px;color:#cbd5e1;line-height:1.6;text-align:left;margin-bottom:14px;padding:8px 10px;background:rgba(255,255,255,0.04);border-radius:8px;">'
+            . '<div style="display:flex;gap:6px;align-items:center;"><span style="color:#34d399;font-weight:bold;">&check;</span> <span>Zero Platform Custody</span></div>'
+            . '<div style="display:flex;gap:6px;align-items:center;"><span style="color:#34d399;font-weight:bold;">&check;</span> <span>1% Flat Gateway Fee</span></div>'
+            . '<div style="display:flex;gap:6px;align-items:center;"><span style="color:#34d399;font-weight:bold;">&check;</span> <span>Instant Deterministic BIP84</span></div>'
+            . '</div></div>'
+            . '<a href="' . bp_e($targetUrl) . '" target="_blank" rel="noopener noreferrer" style="background:linear-gradient(135deg,#c27848 0%,#ab6537 100%);color:#ffffff;font-size:13px;font-weight:700;padding:10px;border-radius:8px;text-decoration:none;display:block;box-shadow:0 4px 14px rgba(194,120,72,0.35);">'
+            . 'Create Merchant Account &rarr;</a></div>';
+
+        // 3. Compact Floating Sticky Bar / Pill Badge
+        $html3 = '<div style="max-width:540px;width:100%;background:rgba(15,23,42,0.92);backdrop-filter:blur(16px);border:1.5px solid rgba(194,120,72,0.4);border-radius:999px;padding:8px 14px;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;color:#f8fafc;box-shadow:0 8px 24px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:space-between;gap:10px;">'
+            . '<div style="display:flex;align-items:center;gap:10px;min-width:0;">'
+            . '<img src="' . bp_e($iconUrl) . '" alt="BlockPayne" style="height:28px;width:auto;flex-shrink:0;">'
+            . '<div style="font-size:12.5px;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'
+            . '<strong style="color:#ffffff;">Powered by BlockPayne</strong> &bull; <span style="color:#94a3b8;">0% Chargeback Crypto Checkout</span>'
+            . '</div></div>'
+            . '<a href="' . bp_e($targetUrl) . '" target="_blank" rel="noopener noreferrer" style="background:#c27848;color:#ffffff;font-size:11.5px;font-weight:700;padding:6px 12px;border-radius:999px;text-decoration:none;white-space:nowrap;flex-shrink:0;">'
+            . 'Claim $5 Bonus &rarr;</a></div>';
+
+        // 4. Fintech Glass Feature Showcase Card
+        $html4 = '<div style="max-width:520px;width:100%;background:linear-gradient(145deg,rgba(15,23,42,0.95) 0%,rgba(30,41,59,0.95) 100%);border:1.5px solid rgba(194,120,72,0.35);border-radius:16px;padding:22px;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;color:#f8fafc;box-shadow:0 16px 40px rgba(0,0,0,0.4);position:relative;overflow:hidden;">'
+            . '<div style="position:absolute;top:-40px;right:-40px;width:140px;height:140px;background:radial-gradient(circle,rgba(194,120,72,0.25) 0%,transparent 70%);border-radius:50%;pointer-events:none;"></div>'
+            . '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">'
+            . '<div style="display:flex;align-items:center;gap:10px;">'
+            . '<img src="' . bp_e($logoUrl) . '" alt="BlockPayne" style="height:44px;width:auto;">'
+            . '</div>'
+            . '<span style="font-size:11px;font-weight:700;background:rgba(16,185,129,0.15);border:1px solid rgba(16,185,129,0.35);color:#34d399;padding:3px 10px;border-radius:999px;">Dual Rails &bull; Zero Custody</span>'
+            . '</div>'
+            . '<div style="font-size:18px;font-weight:800;color:#ffffff;margin-bottom:8px;line-height:1.25;">Upgrade Your Store to Instant Crypto Payments</div>'
+            . '<div style="font-size:13px;color:#94a3b8;line-height:1.55;margin-bottom:16px;">Accept Bitcoin, Ethereum, Litecoin &amp; USDT with zero third-party hold times. Enjoy 1-click modal drop-ins with 0% chargebacks.</div>'
+            . '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.08);">'
+            . '<div style="font-size:12px;color:#cbd5e1;"><span style="color:#f59e0b;font-weight:700;">★ Partner Perks:</span> Get $2 Welcome + $5 Referral Credit</div>'
+            . '<a href="' . bp_e($targetUrl) . '" target="_blank" rel="noopener noreferrer" style="background:linear-gradient(135deg,#c27848 0%,#ab6537 100%);color:#ffffff;font-size:13px;font-weight:700;padding:8px 16px;border-radius:8px;text-decoration:none;white-space:nowrap;box-shadow:0 4px 12px rgba(194,120,72,0.35);">'
+            . 'Get Started &rarr;</a></div></div>';
+
+        return [
+            [
+                'id'          => 1,
+                'name'        => 'Leaderboard Banner (728×90)',
+                'dimensions'  => '728 × 90 px (Responsive)',
+                'type'        => 'leaderboard',
+                'description' => 'Horizontal header/footer banner ideal for blogs, community boards, and store banners.',
+                'target_url'  => $targetUrl,
+                'html'        => $html1,
+                'iframe'      => '<iframe src="' . bp_e($adEndpoint) . '?design=1&ref=' . rawurlencode($code) . '" width="100%" height="90" style="max-width:728px;border:none;overflow:hidden;border-radius:12px;" loading="lazy"></iframe>',
+                'script'      => '<div data-blockpayne-ad="1" data-ref="' . bp_e($code) . '" data-base-url="' . bp_e($baseUrl) . '"></div><script src="' . bp_e($scriptUrl) . '" async></script>',
+            ],
+            [
+                'id'          => 2,
+                'name'        => 'Sidebar Card (300×250)',
+                'dimensions'  => '300 × 250 px',
+                'type'        => 'sidebar_card',
+                'description' => 'Medium rectangle widget with high conversion rates for website sidebars and article inserts.',
+                'target_url'  => $targetUrl,
+                'html'        => $html2,
+                'iframe'      => '<iframe src="' . bp_e($adEndpoint) . '?design=2&ref=' . rawurlencode($code) . '" width="300" height="250" style="border:none;overflow:hidden;border-radius:14px;" loading="lazy"></iframe>',
+                'script'      => '<div data-blockpayne-ad="2" data-ref="' . bp_e($code) . '" data-base-url="' . bp_e($baseUrl) . '"></div><script src="' . bp_e($scriptUrl) . '" async></script>',
+            ],
+            [
+                'id'          => 3,
+                'name'        => 'Floating Sticky Bar / Badge',
+                'dimensions'  => 'Adaptive (Floating / Sticky)',
+                'type'        => 'sticky_pill',
+                'description' => 'Lightweight floating badge or sticky footer pill that seamlessly attaches to any page.',
+                'target_url'  => $targetUrl,
+                'html'        => $html3,
+                'iframe'      => '<iframe src="' . bp_e($adEndpoint) . '?design=3&ref=' . rawurlencode($code) . '" width="100%" height="56" style="max-width:540px;border:none;overflow:hidden;border-radius:999px;" loading="lazy"></iframe>',
+                'script'      => '<div data-blockpayne-ad="3" data-ref="' . bp_e($code) . '" data-base-url="' . bp_e($baseUrl) . '"></div><script src="' . bp_e($scriptUrl) . '" async></script>',
+            ],
+            [
+                'id'          => 4,
+                'name'        => 'Fintech Glass Feature Showcase',
+                'dimensions'  => 'Responsive Card (Max 520px)',
+                'type'        => 'glass_card',
+                'description' => 'Luxury glassmorphic feature card highlighting Zero Custody, 1% fee, and dual rails.',
+                'target_url'  => $targetUrl,
+                'html'        => $html4,
+                'iframe'      => '<iframe src="' . bp_e($adEndpoint) . '?design=4&ref=' . rawurlencode($code) . '" width="100%" height="220" style="max-width:520px;border:none;overflow:hidden;border-radius:16px;" loading="lazy"></iframe>',
+                'script'      => '<div data-blockpayne-ad="4" data-ref="' . bp_e($code) . '" data-base-url="' . bp_e($baseUrl) . '"></div><script src="' . bp_e($scriptUrl) . '" async></script>',
+            ],
+        ];
+    }
+
+    /**
+     * Render standalone clean HTML for a specific ad design (for direct display or iframe embed).
+     */
+    public static function renderAd(int|string $designId, string $referralCode): string
+    {
+        $banners = self::adBanners($referralCode);
+        $idx = max(0, min(3, ((int) $designId) - 1));
+        $item = $banners[$idx] ?? $banners[0];
+        $body = $item['html'];
+
+        return '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>BlockPayne Partner Ad</title>'
+            . '<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden;display:flex;align-items:center;justify-content:center;height:100%;}</style>'
+            . '</head><body>' . $body . '</body></html>';
+    }
+
+    /**
+     * Render embeddable JavaScript drop-in tag code (`/referral/ad.js`).
+     */
+    public static function renderAdJs(): string
+    {
+        return <<<'JS'
+(function () {
+  'use strict';
+  function initBlockPayneAds() {
+    var targets = document.querySelectorAll('[data-blockpayne-ad]');
+    targets.forEach(function (el) {
+      if (el.getAttribute('data-bp-loaded')) return;
+      el.setAttribute('data-bp-loaded', 'true');
+      var design = el.getAttribute('data-blockpayne-ad') || '1';
+      var ref = el.getAttribute('data-ref') || '';
+      var base = (el.getAttribute('data-base-url') || '').replace(/\/$/, '');
+      var iframe = document.createElement('iframe');
+      iframe.src = base + '/referral/ad?design=' + encodeURIComponent(design) + '&ref=' + encodeURIComponent(ref);
+      iframe.style.border = 'none';
+      iframe.style.width = '100%';
+      iframe.style.overflow = 'hidden';
+      iframe.style.display = 'block';
+      if (design === '1') {
+        iframe.style.maxWidth = '728px';
+        iframe.style.height = '90px';
+      } else if (design === '2') {
+        iframe.style.maxWidth = '300px';
+        iframe.style.height = '250px';
+      } else if (design === '3') {
+        iframe.style.maxWidth = '540px';
+        iframe.style.height = '56px';
+      } else if (design === '4') {
+        iframe.style.maxWidth = '520px';
+        iframe.style.height = '220px';
+      }
+      iframe.setAttribute('scrolling', 'no');
+      iframe.setAttribute('loading', 'lazy');
+      el.innerHTML = '';
+      el.appendChild(iframe);
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initBlockPayneAds);
+  } else {
+    initBlockPayneAds();
+  }
+})();
+JS;
     }
 }

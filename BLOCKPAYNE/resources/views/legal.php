@@ -33,6 +33,10 @@ ob_start();
     </a>
     <nav class="bp-flex-gap" aria-label="Main Navigation">
       <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">Pricing</a>
+      <a href="<?= bp_e(bp_url('referral')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">
+        <?= Icons::svg('gift', 13) ?>
+        <span>Refer &amp; Earn</span>
+      </a>
       <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">API Docs</a>
       <?php if ($user): ?>
         <a href="<?= bp_e(bp_url('dashboard')) ?>" class="bp-btn bp-btn-primary bp-btn-sm">
