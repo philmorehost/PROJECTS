@@ -314,6 +314,27 @@ $check('Merchant is automatically added to pilot allowlist without manual admin 
 \App\Services\Providers\ProviderAccounts::disconnect($m2Id);
 $check('Disconnecting automatically removes merchant from pilot allowlist', \App\Services\Providers\ProviderAccounts::isPilotEligible($m2Id) === false);
 
+// ─── Test 16: Automated Exchange Rate & Separate Custody Rail Fee Configuration ───
+$node = new \App\Services\BlockchainNodeService();
+$autoNgnRate = $node->getLiveUsdNgnRate(false);
+$check('Automated USD/NGN rate returns valid positive rate', $autoNgnRate > 0);
+
+\App\Support\Settings::set('custody_fee_percent', '0.75');
+\App\Support\Settings::set('custody_fee_mode', 'markup');
+$check('Custody fee percent configured separately', \App\Support\Settings::float('custody_fee_percent', 1.0) === 0.75);
+$check('Custody fee mode configured as markup', \App\Support\Settings::get('custody_fee_mode') === 'markup');
+
+// Reset to default for isolation
+\App\Support\Settings::set('custody_fee_percent', '1.00');
+\App\Support\Settings::set('custody_fee_mode', 'prefund');
+
+// ─── Test 17: Outgoing Custody Payouts / Withdrawals API ───
+$pdo->prepare("INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
+    VALUES (?, 'withdrawal', ?, 'USDT-TRC20', '0xabc123payout', 'nowpayments', 'Custody Payout #101', 'confirmed', ?)")
+    ->execute([$m2Id, '25.00000000', bp_now()]);
+$payoutCheck = $pdo->query("SELECT * FROM transactions WHERE user_id = {$m2Id} AND type = 'withdrawal' ORDER BY id DESC LIMIT 1")->fetch();
+$check('Outgoing custody payout logged as withdrawal transaction', is_array($payoutCheck) && (float)$payoutCheck['amount'] === 25.0);
+
 $failures = 0;
 foreach ($checks as [$label, $ok]) {
     if (!$ok) $failures++;

@@ -218,6 +218,48 @@ final class BlockchainNodeService
         return $out;
     }
 
+    /**
+     * Get live automated USD/NGN market exchange rate with 10-minute cache and fallback.
+     */
+    public function getLiveUsdNgnRate(bool $allowNetwork = true): float
+    {
+        $cacheFile = BP_STORAGE . '/cache/fiat_rates.json';
+        if (is_file($cacheFile)) {
+            $raw = json_decode((string) @file_get_contents($cacheFile), true);
+            if (is_array($raw) && isset($raw['ts'], $raw['usd_ngn']) && (time() - (int) $raw['ts']) < 600) {
+                return (float) $raw['usd_ngn'];
+            }
+        }
+
+        if (!$allowNetwork || !function_exists('curl_init') || !Settings::bool('usd_ngn_auto', true)) {
+            return max(1.0, Settings::float('usd_ngn_rate', 1600.0));
+        }
+
+        // Provider 1: Coinbase Live Exchange Rates API
+        $cb = $this->httpGetJson('https://api.coinbase.com/v2/exchange-rates?currency=USD', 4);
+        if (is_array($cb) && isset($cb['data']['rates']['NGN'])) {
+            $rate = (float) $cb['data']['rates']['NGN'];
+            if ($rate > 100.0) {
+                @file_put_contents($cacheFile, json_encode(['ts' => time(), 'usd_ngn' => round($rate, 2), 'source' => 'coinbase']));
+                Settings::set('usd_ngn_rate', (string) round($rate, 2));
+                return round($rate, 2);
+            }
+        }
+
+        // Provider 2: Open Exchange Rates API
+        $er = $this->httpGetJson('https://open.er-api.com/v6/latest/USD', 4);
+        if (is_array($er) && isset($er['rates']['NGN'])) {
+            $rate = (float) $er['rates']['NGN'];
+            if ($rate > 100.0) {
+                @file_put_contents($cacheFile, json_encode(['ts' => time(), 'usd_ngn' => round($rate, 2), 'source' => 'er-api']));
+                Settings::set('usd_ngn_rate', (string) round($rate, 2));
+                return round($rate, 2);
+            }
+        }
+
+        return max(1.0, Settings::float('usd_ngn_rate', 1600.0));
+    }
+
     public function toUsd(float $amount, string $fiatCurrency): float
     {
         $cur = strtoupper(trim($fiatCurrency));
@@ -225,7 +267,7 @@ final class BlockchainNodeService
             return $amount;
         }
         if ($cur === 'NGN') {
-            $ngnRate = max(1.0, Settings::float('usd_ngn_rate', 1600.0));
+            $ngnRate = $this->getLiveUsdNgnRate(true);
             return $amount / $ngnRate;
         }
         if ($cur === 'EUR') {
@@ -689,7 +731,7 @@ final class BlockchainNodeService
 
     private function httpGetRaw(string $url, int $timeoutSec = 6): ?string
     {
-        if (!function_exists('curl_init')) {
+        if (!function_exists('curl_init') || !defined('CURLOPT_FOLLOWLOCATION')) {
             return null;
         }
         $ch = curl_init($url);
@@ -697,15 +739,15 @@ final class BlockchainNodeService
             return null;
         }
         curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_TIMEOUT        => $timeoutSec,
-            CURLOPT_CONNECTTIMEOUT => 4,
-            CURLOPT_SSL_VERIFYPEER => true,
-            CURLOPT_USERAGENT      => 'BlockPayne-Gateway/' . BP_VERSION,
+            \CURLOPT_RETURNTRANSFER => true,
+            \CURLOPT_FOLLOWLOCATION => false,
+            \CURLOPT_TIMEOUT        => $timeoutSec,
+            \CURLOPT_CONNECTTIMEOUT => 4,
+            \CURLOPT_SSL_VERIFYPEER => true,
+            \CURLOPT_USERAGENT      => 'BlockPayne-Gateway/' . BP_VERSION,
         ]);
         $body = curl_exec($ch);
-        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $code = (int) curl_getinfo($ch, \CURLINFO_HTTP_CODE);
         curl_close($ch);
 
         if (!is_string($body) || $code < 200 || $code >= 300) {
@@ -719,7 +761,7 @@ final class BlockchainNodeService
      */
     private function jsonRpc(string $url, string $method, array $params): mixed
     {
-        if (!function_exists('curl_init')) {
+        if (!function_exists('curl_init') || !defined('CURLOPT_RETURNTRANSFER')) {
             return null;
         }
         $payload = json_encode([
@@ -733,13 +775,13 @@ final class BlockchainNodeService
             return null;
         }
         curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => $payload,
-            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
-            CURLOPT_TIMEOUT        => 6,
-            CURLOPT_CONNECTTIMEOUT => 4,
-            CURLOPT_SSL_VERIFYPEER => true,
+            \CURLOPT_RETURNTRANSFER => true,
+            \CURLOPT_POST           => true,
+            \CURLOPT_POSTFIELDS     => $payload,
+            \CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+            \CURLOPT_TIMEOUT        => 6,
+            \CURLOPT_CONNECTTIMEOUT => 4,
+            \CURLOPT_SSL_VERIFYPEER => true,
         ]);
         $resp = curl_exec($ch);
         curl_close($ch);

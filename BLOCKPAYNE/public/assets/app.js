@@ -1074,11 +1074,13 @@
         txTbody.innerHTML = (!state.transactions || state.transactions.length === 0)
           ? '<tr><td colspan="5" class="bp-muted">No prefund ledger entries yet.</td></tr>'
           : state.transactions.map(function (t) {
-            const sign = t.type === 'fee_debit' ? '-' : '+';
-            const color = t.type === 'fee_debit' ? '#fca5a5' : '#34d399';
+            const isDebit = t.type === 'fee_debit' || t.type === 'withdrawal';
+            const sign = isDebit ? '-' : '+';
+            const color = isDebit ? '#fca5a5' : '#34d399';
+            const badgeLabel = t.type === 'withdrawal' ? 'payout' : (t.gateway || t.type);
             return '<tr>' +
               '<td>' + esc(t.description || t.type) + '</td>' +
-              '<td><span class="bp-badge bp-badge-neutral">' + esc(t.gateway || t.type) + '</span></td>' +
+              '<td><span class="bp-badge bp-badge-neutral">' + esc(badgeLabel) + '</span></td>' +
               '<td class="bp-mono" style="color:' + color + ';font-weight:700;">' + sign + '$' + esc(t.amount) + '</td>' +
               '<td>' + statusBadge(t.status) + '</td>' +
               '<td class="bp-subtle" style="font-size:12px;">' + esc(t.created_at) + '</td></tr>';

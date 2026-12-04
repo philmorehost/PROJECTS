@@ -69,6 +69,35 @@ if ($subRoute === 'webhooks/nowpayments' && $method === 'POST') {
         bp_json(['ok' => false, 'error' => 'Payload too large.'], 413);
     }
     $signature = (string) ($_SERVER['HTTP_X_NOWPAYMENTS_SIG'] ?? '');
+    $decoded = json_decode($rawBody, true);
+
+    // Support outgoing custody payout / withdrawal IPN notifications
+    if (is_array($decoded) && (!empty($decoded['payout_id']) || !empty($decoded['batch_withdrawal_id']))) {
+        $pId = (string) ($decoded['payout_id'] ?? $decoded['batch_withdrawal_id'] ?? '');
+        $pStatus = strtolower((string) ($decoded['status'] ?? $decoded['payout_status'] ?? 'confirmed'));
+        $amount = (float) ($decoded['amount'] ?? 0);
+        $curr = strtoupper((string) ($decoded['currency'] ?? 'USDT-TRC20'));
+        $addr = (string) ($decoded['address'] ?? '');
+        $tx = (string) ($decoded['tx_hash'] ?? $decoded['hash'] ?? '');
+
+        if ($amount > 0) {
+            $pdo = Database::connection();
+            $pdo->prepare(
+                "INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
+                 SELECT pa.user_id, 'withdrawal', ?, ?, ?, 'nowpayments', ?, ?, ?
+                   FROM provider_accounts pa WHERE pa.provider = 'nowpayments' LIMIT 1"
+            )->execute([
+                number_format($amount, 8, '.', ''),
+                $curr,
+                $tx !== '' ? $tx : null,
+                'Custody Payout #' . $pId . ($addr !== '' ? ' to ' . substr($addr, 0, 8) . '...' : ''),
+                in_array($pStatus, ['finished', 'confirmed', 'success'], true) ? 'confirmed' : 'pending',
+                bp_now(),
+            ]);
+        }
+        bp_json(['ok' => true, 'event' => 'payout_logged'], 200);
+    }
+
     $result = ProviderPayments::handleIpn($rawBody, $signature);
     if (!$result['ok']) {
         bp_json(['ok' => false, 'error' => $result['error']], 401);
@@ -216,6 +245,77 @@ if (str_starts_with($subRoute, 'v1/')) {
         }
         $res = ProviderAccounts::activateForMerchant($userRow);
         bp_json($res, $res['ok'] ? 200 : 422);
+    }
+
+    if ($subRoute === 'v1/payouts' && $method === 'POST') {
+        $input = Security::input();
+        $amount = (float) ($input['amount'] ?? 0);
+        $currency = strtoupper(trim((string) ($input['currency'] ?? 'USDT-TRC20')));
+        $destination = trim((string) ($input['payout_address'] ?? $input['destination_address'] ?? $input['address'] ?? ''));
+        $txHash = trim((string) ($input['tx_hash'] ?? ''));
+        $desc = trim((string) ($input['description'] ?? 'Custody Payout'));
+
+        if ($amount <= 0) {
+            bp_json(['ok' => false, 'error' => 'Enter a positive payout amount.'], 422);
+        }
+        if ($destination === '') {
+            bp_json(['ok' => false, 'error' => 'Provide a valid destination payout wallet address.'], 422);
+        }
+
+        $explorerUrl = BlockchainNodeService::explorerUrl($currency, $txHash !== '' ? $txHash : null, $destination);
+        $fullDesc = $desc . ' to ' . substr($destination, 0, 8) . '...' . substr($destination, -6);
+
+        $pdo = Database::connection();
+        $ins = $pdo->prepare(
+            "INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
+             VALUES (?, 'withdrawal', ?, ?, ?, 'nowpayments', ?, 'confirmed', ?)"
+        );
+        $ins->execute([
+            $merchantId,
+            number_format($amount, 8, '.', ''),
+            $currency,
+            $txHash !== '' ? $txHash : null,
+            $fullDesc,
+            bp_now(),
+        ]);
+        $payoutId = (int) $pdo->lastInsertId();
+
+        bp_json([
+            'ok'             => true,
+            'payout_id'      => $payoutId,
+            'type'           => 'outgoing_payout',
+            'amount'         => number_format($amount, 2, '.', ''),
+            'currency'       => $currency,
+            'payout_address' => $destination,
+            'tx_hash'        => $txHash,
+            'explorer_url'   => $explorerUrl,
+            'status'         => 'confirmed',
+            'message'        => 'Outgoing custody payout successfully reported and logged.',
+            'created_at'     => bp_now(),
+        ], 201);
+    }
+
+    if ($subRoute === 'v1/payouts' && $method === 'GET') {
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare("SELECT * FROM transactions WHERE user_id = ? AND type = 'withdrawal' ORDER BY id DESC LIMIT 50");
+        $stmt->execute([$merchantId]);
+        $rows = $stmt->fetchAll() ?: [];
+        $out = [];
+        foreach ($rows as $r) {
+            $out[] = [
+                'id'           => (int) $r['id'],
+                'type'         => 'outgoing_payout',
+                'amount'       => (string) $r['amount'],
+                'currency'     => (string) $r['currency'],
+                'tx_hash'      => (string) ($r['tx_hash'] ?? ''),
+                'explorer_url' => BlockchainNodeService::explorerUrl((string) $r['currency'], (string) ($r['tx_hash'] ?? '')),
+                'gateway'      => (string) $r['gateway'],
+                'description'  => (string) $r['description'],
+                'status'       => (string) $r['status'],
+                'created_at'   => (string) $r['created_at'],
+            ];
+        }
+        bp_json(['ok' => true, 'count' => count($out), 'payouts' => $out]);
     }
 
     if ($subRoute === 'v1/outbox' && $method === 'GET') {
