@@ -372,6 +372,10 @@ if ($route === 'onboarding' || $route === 'security/setup') {
     if ($user === null) {
         bp_redirect(bp_url('login'));
     }
+    if (isset($_GET['switch_company'])) {
+        $switchRes = (new \App\Http\Controllers\CompanyController())->switchCompany($user, (int) $_GET['switch_company']);
+        bp_redirect($switchRes['redirect'] ?? bp_url('dashboard'));
+    }
     $changeSecurity = $route === 'security/setup';
     if ($changeSecurity && !AccountSecurity::isUnlocked($user)) {
         bp_redirect(bp_url('security/unlock?next=security/setup'));
@@ -456,16 +460,16 @@ if ($route === 'dashboard') {
     if ($user === null) {
         bp_redirect(bp_url('login'));
     }
-    if (empty($user['parent_user_id']) && AccountSecurity::needsOnboarding($user)) {
+    if (isset($_GET['switch_company'])) {
+        $switchRes = (new \App\Http\Controllers\CompanyController())->switchCompany($user, (int) $_GET['switch_company']);
+        bp_redirect($switchRes['redirect'] ?? bp_url('dashboard'));
+    }
+    if (AccountSecurity::needsOnboarding($user)) {
         bp_redirect(bp_url('onboarding'));
     }
     $payhubRef = trim((string) ($_GET['payhub_ref'] ?? $_GET['reference'] ?? $_GET['trxref'] ?? ''));
     if ($payhubRef !== '') {
         (new \App\Http\Controllers\PrefundController())->confirmPayhubReference($payhubRef, (int) $user['id']);
-    }
-    if (isset($_GET['switch_company'])) {
-        (new \App\Http\Controllers\CompanyController())->switchCompany($user, (int) $_GET['switch_company']);
-        bp_redirect(bp_url('dashboard'));
     }
     $includeCountries = (($_GET['tab'] ?? '') === 'admin_countries');
     $initialState = (new DashboardManager())->buildState($user, $includeCountries);

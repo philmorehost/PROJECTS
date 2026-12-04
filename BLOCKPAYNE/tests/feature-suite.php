@@ -502,6 +502,9 @@ $createRes = $companyCtrl->createCompany($mMaster, [
 $check('Master merchant creates company sub-account successfully', ($createRes['ok'] ?? false) === true);
 
 $subCompanyId = (int) ($createRes['company']['id'] ?? 0);
+$check('Creating company initiates immediate compliance redirect to onboarding', ($createRes['redirect'] ?? '') === bp_url('onboarding'));
+$check('Creating company activates sub-account in session for compliance flow', (int)($_SESSION['bp_active_sub_id'] ?? 0) === $subCompanyId);
+
 $subUserRow = $pdo->query("SELECT * FROM users WHERE id = {$subCompanyId}")->fetch();
 $check('Sub-account has parent_user_id set to master merchant', (int)($subUserRow['parent_user_id'] ?? 0) === (int)$m2Id);
 $check('Sub-account parent cut percent is set to 5.0%', (float)($subUserRow['parent_cut_percent'] ?? 0.0) === 5.0);
@@ -536,6 +539,11 @@ $check('Main account unlock status covers sub-account view', \App\Services\Accou
 \App\Support\Settings::set('kyc_enabled', '1');
 $check('Sub-account starts with not_submitted KYC status', \App\Services\KycService::status($subCompanyId) === 'not_submitted');
 $check('Sub-account gateway is not ready without approved KYC', \App\Services\AccountSecurity::gatewayReady($subUserRow) === false);
+$check('Sub-account requires onboarding compliance before access', \App\Services\AccountSecurity::needsOnboarding($subUserRow) === true);
+
+// Switching to sub-account before KYC approval must redirect to onboarding compliance flow
+$switchBeforeKyc = $companyCtrl->switchCompany($mMaster, $subCompanyId);
+$check('Switching to sub-account before KYC approval redirects to onboarding compliance flow', ($switchBeforeKyc['redirect'] ?? '') === bp_url('onboarding'));
 
 // 4. Admin approves sub-account company KYC
 $pdo->prepare("INSERT INTO merchant_kyc (user_id, entity_type, legal_name, registration_number, document_type, document_file, selfie_file, status, submitted_at, reviewed_at)
@@ -579,6 +587,7 @@ $check('Invoice persisted parent_cut_percent and parent_cut_amount', (float)$inv
 // 6. Context switching
 $switchRes = $companyCtrl->switchCompany($mMaster, $subCompanyId);
 $check('Master merchant switches context to sub-account company', ($switchRes['ok'] ?? false) === true);
+$check('Switching to approved sub-account redirects to dashboard', ($switchRes['redirect'] ?? '') === bp_url('dashboard'));
 
 $switchBackRes = $companyCtrl->switchCompany($mMaster, 0);
 $check('Master merchant switches context back to primary master account', ($switchBackRes['ok'] ?? false) === true && ($switchBackRes['switched_to'] ?? '') === 'master');
@@ -590,6 +599,11 @@ $check('Dashboard includes Companies & Branches tab and modal components',
     str_contains($dashUpdatedHtml, 'data-spa-panel="companies"') &&
     str_contains($dashUpdatedHtml, 'bp-modal-new-company') &&
     str_contains($dashUpdatedHtml, 'bp-modal-edit-company')
+);
+
+$check('Dashboard New Company modal does not have password field and notes automated internal encryption',
+    !str_contains($dashUpdatedHtml, 'name="password"') &&
+    str_contains($dashUpdatedHtml, 'No password required')
 );
 
 $check('Dashboard Settings includes Unified Master Account Security note for sub-accounts',

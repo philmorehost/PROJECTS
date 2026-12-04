@@ -1129,9 +1129,13 @@ print(res["checkout_url"])</code></pre>
                       <div class="bp-flex-gap" style="gap:6px;">
                         <?php if ($sc['is_current']): ?>
                           <span class="bp-badge bp-badge-neutral" style="font-size:11px;padding:3px 7px;">Active</span>
-                        <?php else: ?>
+                        <?php elseif ($sc['kyc_approved']): ?>
                           <a href="<?= bp_e(bp_url('dashboard?switch_company=' . $sc['id'])) ?>" class="bp-btn bp-btn-secondary bp-btn-sm" style="font-size:11.5px;padding:3px 8px;">
                             Switch
+                          </a>
+                        <?php else: ?>
+                          <a href="<?= bp_e(bp_url('dashboard?switch_company=' . $sc['id'])) ?>" class="bp-btn bp-btn-primary bp-btn-sm" style="font-size:11.5px;padding:3px 8px;" title="KYC/KYB required to access sub-account">
+                            Complete KYC/KYB
                           </a>
                         <?php endif; ?>
                         <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:11.5px;padding:3px 8px;" onclick="BP.openEditCompanyModal(<?= htmlspecialchars(json_encode($sc), ENT_QUOTES, 'UTF-8') ?>)">
@@ -2065,7 +2069,7 @@ print(res["checkout_url"])</code></pre>
         <label class="bp-label">Company Contact Email (Unique)</label>
         <input type="email" name="email" class="bp-input" placeholder="e.g. billing@acme-logistics.com" required>
         <p class="bp-subtle" style="font-size:11.5px;margin:4px 0 0;">
-          Used for company notifications and invoice reports. Direct login is disabled; access is maintained solely through your primary master account.
+          Used for company communications and billing. No password required: sub-accounts are locked with an automated internal cryptographic hash and accessed exclusively via your authenticated master account.
         </p>
       </div>
       <div class="bp-grid-2">
@@ -2089,7 +2093,7 @@ print(res["checkout_url"])</code></pre>
       </div>
       <div class="bp-card-compact bp-mb-4" style="background:rgba(59,130,246,0.06);border:1px solid rgba(59,130,246,0.2);">
         <div style="font-size:12px;color:var(--bp-text);line-height:1.5;">
-          <strong>Separate KYC/KYB Requirement:</strong> Each company created is an independent entity. Once created, switch into the company to submit its business registration and director documents for administrator KYC/KYB approval.
+          <strong>Immediate Compliance Setup:</strong> Once created, you will be redirected to complete KYC/KYB compliance verification immediately. Sub-accounts cannot access the dashboard or accept payments until identity review is approved.
         </div>
       </div>
       <button type="submit" class="bp-btn bp-btn-primary bp-btn-block">
