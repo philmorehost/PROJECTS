@@ -249,11 +249,15 @@ if (str_starts_with($subRoute, 'v1/')) {
 // 3. Live Blockchain Address / xPub Inspector & Checkout Invoice Watcher
 if (($subRoute === 'rates' || $subRoute === 'v1/rates') && $method === 'GET') {
     $node = new BlockchainNodeService();
+    $rawRates = $node->getUsdRates(true);
     bp_json([
-        'ok'             => true,
-        'rates'          => $node->getMarkedUpRates(true),
-        'markup_percent' => $node->getMarkupPercent(),
-        'timestamp'      => time(),
+        'ok'              => true,
+        'rates'           => $rawRates,
+        'rates_usd'       => $rawRates,
+        'raw_rates'       => $rawRates,
+        'marked_up_rates' => $node->getMarkedUpRates(true),
+        'markup_percent'  => $node->getMarkupPercent(),
+        'timestamp'       => time(),
     ]);
 }
 

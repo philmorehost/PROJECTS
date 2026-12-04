@@ -14,7 +14,7 @@ final class Guide
             'title' => 'Merchant Operations & Performance Hub',
             'steps' => [
                 ['step' => 1, 'title' => 'Monitor Core KPIs', 'desc' => 'Track your 24h confirmed volume, active wallet derivation count, and pending crypto receipts.'],
-                ['step' => 2, 'title' => 'Inspect Live Market Tickers', 'desc' => 'Watch real-time exchange rates with applied platform markup across all supported blockchains.'],
+                ['step' => 2, 'title' => 'Inspect Live Market Tickers', 'desc' => 'Watch live real-time market exchange rates (USD spot prices) across all supported cryptocurrencies.'],
                 ['step' => 3, 'title' => 'Maintain Fee Credit', 'desc' => 'Ensure your USD prefund credit stays positive to prevent invoice settlement holds or pauses.'],
             ],
         ],
