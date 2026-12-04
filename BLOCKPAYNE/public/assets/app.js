@@ -1697,6 +1697,12 @@
       document.querySelectorAll('.bp-brand-badge-img').forEach(function (img) {
         img.src = newUrl;
       });
+      document.querySelectorAll('.bp-brand-row').forEach(function (row) {
+        row.classList.add('bp-brand-has-logo');
+      });
+      document.querySelectorAll('.bp-brand-title').forEach(function (t) {
+        t.classList.add('bp-sr-only');
+      });
       const preview = document.getElementById('bp-admin-logo-preview');
       if (preview) preview.src = newUrl;
       const urlInput = document.getElementById('bp-admin-logo-url-input');

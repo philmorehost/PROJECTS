@@ -23,9 +23,9 @@ ob_start();
   <!-- Header / Navigation -->
   <header class="bp-topbar bp-public-topbar">
     <div class="bp-container bp-topbar-inner">
-      <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row">
+      <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row bp-brand-has-logo" aria-label="<?= bp_e($siteTitle) ?>">
         <?= DynamicBrand::renderLogoBadge($siteTitle) ?>
-        <span style="font-weight:800;letter-spacing:-0.03em;font-size:20px;color:#0f172a;"><?= bp_e($siteTitle) ?></span>
+        <span class="<?= DynamicBrand::titleClass() ?>"><?= bp_e($siteTitle) ?></span>
       </a>
       <nav class="bp-flex-gap" aria-label="Main Navigation">
         <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm">Pricing</a>

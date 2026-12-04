@@ -27,9 +27,9 @@ ob_start();
       <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm bp-mobile-menu-btn" data-toggle-drawer aria-label="Open Navigation Menu">
         <?= Icons::svg('menu', 18) ?>
       </button>
-      <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row">
+      <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row bp-brand-has-logo" aria-label="<?= bp_e($siteTitle) ?>">
         <?= DynamicBrand::renderLogoBadge($siteTitle) ?>
-        <span><?= bp_e($siteTitle) ?></span>
+        <span class="<?= DynamicBrand::titleClass() ?>"><?= bp_e($siteTitle) ?></span>
       </a>
     </div>
 
