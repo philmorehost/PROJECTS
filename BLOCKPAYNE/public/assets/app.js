@@ -1192,6 +1192,9 @@
       if (tab === 'admin_countries' && !countriesCache) {
         loadCountries();
       }
+      if (tab === 'admin_security' && BP.renderPolicyControls) {
+        BP.renderPolicyControls();
+      }
     }
 
     async function loadCountries() {
@@ -1605,6 +1608,10 @@
 
       if (countriesCache) {
         renderCountries();
+      }
+
+      if (typeof BP.renderPolicyControls === 'function') {
+        BP.renderPolicyControls();
       }
     }
 
@@ -2244,6 +2251,229 @@
     BP.toggleCompanyDropdown = function () {
       const menu = document.getElementById('bp-company-dropdown-menu');
       if (menu) menu.classList.toggle('bp-hidden');
+    };
+
+    /* ─────────────── Multi-Factor Security Policy & Granular Toggles ─────────────── */
+    let currentPolicyScope = 'admin';
+    let currentPolicyMerchantId = null;
+
+    BP.switchPolicyScope = function (scope) {
+      currentPolicyScope = scope;
+      document.querySelectorAll('.bp-policy-tab').forEach(function (tab) {
+        tab.classList.toggle('active', tab.getAttribute('data-policy-scope') === scope);
+        tab.classList.toggle('bp-btn-ghost', tab.getAttribute('data-policy-scope') !== scope);
+      });
+      const wrap = document.getElementById('bp-policy-merchant-select-wrap');
+      if (wrap) {
+        wrap.classList.toggle('bp-hidden', scope !== 'merchant');
+      }
+      BP.renderPolicyControls();
+    };
+
+    BP.onMerchantPolicySelect = async function (merchantId) {
+      currentPolicyMerchantId = merchantId ? Number(merchantId) : null;
+      if (!currentPolicyMerchantId) {
+        BP.renderPolicyControls();
+        return;
+      }
+      const res = await apiPost('api/spa', {
+        action: 'admin.security_policies_get',
+        merchant_id: currentPolicyMerchantId
+      });
+      if (res && res.policies) {
+        if (!state.admin) state.admin = {};
+        state.admin.security_policies = res.policies;
+        BP.renderPolicyControls();
+      }
+    };
+
+    BP.renderPolicyControls = function () {
+      const grid = document.getElementById('bp-policy-controls-grid');
+      if (!grid) return;
+      const polData = (state.admin && state.admin.security_policies) || (window.BP_SPA_STATE && window.BP_SPA_STATE.admin && window.BP_SPA_STATE.admin.security_policies) || {};
+
+      let policiesMap = {};
+      let scopeLabel = 'Super Admin Account';
+      if (currentPolicyScope === 'admin') {
+        policiesMap = polData.admin || {};
+        scopeLabel = 'Super Admin Account';
+      } else if (currentPolicyScope === 'all_merchants') {
+        policiesMap = polData.all_merchants || {};
+        scopeLabel = 'All Merchants (Global)';
+      } else if (currentPolicyScope === 'merchant') {
+        if (!currentPolicyMerchantId) {
+          grid.innerHTML = '<div class="bp-card-compact" style="grid-column:span 2;text-align:center;padding:24px;color:var(--bp-muted);">Please select a merchant from the dropdown above to view or override their individual security controls.</div>';
+          return;
+        }
+        policiesMap = polData.merchant || {};
+        const sel = document.getElementById('bp-policy-merchant-select');
+        scopeLabel = sel && sel.selectedOptions[0] ? sel.selectedOptions[0].text : 'Selected Merchant';
+      }
+
+      const featureDescs = {
+        sec_pin: 'Requires the 6–12 digit security PIN for sign-in and protected operations.',
+        sec_email_otp: 'Sends a 6-digit one-time code to verified account email for authentication.',
+        sec_google_auth: 'Validates real-time 30-second rotating code from Google Authenticator (TOTP).',
+        sec_confirm_link: 'Requires one-click cryptographic email link confirmation for sensitive security updates.'
+      };
+
+      const featureIcons = {
+        sec_pin: '🔑',
+        sec_email_otp: '✉️',
+        sec_google_auth: '📱',
+        sec_confirm_link: '🔗'
+      };
+
+      let html = '';
+      const featKeys = ['sec_pin', 'sec_email_otp', 'sec_google_auth', 'sec_confirm_link'];
+      featKeys.forEach(function (k) {
+        const item = policiesMap[k] || { key: k, label: k, enabled: true };
+        const isEnabled = Boolean(item.enabled);
+        const icon = featureIcons[k] || '🛡️';
+        const desc = featureDescs[k] || '';
+        const isOverride = Boolean(item.is_override);
+
+        html += '<div class="bp-card" style="border:1px solid ' + (isEnabled ? 'rgba(16,185,129,0.35)' : 'rgba(239,68,68,0.35)') + ';background:var(--bp-card);display:flex;flex-direction:column;justify-content:space-between;margin-bottom:0;">' +
+          '<div>' +
+            '<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px;">' +
+              '<div style="display:flex;align-items:center;gap:10px;">' +
+                '<div style="font-size:20px;width:34px;height:34px;border-radius:8px;background:' + (isEnabled ? 'rgba(16,185,129,0.1)' : 'rgba(239,68,68,0.1)') + ';display:flex;align-items:center;justify-content:center;">' +
+                  icon +
+                '</div>' +
+                '<div>' +
+                  '<h3 style="margin:0;font-size:15px;color:#fff;">' + esc(item.label) + '</h3>' +
+                  (isOverride ? '<span class="bp-badge bp-badge-info" style="font-size:10px;padding:1px 5px;margin-top:2px;">Custom Override</span>' : '') +
+                '</div>' +
+              '</div>' +
+              '<span class="bp-badge ' + (isEnabled ? 'bp-badge-success' : 'bp-badge-danger') + '" style="font-size:11px;padding:3px 8px;">' +
+                (isEnabled ? 'ACTIVE (ON)' : 'DISABLED (OFF)') +
+              '</span>' +
+            '</div>' +
+            '<p class="bp-subtle" style="font-size:12px;margin:0 0 12px;line-height:1.5;">' + esc(desc) + '</p>' +
+          '</div>' +
+          '<div style="display:flex;justify-content:flex-end;border-top:1px solid var(--bp-border);padding-top:10px;margin-top:6px;">' +
+            (isEnabled
+              ? '<button type="button" class="bp-btn bp-btn-danger bp-btn-sm" onclick="BP.openToggleModal(\'' + k + '\', \'turn_off\', \'' + currentPolicyScope + '\', ' + (currentPolicyMerchantId || 'null') + ', \'' + esc(item.label) + '\', \'' + esc(scopeLabel) + '\');">' +
+                  'Turn OFF' +
+                '</button>'
+              : '<button type="button" class="bp-btn bp-btn-primary bp-btn-sm" onclick="BP.openToggleModal(\'' + k + '\', \'turn_on\', \'' + currentPolicyScope + '\', ' + (currentPolicyMerchantId || 'null') + ', \'' + esc(item.label) + '\', \'' + esc(scopeLabel) + '\');">' +
+                  'Turn ON' +
+                '</button>'
+            ) +
+          '</div>' +
+        '</div>';
+      });
+
+      grid.innerHTML = html;
+
+      // Render pending requests
+      const pendWrap = document.getElementById('bp-policy-pending-wrap');
+      const pendTbody = document.getElementById('bp-policy-pending-tbody');
+      const pendList = polData.pending_requests || [];
+      if (pendWrap && pendTbody) {
+        if (pendList.length === 0) {
+          pendWrap.classList.add('bp-hidden');
+        } else {
+          pendWrap.classList.remove('bp-hidden');
+          let pHtml = '';
+          pendList.forEach(function (r) {
+            const fName = (polData.features && polData.features[r.feature]) || r.feature;
+            const actLabel = r.action_type === 'turn_on' ? '<span style="color:#10b981;font-weight:600;">Enable (ON)</span>' : '<span style="color:#ef4444;font-weight:600;">Disable (OFF)</span>';
+            const scopeTxt = r.target_scope === 'admin' ? 'Admin' : (r.target_scope === 'all_merchants' ? 'All Merchants' : (r.target_merchant_name ? ('Merchant: ' + r.target_merchant_name) : ('Merchant #' + r.target_user_id)));
+            pHtml += '<tr>' +
+              '<td><strong>' + esc(fName) + '</strong></td>' +
+              '<td>' + esc(scopeTxt) + '</td>' +
+              '<td>' + actLabel + '</td>' +
+              '<td class="bp-mono" style="font-size:11px;">' + esc(r.token.substring(0, 12)) + '…</td>' +
+              '<td class="bp-subtle">' + esc(r.expires_at) + '</td>' +
+              '<td><a href="' + url('security/confirm-toggle?token=' + encodeURIComponent(r.token)) + '" class="bp-btn bp-btn-primary bp-btn-sm" style="font-size:11px;padding:2px 8px;">Confirm Now</a></td>' +
+            '</tr>';
+          });
+          pendTbody.innerHTML = pHtml;
+        }
+      }
+    };
+
+    BP.openToggleModal = function (feature, actionType, scope, targetUserId, featureTitle, targetDesc) {
+      if (actionType === 'turn_on') {
+        const m = document.getElementById('bp-modal-sec-turn-on');
+        document.getElementById('bp-toggle-on-scope').value = scope;
+        document.getElementById('bp-toggle-on-uid').value = targetUserId || '';
+        document.getElementById('bp-toggle-on-feat-key').value = feature;
+        document.getElementById('bp-toggle-on-target').textContent = targetDesc || scope;
+        document.getElementById('bp-toggle-on-feature').textContent = featureTitle || feature;
+        document.getElementById('bp-toggle-on-pin').value = '';
+        if (m) m.classList.remove('bp-hidden');
+      } else {
+        const m = document.getElementById('bp-modal-sec-turn-off');
+        document.getElementById('bp-toggle-off-scope').value = scope;
+        document.getElementById('bp-toggle-off-uid').value = targetUserId || '';
+        document.getElementById('bp-toggle-off-feat-key').value = feature;
+        document.getElementById('bp-toggle-off-target').textContent = targetDesc || scope;
+        document.getElementById('bp-toggle-off-feature').textContent = featureTitle || feature;
+        document.getElementById('bp-toggle-off-pin').value = '';
+        document.getElementById('bp-toggle-off-otp').value = '';
+        document.getElementById('bp-toggle-off-ga').value = '';
+        if (m) m.classList.remove('bp-hidden');
+      }
+    };
+
+    BP.sendToggleOtp = async function () {
+      const btn = document.getElementById('bp-btn-send-toggle-otp');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiPost('api/spa', { action: 'admin.security_policy_otp' });
+        if (res && res.ok) {
+          toast('Email OTP code sent to administrator email!');
+        } else {
+          toast((res && res.error) || 'Failed to send OTP code.', 'error');
+        }
+      } catch (_) {
+        toast('Network error sending OTP code.', 'error');
+      }
+      if (btn) btn.disabled = false;
+    };
+
+    BP.submitToggleTurnOn = async function (form) {
+      const payload = {
+        action: 'admin.security_policy_toggle',
+        target_scope: form.elements.target_scope.value,
+        target_user_id: form.elements.target_user_id.value,
+        feature: form.elements.feature.value,
+        action_type: 'turn_on',
+        security_pin: form.elements.security_pin.value
+      };
+      const res = await runAction('admin.security_policy_toggle', payload, function (data) {
+        document.getElementById('bp-modal-sec-turn-on').classList.add('bp-hidden');
+        if (data && data.message) toast(data.message, 'info');
+      });
+      if (res && res.ok) {
+        document.getElementById('bp-modal-sec-turn-on').classList.add('bp-hidden');
+        if (res.message) toast(res.message, 'info');
+        BP.renderPolicyControls();
+      }
+    };
+
+    BP.submitToggleTurnOff = async function (form) {
+      const payload = {
+        action: 'admin.security_policy_toggle',
+        target_scope: form.elements.target_scope.value,
+        target_user_id: form.elements.target_user_id.value,
+        feature: form.elements.feature.value,
+        action_type: 'turn_off',
+        security_pin: form.elements.security_pin.value,
+        email_otp: form.elements.email_otp.value,
+        google_auth: form.elements.google_auth.value
+      };
+      const res = await runAction('admin.security_policy_toggle', payload, function (data) {
+        document.getElementById('bp-modal-sec-turn-off').classList.add('bp-hidden');
+        if (data && data.message) toast(data.message, 'info');
+      });
+      if (res && res.ok) {
+        document.getElementById('bp-modal-sec-turn-off').classList.add('bp-hidden');
+        if (res.message) toast(res.message, 'info');
+        BP.renderPolicyControls();
+      }
     };
 
     /* ─────────────── Command Palette (Ctrl+K / Cmd+K) ─────────────── */

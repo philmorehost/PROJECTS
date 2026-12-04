@@ -270,6 +270,10 @@ final class DashboardManager
             'admin.approve_delete_merchant' => self::approveDeleteMerchant($user, (int) ($payload['merchant_id'] ?? 0)),
             'admin.reject_delete',
             'admin.reject_delete_merchant'  => self::rejectDeleteMerchant($user, (int) ($payload['merchant_id'] ?? 0)),
+            'admin.security_policy_toggle'  => \App\Services\SecurityPolicyService::requestToggle($user, $payload),
+            'admin.security_policy_otp'     => \App\Services\SecurityPolicyService::sendToggleOtp($user),
+            'admin.security_policy_confirm' => \App\Services\SecurityPolicyService::confirmToggle((string) ($payload['token'] ?? ''), $user),
+            'admin.security_policies_get'   => ['ok' => true, 'policies' => \App\Services\SecurityPolicyService::getPoliciesSummary((int) ($payload['merchant_id'] ?? 0))],
             default                 => ['ok' => false, 'error' => 'Unknown SPA action: ' . $action],
         };
 
@@ -570,16 +574,17 @@ final class DashboardManager
         $currentPin = (string) ($payload['current_pin'] ?? '');
         $newPin = (string) ($payload['new_pin'] ?? '');
         if ($newPin !== '') {
-            if (!preg_match('/^[0-9]{6}$/', $newPin)) {
-                return ['ok' => false, 'error' => 'Security PIN must be exactly 6 digits.'];
+            if (!preg_match('/^[0-9]{6,12}$/', $newPin)) {
+                return ['ok' => false, 'error' => 'Security PIN must be 6 to 12 digits.'];
             }
-            $secRow = $pdo->query("SELECT pin_hash FROM account_security WHERE user_id = {$adminId}")->fetch();
+            $secRow = $pdo->query("SELECT pin_hash FROM user_security WHERE user_id = {$adminId}")->fetch();
             if (is_array($secRow) && !empty($secRow['pin_hash'])) {
                 if (!password_verify($currentPin, (string) $secRow['pin_hash'])) {
-                    return ['ok' => false, 'error' => 'Current 6-digit Master PIN is incorrect.'];
+                    return ['ok' => false, 'error' => 'Current Master Security PIN is incorrect.'];
                 }
             }
-            AccountSecurity::enrollPin($adminId, $newPin);
+            $pdo->prepare('UPDATE user_security SET pin_hash = ?, updated_at = ? WHERE user_id = ?')
+                ->execute([Security::hashPassword($newPin), bp_now(), $adminId]);
         }
 
         try {
@@ -713,6 +718,7 @@ final class DashboardManager
             ],
             'merchants'     => $merchants,
             'security_logs' => $secLogs,
+            'security_policies' => \App\Services\SecurityPolicyService::getPoliciesSummary(),
             'ip_rules'      => $ipRules,
             'settings'      => $publicSettings,
             'kyc_submissions' => $unlockedAdmin ? KycService::forAdmin($admin) : [],

@@ -299,6 +299,19 @@ final class Database
                     converted_at TIMESTAMP NULL,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )");
+                $conn->exec("CREATE TABLE IF NOT EXISTS security_toggle_requests (
+                    id BIGSERIAL PRIMARY KEY,
+                    admin_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    target_scope VARCHAR(40) NOT NULL,
+                    target_user_id BIGINT NULL,
+                    feature VARCHAR(40) NOT NULL,
+                    action_type VARCHAR(10) NOT NULL,
+                    token VARCHAR(64) UNIQUE NOT NULL,
+                    status VARCHAR(20) DEFAULT 'pending',
+                    expires_at TIMESTAMP NOT NULL,
+                    confirmed_at TIMESTAMP NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )");
             } else {
                 if (!$conn->query("SHOW COLUMNS FROM `invoices` LIKE 'metadata'")->fetch()) {
                     $conn->exec('ALTER TABLE `invoices` ADD COLUMN `metadata` TEXT NULL AFTER `redirect_url`');
@@ -361,6 +374,20 @@ final class Database
                   INDEX `idx_ref_user` (`user_id`, `status`),
                   FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
                   FOREIGN KEY (`source_user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                $conn->exec("CREATE TABLE IF NOT EXISTS `security_toggle_requests` (
+                  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+                  `admin_id` BIGINT NOT NULL,
+                  `target_scope` VARCHAR(40) NOT NULL,
+                  `target_user_id` BIGINT NULL,
+                  `feature` VARCHAR(40) NOT NULL,
+                  `action_type` VARCHAR(10) NOT NULL,
+                  `token` VARCHAR(64) UNIQUE NOT NULL,
+                  `status` VARCHAR(20) DEFAULT 'pending',
+                  `expires_at` TIMESTAMP NOT NULL,
+                  `confirmed_at` TIMESTAMP NULL,
+                  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  INDEX `idx_sec_toggle_token` (`token`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             }
             self::upsert('settings', [
@@ -535,6 +562,19 @@ final class Database
                 reward_amount DECIMAL(18,2) NOT NULL DEFAULT 5.00,
                 status VARCHAR(20) NOT NULL DEFAULT 'available',
                 converted_at TIMESTAMP NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )",
+            "CREATE TABLE IF NOT EXISTS security_toggle_requests (
+                id BIGSERIAL PRIMARY KEY,
+                admin_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                target_scope VARCHAR(40) NOT NULL,
+                target_user_id BIGINT NULL,
+                feature VARCHAR(40) NOT NULL,
+                action_type VARCHAR(10) NOT NULL,
+                token VARCHAR(64) UNIQUE NOT NULL,
+                status VARCHAR(20) DEFAULT 'pending',
+                expires_at TIMESTAMP NOT NULL,
+                confirmed_at TIMESTAMP NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )",
         ];

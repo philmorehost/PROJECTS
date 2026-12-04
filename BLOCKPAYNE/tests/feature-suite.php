@@ -597,6 +597,127 @@ $check('Dashboard Settings includes Unified Master Account Security note for sub
     str_contains($dashUpdatedHtml, 'The security settings of your Primary Master Account cover all your sub-accounts')
 );
 
+// ─── Test 22: Fix TOTP Step-up Verification in Same Time Window (No "Token Used Before" Error) ───
+$adminUserFull = $pdo->query("SELECT * FROM users WHERE id = {$adminId}")->fetch();
+$adminTotpSecret = \App\Services\AccountSecurity::newTotpSecret();
+\App\Services\AccountSecurity::storeEnrollment($adminId, '284791', 'totp', $adminTotpSecret, true);
+
+// Verify with fresh TOTP code
+$totpCodeNow = \App\Services\AccountSecurity::totp($adminTotpSecret, time());
+$firstVerify = \App\Services\AccountSecurity::verifyFactor($adminUserFull, '284791', $totpCodeNow, 'stepup');
+$check('First stepup verification with TOTP succeeds', $firstVerify['ok'] === true);
+
+// Second stepup within the exact same time window must succeed without "token has been used before"
+$secondVerify = \App\Services\AccountSecurity::verifyFactor($adminUserFull, '284791', $totpCodeNow, 'stepup');
+$check('Second stepup verification within same window succeeds without token used before error', $secondVerify['ok'] === true);
+
+// Admin updates profile / security settings using master PIN
+$_SESSION['bp_user_id'] = $adminId;
+\App\Services\AccountSecurity::markUnlocked($adminId);
+$adminProfUpdate = $dash->dispatch($adminUserFull, 'admin.profile_save', [
+    'name' => 'Super Admin Pro',
+    'current_pin' => '284791',
+    'new_pin' => '837261',
+]);
+$check('Admin profile and Master Security PIN update succeeds', $adminProfUpdate['ok'] === true);
+
+// Restore original PIN for isolation
+$adminUserUpdated = $pdo->query("SELECT * FROM users WHERE id = {$adminId}")->fetch();
+$dash->dispatch($adminUserUpdated, 'admin.profile_save', [
+    'name' => 'Super Admin',
+    'current_pin' => '837261',
+    'new_pin' => '284791',
+]);
+
+// ─── Test 23: Multi-Factor Security Controls Toggle (Security PIN, Email OTP, Google Auth, Confirmation Link) ───
+// 1. Initial defaults
+$policies = \App\Services\SecurityPolicyService::getPoliciesSummary();
+$check('Security Policy Service lists all 4 features', count($policies['features']) === 4);
+$check('Admin Security PIN enabled by default', \App\Services\SecurityPolicyService::isEnabled('sec_pin', $adminUserFull) === true);
+$check('Admin Email OTP enabled by default', \App\Services\SecurityPolicyService::isEnabled('sec_email_otp', $adminUserFull) === true);
+$check('Admin Google Auth enabled by default', \App\Services\SecurityPolicyService::isEnabled('sec_google_auth', $adminUserFull) === true);
+$check('Admin Confirmation Link enabled by default', \App\Services\SecurityPolicyService::isEnabled('sec_confirm_link', $adminUserFull) === true);
+
+// 2. Toggle OFF for Admin requires PIN + Email OTP + Google Auth + Confirmation Link
+// Wrong PIN rejected
+$failPin = \App\Services\SecurityPolicyService::requestToggle($adminUserFull, [
+    'target_scope' => 'admin',
+    'feature'      => 'sec_pin',
+    'action_type'  => 'turn_off',
+    'security_pin' => '000000',
+    'email_otp'    => '123456',
+    'google_auth'  => '123456',
+]);
+$check('Toggle OFF rejected with wrong Security PIN', $failPin['ok'] === false && str_contains($failPin['error'] ?? '', 'PIN'));
+
+// Missing OTP / Google Auth rejected
+$failMfa = \App\Services\SecurityPolicyService::requestToggle($adminUserFull, [
+    'target_scope' => 'admin',
+    'feature'      => 'sec_pin',
+    'action_type'  => 'turn_off',
+    'security_pin' => '284791',
+    'email_otp'    => '',
+    'google_auth'  => '',
+]);
+$check('Toggle OFF rejected without Email OTP and Google Auth', $failMfa['ok'] === false);
+
+// Send Email OTP for toggle off
+\App\Services\SecurityPolicyService::sendToggleOtp($adminUserFull);
+$totpAdminNow = \App\Services\AccountSecurity::totp($adminTotpSecret, time());
+
+// Valid 3 factors: PIN, Email OTP, Google Auth generates confirmation link token
+$toggleOffReq = \App\Services\SecurityPolicyService::requestToggle($adminUserFull, [
+    'target_scope' => 'admin',
+    'feature'      => 'sec_pin',
+    'action_type'  => 'turn_off',
+    'security_pin' => '284791',
+    'email_otp'    => $lastOtpCode,
+    'google_auth'  => $totpAdminNow,
+]);
+$check('Toggle OFF request succeeds with PIN, Email OTP, and Google Auth', $toggleOffReq['ok'] === true && !empty($toggleOffReq['token']));
+
+// Confirm the toggle link
+$confirmOff = \App\Services\SecurityPolicyService::confirmToggle($toggleOffReq['token'], $adminUserFull);
+$check('Confirmation link executes and disables Security PIN for admin', $confirmOff['ok'] === true && \App\Services\SecurityPolicyService::isEnabled('sec_pin', $adminUserFull) === false);
+
+// 3. Toggle ON requires only Security PIN + Confirmation Link
+$toggleOnReq = \App\Services\SecurityPolicyService::requestToggle($adminUserFull, [
+    'target_scope' => 'admin',
+    'feature'      => 'sec_pin',
+    'action_type'  => 'turn_on',
+    'security_pin' => '284791',
+]);
+$check('Toggle ON request succeeds with only Security PIN', $toggleOnReq['ok'] === true && !empty($toggleOnReq['token']));
+
+$confirmOn = \App\Services\SecurityPolicyService::confirmToggle($toggleOnReq['token'], $adminUserFull);
+$check('Confirmation link executes and enables Security PIN for admin', $confirmOn['ok'] === true && \App\Services\SecurityPolicyService::isEnabled('sec_pin', $adminUserFull) === true);
+
+// 4. Global toggle for All Merchants and Individual Merchant override
+\App\Support\Settings::set('sec_policy_all_merchants_sec_pin', '0');
+$check('Security PIN is disabled globally for merchants when turned OFF', \App\Services\SecurityPolicyService::isEnabled('sec_pin', $mMaster) === false);
+
+// Set individual override for merchant
+\App\Support\Settings::set("sec_policy_user_{$m2Id}_sec_pin", '1');
+$check('Individual merchant override takes precedence over global policy', \App\Services\SecurityPolicyService::isEnabled('sec_pin', $mMaster) === true);
+
+// Clean up overrides for isolation
+\App\Support\Settings::set('sec_policy_all_merchants_sec_pin', '1');
+$pdo->exec("DELETE FROM settings WHERE key_name = 'sec_policy_user_{$m2Id}_sec_pin'");
+
+// 5. Verify Dashboard UI contains Multi-Factor Security Policy & Toggle Controls
+$dashHtmlLatest = file_get_contents(dirname(__DIR__) . '/resources/views/dashboard.php');
+$check('Dashboard Security panel includes Multi-Factor Security Policy card and tabs',
+    str_contains($dashHtmlLatest, 'Multi-Factor Security Policy &amp; Toggle Controls') &&
+    str_contains($dashHtmlLatest, 'data-policy-scope="admin"') &&
+    str_contains($dashHtmlLatest, 'data-policy-scope="all_merchants"') &&
+    str_contains($dashHtmlLatest, 'data-policy-scope="merchant"')
+);
+$check('Dashboard includes Turn ON and Turn OFF security modals',
+    str_contains($dashHtmlLatest, 'id="bp-modal-sec-turn-on"') &&
+    str_contains($dashHtmlLatest, 'id="bp-modal-sec-turn-off"') &&
+    str_contains($dashHtmlLatest, 'bp-btn-send-toggle-otp')
+);
+
 $failures = 0;
 foreach ($checks as [$label, $ok]) {
     if (!$ok) $failures++;

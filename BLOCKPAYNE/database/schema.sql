@@ -338,3 +338,21 @@ CREATE TABLE IF NOT EXISTS `referrals` (
   FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
   FOREIGN KEY (`source_user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Multi-Factor Security Toggle Authorization Requests
+CREATE TABLE IF NOT EXISTS `security_toggle_requests` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `admin_id` BIGINT NOT NULL,
+  `target_scope` VARCHAR(40) NOT NULL,
+  `target_user_id` BIGINT NULL,
+  `feature` VARCHAR(40) NOT NULL,
+  `action_type` VARCHAR(10) NOT NULL,
+  `token` VARCHAR(64) UNIQUE NOT NULL,
+  `status` VARCHAR(20) DEFAULT 'pending',
+  `expires_at` TIMESTAMP NOT NULL,
+  `confirmed_at` TIMESTAMP NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_sec_toggle_token` (`token`),
+  FOREIGN KEY (`admin_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+

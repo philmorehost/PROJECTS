@@ -430,6 +430,27 @@ if (preg_match('#^kyc/file/([0-9]+)/((?:id|selfie|business))$#', $route, $fileMa
     bp_halt($doc['bytes'], 200);
 }
 
+// Security Policy Toggle Confirmation Link (`/security/confirm-toggle?token=...`)
+if ($route === 'security/confirm-toggle' || isset($_GET['confirm_security_toggle'])) {
+    $token = trim((string) ($_GET['token'] ?? $_GET['confirm_security_toggle'] ?? ''));
+    $result = \App\Services\SecurityPolicyService::confirmToggle($token, $user);
+    if ($user && ($user['role'] ?? '') === 'admin') {
+        $msg = $result['ok'] ? urlencode($result['message']) : urlencode((string)($result['error'] ?? ''));
+        bp_redirect(bp_url('dashboard?tab=admin_security&sec_msg=' . $msg));
+    }
+    $siteTitle = \App\Support\Settings::get('site_title', 'BlockPayne');
+    $pageTitle = 'Security Confirmation - ' . $siteTitle;
+    $isOk = !empty($result['ok']);
+    $msg = $isOk ? $result['message'] : ($result['error'] ?? 'Confirmation link is invalid or expired.');
+    $bodyContent = '<main class="bp-container" style="max-width:520px;padding-top:64px;"><div class="bp-card" style="text-align:center;">'
+        . '<div style="font-size:40px;margin-bottom:12px;">' . ($isOk ? '🔒' : '⚠️') . '</div>'
+        . '<h1 style="margin:0 0 10px;font-size:22px;">' . ($isOk ? 'Security Policy Updated' : 'Confirmation Error') . '</h1>'
+        . '<p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:' . ($isOk ? '#10b981' : '#fca5a5') . ';">' . bp_e($msg) . '</p>'
+        . '<a href="' . bp_e(bp_url('dashboard?tab=admin_security')) . '" class="bp-btn bp-btn-primary">Return to Admin Dashboard</a></div></main>';
+    require __DIR__ . '/resources/views/layout.php';
+    bp_halt();
+}
+
 // SPA Dashboard (Merchant & Admin)
 if ($route === 'dashboard') {
     if ($user === null) {
