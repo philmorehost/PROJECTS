@@ -18,18 +18,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     } elseif ($_POST['action'] === 'create_subaccount' && $user['parent_id'] === null) {
         $email = strtolower(trim((string)($_POST['email'] ?? '')));
         $biz_name = sanitize($_POST['business_name'] ?? '');
-        $rawPassword = (string)($_POST['password'] ?? '');
 
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        if ($biz_name === '' || mb_strlen($biz_name) < 2) {
+            $error_msg = "Please provide a business name (at least 2 characters).";
+        } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $error_msg = "Please provide a valid contact email.";
         } elseif (($blockedSubDom = payhub_check_blocked_registration_domain($email)) !== null) {
             $blockedDomName = (string)($blockedSubDom['domain'] ?? payhub_normalize_domain($email));
             $error_msg = "Registration from @{$blockedDomName} is restricted by the administrator.";
             log_security_event('blocked_domain_registration_attempt', "Blocked sub-account creation on restricted domain @{$blockedDomName} ({$email})", 'warning', (int)$user['id']);
-        } elseif (($pwErr = validate_strong_password($rawPassword)) !== null) {
-            $error_msg = $pwErr;
         } else {
-            $password = password_hash($rawPassword, PASSWORD_DEFAULT);
+            // No merchant-supplied password: sub-accounts are never logged into directly.
+            // Generate a strong internal locked password automatically.
+            $autoRaw = bin2hex(random_bytes(24)) . 'Aa1!Xy9#';
+            $password = password_hash($autoRaw, PASSWORD_DEFAULT);
             $pk = generateApiKey('pk_live_');
             $sk = generateApiKey('sk_live_');
             $testPk = generateApiKey('pk_test_');
@@ -42,7 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             try {
                 $stmt = $db->prepare("INSERT INTO users (email, business_name, password_hash, public_key, secret_key, secret_key_hash, test_public_key, test_secret_key, test_secret_key_hash, parent_id, role, is_test_mode, require_payout_review, api_access_enabled, payout_api_enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'merchant', 1, 1, 1, 0)");
                 $stmt->execute([$email, $biz_name, $password, $pk, $encSk, $skHash, $testPk, $encTestSk, $tskHash, $user['id']]);
-                $success_msg = "Sub-account created successfully! It must complete compliance before going live.";
+                $success_msg = "Sub-account created successfully! Complete KYC/KYB for this business to unlock access.";
             } catch (Exception $e) {
                 error_log("Sub-account creation error: " . $e->getMessage());
                 $error_msg = "Sub-account creation failed (email may already exist).";
@@ -56,6 +58,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         $stmt->execute([$targetId, $mainId, $mainId]);
         $targetAcc = $stmt->fetch(PDO::FETCH_ASSOC);
         if ($targetAcc) {
+            // Compliance gate: KYC/KYB must be completed before the sub-account can be used
+            if ((int)($targetAcc['is_kyc_verified'] ?? 0) !== 1) {
+                establish_authenticated_session($targetAcc);
+                $_SESSION['compliance_notice'] = "Complete KYC/KYB for \"" . ($targetAcc['business_name'] ?? $targetAcc['email']) . "\" to unlock this business. All sub-accounts require verification before use.";
+                redirect(BASE_URL . 'merchant/compliance.php');
+            }
             establish_authenticated_session($targetAcc);
             redirect('dashboard.php');
         }
@@ -154,9 +162,9 @@ include '../includes/dashboard-head.php';
                             <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                             <input type="hidden" name="action" value="switch_account">
                             <input type="hidden" name="sub_id" value="<?php echo $acc['id']; ?>">
-                            <button type="submit" class="w-full py-3 bg-slate-50 text-slate-600 font-bold rounded-xl hover:bg-indigo-600 hover:text-white transition-all text-sm">Switch to Account</button>
+                            <button type="submit" class="w-full py-3 font-bold rounded-xl transition-all text-sm <?php echo (int)($acc['is_kyc_verified'] ?? 0) !== 1 ? 'bg-amber-500 text-white hover:bg-amber-600' : 'bg-slate-50 text-slate-600 hover:bg-indigo-600 hover:text-white'; ?>"><?php echo (int)($acc['is_kyc_verified'] ?? 0) !== 1 ? 'Complete KYC/KYB →' : 'Switch to Account'; ?></button>
                         </form>
-                        <p class="text-[11px] text-slate-400 text-center mt-3">Protected by master PIN & 2FA — access after logging in with your main account.</p>
+                        <p class="text-[11px] text-center mt-3 <?php echo (int)($acc['is_kyc_verified'] ?? 0) !== 1 ? 'text-amber-600 font-semibold' : 'text-slate-400'; ?>"><?php echo (int)($acc['is_kyc_verified'] ?? 0) !== 1 ? 'Verification required — you\'ll be redirected to KYC.' : 'Protected by master PIN & 2FA — access via main login.'; ?></p>
                     </div>
                 <?php endforeach; ?>
                 <?php if (empty($otherAccounts) && $user['parent_id'] !== null): ?>
@@ -183,11 +191,21 @@ include '../includes/dashboard-head.php';
                     <form method="POST" class="space-y-6">
                         <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
                         <input type="hidden" name="action" value="create_subaccount">
-                        <input type="text" name="business_name" required placeholder="Business Name" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/20">
-                        <input type="email" name="email" required placeholder="Contact Email" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/20">
-                        <input type="password" name="password" required placeholder="Account Password" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/20">
-                        <button type="submit" class="w-full bg-indigo-600 text-white py-4 rounded-xl font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100">Create Account</button>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Business / Company Name</label>
+                            <input type="text" name="business_name" required placeholder="e.g. MainStreet Retail Ltd" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/20">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-500 uppercase mb-2">Contact Email</label>
+                            <input type="email" name="email" required placeholder="business@example.com" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/20">
+                        </div>
+                        <div class="p-3.5 bg-indigo-50 border border-indigo-100 rounded-xl flex gap-3 items-start text-indigo-900">
+                            <i data-lucide="lock" class="w-4 h-4 text-indigo-500 shrink-0 mt-0.5"></i>
+                            <p class="text-[11px] leading-relaxed font-medium text-indigo-800/90">No password needed — this business is accessed only via your main login (<strong><?php echo htmlspecialchars($user['email'], ENT_QUOTES, 'UTF-8'); ?></strong>) and is protected by your master PIN & 2FA. An internal secure lock is generated automatically.</p>
+                        </div>
+                        <button type="submit" class="w-full bg-indigo-600 text-white py-4 rounded-xl font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100 flex items-center justify-center gap-2"><i data-lucide="plus" class="w-5 h-5"></i> Create Company Account</button>
                     </form>
+                    <p class="text-[11px] text-slate-400 text-center mt-4 leading-relaxed">After creation you'll complete KYC/KYB for this company before it can receive payouts or go live.</p>
                 </div>
             </div>
         </div>
