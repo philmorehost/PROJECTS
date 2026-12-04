@@ -328,7 +328,7 @@ include '../includes/dashboard-head.php';
                                 <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Used</span>
                             </div>
                             <div class="mt-4 w-full h-1 bg-slate-200 rounded-full overflow-hidden">
-                                <div class="h-full transition-all duration-500 <?php echo $daily_count >= $max_daily ? 'bg-rose-500' : 'bg-amber-500'; ?>" style="width: <?php echo min(100, ($daily_count / $max_daily) * 100); ?>%"></div>
+                                <div class="h-full transition-all duration-500 <?php echo $daily_count >= $max_daily ? 'bg-rose-500' : 'bg-amber-500'; ?>" style="width: <?php echo $max_daily > 0 ? min(100, ($daily_count / $max_daily) * 100) : 0; ?>%"></div>
                             </div>
                             <?php if ($daily_count >= $max_daily): ?>
                                 <p class="text-[10px] text-rose-500 font-bold uppercase mt-2 flex items-center gap-1">

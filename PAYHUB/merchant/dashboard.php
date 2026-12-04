@@ -22,7 +22,7 @@ $stats = get_stats($user['id'], $is_test);
 $db = Database::connect();
 
 // Fetch 24h Payout Limit stats
-$max_payout_limit = (int)getConfig('max_manual_payouts_limit', '1');
+$max_payout_limit = max(1, (int)getConfig('max_manual_payouts_limit', '1'));
 $stmt = $db->prepare("SELECT COUNT(*) as daily_count FROM payouts WHERE user_id = ? AND request_date >= DATE_SUB(NOW(), INTERVAL 24 HOUR)");
 $stmt->execute([$user['id']]);
 $payout_count = $stmt->fetch()['daily_count'];
@@ -224,7 +224,7 @@ include '../includes/dashboard-head.php';
                         <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Used</span>
                     </div>
                     <div class="mt-4 w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                        <div class="h-full transition-all duration-500 <?php echo $payout_count >= $max_payout_limit ? 'bg-rose-500' : 'bg-amber-500'; ?>" style="width: <?php echo min(100, ($payout_count / $max_payout_limit) * 100); ?>%"></div>
+                        <div class="h-full transition-all duration-500 <?php echo $payout_count >= $max_payout_limit ? 'bg-rose-500' : 'bg-amber-500'; ?>" style="width: <?php echo $max_payout_limit > 0 ? min(100, ($payout_count / $max_payout_limit) * 100) : 0; ?>%"></div>
                     </div>
                     <?php if ($payout_count >= $max_payout_limit): ?>
                         <p class="text-[10px] text-rose-500 font-bold uppercase mt-2 flex items-center gap-1">
