@@ -976,9 +976,23 @@ print(res["checkout_url"])</code></pre>
           <div class="bp-field">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
               <label class="bp-label" style="margin:0;">Exchange Rate Markup (%)</label>
-              <span class="bp-badge bp-badge-neutral" style="font-size:11px;padding:2px 7px;">0.0% &ndash; 1.0% max</span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" id="bp-btn-reset-merchant-markup" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10.5px;padding:1px 6px;height:auto;line-height:1.4;" title="Reset to default 0.00% spot rate">Reset 0%</button>
+                <span class="bp-badge bp-badge-neutral" style="font-size:11px;padding:2px 7px;">0.0% &ndash; 1.0% max</span>
+              </div>
             </div>
-            <input type="number" step="0.05" min="0" max="1" name="exchange_markup_percent" class="bp-input" value="<?= bp_e((string)($user['exchange_markup_percent'] ?? '0.00')) ?>" placeholder="0.00">
+            <input type="number" step="0.05" min="0" max="1" name="exchange_markup_percent" id="bp-merchant-markup-input" class="bp-input" value="<?= bp_e((string)($user['exchange_markup_percent'] ?? '0.00')) ?>" placeholder="0.00">
+            <div id="bp-merchant-auto-fx" class="bp-subtle" style="font-size:11px;margin-top:5px;display:flex;flex-direction:column;gap:3px;">
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="bp-pulse-dot" style="width:6px;height:6px;"></span>
+                <span>Global FX: <strong id="bp-merchant-fx-global-val">&#8358;<?= number_format((new \App\Services\BlockchainNodeService())->getLiveGlobalUsdNgnRate(false), 2) ?></strong> / $1</span>
+                <span id="bp-merchant-fx-live-badge" class="bp-badge bp-badge-success" style="font-size:9.5px;padding:1px 5px;">Live</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;color:#cbd5e1;">
+                <span>New / Effective Rate: <strong id="bp-merchant-fx-effective-val" style="color:var(--bp-accent, #10b981);">&#8358;<?= number_format((new \App\Services\BlockchainNodeService())->getEffectiveUsdNgnRate(false, (float)($user['exchange_markup_percent'] ?? 0.0)), 2) ?></strong> / $1</span>
+                <span id="bp-merchant-fx-status-badge" class="bp-badge <?= ((float)($user['exchange_markup_percent'] ?? 0.0) > 0) ? 'bp-badge-info' : 'bp-badge-neutral' ?>" style="font-size:9.5px;padding:1px 5px;"><?= ((float)($user['exchange_markup_percent'] ?? 0.0) > 0) ? ('Auto FX +' . number_format((float)($user['exchange_markup_percent'] ?? 0.0), 2) . '%') : 'Spot Rate (0.0% Markup)' ?></span>
+              </div>
+            </div>
             <p class="bp-subtle" style="font-size:12px;margin:5px 0 0;line-height:1.5;">
               Optional markup buffer (0.0% to 1.0%) applied to customer checkouts and payment invoices. This buffer protects your business against cryptocurrency market volatility and price fluctuations while buyers complete payments. Default is 0.0% (exact global market spot rates with zero markup).
             </p>

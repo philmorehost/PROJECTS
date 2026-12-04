@@ -472,6 +472,12 @@ $check('Dashboard Settings includes merchant exchange markup input and explanato
     str_contains($freshDashHtml, '0.0% &ndash; 1.0% max') &&
     str_contains($freshDashHtml, 'market volatility')
 );
+$check('Dashboard Settings displays merchant real-time exchange rate and dynamic new rate elements',
+    str_contains($freshDashHtml, 'bp-merchant-fx-global-val') &&
+    str_contains($freshDashHtml, 'bp-merchant-fx-effective-val') &&
+    str_contains($freshDashHtml, 'bp-merchant-markup-input') &&
+    str_contains($freshDashHtml, 'bp-btn-reset-merchant-markup')
+);
 
 $failures = 0;
 foreach ($checks as [$label, $ok]) {

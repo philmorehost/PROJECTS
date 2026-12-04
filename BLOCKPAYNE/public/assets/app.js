@@ -536,6 +536,39 @@
       payhubLiveRate.innerHTML = '$1.00 = &#8358;' + effectiveRate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
+    // Real-time merchant-specific exchange markup & effective rate display
+    const merchantGlobalEl = document.getElementById('bp-merchant-fx-global-val');
+    const merchantEffectiveEl = document.getElementById('bp-merchant-fx-effective-val');
+    const merchantStatusBadge = document.getElementById('bp-merchant-fx-status-badge');
+    const merchantMarkupInput = document.getElementById('bp-merchant-markup-input');
+
+    if (merchantGlobalEl) {
+      merchantGlobalEl.innerHTML = '&#8358;' + globalNgn.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    if (merchantEffectiveEl || merchantStatusBadge) {
+      let mMarkup = 0.0;
+      if (merchantMarkupInput && merchantMarkupInput.value !== '') {
+        mMarkup = parseFloat(merchantMarkupInput.value);
+        if (isNaN(mMarkup) || mMarkup < 0) mMarkup = 0.0;
+        if (mMarkup > 1.0) mMarkup = 1.0;
+      } else if (window.BP_SPA_STATE && window.BP_SPA_STATE.user && window.BP_SPA_STATE.user.exchange_markup_percent) {
+        mMarkup = parseFloat(window.BP_SPA_STATE.user.exchange_markup_percent) || 0.0;
+      }
+      const mEffectiveRate = globalNgn * (1.0 + (mMarkup / 100.0));
+      if (merchantEffectiveEl) {
+        merchantEffectiveEl.innerHTML = '&#8358;' + mEffectiveRate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      }
+      if (merchantStatusBadge) {
+        if (mMarkup > 0) {
+          merchantStatusBadge.textContent = 'Auto FX +' + mMarkup.toFixed(2) + '%';
+          merchantStatusBadge.className = 'bp-badge bp-badge-info';
+        } else {
+          merchantStatusBadge.textContent = 'Spot Rate (0.0% Markup)';
+          merchantStatusBadge.className = 'bp-badge bp-badge-neutral';
+        }
+      }
+    }
+
     updatePayhubCalc(effectiveRate);
   };
 
@@ -576,9 +609,11 @@
     const manualInput = document.getElementById('bp-admin-usd-ngn-input');
     const markupInput = document.getElementById('bp-admin-markup-input');
     const clearBtn = document.getElementById('bp-btn-clear-auto-fx');
+    const merchantMarkupInput = document.getElementById('bp-merchant-markup-input');
+    const resetMerchantBtn = document.getElementById('bp-btn-reset-merchant-markup');
 
     const recalc = function () {
-      const globalNgn = window.BP_GLOBAL_USD_NGN || 1600.0;
+      const globalNgn = window.BP_GLOBAL_USD_NGN || (window.BP_SPA_STATE && parseFloat(window.BP_SPA_STATE.usd_ngn_base)) || 1600.0;
       updateUsdNgnDisplay(globalNgn);
     };
 
@@ -591,6 +626,20 @@
         manualInput.focus();
       });
     }
+
+    if (merchantMarkupInput) {
+      merchantMarkupInput.addEventListener('input', recalc);
+    }
+    if (resetMerchantBtn && merchantMarkupInput) {
+      resetMerchantBtn.addEventListener('click', function () {
+        merchantMarkupInput.value = '0.00';
+        recalc();
+        merchantMarkupInput.focus();
+      });
+    }
+
+    // Run initial sync to ensure merchant and admin live displays match current state
+    recalc();
 
     const payhubUsdInput = document.getElementById('bp-payhub-usd-input');
     if (payhubUsdInput) {
