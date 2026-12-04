@@ -170,6 +170,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     log_security_event('admin_manual_firewall_block', "Admin manually blocked {$blockType} '{$targetVal}': {$reason}", 'warning', (int)$user['id']);
                     $success_msg = strtoupper($blockType) . " '{$targetVal}' added to active firewall blocks.";
                 }
+            } elseif ($action === 'block_registration_domain') {
+                $rawDom = trim((string)($_POST['domain_input'] ?? ''));
+                $domReason = sanitize($_POST['domain_reason'] ?? 'Restricted by administrator');
+                $parts = array_values(array_filter(preg_split('/[\s,;]+/', $rawDom) ?: []));
+                if (empty($parts)) {
+                    $error_msg = 'Enter one or more domain names to block from registration.';
+                } else {
+                    $added = [];
+                    $errs = [];
+                    foreach ($parts as $p) {
+                        $res = payhub_block_registration_domain($p, $domReason, (int)$user['id'], 'manual', true);
+                        if ($res['ok'] && !empty($res['domain'])) {
+                            $added[] = $res['domain'];
+                        } else {
+                            $errs[] = $res['message'];
+                        }
+                    }
+                    $added = array_values(array_unique($added));
+                    if (!empty($added)) {
+                        log_security_event('domain_registration_blocked', 'Admin blocked registration domain(s): ' . implode(', ', $added), 'warning', (int)$user['id']);
+                        $success_msg = 'Blocked registration domain(s): @' . implode(', @', $added);
+                    }
+                    if (!empty($errs)) {
+                        $error_msg = implode(' ', array_values(array_unique($errs)));
+                    }
+                }
+            } elseif ($action === 'unblock_registration_domain') {
+                $domId = (int)($_POST['domain_id'] ?? 0);
+                $removed = $domId > 0 ? payhub_unblock_registration_domain($domId, (int)$user['id']) : null;
+                if (!$removed) {
+                    $error_msg = 'Blocked domain record not found.';
+                } else {
+                    log_security_event('domain_registration_unblocked', "Admin unblocked registration domain @{$removed['domain']}", 'info', (int)$user['id']);
+                    $success_msg = "Domain @{$removed['domain']} has been unblocked for new registrations.";
+                }
             }
         }
     }
@@ -209,6 +244,14 @@ try {
 } catch (\Throwable $e) {
     error_log('[PayHub Security Whitelist Query] ' . $e->getMessage());
     $whitelistEntries = [];
+}
+
+$blockedRegistrationDomains = [];
+try {
+    $bdStmt = $db->query("SELECT * FROM security_blocked_domains WHERE is_active = 1 ORDER BY updated_at DESC LIMIT 150");
+    $blockedRegistrationDomains = $bdStmt ? $bdStmt->fetchAll(PDO::FETCH_ASSOC) : [];
+} catch (\Throwable $e) {
+    $blockedRegistrationDomains = [];
 }
 
 $countIpBlocks = 0;
@@ -520,6 +563,76 @@ include '../includes/dashboard-head.php';
                                                     <input type="hidden" name="block_id" value="<?php echo (int)$blk['id']; ?>">
                                                     <button type="submit" class="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 text-xs font-bold transition-colors">
                                                         Unblock Only
+                                                    </button>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Blocked Registration Domains -->
+                <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="px-6 py-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                            <h3 class="font-bold text-slate-900">Blocked Registration Domains</h3>
+                            <p class="text-xs text-slate-500">Prevent new merchant &amp; sub-account signups from restricted email domains and subdomains (PIN + 2FA required).</p>
+                        </div>
+                        <span class="text-xs font-bold text-rose-600"><?php echo count($blockedRegistrationDomains); ?> Blocked Domain(s)</span>
+                    </div>
+                    <div class="p-6 border-b border-slate-100 bg-slate-50/50">
+                        <form method="POST" class="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-3 items-end">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                            <input type="hidden" name="action" value="block_registration_domain">
+                            <div>
+                                <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Domain(s) to Block</label>
+                                <input type="text" name="domain_input" required placeholder="e.g. scamdomain.com, @fraudshop.ng"
+                                       class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-mono focus:border-indigo-500 outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Reason</label>
+                                <input type="text" name="domain_reason" maxlength="200" placeholder="e.g. Abusive registration wave / deleted fraud merchant"
+                                       class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs focus:border-indigo-500 outline-none">
+                            </div>
+                            <button type="submit" class="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors">
+                                Block Domain
+                            </button>
+                        </form>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm">
+                            <thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                <tr>
+                                    <th class="px-6 py-3.5">Domain</th>
+                                    <th class="px-6 py-3.5">Reason / Source</th>
+                                    <th class="px-6 py-3.5">Blocked Signups</th>
+                                    <th class="px-6 py-3.5">Updated</th>
+                                    <th class="px-6 py-3.5 text-right">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                <?php if (empty($blockedRegistrationDomains)): ?>
+                                    <tr><td colspan="5" class="px-6 py-6 text-center text-xs text-slate-400">No domains are currently blocked from registration.</td></tr>
+                                <?php else: ?>
+                                    <?php foreach ($blockedRegistrationDomains as $bd): ?>
+                                        <tr class="hover:bg-slate-50/60">
+                                            <td class="px-6 py-4 font-mono text-xs font-bold text-slate-900">@<?php echo htmlspecialchars((string)$bd['domain'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                            <td class="px-6 py-4 text-xs text-slate-600">
+                                                <span class="font-semibold text-slate-800"><?php echo htmlspecialchars((string)$bd['reason'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                                <span class="ml-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600"><?php echo htmlspecialchars((string)$bd['source'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                            </td>
+                                            <td class="px-6 py-4 font-mono text-xs font-bold text-rose-600"><?php echo (int)($bd['hit_count'] ?? 0); ?></td>
+                                            <td class="px-6 py-4 text-xs text-slate-500"><?php echo htmlspecialchars((string)$bd['updated_at'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                            <td class="px-6 py-4 text-right">
+                                                <form method="POST" class="inline">
+                                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                                    <input type="hidden" name="action" value="unblock_registration_domain">
+                                                    <input type="hidden" name="domain_id" value="<?php echo (int)$bd['id']; ?>">
+                                                    <button type="submit" class="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold transition-colors">
+                                                        Unblock
                                                     </button>
                                                 </form>
                                             </td>

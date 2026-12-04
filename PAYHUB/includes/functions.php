@@ -95,7 +95,7 @@ function ensure_critical_tables(bool $forceHeal = false) {
     if (!isInstalled()) return;
 
     // Quick version check to avoid redundant DB calls on every request once verified
-    $version = '1.3.3';
+    $version = '1.3.4';
     if (!$forceHeal && getConfig('sys_db_version') === $version) return;
 
     try {
@@ -135,7 +135,9 @@ function ensure_critical_tables(bool $forceHeal = false) {
             'security_rate_limits' => "CREATE TABLE IF NOT EXISTS security_rate_limits (id INT AUTO_INCREMENT PRIMARY KEY, scope VARCHAR(48) NOT NULL, identifier VARCHAR(128) NOT NULL, ip_address VARCHAR(64) NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_scope_ident (scope, identifier, created_at), INDEX idx_scope_ip (scope, ip_address, created_at)) ENGINE=InnoDB",
             'security_blocks' => "CREATE TABLE IF NOT EXISTS security_blocks (id INT AUTO_INCREMENT PRIMARY KEY, block_type VARCHAR(16) NOT NULL, target_value VARCHAR(191) NOT NULL, reason VARCHAR(255) NOT NULL, threat_score INT DEFAULT 100, hit_count INT DEFAULT 1, sample_ips TEXT, device_hash VARCHAR(64) DEFAULT NULL, is_active TINYINT DEFAULT 1, expires_at DATETIME DEFAULT NULL, unblocked_by INT DEFAULT NULL, unblocked_at DATETIME DEFAULT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, INDEX idx_active_type (is_active, block_type), INDEX idx_target (target_value)) ENGINE=InnoDB",
             'security_device_sightings' => "CREATE TABLE IF NOT EXISTS security_device_sightings (id BIGINT AUTO_INCREMENT PRIMARY KEY, device_hash VARCHAR(64) NOT NULL, ip_address VARCHAR(64) NOT NULL, subnet_pool VARCHAR(64) NOT NULL, user_id INT DEFAULT NULL, event_type VARCHAR(64) NOT NULL, risk_weight INT NOT NULL DEFAULT 10, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, INDEX idx_dev_created (device_hash, created_at), INDEX idx_pool_created (subnet_pool, created_at), INDEX idx_ip_created (ip_address, created_at)) ENGINE=InnoDB",
-            'security_ip_whitelist' => "CREATE TABLE IF NOT EXISTS security_ip_whitelist (id INT AUTO_INCREMENT PRIMARY KEY, target_type VARCHAR(16) NOT NULL DEFAULT 'ip', target_value VARCHAR(191) NOT NULL, label VARCHAR(191) DEFAULT NULL, is_active TINYINT NOT NULL DEFAULT 1, whitelisted_by INT DEFAULT NULL, revoked_reason VARCHAR(255) DEFAULT NULL, revoked_at DATETIME DEFAULT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, UNIQUE KEY uniq_whitelist_target (target_type, target_value), INDEX idx_whitelist_active (is_active, target_type)) ENGINE=InnoDB"
+            'security_ip_whitelist' => "CREATE TABLE IF NOT EXISTS security_ip_whitelist (id INT AUTO_INCREMENT PRIMARY KEY, target_type VARCHAR(16) NOT NULL DEFAULT 'ip', target_value VARCHAR(191) NOT NULL, label VARCHAR(191) DEFAULT NULL, is_active TINYINT NOT NULL DEFAULT 1, whitelisted_by INT DEFAULT NULL, revoked_reason VARCHAR(255) DEFAULT NULL, revoked_at DATETIME DEFAULT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, UNIQUE KEY uniq_whitelist_target (target_type, target_value), INDEX idx_whitelist_active (is_active, target_type)) ENGINE=InnoDB",
+            'security_blocked_domains' => "CREATE TABLE IF NOT EXISTS security_blocked_domains (id INT AUTO_INCREMENT PRIMARY KEY, domain VARCHAR(190) NOT NULL, reason VARCHAR(255) NOT NULL DEFAULT '', source VARCHAR(32) NOT NULL DEFAULT 'manual', blocked_by INT DEFAULT NULL, hit_count INT NOT NULL DEFAULT 0, is_active TINYINT NOT NULL DEFAULT 1, unblocked_by INT DEFAULT NULL, unblocked_at DATETIME DEFAULT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, UNIQUE KEY uniq_blocked_domain (domain), INDEX idx_domain_active (is_active, domain)) ENGINE=InnoDB",
+            'security_user_devices' => "CREATE TABLE IF NOT EXISTS security_user_devices (id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, device_id VARCHAR(128) NOT NULL, hw_hash VARCHAR(128) NOT NULL DEFAULT '', ls_hash VARCHAR(128) NOT NULL DEFAULT '', token_hash VARCHAR(128) NOT NULL DEFAULT '', passive_hash VARCHAR(128) NOT NULL DEFAULT '', ip_address VARCHAR(64) NOT NULL DEFAULT '', user_agent VARCHAR(255) NOT NULL DEFAULT '', hit_count INT NOT NULL DEFAULT 1, first_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, UNIQUE KEY uniq_user_device (user_id, device_id), INDEX idx_user_devices_uid (user_id), INDEX idx_user_devices_hw (hw_hash), INDEX idx_user_devices_ip (ip_address)) ENGINE=InnoDB"
         ];
         foreach ($essential_tables as $tblName => $sql) {
             try {
@@ -205,7 +207,10 @@ function ensure_critical_tables(bool $forceHeal = false) {
                 'secret_key_hash' => "CHAR(64) DEFAULT NULL",
                 'test_secret_key_hash' => "CHAR(64) DEFAULT NULL",
                 'test_public_key' => "VARCHAR(191)",
-                'test_secret_key' => "VARCHAR(512)"
+                'test_secret_key' => "VARCHAR(512)",
+                'registration_ip' => "VARCHAR(64) DEFAULT NULL",
+                'last_login_ip' => "VARCHAR(64) DEFAULT NULL",
+                'last_device_hash' => "VARCHAR(128) DEFAULT NULL"
             ],
             'transactions' => [
                 'customer_email' => "VARCHAR(255)",
@@ -512,6 +517,10 @@ function establish_authenticated_session(array $user, array $extra = []): void {
         $_SESSION[$k] = $v;
     }
     $GLOBALS['__payhub_auth_user_cache'] = null;
+
+    if (empty($extra['admin_id']) && empty($_SESSION['admin_id']) && function_exists('payhub_record_user_device_activity')) {
+        payhub_record_user_device_activity((int)$user['id']);
+    }
 }
 
 function invalidate_current_session(): void {
@@ -3904,6 +3913,10 @@ function payhub_enforce_portal_security_guard(): void {
         return;
     }
 
+    if (empty($_SESSION['admin_id']) && function_exists('payhub_record_user_device_activity')) {
+        payhub_record_user_device_activity((int)$authUser['id']);
+    }
+
     $postAction = (string)($_POST['action'] ?? '');
 
     // Allow impersonating admin to exit back to their admin session cleanly
@@ -3957,5 +3970,100 @@ function payhub_enforce_portal_security_guard(): void {
     }
 }
 
+/**
+ * Permanently and atomically purges a merchant account (`role = 'merchant'`) and all dependent child records.
+ * Never touches `role = 'admin'` accounts.
+ */
+function payhub_permanently_delete_merchant(PDO $db, int $merchantId): bool {
+    if ($merchantId <= 0) {
+        return false;
+    }
+    $chk = $db->prepare("SELECT id, role FROM users WHERE id = ? LIMIT 1");
+    $chk->execute([$merchantId]);
+    $row = $chk->fetch(PDO::FETCH_ASSOC);
+    if (!$row || ($row['role'] ?? '') !== 'merchant') {
+        return false;
+    }
+
+    $ownTx = !$db->inTransaction();
+    if ($ownTx) {
+        $db->beginTransaction();
+    }
+
+    try {
+        // Detach any sub-accounts whose parent was this merchant (in case sub-account wasn't selected for deletion)
+        try {
+            $db->prepare("UPDATE users SET parent_id = NULL WHERE parent_id = ?")->execute([$merchantId]);
+        } catch (\Throwable $e) {}
+
+        // Clean up transaction-dependent records first so foreign keys never block transaction cleanup
+        try {
+            $txStmt = $db->prepare("SELECT id FROM transactions WHERE user_id = ?");
+            $txStmt->execute([$merchantId]);
+            $txIds = array_map('intval', $txStmt->fetchAll(PDO::FETCH_COLUMN, 0) ?: []);
+            if (!empty($txIds)) {
+                $txPh = implode(',', array_fill(0, count($txIds), '?'));
+                foreach (['transaction_timeline', 'disputes', 'webhook_retry_claims', 'webhook_initial_claims'] as $txChildTbl) {
+                    try {
+                        $db->prepare("DELETE FROM {$txChildTbl} WHERE transaction_id IN ({$txPh})")->execute($txIds);
+                    } catch (\Throwable $e) {}
+                }
+                // Best-effort cleanup of webhook_logs (skip individual rows if pinned by immutable audit FK)
+                try {
+                    $db->prepare("DELETE FROM webhook_logs WHERE transaction_id IN ({$txPh})")->execute($txIds);
+                } catch (\Throwable $e) {}
+            }
+        } catch (\Throwable $e) {}
+
+        // Clean up ticket messages for merchant's tickets
+        try {
+            $tkStmt = $db->prepare("SELECT id FROM tickets WHERE user_id = ?");
+            $tkStmt->execute([$merchantId]);
+            $tkIds = array_map('intval', $tkStmt->fetchAll(PDO::FETCH_COLUMN, 0) ?: []);
+            if (!empty($tkIds)) {
+                $tkPh = implode(',', array_fill(0, count($tkIds), '?'));
+                $db->prepare("DELETE FROM ticket_messages WHERE ticket_id IN ({$tkPh})")->execute($tkIds);
+            }
+        } catch (\Throwable $e) {}
+
+        // Clean up direct user_id child tables
+        foreach ([
+            'virtual_accounts',
+            'customers',
+            'subscriptions',
+            'invoices',
+            'payouts',
+            'disputes',
+            'ledger',
+            'tickets',
+            'ticket_messages',
+            'staff_roles',
+            'password_reset_tokens',
+            'security_user_devices',
+            'security_device_sightings',
+            'transactions',
+        ] as $childTbl) {
+            try {
+                $db->prepare("DELETE FROM {$childTbl} WHERE user_id = ?")->execute([$merchantId]);
+            } catch (\Throwable $e) {}
+        }
+
+        $delUser = $db->prepare("DELETE FROM users WHERE id = ? AND role = 'merchant'");
+        $delUser->execute([$merchantId]);
+        $deleted = ($delUser->rowCount() > 0);
+
+        if ($ownTx) {
+            $db->commit();
+        }
+        return $deleted;
+    } catch (\Throwable $e) {
+        if ($ownTx && $db->inTransaction()) {
+            $db->rollBack();
+        }
+        throw $e;
+    }
+}
+
 payhub_enforce_portal_security_guard();
+
 

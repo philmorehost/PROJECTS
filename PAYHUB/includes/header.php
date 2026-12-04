@@ -50,6 +50,7 @@ require_once __DIR__ . '/functions.php';
             }
         });
     </script>
+    <?php echo payhub_render_head_device_guard(); ?>
     <script defer src="<?php echo BASE_URL; ?>assets/js/upload-shield.js"></script>
     <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js"></script>
 </head>

@@ -128,6 +128,7 @@
             p.endsWith('verify.php') ||
             p.indexOf('/export-') !== -1 ||
             p.indexOf('webhook-paystack.php') !== -1 ||
+            p.indexOf('device-gate.php') !== -1 ||
             p.indexOf('/api/') !== -1 ||
             p.indexOf('/install/') !== -1 ||
             p.indexOf('/uploads/') !== -1 ||

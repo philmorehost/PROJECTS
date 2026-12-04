@@ -6,34 +6,65 @@
 (function () {
     'use strict';
 
-    // 1. Lightweight deterministic computer system trait hash (assists server multi-IP rotation detection)
+    // 1. Deterministic multi-signal hardware & storage device correlator (synced 1:1 with payhub_render_head_device_guard)
     async function computeDeviceTraitCookie() {
         try {
-            var glRenderer = '';
+            if (window.__phHwSig && typeof window.__phHwSig === 'string') {
+                return;
+            }
+            var t = [];
             try {
+                var s = window.screen || {};
+                t.push([s.width || 0, s.height || 0, s.colorDepth || 0, window.devicePixelRatio || 1].join('x'));
+                t.push(Intl && Intl.DateTimeFormat ? (Intl.DateTimeFormat().resolvedOptions().timeZone || '') : '');
+                t.push(String(navigator.hardwareConcurrency || 0));
+                t.push(String(navigator.deviceMemory || 0));
+                t.push(String(navigator.platform || ''));
+                t.push(String(navigator.maxTouchPoints || 0));
                 var canvas = document.createElement('canvas');
                 var gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
                 if (gl) {
                     var dbg = gl.getExtension('WEBGL_debug_renderer_info');
-                    glRenderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+                    t.push(dbg
+                        ? String(gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) || '') + '~' + String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '')
+                        : String(gl.getParameter(gl.RENDERER) || ''));
+                }
+                var c2 = document.createElement('canvas');
+                c2.width = 120;
+                c2.height = 28;
+                var ctx = c2.getContext('2d');
+                if (ctx) {
+                    ctx.textBaseline = 'top';
+                    ctx.font = '13px Arial';
+                    ctx.fillStyle = '#f60';
+                    ctx.fillRect(10, 1, 42, 18);
+                    ctx.fillStyle = '#069';
+                    ctx.fillText('PH-Dev-v2', 2, 4);
+                    t.push(c2.toDataURL().slice(-48));
                 }
             } catch (e) {}
 
-            var rawTraits = [
-                screen.width + 'x' + screen.height + 'x' + (screen.colorDepth || 24),
-                (Intl && Intl.DateTimeFormat ? Intl.DateTimeFormat().resolvedOptions().timeZone : ''),
-                String(navigator.hardwareConcurrency || ''),
-                String(navigator.deviceMemory || ''),
-                String(navigator.platform || ''),
-                glRenderer
-            ].join('|');
+            var rawTraits = t.join('|');
+            var secureAttr = location.protocol === 'https:' ? '; Secure' : '';
+
+            var lsVal = '';
+            try { lsVal = localStorage.getItem('__ph_ls_id') || ''; } catch (e) {}
+            if (!/^[a-f0-9]{32}$/.test(lsVal) && window.crypto && window.crypto.getRandomValues) {
+                var arr = new Uint8Array(16);
+                window.crypto.getRandomValues(arr);
+                lsVal = Array.from(arr).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+                try { localStorage.setItem('__ph_ls_id', lsVal); } catch (e) {}
+            }
+            if (/^[a-f0-9]{32}$/.test(lsVal)) {
+                document.cookie = '__ph_ls=' + lsVal + '; Path=/; Max-Age=31536000; SameSite=Lax' + secureAttr;
+            }
 
             if (window.crypto && window.crypto.subtle && window.TextEncoder) {
                 var digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawTraits));
                 var hex = Array.from(new Uint8Array(digest)).map(function (b) {
                     return b.toString(16).padStart(2, '0');
-                }).join('').slice(0, 32);
-                var secureAttr = location.protocol === 'https:' ? '; Secure' : '';
+                }).join('').slice(0, 48);
+                window.__phHwSig = hex;
                 document.cookie = '__ph_hw=' + hex + '; Path=/; Max-Age=31536000; SameSite=Lax' + secureAttr;
             }
         } catch (err) {}
