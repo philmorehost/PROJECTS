@@ -121,7 +121,7 @@ ob_start();
         </ul>
 
         <h2>3. Merchant Prefund Account &amp; Fees</h2>
-        <p>A transparent <?= bp_e(number_format(Settings::float('gateway_fee_percent', 1.0), 2)) ?>% gateway fee is debited from the merchant's USD prefund fee credit balance upon confirmation of each invoice. The fee is charged once per confirmed invoice. Merchants are responsible for maintaining a positive prefund balance to avoid checkout disruption.</p>
+        <p>A transparent <?= bp_e(number_format(Settings::float('gateway_fee_percent', 1.0), 2)) ?>% gateway fee is debited from the merchant's USD prefund fee credit balance upon confirmation of each invoice. The fee is charged once per confirmed invoice. For optional custody-processed checkouts, a separate <?= bp_e(number_format(Settings::float('custody_fee_percent', Settings::float('gateway_fee_percent', 1.0)), 2)) ?>% custody fee applies (configured by the operator to debit from prefund balance or collected seamlessly via conversion markup). Merchants are responsible for maintaining a positive prefund balance to avoid checkout disruption.</p>
 
         <h2>4. Prohibited Uses</h2>
         <p>The service may not be used for illegal narcotics, counterfeit goods, human exploitation, unauthorized firearms, terrorist financing, ransomware extortion, or any activity prohibited by international sanctions or local laws.</p>

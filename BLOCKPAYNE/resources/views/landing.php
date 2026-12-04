@@ -232,7 +232,7 @@ ob_start();
             <ul style="font-size:13.5px;margin:0;padding-left:18px;color:#334155;line-height:1.75;">
               <li>AES-256-GCM sealed credentials bound to merchant account rows</li>
               <li>Canonical sorted-JSON HMAC-SHA512 IPN webhook verification</li>
-              <li>Single uniform gateway fee debited from prefund balance</li>
+              <li><?= bp_e(number_format(Settings::float('custody_fee_percent', (float)$feePct), 2)) ?>% custody rate (<?= Settings::get('custody_fee_mode', 'prefund') === 'markup' ? 'charged via quote markup &middot; zero prefund debit' : 'debited from prefund balance' ?>)</li>
               <li>Dedicated provider management &amp; merchant notification outbox</li>
             </ul>
           </div>
