@@ -283,40 +283,83 @@
     }
   }
 
-  /* ─────────────────────────── Live Real-Time Crypto Rate Ticker ─────────────────────────── */
+  /* ─────────────────────────── Live Real-Time Crypto Rate Ticker (Zero Markup) ─────────────────────────── */
   const pollRates = async function () {
     try {
       let rates = null;
-      let markup = 0;
-      const res = await apiGet('api/rates');
-      if (res && res.ok && res.rates) {
-        rates = res.rates;
-        markup = parseFloat(res.markup_percent) || 0;
-      }
 
-      // If backend rates unavailable or offline, query open-source public Binance ticker
+      // 1. Direct browser query to Coinbase Live Exchange Rates API (open CORS, high uptime, zero auth)
+      try {
+        const cbRes = await fetch('https://api.coinbase.com/v2/exchange-rates?currency=USD', { cache: 'no-store' });
+        if (cbRes.ok) {
+          const cbData = await cbRes.json();
+          const inv = cbData && cbData.data && cbData.data.rates ? cbData.data.rates : null;
+          if (inv && inv.BTC && parseFloat(inv.BTC) > 0) {
+            rates = {
+              'BTC': Math.round(1.0 / parseFloat(inv.BTC)),
+              'ETH': inv.ETH && parseFloat(inv.ETH) > 0 ? Math.round(1.0 / parseFloat(inv.ETH)) : 3650,
+              'BCH': inv.BCH && parseFloat(inv.BCH) > 0 ? parseFloat((1.0 / parseFloat(inv.BCH)).toFixed(2)) : 490,
+              'LTC': inv.LTC && parseFloat(inv.LTC) > 0 ? parseFloat((1.0 / parseFloat(inv.LTC)).toFixed(2)) : 105,
+              'USDT-TRC20': 1.00,
+              'USDT-ERC20': 1.00,
+            };
+          }
+        }
+      } catch (_) {}
+
+      // 2. Failover to Binance Public Spot Ticker API
       if (!rates) {
         try {
-          const bnRes = await fetch('https://api.binance.com/api/v3/ticker/price?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22BCHUSDT%22,%22LTCUSDT%22%5D');
-          const bnData = await bnRes.json();
-          if (Array.isArray(bnData)) {
-            const m = {};
-            bnData.forEach(function (row) { m[row.symbol] = parseFloat(row.price); });
-            if (m.BTCUSDT) {
-              const mul = 1 + (markup / 100);
+          const bnRes = await fetch('https://api.binance.com/api/v3/ticker/price?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22BCHUSDT%22,%22LTCUSDT%22%5D', { cache: 'no-store' });
+          if (bnRes.ok) {
+            const bnData = await bnRes.json();
+            if (Array.isArray(bnData)) {
+              const m = {};
+              bnData.forEach(function (row) { m[row.symbol] = parseFloat(row.price); });
+              if (m.BTCUSDT) {
+                rates = {
+                  'BTC': m.BTCUSDT,
+                  'ETH': m.ETHUSDT || 3650,
+                  'BCH': m.BCHUSDT || 490,
+                  'LTC': m.LTCUSDT || 105,
+                  'USDT-TRC20': 1.00,
+                  'USDT-ERC20': 1.00,
+                };
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      // 3. Failover to CoinGecko Simple Price API
+      if (!rates) {
+        try {
+          const cgRes = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,bitcoin-cash,litecoin,tether&vs_currencies=usd', { cache: 'no-store' });
+          if (cgRes.ok) {
+            const cgData = await cgRes.json();
+            if (cgData && cgData.bitcoin && cgData.bitcoin.usd) {
               rates = {
-                'BTC': m.BTCUSDT * mul,
-                'ETH': (m.ETHUSDT || 3150) * mul,
-                'BCH': (m.BCHUSDT || 460) * mul,
-                'LTC': (m.LTCUSDT || 96) * mul,
-                'USDT-TRC20': 1.00,
-                'USDT-ERC20': 1.00,
+                'BTC': cgData.bitcoin.usd,
+                'ETH': cgData.ethereum ? cgData.ethereum.usd : 3650,
+                'BCH': cgData['bitcoin-cash'] ? cgData['bitcoin-cash'].usd : 490,
+                'LTC': cgData.litecoin ? cgData.litecoin.usd : 105,
+                'USDT-TRC20': cgData.tether ? cgData.tether.usd : 1.00,
+                'USDT-ERC20': cgData.tether ? cgData.tether.usd : 1.00,
               };
             }
           }
         } catch (_) {}
       }
 
+      // 4. Failover to backend gateway rates (/api/rates)
+      if (!rates) {
+        const res = await apiGet('api/rates');
+        if (res && res.ok && res.rates) {
+          rates = res.rates;
+        }
+      }
+
+      // Update ticker elements with pure live market rates (no platform markup added)
       if (rates) {
         Object.keys(rates).forEach(function (sym) {
           const cards = document.querySelectorAll('[data-rate-coin="' + sym + '"]');
@@ -324,8 +367,10 @@
             const valEl = card.querySelector('.bp-rate-val');
             if (valEl) {
               const r = parseFloat(rates[sym]);
-              const formatted = '$' + (r >= 1000 ? r.toLocaleString('en-US', {maximumFractionDigits: 0}) : r.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
-              valEl.textContent = formatted;
+              if (!isNaN(r) && r > 0) {
+                const formatted = '$' + (r >= 1000 ? r.toLocaleString('en-US', {maximumFractionDigits: 0}) : r.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
+                valEl.textContent = formatted;
+              }
             }
           });
         });
@@ -333,7 +378,7 @@
     } catch (_) {}
   };
   pollRates();
-  setInterval(pollRates, 12000);
+  setInterval(pollRates, 15000);
 
   /* ─────────────────────────── 2. Installer Stage 3 Live Brand Preview ─────────────────────────── */
   const titleInput = document.getElementById('bp-install-title');

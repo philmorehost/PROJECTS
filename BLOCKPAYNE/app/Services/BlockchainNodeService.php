@@ -98,18 +98,23 @@ final class BlockchainNodeService
             return $rates;
         }
 
-        // Provider 1: CoinGecko Live API
-        $cgUrl = 'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,bitcoin-cash,litecoin,tether&vs_currencies=usd';
-        $cg = $this->httpGetJson($cgUrl, 4);
-        if (is_array($cg) && isset($cg['bitcoin']['usd'])) {
-            $rates['BTC'] = max(1.0, (float) ($cg['bitcoin']['usd'] ?? $rates['BTC']));
-            $rates['ETH'] = max(1.0, (float) ($cg['ethereum']['usd'] ?? $rates['ETH']));
-            $rates['BCH'] = max(1.0, (float) ($cg['bitcoin-cash']['usd'] ?? $rates['BCH']));
-            $rates['LTC'] = max(0.1, (float) ($cg['litecoin']['usd'] ?? $rates['LTC']));
-            $usdt = max(0.95, (float) ($cg['tether']['usd'] ?? 1.0));
-            $rates['USDT-TRC20'] = $usdt;
-            $rates['USDT-ERC20'] = $usdt;
-            @file_put_contents($cacheFile, json_encode(['ts' => time(), 'source' => 'coingecko', 'rates' => $rates]));
+        // Provider 1: Coinbase Live Exchange Rates API (highest availability, open CORS, zero auth)
+        $cb = $this->httpGetJson('https://api.coinbase.com/v2/exchange-rates?currency=USD', 4);
+        $invRates = $cb['data']['rates'] ?? null;
+        if (is_array($invRates) && !empty($invRates['BTC']) && (float) $invRates['BTC'] > 0) {
+            $rates['BTC'] = round(1.0 / (float) $invRates['BTC'], 2);
+            if (!empty($invRates['ETH']) && (float) $invRates['ETH'] > 0) {
+                $rates['ETH'] = round(1.0 / (float) $invRates['ETH'], 2);
+            }
+            if (!empty($invRates['BCH']) && (float) $invRates['BCH'] > 0) {
+                $rates['BCH'] = round(1.0 / (float) $invRates['BCH'], 2);
+            }
+            if (!empty($invRates['LTC']) && (float) $invRates['LTC'] > 0) {
+                $rates['LTC'] = round(1.0 / (float) $invRates['LTC'], 2);
+            }
+            $rates['USDT-TRC20'] = 1.00;
+            $rates['USDT-ERC20'] = 1.00;
+            @file_put_contents($cacheFile, json_encode(['ts' => time(), 'source' => 'coinbase', 'rates' => $rates]));
             return $rates;
         }
 
@@ -135,23 +140,19 @@ final class BlockchainNodeService
             }
         }
 
-        // Provider 3: Coinbase Live Exchange Rates API
-        $cb = $this->httpGetJson('https://api.coinbase.com/v2/exchange-rates?currency=USD', 4);
-        $invRates = $cb['data']['rates'] ?? null;
-        if (is_array($invRates) && !empty($invRates['BTC']) && (float) $invRates['BTC'] > 0) {
-            $rates['BTC'] = round(1.0 / (float) $invRates['BTC'], 2);
-            if (!empty($invRates['ETH']) && (float) $invRates['ETH'] > 0) {
-                $rates['ETH'] = round(1.0 / (float) $invRates['ETH'], 2);
-            }
-            if (!empty($invRates['BCH']) && (float) $invRates['BCH'] > 0) {
-                $rates['BCH'] = round(1.0 / (float) $invRates['BCH'], 2);
-            }
-            if (!empty($invRates['LTC']) && (float) $invRates['LTC'] > 0) {
-                $rates['LTC'] = round(1.0 / (float) $invRates['LTC'], 2);
-            }
-            $rates['USDT-TRC20'] = 1.00;
-            $rates['USDT-ERC20'] = 1.00;
-            @file_put_contents($cacheFile, json_encode(['ts' => time(), 'source' => 'coinbase', 'rates' => $rates]));
+        // Provider 3: CoinGecko Live API
+        $cgUrl = 'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,bitcoin-cash,litecoin,tether&vs_currencies=usd';
+        $cg = $this->httpGetJson($cgUrl, 4);
+        if (is_array($cg) && isset($cg['bitcoin']['usd'])) {
+            $rates['BTC'] = max(1.0, (float) ($cg['bitcoin']['usd'] ?? $rates['BTC']));
+            $rates['ETH'] = max(1.0, (float) ($cg['ethereum']['usd'] ?? $rates['ETH']));
+            $rates['BCH'] = max(1.0, (float) ($cg['bitcoin-cash']['usd'] ?? $rates['BCH']));
+            $rates['LTC'] = max(0.1, (float) ($cg['litecoin']['usd'] ?? $rates['LTC']));
+            $usdt = max(0.95, (float) ($cg['tether']['usd'] ?? 1.0));
+            $rates['USDT-TRC20'] = $usdt;
+            $rates['USDT-ERC20'] = $usdt;
+            @file_put_contents($cacheFile, json_encode(['ts' => time(), 'source' => 'coingecko', 'rates' => $rates]));
+            return $rates;
         }
 
         return $rates;

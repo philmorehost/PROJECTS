@@ -201,14 +201,14 @@ ob_start();
         </div>
       </div>
 
-      <!-- Live Real-Time Market Ticker with Coin Logos & Markup -->
+      <!-- Live Real-Time Market Ticker with Coin Logos (Zero Markup Spot Rates) -->
       <div class="bp-card-compact bp-mb-4" style="background:var(--bp-card-bg);border:1px solid var(--bp-border);">
         <div class="bp-row-between bp-mb-2">
           <div style="font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:var(--bp-accent);display:flex;align-items:center;gap:6px;">
             <span class="bp-pulse-dot"></span>
             <span>Live Crypto Market Rates (USD)</span>
           </div>
-          <span class="bp-subtle" style="font-size:11px;">Real-time feed with applied platform markup</span>
+          <span class="bp-subtle" style="font-size:11px;">Real-time market spot rates &middot; Zero markup</span>
         </div>
         <div id="bp-dash-rates-bar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;">
           <?php foreach ($initialState['supported_coins'] ?? [] as $c): $sym = $c['symbol']; $p = $initialState['rates'][$sym] ?? 1.0; ?>
