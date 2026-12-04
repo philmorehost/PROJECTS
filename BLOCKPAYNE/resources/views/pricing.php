@@ -174,13 +174,30 @@ ob_start();
   </div>
 </main>
 
-<footer class="bp-pricing-footer bp-subtle">
-  <div class="bp-container bp-row-between">
-    <span>&copy; <?= gmdate('Y') ?> <?= bp_e($siteTitle) ?> · Merchant pricing</span>
-    <div class="bp-flex-gap">
-      <a href="<?= bp_e(bp_url('')) ?>">Home</a>
-      <a href="<?= bp_e(bp_url('referral')) ?>">Refer &amp; Earn</a>
-      <a href="<?= bp_e(bp_url('api-docs')) ?>">API documentation</a>
+<footer class="bp-pricing-footer bp-subtle" style="padding:28px 16px;">
+  <div class="bp-container" style="display:flex;flex-direction:column;gap:14px;">
+    <div class="bp-row-between" style="flex-wrap:wrap;gap:12px;">
+      <span>&copy; <?= gmdate('Y') ?> <?= bp_e($siteTitle) ?> · Merchant pricing</span>
+      <div class="bp-flex-gap">
+        <a href="<?= bp_e(bp_url('')) ?>">Home</a>
+        <a href="<?= bp_e(bp_url('referral')) ?>">Refer &amp; Earn</a>
+        <a href="<?= bp_e(bp_url('api-docs')) ?>">API documentation</a>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:center;gap:14px;flex-wrap:wrap;font-size:12.5px;padding-top:12px;border-top:1px solid var(--bp-border);color:var(--bp-subtle);">
+      <a href="<?= bp_e(bp_url('privacy')) ?>">Privacy Policy</a>
+      <span>&bull;</span>
+      <a href="<?= bp_e(bp_url('terms')) ?>">Terms of Service</a>
+      <span>&bull;</span>
+      <a href="<?= bp_e(bp_url('aml')) ?>">AML Policy</a>
+      <span>&bull;</span>
+      <a href="<?= bp_e(bp_url('refund')) ?>">Refund Policy</a>
+      <span>&bull;</span>
+      <a href="<?= bp_e(bp_url('risk-disclosure')) ?>">Risk Disclosure</a>
+      <span>&bull;</span>
+      <a href="<?= bp_e(bp_url('chargeback-policy')) ?>">Charge Back Policy</a>
+      <span>&bull;</span>
+      <a href="<?= bp_e(bp_url('cookies')) ?>">Cookie Policy</a>
     </div>
   </div>
 </footer>

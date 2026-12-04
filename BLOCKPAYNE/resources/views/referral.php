@@ -350,6 +350,21 @@ ob_start();
           <a href="<?= bp_e(bp_url('register')) ?>" style="color:#334155;font-weight:500;">Register</a>
         </div>
       </div>
+      <div style="display:flex;justify-content:center;gap:14px;flex-wrap:wrap;font-size:12.5px;padding-top:12px;border-top:1px solid #e2e8f0;color:#64748b;">
+        <a href="<?= bp_e(bp_url('privacy')) ?>" style="color:#64748b;">Privacy Policy</a>
+        <span>&bull;</span>
+        <a href="<?= bp_e(bp_url('terms')) ?>" style="color:#64748b;">Terms of Service</a>
+        <span>&bull;</span>
+        <a href="<?= bp_e(bp_url('aml')) ?>" style="color:#64748b;">AML Policy</a>
+        <span>&bull;</span>
+        <a href="<?= bp_e(bp_url('refund')) ?>" style="color:#64748b;">Refund Policy</a>
+        <span>&bull;</span>
+        <a href="<?= bp_e(bp_url('risk-disclosure')) ?>" style="color:#64748b;">Risk Disclosure</a>
+        <span>&bull;</span>
+        <a href="<?= bp_e(bp_url('chargeback-policy')) ?>" style="color:#64748b;">Charge Back Policy</a>
+        <span>&bull;</span>
+        <a href="<?= bp_e(bp_url('cookies')) ?>" style="color:#64748b;">Cookie Policy</a>
+      </div>
     </div>
   </footer>
 </div>

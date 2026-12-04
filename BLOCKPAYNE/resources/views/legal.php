@@ -15,10 +15,13 @@ $user = AuthController::user();
 $policyKey = $policyKey ?? 'privacy';
 
 $titles = [
-    'privacy' => 'Privacy Policy',
-    'terms'   => 'Terms of Service',
-    'aml'     => 'Anti-Money Laundering (AML) & Sanctions Policy',
-    'cookies' => 'Cookie & Tracking Policy',
+    'privacy'    => 'Privacy Policy',
+    'terms'      => 'Terms of Service',
+    'aml'        => 'Anti-Money Laundering (AML) & Sanctions Policy',
+    'refund'     => 'Cryptocurrency Refund & Cancellation Policy',
+    'risk'       => 'Digital Asset Risk Disclosure Statement',
+    'chargeback' => 'Chargeback & Dispute Policy (Zero Friendly Fraud)',
+    'cookies'    => 'Cookie & Tracking Policy',
 ];
 
 $pageTitle = $titles[$policyKey] ?? 'Legal & Compliance';
@@ -59,15 +62,27 @@ ob_start();
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:32px;padding-bottom:16px;border-bottom:1px solid var(--bp-border);">
     <a href="<?= bp_e(bp_url('privacy')) ?>" class="bp-btn <?= $policyKey === 'privacy' ? 'bp-btn-primary' : 'bp-btn-secondary' ?> bp-btn-sm">
       <?= Icons::svg('shield', 14) ?>
-      <span>Privacy Policy</span>
+      <span>Privacy</span>
     </a>
     <a href="<?= bp_e(bp_url('terms')) ?>" class="bp-btn <?= $policyKey === 'terms' ? 'bp-btn-primary' : 'bp-btn-secondary' ?> bp-btn-sm">
       <?= Icons::svg('book', 14) ?>
-      <span>Terms of Service</span>
+      <span>Terms</span>
     </a>
     <a href="<?= bp_e(bp_url('aml')) ?>" class="bp-btn <?= $policyKey === 'aml' ? 'bp-btn-primary' : 'bp-btn-secondary' ?> bp-btn-sm">
       <?= Icons::svg('lock', 14) ?>
-      <span>AML &amp; KYC Policy</span>
+      <span>AML &amp; KYC</span>
+    </a>
+    <a href="<?= bp_e(bp_url('refund')) ?>" class="bp-btn <?= $policyKey === 'refund' ? 'bp-btn-primary' : 'bp-btn-secondary' ?> bp-btn-sm">
+      <?= Icons::svg('rotate-ccw', 14) ?>
+      <span>Refund Policy</span>
+    </a>
+    <a href="<?= bp_e(bp_url('risk-disclosure')) ?>" class="bp-btn <?= $policyKey === 'risk' ? 'bp-btn-primary' : 'bp-btn-secondary' ?> bp-btn-sm">
+      <?= Icons::svg('alert-triangle', 14) ?>
+      <span>Risk Disclosure</span>
+    </a>
+    <a href="<?= bp_e(bp_url('chargeback-policy')) ?>" class="bp-btn <?= $policyKey === 'chargeback' ? 'bp-btn-primary' : 'bp-btn-secondary' ?> bp-btn-sm">
+      <?= Icons::svg('shield-alert', 14) ?>
+      <span>Chargeback Policy</span>
     </a>
     <a href="<?= bp_e(bp_url('cookies')) ?>" class="bp-btn <?= $policyKey === 'cookies' ? 'bp-btn-primary' : 'bp-btn-secondary' ?> bp-btn-sm">
       <?= Icons::svg('sliders', 14) ?>
@@ -78,11 +93,11 @@ ob_start();
   <article class="bp-card" style="padding:32px 36px;line-height:1.7;">
     <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px;border-bottom:1px solid var(--bp-border);padding-bottom:16px;">
       <div>
-        <span class="bp-badge bp-badge-info bp-mb-2">Official Policy</span>
+        <span class="bp-badge bp-badge-info bp-mb-2">Official Regulatory Policy</span>
         <h1 style="font-size:26px;margin:4px 0 0;letter-spacing:-0.02em;"><?= bp_e($titles[$policyKey] ?? 'Policy') ?></h1>
       </div>
       <div class="bp-subtle" style="font-size:13px;">
-        Last updated: <?= gmdate('F Y') ?> &middot; Version 2.4
+        Last updated: <?= gmdate('F Y') ?> &middot; Version 2.5
       </div>
     </div>
 
@@ -188,6 +203,72 @@ ob_start();
         <h2>3. Managing Cookie Settings</h2>
         <p>You can configure your browser to block or alert you about cookies. Because our cookies are strictly technical and necessary for cryptographic authentication and CSRF defense, disabling them will prevent you from signing in or operating your merchant dashboard.</p>
       </section>
+
+    <?php elseif ($policyKey === 'refund'): ?>
+      <section>
+        <h2>1. Inherent Blockchain Finality &amp; Irreversibility</h2>
+        <p>Transactions executed on decentralized public blockchains (including Bitcoin, Ethereum, Tron, Litecoin, and Bitcoin Cash) are cryptographically signed and permanent once broadcast. Neither <?= bp_e($siteTitle) ?>, network miners, validator nodes, nor payment gateways have the technical or operational capability to freeze, claw back, reverse, or cancel an on-chain cryptocurrency transfer.</p>
+
+        <h2>2. Merchant-Directed Refund Authority</h2>
+        <p>In direct-to-wallet non-custodial checkout mode, 100% of customer funds transfer peer-to-peer directly into the merchant's private receiving wallet. <?= bp_e($siteTitle) ?> never holds, escrows, or pools direct payments. Consequently, all refund requests, returns, product cancellations, or billing adjustments must be addressed to and issued by the merchant of record in accordance with their independent merchant return policy.</p>
+
+        <h2>3. Underpayments and Overpayments</h2>
+        <ul>
+          <li><strong>Underpayment:</strong> Invoices paid below the quoted crypto amount do not confirm automatically. Invoices transition to <code class="bp-mono">manual_review</code>. The merchant can either contact the customer to submit the remaining balance or issue a refund for the partial amount received.</li>
+          <li><strong>Overpayment:</strong> When a customer overpays, the invoice settles as confirmed. Any excess crypto overpayment may be refunded by the merchant directly to the customer’s specified refund address, less applicable blockchain network gas fees.</li>
+        </ul>
+
+        <h2>4. Non-Refundable Blockchain Mining &amp; Gas Fees</h2>
+        <p>Network transaction fees (miner fees on Bitcoin or gas on Ethereum and Tron) are paid directly to decentralized network validators for block inclusion and are strictly non-refundable under all circumstances.</p>
+
+        <h2>5. Custody Rail (Processed Mode) Refunds</h2>
+        <p>For merchants operating under the optional Custody Processed Rail (NOWPayments provider), refund payouts can be initiated through the merchant's custody provider account or via API directly to the buyer's designated return crypto address.</p>
+
+        <h2>6. Submitting a Refund Ingestion Request</h2>
+        <p>Customers seeking refunds should contact the originating merchant store with their original invoice reference number, payment transaction hash (<code class="bp-mono">tx_hash</code>), and a verified recipient crypto wallet address matching the same blockchain network.</p>
+      </section>
+
+    <?php elseif ($policyKey === 'risk'): ?>
+      <section>
+        <h2>1. Extreme Market Price Volatility</h2>
+        <p>Digital assets and cryptocurrencies exhibit significant intraday price volatility. Fiat-to-crypto market exchange rates can fluctuate dramatically within short time horizons. Invoices generated through <?= bp_e($siteTitle) ?> enforce fixed expiration countdowns (typically 15 to 30 minutes) to lock quoted conversion rates against extreme market slippage.</p>
+
+        <h2>2. No Government Deposit Insurance Protection</h2>
+        <p>Cryptocurrency assets, watch-only wallet balances, and merchant prefund credits are not bank deposits and are not insured by any governmental or regulatory deposit insurance scheme, including the Federal Deposit Insurance Corporation (FDIC), Financial Services Compensation Scheme (FSCS), Nigeria Deposit Insurance Corporation (NDIC), or Securities Investor Protection Corporation (SIPC).</p>
+
+        <h2>3. Non-Custodial Key Security &amp; Sole Custody</h2>
+        <p>In non-custodial mode, merchants retain exclusive ownership and custody of their private spending keys, seed phrases, and hardware wallets. <?= bp_e($siteTitle) ?> only requires watch-only extended public keys (<code class="bp-mono">zPub/xPub</code>) and receiving addresses. <em>If a merchant loses, exposes, or misplaces their private key or mnemonic seed, funds cannot be recovered by <?= bp_e($siteTitle) ?>.</em></p>
+
+        <h2>4. Protocol Changes, Hard Forks &amp; Reorganizations</h2>
+        <p>Underlying decentralized blockchain protocols are subject to sudden upgrades, consensus changes, network splits (hard forks), and chain reorganizations. While <?= bp_e($siteTitle) ?> enforces block confirmation thresholds before marking invoices confirmed, protocol-level anomalies are beyond gateway control.</p>
+
+        <h2>5. Network Congestion &amp; Mempool Delays</h2>
+        <p>During periods of peak blockchain demand, mempool backlogs and gas fee spikes can cause delayed block confirmations. Customers who submit insufficient network priority fees may experience confirmation delays that outlast standard invoice timers.</p>
+
+        <h2>6. Third-Party Node &amp; RPC Availability</h2>
+        <p>Automated confirmation checks utilize distributed block explorers and JSON-RPC nodes. Periodic node rate limits or network latency may temporarily defer automated status polling, necessitating administrative attestation or retry cycles.</p>
+      </section>
+
+    <?php elseif ($policyKey === 'chargeback'): ?>
+      <section>
+        <h2>1. Cryptographic Blockchain Immunity to Chargebacks</h2>
+        <p>Decentralized public blockchain payments do not rely on centralized credit card networks, acquiring banks, or automated clearinghouses. Every transaction is authenticated with the sender’s cryptographic private key. As a result, <strong>traditional card payment chargebacks, unauthorized bank reversals, and friendly fraud clawbacks are technically impossible</strong> on confirmed cryptocurrency transactions.</p>
+
+        <h2>2. Merchant Protection from Friendly Fraud</h2>
+        <p>Merchants accepting payments via <?= bp_e($siteTitle) ?> enjoy complete immunity from abusive credit card chargebacks, retrospective bank clawbacks, and arbitrary card network dispute fees. Once a customer’s crypto transaction achieves required block confirmations, the funds are irrevocably settled.</p>
+
+        <h2>3. Amicable Dispute Resolution Between Buyer and Merchant</h2>
+        <p>The absence of bank-enforced chargebacks does not extinguish merchant obligations under commercial contracts and consumer protection laws. If a customer is dissatisfied with goods or services delivered, delivery delays, or defective merchandise, both parties are expected to resolve grievances in good faith through the merchant's customer support and return procedures.</p>
+
+        <h2>4. Prevention of Stolen Funds &amp; Mixer Ingestion</h2>
+        <p>While confirmed blockchain transfers cannot be reversed, <?= bp_e($siteTitle) ?> enforces automated transaction forensics and cPHulk security monitoring to identify addresses associated with known ransomware, darknet mixers, or sanctioned entities. Any merchant found laundering stolen digital assets or engaging in deceptive practices will have their API keys revoked, merchant accounts permanently banned, and incident dossiers forwarded to competent law enforcement authorities.</p>
+
+        <h2>5. Payhub Fiat Top-Up Chargeback Policy</h2>
+        <p>For USD prefund wallet top-ups funded via fiat payment channels (Payhub bank transfer or debit cards), any chargeback or reversal initiated through banking networks will result in an immediate debit of the corresponding amount from the merchant's fee balance. If the account enters an uncollateralized negative balance, API invoice generation is suspended pending manual review.</p>
+
+        <h2>6. Merchant Code of Conduct &amp; Fair Dealing</h2>
+        <p>All merchants utilizing <?= bp_e($siteTitle) ?> agree to provide accurate product descriptions, transparent fulfillment timelines, clear refund policies, and accessible customer contact channels on their public websites.</p>
+      </section>
     <?php endif; ?>
 
     <div style="margin-top:32px;padding-top:20px;border-top:1px solid var(--bp-border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
@@ -203,12 +284,18 @@ ob_start();
 <footer style="border-top:1px solid var(--bp-border);padding:24px 16px;text-align:center;" class="bp-subtle">
   <div class="bp-container bp-row-between" style="font-size:13px;flex-wrap:wrap;gap:12px;">
     <span>&copy; <?= gmdate('Y') ?> <?= bp_e($siteTitle) ?> &middot; Legal &amp; Regulatory Compliance</span>
-    <div class="bp-flex-gap">
+    <div class="bp-flex-gap" style="flex-wrap:wrap;gap:10px;">
       <a href="<?= bp_e(bp_url('privacy')) ?>">Privacy Policy</a>
       <span>&middot;</span>
       <a href="<?= bp_e(bp_url('terms')) ?>">Terms of Service</a>
       <span>&middot;</span>
       <a href="<?= bp_e(bp_url('aml')) ?>">AML Policy</a>
+      <span>&middot;</span>
+      <a href="<?= bp_e(bp_url('refund')) ?>">Refund Policy</a>
+      <span>&middot;</span>
+      <a href="<?= bp_e(bp_url('risk-disclosure')) ?>">Risk Disclosure</a>
+      <span>&middot;</span>
+      <a href="<?= bp_e(bp_url('chargeback-policy')) ?>">Chargeback Policy</a>
       <span>&middot;</span>
       <a href="<?= bp_e(bp_url('cookies')) ?>">Cookie Policy</a>
     </div>

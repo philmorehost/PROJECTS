@@ -184,13 +184,24 @@ if ($route === 'api-docs') {
     bp_halt();
 }
 
-// Legal, Compliance, AML, Privacy, Terms & Cookie Policies
-if (in_array($route, ['privacy', 'privacy-policy', 'terms', 'terms-of-service', 'aml', 'aml-policy', 'cookies', 'cookie-policy'], true)) {
+// Legal, Compliance, AML, Privacy, Terms, Refund, Risk Disclosure, Chargeback & Cookie Policies
+if (in_array($route, [
+    'privacy', 'privacy-policy',
+    'terms', 'terms-of-service',
+    'aml', 'aml-policy',
+    'refund', 'refunds', 'refund-policy',
+    'risk', 'risk-disclosure', 'risk-warning',
+    'chargeback', 'chargebacks', 'chargeback-policy',
+    'cookies', 'cookie-policy'
+], true)) {
     $policyKey = match ($route) {
-        'terms', 'terms-of-service' => 'terms',
-        'aml', 'aml-policy'         => 'aml',
-        'cookies', 'cookie-policy'   => 'cookies',
-        default                     => 'privacy',
+        'terms', 'terms-of-service'                      => 'terms',
+        'aml', 'aml-policy'                              => 'aml',
+        'refund', 'refunds', 'refund-policy'             => 'refund',
+        'risk', 'risk-disclosure', 'risk-warning'        => 'risk',
+        'chargeback', 'chargebacks', 'chargeback-policy' => 'chargeback',
+        'cookies', 'cookie-policy'                        => 'cookies',
+        default                                          => 'privacy',
     };
     require __DIR__ . '/resources/views/legal.php';
     bp_halt();
