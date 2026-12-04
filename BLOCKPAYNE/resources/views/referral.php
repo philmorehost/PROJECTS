@@ -110,7 +110,10 @@ ob_start();
     <!-- Hero Section -->
     <section style="max-width:880px;margin:0 auto;text-align:center;">
       <div style="display:flex;justify-content:center;margin-bottom:20px;">
-        <img src="<?= bp_e(bp_url('assets/logo.png')) ?>" alt="BlockPayne Referral Program" style="max-height:130px;width:auto;filter:drop-shadow(0 14px 28px rgba(194,120,72,0.18)) drop-shadow(0 4px 12px rgba(15,23,42,0.1));">
+        <picture>
+          <source srcset="<?= bp_e(bp_url('assets/logo.webp')) ?>" type="image/webp">
+          <img src="<?= bp_e(bp_url('assets/logo.png')) ?>" alt="BlockPayne Referral Program" width="130" height="124" decoding="async" fetchpriority="high" style="max-height:130px;width:auto;filter:drop-shadow(0 14px 28px rgba(194,120,72,0.18)) drop-shadow(0 4px 12px rgba(15,23,42,0.1));">
+        </picture>
       </div>
 
       <div style="display:inline-flex;margin-bottom:18px;">

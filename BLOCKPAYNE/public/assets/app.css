@@ -1706,7 +1706,7 @@ body.bp-theme-light [style*="#020617"] {
   justify-content: center;
   overflow: hidden;
   user-select: none;
-  transition: opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1), transform 0.5s cubic-bezier(0.16, 1, 0.3, 1), filter 0.5s ease;
+  transition: opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1), transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), filter 0.22s ease;
 }
 
 .bp-preloader.bp-preloader-done {

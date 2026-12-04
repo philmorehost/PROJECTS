@@ -9,10 +9,21 @@
   var preloader = document.getElementById('bp-preloader');
   if (!preloader) return;
 
-  // Fast bypass for headless tests or reduced motion
-  if (typeof window !== 'undefined' && (window.__BP_DISABLE_PRELOADER || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches))) {
-    preloader.style.display = 'none';
-    return;
+  // Fast bypass for headless tests, reduced motion, or repeat navigation in same session
+  if (typeof window !== 'undefined') {
+    if (window.__BP_DISABLE_PRELOADER || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      preloader.style.display = 'none';
+      preloader.remove();
+      return;
+    }
+    try {
+      if (sessionStorage.getItem('bp_preloaded')) {
+        preloader.style.display = 'none';
+        preloader.remove();
+        return;
+      }
+      sessionStorage.setItem('bp_preloaded', '1');
+    } catch (_) {}
   }
 
   var canvas = document.getElementById('bp-lightning-canvas');
@@ -26,7 +37,7 @@
   var bolts = [];
   var isDone = false;
   var startTime = Date.now();
-  var minDuration = 1100; // Cinematic 1.1s duration for smooth viewing
+  var minDuration = 120; // Blazing fast 120ms duration for instant responsiveness
   var animFrameId = null;
 
   function resize() {
@@ -178,23 +189,23 @@
     loop();
   }
 
-  // Progress bar updater
-  var progress = 10;
+  // Rapid progress bar updater
+  var progress = 25;
   var progInterval = setInterval(function () {
     if (isDone) {
       clearInterval(progInterval);
       return;
     }
-    if (progress < 85) {
-      progress += Math.floor(Math.random() * 14) + 6;
-      if (progress > 85) progress = 85;
+    if (progress < 90) {
+      progress += Math.floor(Math.random() * 22) + 12;
+      if (progress > 90) progress = 90;
       if (bar) bar.style.width = progress + '%';
       if (statusEl) {
-        if (progress > 50) statusEl.textContent = 'Verifying cryptographic rails...';
-        else if (progress > 25) statusEl.textContent = 'Loading secure vault assets...';
+        if (progress > 60) statusEl.textContent = 'Verifying cryptographic rails...';
+        else if (progress > 30) statusEl.textContent = 'Loading secure vault assets...';
       }
     }
-  }, 140);
+  }, 40);
 
   function finish() {
     if (isDone) return;
@@ -204,9 +215,8 @@
     if (bar) bar.style.width = '100%';
     if (statusEl) statusEl.textContent = 'Decentralized rails ready';
 
-    // Final thunder surge
+    // Quick thunder surge
     if (ctx) {
-      spawnStrike();
       spawnStrike();
     }
 
@@ -215,24 +225,25 @@
       setTimeout(function () {
         if (animFrameId) cancelAnimationFrame(animFrameId);
         preloader.remove();
-      }, 550);
-    }, 180);
+      }, 220);
+    }, 60);
   }
 
-  // Handle completion on window load with minimum cinematic delay
+  // Handle completion on interactive / DOMContentLoaded / load with minimal delay
   function scheduleFinish() {
     var elapsed = Date.now() - startTime;
     var remaining = Math.max(0, minDuration - elapsed);
     setTimeout(finish, remaining);
   }
 
-  if (document.readyState === 'complete') {
+  if (document.readyState === 'complete' || document.readyState === 'interactive') {
     scheduleFinish();
   } else {
+    document.addEventListener('DOMContentLoaded', scheduleFinish);
     window.addEventListener('load', scheduleFinish);
   }
 
   // Safety fallback timeout & click-to-skip
-  setTimeout(finish, 1600);
+  setTimeout(finish, 320);
   preloader.addEventListener('click', finish);
 })();
