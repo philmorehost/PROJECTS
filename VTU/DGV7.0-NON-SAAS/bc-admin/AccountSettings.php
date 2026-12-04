@@ -2296,6 +2296,13 @@ bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_tit
                                     <button class="btn btn-outline-secondary" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.value)"><i class="bi bi-clipboard"></i></button>
                                 </div>
                                 <p class="small text-muted mt-1">Full crontab line shown above. In cPanel use * in all five schedule fields and paste only the /bin/sh command into Command. For Terminal checks, omit the five schedule fields and run the command with <code>--check</code> in Terminal and confirm <code>"ready":true</code>. The launcher verifies PHP CLI and writes <code>logs/requery_queue.log</code>; detailed results are in <code>logs/requery_queue_report.log</code>. Replace any old URL/PHP-CGI requery entry; do not run duplicate schedules.</p>
+                                <?php if (!empty($mail_queue_cron_secret)): ?>
+                                <div class="small text-muted mt-1">If your host only supports HTTP/URL cron (unauthenticated requests to <code>automated-cron-requery.php</code> are blocked with <code>403 Forbidden</code> by security hardening), use this authenticated URL instead and keep the key private:</div>
+                                <div class="input-group mt-1">
+                                    <input type="text" value="wget -qO- &quot;<?php echo htmlspecialchars($web_http_host . '/automated-cron-requery.php?key=' . urlencode($mail_queue_cron_secret), ENT_QUOTES, 'UTF-8'); ?>&quot;" class="form-control bg-light" readonly />
+                                    <button class="btn btn-outline-secondary" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.value)"><i class="bi bi-clipboard"></i></button>
+                                </div>
+                                <?php endif; ?>
                             </div>
 
                             <div class="mb-3">

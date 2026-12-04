@@ -57,5 +57,21 @@ foreach (array('SAAS','NON-SAAS') as $ed) {
     }
     $admin=file_get_contents($base.'/bc-admin/Transactions.php');
     ck_check(strpos($admin,'http_response_code(405)')!==false && strpos($admin,"'transaction_requery'")!==false && strpos($admin,"hash_equals((string)\$_SESSION['bc_admin_transactions_csrf']")!==false,'Admin GET denial and POST step-up/CSRF');
+
+    // Automated requery security/runtime/queue-fairness contracts.
+    ck_check(strpos($worker,"define('BC_CRON_WORKER', true)")!==false && strpos($worker,'bc_requery_select_due_pending')!==false && strpos($worker,'bc_requery_rotate_vendors')!==false,'Worker defines BC_CRON_WORKER and fairness helpers');
+    ck_check(strpos($worker,'pending_status_2')!==false && strpos($worker,'late_reversal_status_1')!==false,'Worker runs two passes (pending status=2 before status=1 rechecks)');
+    $connect=file_get_contents($base.'/func/bc-connect.php');
+    ck_check(strpos($connect,"!defined('BC_CRON_WORKER')")!==false,'bc-connect skips www redirect for BC_CRON_WORKER');
+    ck_check(is_file($base.'/func/api-gateway/requery/dd-data-vtpass-com.php'),'dd-data-vtpass-com requery adapter present');
+    ck_check(is_file($base.'/func/api-gateway/requery/dd-data-grecians-ng.php'),'dd-data-grecians-ng requery adapter present');
 }
+$expiry=file_get_contents(dirname(__DIR__).'/DGV7.0-SAAS/func/bc-vendor-expiry.php');
+ck_check(strpos($expiry,"defined('BC_CRON_WORKER')")!==false,'bc_enforce_vendor_expiry exempts BC_CRON_WORKER');
+$saasFunc=file_get_contents(dirname(__DIR__).'/DGV7.0-SAAS/func/bc-func.php');
+ck_check(strpos($saasFunc,"defined('BC_CRON_WORKER')")!==false,'resolveVendorID honours pinned vendor_id in BC_CRON_WORKER');
+$cronJobs=file_get_contents(dirname(__DIR__).'/DGV7.0-SAAS/bc-spadmin/CronJobs.php');
+ck_check(strpos($cronJobs,'automated-cron-requery.php?key=')!==false,'SAAS CronJobs publishes authenticated HTTP fallback');
+$nonSaasAcc=file_get_contents(dirname(__DIR__).'/DGV7.0-NON-SAAS/bc-admin/AccountSettings.php');
+ck_check(strpos($nonSaasAcc,'automated-cron-requery.php?key=')!==false,'NON-SAAS AccountSettings publishes authenticated HTTP fallback');
 echo "$n ClubKonnect requery checks passed; offline only.\n";
