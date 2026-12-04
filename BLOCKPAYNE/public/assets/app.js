@@ -2205,7 +2205,7 @@
       }, function (res) {
         if (res && res.ok) {
           closeModals();
-          window.location.reload();
+          window.location.href = res.redirect || url('onboarding');
         }
       });
     };

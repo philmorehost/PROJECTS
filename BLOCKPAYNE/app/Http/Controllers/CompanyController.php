@@ -181,11 +181,15 @@ final class CompanyController
                 ]);
             } catch (\Throwable) {}
 
+            // Automatically switch active context to the new sub-account so compliance starts immediately
+            Security::startSession();
+            $_SESSION['bp_active_sub_id'] = $subId;
+
             $pdo->commit();
 
             return [
-                'ok'      => true,
-                'company' => [
+                'ok'       => true,
+                'company'  => [
                     'id'                 => $subId,
                     'name'               => $companyName,
                     'email'              => $email,
@@ -193,7 +197,8 @@ final class CompanyController
                     'parent_cut_mode'    => $cutMode,
                     'kyc_status'         => 'not_submitted',
                 ],
-                'message' => "Company '{$companyName}' created successfully! Each company requires separate KYC/KYB review before live checkouts.",
+                'redirect' => bp_url('onboarding'),
+                'message'  => "Company '{$companyName}' created successfully! Compliance verification (KYC/KYB) is starting now.",
             ];
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) {
@@ -281,6 +286,17 @@ final class CompanyController
         }
 
         $_SESSION['bp_active_sub_id'] = $targetCompanyId;
+
+        // If sub-account KYC/KYB is not yet approved, it cannot access the dashboard: redirect to complete compliance
+        $kycStatus = KycService::status($targetCompanyId);
+        if ($kycStatus !== 'approved') {
+            return [
+                'ok'          => true,
+                'switched_to' => $targetCompanyId,
+                'message'     => "Compliance verification (KYC/KYB) is required for {$sub['name']}. Redirecting to complete compliance.",
+                'redirect'    => bp_url('onboarding'),
+            ];
+        }
 
         return [
             'ok'          => true,

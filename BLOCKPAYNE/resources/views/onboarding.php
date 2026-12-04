@@ -20,8 +20,29 @@ ob_start();
   <form method="post" action="<?= bp_e(bp_url('logout')) ?>" style="margin:0;"><input type="hidden" name="_token" value="<?= bp_e(Security::csrfToken()) ?>"><button type="submit" class="bp-btn bp-btn-ghost bp-btn-sm">Sign Out</button></form>
 </div></header>
 <main class="bp-container" style="max-width:660px;padding-top:38px;padding-bottom:70px;">
-  <div class="bp-mb-4"><span class="bp-badge bp-badge-info">Secure Onboarding</span><h1 style="font-size:23px;margin:8px 0 4px;"><?= $changeSecurity ? 'Change account security' : 'Get ready to accept payments' ?></h1>
-  <p class="bp-muted" style="font-size:13.5px;margin:0;">Set up a PIN and email code or authenticator. When enabled, identity review is required before live payments.</p></div>
+  <?php if (!empty($user['parent_user_id'])): ?>
+    <div class="bp-card-compact bp-mb-4" style="background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.3);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+      <div>
+        <div style="font-weight:600;font-size:14px;color:var(--bp-text);">🏢 Sub-Account Compliance (KYC/KYB) &bull; <?= bp_e($user['company_name'] ?? $user['name']) ?></div>
+        <div class="bp-subtle" style="font-size:12px;margin-top:2px;">
+          Security credentials and PIN are inherited from your Primary Master Account. Submit identity / business verification below to activate this sub-account.
+        </div>
+      </div>
+      <a href="<?= bp_e(bp_url('dashboard?switch_company=0')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm">
+        <?= Icons::svg('chevron-up', 14) ?><span>Return to Master Account</span>
+      </a>
+    </div>
+  <?php endif; ?>
+
+  <div class="bp-mb-4">
+    <span class="bp-badge bp-badge-info"><?= !empty($user['parent_user_id']) ? 'Sub-Account Compliance' : 'Secure Onboarding' ?></span>
+    <h1 style="font-size:23px;margin:8px 0 4px;"><?= $changeSecurity ? 'Change account security' : (!empty($user['parent_user_id']) ? 'Verify ' . bp_e($user['company_name'] ?? $user['name']) : 'Get ready to accept payments') ?></h1>
+    <p class="bp-muted" style="font-size:13.5px;margin:0;">
+      <?= !empty($user['parent_user_id'])
+        ? 'Submit company identity or business registration review. Sub-account gateway and dashboard access will unlock once approved by an administrator.'
+        : 'Set up a PIN and email code or authenticator. When enabled, identity review is required before live payments.' ?>
+    </p>
+  </div>
 
   <?php if (!empty($error)): ?><div class="bp-card-compact bp-mb-4" role="alert" style="border-color:#ef4444;color:#fca5a5;"><?= bp_e($error) ?></div><?php endif; ?>
   <?php if (!empty($message)): ?><div class="bp-card-compact bp-mb-4" role="status" style="border-color:#10b981;color:#6ee7b7;"><?= bp_e($message) ?></div><?php endif; ?>
