@@ -60,10 +60,9 @@ final class AccountSecurity
         Security::startSession();
         $uid = (int) ($user['id'] ?? 0);
         $sessionUid = (int) ($_SESSION['bp_user_id'] ?? 0);
-        $isSubAccount = !empty($user['parent_user_id']) && (int) $user['parent_user_id'] === $sessionUid;
-        $checkUid = $isSubAccount ? $sessionUid : $uid;
+        $checkUid = !empty($user['parent_user_id']) ? (int) $user['parent_user_id'] : $uid;
 
-        if ($checkUid < 1 || $sessionUid !== $checkUid
+        if ($checkUid < 1 || ($sessionUid > 0 && $sessionUid !== $checkUid)
             || (int) ($_SESSION['bp_stepup_uid'] ?? 0) !== $checkUid
             || (int) ($_SESSION['bp_stepup_until'] ?? 0) < time()) {
             return false;
@@ -76,7 +75,9 @@ final class AccountSecurity
     public static function markUnlocked(int $userId): void
     {
         Security::startSession();
-        $_SESSION['bp_stepup_uid'] = $userId;
+        $sessionUid = (int) ($_SESSION['bp_user_id'] ?? 0);
+        $targetUid = $sessionUid > 0 ? $sessionUid : $userId;
+        $_SESSION['bp_stepup_uid'] = $targetUid;
         $_SESSION['bp_stepup_until'] = time() + self::UNLOCK_SECONDS;
     }
 
@@ -196,6 +197,15 @@ final class AccountSecurity
         if (!in_array($purpose, ['verify_email', 'login', 'stepup'], true)) {
             return ['ok' => false, 'error' => 'Invalid security challenge.'];
         }
+        // Sub-accounts inherit security settings and email OTP from the primary master account
+        if (!empty($user['parent_user_id'])) {
+            $pStmt = Database::connection()->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+            $pStmt->execute([(int) $user['parent_user_id']]);
+            $pUser = $pStmt->fetch();
+            if (is_array($pUser)) {
+                $user = $pUser;
+            }
+        }
         $id = (int) ($user['id'] ?? 0);
         $email = (string) ($user['email'] ?? '');
         if ($id < 1 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -278,6 +288,15 @@ final class AccountSecurity
 
     public static function beginEnrollment(array $user): string
     {
+        // Sub-accounts inherit and configure security via the primary master account
+        if (!empty($user['parent_user_id'])) {
+            $pStmt = Database::connection()->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+            $pStmt->execute([(int) $user['parent_user_id']]);
+            $pUser = $pStmt->fetch();
+            if (is_array($pUser)) {
+                $user = $pUser;
+            }
+        }
         Security::startSession();
         $uid = (int) $user['id'];
         if ((int) ($_SESSION['bp_enroll_uid'] ?? 0) !== $uid
@@ -293,6 +312,15 @@ final class AccountSecurity
     /** @return array{ok:bool,error?:string} */
     public static function enroll(array $user, string $pin, string $method, string $emailCode, string $totpCode): array
     {
+        // Sub-accounts inherit and configure security via the primary master account
+        if (!empty($user['parent_user_id'])) {
+            $pStmt = Database::connection()->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+            $pStmt->execute([(int) $user['parent_user_id']]);
+            $pUser = $pStmt->fetch();
+            if (is_array($pUser)) {
+                $user = $pUser;
+            }
+        }
         $uid = (int) $user['id'];
         if (self::configured($user) && !self::isUnlocked($user)) {
             return ['ok' => false, 'error' => 'Verify your existing security before changing your PIN or authenticator.'];
@@ -364,7 +392,17 @@ final class AccountSecurity
     /** @return array{ok:bool,error?:string} */
     public static function verifyFactor(array $user, string $pin, string $code, string $purpose): array
     {
-        $uid = (int) ($user['id'] ?? 0);
+        // Sub-accounts inherit security settings from the primary master account
+        $targetUser = $user;
+        if (!empty($user['parent_user_id'])) {
+            $pStmt = Database::connection()->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+            $pStmt->execute([(int) $user['parent_user_id']]);
+            $pUser = $pStmt->fetch();
+            if (is_array($pUser)) {
+                $targetUser = $pUser;
+            }
+        }
+        $uid = (int) ($targetUser['id'] ?? 0);
         $row = self::record($uid);
         if (!is_array($row) || !in_array((string) $row['mfa_method'], ['email', 'totp'], true)) {
             return ['ok' => false, 'error' => 'Set up your security first.'];
@@ -408,7 +446,8 @@ final class AccountSecurity
         // Any failed challenge revokes this session's step-up immediately. On the fifth
         // failure, the account-wide lock also invalidates other sessions' unlock windows.
         Security::startSession();
-        if ((int) ($_SESSION['bp_user_id'] ?? 0) === $userId) {
+        $sessionUid = (int) ($_SESSION['bp_user_id'] ?? 0);
+        if ($sessionUid === $userId || (int) ($_SESSION['bp_stepup_uid'] ?? 0) === $userId) {
             self::clearUnlock();
         }
         Database::connection()->prepare('UPDATE user_security SET failures = failures + 1, locked_until = CASE WHEN failures + 1 >= ? THEN ? ELSE locked_until END WHERE user_id = ?')

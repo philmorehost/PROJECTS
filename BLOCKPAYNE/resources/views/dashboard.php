@@ -1211,8 +1211,21 @@ print(res["checkout_url"])</code></pre>
 
           <button type="submit" class="bp-btn bp-btn-primary">Save Settings</button>
         </form>
-        <a class="bp-btn bp-btn-secondary bp-mt-4" href="<?= bp_e(bp_url('security/setup')) ?>"><?= Icons::svg('shield', 15) ?><span>Change PIN or Authenticator</span></a>
-        <p class="bp-subtle" style="font-size:11.5px;margin:8px 0 0;">Changing security requires your existing PIN and code first.</p>
+
+        <?php if (!empty($user['parent_user_id'])): ?>
+          <div class="bp-card-compact bp-mt-4" style="background:rgba(16,185,129,0.06);border:1px solid rgba(16,185,129,0.3);border-radius:8px;">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;color:var(--bp-accent, #10b981);font-weight:600;font-size:13px;">
+              <?= Icons::svg('shield', 16) ?>
+              <span>Unified Master Account Security</span>
+            </div>
+            <p class="bp-subtle" style="font-size:12px;margin:0;line-height:1.5;">
+              The security settings of your Primary Master Account cover all your sub-accounts. One Security PIN, Email OTP, or Google Authenticator from your Primary Account protects this company and all other companies created under your account.
+            </p>
+          </div>
+        <?php else: ?>
+          <a class="bp-btn bp-btn-secondary bp-mt-4" href="<?= bp_e(bp_url('security/setup')) ?>"><?= Icons::svg('shield', 15) ?><span>Change PIN or Authenticator</span></a>
+          <p class="bp-subtle" style="font-size:11.5px;margin:8px 0 0;">Changing security requires your existing PIN and code first.</p>
+        <?php endif; ?>
       </div>
 
       <?php if (!$isAdmin): ?>
