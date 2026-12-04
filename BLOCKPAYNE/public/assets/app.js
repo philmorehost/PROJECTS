@@ -2062,6 +2062,74 @@
     }, 10000);
   }
 
+  /* ─────────────────────────── Responsive Mobile Navigation Menu ─────────────────────────── */
+  const initMobileMenu = function () {
+    const toggleBtns = document.querySelectorAll('.bp-mobile-menu-toggle');
+    const panels = document.querySelectorAll('.bp-mobile-nav-panel');
+    if (!toggleBtns.length) return;
+
+    toggleBtns.forEach(function (btn) {
+      btn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        const header = btn.closest('.bp-topbar');
+        const panel = header ? header.querySelector('.bp-mobile-nav-panel') : document.querySelector('.bp-mobile-nav-panel');
+        if (!panel) return;
+
+        const isHidden = panel.classList.contains('bp-hidden');
+        if (isHidden) {
+          panel.classList.remove('bp-hidden');
+          panel.setAttribute('aria-hidden', 'false');
+          btn.setAttribute('aria-expanded', 'true');
+          const ham = btn.querySelector('.bp-hamburger-icon');
+          const cls = btn.querySelector('.bp-close-icon');
+          if (ham) ham.classList.add('bp-hidden');
+          if (cls) cls.classList.remove('bp-hidden');
+        } else {
+          panel.classList.add('bp-hidden');
+          panel.setAttribute('aria-hidden', 'true');
+          btn.setAttribute('aria-expanded', 'false');
+          const ham = btn.querySelector('.bp-hamburger-icon');
+          const cls = btn.querySelector('.bp-close-icon');
+          if (ham) ham.classList.remove('bp-hidden');
+          if (cls) cls.classList.add('bp-hidden');
+        }
+      });
+    });
+
+    document.addEventListener('click', function (e) {
+      panels.forEach(function (panel) {
+        if (!panel.classList.contains('bp-hidden') && !panel.contains(e.target)) {
+          panel.classList.add('bp-hidden');
+          panel.setAttribute('aria-hidden', 'true');
+          toggleBtns.forEach(function (btn) {
+            btn.setAttribute('aria-expanded', 'false');
+            const ham = btn.querySelector('.bp-hamburger-icon');
+            const cls = btn.querySelector('.bp-close-icon');
+            if (ham) ham.classList.remove('bp-hidden');
+            if (cls) cls.classList.add('bp-hidden');
+          });
+        }
+      });
+    });
+
+    window.addEventListener('resize', function () {
+      if (window.innerWidth > 768) {
+        panels.forEach(function (panel) {
+          panel.classList.add('bp-hidden');
+          panel.setAttribute('aria-hidden', 'true');
+        });
+        toggleBtns.forEach(function (btn) {
+          btn.setAttribute('aria-expanded', 'false');
+          const ham = btn.querySelector('.bp-hamburger-icon');
+          const cls = btn.querySelector('.bp-close-icon');
+          if (ham) ham.classList.remove('bp-hidden');
+          if (cls) cls.classList.add('bp-hidden');
+        });
+      }
+    });
+  };
+  initMobileMenu();
+
   /* ─────────────────────────── 5. Register Lightweight PWA Service Worker ─────────────────────────── */
   if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
     navigator.serviceWorker.register(url('sw.js')).catch(function () {});

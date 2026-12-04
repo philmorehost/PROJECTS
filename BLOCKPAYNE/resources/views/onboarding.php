@@ -16,7 +16,7 @@ $securityAction = bp_url($changeSecurity ? 'security/setup' : 'onboarding');
 ob_start();
 ?>
 <header class="bp-topbar"><div class="bp-container bp-topbar-inner">
-  <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row bp-brand-has-logo" aria-label="<?= bp_e($siteTitle) ?>"><?= DynamicBrand::renderLogoBadge($siteTitle) ?><span class="<?= DynamicBrand::titleClass() ?>"><?= bp_e($siteTitle) ?></span></a>
+  <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row" aria-label="<?= bp_e($siteTitle) ?>"><?= DynamicBrand::renderLogoIcon($siteTitle) ?><span class="bp-nav-brand-title"><?= bp_e($siteTitle) ?></span></a>
   <form method="post" action="<?= bp_e(bp_url('logout')) ?>" style="margin:0;"><input type="hidden" name="_token" value="<?= bp_e(Security::csrfToken()) ?>"><button type="submit" class="bp-btn bp-btn-ghost bp-btn-sm">Sign Out</button></form>
 </div></header>
 <main class="bp-container" style="max-width:660px;padding-top:38px;padding-bottom:70px;">
