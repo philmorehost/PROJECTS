@@ -211,7 +211,7 @@ function bc_requery_save_state($state_file, $state, $now = null)
 function bc_requery_backoff_seconds($attempts)
 {
     $attempts = (int)$attempts;
-    if ($attempts <= 3) return 60;
+    if ($attempts <= 3) return 45;
     if ($attempts <= 6) return 180;
     if ($attempts <= 12) return 600;
     return 1800;
