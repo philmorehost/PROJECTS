@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Support\Database;
+use App\Support\Settings;
 
 /**
  * Refer & Earn Referral System
@@ -288,6 +289,7 @@ final class ReferralService
         $iconUrl = $baseUrl . '/assets/logo-icon.png';
         $adEndpoint = $baseUrl . '/referral/ad';
         $scriptUrl = $baseUrl . '/referral/ad.js';
+        $feePct = number_format(max(0.0, Settings::float('gateway_fee_percent', 1.0)), 1);
 
         // 1. Leaderboard 728x90 Banner
         $html1 = '<div style="max-width:728px;width:100%;min-height:90px;background:linear-gradient(135deg,#0a1120 0%,#0f172a 100%);border:1.5px solid #c27848;border-radius:12px;padding:12px 18px;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;color:#f8fafc;box-shadow:0 8px 25px rgba(0,0,0,0.3);position:relative;overflow:hidden;">'
@@ -296,7 +298,7 @@ final class ReferralService
             . '<div style="min-width:0;">'
             . '<div style="font-size:15px;font-weight:800;color:#ffffff;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Accept Bitcoin &amp; Crypto on Your Website</div>'
             . '<div style="font-size:12px;color:#94a3b8;margin-top:3px;display:flex;align-items:center;gap:8px;">'
-            . '<span style="color:#c27848;font-weight:700;">Zero Custody Risk</span> &bull; <span>1% Flat Fee</span> &bull; <span style="color:#34d399;font-weight:600;">$2 Welcome + $5 Bonus</span>'
+            . '<span style="color:#c27848;font-weight:700;">Zero Custody Risk</span> &bull; <span>' . $feePct . '% Flat Fee</span> &bull; <span style="color:#34d399;font-weight:600;">$2 Welcome + $5 Bonus</span>'
             . '</div></div></a>'
             . '<a href="' . bp_e($targetUrl) . '" target="_blank" rel="noopener noreferrer" style="background:linear-gradient(135deg,#c27848 0%,#ab6537 100%);color:#ffffff;font-size:13px;font-weight:700;padding:9px 16px;border-radius:8px;text-decoration:none;white-space:nowrap;margin-left:12px;box-shadow:0 4px 12px rgba(194,120,72,0.35);display:inline-flex;align-items:center;gap:6px;">'
             . '<span>Start Free</span> &rarr;</a></div>';
@@ -311,7 +313,7 @@ final class ReferralService
             . '<div style="font-size:15.5px;font-weight:800;color:#ffffff;line-height:1.25;margin-bottom:10px;">Accept Crypto Straight to Your Wallet</div>'
             . '<div style="font-size:12px;color:#cbd5e1;line-height:1.6;text-align:left;margin-bottom:14px;padding:8px 10px;background:rgba(255,255,255,0.04);border-radius:8px;">'
             . '<div style="display:flex;gap:6px;align-items:center;"><span style="color:#34d399;font-weight:bold;">&check;</span> <span>Zero Platform Custody</span></div>'
-            . '<div style="display:flex;gap:6px;align-items:center;"><span style="color:#34d399;font-weight:bold;">&check;</span> <span>1% Flat Gateway Fee</span></div>'
+            . '<div style="display:flex;gap:6px;align-items:center;"><span style="color:#34d399;font-weight:bold;">&check;</span> <span>' . $feePct . '% Flat Gateway Fee</span></div>'
             . '<div style="display:flex;gap:6px;align-items:center;"><span style="color:#34d399;font-weight:bold;">&check;</span> <span>Instant Deterministic BIP84</span></div>'
             . '</div></div>'
             . '<a href="' . bp_e($targetUrl) . '" target="_blank" rel="noopener noreferrer" style="background:linear-gradient(135deg,#c27848 0%,#ab6537 100%);color:#ffffff;font-size:13px;font-weight:700;padding:10px;border-radius:8px;text-decoration:none;display:block;box-shadow:0 4px 14px rgba(194,120,72,0.35);">'

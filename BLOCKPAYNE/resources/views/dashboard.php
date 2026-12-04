@@ -683,7 +683,8 @@ print(res["checkout_url"])</code></pre>
         <div class="bp-card-compact bp-mt-4">
           <div class="bp-subtle" style="font-size:12px;">
             IPN callback URL: <code class="bp-mono"><?= bp_e(bp_abs_url('api/webhooks/nowpayments')) ?></code><br>
-            Pilot eligibility: <strong><?= !empty($prov['pilot_eligible']) ? 'approved by the administrator (enrolled in allowlist)' : 'not yet approved' ?></strong>
+            Pilot eligibility: <strong><?= !empty($prov['pilot_eligible']) ? 'approved by the administrator (enrolled in allowlist)' : 'not yet approved' ?></strong><br>
+            Custody rail fee: <strong><?= bp_e(number_format((float)($initialState['custody_fee_percent'] ?? $initialState['fee_percent']), 2)) ?>%</strong> (<?= ($initialState['custody_fee_mode'] ?? 'prefund') === 'markup' ? 'Charged via quote markup &middot; Zero prefund debit' : 'Debited from prefund balance' ?>)
           </div>
           <?php if (!empty($pAcct['last_error'])): ?>
             <div class="bp-muted bp-mt-2" style="font-size:12px;color:#fca5a5;">Last provider error: <?= bp_e((string) $pAcct['last_error']) ?></div>

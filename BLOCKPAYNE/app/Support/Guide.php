@@ -23,7 +23,7 @@ final class Guide
             'steps' => [
                 ['step' => 1, 'title' => 'Generate Invoice', 'desc' => 'Click "+ Invoice" or POST to /api/v1/invoices from your online store, POS, or shopping cart.'],
                 ['step' => 2, 'title' => 'Buyer Scans & Pays', 'desc' => 'Customers receive a fresh unique address or QR code with calculated crypto conversion rates.'],
-                ['step' => 3, 'title' => 'Automated Confirmation', 'desc' => 'BlockPayne monitors mempools, verifies outputs, deducts the 1% fee, and signs webhooks.'],
+                ['step' => 3, 'title' => 'Automated Confirmation', 'desc' => 'BlockPayne monitors mempools, verifies outputs, deducts the configured gateway fee, and signs webhooks.'],
             ],
         ],
         'wallets' => [
@@ -46,7 +46,7 @@ final class Guide
             'title' => 'Fee Prefund Credit & Overdraft Grace',
             'steps' => [
                 ['step' => 1, 'title' => 'Deposit USD Fee Credit', 'desc' => 'Top up using instant Payhub (Nigerian Naira bank transfer / card) or Direct Cryptocurrency.'],
-                ['step' => 2, 'title' => 'Transparent 1% Deductions', 'desc' => 'When customer orders confirm, the exact gateway fee is debited with a full transaction audit log.'],
+                ['step' => 2, 'title' => 'Transparent Fee Deductions', 'desc' => 'When customer orders confirm, the exact configured gateway fee is debited with a full transaction audit log.'],
                 ['step' => 3, 'title' => 'Grace Overdraft Protection', 'desc' => 'Zero-balance accounts receive a 3-transaction grace buffer before payments require admin clearance.'],
             ],
         ],

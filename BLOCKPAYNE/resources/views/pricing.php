@@ -12,8 +12,12 @@ $siteTitle = Settings::get('site_title', 'BlockPayne');
 $user = AuthController::user();
 $feePercent = max(0.0, Settings::float('gateway_fee_percent', 1.0));
 $feeLabel = number_format($feePercent, 2, '.', '');
+$custodyFeePercent = max(0.0, Settings::float('custody_fee_percent', $feePercent));
+$custodyFeeLabel = number_format($custodyFeePercent, 2, '.', '');
+$custodyMode = Settings::get('custody_fee_mode', 'prefund');
 $welcomeCredit = max(0.0, Settings::float('welcome_credit_usd', 2.0));
 $exampleFee = round(100.0 * $feePercent / 100.0, 8);
+$custodyExampleFee = round(100.0 * $custodyFeePercent / 100.0, 8);
 $coins = BitcoinHDWalletService::supportedCoins();
 
 ob_start();
@@ -60,6 +64,36 @@ ob_start();
       <div class="bp-pricing-line"><span>Gateway fee</span><strong>$<?= bp_e(number_format($exampleFee, 2, '.', '')) ?> USD</strong></div>
       <div class="bp-pricing-line"><span>Where the fee goes</span><strong>Debited from fee credit</strong></div>
       <p class="bp-subtle" style="font-size:12.5px;margin:14px 0 0;">Example only. Non-USD invoices are converted to USD for the ledger; NGN uses the operator’s configured rate and EUR/GBP currently use built-in conversion factors, not guaranteed live FX.</p>
+    </div>
+  </section>
+
+  <!-- Side-by-side Rails Pricing Comparison -->
+  <section class="bp-grid-2 bp-mb-6" aria-label="Dual rail pricing comparison">
+    <div class="bp-card" style="border-top:3.5px solid #c27848;">
+      <div class="bp-row-between bp-mb-2">
+        <span class="bp-badge bp-badge-neutral" style="color:#c27848;font-weight:700;">Direct-to-Wallet Rail</span>
+        <strong class="bp-mono" style="font-size:18px;color:#c27848;"><?= bp_e($feeLabel) ?>%</strong>
+      </div>
+      <h3 style="margin:4px 0 8px;font-size:16.5px;">Pure Non-Custodial Derivation</h3>
+      <p class="bp-muted" style="font-size:13.5px;line-height:1.55;margin:0 0 12px;">
+        100% of customer crypto goes straight into your private BIP84 watch-only xPub address. Platform fee (<?= bp_e($feeLabel) ?>%) is charged atomically from your USD prefund credit balance without touching buyer crypto.
+      </p>
+      <div class="bp-pricing-line" style="font-size:12.5px;"><span>Fee collection</span><strong>USD Prefund Wallet Debit</strong></div>
+      <div class="bp-pricing-line" style="font-size:12.5px;"><span>$100 example fee</span><strong>$<?= bp_e(number_format($exampleFee, 2, '.', '')) ?> USD</strong></div>
+      <div class="bp-pricing-line" style="font-size:12.5px;"><span>Custody risk</span><strong>Zero (Non-custodial)</strong></div>
+    </div>
+    <div class="bp-card" style="border-top:3.5px solid #0284c7;">
+      <div class="bp-row-between bp-mb-2">
+        <span class="bp-badge bp-badge-neutral" style="color:#0284c7;font-weight:700;">Custody Processed Rail</span>
+        <strong class="bp-mono" style="font-size:18px;color:#0284c7;"><?= bp_e($custodyFeeLabel) ?>%</strong>
+      </div>
+      <h3 style="margin:4px 0 8px;font-size:16.5px;">Managed Multi-Asset Liquidity</h3>
+      <p class="bp-muted" style="font-size:13.5px;line-height:1.55;margin:0 0 12px;">
+        Processed rail with automated tag/memo matching and settlement. Configured by operator at <?= bp_e($custodyFeeLabel) ?>% fee (<?= $custodyMode === 'markup' ? 'Charged via exchange quote markup &middot; Zero prefund debit' : 'Debited from prefund balance' ?>).
+      </p>
+      <div class="bp-pricing-line" style="font-size:12.5px;"><span>Fee collection</span><strong><?= $custodyMode === 'markup' ? 'Exchange Markup Quote (Zero Prefund Debit)' : 'USD Prefund Wallet Debit' ?></strong></div>
+      <div class="bp-pricing-line" style="font-size:12.5px;"><span>$100 example fee</span><strong>$<?= bp_e(number_format($custodyExampleFee, 2, '.', '')) ?> USD</strong></div>
+      <div class="bp-pricing-line" style="font-size:12.5px;"><span>Double standard pricing</span><strong>None &middot; Fully transparent</strong></div>
     </div>
   </section>
 
