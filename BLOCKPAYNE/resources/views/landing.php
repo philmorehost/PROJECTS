@@ -22,11 +22,11 @@ ob_start();
   <div class="bp-glass-glow-3" aria-hidden="true"></div>
 
   <!-- Glassmorphic Header -->
-  <header class="bp-topbar bp-public-topbar" style="background:rgba(3,7,18,0.72);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid rgba(255,255,255,0.08);">
+  <header class="bp-topbar bp-public-topbar">
     <div class="bp-container bp-topbar-inner">
       <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row">
         <?= DynamicBrand::renderLogoBadge($siteTitle) ?>
-        <span style="font-weight:800;letter-spacing:-0.03em;font-size:18px;color:#ffffff;"><?= bp_e($siteTitle) ?></span>
+        <span style="font-weight:800;letter-spacing:-0.03em;font-size:20px;color:#0f172a;"><?= bp_e($siteTitle) ?></span>
       </a>
       <nav class="bp-flex-gap" aria-label="Main Navigation">
         <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm">Pricing</a>
@@ -54,13 +54,13 @@ ob_start();
     <!-- Hero Section -->
     <section style="max-width:860px;margin:0 auto;text-align:center;">
       <div style="display:flex;justify-content:center;margin-bottom:22px;">
-        <img src="<?= bp_e(bp_url('assets/logo.png')) ?>" alt="BlockPayne Crypto Payment Gateway" style="max-height:120px;width:auto;filter:drop-shadow(0 14px 32px rgba(16,185,129,0.25));">
+        <img src="<?= bp_e(bp_url('assets/logo.png')) ?>" alt="BlockPayne Crypto Payment Gateway" style="max-height:140px;width:auto;filter:drop-shadow(0 14px 28px rgba(194,120,72,0.18)) drop-shadow(0 4px 12px rgba(15,23,42,0.1));">
       </div>
 
       <div style="display:inline-flex;margin-bottom:20px;">
         <div class="bp-glass-pill">
           <span class="bp-pulse-dot"></span>
-          <span style="color:#e2e8f0;font-weight:600;">Next-Gen Crypto Checkout Infrastructure</span>
+          <span style="color:#334155;font-weight:600;">Next-Gen Crypto Checkout Infrastructure</span>
           <span style="opacity:0.4;">&bull;</span>
           <span class="bp-gradient-accent" style="font-weight:700;">Direct &amp; Custody Rails</span>
         </div>
@@ -70,7 +70,7 @@ ob_start();
         Crypto Payments Engineered for Modern Fintech.
       </h1>
 
-      <p style="font-size:clamp(16px, 2.2vw, 18.5px);margin:0 auto 28px;max-width:680px;line-height:1.6;color:#94a3b8;">
+      <p style="font-size:clamp(16px, 2.2vw, 18.5px);margin:0 auto 28px;max-width:680px;line-height:1.6;color:#334155;">
         Accept Bitcoin, Ethereum, Tron, and leading digital assets straight into your watch-only external wallet, or turn on the opt-in Custody processing rail. Embed seamless inline pop-up checkouts with zero buyer redirection.
       </p>
 
@@ -89,7 +89,7 @@ ob_start();
           <span><?= bp_e($feePct) ?>% Transparent Prefund Fee</span>
         </span>
         <?php if ($welcomeCredit > 0): ?>
-          <span class="bp-glass-pill" style="font-size:12.5px;padding:5px 12px;border-color:rgba(16,185,129,0.3);color:#6ee7b7;">
+          <span class="bp-glass-pill" style="font-size:12.5px;padding:5px 12px;border-color:rgba(194,120,72,0.3);color:#b45309;background:#fffbeb;">
             <?= Icons::svg('zap', 14) ?>
             <span>$<?= bp_e(number_format($welcomeCredit, 2)) ?> Welcome Credit</span>
           </span>
@@ -114,7 +114,7 @@ ob_start();
 
       <!-- Live Blockchain Wallet / xPub / Invoice Watcher Glass Bar -->
       <div class="bp-glass-panel" style="text-align:left;padding:16px 18px;max-width:740px;margin:0 auto;">
-        <div style="font-size:12.5px;font-weight:600;color:#94a3b8;margin-bottom:8px;display:flex;align-items:center;gap:6px;">
+        <div style="font-size:12.5px;font-weight:600;color:#475569;margin-bottom:8px;display:flex;align-items:center;gap:6px;">
           <?= Icons::svg('search', 14) ?>
           <span>Live Blockchain Inspector &middot; Paste any address, xPub/zPub, or Invoice ID</span>
         </div>
@@ -132,7 +132,7 @@ ob_start();
             <span>Inspect</span>
           </button>
         </form>
-        <div id="bp-lookup-result" class="bp-hidden bp-mt-4" style="padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);"></div>
+        <div id="bp-lookup-result" class="bp-hidden bp-mt-4" style="padding-top:12px;border-top:1px solid #e2e8f0;"></div>
       </div>
     </section>
 
@@ -140,7 +140,7 @@ ob_start();
     <section style="max-width:960px;margin:42px auto 0;">
       <div style="display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px;">
         <span class="bp-pulse-dot"></span>
-        <span style="font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#34d399;">Live Market Tickers</span>
+        <span style="font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:#047857;">Live Market Tickers</span>
         <?php $markupActive = (new BlockchainNodeService())->getMarkupPercent(); if ($markupActive > 0): ?>
           <span class="bp-badge bp-badge-info" style="font-size:11px;padding:2px 8px;">+<?= bp_e(number_format($markupActive, 1)) ?>% markup applied</span>
         <?php endif; ?>
@@ -158,11 +158,11 @@ ob_start();
             ['USDT-ERC20', '$' . number_format($rates['USDT-ERC20'] ?? 1.0, 2), 'Tether · Ethereum', '#38bdf8'],
         ] as [$sym, $price, $network, $color]): ?>
           <div class="bp-glass-panel bp-rate-card" data-rate-coin="<?= bp_e($sym) ?>" style="padding:14px 16px;text-align:center;">
-            <div style="font-weight:800;font-size:15px;color:#f8fafc;margin-bottom:6px;display:flex;align-items:center;justify-content:center;gap:7px;">
+            <div style="font-weight:800;font-size:15px;color:#0f172a;margin-bottom:6px;display:flex;align-items:center;justify-content:center;gap:7px;">
               <?= Icons::cryptoLogo($sym, 20) ?>
               <span><?= bp_e($sym) ?></span>
             </div>
-            <div class="bp-mono bp-rate-val" style="font-size:13px;font-weight:700;color:#34d399;margin-bottom:3px;"><?= bp_e($price) ?></div>
+            <div class="bp-mono bp-rate-val" style="font-size:13px;font-weight:700;color:#047857;margin-bottom:3px;"><?= bp_e($price) ?></div>
             <div style="font-size:11px;color:#64748b;"><?= bp_e($network) ?></div>
           </div>
         <?php endforeach; ?>
@@ -175,64 +175,64 @@ ob_start();
         <div class="bp-glass-pill bp-mb-2">
           <span>Architecture Showcase</span>
         </div>
-        <h2 style="font-size:28px;margin:8px 0 8px;letter-spacing:-0.025em;color:#ffffff;font-weight:800;">
+        <h2 style="font-size:28px;margin:8px 0 8px;letter-spacing:-0.025em;color:#0f172a;font-weight:800;">
           Two Complementary Checkout Rails
         </h2>
-        <p style="font-size:15px;max-width:620px;margin:0 auto;color:#94a3b8;line-height:1.55;">
+        <p style="font-size:15px;max-width:620px;margin:0 auto;color:#334155;line-height:1.55;">
           Select direct-to-wallet non-custodial settlement or opt into Custody managed conversion according to your treasury requirements.
         </p>
       </div>
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px;">
         <!-- Rail 1: Non-Custodial Direct -->
-        <div class="bp-glass-panel" style="padding:28px;border-top:3px solid var(--bp-accent, #c27848);">
+        <div class="bp-glass-panel" style="padding:28px;border-top:3.5px solid var(--bp-accent, #c27848);">
           <div class="bp-row-between bp-mb-3">
-            <span class="bp-glass-pill" style="border-color:rgba(194,120,72,0.3);color:#f59e0b;font-size:12px;">
+            <span class="bp-glass-pill" style="border-color:rgba(194,120,72,0.3);color:#b45309;font-size:12px;">
               <?= Icons::svg('shield', 14) ?>
               <span>Direct Non-Custodial Rail</span>
             </span>
-            <span style="font-size:12px;color:#f59e0b;font-weight:600;background:rgba(194,120,72,0.12);padding:2px 8px;border-radius:6px;">Default &middot; Zero-Custody</span>
+            <span style="font-size:12px;color:#b45309;font-weight:600;background:rgba(194,120,72,0.12);padding:2px 8px;border-radius:6px;">Default &middot; Zero-Custody</span>
           </div>
-          <h3 style="margin:0 0 10px;font-size:20px;color:#ffffff;font-weight:700;">Direct-to-Wallet Pay</h3>
-          <p style="font-size:14.5px;line-height:1.6;margin:0 0 18px;color:#94a3b8;">
-            Payments route directly from buyers into your private external cold/hot wallets via deterministic public extended key derivation (<code class="bp-mono">zPub/xPub</code>). BLOCKPAYNE holds no private spending keys and zero customer balances.
+          <h3 style="margin:0 0 10px;font-size:20px;color:#0f172a;font-weight:700;">Direct-to-Wallet Pay</h3>
+          <p style="font-size:14.5px;line-height:1.6;margin:0 0 18px;color:#334155;">
+            Payments route directly from buyers into your private external cold/hot wallets via deterministic public extended key derivation (<code class="bp-mono" style="background:#f1f5f9;color:#0f172a;padding:2px 6px;border-radius:4px;">zPub/xPub</code>). BLOCKPAYNE holds no private spending keys and zero customer balances.
           </p>
-          <div style="background:rgba(3,7,18,0.5);border:1px solid rgba(255,255,255,0.06);border-radius:12px;padding:14px;margin-bottom:20px;">
-            <ul style="font-size:13.5px;margin:0;padding-left:18px;color:#cbd5e1;line-height:1.75;">
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:20px;">
+            <ul style="font-size:13.5px;margin:0;padding-left:18px;color:#334155;line-height:1.75;">
               <li>Fresh deterministic child address per checkout invoice</li>
               <li>Direct on-chain confirmation &amp; blockchain explorer proof</li>
               <li>Supports BTC SegWit, LTC, BCH, ETH, USDT (TRC20 &amp; ERC20)</li>
               <li>Zero payout delays &mdash; funds settle straight into your wallet</li>
             </ul>
           </div>
-          <a href="<?= bp_e(bp_url('api-docs#wallet-setup')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm" style="color:#6ee7b7;border-color:rgba(16,185,129,0.25);">
+          <a href="<?= bp_e(bp_url('api-docs#wallet-setup')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm" style="color:#b45309;border-color:rgba(194,120,72,0.3);">
             <span>Wallet setup guide</span>
             <?= Icons::svg('arrow-right', 13) ?>
           </a>
         </div>
 
         <!-- Rail 2: Processed Custody -->
-        <div class="bp-glass-panel" style="padding:28px;border-top:3px solid #38bdf8;">
+        <div class="bp-glass-panel" style="padding:28px;border-top:3.5px solid #0284c7;">
           <div class="bp-row-between bp-mb-3">
-            <span class="bp-glass-pill" style="border-color:rgba(56,189,248,0.3);color:#7dd3fc;font-size:12px;">
+            <span class="bp-glass-pill" style="border-color:rgba(2,132,199,0.3);color:#0284c7;font-size:12px;">
               <?= Icons::svg('zap', 14) ?>
               <span>Custody Processed Rail</span>
             </span>
-            <span style="font-size:12px;color:#7dd3fc;font-weight:600;background:rgba(56,189,248,0.12);padding:2px 8px;border-radius:6px;">Opt-In &middot; Managed Liquidity</span>
+            <span style="font-size:12px;color:#0284c7;font-weight:600;background:rgba(2,132,199,0.1);padding:2px 8px;border-radius:6px;">Opt-In &middot; Managed Liquidity</span>
           </div>
-          <h3 style="margin:0 0 10px;font-size:20px;color:#ffffff;font-weight:700;">Custody Provider Rail</h3>
-          <p style="font-size:14.5px;line-height:1.6;margin:0 0 18px;color:#94a3b8;">
+          <h3 style="margin:0 0 10px;font-size:20px;color:#0f172a;font-weight:700;">Custody Provider Rail</h3>
+          <p style="font-size:14.5px;line-height:1.6;margin:0 0 18px;color:#334155;">
             Optional processed checkout rail: Custody provider handles destination tags/memos, multi-asset quoting, and provider settlement directly into your designated account address. Gated by admin pilot allowlist.
           </p>
-          <div style="background:rgba(3,7,18,0.5);border:1px solid rgba(255,255,255,0.06);border-radius:12px;padding:14px;margin-bottom:20px;">
-            <ul style="font-size:13.5px;margin:0;padding-left:18px;color:#cbd5e1;line-height:1.75;">
+          <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:20px;">
+            <ul style="font-size:13.5px;margin:0;padding-left:18px;color:#334155;line-height:1.75;">
               <li>AES-256-GCM sealed credentials bound to merchant account rows</li>
               <li>Canonical sorted-JSON HMAC-SHA512 IPN webhook verification</li>
               <li>Single uniform gateway fee debited from prefund balance</li>
               <li>Dedicated provider management &amp; merchant notification outbox</li>
             </ul>
           </div>
-          <a href="<?= bp_e(bp_url('api-docs#checkout-rails')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm" style="color:#7dd3fc;border-color:rgba(56,189,248,0.25);">
+          <a href="<?= bp_e(bp_url('api-docs#checkout-rails')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm" style="color:#0284c7;border-color:rgba(2,132,199,0.3);">
             <span>Custody rail docs</span>
             <?= Icons::svg('arrow-right', 13) ?>
           </a>
@@ -244,15 +244,15 @@ ob_start();
     <section class="bp-glass-panel" style="margin-top:48px;padding:32px;">
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:28px;align-items:center;">
         <div>
-          <div class="bp-glass-pill bp-mb-2" style="border-color:rgba(16,185,129,0.3);color:#6ee7b7;">
+          <div class="bp-glass-pill bp-mb-2" style="border-color:rgba(194,120,72,0.3);color:#b45309;">
             <?= Icons::svg('maximize', 13) ?>
             <span>Universal Inline Checkout SDK</span>
           </div>
-          <h2 style="font-size:24px;margin:10px 0 12px;color:#ffffff;font-weight:800;letter-spacing:-0.02em;">
+          <h2 style="font-size:24px;margin:10px 0 12px;color:#0f172a;font-weight:800;letter-spacing:-0.02em;">
             Keep Buyers on Your Website. Zero Redirects.
           </h2>
-          <p style="font-size:15px;line-height:1.65;margin:0 0 20px;color:#94a3b8;">
-            Embed a high-converting pop-up crypto payment modal or in-page payment frame on any website with a single JavaScript drop-in tag: <code class="bp-mono" style="color:#6ee7b7;background:rgba(16,185,129,0.1);padding:3px 8px;border-radius:6px;">&lt;script src="/inline.js"&gt;&lt;/script&gt;</code>. Secure <code class="bp-mono">postMessage</code> events emit real-time detection and confirmation callbacks to your frontend.
+          <p style="font-size:15px;line-height:1.65;margin:0 0 20px;color:#334155;">
+            Embed a high-converting pop-up crypto payment modal or in-page payment frame on any website with a single JavaScript drop-in tag: <code class="bp-mono" style="color:#b45309;background:#fff7ed;border:1px solid #ffedd5;padding:3px 8px;border-radius:6px;">&lt;script src="/inline.js"&gt;&lt;/script&gt;</code>. Secure <code class="bp-mono" style="background:#f1f5f9;color:#0f172a;padding:2px 6px;border-radius:4px;">postMessage</code> events emit real-time detection and confirmation callbacks to your frontend.
           </p>
           <div class="bp-flex-gap" style="gap:12px;flex-wrap:wrap;">
             <a href="<?= bp_e(bp_url('api-docs#inline-checkout')) ?>" class="bp-btn bp-glass-btn-primary bp-btn-sm">
@@ -265,17 +265,17 @@ ob_start();
           </div>
         </div>
 
-        <!-- Glass Code Sandbox Showcase -->
-        <div style="background:rgba(2,6,23,0.85);border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:18px 20px;font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;font-size:12.5px;color:#cbd5e1;box-shadow:inset 0 1px 0 rgba(255,255,255,0.08);">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,0.08);">
+        <!-- Glass Code Sandbox Showcase (IDE Dark Box for Maximum Contrast) -->
+        <div style="background:#0f172a;border:1px solid #334155;border-radius:14px;padding:18px 20px;font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;font-size:12.5px;color:#cbd5e1;box-shadow:0 12px 30px -5px rgba(15,23,42,0.18);">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #1e293b;">
             <div style="display:flex;gap:6px;">
               <span style="width:10px;height:10px;border-radius:50%;background:#ef4444;display:inline-block;"></span>
               <span style="width:10px;height:10px;border-radius:50%;background:#f59e0b;display:inline-block;"></span>
               <span style="width:10px;height:10px;border-radius:50%;background:#10b981;display:inline-block;"></span>
             </div>
-            <span style="font-size:11px;color:#64748b;">merchant-checkout.js</span>
+            <span style="font-size:11px;color:#94a3b8;">merchant-checkout.js</span>
           </div>
-          <div style="color:#6ee7b7;font-weight:700;margin-bottom:8px;">// Initialize inline modal checkout</div>
+          <div style="color:#34d399;font-weight:700;margin-bottom:8px;">// Initialize inline modal checkout</div>
           <div><span style="color:#38bdf8;">const</span> checkout = <span style="color:#f59e0b;">BlockPayne</span>.<span style="color:#a78bfa;">setup</span>({</div>
           <div style="padding-left:16px;"><span style="color:#94a3b8;">invoice_id:</span> <span style="color:#34d399;">"INV-9418..."</span>,</div>
           <div style="padding-left:16px;"><span style="color:#94a3b8;">theme:</span> <span style="color:#34d399;">"light"</span>,</div>
@@ -293,43 +293,43 @@ ob_start();
     <!-- 4-Step Interactive Fintech Workflow (Glass Step Cards) -->
     <section style="margin-top:56px;">
       <div style="text-align:center;margin-bottom:28px;">
-        <h2 style="font-size:26px;margin:0 0 8px;color:#ffffff;font-weight:800;letter-spacing:-0.02em;">
+        <h2 style="font-size:26px;margin:0 0 8px;color:#0f172a;font-weight:800;letter-spacing:-0.02em;">
           How <?= bp_e($siteTitle) ?> Works
         </h2>
-        <p style="font-size:15px;margin:0;color:#94a3b8;">
+        <p style="font-size:15px;margin:0;color:#334155;">
           From registration to live blockchain settlement in 4 transparent steps.
         </p>
       </div>
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;">
         <div class="bp-glass-panel" style="padding:22px;">
-          <div class="bp-glass-pill bp-mb-2" style="font-size:11.5px;color:#38bdf8;border-color:rgba(56,189,248,0.25);">1. Secure Account</div>
-          <h3 style="margin:6px 0 8px;font-size:17px;color:#ffffff;font-weight:700;">Enroll Factors</h3>
-          <p style="font-size:13.5px;margin:0;color:#94a3b8;line-height:1.55;">
+          <div class="bp-glass-pill bp-mb-2" style="font-size:11.5px;color:#0284c7;border-color:rgba(2,132,199,0.25);">1. Secure Account</div>
+          <h3 style="margin:6px 0 8px;font-size:17px;color:#0f172a;font-weight:700;">Enroll Factors</h3>
+          <p style="font-size:13.5px;margin:0;color:#334155;line-height:1.55;">
             Register with a non-trivial security PIN plus email OTP or TOTP authenticator. Optional client-encrypted KYC keeps account privileges safe.
           </p>
         </div>
 
         <div class="bp-glass-panel" style="padding:22px;">
-          <div class="bp-glass-pill bp-mb-2" style="font-size:11.5px;color:#34d399;border-color:rgba(16,185,129,0.25);">2. Connect Wallet</div>
-          <h3 style="margin:6px 0 8px;font-size:17px;color:#ffffff;font-weight:700;">Set Destinations</h3>
-          <p style="font-size:13.5px;margin:0;color:#94a3b8;line-height:1.55;">
-            Add public <code class="bp-mono">zPub/xPub</code> extended keys for automatic watch-only derivation, or connect an approved Custody provider account.
+          <div class="bp-glass-pill bp-mb-2" style="font-size:11.5px;color:#047857;border-color:rgba(4,120,87,0.25);">2. Connect Wallet</div>
+          <h3 style="margin:6px 0 8px;font-size:17px;color:#0f172a;font-weight:700;">Set Destinations</h3>
+          <p style="font-size:13.5px;margin:0;color:#334155;line-height:1.55;">
+            Add public <code class="bp-mono" style="background:#f1f5f9;color:#0f172a;padding:2px 6px;border-radius:4px;">zPub/xPub</code> extended keys for automatic watch-only derivation, or connect an approved Custody provider account.
           </p>
         </div>
 
         <div class="bp-glass-panel" style="padding:22px;">
-          <div class="bp-glass-pill bp-mb-2" style="font-size:11.5px;color:#a78bfa;border-color:rgba(167,139,250,0.25);">3. Integrate</div>
-          <h3 style="margin:6px 0 8px;font-size:17px;color:#ffffff;font-weight:700;">Modal, API or CMS</h3>
-          <p style="font-size:13.5px;margin:0;color:#94a3b8;line-height:1.55;">
+          <div class="bp-glass-pill bp-mb-2" style="font-size:11.5px;color:#7c3aed;border-color:rgba(124,58,237,0.25);">3. Integrate</div>
+          <h3 style="margin:6px 0 8px;font-size:17px;color:#0f172a;font-weight:700;">Modal, API or CMS</h3>
+          <p style="font-size:13.5px;margin:0;color:#334155;line-height:1.55;">
             Use the Inline Checkout modal, REST API v1, hosted payment links, or 10 downloadable ready-made integration plugins (WooCommerce, WHMCS, OpenCart, etc.).
           </p>
         </div>
 
         <div class="bp-glass-panel" style="padding:22px;">
-          <div class="bp-glass-pill bp-mb-2" style="font-size:11.5px;color:#f59e0b;border-color:rgba(245,158,11,0.25);">4. Settle &amp; Reconcile</div>
-          <h3 style="margin:6px 0 8px;font-size:17px;color:#ffffff;font-weight:700;"><?= bp_e($feePct) ?>% Prefund Fee</h3>
-          <p style="font-size:13.5px;margin:0;color:#94a3b8;line-height:1.55;">
+          <div class="bp-glass-pill bp-mb-2" style="font-size:11.5px;color:#b45309;border-color:rgba(194,120,72,0.25);">4. Settle &amp; Reconcile</div>
+          <h3 style="margin:6px 0 8px;font-size:17px;color:#0f172a;font-weight:700;"><?= bp_e($feePct) ?>% Prefund Fee</h3>
+          <p style="font-size:13.5px;margin:0;color:#334155;line-height:1.55;">
             <?php if ($welcomeCredit > 0): ?>New accounts receive $<?= bp_e(number_format($welcomeCredit, 2)) ?> fee credit. <?php endif; ?>
             Signed HMAC-SHA256 webhooks notify your server idempotently upon confirmed transaction receipt.
           </p>
@@ -342,48 +342,48 @@ ob_start();
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;">
         <div class="bp-glass-panel" style="padding:20px;">
           <div style="color:var(--bp-accent, #c27848);margin-bottom:8px;"><?= Icons::svg('shield', 22) ?></div>
-          <h4 style="margin:0 0 6px;font-size:16px;color:#ffffff;font-weight:700;">King's Crown IP Firewall</h4>
-          <p style="font-size:13px;margin:0;color:#94a3b8;line-height:1.5;">Automated brute-force shielding with clean-session recognition and smart privilege exception.</p>
+          <h4 style="margin:0 0 6px;font-size:16px;color:#0f172a;font-weight:700;">King's Crown IP Firewall</h4>
+          <p style="font-size:13px;margin:0;color:#334155;line-height:1.5;">Automated brute-force shielding with clean-session recognition and smart privilege exception.</p>
         </div>
 
         <div class="bp-glass-panel" style="padding:20px;">
-          <div style="color:#38bdf8;margin-bottom:8px;"><?= Icons::svg('globe', 22) ?></div>
-          <h4 style="margin:0 0 6px;font-size:16px;color:#ffffff;font-weight:700;">250+ ISO Country Geo-Rules</h4>
-          <p style="font-size:13px;margin:0;color:#94a3b8;line-height:1.5;">Configurable country-level whitelisting and blacklisting enforced before payment link access.</p>
+          <div style="color:#0284c7;margin-bottom:8px;"><?= Icons::svg('globe', 22) ?></div>
+          <h4 style="margin:0 0 6px;font-size:16px;color:#0f172a;font-weight:700;">250+ ISO Country Geo-Rules</h4>
+          <p style="font-size:13px;margin:0;color:#334155;line-height:1.5;">Configurable country-level whitelisting and blacklisting enforced before payment link access.</p>
         </div>
 
         <div class="bp-glass-panel" style="padding:20px;">
-          <div style="color:#a78bfa;margin-bottom:8px;"><?= Icons::svg('lock', 22) ?></div>
-          <h4 style="margin:0 0 6px;font-size:16px;color:#ffffff;font-weight:700;">Sealed AES-256-GCM Vault</h4>
-          <p style="font-size:13px;margin:0;color:#94a3b8;line-height:1.5;">API secrets, TOTP seeds, provider credentials, and KYC files encrypted at rest with per-record bindings.</p>
+          <div style="color:#7c3aed;margin-bottom:8px;"><?= Icons::svg('lock', 22) ?></div>
+          <h4 style="margin:0 0 6px;font-size:16px;color:#0f172a;font-weight:700;">Sealed AES-256-GCM Vault</h4>
+          <p style="font-size:13px;margin:0;color:#334155;line-height:1.5;">API secrets, TOTP seeds, provider credentials, and KYC files encrypted at rest with per-record bindings.</p>
         </div>
       </div>
     </section>
   </main>
 
   <!-- Glassmorphic Footer -->
-  <footer style="border-top:1px solid rgba(255,255,255,0.08);padding:32px 16px;background:rgba(3,7,18,0.7);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);" class="bp-subtle">
+  <footer style="border-top:1px solid #e2e8f0;padding:36px 16px;background:rgba(255,255,255,0.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);" class="bp-subtle">
     <div class="bp-container" style="display:flex;flex-direction:column;gap:18px;">
       <div class="bp-row-between" style="font-size:13.5px;flex-wrap:wrap;gap:14px;">
-        <span style="color:#94a3b8;">&copy; <?= gmdate('Y') ?> <?= bp_e($siteTitle) ?> &middot; Non-Custodial &amp; Custody Crypto Payment Gateway</span>
+        <span style="color:#475569;">&copy; <?= gmdate('Y') ?> <?= bp_e($siteTitle) ?> &middot; Non-Custodial &amp; Custody Crypto Payment Gateway</span>
         <div class="bp-flex-gap" style="gap:16px;">
-          <a href="<?= bp_e(bp_url('api-docs')) ?>" style="color:#cbd5e1;">API Documentation</a>
-          <span style="color:#475569;">&middot;</span>
-          <a href="<?= bp_e(bp_url('pricing')) ?>" style="color:#cbd5e1;">Pricing</a>
-          <span style="color:#475569;">&middot;</span>
-          <a href="<?= bp_e(bp_url('login')) ?>" style="color:#cbd5e1;">Merchant Login</a>
-          <span style="color:#475569;">&middot;</span>
-          <a href="<?= bp_e(bp_url('register')) ?>" style="color:#cbd5e1;">Create Account</a>
+          <a href="<?= bp_e(bp_url('api-docs')) ?>" style="color:#334155;font-weight:500;">API Documentation</a>
+          <span style="color:#cbd5e1;">&middot;</span>
+          <a href="<?= bp_e(bp_url('pricing')) ?>" style="color:#334155;font-weight:500;">Pricing</a>
+          <span style="color:#cbd5e1;">&middot;</span>
+          <a href="<?= bp_e(bp_url('login')) ?>" style="color:#334155;font-weight:500;">Merchant Login</a>
+          <span style="color:#cbd5e1;">&middot;</span>
+          <a href="<?= bp_e(bp_url('register')) ?>" style="color:#334155;font-weight:500;">Create Account</a>
         </div>
       </div>
-      <div style="display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-size:12.5px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.05);color:#64748b;">
-        <a href="<?= bp_e(bp_url('privacy')) ?>" style="color:#94a3b8;">Privacy Policy</a>
+      <div style="display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-size:12.5px;padding-top:12px;border-top:1px solid #e2e8f0;color:#64748b;">
+        <a href="<?= bp_e(bp_url('privacy')) ?>" style="color:#64748b;">Privacy Policy</a>
         <span>&bull;</span>
-        <a href="<?= bp_e(bp_url('terms')) ?>" style="color:#94a3b8;">Terms of Service</a>
+        <a href="<?= bp_e(bp_url('terms')) ?>" style="color:#64748b;">Terms of Service</a>
         <span>&bull;</span>
-        <a href="<?= bp_e(bp_url('aml')) ?>" style="color:#94a3b8;">AML &amp; Sanctions Policy</a>
+        <a href="<?= bp_e(bp_url('aml')) ?>" style="color:#64748b;">AML &amp; Sanctions Policy</a>
         <span>&bull;</span>
-        <a href="<?= bp_e(bp_url('cookies')) ?>" style="color:#94a3b8;">Cookie Policy</a>
+        <a href="<?= bp_e(bp_url('cookies')) ?>" style="color:#64748b;">Cookie Policy</a>
       </div>
     </div>
   </footer>
