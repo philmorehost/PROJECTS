@@ -144,7 +144,33 @@
     return activeSecurityPrompt;
   }
 
-  window.BP = { toast, copyText, apiPost, apiGet, url, esc, promptSecurity };
+  function toggleGuide(el) {
+    const card = el.closest('.bp-section-guide');
+    if (!card) return;
+    card.classList.toggle('collapsed');
+    const isCollapsed = card.classList.contains('collapsed');
+    const txt = card.querySelector('.bp-guide-toggle-text');
+    if (txt) txt.textContent = isCollapsed ? 'Show Guide' : 'Hide Guide';
+    const sec = card.getAttribute('data-guide-section');
+    if (sec) {
+      try { localStorage.setItem('bp_guide_hidden_' + sec, isCollapsed ? '1' : '0'); } catch (_) {}
+    }
+  }
+
+  document.querySelectorAll('.bp-section-guide').forEach(function (card) {
+    const sec = card.getAttribute('data-guide-section');
+    if (sec) {
+      try {
+        if (localStorage.getItem('bp_guide_hidden_' + sec) === '1') {
+          card.classList.add('collapsed');
+          const txt = card.querySelector('.bp-guide-toggle-text');
+          if (txt) txt.textContent = 'Show Guide';
+        }
+      } catch (_) {}
+    }
+  });
+
+  window.BP = { toast, copyText, apiPost, apiGet, url, esc, promptSecurity, toggleGuide };
 
   /* ─────────────────────────── Global Copy & Multi-Language Code Tabs ─────────────────────────── */
   document.addEventListener('click', function (e) {
@@ -258,28 +284,56 @@
   }
 
   /* ─────────────────────────── Live Real-Time Crypto Rate Ticker ─────────────────────────── */
-  const ratesGrid = document.getElementById('bp-rates-grid');
-  if (ratesGrid) {
-    const pollRates = async function () {
-      try {
-        const res = await apiGet('api/rates');
-        if (res && res.ok && res.rates) {
-          Object.keys(res.rates).forEach(function (sym) {
-            const card = ratesGrid.querySelector('[data-rate-coin="' + sym + '"]');
-            if (card) {
-              const valEl = card.querySelector('.bp-rate-val');
-              if (valEl) {
-                const r = parseFloat(res.rates[sym]);
-                const formatted = '$' + (r >= 1000 ? r.toLocaleString('en-US', {maximumFractionDigits: 0}) : r.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
-                valEl.textContent = formatted;
-              }
+  const pollRates = async function () {
+    try {
+      let rates = null;
+      let markup = 0;
+      const res = await apiGet('api/rates');
+      if (res && res.ok && res.rates) {
+        rates = res.rates;
+        markup = parseFloat(res.markup_percent) || 0;
+      }
+
+      // If backend rates unavailable or offline, query open-source public Binance ticker
+      if (!rates) {
+        try {
+          const bnRes = await fetch('https://api.binance.com/api/v3/ticker/price?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22BCHUSDT%22,%22LTCUSDT%22%5D');
+          const bnData = await bnRes.json();
+          if (Array.isArray(bnData)) {
+            const m = {};
+            bnData.forEach(function (row) { m[row.symbol] = parseFloat(row.price); });
+            if (m.BTCUSDT) {
+              const mul = 1 + (markup / 100);
+              rates = {
+                'BTC': m.BTCUSDT * mul,
+                'ETH': (m.ETHUSDT || 3150) * mul,
+                'BCH': (m.BCHUSDT || 460) * mul,
+                'LTC': (m.LTCUSDT || 96) * mul,
+                'USDT-TRC20': 1.00,
+                'USDT-ERC20': 1.00,
+              };
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (rates) {
+        Object.keys(rates).forEach(function (sym) {
+          const cards = document.querySelectorAll('[data-rate-coin="' + sym + '"]');
+          cards.forEach(function (card) {
+            const valEl = card.querySelector('.bp-rate-val');
+            if (valEl) {
+              const r = parseFloat(rates[sym]);
+              const formatted = '$' + (r >= 1000 ? r.toLocaleString('en-US', {maximumFractionDigits: 0}) : r.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}));
+              valEl.textContent = formatted;
             }
           });
-        }
-      } catch (_) {}
-    };
-    setInterval(pollRates, 15000);
-  }
+        });
+      }
+    } catch (_) {}
+  };
+  pollRates();
+  setInterval(pollRates, 12000);
 
   /* ─────────────────────────── 2. Installer Stage 3 Live Brand Preview ─────────────────────────── */
   const titleInput = document.getElementById('bp-install-title');
@@ -1534,6 +1588,88 @@
       });
     }
 
+    /* ─────────────── Admin Profile & Logo Branding Actions ─────────────── */
+    function updateAllBrandLogos(newUrl) {
+      if (!newUrl) return;
+      document.querySelectorAll('.bp-brand-badge-img').forEach(function (img) {
+        img.src = newUrl;
+      });
+      const preview = document.getElementById('bp-admin-logo-preview');
+      if (preview) preview.src = newUrl;
+      const urlInput = document.getElementById('bp-admin-logo-url-input');
+      if (urlInput) urlInput.value = newUrl;
+    }
+
+    BP.handleLogoUpload = function (fileInput) {
+      if (!fileInput || !fileInput.files || !fileInput.files[0]) return;
+      const file = fileInput.files[0];
+      if (file.size > 3 * 1024 * 1024) {
+        toast('Logo file must be under 3MB.', 'error');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        const b64 = e.target.result;
+        const preview = document.getElementById('bp-admin-logo-preview');
+        if (preview) preview.src = b64;
+        runAction('admin.upload_logo', { logo_base64: b64 }, function (res) {
+          if (res.logo_url) updateAllBrandLogos(res.logo_url);
+        });
+      };
+      reader.readAsDataURL(file);
+    };
+
+    BP.resetLogoToDefault = function () {
+      runAction('admin.upload_logo', { reset_to_default: 1 }, function () {
+        updateAllBrandLogos('/assets/logo.png');
+      });
+    };
+
+    BP.saveLogoUrl = function (form) {
+      const input = form.querySelector('[name="custom_logo_url"]');
+      const val = (input ? input.value : '').trim();
+      runAction('admin.upload_logo', { custom_logo_url: val }, function (res) {
+        if (res.logo_url) updateAllBrandLogos(res.logo_url);
+      });
+    };
+
+    BP.saveAdminProfile = function (form) {
+      const name = (form.querySelector('[name="name"]') || {}).value || '';
+      const email = (form.querySelector('[name="email"]') || {}).value || '';
+      const alertEmail = (form.querySelector('[name="admin_alert_email"]') || {}).value || '';
+      runAction('admin.profile_save', { name: name, email: email, admin_alert_email: alertEmail });
+    };
+
+    BP.saveAdminSecurity = function (form) {
+      const curPass = (form.querySelector('[name="current_password"]') || {}).value || '';
+      const newPass = (form.querySelector('[name="new_password"]') || {}).value || '';
+      const curPin = (form.querySelector('[name="current_pin"]') || {}).value || '';
+      const newPin = (form.querySelector('[name="new_pin"]') || {}).value || '';
+      runAction('admin.profile_save', {
+        current_password: curPass,
+        new_password: newPass,
+        current_pin: curPin,
+        new_pin: newPin
+      }, function () {
+        form.reset();
+      });
+    };
+
+    BP.saveAdminTreasury = function (form) {
+      const btc = (form.querySelector('[name="admin_btc_address"]') || {}).value || '';
+      const ltc = (form.querySelector('[name="admin_ltc_address"]') || {}).value || '';
+      const bch = (form.querySelector('[name="admin_bch_address"]') || {}).value || '';
+      const eth = (form.querySelector('[name="admin_eth_address"]') || {}).value || '';
+      const usdt = (form.querySelector('[name="admin_usdt_trc20_address"]') || {}).value || '';
+      runAction('admin.profile_save', {
+        admin_btc_address: btc,
+        admin_ltc_address: ltc,
+        admin_bch_address: bch,
+        admin_eth_address: eth,
+        admin_usdt_trc20_address: usdt
+      });
+    };
+
     /* ─────────────── Command Palette (Ctrl+K / Cmd+K) ─────────────── */
     const cmdBackdrop = document.getElementById('bp-cmd-palette');
     const cmdInput = document.getElementById('bp-cmd-input');
@@ -1559,7 +1695,8 @@
           { label: 'Admin: Merchants & Balances', hint: 'Admin', run: function () { setTab('admin_merchants'); } },
           { label: 'Admin: Security Logs & Brute-Force (cPHulk)', hint: 'Admin', run: function () { setTab('admin_security'); } },
           { label: 'Admin: Country Firewall (Live Search)', hint: 'Admin', run: function () { setTab('admin_countries'); } },
-          { label: 'Admin: Gateway, Payhub & Live Node Settings', hint: 'Admin', run: function () { setTab('admin_platform'); } }
+          { label: 'Admin: Gateway, Payhub & Live Node Settings', hint: 'Admin', run: function () { setTab('admin_platform'); } },
+          { label: 'Admin: Dedicated Profile & Brand Logo', hint: 'Admin', run: function () { setTab('admin_profile'); } }
         );
       }
       (state.invoices || []).slice(0, 15).forEach(function (inv) {

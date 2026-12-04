@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 use App\Services\BitcoinHDWalletService;
 use App\Support\DynamicBrand;
+use App\Support\Guide;
 use App\Support\Icons;
 use App\Support\Security;
 use App\Support\Settings;
@@ -144,6 +145,9 @@ ob_start();
       <button type="button" class="bp-nav-item" data-spa-tab="admin_platform">
         <?= Icons::svg('server', 18) ?><span>Gateway Setup</span>
       </button>
+      <button type="button" class="bp-nav-item" data-spa-tab="admin_profile">
+        <?= Icons::svg('user', 18) ?><span>Admin Profile</span>
+      </button>
     <?php endif; ?>
   </aside>
 
@@ -180,6 +184,8 @@ ob_start();
 
     <!-- 1. OVERVIEW PANEL -->
     <section data-spa-panel="overview">
+      <?= Guide::render('overview') ?>
+
       <div class="bp-row-between bp-mb-4">
         <div>
           <h1 style="margin:0;font-size:22px;">Hi, <?= bp_e($user['name']) ?></h1>
@@ -192,6 +198,28 @@ ob_start();
           <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-new-invoice">
             <?= Icons::svg('plus', 15) ?><span>New Invoice</span>
           </button>
+        </div>
+      </div>
+
+      <!-- Live Real-Time Market Ticker with Coin Logos & Markup -->
+      <div class="bp-card-compact bp-mb-4" style="background:var(--bp-card-bg);border:1px solid var(--bp-border);">
+        <div class="bp-row-between bp-mb-2">
+          <div style="font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:var(--bp-accent);display:flex;align-items:center;gap:6px;">
+            <span class="bp-pulse-dot"></span>
+            <span>Live Crypto Market Rates (USD)</span>
+          </div>
+          <span class="bp-subtle" style="font-size:11px;">Real-time feed with applied platform markup</span>
+        </div>
+        <div id="bp-dash-rates-bar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;">
+          <?php foreach ($initialState['supported_coins'] ?? [] as $c): $sym = $c['symbol']; $p = $initialState['rates'][$sym] ?? 1.0; ?>
+            <div class="bp-rate-chip" data-rate-coin="<?= bp_e($sym) ?>" style="background:var(--bp-bg);padding:8px 12px;border-radius:8px;border:1px solid var(--bp-border);display:flex;align-items:center;gap:8px;">
+              <?= Icons::cryptoLogo($sym, 20) ?>
+              <div style="line-height:1.2;">
+                <div style="font-size:12px;font-weight:700;color:var(--bp-text);"><?= bp_e($sym) ?></div>
+                <div class="bp-mono bp-rate-val" style="font-size:12px;font-weight:700;color:var(--bp-accent);">$<?= bp_e($p >= 1000 ? number_format((float)$p, 0) : number_format((float)$p, 2)) ?></div>
+              </div>
+            </div>
+          <?php endforeach; ?>
         </div>
       </div>
 
@@ -249,6 +277,7 @@ ob_start();
 
     <!-- 2. INVOICES PANEL -->
     <section data-spa-panel="invoices" class="bp-hidden">
+      <?= Guide::render('invoices') ?>
       <div class="bp-row-between bp-mb-4">
         <h1 style="margin:0;font-size:21px;">Invoices</h1>
         <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-new-invoice">
@@ -269,6 +298,7 @@ ob_start();
 
     <!-- 3. WALLETS (xPub / Address) PANEL -->
     <section data-spa-panel="wallets" class="bp-hidden">
+      <?= Guide::render('wallets') ?>
       <div class="bp-row-between bp-mb-4">
         <div>
           <h1 style="margin:0;font-size:21px;">Non-Custodial Wallets</h1>
@@ -287,6 +317,7 @@ ob_start();
 
     <!-- 4. PAYMENT LINKS PANEL -->
     <section data-spa-panel="links" class="bp-hidden">
+      <?= Guide::render('links') ?>
       <h1 style="margin:0 0 14px;font-size:21px;">Payment Links &amp; Buttons</h1>
       <div class="bp-card bp-mb-4">
         <h3 style="margin:0 0 12px;font-size:15.5px;">Create Shareable Checkout Link</h3>
@@ -313,6 +344,7 @@ ob_start();
 
     <!-- 5. PREFUND CREDIT PANEL (Live Payhub + Crypto Address) -->
     <section data-spa-panel="prefund" class="bp-hidden">
+      <?= Guide::render('prefund') ?>
       <div class="bp-row-between bp-mb-4">
         <div>
           <h1 style="margin:0;font-size:21px;">Prefund Fee Credit</h1>
@@ -392,6 +424,7 @@ ob_start();
 
     <!-- 6. API & WEBHOOKS PANEL -->
     <section data-spa-panel="api" class="bp-hidden">
+      <?= Guide::render('api') ?>
       <div class="bp-row-between bp-mb-4">
         <div>
           <h1 style="margin:0;font-size:21px;">API, Plugins &amp; Webhooks</h1>
@@ -553,6 +586,7 @@ print(res["checkout_url"])</code></pre>
 
     <!-- 6b. PROCESSED PROVIDER RAIL (Custody) -->
     <section data-spa-panel="provider" class="bp-hidden">
+      <?= Guide::render('provider') ?>
       <?php $prov = $initialState['provider'] ?? []; $pAcct = $prov['account'] ?? []; $pRails = $prov['rails'] ?? []; ?>
       <div class="bp-row-between bp-mb-4">
         <div>
@@ -679,6 +713,7 @@ print(res["checkout_url"])</code></pre>
 
     <!-- 6c. REFER & EARN PANEL -->
     <section data-spa-panel="referral" class="bp-hidden">
+      <?= Guide::render('referral') ?>
       <div class="bp-row-between bp-mb-4">
         <div>
           <h1 style="margin:0;font-size:21px;">Refer &amp; Earn Program</h1>
@@ -783,6 +818,7 @@ print(res["checkout_url"])</code></pre>
 
     <!-- 7. PERSONAL SETTINGS PANEL -->
     <section data-spa-panel="settings" class="bp-hidden">
+      <?= Guide::render('settings') ?>
       <h1 style="margin:0 0 14px;font-size:21px;">Account Settings</h1>
       <div class="bp-card" style="max-width:560px;">
         <form id="bp-form-profile">
@@ -843,6 +879,7 @@ print(res["checkout_url"])</code></pre>
     <?php if ($isAdmin): ?>
       <!-- 8. ADMIN: MERCHANTS PANEL -->
       <section data-spa-panel="admin_merchants" class="bp-hidden">
+        <?= Guide::render('admin_merchants') ?>
         <div class="bp-row-between bp-mb-4">
           <h1 style="margin:0;font-size:21px;">Platform Merchants</h1>
         </div>
@@ -909,6 +946,7 @@ print(res["checkout_url"])</code></pre>
 
       <!-- Admin: Private identity review (KYC/KYB) -->
       <section data-spa-panel="admin_kyc" class="bp-hidden">
+        <?= Guide::render('admin_kyc') ?>
         <h1 style="margin:0 0 9px;font-size:21px;">Merchant KYC / KYB</h1>
         <p class="bp-muted" style="font-size:13px;margin:0 0 16px;">Review the encrypted government ID, camera selfie and business registration before approving. Downloads require a recent PIN + code.</p>
         <button id="bp-btn-unlock-kyc" type="button" class="bp-btn bp-btn-secondary bp-btn-sm bp-mb-4" data-unlock-admin-private>Verify Security &amp; Load Submissions</button>
@@ -920,6 +958,7 @@ print(res["checkout_url"])</code></pre>
 
       <!-- 9. ADMIN: cPHulk SECURITY & BRUTE-FORCE MONITOR -->
       <section data-spa-panel="admin_security" class="bp-hidden">
+        <?= Guide::render('admin_security') ?>
         <h1 style="margin:0 0 14px;font-size:21px;">cPHulk Brute-Force &amp; Firewall Engine</h1>
 
         <div class="bp-grid-2 bp-mb-4">
@@ -1033,6 +1072,7 @@ print(res["checkout_url"])</code></pre>
 
       <!-- 10. ADMIN: COUNTRY FIREWALL -->
       <section data-spa-panel="admin_countries" class="bp-hidden">
+        <?= Guide::render('admin_countries') ?>
         <div class="bp-row-between bp-mb-4">
           <div>
             <h1 style="margin:0;font-size:21px;">Global Country Firewall</h1>
@@ -1069,6 +1109,7 @@ print(res["checkout_url"])</code></pre>
 
       <!-- 11. ADMIN: LIVE GATEWAY, PAYHUB & BLOCKCHAIN NODES -->
       <section data-spa-panel="admin_platform" class="bp-hidden">
+        <?= Guide::render('admin_platform') ?>
         <h1 style="margin:0 0 14px;font-size:21px;">Gateway, Payhub &amp; Live Blockchain APIs</h1>
         <form id="bp-form-platform-settings" class="bp-card">
           <h3 style="margin:0 0 12px;font-size:15.5px;">Branding &amp; Operational Fee</h3>
@@ -1242,6 +1283,150 @@ print(res["checkout_url"])</code></pre>
 
           <button type="submit" class="bp-btn bp-btn-primary">Save Live Gateway Settings</button>
         </form>
+      </section>
+
+      <!-- 12. ADMIN: DEDICATED PROFILE & SITE LOGO MANAGEMENT -->
+      <section data-spa-panel="admin_profile" class="bp-hidden">
+        <?= Guide::render('admin_profile') ?>
+
+        <div class="bp-row-between bp-mb-4">
+          <div>
+            <h1 style="margin:0;font-size:22px;">Administrator Profile &amp; Brand Settings</h1>
+            <div class="bp-muted" style="font-size:13.5px;">Manage your dedicated admin account, security credentials, and site logo</div>
+          </div>
+          <span class="bp-badge bp-badge-success">Super Admin Role</span>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:20px;">
+          <!-- Card 1: Site Logo & Brand Identity Upload -->
+          <div class="bp-card">
+            <h2 style="margin:0 0 12px;font-size:16px;display:flex;align-items:center;gap:8px;">
+              <?= Icons::svg('server', 16) ?>
+              <span>Site Logo &amp; Visual Branding</span>
+            </h2>
+            <p class="bp-muted" style="font-size:12.5px;margin:0 0 16px;">
+              Upload your official platform logo (transparent PNG, WebP, SVG, or JPG). The logo is rendered dynamically across landing, dashboard, and checkout.
+            </p>
+
+            <div style="background:var(--bp-bg);border:1px dashed var(--bp-border);border-radius:12px;padding:20px;text-align:center;margin-bottom:16px;">
+              <div style="margin-bottom:12px;">
+                <img id="bp-admin-logo-preview" src="<?= bp_e(Settings::get('custom_logo_url', '/assets/logo.png')) ?>" alt="Site Logo Preview" style="max-height:80px;max-width:220px;object-fit:contain;background:transparent;filter:drop-shadow(0 4px 12px rgba(0,0,0,0.15));">
+              </div>
+              <div class="bp-subtle" style="font-size:12px;margin-bottom:12px;">Current Active Site Logo (Transparent Background)</div>
+              <div class="bp-flex-gap" style="justify-content:center;gap:10px;">
+                <label class="bp-btn bp-btn-primary bp-btn-sm" style="cursor:pointer;margin:0;">
+                  <?= Icons::svg('plus', 14) ?><span>Upload New Logo</span>
+                  <input type="file" id="bp-admin-logo-file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="display:none;" onchange="BP.handleLogoUpload(this)">
+                </label>
+                <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" onclick="BP.resetLogoToDefault()">
+                  <?= Icons::svg('refresh', 14) ?><span>Reset to Seeded Logo</span>
+                </button>
+              </div>
+            </div>
+
+            <form id="bp-form-admin-logo-url" onsubmit="event.preventDefault(); BP.saveLogoUrl(this);">
+              <div class="bp-field">
+                <label class="bp-label">Custom Logo Image URL (Optional Direct Link)</label>
+                <div style="display:flex;gap:8px;">
+                  <input type="text" name="custom_logo_url" id="bp-admin-logo-url-input" class="bp-input" value="<?= bp_e(Settings::get('custom_logo_url', '/assets/logo.png')) ?>" placeholder="/assets/logo.png or https://...">
+                  <button type="submit" class="bp-btn bp-btn-secondary">Save URL</button>
+                </div>
+                <div class="bp-subtle" style="font-size:11.5px;margin-top:4px;">Supported: Transparent PNG, WebP, SVG, JPG (Max 3MB).</div>
+              </div>
+            </form>
+          </div>
+
+          <!-- Card 2: Administrator Profile & Account Info -->
+          <div class="bp-card">
+            <h2 style="margin:0 0 12px;font-size:16px;display:flex;align-items:center;gap:8px;">
+              <?= Icons::svg('user', 16) ?>
+              <span>Administrator Account</span>
+            </h2>
+            <form id="bp-form-admin-profile" onsubmit="event.preventDefault(); BP.saveAdminProfile(this);">
+              <div class="bp-field">
+                <label class="bp-label">Super Admin Display Name</label>
+                <input type="text" name="name" class="bp-input" value="<?= bp_e($user['name']) ?>" required>
+              </div>
+              <div class="bp-field">
+                <label class="bp-label">Primary Login Email</label>
+                <input type="email" name="email" class="bp-input" value="<?= bp_e($user['email']) ?>" required>
+              </div>
+              <div class="bp-field">
+                <label class="bp-label">Security &amp; Emergency Alert Email</label>
+                <input type="email" name="admin_alert_email" class="bp-input" value="<?= bp_e($admSettings['admin_alert_email'] ?? '') ?>" placeholder="security-alerts@yourdomain.com">
+                <div class="bp-subtle" style="font-size:11.5px;margin-top:4px;">Receives critical cPHulk lockouts, brute-force alerts, and deletion request notifications.</div>
+              </div>
+              <button type="submit" class="bp-btn bp-btn-primary bp-btn-block bp-mt-3">
+                <?= Icons::svg('check', 15) ?><span>Save Profile Details</span>
+              </button>
+            </form>
+          </div>
+
+          <!-- Card 3: Password & Security PIN Management -->
+          <div class="bp-card">
+            <h2 style="margin:0 0 12px;font-size:16px;display:flex;align-items:center;gap:8px;">
+              <?= Icons::svg('key', 16) ?>
+              <span>Security Credentials &amp; Master PIN</span>
+            </h2>
+            <form id="bp-form-admin-security" onsubmit="event.preventDefault(); BP.saveAdminSecurity(this);">
+              <div class="bp-card-compact bp-mb-3" style="background:var(--bp-bg);border:1px solid var(--bp-border);">
+                <div style="font-weight:700;font-size:12.5px;margin-bottom:6px;">Change Administrator Password</div>
+                <div class="bp-field" style="margin-bottom:8px;">
+                  <input type="password" name="current_password" class="bp-input" placeholder="Current Admin Password">
+                </div>
+                <div class="bp-field" style="margin-bottom:0;">
+                  <input type="password" name="new_password" class="bp-input" placeholder="New Password (min 8 chars)">
+                </div>
+              </div>
+
+              <div class="bp-card-compact bp-mb-3" style="background:var(--bp-bg);border:1px solid var(--bp-border);">
+                <div style="font-weight:700;font-size:12.5px;margin-bottom:6px;">Rotate 6-Digit Master Security PIN</div>
+                <div class="bp-field" style="margin-bottom:8px;">
+                  <input type="password" name="current_pin" maxlength="6" class="bp-input bp-mono" placeholder="Current 6-Digit PIN">
+                </div>
+                <div class="bp-field" style="margin-bottom:0;">
+                  <input type="password" name="new_pin" maxlength="6" class="bp-input bp-mono" placeholder="New 6-Digit PIN">
+                </div>
+              </div>
+
+              <button type="submit" class="bp-btn bp-btn-secondary bp-btn-block">
+                <?= Icons::svg('shield', 15) ?><span>Update Credentials</span>
+              </button>
+            </form>
+          </div>
+
+          <!-- Card 4: Platform Fee Treasury Payout Wallets -->
+          <div class="bp-card">
+            <h2 style="margin:0 0 12px;font-size:16px;display:flex;align-items:center;gap:8px;">
+              <?= Icons::svg('wallet', 16) ?>
+              <span>Platform Fee Treasury Wallets</span>
+            </h2>
+            <p class="bp-muted" style="font-size:12.5px;margin:0 0 14px;">
+              Receiving addresses for collecting platform fee revenue sweeps and merchant manual deposit sweeps.
+            </p>
+            <form id="bp-form-admin-treasury" onsubmit="event.preventDefault(); BP.saveAdminTreasury(this);">
+              <div class="bp-field" style="margin-bottom:8px;">
+                <label class="bp-label" style="font-size:11.5px;">Bitcoin Treasury (SegWit / Bech32)</label>
+                <input type="text" name="admin_btc_address" class="bp-input bp-mono" style="font-size:12px;" value="<?= bp_e($admSettings['admin_btc_address'] ?? '') ?>" placeholder="bc1q...">
+              </div>
+              <div class="bp-field" style="margin-bottom:8px;">
+                <label class="bp-label" style="font-size:11.5px;">Litecoin Treasury (Bech32)</label>
+                <input type="text" name="admin_ltc_address" class="bp-input bp-mono" style="font-size:12px;" value="<?= bp_e($admSettings['admin_ltc_address'] ?? '') ?>" placeholder="ltc1q...">
+              </div>
+              <div class="bp-field" style="margin-bottom:8px;">
+                <label class="bp-label" style="font-size:11.5px;">Ethereum Treasury (EIP-55)</label>
+                <input type="text" name="admin_eth_address" class="bp-input bp-mono" style="font-size:12px;" value="<?= bp_e($admSettings['admin_eth_address'] ?? '') ?>" placeholder="0x...">
+              </div>
+              <div class="bp-field" style="margin-bottom:8px;">
+                <label class="bp-label" style="font-size:11.5px;">Tron USDT-TRC20 Treasury (Base58Check)</label>
+                <input type="text" name="admin_usdt_trc20_address" class="bp-input bp-mono" style="font-size:12px;" value="<?= bp_e($admSettings['admin_usdt_trc20_address'] ?? '') ?>" placeholder="T...">
+              </div>
+              <button type="submit" class="bp-btn bp-btn-primary bp-btn-block bp-mt-2">
+                <?= Icons::svg('check', 15) ?><span>Save Treasury Addresses</span>
+              </button>
+            </form>
+          </div>
+        </div>
       </section>
     <?php endif; ?>
 

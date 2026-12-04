@@ -250,6 +250,8 @@ final class DashboardManager
             'admin.bf_settings'     => $sec->saveBruteForceConfig($user, $payload),
             'admin.ip_rule'         => $sec->manageIpRule($user, $payload),
             'admin.platform_save'   => $sec->savePlatformSettings($user, $payload),
+            'admin.upload_logo'     => $this->uploadSiteLogo($user, $payload),
+            'admin.profile_save'    => $this->saveAdminProfile($user, $payload),
             'admin.kyc_review'      => KycService::review($user, (int) ($payload['user_id'] ?? 0), (string) ($payload['decision'] ?? ''), (string) ($payload['reason'] ?? '')),
             'admin.approve_delete',
             'admin.approve_delete_merchant' => self::approveDeleteMerchant($user, (int) ($payload['merchant_id'] ?? 0)),
@@ -425,16 +427,168 @@ final class DashboardManager
     }
 
     /**
+     * Upload and save custom site logo (or reset to default seeded logo).
+     *
+     * @param array<string,mixed> $user
+     * @param array<string,mixed> $payload
+     * @return array<string,mixed>
+     */
+    private function uploadSiteLogo(array $user, array $payload): array
+    {
+        if (($user['role'] ?? '') !== 'admin') {
+            return ['ok' => false, 'error' => 'Only administrators can update the site logo.'];
+        }
+
+        // 1. Direct Base64 data upload
+        $b64 = trim((string) ($payload['logo_base64'] ?? ''));
+        if ($b64 !== '') {
+            $ext = 'png';
+            if (preg_match('#^data:image/(png|jpeg|jpg|webp|svg\+xml);base64,#i', $b64, $m)) {
+                $rawExt = strtolower($m[1]);
+                $ext = $rawExt === 'svg+xml' ? 'svg' : ($rawExt === 'jpeg' ? 'jpg' : $rawExt);
+                $data = base64_decode(substr($b64, strpos($b64, ',') + 1));
+            } else {
+                $data = base64_decode($b64);
+            }
+
+            if ($data === false || strlen($data) < 16) {
+                return ['ok' => false, 'error' => 'Invalid image data uploaded.'];
+            }
+            if (strlen($data) > 3 * 1024 * 1024) {
+                return ['ok' => false, 'error' => 'Uploaded logo exceeds maximum size limit (3MB).'];
+            }
+
+            $uploadDir = BP_PUBLIC . '/assets/uploads';
+            if (!is_dir($uploadDir)) {
+                @mkdir($uploadDir, 0755, true);
+            }
+            $targetPath = $uploadDir . '/custom-logo.' . $ext;
+            if (@file_put_contents($targetPath, $data) === false) {
+                return ['ok' => false, 'error' => 'Failed to save logo file to public assets.'];
+            }
+
+            $logoUrl = '/assets/uploads/custom-logo.' . $ext . '?v=' . time();
+            Settings::set('custom_logo_url', $logoUrl);
+
+            return [
+                'ok'        => true,
+                'logo_url'  => $logoUrl,
+                'message'   => 'Site logo uploaded and saved successfully!',
+            ];
+        }
+
+        // 2. Custom logo URL / reset to default seeded
+        $url = trim((string) ($payload['custom_logo_url'] ?? ''));
+        if (!empty($payload['reset_to_default'])) {
+            $url = '/assets/logo.png';
+        }
+        if ($url !== '' && !preg_match('#^(https?://|/)#i', $url)) {
+            return ['ok' => false, 'error' => 'Logo URL must start with / or https://'];
+        }
+
+        Settings::set('custom_logo_url', $url);
+        return [
+            'ok'       => true,
+            'logo_url' => $url !== '' ? $url : '/assets/logo.png',
+            'message'  => $url === '/assets/logo.png' ? 'Logo reset to default seeded transparent brand logo.' : 'Site logo URL updated successfully!',
+        ];
+    }
+
+    /**
+     * Dedicated Administrator Profile & Security Credentials Management.
+     *
+     * @param array<string,mixed> $admin
+     * @param array<string,mixed> $payload
+     * @return array<string,mixed>
+     */
+    private function saveAdminProfile(array $admin, array $payload): array
+    {
+        if (($admin['role'] ?? '') !== 'admin') {
+            return ['ok' => false, 'error' => 'Only administrators can update the administrator profile.'];
+        }
+        $pdo = Database::connection();
+        $adminId = (int) $admin['id'];
+
+        $adminEmail = (string) ($admin['email'] ?? ($pdo->query("SELECT email FROM users WHERE id = {$adminId}")->fetchColumn() ?: 'admin@blockpayne.com'));
+        $adminName = (string) ($admin['name'] ?? 'Super Admin');
+
+        $name = trim((string) ($payload['name'] ?? $adminName));
+        $email = trim((string) ($payload['email'] ?? $adminEmail));
+        if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return ['ok' => false, 'error' => 'A valid administrator name and email are required.'];
+        }
+
+        if (strcasecmp($email, $adminEmail) !== 0) {
+            $check = $pdo->prepare('SELECT id FROM users WHERE email = ? AND id != ? LIMIT 1');
+            $check->execute([$email, $adminId]);
+            if ($check->fetchColumn()) {
+                return ['ok' => false, 'error' => 'The specified email address is already in use.'];
+            }
+        }
+
+        $upd = $pdo->prepare('UPDATE users SET name = ?, email = ?, updated_at = ? WHERE id = ?');
+        $upd->execute([$name, $email, bp_now(), $adminId]);
+
+        if (isset($payload['admin_alert_email'])) {
+            Settings::set('admin_alert_email', trim((string) $payload['admin_alert_email']));
+        }
+        foreach (['admin_btc_address', 'admin_ltc_address', 'admin_bch_address', 'admin_eth_address', 'admin_usdt_trc20_address'] as $addrKey) {
+            if (isset($payload[$addrKey])) {
+                Settings::set($addrKey, trim((string) $payload[$addrKey]));
+            }
+        }
+
+        // Change password if requested
+        $currentPass = (string) ($payload['current_password'] ?? '');
+        $newPass = (string) ($payload['new_password'] ?? '');
+        if ($newPass !== '') {
+            if (strlen($newPass) < 8) {
+                return ['ok' => false, 'error' => 'New password must be at least 8 characters.'];
+            }
+            $row = $pdo->query("SELECT password_hash FROM users WHERE id = {$adminId}")->fetch();
+            if (!is_array($row) || !password_verify($currentPass, (string) $row['password_hash'])) {
+                return ['ok' => false, 'error' => 'Current administrator password is incorrect.'];
+            }
+            $pUpd = $pdo->prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?');
+            $pUpd->execute([password_hash($newPass, PASSWORD_DEFAULT), bp_now(), $adminId]);
+        }
+
+        // Change Master Security PIN if requested
+        $currentPin = (string) ($payload['current_pin'] ?? '');
+        $newPin = (string) ($payload['new_pin'] ?? '');
+        if ($newPin !== '') {
+            if (!preg_match('/^[0-9]{6}$/', $newPin)) {
+                return ['ok' => false, 'error' => 'Security PIN must be exactly 6 digits.'];
+            }
+            $secRow = $pdo->query("SELECT pin_hash FROM account_security WHERE user_id = {$adminId}")->fetch();
+            if (is_array($secRow) && !empty($secRow['pin_hash'])) {
+                if (!password_verify($currentPin, (string) $secRow['pin_hash'])) {
+                    return ['ok' => false, 'error' => 'Current 6-digit Master PIN is incorrect.'];
+                }
+            }
+            AccountSecurity::enrollPin($adminId, $newPin);
+        }
+
+        try {
+            $pdo->prepare("INSERT INTO security_logs (ip_address, username_attempted, event_type, details, created_at) VALUES (?, ?, 'admin_alert', ?, ?)")
+                ->execute([Security::clientIp(), $email, 'admin_profile_updated: Super Admin updated dedicated profile settings and security credentials', bp_now()]);
+        } catch (\Throwable) {}
+
+        return ['ok' => true, 'message' => 'Administrator profile and security settings saved successfully!'];
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function buildAdminState(\PDO $pdo, array $admin, bool $includeCountries): array
     {
-        // Merchants list with balances & invoice counts
+        // Merchants list with balances & invoice counts (excluding Super Administrator accounts)
         $mSql = "SELECT u.id, u.name, u.email, u.role, u.status, u.failed_login_attempts, u.created_at,
                         COALESCE(mb.balance, 0) AS prefund_balance,
                         (SELECT COUNT(*) FROM invoices i WHERE i.user_id = u.id AND i.status = 'confirmed') AS paid_invoices
                  FROM users u
                  LEFT JOIN merchant_balances mb ON mb.user_id = u.id AND mb.currency = 'USD'
+                 WHERE u.role != 'admin'
                  ORDER BY u.id DESC LIMIT 100";
         $merchants = [];
         foreach ($pdo->query($mSql)->fetchAll() as $m) {
@@ -551,6 +705,21 @@ final class DashboardManager
             'kyc_submissions' => $unlockedAdmin ? KycService::forAdmin($admin) : [],
             'manual_payments' => $manualPayments,
             'pending_deletions' => $pendingDeletions,
+            'admin_profile' => [
+                'id'                 => (int) $admin['id'],
+                'name'               => (string) ($admin['name'] ?? 'Super Admin'),
+                'email'              => (string) ($admin['email'] ?? 'admin@blockpayne.com'),
+                'admin_alert_email'  => Settings::get('admin_alert_email', ''),
+                'custom_logo_url'    => Settings::get('custom_logo_url', '/assets/logo.png'),
+                'brand_color'        => Settings::get('brand_color', '#10b981'),
+                'site_title'         => Settings::get('site_title', 'BlockPayne'),
+                'site_tagline'       => Settings::get('site_tagline', 'Direct-to-Wallet Crypto Payments'),
+                'admin_btc_address'  => Settings::get('admin_btc_address', ''),
+                'admin_ltc_address'  => Settings::get('admin_ltc_address', ''),
+                'admin_bch_address'  => Settings::get('admin_bch_address', ''),
+                'admin_eth_address'  => Settings::get('admin_eth_address', ''),
+                'admin_usdt_trc20_address' => Settings::get('admin_usdt_trc20_address', ''),
+            ],
             'provider' => [
                 'accounts'      => ProviderAccounts::allForAdmin(),
                 'outbox_health' => MerchantOutbox::health(),

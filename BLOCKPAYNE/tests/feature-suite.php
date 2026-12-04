@@ -199,6 +199,63 @@ require $legalView;
 $amlHtml = (string) ob_get_clean();
 $check('AML Policy renders with KYC and Sanctions screening', str_contains($amlHtml, 'Anti-Money Laundering') && str_contains($amlHtml, 'Sanctions Screening'));
 
+// ─── Test 8: Seeded Logo, DynamicBrand & Cryptocurrency SVG Logos ───
+$logoPath = defined('BP_PUBLIC') ? BP_PUBLIC . '/assets/logo.png' : dirname(__DIR__) . '/public/assets/logo.png';
+$check('Seeded logo file exists in public assets', file_exists($logoPath));
+$badgeHtml = \App\Support\DynamicBrand::renderLogoBadge('BlockPayne');
+$check('DynamicBrand renders logo image tag', str_contains($badgeHtml, '<img src=') && str_contains($badgeHtml, 'logo.png'));
+
+$btcLogo = \App\Support\Icons::cryptoLogo('BTC');
+$ethLogo = \App\Support\Icons::cryptoLogo('ETH');
+$ltcLogo = \App\Support\Icons::cryptoLogo('LTC');
+$bchLogo = \App\Support\Icons::cryptoLogo('BCH');
+$usdtLogo = \App\Support\Icons::cryptoLogo('USDT-TRC20');
+$check('Cryptocurrency SVG logos render with valid XML and colors',
+    str_contains($btcLogo, '<svg') && str_contains($btcLogo, 'fill="#f7931a"') &&
+    str_contains($ethLogo, '<svg') && str_contains($ethLogo, 'fill="#627eea"') &&
+    str_contains($ltcLogo, '<svg') && str_contains($ltcLogo, 'fill="#345d9d"') &&
+    str_contains($bchLogo, '<svg') && str_contains($bchLogo, 'fill="#0ac18e"') &&
+    str_contains($usdtLogo, '<svg') && str_contains($usdtLogo, 'fill="#26a17b"')
+);
+
+// ─── Test 9: Admin Exclusion from Merchants List & Dedicated Admin Profile ───
+$admCheckState = $dash->dispatch($admUser, 'refresh', []);
+$merchList = $admCheckState['state']['admin']['merchants'] ?? [];
+$adminInList = false;
+foreach ($merchList as $m) {
+    if (($m['role'] ?? '') === 'admin') {
+        $adminInList = true;
+        break;
+    }
+}
+$check('Admin is excluded from merchants list on management page', !$adminInList);
+$check('State includes dedicated admin profile', !empty($admCheckState['state']['admin']['admin_profile']));
+
+// Test admin profile save
+$profRes = $dash->dispatch($admUser, 'admin.profile_save', [
+    'name' => 'Super Administrator',
+    'email' => 'admin@blockpayne.com',
+    'admin_alert_email' => 'alerts@blockpayne.com',
+    'admin_btc_address' => 'bc1qtestadminbtc',
+]);
+$check('Admin profile save succeeds', $profRes['ok']);
+$check('Platform setting admin_alert_email saved', \App\Support\Settings::get('admin_alert_email') === 'alerts@blockpayne.com');
+
+// Test admin logo upload via base64
+$tinyPngBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+$logoUploadRes = $dash->dispatch($admUser, 'admin.upload_logo', ['logo_base64' => $tinyPngBase64]);
+$check('Admin logo upload succeeds', $logoUploadRes['ok'] && str_contains($logoUploadRes['logo_url'], 'custom-logo.png'));
+
+// Test reset to seeded logo
+$logoResetRes = $dash->dispatch($admUser, 'admin.upload_logo', ['reset_to_default' => 1]);
+$check('Admin reset to seeded logo succeeds', $logoResetRes['ok'] && $logoResetRes['logo_url'] === '/assets/logo.png');
+
+// ─── Test 10: Step-by-Step Guides ───
+$guideInvoices = \App\Support\Guide::render('invoices');
+$check('Step-by-step guide renders for invoices section', str_contains($guideInvoices, 'Quick Guide') && str_contains($guideInvoices, 'Generate Invoice'));
+$guideProfile = \App\Support\Guide::render('admin_profile');
+$check('Step-by-step guide renders for admin profile section', str_contains($guideProfile, 'Quick Guide') && str_contains($guideProfile, 'Administrator Credentials'));
+
 $failures = 0;
 foreach ($checks as [$label, $ok]) {
     if (!$ok) $failures++;

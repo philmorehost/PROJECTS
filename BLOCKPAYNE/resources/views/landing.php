@@ -53,6 +53,10 @@ ob_start();
   <main class="bp-container" style="position:relative;z-index:1;padding-top:56px;padding-bottom:80px;">
     <!-- Hero Section -->
     <section style="max-width:860px;margin:0 auto;text-align:center;">
+      <div style="display:flex;justify-content:center;margin-bottom:22px;">
+        <img src="<?= bp_e(bp_url('assets/logo.png')) ?>" alt="BlockPayne Crypto Payment Gateway" style="max-height:120px;width:auto;filter:drop-shadow(0 14px 32px rgba(16,185,129,0.25));">
+      </div>
+
       <div style="display:inline-flex;margin-bottom:20px;">
         <div class="bp-glass-pill">
           <span class="bp-pulse-dot"></span>
@@ -154,8 +158,8 @@ ob_start();
             ['USDT-ERC20', '$' . number_format($rates['USDT-ERC20'] ?? 1.0, 2), 'Tether · Ethereum', '#38bdf8'],
         ] as [$sym, $price, $network, $color]): ?>
           <div class="bp-glass-panel bp-rate-card" data-rate-coin="<?= bp_e($sym) ?>" style="padding:14px 16px;text-align:center;">
-            <div style="font-weight:800;font-size:15px;color:#f8fafc;margin-bottom:2px;display:flex;align-items:center;justify-content:center;gap:5px;">
-              <span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:<?= bp_e($color) ?>;"></span>
+            <div style="font-weight:800;font-size:15px;color:#f8fafc;margin-bottom:6px;display:flex;align-items:center;justify-content:center;gap:7px;">
+              <?= Icons::cryptoLogo($sym, 20) ?>
               <span><?= bp_e($sym) ?></span>
             </div>
             <div class="bp-mono bp-rate-val" style="font-size:13px;font-weight:700;color:#34d399;margin-bottom:3px;"><?= bp_e($price) ?></div>
