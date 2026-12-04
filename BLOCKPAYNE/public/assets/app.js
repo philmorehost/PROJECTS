@@ -1497,7 +1497,8 @@
           provider_api_key: (form.querySelector('[name="provider_api_key"]') || {}).value || '',
           provider_ipn_secret: (form.querySelector('[name="provider_ipn_secret"]') || {}).value || '',
           provider_payout_address: (form.querySelector('[name="provider_payout_address"]') || {}).value || '',
-          provider_assets: Array.from(form.querySelectorAll('[name="provider_assets[]"]:checked')).map(function (cb) { return cb.value; })
+          provider_assets: Array.from(form.querySelectorAll('[name="provider_assets[]"]:checked')).map(function (cb) { return cb.value; }),
+          provider_activate_now: (form.querySelector('[name="provider_activate_now"]') || {}).checked ? 1 : 0
         };
         await runAction('provider.connect', payload, function () {
           form.querySelector('[name="provider_api_key"]').value = '';
@@ -1505,6 +1506,16 @@
           setTab('provider');
         });
         if (btn) btn.disabled = false;
+      });
+    })();
+
+    (function bindProviderActivate() {
+      const btn = document.getElementById('bp-btn-provider-activate');
+      if (!btn) return;
+      btn.addEventListener('click', async function () {
+        btn.disabled = true;
+        await runAction('provider.activate', {}, function () { setTab('provider'); });
+        btn.disabled = false;
       });
     })();
 
