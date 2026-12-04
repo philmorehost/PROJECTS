@@ -90,9 +90,11 @@ SVG;
     public static function renderLogoIcon(?string $siteTitle = null, string $extraClass = ''): string
     {
         $title = trim($siteTitle ?? Settings::get('site_title', 'BlockPayne'));
+        $webpUrl = bp_url('assets/logo-icon.webp');
         $iconUrl = bp_url('assets/logo-icon.png');
+        $fallbackUrl = bp_url('assets/logo.png');
         $cls = trim('bp-nav-logo-icon ' . $extraClass);
-        return '<img src="' . bp_e($iconUrl) . '" alt="' . bp_e($title) . '" class="' . bp_e($cls) . '" onerror="this.onerror=null;this.src=\'' . bp_e(bp_url('assets/logo.png')) . '\';">';
+        return '<picture><source srcset="' . bp_e($webpUrl) . '" type="image/webp"><img src="' . bp_e($iconUrl) . '" alt="' . bp_e($title) . '" class="' . bp_e($cls) . '" width="44" height="44" decoding="async" fetchpriority="high" onerror="this.onerror=null;this.src=\'' . bp_e($fallbackUrl) . '\';"></picture>';
     }
 
     /**
@@ -104,13 +106,18 @@ SVG;
         $customLogo = trim(Settings::get('custom_logo_url', ''));
         if ($customLogo === '') {
             $customLogo = bp_url('assets/logo.png');
+            $customLogoWebp = bp_url('assets/logo.webp');
+            $safeUrl = bp_e($customLogo);
+            $safeWebp = bp_e($customLogoWebp);
+            $safeAlt = bp_e($title);
+            return '<picture><source srcset="' . $safeWebp . '" type="image/webp"><img src="' . $safeUrl . '" alt="' . $safeAlt . '" class="' . bp_e($sizeClass) . '-img" width="160" height="44" decoding="async" fetchpriority="high" onerror="this.onerror=null;this.src=\'' . bp_e(bp_url('assets/logo.png')) . '\';"></picture>';
         } elseif (str_starts_with($customLogo, '/')) {
             $customLogo = bp_url(ltrim($customLogo, '/'));
         }
         if ($customLogo !== '' && preg_match('#^(https?://|/)#i', $customLogo)) {
             $safeUrl = bp_e($customLogo);
             $safeAlt = bp_e($title);
-            return '<img src="' . $safeUrl . '" alt="' . $safeAlt . '" class="' . bp_e($sizeClass) . '-img" onerror="this.onerror=null;this.src=\'' . bp_e(bp_url('assets/logo.png')) . '\';">';
+            return '<img src="' . $safeUrl . '" alt="' . $safeAlt . '" class="' . bp_e($sizeClass) . '-img" decoding="async" onerror="this.onerror=null;this.src=\'' . bp_e(bp_url('assets/logo.png')) . '\';">';
         }
 
         $letter = bp_e(self::firstLetter($title));

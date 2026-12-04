@@ -55,7 +55,10 @@ $bodyClassAttr = ' class="' . bp_e(implode(' ', array_unique($bodyClasses))) . '
       <div class="bp-preloader-glow-orb"></div>
       <div class="bp-preloader-shockwave bp-shockwave-1"></div>
       <div class="bp-preloader-shockwave bp-shockwave-2"></div>
-      <img src="<?= bp_e(bp_url('assets/logo.png')) ?>" alt="<?= bp_e($siteTitle) ?>" class="bp-preloader-logo" id="bp-preloader-logo-img">
+      <picture>
+        <source srcset="<?= bp_e(bp_url('assets/logo-icon.webp')) ?>" type="image/webp">
+        <img src="<?= bp_e(bp_url('assets/logo-icon.png')) ?>" alt="<?= bp_e($siteTitle) ?>" class="bp-preloader-logo" id="bp-preloader-logo-img" width="70" height="82" fetchpriority="high" decoding="async">
+      </picture>
     </div>
     <div class="bp-preloader-brand">
       <div class="bp-preloader-title"><?= bp_e($siteTitle) ?></div>
@@ -67,7 +70,7 @@ $bodyClassAttr = ' class="' . bp_e(implode(' ', array_unique($bodyClasses))) . '
     <div class="bp-preloader-status" id="bp-preloader-status">Initializing payment rails...</div>
   </div>
 </div>
-<script src="<?= bp_e(bp_asset('preloader.js')) ?>"></script>
+<script src="<?= bp_e(bp_asset('preloader.js')) ?>" defer></script>
 <?php endif; ?>
 <?= $bodyContent ?? '' ?>
 <script src="<?= bp_e(bp_asset('app.js')) ?>" defer></script>

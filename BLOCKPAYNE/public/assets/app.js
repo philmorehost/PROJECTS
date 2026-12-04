@@ -344,14 +344,30 @@
     }
   });
 
+  const fetchWithTimeout = async function (url, timeoutMs) {
+    if (typeof AbortController === 'undefined') {
+      return fetch(url, { cache: 'no-store' });
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(function () { controller.abort(); }, timeoutMs || 1200);
+    try {
+      const res = await fetch(url, { cache: 'no-store', signal: controller.signal });
+      clearTimeout(timer);
+      return res;
+    } catch (_) {
+      clearTimeout(timer);
+      return null;
+    }
+  };
+
   const pollRates = async function () {
     try {
       let rates = null;
 
       // 1. Direct browser query to Coinbase Live Exchange Rates API (open CORS, high uptime, zero auth)
       try {
-        const cbRes = await fetch('https://api.coinbase.com/v2/exchange-rates?currency=USD', { cache: 'no-store' });
-        if (cbRes.ok) {
+        const cbRes = await fetchWithTimeout('https://api.coinbase.com/v2/exchange-rates?currency=USD', 1200);
+        if (cbRes && cbRes.ok) {
           const cbData = await cbRes.json();
           const inv = cbData && cbData.data && cbData.data.rates ? cbData.data.rates : null;
           if (inv && inv.BTC && parseFloat(inv.BTC) > 0) {
@@ -370,8 +386,8 @@
       // 2. Failover to Binance Public Spot Ticker API
       if (!rates) {
         try {
-          const bnRes = await fetch('https://api.binance.com/api/v3/ticker/price?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22BCHUSDT%22,%22LTCUSDT%22%5D', { cache: 'no-store' });
-          if (bnRes.ok) {
+          const bnRes = await fetchWithTimeout('https://api.binance.com/api/v3/ticker/price?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22BCHUSDT%22,%22LTCUSDT%22%5D', 1200);
+          if (bnRes && bnRes.ok) {
             const bnData = await bnRes.json();
             if (Array.isArray(bnData)) {
               const m = {};
@@ -394,8 +410,8 @@
       // 3. Failover to CoinGecko Simple Price API
       if (!rates) {
         try {
-          const cgRes = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,bitcoin-cash,litecoin,tether&vs_currencies=usd', { cache: 'no-store' });
-          if (cgRes.ok) {
+          const cgRes = await fetchWithTimeout('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,bitcoin-cash,litecoin,tether&vs_currencies=usd', 1200);
+          if (cgRes && cgRes.ok) {
             const cgData = await cgRes.json();
             if (cgData && cgData.bitcoin && cgData.bitcoin.usd) {
               rates = {
@@ -432,8 +448,8 @@
     } catch (_) {}
   };
 
-  // Immediate fetch + regular background sync every 6 seconds
-  pollRates();
+  // Immediate deferred fetch + regular background sync every 6 seconds
+  setTimeout(pollRates, 60);
   setInterval(pollRates, 6000);
 
   // Real-time WebSocket connection to Binance Public Ticker Stream (milliseconds latency)
