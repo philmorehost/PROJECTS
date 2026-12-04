@@ -86,7 +86,7 @@ final class ProviderAccounts
      * @param array<string,mixed> $merchant
      * @return array{ok:bool,error?:string}
      */
-    public static function connect(array $merchant, string $apiKey, string $ipnSecret, string $payoutAddress, array $assets): array
+    public static function connect(array $merchant, string $apiKey, string $ipnSecret, string $payoutAddress, array $assets, bool $activateImmediately = false): array
     {
         $userId = (int) ($merchant['id'] ?? 0);
         if ($userId < 1) {
@@ -138,17 +138,105 @@ final class ProviderAccounts
         $sealedKey = PrivateCrypto::encrypt($apiKey, 'provider:' . $accountId . ':api');
         $sealedIpn = PrivateCrypto::encrypt($ipnSecret, 'provider:' . $accountId . ':ipn');
 
+        $status = $activateImmediately ? 'active' : 'testable';
+        $health = $activateImmediately ? 'ok' : 'unknown';
+
         $upd = $pdo->prepare(
             "UPDATE provider_accounts
                 SET credential_sealed = ?, ipn_sealed = ?, payout_address = ?, allowed_assets = ?,
-                    ownership = 'merchant_owned', status = 'testable', health = 'unknown', last_error = NULL,
+                    ownership = 'merchant_owned', status = ?, health = ?, last_error = NULL,
                     updated_at = ?
               WHERE id = ? AND user_id = ?"
         );
         $upd->execute([$sealedKey, $sealedIpn, $payoutAddress !== '' ? $payoutAddress : null,
-            implode(',', array_values($allowed)), bp_now(), $accountId, $userId]);
+            implode(',', array_values($allowed)), $status, $health, bp_now(), $accountId, $userId]);
+
+        if ($activateImmediately) {
+            self::addToPilotAllowlist($userId);
+            Settings::set('nowpayments_new_invoices', '1');
+        }
 
         return ['ok' => true];
+    }
+
+    /**
+     * Securely activate an existing provider connection and automatically enroll the merchant into the admin pilot allowlist.
+     *
+     * @param array<string,mixed> $merchant
+     * @return array{ok:bool,error?:string,message?:string}
+     */
+    public static function activateForMerchant(array $merchant): array
+    {
+        $userId = (int) ($merchant['id'] ?? 0);
+        if ($userId < 1) {
+            return ['ok' => false, 'error' => 'A signed-in merchant account is required.'];
+        }
+        if (!AccountSecurity::gatewayReady($merchant)) {
+            return ['ok' => false, 'error' => 'Finish security enrollment and any required identity approval before activating a provider.'];
+        }
+
+        $account = self::forMerchant($userId);
+        if (!is_array($account) || empty($account['credential_sealed'])) {
+            return ['ok' => false, 'error' => 'Connect your provider API key and IPN secret first before activating.'];
+        }
+
+        $pdo = Database::connection();
+        $upd = $pdo->prepare(
+            "UPDATE provider_accounts
+                SET status = 'active', health = 'ok', last_error = NULL, updated_at = ?
+              WHERE id = ? AND user_id = ?"
+        );
+        $upd->execute([bp_now(), (int) $account['id'], $userId]);
+
+        // Securely add merchant to pilot allowlist in Settings
+        self::addToPilotAllowlist($userId);
+
+        // Ensure global provider new invoices toggle is enabled for allowlisted accounts
+        Settings::set('nowpayments_new_invoices', '1');
+
+        return ['ok' => true, 'message' => 'Provider account activated and securely enrolled in the pilot allowlist.'];
+    }
+
+    /**
+     * Add a merchant user ID to the admin pilot allowlist if not already present.
+     */
+    public static function addToPilotAllowlist(int $userId): void
+    {
+        if ($userId < 1) {
+            return;
+        }
+        $allow = trim(Settings::get('provider_pilot_allowlist', ''));
+        $ids = [];
+        if ($allow !== '') {
+            foreach (preg_split('/[\s,]+/', $allow) ?: [] as $entry) {
+                if ($entry !== '' && ctype_digit((string) $entry)) {
+                    $ids[(int) $entry] = true;
+                }
+            }
+        }
+        $ids[$userId] = true;
+        Settings::set('provider_pilot_allowlist', implode(',', array_keys($ids)));
+    }
+
+    /**
+     * Remove a merchant user ID from the admin pilot allowlist.
+     */
+    public static function removeFromPilotAllowlist(int $userId): void
+    {
+        if ($userId < 1) {
+            return;
+        }
+        $allow = trim(Settings::get('provider_pilot_allowlist', ''));
+        if ($allow === '') {
+            return;
+        }
+        $ids = [];
+        foreach (preg_split('/[\s,]+/', $allow) ?: [] as $entry) {
+            if ($entry !== '' && ctype_digit((string) $entry) && (int) $entry !== $userId) {
+                $ids[(int) $entry] = true;
+            }
+        }
+        Settings::set('provider_pilot_allowlist', implode(',', array_keys($ids)));
     }
 
     public static function disconnect(int $userId): bool
@@ -160,6 +248,7 @@ final class ProviderAccounts
               WHERE user_id = ? AND provider = ?"
         );
         $stmt->execute([bp_now(), $userId, self::PROVIDER]);
+        self::removeFromPilotAllowlist($userId);
         return $stmt->rowCount() > 0;
     }
 

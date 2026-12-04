@@ -209,6 +209,15 @@ if (str_starts_with($subRoute, 'v1/')) {
         ]);
     }
 
+    if ($subRoute === 'v1/provider/activate' && $method === 'POST') {
+        $userRow = Database::connection()->query("SELECT * FROM users WHERE id = {$merchantId} LIMIT 1")->fetch();
+        if (!is_array($userRow)) {
+            bp_json(['ok' => false, 'error' => 'Merchant not found.'], 404);
+        }
+        $res = ProviderAccounts::activateForMerchant($userRow);
+        bp_json($res, $res['ok'] ? 200 : 422);
+    }
+
     if ($subRoute === 'v1/outbox' && $method === 'GET') {
         bp_json([
             'ok'      => true,

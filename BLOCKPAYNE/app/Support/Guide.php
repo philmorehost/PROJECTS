@@ -62,7 +62,7 @@ final class Guide
             'title' => 'Custody Rail (NOWPayments Processor)',
             'steps' => [
                 ['step' => 1, 'title' => 'Connect Provider Account', 'desc' => 'Enter your merchant NOWPayments API key and IPN secret for automated custodial settlement.'],
-                ['step' => 2, 'title' => 'Pilot Group Activation', 'desc' => 'Custody rails activate for allowlisted merchant accounts seeking managed multi-asset liquidity.'],
+                ['step' => 2, 'title' => 'Automatic Pilot Activation', 'desc' => 'Confirming and activating your connection automatically enrolls your merchant account into the admin pilot allowlist.'],
                 ['step' => 3, 'title' => 'Outbox Queue Health', 'desc' => 'Monitor automated IPN delivery health, destination tags/memos, and signed merchant webhooks.'],
             ],
         ],

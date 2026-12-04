@@ -657,6 +657,12 @@ print(res["checkout_url"])</code></pre>
             </div>
           </div>
         </div>
+        <div class="bp-field bp-mb-3">
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+            <input type="checkbox" name="provider_activate_now" value="1" checked>
+            <span><strong>Activate &amp; enroll in pilot immediately:</strong> Securely activate your account and automatically add your merchant ID to the admin pilot allowlist upon saving.</span>
+          </label>
+        </div>
         <div class="bp-flex-gap">
           <button type="submit" class="bp-btn bp-btn-primary bp-btn-sm">
             <?= Icons::svg('shield', 15) ?><span>Save provider connection</span>
@@ -677,12 +683,31 @@ print(res["checkout_url"])</code></pre>
         <div class="bp-card-compact bp-mt-4">
           <div class="bp-subtle" style="font-size:12px;">
             IPN callback URL: <code class="bp-mono"><?= bp_e(bp_abs_url('api/webhooks/nowpayments')) ?></code><br>
-            Pilot eligibility: <strong><?= !empty($prov['pilot_eligible']) ? 'approved by the administrator' : 'not yet approved' ?></strong>
+            Pilot eligibility: <strong><?= !empty($prov['pilot_eligible']) ? 'approved by the administrator (enrolled in allowlist)' : 'not yet approved' ?></strong>
           </div>
           <?php if (!empty($pAcct['last_error'])): ?>
             <div class="bp-muted bp-mt-2" style="font-size:12px;color:#fca5a5;">Last provider error: <?= bp_e((string) $pAcct['last_error']) ?></div>
           <?php endif; ?>
         </div>
+        <?php if (!empty($pAcct['has_credential']) && (empty($prov['pilot_eligible']) || ($pAcct['status'] ?? '') !== 'active')): ?>
+          <div class="bp-card-compact bp-mt-3 bp-row-between" style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.35);padding:12px 16px;">
+            <div>
+              <div style="font-weight:700;color:var(--bp-text);font-size:13px;">Ready for Activation</div>
+              <div class="bp-subtle" style="font-size:11.5px;">Click to securely activate this connection and automatically add your merchant account to the admin pilot allowlist.</div>
+            </div>
+            <button type="button" id="bp-btn-provider-activate" class="bp-btn bp-btn-primary bp-btn-sm" style="background:#059669;border-color:#059669;">
+              <?= Icons::svg('check-circle', 14) ?><span>Confirm &amp; Activate Now</span>
+            </button>
+          </div>
+        <?php elseif (!empty($prov['pilot_eligible']) && ($pAcct['status'] ?? '') === 'active'): ?>
+          <div class="bp-card-compact bp-mt-3" style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.35);padding:12px 16px;display:flex;align-items:center;gap:10px;">
+            <span style="color:#10b981;display:flex;"><?= Icons::svg('check-circle', 20) ?></span>
+            <div>
+              <div style="font-weight:700;color:#047857;font-size:13px;">Active &amp; Enrolled in Admin Pilot Allowlist</div>
+              <div class="bp-subtle" style="font-size:11.5px;">Your merchant account is securely activated and enrolled in the pilot allowlist. Processed Custody invoices can be generated.</div>
+            </div>
+          </div>
+        <?php endif; ?>
       </div>
 
       <div class="bp-card">
@@ -1251,6 +1276,9 @@ print(res["checkout_url"])</code></pre>
             <div class="bp-field">
               <label class="bp-label">Pilot allowlist (merchant IDs, comma separated)</label>
               <input type="text" name="provider_pilot_allowlist" class="bp-input bp-mono" value="<?= bp_e($admSettings['provider_pilot_allowlist'] ?? '') ?>" placeholder="e.g. 12,14">
+              <div class="bp-subtle" style="font-size:11px;margin-top:4px;">
+                <strong>Auto-managed:</strong> Merchants are automatically added here when they confirm and activate their account.
+              </div>
             </div>
           </div>
           <div class="bp-card-compact bp-mb-4">
@@ -1261,12 +1289,21 @@ print(res["checkout_url"])</code></pre>
             <?php else: ?>
               <div class="bp-table-wrap" style="margin-top:8px;">
                 <table class="bp-table">
-                  <thead><tr><th>Merchant</th><th>Status</th><th>Health</th><th>Assets</th><th>Last check</th></tr></thead>
+                  <thead><tr><th>Merchant</th><th>Status</th><th>Pilot Allowlist</th><th>Health</th><th>Assets</th><th>Last check</th></tr></thead>
                   <tbody>
-                  <?php foreach ($provAccounts as $pa): ?>
+                  <?php foreach ($provAccounts as $pa):
+                    $isAllow = ProviderAccounts::isPilotEligible((int) $pa['user_id']);
+                  ?>
                     <tr>
-                      <td><?= bp_e($pa['name']) ?><br><span class="bp-subtle" style="font-size:11.5px;"><?= bp_e($pa['email']) ?></span></td>
+                      <td><?= bp_e($pa['name']) ?><br><span class="bp-subtle" style="font-size:11.5px;">ID #<?= (int) $pa['user_id'] ?> &middot; <?= bp_e($pa['email']) ?></span></td>
                       <td><span class="bp-badge <?= $pa['status'] === 'active' ? 'bp-badge-success' : 'bp-badge-neutral' ?>"><?= bp_e($pa['status']) ?></span></td>
+                      <td>
+                        <?php if ($isAllow): ?>
+                          <span class="bp-badge bp-badge-success">Allowlisted</span>
+                        <?php else: ?>
+                          <span class="bp-badge bp-badge-warn">Pending Allowlist</span>
+                        <?php endif; ?>
+                      </td>
                       <td><?= bp_e($pa['health']) ?></td>
                       <td class="bp-mono" style="font-size:11.5px;"><?= bp_e(implode(', ', $pa['allowed_assets'])) ?></td>
                       <td class="bp-subtle" style="font-size:11.5px;"><?= bp_e($pa['last_checked_at'] !== '' ? $pa['last_checked_at'] : 'never') ?></td>

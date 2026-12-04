@@ -296,6 +296,24 @@ $check('Layout embeds cinematic preloader with BlockPayne logo and lightning can
     str_contains($layoutHtml, 'preloader.js')
 );
 
+// ─── Test 15: Automatic Pilot Allowlist Enrollment on Activation ───
+$pMerchantUser = $pdo->query("SELECT * FROM users WHERE id = {$m2Id}")->fetch();
+\App\Services\Providers\ProviderAccounts::removeFromPilotAllowlist($m2Id);
+$check('Merchant starts not on pilot allowlist', \App\Services\Providers\ProviderAccounts::isPilotEligible($m2Id) === false);
+
+$connRes = \App\Services\Providers\ProviderAccounts::connect($pMerchantUser, 'np-test-pilot-key-0123456789', 'np-test-pilot-ipn-0123456789', '', ['BTC', 'USDT-TRC20']);
+$pAcct = \App\Services\Providers\ProviderAccounts::forMerchant($m2Id);
+$check('Connected provider account is initialized', is_array($pAcct) && !empty($pAcct['credential_sealed']));
+
+$actRes = \App\Services\Providers\ProviderAccounts::activateForMerchant($pMerchantUser);
+$check('Merchant confirmation & activation succeeds', $actRes['ok'] === true);
+$pAcctActive = \App\Services\Providers\ProviderAccounts::forMerchant($m2Id);
+$check('Provider account is active after activation', is_array($pAcctActive) && $pAcctActive['status'] === 'active');
+$check('Merchant is automatically added to pilot allowlist without manual admin entry', \App\Services\Providers\ProviderAccounts::isPilotEligible($m2Id) === true);
+
+\App\Services\Providers\ProviderAccounts::disconnect($m2Id);
+$check('Disconnecting automatically removes merchant from pilot allowlist', \App\Services\Providers\ProviderAccounts::isPilotEligible($m2Id) === false);
+
 $failures = 0;
 foreach ($checks as [$label, $ok]) {
     if (!$ok) $failures++;

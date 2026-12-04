@@ -226,8 +226,10 @@ final class DashboardManager
                 (string) ($payload['provider_api_key'] ?? ''),
                 (string) ($payload['provider_ipn_secret'] ?? ''),
                 (string) ($payload['provider_payout_address'] ?? ''),
-                is_array($payload['provider_assets'] ?? null) ? $payload['provider_assets'] : []
+                is_array($payload['provider_assets'] ?? null) ? $payload['provider_assets'] : [],
+                !empty($payload['provider_activate_now'])
             ),
+            'provider.activate'     => ProviderAccounts::activateForMerchant($user),
             'provider.disconnect'   => self::disconnectProvider((int) $user['id']),
             'link.create'           => $gw->createPaymentLink($user, $payload),
             'link.delete'           => $gw->deletePaymentLink($user, (int) ($payload['link_id'] ?? 0)),
