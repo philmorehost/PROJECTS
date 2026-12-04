@@ -1405,6 +1405,44 @@ body.bp-theme-light [style*="#020617"] {
   50% { opacity: 0.4; transform: scale(0.85); }
 }
 
+/* CoinMarketCap-style Real-Time Live Rates Tickers & Flash Animations */
+.bp-rate-chip, .bp-rate-card {
+  transition: background-color 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease, transform 0.15s ease;
+  position: relative;
+  will-change: background-color, border-color;
+}
+
+.bp-rate-val {
+  transition: color 0.25s ease, background-color 0.25s ease, transform 0.15s ease;
+  padding: 1px 4px;
+  border-radius: 4px;
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+  will-change: color, background-color;
+}
+
+.bp-rate-flash-up {
+  background-color: rgba(16, 185, 129, 0.16) !important;
+  border-color: rgba(16, 185, 129, 0.55) !important;
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.25) !important;
+}
+
+.bp-rate-flash-up .bp-rate-val {
+  color: #10b981 !important;
+  background-color: rgba(16, 185, 129, 0.20) !important;
+}
+
+.bp-rate-flash-down {
+  background-color: rgba(239, 68, 68, 0.16) !important;
+  border-color: rgba(239, 68, 68, 0.55) !important;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.25) !important;
+}
+
+.bp-rate-flash-down .bp-rate-val {
+  color: #ef4444 !important;
+  background-color: rgba(239, 68, 68, 0.20) !important;
+}
+
 .bp-gradient-title {
   background: linear-gradient(135deg, #0f172a 0%, #1e293b 65%, #c27848 100%);
   -webkit-background-clip: text;

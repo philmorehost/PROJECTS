@@ -205,8 +205,9 @@ ob_start();
       <div class="bp-card-compact bp-mb-4" style="background:var(--bp-card-bg);border:1px solid var(--bp-border);">
         <div class="bp-row-between bp-mb-2">
           <div style="font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;color:var(--bp-accent);display:flex;align-items:center;gap:6px;">
-            <span class="bp-pulse-dot"></span>
+            <span class="bp-pulse-dot" style="background:#10b981;box-shadow:0 0 10px #10b981;"></span>
             <span>Live Crypto Market Rates (USD)</span>
+            <span class="bp-badge bp-badge-success" style="font-size:10px;padding:1px 6px;letter-spacing:0.02em;text-transform:none;">Live Stream</span>
           </div>
           <span class="bp-subtle" style="font-size:11px;">Real-time market spot rates &middot; Zero markup</span>
         </div>
@@ -216,7 +217,7 @@ ob_start();
               <?= Icons::cryptoLogo($sym, 20) ?>
               <div style="line-height:1.2;">
                 <div style="font-size:12px;font-weight:700;color:var(--bp-text);"><?= bp_e($sym) ?></div>
-                <div class="bp-mono bp-rate-val" style="font-size:12px;font-weight:700;color:var(--bp-accent);">$<?= bp_e($p >= 1000 ? number_format((float)$p, 0) : number_format((float)$p, 2)) ?></div>
+                <div class="bp-mono bp-rate-val" style="font-size:12px;font-weight:700;color:var(--bp-accent);">$<?= bp_e(number_format((float)$p, 2)) ?></div>
               </div>
             </div>
           <?php endforeach; ?>

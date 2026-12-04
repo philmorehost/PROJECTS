@@ -154,10 +154,10 @@ ob_start();
       </p>
       <div id="bp-rates-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;">
         <?php foreach ([
-            ['BTC', '$' . number_format($rates['BTC'] ?? 88500, 0), 'Bitcoin · SegWit', '#f59e0b'],
+            ['BTC', '$' . number_format($rates['BTC'] ?? 88500, 2), 'Bitcoin · SegWit', '#f59e0b'],
             ['LTC', '$' . number_format($rates['LTC'] ?? 96, 2), 'Litecoin · Bech32', '#94a3b8'],
             ['BCH', '$' . number_format($rates['BCH'] ?? 460, 2), 'Bitcoin Cash', '#10b981'],
-            ['ETH', '$' . number_format($rates['ETH'] ?? 3150, 0), 'Ethereum · EIP-55', '#6366f1'],
+            ['ETH', '$' . number_format($rates['ETH'] ?? 3150, 2), 'Ethereum · EIP-55', '#6366f1'],
             ['USDT-TRC20', '$' . number_format($rates['USDT-TRC20'] ?? 1.0, 2), 'Tether · Tron TRC20', '#10b981'],
             ['USDT-ERC20', '$' . number_format($rates['USDT-ERC20'] ?? 1.0, 2), 'Tether · Ethereum', '#38bdf8'],
         ] as [$sym, $price, $network, $color]): ?>
