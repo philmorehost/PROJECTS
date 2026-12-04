@@ -356,11 +356,14 @@
             } catch (e) {}
         });
 
-        // Replace page-scoped inline styles in head cleanly
-        document.head.querySelectorAll('style[data-ph-dynamic-style]').forEach(function (st) {
+        // Replace page-scoped inline styles in head cleanly (skip transient pre-paint device cloak)
+        document.head.querySelectorAll('style[data-ph-dynamic-style], style#ph-dev-cloak').forEach(function (st) {
             st.remove();
         });
         newDoc.head.querySelectorAll('style').forEach(function (st) {
+            if (st.id === 'ph-dev-cloak' || st.hasAttribute('data-ph-no-sync')) {
+                return;
+            }
             var cloneStyle = document.createElement('style');
             cloneStyle.setAttribute('data-ph-dynamic-style', '1');
             cloneStyle.textContent = st.textContent;

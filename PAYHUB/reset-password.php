@@ -90,8 +90,8 @@ if (!$tokenRow || !$targetUser) {
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <style>body { font-family: 'Inter', sans-serif; }</style>
     <?php echo payhub_render_head_device_guard(); ?>
-    <script defer src="assets/js/upload-shield.js"></script>
-    <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js"></script>
+    <script defer src="assets/js/upload-shield.js?v=1.3.5"></script>
+    <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js?v=1.3.5"></script>
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex items-center justify-center p-4">
     <div class="max-w-md w-full">
