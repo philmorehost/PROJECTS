@@ -30,9 +30,9 @@ ob_start();
 ?>
 <?php if ($isInline): ?>
   <header class="bp-inline-header bp-row-between" style="padding:10px 14px 8px;border-bottom:1px solid #1e293b;background:#090d16;">
-    <div class="bp-brand-row bp-brand-has-logo" style="font-size:13.5px;gap:8px;">
-      <?= DynamicBrand::renderLogoBadge($siteTitle) ?>
-      <span class="<?= DynamicBrand::titleClass() ?>"><?= bp_e($siteTitle) ?></span>
+    <div class="bp-brand-row" style="font-size:13.5px;gap:8px;">
+      <?= DynamicBrand::renderLogoIcon($siteTitle) ?>
+      <span class="bp-nav-brand-title" style="font-size:16px;color:#fff;"><?= bp_e($siteTitle) ?></span>
       <span class="bp-badge <?= $isProviderRail ? 'bp-badge-info' : 'bp-badge-neutral' ?>" style="font-size:10px;padding:2px 6px;"><?= $isProviderRail ? 'Custody Rail &middot; Processed by NOWPayments' : 'Direct Wallet Pay' ?></span>
     </div>
     <button type="button" class="bp-inline-close-btn-standalone" onclick="if(window.parent&&window.parent!==window){window.parent.postMessage({type:'blockpayne:close'},'*');}" title="Close Checkout" aria-label="Close Checkout">&times;</button>
@@ -40,9 +40,9 @@ ob_start();
 <?php else: ?>
   <header class="bp-topbar">
     <div class="bp-container bp-topbar-inner" style="max-width:520px;">
-      <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row bp-brand-has-logo" aria-label="<?= bp_e($siteTitle) ?>">
-        <?= DynamicBrand::renderLogoBadge($siteTitle) ?>
-        <span class="<?= DynamicBrand::titleClass() ?>"><?= bp_e($siteTitle) ?></span>
+      <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row" aria-label="<?= bp_e($siteTitle) ?>">
+        <?= DynamicBrand::renderLogoIcon($siteTitle) ?>
+        <span class="bp-nav-brand-title" style="font-size:19px;"><?= bp_e($siteTitle) ?></span>
       </a>
       <span class="bp-badge <?= $isProviderRail ? 'bp-badge-info' : 'bp-badge-neutral' ?>">
         <?= Icons::svg('shield', 13) ?>

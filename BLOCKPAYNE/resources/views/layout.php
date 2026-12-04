@@ -33,7 +33,10 @@ $bodyClassAttr = ' class="' . bp_e(implode(' ', array_unique($bodyClasses))) . '
   <meta name="theme-color" content="<?= bp_e($themeColor) ?>">
   <meta name="csrf-token" content="<?= bp_e(Security::csrfToken()) ?>">
   <meta name="bp-base" content="<?= bp_e(bp_base_path()) ?>">
+  <link rel="icon" type="image/png" sizes="64x64" href="<?= bp_e(bp_url('assets/favicon-64.png')) ?>">
+  <link rel="icon" type="image/png" sizes="32x32" href="<?= bp_e(bp_url('assets/favicon-32.png')) ?>">
   <link rel="icon" type="image/svg+xml" href="<?= bp_e(bp_url('favicon.svg')) ?>">
+  <link rel="apple-touch-icon" href="<?= bp_e(bp_url('assets/logo-icon.png')) ?>">
   <link rel="manifest" href="<?= bp_e(bp_url('manifest.webmanifest')) ?>">
   <link rel="stylesheet" href="<?= bp_e(bp_asset('app.css')) ?>">
   <?php if (($pageTitle ?? '') === 'Pricing'): ?>

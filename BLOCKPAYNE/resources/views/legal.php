@@ -30,11 +30,11 @@ ob_start();
 ?>
 <header class="bp-topbar bp-public-topbar">
   <div class="bp-container bp-topbar-inner">
-    <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row bp-brand-has-logo" aria-label="<?= bp_e($siteTitle) ?>">
-      <?= DynamicBrand::renderLogoBadge($siteTitle) ?>
-      <span class="<?= DynamicBrand::titleClass() ?>"><?= bp_e($siteTitle) ?></span>
+    <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row" aria-label="<?= bp_e($siteTitle) ?>">
+      <?= DynamicBrand::renderLogoIcon($siteTitle) ?>
+      <span class="bp-nav-brand-title"><?= bp_e($siteTitle) ?></span>
     </a>
-    <nav class="bp-flex-gap" aria-label="Main Navigation">
+    <nav class="bp-flex-gap bp-nav-desktop" aria-label="Main Navigation">
       <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">Pricing</a>
       <a href="<?= bp_e(bp_url('referral')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">
         <?= Icons::svg('gift', 13) ?>
@@ -54,6 +54,59 @@ ob_start();
         </a>
       <?php endif; ?>
     </nav>
+    <div class="bp-nav-mobile-actions">
+      <?php if ($user): ?>
+        <a href="<?= bp_e(bp_url('dashboard')) ?>" class="bp-btn bp-btn-primary bp-btn-xs">
+          <span>Dashboard</span>
+        </a>
+      <?php else: ?>
+        <a href="<?= bp_e(bp_url('register')) ?>" class="bp-btn bp-btn-primary bp-btn-xs">
+          <span>Get Started</span>
+        </a>
+      <?php endif; ?>
+      <button type="button" class="bp-mobile-menu-toggle" aria-label="Toggle navigation menu" aria-expanded="false">
+        <span class="bp-hamburger-icon"><?= Icons::svg('menu', 22) ?></span>
+        <span class="bp-close-icon bp-hidden"><?= Icons::svg('close', 22) ?></span>
+      </button>
+    </div>
+  </div>
+
+  <div class="bp-mobile-nav-panel bp-hidden" aria-hidden="true">
+    <div class="bp-container" style="padding:16px;">
+      <div class="bp-mobile-nav-links">
+        <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-mobile-nav-link">
+          <?= Icons::svg('coins', 18) ?>
+          <span>Pricing &amp; Low Fees</span>
+        </a>
+        <a href="<?= bp_e(bp_url('referral')) ?>" class="bp-mobile-nav-link">
+          <?= Icons::svg('gift', 18) ?>
+          <span>Refer &amp; Earn Program</span>
+          <span class="bp-badge bp-badge-success" style="font-size:11px;margin-left:auto;">Earn $5</span>
+        </a>
+        <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-mobile-nav-link">
+          <?= Icons::svg('code', 18) ?>
+          <span>API Docs &amp; Integration</span>
+        </a>
+        <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0;">
+        <?php if ($user): ?>
+          <a href="<?= bp_e(bp_url('dashboard')) ?>" class="bp-btn bp-btn-primary" style="padding:12px 16px;font-size:15px;justify-content:center;width:100%;">
+            <?= Icons::svg('grid', 16) ?>
+            <span>Open Merchant Dashboard</span>
+          </a>
+        <?php else: ?>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <a href="<?= bp_e(bp_url('login')) ?>" class="bp-btn bp-btn-secondary" style="padding:12px 16px;font-size:15px;justify-content:center;width:100%;">
+              <?= Icons::svg('user', 16) ?>
+              <span>Merchant Sign In</span>
+            </a>
+            <a href="<?= bp_e(bp_url('register')) ?>" class="bp-btn bp-btn-primary" style="padding:12px 16px;font-size:15px;justify-content:center;width:100%;">
+              <span>Get Started Now</span>
+              <?= Icons::svg('arrow-right', 15) ?>
+            </a>
+          </div>
+        <?php endif; ?>
+      </div>
+    </div>
   </div>
 </header>
 

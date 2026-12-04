@@ -36,6 +36,17 @@ final class DynamicBrand
         $letter = htmlspecialchars(self::firstLetter($siteTitle), ENT_XML1 | ENT_QUOTES, 'UTF-8');
         $primary = self::accentColor($accent);
 
+        $iconFile = defined('BP_PUBLIC') ? BP_PUBLIC . '/assets/favicon-64.png' : dirname(__DIR__, 2) . '/public/assets/favicon-64.png';
+        if (file_exists($iconFile)) {
+            $b64 = base64_encode((string) file_get_contents($iconFile));
+            return <<<SVG
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="{$letter}">
+  <image width="64" height="64" preserveAspectRatio="xMidYMid meet" href="data:image/png;base64,{$b64}"/>
+  <text x="32" y="43" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="0" fill="transparent" opacity="0">{$letter}</text>
+</svg>
+SVG;
+        }
+
         return <<<SVG
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="{$letter}">
   <defs>
@@ -71,6 +82,17 @@ SVG;
     public static function titleClass(): string
     {
         return self::hasLogo() ? 'bp-brand-title bp-sr-only' : 'bp-brand-title';
+    }
+
+    /**
+     * Render the clean icon-only logo emblem (no text underneath) for top navigation bars.
+     */
+    public static function renderLogoIcon(?string $siteTitle = null, string $extraClass = ''): string
+    {
+        $title = trim($siteTitle ?? Settings::get('site_title', 'BlockPayne'));
+        $iconUrl = bp_url('assets/logo-icon.png');
+        $cls = trim('bp-nav-logo-icon ' . $extraClass);
+        return '<img src="' . bp_e($iconUrl) . '" alt="' . bp_e($title) . '" class="' . bp_e($cls) . '" onerror="this.onerror=null;this.src=\'' . bp_e(bp_url('assets/logo.png')) . '\';">';
     }
 
     /**

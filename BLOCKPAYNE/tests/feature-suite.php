@@ -370,6 +370,25 @@ $pdo->prepare("INSERT INTO transactions (user_id, type, amount, currency, tx_has
 $payoutCheck = $pdo->query("SELECT * FROM transactions WHERE user_id = {$m2Id} AND type = 'withdrawal' ORDER BY id DESC LIMIT 1")->fetch();
 $check('Outgoing custody payout logged as withdrawal transaction', is_array($payoutCheck) && (float)$payoutCheck['amount'] === 25.0);
 
+// ─── Test 18: Logo Icon Emblem & Fully Responsive Navigation Menu ───
+$logoIconPath = defined('BP_PUBLIC') ? BP_PUBLIC . '/assets/logo-icon.png' : dirname(__DIR__) . '/public/assets/logo-icon.png';
+$check('Seeded logo icon emblem exists in public assets', file_exists($logoIconPath));
+
+$faviconSvgPath = defined('BP_PUBLIC') ? BP_PUBLIC . '/favicon.svg' : dirname(__DIR__) . '/favicon.svg';
+$check('Favicon SVG exists with embedded icon', file_exists($faviconSvgPath));
+
+$iconHtml = \App\Support\DynamicBrand::renderLogoIcon('BlockPayne');
+$check('DynamicBrand::renderLogoIcon renders logo-icon.png', str_contains($iconHtml, 'logo-icon.png') && str_contains($iconHtml, 'bp-nav-logo-icon'));
+
+$landingHtml = file_get_contents(dirname(__DIR__) . '/resources/views/landing.php');
+$check('Landing hero section retains full logo.png with gateway title', str_contains($landingHtml, 'assets/logo.png') && str_contains($landingHtml, 'Hero Section'));
+$check('Landing header renders logo icon and brand title in topbar', str_contains($landingHtml, 'renderLogoIcon') && str_contains($landingHtml, 'bp-nav-brand-title'));
+$check('Landing header includes mobile menu toggle button', str_contains($landingHtml, 'bp-mobile-menu-toggle'));
+$check('Landing header includes mobile navigation drawer panel', str_contains($landingHtml, 'bp-mobile-nav-panel'));
+
+$pricingHtml = file_get_contents(dirname(__DIR__) . '/resources/views/pricing.php');
+$check('Pricing header includes mobile menu toggle button and panel', str_contains($pricingHtml, 'bp-mobile-menu-toggle') && str_contains($pricingHtml, 'bp-mobile-nav-panel'));
+
 $failures = 0;
 foreach ($checks as [$label, $ok]) {
     if (!$ok) $failures++;
