@@ -1420,11 +1420,10 @@ print(res["checkout_url"])</code></pre>
 
           <hr style="border:none;border-top:1px solid var(--bp-border);margin:16px 0;">
           <h3 style="margin:0 0 12px;font-size:15.5px;">Live Payhub Fiat Top-Up Integration</h3>
-          <div class="bp-grid-3">
-            <div class="bp-field">
-              <label class="bp-label">Payhub Base URL</label>
-              <input type="url" name="payhub_base_url" class="bp-input bp-mono" value="" placeholder="Saved privately · default: https://merchant.payhub.com.ng">
-            </div>
+          <p class="bp-subtle" style="font-size:12px;margin:-6px 0 12px;">
+            Default endpoint: <code class="bp-mono">https://merchant.payhub.com.ng</code>. Enter your live Payhub API credentials below.
+          </p>
+          <div class="bp-grid-2">
             <div class="bp-field">
               <label class="bp-label">Payhub Live Public Key</label>
               <input type="text" name="payhub_public_key" class="bp-input bp-mono" value="<?= bp_e($admSettings['payhub_public_key'] ?? '') ?>" placeholder="pk_live_...">

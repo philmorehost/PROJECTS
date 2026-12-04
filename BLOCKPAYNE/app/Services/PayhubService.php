@@ -24,7 +24,8 @@ final class PayhubService
 
     private function secureBaseUrl(): ?string
     {
-        $url = rtrim(trim(Settings::get('payhub_base_url', 'https://merchant.payhub.com.ng')), '/');
+        $raw = trim((string) Settings::get('payhub_base_url', ''));
+        $url = rtrim($raw !== '' ? $raw : 'https://merchant.payhub.com.ng', '/');
         $parts = parse_url($url);
         if (!is_array($parts) || ($parts['scheme'] ?? '') !== 'https'
             || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])
