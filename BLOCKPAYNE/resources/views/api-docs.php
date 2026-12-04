@@ -32,6 +32,10 @@ ob_start();
 
     <div class="bp-flex-gap">
       <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">Pricing</a>
+      <a href="<?= bp_e(bp_url('referral')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">
+        <?= Icons::svg('gift', 13) ?>
+        <span>Refer &amp; Earn</span>
+      </a>
       <?php if ($user): ?>
         <a href="<?= bp_e(bp_url('dashboard?tab=api')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm">
           <?= Icons::svg('key', 15) ?>

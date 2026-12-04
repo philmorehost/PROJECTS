@@ -42,6 +42,30 @@ $bodyClassAttr = ' class="' . bp_e(implode(' ', array_unique($bodyClasses))) . '
   <style>:root { --bp-accent: <?= bp_e($accent) ?>; }</style>
 </head>
 <body<?= $bodyClassAttr ?>>
+<?php if (empty($_GET['inline'])): ?>
+<!-- Cinematic Thunder & Lightning Preloader -->
+<div id="bp-preloader" class="bp-preloader" aria-hidden="true">
+  <div class="bp-preloader-backdrop"></div>
+  <canvas id="bp-lightning-canvas" class="bp-lightning-canvas"></canvas>
+  <div class="bp-preloader-content">
+    <div class="bp-preloader-logo-wrap">
+      <div class="bp-preloader-glow-orb"></div>
+      <div class="bp-preloader-shockwave bp-shockwave-1"></div>
+      <div class="bp-preloader-shockwave bp-shockwave-2"></div>
+      <img src="<?= bp_e(bp_url('assets/logo.png')) ?>" alt="<?= bp_e($siteTitle) ?>" class="bp-preloader-logo" id="bp-preloader-logo-img">
+    </div>
+    <div class="bp-preloader-brand">
+      <div class="bp-preloader-title"><?= bp_e($siteTitle) ?></div>
+      <div class="bp-preloader-sub">Decentralized Payment Rails</div>
+    </div>
+    <div class="bp-preloader-track">
+      <div class="bp-preloader-bar" id="bp-preloader-bar"></div>
+    </div>
+    <div class="bp-preloader-status" id="bp-preloader-status">Initializing payment rails...</div>
+  </div>
+</div>
+<script src="<?= bp_e(bp_asset('preloader.js')) ?>"></script>
+<?php endif; ?>
 <?= $bodyContent ?? '' ?>
 <script src="<?= bp_e(bp_asset('app.js')) ?>" defer></script>
 </body>

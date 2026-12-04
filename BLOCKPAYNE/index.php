@@ -153,6 +153,31 @@ if ($route === 'pricing') {
     bp_halt();
 }
 
+// Partner & Referral Landing Page (`/referral` & `/refer-and-earn`)
+if ($route === 'referral' || $route === 'refer-and-earn') {
+    require __DIR__ . '/resources/views/referral.php';
+    bp_halt();
+}
+
+// Standalone Promotional Ad View (`/referral/ad`)
+if ($route === 'referral/ad') {
+    $design = (int) ($_GET['design'] ?? 1);
+    $ref = trim((string) ($_GET['ref'] ?? ''));
+    header('Content-Type: text/html; charset=UTF-8');
+    header('X-Frame-Options: ALLOWALL');
+    echo \App\Services\ReferralService::renderAd($design, $ref);
+    bp_halt();
+}
+
+// Embeddable Drop-In Ad Script (`/referral/ad.js`)
+if ($route === 'referral/ad.js') {
+    header('Content-Type: application/javascript; charset=UTF-8');
+    header('Access-Control-Allow-Origin: *');
+    header('Cache-Control: public, max-age=86400');
+    echo \App\Services\ReferralService::renderAdJs();
+    bp_halt();
+}
+
 // Merchant & Developer Multi-Language API Documentation (`/api-docs`)
 if ($route === 'api-docs') {
     require __DIR__ . '/resources/views/api-docs.php';

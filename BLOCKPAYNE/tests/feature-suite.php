@@ -256,6 +256,44 @@ $check('Step-by-step guide renders for invoices section', str_contains($guideInv
 $guideProfile = \App\Support\Guide::render('admin_profile');
 $check('Step-by-step guide renders for admin profile section', str_contains($guideProfile, 'Quick Guide') && str_contains($guideProfile, 'Administrator Credentials'));
 
+// ─── Test 11: 4 Referral Ad Designs, Generator & Embed Endpoints ───
+$ads = ReferralService::adBanners('BPTEST99');
+$check('ReferralService generates 4 distinct ad designs', count($ads) === 4);
+$check('Ad design 1 has leaderboard dimensions and target URL', $ads[0]['type'] === 'leaderboard' && str_contains($ads[0]['html'], 'BPTEST99'));
+$check('Ad design 2 has sidebar rectangle dimensions and target URL', $ads[1]['type'] === 'sidebar_card' && str_contains($ads[1]['html'], 'BPTEST99'));
+$check('Ad design 3 has floating pill dimensions and target URL', $ads[2]['type'] === 'sticky_pill' && str_contains($ads[2]['html'], 'BPTEST99'));
+$check('Ad design 4 has fintech glass showcase and target URL', $ads[3]['type'] === 'glass_card' && str_contains($ads[3]['html'], 'BPTEST99'));
+
+$renderedAd = ReferralService::renderAd(1, 'BPTEST99');
+$check('ReferralService::renderAd renders valid standalone HTML', str_contains($renderedAd, '<!DOCTYPE html>') && str_contains($renderedAd, 'register?ref=BPTEST99'));
+
+$adJs = ReferralService::renderAdJs();
+$check('ReferralService::renderAdJs outputs embed script tag controller', str_contains($adJs, 'data-blockpayne-ad') && str_contains($adJs, 'initBlockPayneAds'));
+
+// ─── Test 12: Referral Landing Page & Embedded Diagram ───
+$refLandingFile = dirname(__DIR__) . '/resources/views/referral.php';
+$check('Referral landing page file exists', file_exists($refLandingFile));
+$refLandingContent = file_get_contents($refLandingFile);
+$check('Referral landing page renders embedded flow diagram',
+    str_contains($refLandingContent, 'How the BlockPayne Referral Engine Works') &&
+    str_contains($refLandingContent, 'Share Link / Embed Ads') &&
+    str_contains($refLandingContent, 'Dual $5 Payout &amp; Offset')
+);
+
+// ─── Test 13: Menu Items Include Refer & Earn ───
+$landingHtml = file_get_contents(dirname(__DIR__) . '/resources/views/landing.php');
+$check('Landing menu includes Refer & Earn', str_contains($landingHtml, 'href="<?= bp_e(bp_url(\'referral\')) ?>"') || str_contains($landingHtml, 'referral'));
+$pricingHtml = file_get_contents(dirname(__DIR__) . '/resources/views/pricing.php');
+$check('Pricing menu includes Refer & Earn', str_contains($pricingHtml, 'referral'));
+
+// ─── Test 14: Cinematic Preloader with 3D Logo & Lightning ───
+$layoutHtml = file_get_contents(dirname(__DIR__) . '/resources/views/layout.php');
+$check('Layout embeds cinematic preloader with BlockPayne logo and lightning canvas',
+    str_contains($layoutHtml, 'id="bp-preloader"') &&
+    str_contains($layoutHtml, 'id="bp-lightning-canvas"') &&
+    str_contains($layoutHtml, 'preloader.js')
+);
+
 $failures = 0;
 foreach ($checks as [$label, $ok]) {
     if (!$ok) $failures++;

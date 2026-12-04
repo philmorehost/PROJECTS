@@ -26,6 +26,10 @@ ob_start();
     </a>
     <nav class="bp-flex-gap" aria-label="Main Navigation">
       <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm" aria-current="page">Pricing</a>
+      <a href="<?= bp_e(bp_url('referral')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">
+        <?= Icons::svg('gift', 13) ?>
+        <span>Refer &amp; Earn</span>
+      </a>
       <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">API Docs</a>
       <a href="<?= bp_e(bp_url($user ? 'dashboard' : 'register')) ?>" class="bp-btn bp-btn-primary bp-btn-sm">
         <?= Icons::svg($user ? 'grid' : 'arrow-right', 15) ?>
@@ -141,6 +145,7 @@ ob_start();
     <span>&copy; <?= gmdate('Y') ?> <?= bp_e($siteTitle) ?> · Merchant pricing</span>
     <div class="bp-flex-gap">
       <a href="<?= bp_e(bp_url('')) ?>">Home</a>
+      <a href="<?= bp_e(bp_url('referral')) ?>">Refer &amp; Earn</a>
       <a href="<?= bp_e(bp_url('api-docs')) ?>">API documentation</a>
     </div>
   </div>
