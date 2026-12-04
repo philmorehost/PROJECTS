@@ -29,9 +29,15 @@ function bc_action_settings_gate($scope,$table,$actor,$exempt) {
         $reply($error==='',$error===''?'SENT':$error);
     }
     if(isset($_POST['gauth-unlock'])){
-        @ini_set('display_errors', '0');@ini_set('html_errors', '0');
-        header('Content-Type: application/json; charset=UTF-8');
-        bc_validate_csrf(true);
+        $is_ajax=strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH']??''))==='xmlhttprequest'
+            || stripos((string)($_SERVER['HTTP_ACCEPT']??''),'application/json')!==false;
+        if($is_ajax){
+            @ini_set('display_errors', '0');@ini_set('html_errors', '0');
+            header('Content-Type: application/json; charset=UTF-8');
+            bc_validate_csrf(true);
+        }else{
+            bc_validate_csrf();
+        }
         $enrolled=function_exists('bc_gauth_enrolled') && bc_gauth_enrolled($actor);
         if($enrolled && $p['google'] && isset($_POST['gauth_code']) && !isset($_POST['pin'])){
             $error=bc_gauth_verify_unlock($scope,$table,$actor,(string)$_POST['gauth_code']);
@@ -47,7 +53,18 @@ function bc_action_settings_gate($scope,$table,$actor,$exempt) {
             $_SESSION['bc_action_unlock_policy'][$scope]=$fingerprint;
             if(function_exists('bc_log_security_event'))bc_log_security_event('SETTINGS_POLICY_UNLOCK',$scope,(string)$actor['email'],'PIN plus selected action policy; 10 minutes');
         }
-        $reply($error==='',$error===''?'Settings unlocked for 10 minutes. Refresh to load the unlocked settings forms.':$error);
+        if($is_ajax){
+            echo json_encode([
+                'status'=>$error===''?'success':'error',
+                'message'=>$error===''?'Settings unlocked for 10 minutes. Refreshing unlocked settings forms…':$error,
+                'reload'=>$error==='',
+            ]);
+            exit;
+        }
+        $_SESSION['product_purchase_response']=$error===''?'Settings unlocked for 10 minutes. You can now save changes.':'Error: '.$error;
+        $self=(string)($_SERVER['REQUEST_URI']??'');
+        header('Location: '.($self!==''?$self:'AccountSettings.php'));
+        exit;
     }
     if(isset($_POST['gauth-lock']))return false;
     if(($_SERVER['REQUEST_METHOD']??'')!=='POST')return true;
@@ -84,5 +101,5 @@ function bc_action_settings_banner($scope,$actor) {
         $factor='';
         $desc='PIN-only mode selected; this is less secure.';
     }
-    return '<div class="alert alert-warning rounded-4 mb-4"><h5>Unlock settings using your action verification policy</h5><p>'.$desc.'</p><form method="post" data-channel-policy>'.$csrf.'<label class="d-block">Security PIN<input type="password" name="pin" class="form-control" required autocomplete="off"></label>'.$factor.'<p data-wallet-status role="status" aria-live="polite"></p><button name="gauth-unlock" value="1" class="btn btn-primary">Unlock settings</button></form></div><script src="../asset/bc-admin-wallet.js" defer></script>';
+    return '<div class="alert alert-warning rounded-4 mb-4"><h5>Unlock settings using your action verification policy</h5><p>'.$desc.'</p><form method="post" data-channel-policy data-bc-nolock="1" data-bc-settings-unlock="1">'.$csrf.'<label class="d-block">Security PIN<input type="password" name="pin" class="form-control" required autocomplete="off"></label>'.$factor.'<p data-wallet-status role="status" aria-live="polite"></p><button type="submit" name="gauth-unlock" value="1" class="btn btn-primary">Unlock settings</button></form></div><script src="../asset/bc-admin-wallet.js?v=2" defer></script>';
 }
