@@ -37,10 +37,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'send_
         exit;
     }
     $ok = generate_and_send_otp($effectiveEmail, 'merchant_settings_change');
-    echo json_encode([
-        'status' => (bool)$ok,
-        'message' => $ok ? ('6-digit code sent to ' . mask_email_address($effectiveEmail)) : 'Could not send verification email.')
-    ]);
+    $msg = $ok ? '6-digit code sent to ' . mask_email_address($effectiveEmail) : 'Could not send verification email.';
+    echo json_encode(['status' => (bool)$ok, 'message' => $msg]);
     exit;
 }
 
