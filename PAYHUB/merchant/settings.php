@@ -84,7 +84,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         }
     } elseif ($_POST['action'] === 'update_settlement') {
         $currentPassword = (string)($_POST['current_password'] ?? '');
-        $otpCode = preg_replace('/\s+/', '', (string)($_POST['verification_code'] ?? ''));
         $bank_data = explode('|', (string)($_POST['bank_data'] ?? ''));
         $bank_name = sanitize($bank_data[0] ?? '');
         $bank_code = preg_replace('/[^0-9A-Za-z_-]/', '', (string)($bank_data[1] ?? ''));
@@ -99,15 +98,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         } elseif (!preg_match('/^\d{10}$/', $account_number) || $bank_code === '' || $bank_name === '') {
             $error_msg = "Valid settlement bank and 10-digit account number are required.";
         } else {
-            $otpOk = $merchantHas2fa
-                ? TOTP::verifyCode((string)$masterUser['two_factor_secret'], $otpCode)
-                : verify_otp((string)($masterUser['email'] ?? $user['email']), $otpCode, 'merchant_settings_change');
-
-            if (!$otpOk) {
-                $error_msg = $merchantHas2fa
-                    ? "Invalid 6-digit Google Authenticator code."
-                    : "Invalid or expired 6-digit Email OTP code. Click 'Send OTP' in the Settlement form first.";
-            } else {
+            // Inline Google Auth / Email OTP removed: unified Security Step-Up modal (PIN + OTP) handles verification via portal guard
                 try {
                     $bankChanged = ($bank_code !== (string)($user['settlement_bank_code'] ?? ''))
                         || ($account_number !== (string)($user['settlement_account_number'] ?? ''));
@@ -249,7 +240,7 @@ include '../includes/dashboard-head.php';
                                 <i data-lucide="wallet" class="text-indigo-600 w-5 h-5"></i>
                                 Settlement Bank Account
                             </h3>
-                            <p class="text-xs text-slate-500 mb-8 italic">Protected by Password + OTP verification. Changing your bank account automatically places future payouts under security review.</p>
+                            <p class="text-xs text-slate-500 mb-8 italic">Protected by Password + Security PIN/OTP pop-up verification. Changing your bank account automatically places future payouts under security review.</p>
                             <form method="POST" class="space-y-6" x-data="{ sending: false, otpNotice: '' }">
                                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                                 <input type="hidden" name="action" value="update_settlement">
@@ -298,23 +289,10 @@ include '../includes/dashboard-head.php';
                                         </select>
                                     </div>
                                 </div>
-                                <div class="p-4 bg-indigo-50/50 rounded-2xl border border-indigo-100 grid md:grid-cols-2 gap-4">
-                                    <div>
-                                        <label class="block text-xs font-bold text-slate-600 uppercase mb-1.5">Current Password</label>
-                                        <input type="password" name="current_password" required autocomplete="current-password" placeholder="Account password" class="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:border-indigo-500">
-                                    </div>
-                                    <div>
-                                        <div class="flex items-center justify-between mb-1.5">
-                                            <label class="block text-xs font-bold text-slate-600 uppercase"><?php echo $merchantHas2fa ? 'Google Auth Code' : '6-Digit Email OTP'; ?></label>
-                                            <?php if (!$merchantHas2fa): ?>
-                                                <button type="button" :disabled="sending" @click="sending = true; otpNotice = ''; fetch('settings.php', { method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'action=send_settings_otp&csrf_token=<?php echo urlencode(csrf_token()); ?>' }).then(r => r.json()).then(d => { otpNotice = d.message || ''; sending = false; }).catch(() => { otpNotice = 'Could not send OTP.'; sending = false; });" class="text-[11px] font-bold text-indigo-600 hover:underline disabled:opacity-50">
-                                                    <span x-text="sending ? 'Sending...' : 'Send OTP'"></span>
-                                                </button>
-                                            <?php endif; ?>
-                                        </div>
-                                        <input type="text" name="verification_code" inputmode="numeric" maxlength="6" pattern="\d{6}" required placeholder="000000" class="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-center font-mono font-bold tracking-[0.3em] outline-none focus:border-indigo-500">
-                                        <p x-show="otpNotice" x-text="otpNotice" class="mt-1 text-[11px] font-semibold text-indigo-700"></p>
-                                    </div>
+                                <div class="p-4 bg-indigo-50/50 rounded-2xl border border-indigo-100">
+                                    <label class="block text-xs font-bold text-slate-600 uppercase mb-1.5">Current Password</label>
+                                    <input type="password" name="current_password" required autocomplete="current-password" placeholder="Enter your account password to confirm" class="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl text-sm outline-none focus:border-indigo-500">
+                                    <p class="mt-2 text-[11px] text-slate-500">You will be prompted for your <strong>4-digit Security PIN</strong> + <strong>Google Authenticator / Email OTP</strong> in the pop-up — no extra code field needed here.</p>
                                 </div>
                                 <button type="submit" class="w-full bg-indigo-600 text-white py-4 rounded-xl font-bold hover:bg-indigo-700 transition-all shadow-lg shadow-indigo-100">Verify &amp; Update Settlement Details</button>
                             </form>
