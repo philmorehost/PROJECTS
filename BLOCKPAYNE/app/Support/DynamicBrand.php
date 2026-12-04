@@ -24,8 +24,8 @@ final class DynamicBrand
 
     public static function accentColor(?string $color = null): string
     {
-        $c = trim($color ?? Settings::get('brand_color', '#10b981'));
-        return preg_match('/^#[0-9a-fA-F]{6}$/', $c) ? strtolower($c) : '#10b981';
+        $c = trim($color ?? Settings::get('brand_color', '#c27848'));
+        return preg_match('/^#[0-9a-fA-F]{6}$/', $c) ? strtolower($c) : '#c27848';
     }
 
     /**
@@ -57,11 +57,16 @@ SVG;
     public static function renderLogoBadge(?string $siteTitle = null, string $sizeClass = 'bp-brand-badge'): string
     {
         $title = trim($siteTitle ?? Settings::get('site_title', 'BlockPayne'));
-        $customLogo = trim(Settings::get('custom_logo_url', '/assets/logo.png'));
+        $customLogo = trim(Settings::get('custom_logo_url', ''));
+        if ($customLogo === '') {
+            $customLogo = bp_url('assets/logo.png');
+        } elseif (str_starts_with($customLogo, '/')) {
+            $customLogo = bp_url(ltrim($customLogo, '/'));
+        }
         if ($customLogo !== '' && preg_match('#^(https?://|/)#i', $customLogo)) {
             $safeUrl = bp_e($customLogo);
             $safeAlt = bp_e($title);
-            return '<img src="' . $safeUrl . '" alt="' . $safeAlt . '" class="' . bp_e($sizeClass) . '-img">';
+            return '<img src="' . $safeUrl . '" alt="' . $safeAlt . '" class="' . bp_e($sizeClass) . '-img" onerror="this.onerror=null;this.src=\'' . bp_e(bp_url('assets/logo.png')) . '\';">';
         }
 
         $letter = bp_e(self::firstLetter($title));

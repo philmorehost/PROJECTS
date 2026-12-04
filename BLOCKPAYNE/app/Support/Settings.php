@@ -18,7 +18,7 @@ final class Settings
         return [
             'site_title'                  => 'BlockPayne',
             'site_tagline'                => 'Direct-to-Wallet Crypto Payments',
-            'brand_color'                 => '#10b981',
+            'brand_color'                 => '#c27848',
             'custom_logo_url'             => '/assets/logo.png',
             'gateway_fee_percent'         => '1.00',
             'welcome_credit_usd'          => '2.00',

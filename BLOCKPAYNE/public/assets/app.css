@@ -8,8 +8,8 @@
   --bp-text: #f1f5f9;
   --bp-muted: #94a3b8;
   --bp-subtle: #64748b;
-  --bp-accent: #10b981;
-  --bp-accent-hover: #059669;
+  --bp-accent: #c27848;
+  --bp-accent-hover: #ab6537;
   --bp-danger: #ef4444;
   --bp-warn: #f59e0b;
   --bp-info: #38bdf8;
@@ -54,14 +54,14 @@ button, input, select, textarea {
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--bp-accent, #10b981) 0%, #0f172a 100%);
-  border: 1.5px solid var(--bp-accent, #10b981);
+  background: linear-gradient(135deg, var(--bp-accent, #c27848) 0%, #0f172a 100%);
+  border: 1.5px solid var(--bp-accent, #c27848);
   color: #ffffff;
   font-weight: 800;
   font-size: 18px;
   letter-spacing: -0.02em;
   flex-shrink: 0;
-  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.2);
+  box-shadow: 0 4px 14px rgba(194, 120, 72, 0.28);
 }
 
 .bp-brand-badge-img {
@@ -917,8 +917,8 @@ body.bp-theme-light {
   --bp-text: #0f172a;
   --bp-muted: #475569;
   --bp-subtle: #64748b;
-  --bp-accent: #059669;
-  --bp-accent-hover: #047857;
+  --bp-accent: #b45309;
+  --bp-accent-hover: #92400e;
   --bp-danger: #dc2626;
   --bp-warn: #d97706;
   --bp-info: #0284c7;
@@ -1284,22 +1284,22 @@ body.bp-theme-light [style*="#020617"] {
 }
 
 .bp-glass-input:focus {
-  border-color: #10b981 !important;
-  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.25) !important;
+  border-color: #c27848 !important;
+  box-shadow: 0 0 0 3px rgba(194, 120, 72, 0.28) !important;
 }
 
 .bp-glass-btn-primary {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%) !important;
+  background: linear-gradient(135deg, #c27848 0%, #d97706 100%) !important;
   color: #ffffff !important;
   font-weight: 700 !important;
   border: 1px solid rgba(255, 255, 255, 0.2) !important;
-  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+  box-shadow: 0 6px 20px rgba(194, 120, 72, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
   transition: all 0.2s ease !important;
 }
 
 .bp-glass-btn-primary:hover {
   transform: translateY(-1px);
-  box-shadow: 0 10px 25px rgba(16, 185, 129, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
+  box-shadow: 0 10px 25px rgba(194, 120, 72, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
 }
 
 .bp-glass-btn-secondary {
@@ -1323,8 +1323,8 @@ body.bp-theme-light [style*="#020617"] {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #10b981;
-  box-shadow: 0 0 10px #10b981;
+  background: #d97706;
+  box-shadow: 0 0 10px #d97706;
   animation: bpPulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 
@@ -1334,13 +1334,13 @@ body.bp-theme-light [style*="#020617"] {
 }
 
 .bp-gradient-title {
-  background: linear-gradient(135deg, #ffffff 40%, #94a3b8 100%);
+  background: linear-gradient(135deg, #ffffff 40%, #cbd5e1 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
 .bp-gradient-accent {
-  background: linear-gradient(135deg, #34d399 0%, #38bdf8 100%);
+  background: linear-gradient(135deg, #f59e0b 0%, #c27848 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
