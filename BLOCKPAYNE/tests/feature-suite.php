@@ -30,6 +30,15 @@ Database::setConnection($pdo);
 Database::migrate($pdo);
 Database::ensureSecuritySchema($pdo);
 Settings::flush();
+Settings::set('mail_from_address', 'security@blockpayne.com');
+
+$lastOtpCode = '';
+\App\Services\NotificationService::setImmediateTransport(static function (string $to, string $subject, string $body) use (&$lastOtpCode): bool {
+    if (preg_match('/\b([0-9]{6})\b/', $body, $match)) {
+        $lastOtpCode = $match[1];
+    }
+    return true;
+});
 
 $checks = [];
 $check = function (string $label, bool $ok) use (&$checks): void {
@@ -504,6 +513,25 @@ $loginRes = (new \App\Http\Controllers\AuthController())->login([
 ]);
 $check('Direct login is blocked for sub-account', $loginRes['ok'] === false && str_contains($loginRes['error'] ?? '', 'Sub-accounts cannot log in directly'));
 
+// Security settings of main account cover the sub-account (one PIN, Email OTP/Google Auth)
+$check('Sub-account is automatically configured via main account security', \App\Services\AccountSecurity::configured($subUserRow) === true);
+$check('Sub-account inherits main account MFA method', \App\Services\AccountSecurity::method($subUserRow) === 'email');
+
+// Sending email code for sub-account routes to main account email and stores challenge for main account
+$codeRes = \App\Services\AccountSecurity::sendEmailCode($subUserRow, 'stepup');
+$check('Sending security code for sub-account succeeds via main account', ($codeRes['ok'] ?? false) === true);
+$challengeRow = $pdo->query("SELECT * FROM security_challenges WHERE user_id = {$m2Id} AND purpose = 'stepup'")->fetch();
+$check('Challenge is bound to main account user ID', is_array($challengeRow));
+
+// Master account PIN + fresh code verifies stepup for sub-account context
+$verifyRes = \App\Services\AccountSecurity::verifyFactor($subUserRow, '284791', $lastOtpCode, 'stepup');
+$check('Master merchant PIN and OTP verifies sub-account step-up', ($verifyRes['ok'] ?? false) === true);
+
+// Master account PIN + unlock session covers sub-account context
+$_SESSION['bp_user_id'] = (int) $m2Id;
+\App\Services\AccountSecurity::markUnlocked((int) $m2Id);
+$check('Main account unlock status covers sub-account view', \App\Services\AccountSecurity::isUnlocked($subUserRow) === true);
+
 // 3. Sub-account company requires separate KYC/KYB
 \App\Support\Settings::set('kyc_enabled', '1');
 $check('Sub-account starts with not_submitted KYC status', \App\Services\KycService::status($subCompanyId) === 'not_submitted');
@@ -562,6 +590,11 @@ $check('Dashboard includes Companies & Branches tab and modal components',
     str_contains($dashUpdatedHtml, 'data-spa-panel="companies"') &&
     str_contains($dashUpdatedHtml, 'bp-modal-new-company') &&
     str_contains($dashUpdatedHtml, 'bp-modal-edit-company')
+);
+
+$check('Dashboard Settings includes Unified Master Account Security note for sub-accounts',
+    str_contains($dashUpdatedHtml, 'Unified Master Account Security') &&
+    str_contains($dashUpdatedHtml, 'The security settings of your Primary Master Account cover all your sub-accounts')
 );
 
 $failures = 0;
