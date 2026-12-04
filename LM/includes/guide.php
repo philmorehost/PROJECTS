@@ -331,6 +331,15 @@ HTML
   <li><strong>💾 Save selection</strong> — stores the choice on the project so the cron auto-pull repeats it.</li>
 </ul>
 <p>The status line tells you exactly what will be packaged: <code>📦 148 files · 3.2 MB · root LM/</code>.</p>
+<h4>What a folder count means</h4>
+<p>Each folder shows how many files it contributes to the package. A folder with nothing in it says
+<strong>empty</strong>, so it cannot be mistaken for one that failed to load.</p>
+<p>A very large folder is listed up to a per-folder limit (8,000 files) so one enormous project cannot
+use up the whole listing. If a folder hits that limit its row says
+<em>“1 000 of 8 200 files · some hidden”</em>, and the warning under the tree names the affected
+projects. Those files cannot be ticked, so do not publish from that folder — set
+<strong>Default folder</strong> to the project this release is for and press <strong>Load files</strong>
+again. The limit is per top-level folder, so one project is never starved by another one's files.</p>
 <h4>Where the files land</h4>
 <p>The package root is the deepest folder shared by everything you ticked, and that prefix is removed:</p>
 <table class="lm-guide-table">

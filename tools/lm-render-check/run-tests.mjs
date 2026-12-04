@@ -26,7 +26,13 @@ for (const f of files) {
     continue;
   }
   const text = res.text || '';
-  const ok = /0 of \d+ check\(s\) failed/.test(text) && res.exitCode === 0;
+  // Two ledger formats are in use: "--- 0 of N check(s) failed" and
+  // "<name>: all N checks passed". Trust the exit code (every test file exits
+  // non-zero when it fails) and reject any FAIL line, rather than requiring one
+  // particular wording — that mismatch reported a passing suite as FAIL.
+  // A crash still exits 0 under php-wasm, so also require a positive ledger.
+  const ledger = /0 of \d+ check\(s\) failed/.test(text) || /: all \d+ checks passed/.test(text);
+  const ok = res.exitCode === 0 && ledger && !/^\s*FAIL\b/m.test(text);
   console.log(`\n=== ${f} — ${ok ? 'PASS' : 'FAIL'}`);
   console.log(text.trimEnd());
   if (!ok) failed++;

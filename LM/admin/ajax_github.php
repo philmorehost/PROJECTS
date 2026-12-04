@@ -629,6 +629,9 @@ if ($action === 'tree') {
         'dirs' => $tree['dirs'],
         'total' => $tree['total'],
         'truncated' => $tree['truncated'],
+        // Which top-level folders were cut short, and by how many files. The
+        // picker names them instead of showing a misleading "0 files".
+        'elided' => $tree['elided_by_folder'],
         'includes' => $config['includes'],
         'selection' => array(
             'root' => $selection['root'],

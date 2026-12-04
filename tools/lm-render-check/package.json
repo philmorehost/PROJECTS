@@ -9,10 +9,11 @@
     "tests": "node run-tests.mjs ../../LM/tests",
     "arity": "node arity-check.cjs ../../LM",
     "leaks": "node mode-leak-check.cjs ../../LM",
-    "all": "npm run syntax && npm run arity && npm run leaks && npm run manifest && npm run unit && npm run tests && npm run settings && npm run render",
+    "all": "npm run syntax && npm run arity && npm run leaks && npm run manifest && npm run unit && npm run tests && npm run settings && npm run fixture && npm run render",
     "syntax": "node syntax-check.cjs ../../LM",
     "manifest": "node manifest-check.cjs ../../LM",
-    "settings": "node settings-save.mjs ../../LM"
+    "settings": "node settings-save.mjs ../../LM",
+    "fixture": "node fixture-render.mjs ../../LM"
   },
   "dependencies": {
     "@php-wasm/node": "^3.1.54",
