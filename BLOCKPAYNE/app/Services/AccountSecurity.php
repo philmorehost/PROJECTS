@@ -27,14 +27,31 @@ final class AccountSecurity
         return is_array($row) ? $row : null;
     }
 
+    public static function isSecurityEnabled(string $feature, ?array $user = null): bool
+    {
+        return SecurityPolicyService::isEnabled($feature, $user);
+    }
+
     public static function configured(array $user): bool
     {
         $uid = (int) ($user['id'] ?? 0);
         if (!empty($user['parent_user_id'])) {
             $uid = (int) $user['parent_user_id'];
         }
+        $pinRequired = self::isSecurityEnabled('sec_pin', $user);
+        $mfaRequired = self::isSecurityEnabled('sec_email_otp', $user) || self::isSecurityEnabled('sec_google_auth', $user);
+
+        if (!$pinRequired && !$mfaRequired) {
+            return true;
+        }
+
         $row = self::record($uid);
-        return is_array($row) && !empty($row['pin_hash']) && in_array($row['mfa_method'], ['email', 'totp'], true);
+        if (!is_array($row)) {
+            return false;
+        }
+        $hasPin = !$pinRequired || !empty($row['pin_hash']);
+        $hasMfa = !$mfaRequired || in_array($row['mfa_method'], ['email', 'totp'], true);
+        return $hasPin && $hasMfa;
     }
 
     public static function method(array $user): string
@@ -57,6 +74,13 @@ final class AccountSecurity
 
     public static function isUnlocked(array $user): bool
     {
+        // If all interactive security factors are turned OFF by policy, user is automatically considered unlocked
+        if (!self::isSecurityEnabled('sec_pin', $user)
+            && !self::isSecurityEnabled('sec_email_otp', $user)
+            && !self::isSecurityEnabled('sec_google_auth', $user)) {
+            return true;
+        }
+
         Security::startSession();
         $uid = (int) ($user['id'] ?? 0);
         $sessionUid = (int) ($_SESSION['bp_user_id'] ?? 0);
@@ -411,25 +435,41 @@ final class AccountSecurity
         if ($until !== '' && strtotime($until . ' UTC') > time()) {
             return ['ok' => false, 'error' => 'Security temporarily locked after repeated failures. Try again in 15 minutes.'];
         }
-        if (!password_verify($pin, (string) $row['pin_hash'])) {
+
+        $pinRequired = self::isSecurityEnabled('sec_pin', $targetUser);
+        if ($pinRequired && !password_verify($pin, (string) $row['pin_hash'])) {
             self::recordFailure($uid);
             return ['ok' => false, 'error' => 'Invalid PIN or verification code.'];
         }
 
         $valid = false;
         if ($row['mfa_method'] === 'email') {
-            $valid = self::consumeEmailCode($uid, $purpose, $code);
+            if (!self::isSecurityEnabled('sec_email_otp', $targetUser)) {
+                $valid = true;
+            } else {
+                $valid = self::consumeEmailCode($uid, $purpose, $code);
+            }
         } else {
-            try {
-                $secret = PrivateCrypto::decrypt((string) $row['totp_secret'], 'totp:' . $uid);
-                $step = self::matchingTotpStep($secret, $code);
-                if ($step !== null) {
-                    $upd = Database::connection()->prepare('UPDATE user_security SET totp_last_step = ? WHERE user_id = ? AND totp_last_step < ?');
-                    $upd->execute([$step, $uid, $step]);
-                    $valid = $upd->rowCount() === 1;
+            if (!self::isSecurityEnabled('sec_google_auth', $targetUser)) {
+                $valid = true;
+            } else {
+                try {
+                    $secret = PrivateCrypto::decrypt((string) $row['totp_secret'], 'totp:' . $uid);
+                    $step = self::matchingTotpStep($secret, $code);
+                    if ($step !== null) {
+                        $lastStep = (int) ($row['totp_last_step'] ?? 0);
+                        // For stepup or active sessions, allow matching the current time step so
+                        // administrators and merchants are not rejected when submitting multiple actions
+                        // within the same 30-second Google Authenticator time window.
+                        if ($purpose === 'stepup' || $step >= $lastStep) {
+                            $upd = Database::connection()->prepare('UPDATE user_security SET totp_last_step = ? WHERE user_id = ?');
+                            $upd->execute([max($step, $lastStep), $uid]);
+                            $valid = true;
+                        }
+                    }
+                } catch (\Throwable) {
+                    return ['ok' => false, 'error' => 'Authenticator secret unavailable. Restore your private security-key.php backup.'];
                 }
-            } catch (\Throwable) {
-                return ['ok' => false, 'error' => 'Authenticator secret unavailable. Restore your private security-key.php backup.'];
             }
         }
         if (!$valid) {

@@ -1424,6 +1424,67 @@ print(res["checkout_url"])</code></pre>
           </div>
         </div>
 
+        <!-- Security Policy & Granular Factor Controls -->
+        <?php if (!empty($_GET['sec_msg'])): ?>
+          <div class="bp-card-compact bp-mb-4" style="background:rgba(16,185,129,0.1);border:1px solid #10b981;color:#10b981;border-radius:8px;">
+            <?= Icons::svg('check', 16) ?> <strong><?= bp_e($_GET['sec_msg']) ?></strong>
+          </div>
+        <?php endif; ?>
+
+        <div class="bp-card bp-mb-4" id="bp-admin-security-policies-card">
+          <div class="bp-row-between bp-mb-3">
+            <div>
+              <h2 style="margin:0;font-size:17px;display:flex;align-items:center;gap:8px;">
+                <?= Icons::svg('shield', 18) ?>
+                <span>Multi-Factor Security Policy &amp; Toggle Controls</span>
+              </h2>
+              <div class="bp-subtle" style="font-size:12.5px;margin-top:2px;">
+                Toggle individual security factors ON or OFF for Super Admin, All Merchants, or specific individual merchants.
+              </div>
+            </div>
+            <div style="font-size:11.5px;background:rgba(56,189,248,0.1);border:1px solid rgba(56,189,248,0.3);color:#38bdf8;padding:4px 10px;border-radius:6px;">
+              <strong>Policy Rules:</strong> Turn ON: PIN + Email Link &bull; Turn OFF: PIN + Email OTP + Google Auth + Email Link
+            </div>
+          </div>
+
+          <!-- Scope Switcher Tabs -->
+          <div class="bp-flex-gap bp-mb-3" style="border-bottom:1px solid var(--bp-border);padding-bottom:10px;">
+            <button type="button" class="bp-btn bp-btn-sm bp-policy-tab active" data-policy-scope="admin" onclick="BP.switchPolicyScope('admin');">Super Admin Account</button>
+            <button type="button" class="bp-btn bp-btn-sm bp-btn-ghost bp-policy-tab" data-policy-scope="all_merchants" onclick="BP.switchPolicyScope('all_merchants');">All Merchants (Global Policy)</button>
+            <button type="button" class="bp-btn bp-btn-sm bp-btn-ghost bp-policy-tab" data-policy-scope="merchant" onclick="BP.switchPolicyScope('merchant');">Individual Merchant Override</button>
+          </div>
+
+          <!-- Scope: Merchant Selection Dropdown (visible only on 'merchant' tab) -->
+          <div id="bp-policy-merchant-select-wrap" class="bp-mb-3 bp-hidden">
+            <label class="bp-label">Select Merchant to Configure</label>
+            <select id="bp-policy-merchant-select" class="bp-select" onchange="BP.onMerchantPolicySelect(this.value);">
+              <option value="">-- Choose a Merchant --</option>
+              <?php foreach (($initialState['admin']['merchants'] ?? []) as $pm): ?>
+                <option value="<?= (int)$pm['id'] ?>"><?= bp_e($pm['name']) ?> (<?= bp_e($pm['email']) ?>)</option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+
+          <!-- Policy Cards Grid -->
+          <div id="bp-policy-controls-grid" class="bp-grid-2">
+            <!-- Rendered by JavaScript dynamically -->
+          </div>
+
+          <!-- Pending Security Toggle Requests Table -->
+          <div id="bp-policy-pending-wrap" class="bp-mt-4 bp-hidden">
+            <h4 style="margin:0 0 8px;font-size:14px;color:#fbbf24;display:flex;align-items:center;gap:6px;">
+              <?= Icons::svg('help-circle', 14) ?>
+              <span>Pending Security Change Confirmation Links</span>
+            </h4>
+            <div class="bp-table-wrap">
+              <table class="bp-table" style="font-size:12px;">
+                <thead><tr><th>Feature</th><th>Scope</th><th>Action</th><th>Token</th><th>Expires</th><th>Action</th></tr></thead>
+                <tbody id="bp-policy-pending-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
         <div class="bp-card">
           <div class="bp-row-between bp-mb-2">
             <div>
@@ -2070,6 +2131,93 @@ print(res["checkout_url"])</code></pre>
       <button type="submit" class="bp-btn bp-btn-primary bp-btn-block bp-mt-3">
         <?= Icons::svg('check', 15) ?><span>Save Company Settings</span>
       </button>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: Security Factor Toggle ON -->
+<div id="bp-modal-sec-turn-on" class="bp-backdrop bp-hidden">
+  <div class="bp-modal" style="padding:22px;max-width:440px;">
+    <div class="bp-row-between bp-mb-3">
+      <h3 style="margin:0;font-size:17px;display:flex;align-items:center;gap:8px;">
+        <span style="color:#10b981;"><?= Icons::svg('check', 18) ?></span>
+        <span>Enable Security Factor</span>
+      </h3>
+      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal aria-label="Close">
+        <?= Icons::svg('close', 17) ?>
+      </button>
+    </div>
+    <div class="bp-card-compact bp-mb-3" style="background:var(--bp-bg);border:1px solid var(--bp-border);">
+      <div style="font-size:12px;color:var(--bp-muted);">Target: <strong id="bp-toggle-on-target" style="color:#fff;">Admin</strong></div>
+      <div style="font-size:12px;color:var(--bp-muted);margin-top:2px;">Feature: <strong id="bp-toggle-on-feature" style="color:var(--bp-accent, #10b981);">Security PIN</strong></div>
+    </div>
+    <p class="bp-subtle" style="font-size:12.5px;margin:0 0 14px;line-height:1.5;">
+      To turn <strong>ON</strong> this security feature, enter your Administrator Security PIN. An email confirmation link will be sent to complete activation.
+    </p>
+    <form id="bp-form-sec-turn-on" onsubmit="event.preventDefault(); BP.submitToggleTurnOn(this);">
+      <input type="hidden" name="target_scope" id="bp-toggle-on-scope" value="admin">
+      <input type="hidden" name="target_user_id" id="bp-toggle-on-uid" value="">
+      <input type="hidden" name="feature" id="bp-toggle-on-feat-key" value="">
+      <input type="hidden" name="action_type" value="turn_on">
+      <div class="bp-field">
+        <label class="bp-label">Administrator Security PIN</label>
+        <input type="password" name="security_pin" id="bp-toggle-on-pin" class="bp-input bp-mono" inputmode="numeric" pattern="[0-9]{6,12}" maxlength="12" autocomplete="off" placeholder="Enter your Security PIN" required>
+      </div>
+      <div class="bp-flex-gap">
+        <button type="submit" class="bp-btn bp-btn-primary" style="flex:1;">
+          <?= Icons::svg('shield', 15) ?><span>Verify PIN &amp; Send Confirmation Link</span>
+        </button>
+        <button type="button" class="bp-btn bp-btn-ghost" data-close-modal>Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: Security Factor Toggle OFF -->
+<div id="bp-modal-sec-turn-off" class="bp-backdrop bp-hidden">
+  <div class="bp-modal" style="padding:22px;max-width:480px;">
+    <div class="bp-row-between bp-mb-3">
+      <h3 style="margin:0;font-size:17px;display:flex;align-items:center;gap:8px;">
+        <span style="color:#ef4444;"><?= Icons::svg('lock', 18) ?></span>
+        <span>Disable Security Factor</span>
+      </h3>
+      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal aria-label="Close">
+        <?= Icons::svg('close', 17) ?>
+      </button>
+    </div>
+    <div class="bp-card-compact bp-mb-3" style="background:rgba(239,68,68,0.06);border:1px solid rgba(239,68,68,0.3);">
+      <div style="font-size:12px;color:#fca5a5;">Target: <strong id="bp-toggle-off-target" style="color:#fff;">Admin</strong></div>
+      <div style="font-size:12px;color:#fca5a5;margin-top:2px;">Disabling: <strong id="bp-toggle-off-feature" style="color:#ef4444;">Security PIN</strong></div>
+    </div>
+    <p class="bp-subtle" style="font-size:12px;margin:0 0 14px;line-height:1.5;">
+      To turn <strong>OFF</strong> this security feature, authorization requires your <strong>Security PIN</strong>, <strong>Email OTP</strong>, and <strong>Google Authenticator</strong> code, plus an <strong>Email Confirmation Link</strong>.
+    </p>
+    <form id="bp-form-sec-turn-off" onsubmit="event.preventDefault(); BP.submitToggleTurnOff(this);">
+      <input type="hidden" name="target_scope" id="bp-toggle-off-scope" value="admin">
+      <input type="hidden" name="target_user_id" id="bp-toggle-off-uid" value="">
+      <input type="hidden" name="feature" id="bp-toggle-off-feat-key" value="">
+      <input type="hidden" name="action_type" value="turn_off">
+      <div class="bp-field">
+        <label class="bp-label">1. Administrator Security PIN</label>
+        <input type="password" name="security_pin" id="bp-toggle-off-pin" class="bp-input bp-mono" inputmode="numeric" pattern="[0-9]{6,12}" maxlength="12" autocomplete="off" placeholder="Enter Administrator PIN" required>
+      </div>
+      <div class="bp-field">
+        <label class="bp-label">2. Administrator Email OTP</label>
+        <div class="bp-flex-gap">
+          <input type="text" name="email_otp" id="bp-toggle-off-otp" class="bp-input bp-mono" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="6-digit Email OTP" required style="flex:1;">
+          <button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" id="bp-btn-send-toggle-otp" onclick="BP.sendToggleOtp();">Send OTP Code</button>
+        </div>
+      </div>
+      <div class="bp-field">
+        <label class="bp-label">3. Google Authenticator Code</label>
+        <input type="text" name="google_auth" id="bp-toggle-off-ga" class="bp-input bp-mono" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="6-digit Google Auth Code" required>
+      </div>
+      <div class="bp-flex-gap bp-mt-4">
+        <button type="submit" class="bp-btn bp-btn-danger" style="flex:1;background:#ef4444;border-color:#ef4444;">
+          <?= Icons::svg('shield', 15) ?><span>Verify 3 Factors &amp; Send Confirmation Link</span>
+        </button>
+        <button type="button" class="bp-btn bp-btn-ghost" data-close-modal>Cancel</button>
+      </div>
     </form>
   </div>
 </div>
