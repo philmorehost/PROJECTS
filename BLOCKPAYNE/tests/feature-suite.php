@@ -479,6 +479,91 @@ $check('Dashboard Settings displays merchant real-time exchange rate and dynamic
     str_contains($freshDashHtml, 'bp-btn-reset-merchant-markup')
 );
 
+// ─── Test 21: Multi-Company Sub-Accounts with Separate KYC and Transaction Percentage Cut ───
+$companyCtrl = new \App\Http\Controllers\CompanyController();
+
+// 1. Create a company sub-account under merchant
+$mMaster = $pdo->query("SELECT * FROM users WHERE id = {$m2Id}")->fetch();
+$createRes = $companyCtrl->createCompany($mMaster, [
+    'company_name'       => 'Apex Logistics Global Ltd',
+    'email'              => 'billing@apex-logistics-sub.com',
+    'parent_cut_percent' => '5.0',
+    'parent_cut_mode'    => 'balance_credit',
+]);
+$check('Master merchant creates company sub-account successfully', ($createRes['ok'] ?? false) === true);
+
+$subCompanyId = (int) ($createRes['company']['id'] ?? 0);
+$subUserRow = $pdo->query("SELECT * FROM users WHERE id = {$subCompanyId}")->fetch();
+$check('Sub-account has parent_user_id set to master merchant', (int)($subUserRow['parent_user_id'] ?? 0) === (int)$m2Id);
+$check('Sub-account parent cut percent is set to 5.0%', (float)($subUserRow['parent_cut_percent'] ?? 0.0) === 5.0);
+
+// 2. Direct login is strictly blocked for the sub-account
+$loginRes = (new \App\Http\Controllers\AuthController())->login([
+    'email'    => 'billing@apex-logistics-sub.com',
+    'password' => 'somePassword123!',
+]);
+$check('Direct login is blocked for sub-account', $loginRes['ok'] === false && str_contains($loginRes['error'] ?? '', 'Sub-accounts cannot log in directly'));
+
+// 3. Sub-account company requires separate KYC/KYB
+\App\Support\Settings::set('kyc_enabled', '1');
+$check('Sub-account starts with not_submitted KYC status', \App\Services\KycService::status($subCompanyId) === 'not_submitted');
+$check('Sub-account gateway is not ready without approved KYC', \App\Services\AccountSecurity::gatewayReady($subUserRow) === false);
+
+// 4. Admin approves sub-account company KYC
+$pdo->prepare("INSERT INTO merchant_kyc (user_id, entity_type, legal_name, registration_number, document_type, document_file, selfie_file, status, submitted_at, reviewed_at)
+    VALUES (?, 'company', 'Apex Logistics Global Ltd', 'RC-998877', 'incorporation', 'sub_doc.bin', 'sub_selfie.bin', 'approved', ?, ?)")
+    ->execute([$subCompanyId, bp_now(), bp_now()]);
+$freshSubUser = $pdo->query("SELECT * FROM users WHERE id = {$subCompanyId}")->fetch();
+$check('Sub-account company KYC is approved', \App\Services\KycService::status($subCompanyId) === 'approved');
+$check('Sub-account gateway is ready after KYC approval', \App\Services\AccountSecurity::gatewayReady($freshSubUser) === true);
+
+// 5. Transaction settlement: percentage cut (5%) is processed to the main account
+$subInvoiceId = 'INV-SUB-' . bin2hex(random_bytes(6));
+$pdo->prepare("INSERT INTO invoices (user_id, invoice_id, fiat_amount, fiat_currency, crypto_amount, currency, deposit_address, status, manual_review, created_at)
+    VALUES (?, ?, 100.00, 'USD', 0.00150000, 'BTC', 'bc1qsubtestaddress0001', 'pending', ?, ?)")
+    ->execute([$subCompanyId, $subInvoiceId, \App\Support\Database::boolVal(false, $pdo), bp_now()]);
+
+// Record master initial balance
+$mBalBefore = (float) $pdo->query("SELECT balance FROM merchant_balances WHERE user_id = {$m2Id} AND currency = 'USD'")->fetchColumn();
+
+// Confirm the sub-account invoice
+$gwCtrl = new \App\Http\Controllers\GatewayController();
+$fakeTx = hash('sha256', 'tx-' . $subInvoiceId);
+$settled = $gwCtrl->markInvoiceConfirmed($subInvoiceId, '0.00150000', 2, $fakeTx, 'bc1qsubtestaddress0001');
+$check('Sub-account invoice confirmed successfully', $settled === true);
+
+// Verify master balance was credited with the 5% cut ($5.00 on $100)
+$mBalAfter = (float) $pdo->query("SELECT balance FROM merchant_balances WHERE user_id = {$m2Id} AND currency = 'USD'")->fetchColumn();
+$check('Main account received 5.0% revenue cut ($5.00)', abs(($mBalAfter - $mBalBefore) - 5.00) < 0.01);
+
+// Verify audit transaction logged for main account
+$cutTx = $pdo->query("SELECT * FROM transactions WHERE user_id = {$m2Id} AND type = 'subaccount_cut_credit' AND tx_hash = '{$subInvoiceId}'")->fetch();
+$check('Main account has auditable subaccount_cut_credit transaction log', is_array($cutTx) && (float)$cutTx['amount'] === 5.00);
+
+// Verify sub-account has auditable parent_cut_debit transaction log
+$subCutTx = $pdo->query("SELECT * FROM transactions WHERE user_id = {$subCompanyId} AND type = 'parent_cut_debit' AND tx_hash = '{$subInvoiceId}'")->fetch();
+$check('Sub-account has auditable parent_cut_debit transaction log', is_array($subCutTx) && (float)$subCutTx['amount'] === 5.00);
+
+// Verify invoice recorded parent cut
+$invRow = $pdo->query("SELECT parent_cut_percent, parent_cut_amount FROM invoices WHERE invoice_id = '{$subInvoiceId}'")->fetch();
+$check('Invoice persisted parent_cut_percent and parent_cut_amount', (float)$invRow['parent_cut_percent'] === 5.0 && (float)$invRow['parent_cut_amount'] === 5.00);
+
+// 6. Context switching
+$switchRes = $companyCtrl->switchCompany($mMaster, $subCompanyId);
+$check('Master merchant switches context to sub-account company', ($switchRes['ok'] ?? false) === true);
+
+$switchBackRes = $companyCtrl->switchCompany($mMaster, 0);
+$check('Master merchant switches context back to primary master account', ($switchBackRes['ok'] ?? false) === true && ($switchBackRes['switched_to'] ?? '') === 'master');
+
+// 7. Verify dashboard contains Companies & Branches tab and UI
+$dashUpdatedHtml = file_get_contents(dirname(__DIR__) . '/resources/views/dashboard.php');
+$check('Dashboard includes Companies & Branches tab and modal components',
+    str_contains($dashUpdatedHtml, 'data-spa-tab="companies"') &&
+    str_contains($dashUpdatedHtml, 'data-spa-panel="companies"') &&
+    str_contains($dashUpdatedHtml, 'bp-modal-new-company') &&
+    str_contains($dashUpdatedHtml, 'bp-modal-edit-company')
+);
+
 $failures = 0;
 foreach ($checks as [$label, $ok]) {
     if (!$ok) $failures++;

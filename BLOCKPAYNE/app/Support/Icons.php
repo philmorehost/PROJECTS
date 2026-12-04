@@ -49,6 +49,7 @@ final class Icons
             'help-circle' => '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
             'chevron-down' => '<polyline points="6 9 12 15 18 9"/>',
             'chevron-up'   => '<polyline points="18 15 12 9 6 15"/>',
+            'briefcase'    => '<rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
             default    => '<circle cx="12" cy="12" r="9"/>',
         };
 

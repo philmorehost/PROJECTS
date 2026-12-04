@@ -2185,6 +2185,67 @@
       });
     };
 
+    BP.createCompany = function (form) {
+      const companyName = (form.querySelector('[name="company_name"]') || {}).value || '';
+      const email = (form.querySelector('[name="email"]') || {}).value || '';
+      const cutPercent = (form.querySelector('[name="parent_cut_percent"]') || {}).value || '0.00';
+      const cutMode = (form.querySelector('[name="parent_cut_mode"]') || {}).value || 'balance_credit';
+      runAction('company.create', {
+        company_name: companyName,
+        email: email,
+        parent_cut_percent: cutPercent,
+        parent_cut_mode: cutMode
+      }, function (res) {
+        if (res && res.ok) {
+          closeModals();
+          window.location.reload();
+        }
+      });
+    };
+
+    BP.updateCompany = function (form) {
+      const companyId = (form.querySelector('[name="company_id"]') || {}).value || 0;
+      const companyName = (form.querySelector('[name="company_name"]') || {}).value || '';
+      const cutPercent = (form.querySelector('[name="parent_cut_percent"]') || {}).value || '0.00';
+      const cutMode = (form.querySelector('[name="parent_cut_mode"]') || {}).value || 'balance_credit';
+      runAction('company.update', {
+        company_id: companyId,
+        company_name: companyName,
+        parent_cut_percent: cutPercent,
+        parent_cut_mode: cutMode
+      }, function (res) {
+        if (res && res.ok) {
+          closeModals();
+          window.location.reload();
+        }
+      });
+    };
+
+    BP.openEditCompanyModal = function (companyData) {
+      if (!companyData) return;
+      const modal = document.getElementById('bp-modal-edit-company');
+      const idInput = document.getElementById('bp-edit-company-id');
+      const nameInput = document.getElementById('bp-edit-company-name');
+      const cutInput = document.getElementById('bp-edit-company-cut');
+      const modeInput = document.getElementById('bp-edit-company-mode');
+
+      if (idInput) idInput.value = companyData.id;
+      if (nameInput) nameInput.value = companyData.company_name || companyData.name || '';
+      if (cutInput) cutInput.value = companyData.parent_cut_percent || '0.00';
+      if (modeInput) modeInput.value = companyData.parent_cut_mode || 'balance_credit';
+
+      if (modal) modal.classList.remove('bp-hidden');
+    };
+
+    BP.switchCompany = function (companyId) {
+      window.location.href = url('dashboard?switch_company=' + encodeURIComponent(companyId));
+    };
+
+    BP.toggleCompanyDropdown = function () {
+      const menu = document.getElementById('bp-company-dropdown-menu');
+      if (menu) menu.classList.toggle('bp-hidden');
+    };
+
     /* ─────────────── Command Palette (Ctrl+K / Cmd+K) ─────────────── */
     const cmdBackdrop = document.getElementById('bp-cmd-palette');
     const cmdInput = document.getElementById('bp-cmd-input');
@@ -2202,6 +2263,7 @@
         { label: 'Go to Payment Links', hint: 'Tab', run: function () { setTab('links'); } },
         { label: 'Top Up Prefund Credit (Payhub / Crypto)', hint: 'Tab', run: function () { setTab('prefund'); } },
         { label: 'API Keys & Webhooks', hint: 'Tab', run: function () { setTab('api'); } },
+        { label: 'Go to Companies & Branches', hint: 'Tab', run: function () { setTab('companies'); } },
         { label: 'Reveal Live Merchant API Key', hint: 'Secure', run: function () { setTab('api'); runAction('profile.credentials', {}, showCredentials); } },
         { label: 'Account & Alert Settings', hint: 'Tab', run: function () { setTab('settings'); } }
       ];

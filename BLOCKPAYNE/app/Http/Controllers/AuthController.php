@@ -35,10 +35,29 @@ final class AuthController
             $stmt->execute([$uid]);
             $user = $stmt->fetch();
             if (!is_array($user) || !in_array(($user['status'] ?? ''), ['active', 'pending_deletion'], true)) {
-                unset($_SESSION['bp_user_id']);
+                unset($_SESSION['bp_user_id'], $_SESSION['bp_active_sub_id']);
                 AccountSecurity::clearUnlock();
                 return null;
             }
+
+            // If an active company (sub-account) is selected in session, switch active user context
+            $subId = (int) ($_SESSION['bp_active_sub_id'] ?? 0);
+            if ($subId > 0 && $subId !== $uid && empty($user['parent_user_id'])) {
+                $subStmt = $pdo->prepare('SELECT * FROM users WHERE id = ? AND parent_user_id = ? LIMIT 1');
+                $subStmt->execute([$subId, $uid]);
+                $subUser = $subStmt->fetch();
+                if (is_array($subUser) && in_array(($subUser['status'] ?? ''), ['active', 'pending_deletion'], true)) {
+                    if (empty($subUser['api_key']) && AccountSecurity::gatewayReady($subUser)) {
+                        AccountSecurity::activateCredentials($subUser);
+                        $subStmt->execute([$subId, $uid]);
+                        $subUser = $subStmt->fetch() ?: $subUser;
+                    }
+                    return $subUser;
+                } else {
+                    unset($_SESSION['bp_active_sub_id']);
+                }
+            }
+
             if (empty($user['api_key']) && AccountSecurity::gatewayReady($user)) {
                 AccountSecurity::activateCredentials($user);
                 $stmt->execute([$uid]);
@@ -75,6 +94,13 @@ final class AuthController
         if (!is_array($user)) {
             BruteForceProtection::recordFailedLogin($email);
             return ['ok' => false, 'error' => 'Invalid email or password.'];
+        }
+
+        if (!empty($user['parent_user_id'])) {
+            return [
+                'ok' => false,
+                'error' => 'Sub-accounts cannot log in directly. Please sign in with your primary master account.',
+            ];
         }
 
         if ($user['status'] === 'locked') {
@@ -353,6 +379,11 @@ final class AuthController
             'status'                     => (string) ($user['status'] ?? 'active'),
             'enable_login_notifications' => !empty($user['enable_login_notifications']),
             'exchange_markup_percent'    => number_format((float) ($user['exchange_markup_percent'] ?? 0.0), 2, '.', ''),
+            'parent_user_id'             => !empty($user['parent_user_id']) ? (int) $user['parent_user_id'] : null,
+            'is_subaccount'              => !empty($user['parent_user_id']),
+            'company_name'               => (string) ($user['company_name'] ?? $user['name'] ?? ''),
+            'parent_cut_percent'         => number_format((float) ($user['parent_cut_percent'] ?? 0.0), 2, '.', ''),
+            'parent_cut_mode'            => (string) ($user['parent_cut_mode'] ?? 'balance_credit'),
             // Never leak live credentials in ordinary dashboard state or documentation HTML.
             'has_api_key'                => !empty($user['api_key']),
             'callback_url'               => (string) ($user['callback_url'] ?? ''),

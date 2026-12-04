@@ -173,6 +173,7 @@ final class DashboardManager
             ],
             'referral'        => \App\Services\ReferralService::summary($userId),
             'referrals'       => \App\Services\ReferralService::summary($userId),
+            'companies'       => $isAdmin ? ['ok' => true, 'companies' => []] : (new \App\Http\Controllers\CompanyController())->listCompanies($freshUser),
             'pending_deletion'=> (($freshUser['status'] ?? '') === 'pending_deletion'),
             'deletion_requested_at' => (string) ($freshUser['deletion_requested_at'] ?? ''),
         ];
@@ -247,6 +248,11 @@ final class DashboardManager
             'account.request_delete'        => self::requestAccountDeletion($user, $payload),
             'account.revoke_delete'         => self::revokeAccountDeletion($user),
             'referral.convert_credit'       => \App\Services\ReferralService::convertRewardToCredit((int) $user['id']),
+
+            // Multi-Company Sub-Accounts
+            'company.create'                => (new \App\Http\Controllers\CompanyController())->createCompany($user, $payload),
+            'company.update'                => (new \App\Http\Controllers\CompanyController())->updateCompany($user, $payload),
+            'company.switch'                => (new \App\Http\Controllers\CompanyController())->switchCompany($user, (int) ($payload['company_id'] ?? 0)),
 
             // Admin actions
             'admin.credit_merchant' => $pf->adminAdjustBalance($user, $payload),

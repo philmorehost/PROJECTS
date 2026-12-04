@@ -40,6 +40,39 @@ ob_start();
           <span>Deletion Pending</span>
         </span>
       <?php else: ?>
+        <?php $compList = $initialState['companies']['companies'] ?? []; ?>
+        <?php if (!$isAdmin && (!empty($compList) || !empty($initialState['user']['parent_user_id']))): ?>
+          <div class="bp-company-dropdown" style="position:relative;display:inline-block;">
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" id="bp-btn-company-dropdown" onclick="BP.toggleCompanyDropdown()" title="Switch Company / Branch Context">
+              <?= Icons::svg('briefcase', 14) ?>
+              <span><?= bp_e($initialState['user']['name']) ?></span>
+              <span class="bp-badge <?= !empty($initialState['user']['parent_user_id']) ? 'bp-badge-info' : 'bp-badge-neutral' ?>" style="font-size:10px;padding:1px 5px;">
+                <?= !empty($initialState['user']['parent_user_id']) ? 'Sub-Account' : 'Master' ?>
+              </span>
+              <?= Icons::svg('chevron-down', 11) ?>
+            </button>
+            <div id="bp-company-dropdown-menu" class="bp-card bp-hidden" style="position:absolute;top:100%;left:0;min-width:260px;z-index:999;margin-top:6px;padding:8px;box-shadow:0 10px 25px rgba(0,0,0,0.4);">
+              <div class="bp-subtle" style="font-size:11px;padding:4px 8px;font-weight:600;text-transform:uppercase;">Companies &amp; Branches</div>
+              <a href="<?= bp_e(bp_url('dashboard?switch_company=0')) ?>" class="bp-row-between" style="padding:7px 8px;border-radius:4px;display:flex;text-decoration:none;color:var(--bp-text);font-size:12.5px;<?= empty($initialState['user']['parent_user_id']) ? 'background:rgba(255,255,255,0.06);font-weight:600;' : '' ?>">
+                <span><?= bp_e($initialState['companies']['master_account']['name'] ?? 'Primary Master Account') ?></span>
+                <span class="bp-badge bp-badge-neutral" style="font-size:9.5px;padding:1px 5px;">Master</span>
+              </a>
+              <?php foreach ($compList as $c): ?>
+                <a href="<?= bp_e(bp_url('dashboard?switch_company=' . $c['id'])) ?>" class="bp-row-between" style="padding:7px 8px;border-radius:4px;display:flex;text-decoration:none;color:var(--bp-text);font-size:12.5px;<?= ((int)($initialState['user']['id']) === (int)$c['id']) ? 'background:rgba(59,130,246,0.12);color:#38bdf8;font-weight:600;' : '' ?>">
+                  <span><?= bp_e($c['name']) ?></span>
+                  <span class="bp-badge <?= $c['kyc_approved'] ? 'bp-badge-success' : 'bp-badge-warn' ?>" style="font-size:9.5px;padding:1px 5px;">
+                    <?= $c['kyc_approved'] ? 'Verified' : 'KYC Needed' ?>
+                  </span>
+                </a>
+              <?php endforeach; ?>
+              <hr style="border:none;border-top:1px solid var(--bp-border);margin:6px 0;">
+              <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="width:100%;justify-content:center;font-size:11.5px;" data-spa-tab="companies">
+                <?= Icons::svg('plus', 12) ?><span>Manage / Add Company</span>
+              </button>
+            </div>
+          </div>
+        <?php endif; ?>
+
         <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-open-cmd title="Command Palette (Ctrl+K)">
           <?= Icons::svg('search', 15) ?>
           <span class="bp-hide-xs">Search</span>
@@ -117,6 +150,9 @@ ob_start();
       <button type="button" class="bp-nav-item" data-spa-tab="referral">
         <?= Icons::svg('gift', 18) ?><span>Refer &amp; Earn ($5)</span>
       </button>
+      <button type="button" class="bp-nav-item" data-spa-tab="companies">
+        <?= Icons::svg('briefcase', 18) ?><span>Companies &amp; Branches</span>
+      </button>
       <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-nav-item">
         <?= Icons::svg('book', 18) ?><span>API Documentation</span>
       </a>
@@ -181,6 +217,21 @@ ob_start();
       </div>
     </div>
   <?php else: ?>
+
+    <?php if (!empty($initialState['user']['parent_user_id'])): ?>
+      <div class="bp-subaccount-banner bp-row-between bp-mb-4" style="background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.25);border-radius:8px;padding:12px 16px;">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <span class="bp-badge bp-badge-info" style="font-size:11px;padding:3px 8px;">Sub-Account Company</span>
+          <div>
+            <div style="font-size:13.5px;font-weight:600;">Viewing: <?= bp_e($initialState['user']['name']) ?> (Sub-account of <?= bp_e($initialState['companies']['master_account']['name'] ?? 'Primary Master Account') ?>)</div>
+            <div class="bp-subtle" style="font-size:11.5px;margin-top:2px;">Revenue Cut to Main: <strong><?= bp_e($initialState['user']['parent_cut_percent']) ?>%</strong> &middot; Settlement: <strong><?= bp_e(str_replace('_', ' ', $initialState['user']['parent_cut_mode'])) ?></strong></div>
+          </div>
+        </div>
+        <a href="<?= bp_e(bp_url('dashboard?switch_company=0')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm">
+          <?= Icons::svg('chevron-up', 12) ?><span>Switch to Master Account</span>
+        </a>
+      </div>
+    <?php endif; ?>
 
     <!-- 1. OVERVIEW PANEL -->
     <section data-spa-panel="overview">
@@ -948,6 +999,146 @@ print(res["checkout_url"])</code></pre>
                     <td class="bp-mono" style="color:#10b981;font-weight:700;">+$<?= bp_e((string)$rf['reward_amount']) ?></td>
                     <td><span class="bp-badge <?= $rf['status'] === 'converted' ? 'bp-badge-info' : 'bp-badge-success' ?>"><?= bp_e(ucfirst((string)$rf['status'])) ?></span></td>
                     <td class="bp-subtle" style="font-size:12px;"><?= bp_e((string)$rf['created_at']) ?></td>
+                  </tr>
+                <?php endforeach; ?>
+              <?php endif; ?>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- COMPANIES & BRANCHES PANEL (Multi-Company Sub-Accounts) -->
+    <section data-spa-panel="companies" class="bp-hidden">
+      <div class="bp-row-between bp-mb-4">
+        <div>
+          <h1 style="margin:0 0 6px;font-size:21px;">Companies &amp; Branches</h1>
+          <p class="bp-subtle" style="font-size:13px;margin:0;">
+            Manage separate companies under your master account with isolated wallets, invoices, and separate KYC/KYB. Set automatic revenue share cuts credited to your main balance.
+          </p>
+        </div>
+        <?php if (empty($initialState['user']['parent_user_id'])): ?>
+          <button type="button" class="bp-btn bp-btn-primary" data-open-modal="bp-modal-new-company">
+            <?= Icons::svg('plus', 16) ?><span>New Company</span>
+          </button>
+        <?php else: ?>
+          <a href="<?= bp_e(bp_url('dashboard?switch_company=0')) ?>" class="bp-btn bp-btn-secondary">
+            <?= Icons::svg('chevron-up', 14) ?><span>Return to Master Account</span>
+          </a>
+        <?php endif; ?>
+      </div>
+
+      <!-- KPI Summary Cards -->
+      <div class="bp-grid-4 bp-mb-4">
+        <div class="bp-card-compact">
+          <div class="bp-subtle" style="font-size:12px;">Active Sub-Accounts</div>
+          <div class="bp-kpi-val"><?= (int) ($initialState['companies']['kpis']['total_companies'] ?? 0) ?></div>
+        </div>
+        <div class="bp-card-compact">
+          <div class="bp-subtle" style="font-size:12px;">Sub-Account Volume</div>
+          <div class="bp-kpi-val" style="color:var(--bp-text);">$<?= bp_e($initialState['companies']['kpis']['total_volume_usd'] ?? '0.00') ?></div>
+        </div>
+        <div class="bp-card-compact">
+          <div class="bp-subtle" style="font-size:12px;">Revenue Cuts Credited</div>
+          <div class="bp-kpi-val" style="color:var(--bp-accent);">$<?= bp_e($initialState['companies']['kpis']['total_cuts_earned'] ?? '0.00') ?></div>
+        </div>
+        <div class="bp-card-compact">
+          <div class="bp-subtle" style="font-size:12px;">Master Login Authority</div>
+          <div style="font-size:13px;font-weight:600;margin-top:6px;">
+            <span class="bp-badge bp-badge-success">Sole Login Account</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Master Company Card -->
+      <div class="bp-card bp-mb-4" style="border-left:4px solid var(--bp-accent);">
+        <div class="bp-row-between">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <h3 style="margin:0;font-size:16px;"><?= bp_e($initialState['companies']['master_account']['name'] ?? $initialState['user']['name']) ?></h3>
+              <span class="bp-badge bp-badge-neutral" style="font-size:10px;padding:2px 6px;">Primary Master Account</span>
+            </div>
+            <div class="bp-subtle" style="font-size:12px;margin-top:4px;">
+              Master Email: <strong><?= bp_e($initialState['companies']['master_account']['email'] ?? $initialState['user']['email']) ?></strong> &middot; Direct Login Authority
+            </div>
+          </div>
+          <?php if (!empty($initialState['user']['parent_user_id'])): ?>
+            <a href="<?= bp_e(bp_url('dashboard?switch_company=0')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm">
+              <?= Icons::svg('corner-up-left', 13) ?><span>Switch to Master</span>
+            </a>
+          <?php else: ?>
+            <span class="bp-badge bp-badge-success" style="font-size:11px;padding:3px 8px;">Active Context</span>
+          <?php endif; ?>
+        </div>
+      </div>
+
+      <!-- Companies List Table -->
+      <div class="bp-card">
+        <div class="bp-row-between bp-mb-3">
+          <h2 style="margin:0;font-size:16px;">Registered Sub-Account Companies</h2>
+          <span class="bp-subtle" style="font-size:12px;">Each company requires separate KYC/KYB before live checkouts</span>
+        </div>
+        <div class="bp-table-wrap">
+          <table class="bp-table">
+            <thead>
+              <tr>
+                <th>Company Name</th>
+                <th>Contact Email</th>
+                <th>KYC / KYB Status</th>
+                <th>Cut to Main</th>
+                <th>Settlement</th>
+                <th>Total Volume</th>
+                <th>Cuts Paid</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php $subComps = $initialState['companies']['companies'] ?? []; ?>
+              <?php if (empty($subComps)): ?>
+                <tr>
+                  <td colspan="8" class="bp-muted" style="text-align:center;padding:28px;">
+                    No company sub-accounts created yet. Click <strong>+ New Company</strong> to create your first sub-account with an automatic revenue cut.
+                  </td>
+                </tr>
+              <?php else: ?>
+                <?php foreach ($subComps as $sc): ?>
+                  <tr>
+                    <td>
+                      <strong><?= bp_e($sc['company_name']) ?></strong>
+                      <?php if ($sc['is_current']): ?>
+                        <span class="bp-badge bp-badge-info" style="font-size:9.5px;margin-left:6px;">Viewing</span>
+                      <?php endif; ?>
+                    </td>
+                    <td class="bp-mono" style="font-size:12px;"><?= bp_e($sc['email']) ?></td>
+                    <td>
+                      <?php if ($sc['kyc_approved']): ?>
+                        <span class="bp-badge bp-badge-success" style="font-size:11px;padding:2px 7px;">Approved</span>
+                      <?php elseif ($sc['kyc_status'] === 'pending'): ?>
+                        <span class="bp-badge bp-badge-warn" style="font-size:11px;padding:2px 7px;">Under Review</span>
+                      <?php else: ?>
+                        <span class="bp-badge bp-badge-neutral" style="font-size:11px;padding:2px 7px;">Needs KYC/KYB</span>
+                      <?php endif; ?>
+                    </td>
+                    <td>
+                      <strong style="color:var(--bp-accent);"><?= bp_e($sc['parent_cut_percent']) ?>%</strong>
+                    </td>
+                    <td style="font-size:12px;text-transform:capitalize;"><?= bp_e(str_replace('_', ' ', $sc['parent_cut_mode'])) ?></td>
+                    <td>$<?= bp_e($sc['total_volume_usd']) ?></td>
+                    <td style="color:var(--bp-accent);">$<?= bp_e($sc['total_cuts_paid_usd']) ?></td>
+                    <td>
+                      <div class="bp-flex-gap" style="gap:6px;">
+                        <?php if ($sc['is_current']): ?>
+                          <span class="bp-badge bp-badge-neutral" style="font-size:11px;padding:3px 7px;">Active</span>
+                        <?php else: ?>
+                          <a href="<?= bp_e(bp_url('dashboard?switch_company=' . $sc['id'])) ?>" class="bp-btn bp-btn-secondary bp-btn-sm" style="font-size:11.5px;padding:3px 8px;">
+                            Switch
+                          </a>
+                        <?php endif; ?>
+                        <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:11.5px;padding:3px 8px;" onclick="BP.openEditCompanyModal(<?= htmlspecialchars(json_encode($sc), ENT_QUOTES, 'UTF-8') ?>)">
+                          Edit Cut
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 <?php endforeach; ?>
               <?php endif; ?>
@@ -1781,6 +1972,94 @@ print(res["checkout_url"])</code></pre>
   </div>
 </div>
 <?php endif; ?>
+
+<!-- MODAL: + New Company Sub-Account -->
+<div id="bp-modal-new-company" class="bp-backdrop bp-hidden">
+  <div class="bp-modal" style="padding:22px;max-width:540px;">
+    <div class="bp-row-between bp-mb-4">
+      <h3 style="margin:0;font-size:18px;">Create New Company Sub-Account</h3>
+      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal aria-label="Close">
+        <?= Icons::svg('close', 17) ?>
+      </button>
+    </div>
+    <form id="bp-form-new-company" onsubmit="event.preventDefault(); BP.createCompany(this);">
+      <div class="bp-field">
+        <label class="bp-label">Company Legal / Trading Name</label>
+        <input type="text" name="company_name" class="bp-input" placeholder="e.g. Acme Logistics Ltd" required minlength="2" maxlength="100">
+      </div>
+      <div class="bp-field">
+        <label class="bp-label">Company Contact Email (Unique)</label>
+        <input type="email" name="email" class="bp-input" placeholder="e.g. billing@acme-logistics.com" required>
+        <p class="bp-subtle" style="font-size:11.5px;margin:4px 0 0;">
+          Used for company notifications and invoice reports. Direct login is disabled; access is maintained solely through your primary master account.
+        </p>
+      </div>
+      <div class="bp-grid-2">
+        <div class="bp-field">
+          <label class="bp-label">Revenue Cut to Main Account (%)</label>
+          <input type="number" step="0.1" min="0" max="50" name="parent_cut_percent" class="bp-input" value="5.0" placeholder="5.00">
+          <p class="bp-subtle" style="font-size:11.5px;margin:4px 0 0;">
+            Percentage (0%–50%) automatically credited to your master balance on each confirmed customer transaction.
+          </p>
+        </div>
+        <div class="bp-field">
+          <label class="bp-label">Settlement Mode</label>
+          <select name="parent_cut_mode" class="bp-input">
+            <option value="balance_credit">Instant Balance Credit</option>
+            <option value="payout_ledger">Consolidated Revenue Ledger</option>
+          </select>
+          <p class="bp-subtle" style="font-size:11.5px;margin:4px 0 0;">
+            Instant credit deposits USD revenue straight into your primary prefund balance.
+          </p>
+        </div>
+      </div>
+      <div class="bp-card-compact bp-mb-4" style="background:rgba(59,130,246,0.06);border:1px solid rgba(59,130,246,0.2);">
+        <div style="font-size:12px;color:var(--bp-text);line-height:1.5;">
+          <strong>Separate KYC/KYB Requirement:</strong> Each company created is an independent entity. Once created, switch into the company to submit its business registration and director documents for administrator KYC/KYB approval.
+        </div>
+      </div>
+      <button type="submit" class="bp-btn bp-btn-primary bp-btn-block">
+        <?= Icons::svg('plus', 15) ?><span>Create Company Sub-Account</span>
+      </button>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: Edit Company Cut & Settings -->
+<div id="bp-modal-edit-company" class="bp-backdrop bp-hidden">
+  <div class="bp-modal" style="padding:22px;max-width:480px;">
+    <div class="bp-row-between bp-mb-4">
+      <h3 style="margin:0;font-size:18px;">Configure Company Revenue Cut</h3>
+      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal aria-label="Close">
+        <?= Icons::svg('close', 17) ?>
+      </button>
+    </div>
+    <form id="bp-form-edit-company" onsubmit="event.preventDefault(); BP.updateCompany(this);">
+      <input type="hidden" name="company_id" id="bp-edit-company-id">
+      <div class="bp-field">
+        <label class="bp-label">Company Name</label>
+        <input type="text" name="company_name" id="bp-edit-company-name" class="bp-input" required minlength="2" maxlength="100">
+      </div>
+      <div class="bp-field">
+        <label class="bp-label">Percentage Cut to Main Account (%)</label>
+        <input type="number" step="0.1" min="0" max="50" name="parent_cut_percent" id="bp-edit-company-cut" class="bp-input" required>
+        <p class="bp-subtle" style="font-size:12px;margin:5px 0 0;">
+          Configured percentage (0% to 50%) credited to your primary master balance on every future customer transaction.
+        </p>
+      </div>
+      <div class="bp-field">
+        <label class="bp-label">Settlement Mode</label>
+        <select name="parent_cut_mode" id="bp-edit-company-mode" class="bp-input">
+          <option value="balance_credit">Instant Balance Credit</option>
+          <option value="payout_ledger">Consolidated Revenue Ledger</option>
+        </select>
+      </div>
+      <button type="submit" class="bp-btn bp-btn-primary bp-btn-block bp-mt-3">
+        <?= Icons::svg('check', 15) ?><span>Save Company Settings</span>
+      </button>
+    </form>
+  </div>
+</div>
 
 <!-- MODAL: Command Palette (Ctrl+K) -->
 <div id="bp-cmd-palette" class="bp-backdrop bp-hidden">

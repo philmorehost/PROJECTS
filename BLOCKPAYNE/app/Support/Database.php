@@ -278,6 +278,12 @@ final class Database
                 $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code VARCHAR(32) NULL');
                 $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_id BIGINT NULL');
                 $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS exchange_markup_percent DECIMAL(5,2) DEFAULT 0.00');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS parent_user_id BIGINT NULL');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS company_name VARCHAR(255) NULL');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS parent_cut_percent DECIMAL(5,2) DEFAULT 0.00');
+                $conn->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS parent_cut_mode VARCHAR(30) DEFAULT 'balance_credit'");
+                $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS parent_cut_percent DECIMAL(5,2) DEFAULT 0.00');
+                $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS parent_cut_amount DECIMAL(18,8) DEFAULT 0.00');
                 $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS deletion_requested_at TIMESTAMP NULL');
                 try {
                     $conn->exec('ALTER TABLE users DROP CONSTRAINT IF EXISTS users_status_check');
@@ -318,6 +324,24 @@ final class Database
                 }
                 if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'exchange_markup_percent'")->fetch()) {
                     $conn->exec('ALTER TABLE `users` ADD COLUMN `exchange_markup_percent` DECIMAL(5,2) DEFAULT 0.00 AFTER `referred_by_id`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'parent_user_id'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `parent_user_id` BIGINT UNSIGNED NULL AFTER `referred_by_id`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'company_name'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `company_name` VARCHAR(255) NULL AFTER `name`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'parent_cut_percent'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `parent_cut_percent` DECIMAL(5,2) DEFAULT 0.00 AFTER `exchange_markup_percent`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'parent_cut_mode'")->fetch()) {
+                    $conn->exec("ALTER TABLE `users` ADD COLUMN `parent_cut_mode` VARCHAR(30) DEFAULT 'balance_credit' AFTER `parent_cut_percent`");
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `invoices` LIKE 'parent_cut_percent'")->fetch()) {
+                    $conn->exec('ALTER TABLE `invoices` ADD COLUMN `parent_cut_percent` DECIMAL(5,2) DEFAULT 0.00 AFTER `fee_deducted`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `invoices` LIKE 'parent_cut_amount'")->fetch()) {
+                    $conn->exec('ALTER TABLE `invoices` ADD COLUMN `parent_cut_amount` DECIMAL(18,8) DEFAULT 0.00 AFTER `parent_cut_percent`');
                 }
                 if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'deletion_requested_at'")->fetch()) {
                     $conn->exec('ALTER TABLE `users` ADD COLUMN `deletion_requested_at` TIMESTAMP NULL AFTER `referred_by_id`');
@@ -377,6 +401,10 @@ final class Database
                 referral_code VARCHAR(32) NULL,
                 referred_by_id BIGINT NULL,
                 exchange_markup_percent DECIMAL(5,2) DEFAULT 0.00,
+                parent_user_id BIGINT NULL,
+                company_name VARCHAR(255) NULL,
+                parent_cut_percent DECIMAL(5,2) DEFAULT 0.00,
+                parent_cut_mode VARCHAR(30) DEFAULT 'balance_credit',
                 deletion_requested_at TIMESTAMP NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -403,7 +431,7 @@ final class Database
             "CREATE TABLE IF NOT EXISTS transactions (
                 id BIGSERIAL PRIMARY KEY,
                 user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                type VARCHAR(30) NOT NULL CHECK (type IN ('prefund_deposit', 'fee_debit', 'withdrawal')),
+                type VARCHAR(40) NOT NULL,
                 amount DECIMAL(18,8) NOT NULL,
                 currency VARCHAR(20) NOT NULL,
                 tx_hash VARCHAR(191) NULL,
@@ -432,6 +460,8 @@ final class Database
                 tx_hash VARCHAR(191) NULL,
                 is_prefund BOOLEAN DEFAULT FALSE,
                 fee_deducted BOOLEAN DEFAULT FALSE,
+                parent_cut_percent DECIMAL(5,2) DEFAULT 0.00,
+                parent_cut_amount DECIMAL(18,8) DEFAULT 0.00,
                 status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'detected', 'confirmed', 'expired')),
                 confirmations INT DEFAULT 0,
                 callback_url TEXT NULL,
