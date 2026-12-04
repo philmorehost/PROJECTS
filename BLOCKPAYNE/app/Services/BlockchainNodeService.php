@@ -160,15 +160,17 @@ final class BlockchainNodeService
 
     /**
      * Convert a fiat amount (USD, NGN, EUR, GBP) into exact 8-decimal crypto amount.
+     * When $customMarkup is specified (e.g. merchant pay-in / pay-out), uses global market rate + merchant's 0%-1% markup.
+     * Otherwise, uses the platform configured exchange rate and admin markup.
      */
-    public function fiatToCrypto(float $fiatAmount, string $fiatCurrency, string $coinSymbol, bool $allowNetwork = true): string
+    public function fiatToCrypto(float $fiatAmount, string $fiatCurrency, string $coinSymbol, bool $allowNetwork = true, ?float $customMarkup = null): string
     {
-        $usdAmount = $this->toUsd($fiatAmount, $fiatCurrency);
+        $usdAmount = $this->toUsd($fiatAmount, $fiatCurrency, $customMarkup);
         $rates = $this->getUsdRates($allowNetwork);
         $coin = strtoupper(trim($coinSymbol));
         $coinPriceUsd = $rates[$coin] ?? self::FALLBACK_USD_RATES[$coin] ?? 1.0;
 
-        $markup = $this->getMarkupPercent();
+        $markup = $customMarkup !== null ? max(0.0, min(1.0, $customMarkup)) : $this->getMarkupPercent();
         if ($markup > 0.0) {
             // Apply markup buffer so merchant receives full amount even with price volatility
             $coinPriceUsd = $coinPriceUsd * (1.0 - ($markup / 100.0));
@@ -322,11 +324,21 @@ final class BlockchainNodeService
 
     /**
      * Get effective USD/NGN exchange rate:
+     * - If $customMarkup is provided (merchant transaction): uses the live global rate with the merchant's 0%-1% markup.
      * - If admin manually input an amount: uses that manual amount.
      * - If admin did not manually input an amount: uses global rate with markup set by admin!
      */
-    public function getEffectiveUsdNgnRate(bool $allowNetwork = true): float
+    public function getEffectiveUsdNgnRate(bool $allowNetwork = true, ?float $customMarkup = null): float
     {
+        if ($customMarkup !== null) {
+            $globalRate = $this->getLiveGlobalUsdNgnRate($allowNetwork);
+            $m = max(0.0, min(1.0, $customMarkup));
+            if ($m > 0.0) {
+                return round($globalRate * (1.0 + ($m / 100.0)), 2);
+            }
+            return round($globalRate, 2);
+        }
+
         if ($this->isUsdNgnManual()) {
             return max(1.0, Settings::float('usd_ngn_rate', 1600.0));
         }
@@ -342,9 +354,9 @@ final class BlockchainNodeService
     /**
      * Get live automated USD/NGN market exchange rate with fallback.
      */
-    public function getLiveUsdNgnRate(bool $allowNetwork = true): float
+    public function getLiveUsdNgnRate(bool $allowNetwork = true, ?float $customMarkup = null): float
     {
-        return $this->getEffectiveUsdNgnRate($allowNetwork);
+        return $this->getEffectiveUsdNgnRate($allowNetwork, $customMarkup);
     }
 
     /**
@@ -352,11 +364,11 @@ final class BlockchainNodeService
      *
      * @return array{base_rate:float,effective_rate:float,is_manual:bool,manual_rate:?float,markup_percent:float}
      */
-    public function getUsdNgnRateDetails(bool $allowNetwork = true): array
+    public function getUsdNgnRateDetails(bool $allowNetwork = true, ?float $customMarkup = null): array
     {
-        $isManual = $this->isUsdNgnManual();
+        $isManual = ($customMarkup === null) && $this->isUsdNgnManual();
         $globalRate = $this->getLiveGlobalUsdNgnRate($allowNetwork);
-        $markup = $this->getMarkupPercent();
+        $markup = $customMarkup !== null ? max(0.0, min(1.0, $customMarkup)) : $this->getMarkupPercent();
         $manualRate = $isManual ? Settings::float('usd_ngn_rate', 1600.0) : null;
         $effectiveRate = $isManual ? $manualRate : round($globalRate * (1.0 + ($markup / 100.0)), 2);
 
@@ -369,14 +381,14 @@ final class BlockchainNodeService
         ];
     }
 
-    public function toUsd(float $amount, string $fiatCurrency): float
+    public function toUsd(float $amount, string $fiatCurrency, ?float $customMarkup = null): float
     {
         $cur = strtoupper(trim($fiatCurrency));
         if ($cur === 'USD' || $cur === '') {
             return $amount;
         }
         if ($cur === 'NGN') {
-            $ngnRate = $this->getEffectiveUsdNgnRate(true);
+            $ngnRate = $this->getEffectiveUsdNgnRate(true, $customMarkup);
             return $amount / $ngnRate;
         }
         if ($cur === 'EUR') {

@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `callback_url` TEXT NULL,
   `referral_code` VARCHAR(32) NULL,
   `referred_by_id` BIGINT NULL,
+  `exchange_markup_percent` DECIMAL(5,2) DEFAULT 0.00,
   `deletion_requested_at` TIMESTAMP NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
