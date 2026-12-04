@@ -86,6 +86,52 @@ include '../includes/dashboard-head.php';
                 <?php endif; ?>
             </div>
 
+            <?php if (isset($error_msg) && $error_msg !== ''): ?>
+                <div class="mb-6 p-4 bg-red-50 text-red-700 rounded-2xl border border-red-100 font-medium flex items-center gap-3">
+                    <i data-lucide="alert-triangle" class="w-5 h-5 text-red-600 shrink-0"></i>
+                    <span><?php echo htmlspecialchars($error_msg, ENT_QUOTES, 'UTF-8'); ?></span>
+                </div>
+            <?php endif; ?>
+            <?php if (isset($success_msg) && $success_msg !== ''): ?>
+                <div class="mb-6 p-4 bg-emerald-50 text-emerald-700 rounded-2xl border border-emerald-100 font-medium flex items-center gap-3">
+                    <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-600 shrink-0"></i>
+                    <span><?php echo htmlspecialchars($success_msg, ENT_QUOTES, 'UTF-8'); ?></span>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($user['parent_id'] === null): ?>
+                <?php
+                $mainSubCount = 0;
+                try { $cntStmt = $db->prepare("SELECT COUNT(*) FROM users WHERE parent_id = ? AND COALESCE(is_deleted,0)=0 AND COALESCE(is_suspended,0)=0"); $cntStmt->execute([(int)$user['id']]); $mainSubCount = (int)$cntStmt->fetchColumn(); } catch (\Throwable $e) {}
+                ?>
+                <?php if ($mainSubCount > 0): ?>
+                    <div class="mb-6 p-4 bg-indigo-50 text-indigo-800 rounded-2xl border border-indigo-100 flex gap-3 items-start">
+                        <i data-lucide="info" class="w-5 h-5 text-indigo-600 shrink-0 mt-0.5"></i>
+                        <div class="text-sm leading-relaxed">
+                            <p class="font-bold">Sub-accounts use your main login</p>
+                            <p class="text-indigo-700/80 mt-1">Your businesses share one login: <strong><?php echo htmlspecialchars($user['email'], ENT_QUOTES, 'UTF-8'); ?></strong>. Sub-accounts cannot sign in directly — after logging in as the main account, switch to any business from the account switcher (top bar) or the cards below. Security PIN &amp; 2FA for each business remain independent and can be configured after switching.</p>
+                        </div>
+                    </div>
+                <?php else: ?>
+                    <div class="mb-6 p-4 bg-slate-50 text-slate-600 rounded-2xl border border-slate-200 flex gap-3 items-start">
+                        <i data-lucide="shield" class="w-5 h-5 text-slate-400 shrink-0 mt-0.5"></i>
+                        <p class="text-xs leading-relaxed">Create additional businesses here. Each sub-account will be accessible only after logging in with your main account (<strong><?php echo htmlspecialchars($user['email'], ENT_QUOTES, 'UTF-8'); ?></strong>) — sub-accounts do not have separate logins.</p>
+                    </div>
+                <?php endif; ?>
+            <?php else: ?>
+                <div class="mb-6 p-4 bg-amber-50 text-amber-800 rounded-2xl border border-amber-200 flex gap-3 items-start">
+                    <i data-lucide="arrow-right-left" class="w-5 h-5 text-amber-600 shrink-0 mt-0.5"></i>
+                    <div class="text-sm leading-relaxed">
+                        <p class="font-bold">You are viewing a sub-account</p>
+                        <?php
+                        $mainEmailForSub = '';
+                        try { $mStmt = $db->prepare("SELECT email FROM users WHERE id = ? LIMIT 1"); $mStmt->execute([(int)$user['parent_id']]); $mRow = $mStmt->fetch(PDO::FETCH_ASSOC); if ($mRow) $mainEmailForSub = (string)$mRow['email']; } catch (\Throwable $e) {}
+                        ?>
+                        <p class="text-amber-700 mt-1">This business is managed via your main account<?php echo $mainEmailForSub !== '' ? ' (<strong>' . htmlspecialchars($mainEmailForSub, ENT_QUOTES, 'UTF-8') . '</strong>)' : ''; ?>. Next time, log in with your main account and switch here from the account switcher.</p>
+                    </div>
+                </div>
+            <?php endif; ?>
+
             <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 <?php foreach ($otherAccounts as $acc): ?>
                     <div class="bg-white p-8 rounded-[2rem] border border-slate-200 shadow-sm hover:border-indigo-600 transition-all group">
@@ -110,6 +156,7 @@ include '../includes/dashboard-head.php';
                             <input type="hidden" name="sub_id" value="<?php echo $acc['id']; ?>">
                             <button type="submit" class="w-full py-3 bg-slate-50 text-slate-600 font-bold rounded-xl hover:bg-indigo-600 hover:text-white transition-all text-sm">Switch to Account</button>
                         </form>
+                        <p class="text-[11px] text-slate-400 text-center mt-3">Access after logging in with your main account — direct sub-account login is disabled.</p>
                     </div>
                 <?php endforeach; ?>
                 <?php if (empty($otherAccounts) && $user['parent_id'] !== null): ?>
