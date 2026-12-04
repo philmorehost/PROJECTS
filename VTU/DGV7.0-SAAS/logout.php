@@ -16,7 +16,9 @@ require_once __DIR__ . '/func/bc-secure-session.php';
         }
     }
     unset($_SESSION["user_session"], $_SESSION['bc_web_session_token'], $_SESSION['bc_web_session_touch_ts']);
-    unset($_SESSION["reset-security-detail"]);
+    unset($_SESSION["reset-security-detail"], $_SESSION['_security_answer_hash'], $_SESSION['bc_security_quest_verified_vid'], $_SESSION['bc_security_quest_verified_user']);
+    setcookie("security_answer", "", time() - 3600, "/");
+    setcookie("security_answer", "", time() - 3600, "/web/");
     header("Location: /web/Login.php");
     exit();
 ?>

@@ -5,9 +5,14 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         
     require_once __DIR__.'/../func/bc-admin-wallet-adjustment.php';
     bc_admin_wallet_handle('admin',$get_logged_admin_details);
+    bc_admin_wallet_prepare();
+    if (!headers_sent()) {
+        header('Cache-Control: no-store');
+    }
+    $prefill_share_user = trim(strip_tags((string)($_GET['searchq'] ?? $_GET['user'] ?? $_GET['username'] ?? '')));
 ?>
 <?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
-bc_adm_head("Share Fund | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin"));
+bc_adm_head("Share Fund | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin", "keep_session" => true));
 ?>
 <style data-pkx="page-redesign">
 /* Modern fintech redesign layer (2026-11) */
@@ -47,7 +52,7 @@ bc_adm_head("Share Fund | " . ($get_all_super_admin_site_details["site_title"]),
                             <label class="form-label small fw-bold text-muted text-uppercase mb-2">Recipient Username</label>
                             <div class="input-group input-group-lg">
                                 <span class="input-group-text bg-light border-0"><i class="bi bi-person text-primary"></i></span>
-                                <input id="share-fund-user" name="user" onkeyup="adminConfirmUser();" type="text" placeholder="e.g. smartuser1" class="form-control bg-light border-0 py-3 rounded-end-3" required/>
+                                <input id="share-fund-user" name="user" value="<?php echo htmlspecialchars($prefill_share_user, ENT_QUOTES, 'UTF-8'); ?>" oninput="adminConfirmUser();" onchange="adminConfirmUser();" type="text" placeholder="e.g. smartuser1" class="form-control bg-light border-0 py-3 rounded-end-3" required/>
                             </div>
                             <div class="mt-3">
                                 <div id="user-status-container" class="p-3 bg-light rounded-3 text-center border border-dashed">
@@ -87,7 +92,7 @@ bc_adm_head("Share Fund | " . ($get_all_super_admin_site_details["site_title"]),
                                 <label class="form-label small fw-bold text-muted text-uppercase mb-2">Amount (₦)</label>
                                 <div class="input-group input-group-lg">
                                     <span class="input-group-text bg-light border-0 fw-bold text-primary">₦</span>
-                                    <input id="share-fund-amount" name="amount" onkeyup="adminConfirmUser();" type="number" step="any" min="1" placeholder="0.00" class="form-control bg-light border-0 py-3 rounded-end-3" required/>
+                                    <input id="share-fund-amount" name="amount" type="number" step="any" min="1" placeholder="0.00" class="form-control bg-light border-0 py-3 rounded-end-3" required/>
                                 </div>
                             </div>
                         </div>
@@ -115,7 +120,7 @@ bc_adm_head("Share Fund | " . ($get_all_super_admin_site_details["site_title"]),
                             <div class="form-text text-center mt-2 small">Enter your authenticator code, or request an email code. Required with your PIN for every credit, debit and refund.</div>
                         </div>
 
-                        <button id="proceedBtn" name="share-fund" type="submit" class="btn btn-primary btn-lg w-100 rounded-4 py-3 fw-bold shadow-sm mb-3" style="pointer-events: none; opacity:0.6;">
+                        <button id="proceedBtn" name="share-fund" type="submit" class="btn btn-primary btn-lg w-100 rounded-4 py-3 fw-bold shadow-sm mb-3">
                             <i class="bi bi-check2-circle me-2"></i>CONFIRM & PROCESS
                         </button>
 
@@ -131,5 +136,13 @@ bc_adm_head("Share Fund | " . ($get_all_super_admin_site_details["site_title"]),
 
 
 
-<script src="../asset/bc-admin-wallet.js"></script>
+<script>
+(function(){
+    var u = document.getElementById('share-fund-user');
+    if (u && u.value.trim() !== '' && typeof window.adminConfirmUser === 'function') {
+        window.adminConfirmUser();
+    }
+})();
+</script>
+<script src="../asset/bc-admin-wallet.js" defer></script>
 <?php bc_adm_foot(array("area" => "admin")); ?>

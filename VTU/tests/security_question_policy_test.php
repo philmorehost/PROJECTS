@@ -15,6 +15,13 @@ foreach(['SAAS','NON-SAAS'] as $ed){$base=__DIR__.'/../DGV7.0-'.$ed.'/';
  qs(strpos($settings,'bc_demo_edits_allowed(')!==false,'demo mode guard replies with JSON for AJAX form');
  qs(strpos(file_get_contents($base.'func/bc-stepup.php'),"\$context==='security_question_policy'")!==false,'policy changes always require second factor');
  $web=file_get_contents($base.'web/SecurityQuest.php');qs(substr_count($web,'bc_csrf_field()')===substr_count($web,'<form '),'CSRF all question forms');
+ qs(strpos($web,'$_COOKIE["security_answer"] = $db_ans;')!==false && strpos($web,'bc_set_security_answer_session($db_ans)')!==false,'SecurityQuest populates cookie and session before onboarding redirect');
+ qs(strpos($web,'if ($sq_verified && !isset($_SESSION["reset-security-detail"]))')!==false && strpos($web,'session_write_close()')!==false,'SecurityQuest immediately redirects verified users to dashboard');
+ qs(strpos($web,'bc_verify_password(')!==false,'SecurityQuest reset supports modern hashed passwords');
+ $plate=file_get_contents($base.'func/bc-plate-app.php');
+ qs(strpos($plate,'.pk-quickdock[hidden]')!==false && strpos($plate,'if (BLOCKED_FILES[fileOf(window.location.href)]) return;')!==false,'Security gate pages hide quick dock and disable SPA interception');
+ $onb=file_get_contents($base.'func/bc-onboarding.php');
+ qs(strpos($onb,'bc_security_quest_verified_user')!==false,'onboarding checks session verification in addition to cookie');
 }
 foreach(['DG7-Android/app/src/main/java/com/datagifting/app','JIKABIZ-Android/app/src/main/java/com/jikabiz/app','MZEEVTU-Android/app/src/main/java/com/mzeevtu'] as $package){
  $app=file_get_contents(__DIR__.'/../ANDROID - iOS/'.$package.'/ui/security/LockActivity.kt');

@@ -6,13 +6,16 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     if($_SERVER["REQUEST_METHOD"]==="POST")bc_validate_csrf();
         
     if(isset($_POST["set-answer"])){
-        $quest = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["quest"])));
-        $answer = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["answer"]))));
+        $quest = trim(strip_tags((string)($_POST["quest"] ?? '')));
+        $answer = trim(strip_tags(strtolower((string)($_POST["answer"] ?? ''))));
         if(!empty($quest) && is_numeric($quest) && !empty($answer)){
             if((strlen($answer) >= 3) && (strlen($answer) <= 20)){
-                if(empty(trim($get_logged_user_details["security_quest"])) || empty(trim($get_logged_user_details["security_answer"])) || (strlen($get_logged_user_details["security_answer"]) < 3) || (strlen($get_logged_user_details["security_answer"]) > 20)){
+                $cur_quest = trim((string)($get_logged_user_details["security_quest"] ?? ''));
+                $cur_ans = trim((string)($get_logged_user_details["security_answer"] ?? ''));
+                if(empty($cur_quest) || empty($cur_ans) || (strlen($cur_ans) < 3) || (strlen($cur_ans) > 20)){
                     alterUser($get_logged_user_details["username"], "security_quest", $quest);
                     alterUser($get_logged_user_details["username"], "security_answer", $answer);
+                    unset($_SESSION['_security_answer_hash'], $_SESSION['bc_security_quest_verified_vid'], $_SESSION['bc_security_quest_verified_user']);
                     //Security Details Sets Successfully, Proceed To Answer Security Questions
                     $json_response_array = array("desc" => "Security Details Sets Successfully, Proceed To Answer Security Questions");
                     $json_response_encode = json_encode($json_response_array,true);
@@ -34,18 +37,32 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $json_response_decode = json_decode($json_response_encode,true);
         $_SESSION["product_purchase_response"] = $json_response_decode["desc"];
         header("Location: ".$_SERVER["REQUEST_URI"]);
+        exit();
     }
 
     if(isset($_POST["submit-answer"])){
-        $answer = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["answer"]))));
+        $answer = trim(strip_tags(strtolower((string)($_POST["answer"] ?? ''))));
+        $db_ans = trim(strtolower((string)($get_logged_user_details["security_answer"] ?? '')));
         if(!empty($answer)){
             if((strlen($answer) >= 3) && (strlen($answer) <= 20)){
-                if($answer == $get_logged_user_details["security_answer"]){
-                    setcookie("security_answer", $answer, time() + (6 * 60 * 60));
+                if($db_ans !== '' && hash_equals($db_ans, $answer)){
+                    setcookie("security_answer", $db_ans, time() + (6 * 60 * 60), "/");
+                    $_COOKIE["security_answer"] = $db_ans;
+                    if (function_exists('bc_set_security_answer_session')) {
+                        bc_set_security_answer_session($db_ans);
+                    }
+                    $_SESSION['bc_security_quest_verified_vid'] = (int)$get_logged_user_details["vendor_id"];
+                    $_SESSION['bc_security_quest_verified_user'] = (string)$get_logged_user_details["username"];
                     $_SESSION["product_purchase_response"] = "Hurray!!! Security Verification Successful";
                     $next_url = function_exists('bc_web_next_onboarding_url')
                         ? bc_web_next_onboarding_url($connection_server, $get_logged_user_details, (int)$get_logged_user_details["vendor_id"])
                         : '/web/Dashboard.php';
+                    if (!$next_url || stripos($next_url, 'SecurityQuest.php') !== false) {
+                        $next_url = '/web/Dashboard.php';
+                    }
+                    if (session_status() === PHP_SESSION_ACTIVE) {
+                        @session_write_close();
+                    }
                     header("Location: " . $next_url);
                     exit();
                 }else{
@@ -66,20 +83,26 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $json_response_decode = json_decode($json_response_encode,true);
         $_SESSION["product_purchase_response"] = $json_response_decode["desc"];
         header("Location: ".$_SERVER["REQUEST_URI"]);
+        exit();
     }
 
     if(isset($_POST["reset-answer"])){
-        $quest = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["quest"])));
-        $answer = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["answer"]))));
-        $pass = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["pass"])));
+        $quest = trim(strip_tags((string)($_POST["quest"] ?? '')));
+        $answer = trim(strip_tags(strtolower((string)($_POST["answer"] ?? ''))));
+        $pass = (string)($_POST["pass"] ?? '');
         if(!empty($quest) && is_numeric($quest) && !empty($answer)){
             if((strlen($answer) >= 3) && (strlen($answer) <= 20)){
-                $md5_pass = md5($pass);
-    			$check_user_password_details = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && username='".$get_logged_user_details["username"]."' && password='$md5_pass'");
-    			if(mysqli_num_rows($check_user_password_details) == 1){
+                $stored_pw = (string)($get_logged_user_details["password"] ?? '');
+                $pass_ok = function_exists('bc_verify_password')
+                    ? bc_verify_password($pass, $stored_pw)
+                    : ($stored_pw !== '' && hash_equals(strtolower($stored_pw), md5(trim(strip_tags($pass)))));
+    			if($pass_ok){
     			    alterUser($get_logged_user_details["username"], "security_quest", $quest);
                     alterUser($get_logged_user_details["username"], "security_answer", $answer);
-                    unset($_SESSION["reset-security-detail"]);
+                    unset($_SESSION["reset-security-detail"], $_SESSION['_security_answer_hash'], $_SESSION['bc_security_quest_verified_vid'], $_SESSION['bc_security_quest_verified_user']);
+                    setcookie("security_answer", "", time() - 3600, "/");
+                    setcookie("security_answer", "", time() - 3600, "/web/");
+                    unset($_COOKIE["security_answer"]);
                     //Security Details Resets Successfully
                     $json_response_array = array("desc" => "Security Details Resets Successfully");
                     $json_response_encode = json_encode($json_response_array,true);
@@ -101,16 +124,41 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $json_response_decode = json_decode($json_response_encode,true);
         $_SESSION["product_purchase_response"] = $json_response_decode["desc"];
         header("Location: ".$_SERVER["REQUEST_URI"]);
+        exit();
     }
 
     if(isset($_POST["reset-detail"])){
         $_SESSION["reset-security-detail"] = "reset";
         header("Location: ".$_SERVER["REQUEST_URI"]);
+        exit();
     }
 
     if(isset($_POST["cancel-reset"])){
         unset($_SESSION["reset-security-detail"]);
         header("Location: ".$_SERVER["REQUEST_URI"]);
+        exit();
+    }
+
+    $sq_db_ans = strtolower(trim((string)($get_logged_user_details["security_answer"] ?? '')));
+    $sq_cookie_ans = strtolower(trim((string)($_COOKIE["security_answer"] ?? '')));
+    $sq_sess_ok = !empty($_SESSION['bc_security_quest_verified_user'])
+        && (int)($_SESSION['bc_security_quest_verified_vid'] ?? 0) === (int)$get_logged_user_details["vendor_id"]
+        && (string)$_SESSION['bc_security_quest_verified_user'] === (string)$get_logged_user_details["username"]
+        && function_exists('bc_verify_security_answer') && $sq_db_ans !== '' && bc_verify_security_answer($sq_db_ans);
+    $sq_verified = $sq_db_ans !== '' && (($sq_cookie_ans !== '' && hash_equals($sq_db_ans, $sq_cookie_ans)) || $sq_sess_ok);
+
+    if ($sq_verified && !isset($_SESSION["reset-security-detail"])) {
+        $next_url = function_exists('bc_web_next_onboarding_url')
+            ? bc_web_next_onboarding_url($connection_server, $get_logged_user_details, (int)$get_logged_user_details["vendor_id"])
+            : '/web/Dashboard.php';
+        if (!$next_url || stripos($next_url, 'SecurityQuest.php') !== false) {
+            $next_url = '/web/Dashboard.php';
+        }
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_write_close();
+        }
+        header("Location: " . $next_url);
+        exit();
     }
 ?>
 <?php
@@ -133,9 +181,10 @@ bc_app_head("Security Question | " . ($get_all_site_details["site_title"]));
                     <p class="text-muted small">Please verify your identity to proceed to your dashboard.</p>
                 </div>
 
-                <?php if(!isset($_COOKIE["security_answer"]) || ($_COOKIE["security_answer"] !== $get_logged_user_details["security_answer"])){ ?>
+                <?php
+                if(!$sq_verified){ ?>
                     <?php if(!isset($_SESSION["reset-security-detail"])){ ?>
-                        <?php if(empty(trim($get_logged_user_details["security_quest"])) || empty(trim($get_logged_user_details["security_answer"])) || (strlen($get_logged_user_details["security_answer"]) < 3) || (strlen($get_logged_user_details["security_answer"]) > 20)){ ?>
+                        <?php if(empty(trim((string)($get_logged_user_details["security_quest"] ?? ''))) || empty($sq_db_ans) || (strlen($sq_db_ans) < 3) || (strlen($sq_db_ans) > 20)){ ?>
                         <form method="post" action=""><?php echo bc_csrf_field(); ?>
                             <div class="mb-3">
                                 <label class="form-label small fw-bold text-uppercase text-muted">Set Security Question</label>
@@ -159,12 +208,12 @@ bc_app_head("Security Question | " . ($get_all_site_details["site_title"]));
                         </form>
                         <?php } ?>
 
-                        <?php if(!empty(trim($get_logged_user_details["security_quest"])) && !empty(trim($get_logged_user_details["security_answer"])) && (strlen($get_logged_user_details["security_answer"]) >= 3) && (strlen($get_logged_user_details["security_answer"]) <= 20)){
-                            $get_security_quest = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_security_quests WHERE id='".$get_logged_user_details["security_quest"]."'"))
+                        <?php if(!empty(trim((string)($get_logged_user_details["security_quest"] ?? ''))) && !empty($sq_db_ans) && (strlen($sq_db_ans) >= 3) && (strlen($sq_db_ans) <= 20)){
+                            $get_security_quest = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_security_quests WHERE id='".mysqli_real_escape_string($connection_server, (string)$get_logged_user_details["security_quest"])."'"));
                         ?>
                         <div class="alert alert-light border-0 py-3 mb-4 text-center">
                             <h6 class="fw-bold text-primary mb-1">Question:</h6>
-                            <div class="fs-5 text-dark"><?php echo $get_security_quest["quest"]; ?></div>
+                            <div class="fs-5 text-dark"><?php echo htmlspecialchars((string)($get_security_quest["quest"] ?? "Security Question"), ENT_QUOTES, "UTF-8"); ?></div>
                         </div>
 
                         <form method="post" action=""><?php echo bc_csrf_field(); ?>
@@ -218,6 +267,9 @@ bc_app_head("Security Question | " . ($get_all_site_details["site_title"]));
                 <?php }else{ ?>
                     <div class="alert alert-info text-center">
                         <i class="bi bi-info-circle me-2"></i> Security question verified.
+                        <div class="mt-3">
+                            <a href="Dashboard.php" class="btn btn-primary fw-bold px-4">Proceed to Dashboard</a>
+                        </div>
                     </div>
                 <?php } ?>
             </div>

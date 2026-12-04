@@ -1016,13 +1016,13 @@ function addUserVirtualBank($reference, $bank_code, $bank_name, $account_number,
     $gateway_name = mysqli_real_escape_string($connection_server, trim(strip_tags($gateway_name)));
 
     if (empty($gateway_name)) {
-        // Auto-detect gateway if not provided
+        // Auto-detect gateway if not provided (check PayHub BEFORE WEMA/TITAN since PayHub VAs use Wema/Titan partner banks)
         $bn = strtoupper($bank_name);
         $an = strtoupper($account_name);
-        if (strpos($bn, 'WEMA') !== false || strpos($bn, 'VFD') !== false || strpos($bn, 'MONNIFY') !== false || strpos($bn, 'STERLING') !== false) $gateway_name = 'monnify';
-        elseif (strpos($bn, 'GLOBUS') !== false || strpos($bn, 'TITAN') !== false || strpos($bn, 'PAYVESSEL') !== false) $gateway_name = 'payvessel';
+        if (strcasecmp($bank_code, 'PayHub') === 0 || strpos($bn, 'PAYHUB') !== false || strpos($an, 'PAYHUB/') === 0) $gateway_name = 'payhub';
         elseif (strpos($bn, 'BEEWAVE') !== false || strpos($an, 'BEEWAVE') !== false) $gateway_name = 'beewave';
-        elseif (strcasecmp($bank_code, 'PayHub') === 0) $gateway_name = 'payhub';
+        elseif (strpos($bn, 'WEMA') !== false || strpos($bn, 'VFD') !== false || strpos($bn, 'MONNIFY') !== false || strpos($bn, 'STERLING') !== false) $gateway_name = 'monnify';
+        elseif (strpos($bn, 'GLOBUS') !== false || strpos($bn, 'TITAN') !== false || strpos($bn, 'PAYVESSEL') !== false) $gateway_name = 'payvessel';
     }
 
     if ($vid <= 0) $vid = resolveVendorID();
@@ -1105,11 +1105,12 @@ function addVendorVirtualBank($reference, $bank_code, $bank_name, $account_numbe
     $gateway_name = mysqli_real_escape_string($connection_server, trim(strip_tags($gateway_name)));
 
     if (empty($gateway_name)) {
-        // Auto-detect gateway if not provided
+        // Auto-detect gateway if not provided (check PayHub BEFORE WEMA/TITAN since PayHub VAs use Wema/Titan partner banks)
         $bn = strtoupper($bank_name);
-        if (strpos($bn, 'WEMA') !== false || strpos($bn, 'VFD') !== false || strpos($bn, 'MONNIFY') !== false || strpos($bn, 'STERLING') !== false) $gateway_name = 'monnify';
+        $an = strtoupper($account_name);
+        if (strcasecmp($bank_code, 'PayHub') === 0 || strpos($bn, 'PAYHUB') !== false || strpos($an, 'PAYHUB/') === 0) $gateway_name = 'payhub';
+        elseif (strpos($bn, 'WEMA') !== false || strpos($bn, 'VFD') !== false || strpos($bn, 'MONNIFY') !== false || strpos($bn, 'STERLING') !== false) $gateway_name = 'monnify';
         elseif (strpos($bn, 'GLOBUS') !== false || strpos($bn, 'TITAN') !== false || strpos($bn, 'PAYVESSEL') !== false) $gateway_name = 'payvessel';
-        elseif (strcasecmp($bank_code, 'PayHub') === 0) $gateway_name = 'payhub';
     }
 
     if ($vid <= 0) $vid = resolveVendorID();

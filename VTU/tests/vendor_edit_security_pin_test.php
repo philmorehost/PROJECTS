@@ -77,5 +77,11 @@ unset($_SESSION['bc_gauth_unlock']);
 $_SESSION['bc_gauth_unlock']['spadmin_settings'] = time() + 600;
 ve_chk(bc_gauth_unlocked_until('spadmin_vendor_edit') === 0, 'Behaviour: unlocking spadmin_settings does not bypass spadmin_vendor_edit gate');
 
+// 5. AccountSettings unlock non-AJAX PRG fallback + SPA auto-refresh contract
+ve_chk(strpos($unlock_saas, 'HTTP_X_REQUESTED_WITH') !== false && strpos($unlock_saas, "'reload'=>\$error===''") !== false, 'bc-action-settings-unlock.php separates AJAX JSON from non-AJAX PRG redirect on gauth-unlock');
+ve_chk(strpos($unlock_saas, 'data-bc-settings-unlock="1"') !== false && strpos($unlock_saas, 'data-bc-nolock="1"') !== false, 'unlock form marks data-bc-settings-unlock and data-bc-nolock');
+$wallet_js = file_get_contents('DGV7.0-SAAS/asset/bc-admin-wallet.js');
+ve_chk(strpos($wallet_js, '__pkAdmSpaMounting') !== false && strpos($wallet_js, '_unlocked') !== false && strpos($wallet_js, 'bcUnlockForm') !== false, 'bc-admin-wallet.js supports SPA re-binding, bcUnlockForm cleanup, and automatic unlock refresh');
+
 echo PHP_EOL . ($fail === 0 ? 'vendor_edit_security_pin: all checks passed' : "vendor_edit_security_pin: $fail FAILURES") . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

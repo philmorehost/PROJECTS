@@ -411,7 +411,7 @@ bc_adm_head("Payment Orders", array("area" => "spadmin"));
 <!-- §30: step-up approval dialog (PIN + authenticator/email code) -->
 <div class="modal fade" id="approveOrderModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
-    <form method="post" class="modal-content border-0 shadow">
+    <form method="post" action="PaymentOrders.php" class="modal-content border-0 shadow">
       <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
       <input type="hidden" name="order-ref" id="aoRef" value="">
       <input type="hidden" name="order-status" id="aoStatus" value="">
@@ -443,21 +443,32 @@ bc_adm_head("Payment Orders", array("area" => "spadmin"));
   </div>
 </div>
 <script>
-document.getElementById('approveOrderModal').addEventListener('show.bs.modal', function (ev) {
-    var btn = ev.relatedTarget;
-    if (!btn) return;
-    var status = btn.getAttribute('data-status');
-    var ref = btn.getAttribute('data-ref');
-    var vendor = btn.getAttribute('data-vendor') || '';
-    document.getElementById('aoRef').value = ref;
-    document.getElementById('aoStatus').value = status;
-    var approve = status === '2';
-    document.getElementById('aoTitle').textContent = approve ? 'Confirm Approval' : 'Confirm Rejection';
-    document.getElementById('aoDesc').textContent = (approve ? 'Credit ' : 'Reject the order from ') + vendor + ' (Ref: ' + ref + ').';
-    var submit = document.getElementById('aoSubmit');
-    submit.textContent = approve ? 'Approve & Credit' : 'Reject Order';
-    submit.className = 'btn rounded-pill px-4 fw-bold ' + (approve ? 'btn-success' : 'btn-danger');
-});
+(function () {
+    var approveModal = document.getElementById('approveOrderModal');
+    if (!approveModal) return;
+    function prepareApproveModal(btn) {
+        if (!btn) return;
+        var status = btn.getAttribute('data-status') || '';
+        var ref = btn.getAttribute('data-ref') || '';
+        var vendor = btn.getAttribute('data-vendor') || '';
+        document.getElementById('aoRef').value = ref;
+        document.getElementById('aoStatus').value = status;
+        var approve = status === '2';
+        document.getElementById('aoTitle').textContent = approve ? 'Confirm Approval' : 'Confirm Rejection';
+        document.getElementById('aoDesc').textContent = (approve ? 'Credit ' : 'Reject the order from ') + vendor + ' (Ref: ' + ref + ').';
+        var submit = document.getElementById('aoSubmit');
+        submit.textContent = approve ? 'Approve & Credit' : 'Reject Order';
+        submit.className = 'btn rounded-pill px-4 fw-bold ' + (approve ? 'btn-success' : 'btn-danger');
+    }
+    approveModal.addEventListener('show.bs.modal', function (ev) {
+        prepareApproveModal(ev && ev.relatedTarget ? ev.relatedTarget : null);
+    });
+    document.querySelectorAll('[data-bs-target="#approveOrderModal"]').forEach(function (triggerBtn) {
+        triggerBtn.addEventListener('click', function () {
+            prepareApproveModal(triggerBtn);
+        });
+    });
+})();
 </script>
 
 <?php if ($sp_pending_total > 0): ?>
@@ -527,9 +538,7 @@ document.getElementById('approveOrderModal').addEventListener('show.bs.modal', f
         cb.addEventListener('change', updateSpCount);
     });
 
-    modalEl.addEventListener('show.bs.modal', function (ev) {
-        var btn = ev.relatedTarget;
-        var mode = btn ? btn.getAttribute('data-mode') : 'selected';
+    function prepareSpBulkDeleteModal(mode) {
         var selectedBox = document.getElementById('spPoBulkSelectedInputs');
         var scopeInput = document.getElementById('spPoBulkDeleteScope');
         var title = document.getElementById('spPoBulkTitle');
@@ -556,7 +565,19 @@ document.getElementById('approveOrderModal').addEventListener('show.bs.modal', f
             title.textContent = 'Delete ' + checked.length + ' Selected Pending Order(s)';
             desc.textContent = 'Permanently delete ' + checked.length + ' selected pending vendor payment order(s). Approved and rejected orders are never affected.';
         }
+    }
+
+    document.querySelectorAll('[data-bs-target="#bulkDeleteSpOrdersModal"]').forEach(function (triggerBtn) {
+        triggerBtn.addEventListener('click', function () {
+            prepareSpBulkDeleteModal(triggerBtn.getAttribute('data-mode') || 'selected');
+        });
     });
+
+    modalEl.addEventListener('show.bs.modal', function (ev) {
+        var btn = ev && ev.relatedTarget ? ev.relatedTarget : null;
+        prepareSpBulkDeleteModal(btn ? (btn.getAttribute('data-mode') || 'selected') : 'selected');
+    });
+    updateSpCount();
 })();
 </script>
 <?php endif; ?>

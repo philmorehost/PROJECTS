@@ -229,4 +229,5 @@
     } else {
         bindFileInputs();
     }
+    document.addEventListener('payhub:page-load', bindFileInputs);
 })();

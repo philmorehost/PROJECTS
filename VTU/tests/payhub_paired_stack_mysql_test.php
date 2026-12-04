@@ -53,6 +53,7 @@ function paired_verify_response(PDO $ph, int $merchantId, string $ref): array {
             'gateway_amount' => ($tx['gateway_amount'] !== null && $tx['gateway_amount'] !== '') ? to_minor_units($tx['gateway_amount']) : null,
             'fee_amount' => to_minor_units($tx['fee_amount'] ?? 0),
             'settled_amount' => to_minor_units($tx['settled_amount'] ?? 0),
+            'metadata' => (isset($tx['metadata']) && is_string($tx['metadata']) && $tx['metadata'] !== '') ? (json_decode($tx['metadata'], true) ?: []) : [],
         ],
     ];
 }
@@ -238,6 +239,66 @@ try {
     prefused(fn() => bc_ph_receive($vtu, $claim107['delivery']['payload'], $claim107['signature'], 'user', $verifyFn), 'payment_amount_requires_review');
 
     pcheck($userBalance() === '592.50' && $otherBalance() === '100.00' && $vendorBalance() === '297.00', 'all rejected paired events preserve exact balances');
+
+    // F. Default rollout enablement (unset env -> true, explicit 0 -> false), schema auto-heal, and gateway key hygiene
+    putenv('BC_PAYHUB_DEPOSITS_ENABLED');
+    pcheck(bc_ph_deposits_enabled($vtu) === true, 'deposits enabled by default on standard servers without OS env var');
+    putenv('BC_PAYHUB_DEPOSITS_ENABLED=0');
+    pcheck(bc_ph_deposits_enabled($vtu) === false, 'explicit BC_PAYHUB_DEPOSITS_ENABLED=0 holds deposits');
+    putenv('BC_PAYHUB_DEPOSITS_ENABLED');
+
+    $vtu->query('ALTER TABLE sas_payhub_deposits ENGINE=MyISAM');
+    prefused(fn() => bc_ph_storage_ready($vtu), 'transactional_schema_required');
+    bc_ph_ensure_deposit_schema($vtu);
+    bc_ph_storage_ready($vtu);
+    pcheck(true, 'bc_ph_ensure_deposit_schema heals MyISAM to InnoDB outside active transaction');
+
+    // Inactive/blank duplicate row + trailing newline on secret_key tolerated when unique active key matches
+    $vtu->query("INSERT INTO sas_payment_gateways VALUES(7, 'payhub', '', 0)");
+    $vtu->query("UPDATE sas_payment_gateways SET secret_key='" . $liveSecret . "\n' WHERE vendor_id=7 AND status=1");
+    $bChk = bc_ph_binding($vtu, '0123456789');
+    pcheck(bc_ph_keys($vtu, $bChk) === $liveSecret, 'bc_ph_keys trims key whitespace and ignores disabled blank row');
+    $vtu->query("DELETE FROM sas_payment_gateways WHERE vendor_id=7 AND status=0");
+    $vtu->query("UPDATE sas_payment_gateways SET secret_key='$liveSecret' WHERE vendor_id=7 AND status=1");
+
+    // G. Hosted Checkout paid via Bank Transfer (checkout VA with receiving_account_number + checkout_reference)
+    require_once __DIR__ . '/../DGV7.0-' . $edition . '/func/bc-payment-gateway-settlement.php';
+    $GLOBALS['connection_server'] = $vtu;
+    $vtu->query("CREATE TABLE IF NOT EXISTS sas_site_details(vendor_id INT PRIMARY KEY, site_title VARCHAR(225) DEFAULT 'Test VTU') ENGINE=InnoDB");
+    foreach (['sas_payment_gateways', 'sas_super_admin_payment_gateways'] as $gwTbl) {
+        $vtu->query("ALTER TABLE $gwTbl ADD COLUMN public_key VARCHAR(225) DEFAULT '', ADD COLUMN encrypt_key VARCHAR(225) DEFAULT '', ADD COLUMN percentage VARCHAR(32) DEFAULT '0'");
+    }
+    bc_pg_ensure_tables($vtu);
+    $vtu->query("INSERT INTO sas_secure_payment_intents(reference, vendor_id, username, target, purpose, provider, currency, amount, provider_reference, credit_amount, gateway_fee, vendor_markup, fee_mode) VALUES('CHK_LOCAL_108', 7, 'alice', 'user', 'wallet_funding', 'payhub', 'NGN', 203.10, 'PH_CHK_108', 200.00, 3.10, 0.00, 'customer_pays')");
+    $ph->beginTransaction();
+    $ph->exec("INSERT INTO transactions(id, user_id, reference, amount, gateway_amount, fee_amount, settled_amount, status, is_test, currency, gateway_reference, customer_email, payment_method, receiving_account_number, metadata) VALUES(108, 1, 'DVA-CHK-108', 203.10, 203.10, 3.10, 200.00, 'success', 0, 'NGN', '900108', 'alice@example.test', 'dedicated_account', '9898989898', '{\"checkout_reference\":\"PH_CHK_108\",\"local_reference\":\"CHK_LOCAL_108\",\"vendor_id\":7,\"username\":\"alice\",\"target\":\"user\"}')");
+    $row108 = $ph->query('SELECT t.*, u.webhook_url, u.secret_key, u.test_secret_key FROM transactions t JOIN users u ON t.user_id=u.id WHERE t.id=108')->fetch(PDO::FETCH_ASSOC);
+    $payloadArr108 = ph_payload_from_row($row108, 'live');
+    $payloadArr108['data']['metadata'] = json_decode((string)$row108['metadata'], true);
+    $body108 = json_encode($payloadArr108, JSON_THROW_ON_ERROR);
+    payhub_enqueue_paystack_outbox($ph, 108, $body108);
+    $ph->commit();
+
+    $claim108 = payhub_claim_initial_webhook($ph, $row108, $body108);
+    // Standing DVA (0123456789) must NEVER be handled by checkout handler even if checkout_reference is injected
+    $standingSpoof = $payloadArr108;
+    $standingSpoof['data']['receiving_account_number'] = '0123456789';
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_SERVER['HTTP_X_PAYHUB_SIGNATURE'] = hash_hmac('sha256', json_encode($standingSpoof), $liveSecret);
+    pcheck(bc_pg_try_handle_payhub_checkout_webhook($vtu, json_encode($standingSpoof), 'user') === false, 'standing DVA never intercepted by checkout webhook handler');
+
+    // Hosted checkout VA (9898989898, not in sas_user_banks) backed by server intent settles cleanly with HTTP 200
+    $GLOBALS['bc_pg_http_transport'] = static function ($method, $url, $headers) use ($ph) {
+        return ['ok' => true, 'http_code' => 200, 'json' => paired_verify_response($ph, 1, 'DVA-CHK-108')];
+    };
+    $_SERVER['HTTP_X_PAYHUB_SIGNATURE'] = $claim108['signature'];
+    http_response_code(200);
+    ob_start();
+    $handled108 = bc_pg_try_handle_payhub_checkout_webhook($vtu, $claim108['delivery']['payload'], 'user');
+    $out108 = json_decode((string)ob_get_clean(), true);
+    unset($GLOBALS['bc_pg_http_transport']);
+    pcheck($handled108 === true && http_response_code() === 200 && !empty($out108['ok']) && $userBalance() === '792.50', 'Hosted Checkout paid via Bank Transfer settles with HTTP 200 instead of 503');
+
     echo "PASS $n paired PayHub -> VTU MySQL integration checks ($edition, local DBs only; not live network/TLS/provider acceptance)\n";
 } finally {
     $phRoot->exec("DROP DATABASE IF EXISTS `$phName`");

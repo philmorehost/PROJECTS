@@ -984,6 +984,7 @@ bc_adm_head('', array("area" => "spadmin"));
                         <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-security"><i class="bi bi-shield-lock me-2"></i> Security</button>
                         <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-site"><i class="bi bi-globe me-2"></i> Site Details</button>
                         <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-system"><i class="bi bi-cpu me-2"></i> System Tools</button>
+                        <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-developer"><i class="bi bi-code-slash me-2"></i> Developer Tools</button>
                         <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-cpanel"><i class="bi bi-hdd-network me-2"></i> cPanel API</button>
                         <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-printhub"><i class="bi bi-printer me-2"></i> Print Hub / API</button>
                         <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tab-license"><i class="bi bi-key-fill me-2"></i> License Info</button>
@@ -1228,7 +1229,7 @@ bc_adm_head('', array("area" => "spadmin"));
                     <?php endif; ?>
                     <?php bc_enrollment_policy_form(true, 0); ?>
                     <?php bc_action_policy_form(true,$get_logged_spadmin_details); ?>
-                    <script src="../asset/bc-admin-wallet.js"></script>
+                    <script src="../asset/bc-admin-wallet.js" defer></script>
                     <div class="card shadow-sm border-0 rounded-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Global Security Policy</h5></div>
                         <div class="card-body p-4">
@@ -1585,10 +1586,52 @@ bc_adm_head('', array("area" => "spadmin"));
                                 </div>
                                 <p class="small text-muted mb-4">Safely optimize SAAS database tables, clean update staging files, delete redundant log files, and remove old zip backups.</p>
 
-                                <a href="RetiredProviderRepair.php" class="btn btn-outline-danger btn-sm">Retired Provider Database Repair</a>
-                                <a href="cleanup_platform.php" target="_blank" class="btn btn-outline-danger btn-sm rounded-pill fw-bold px-4 py-2">
-                                    <i class="bi bi-trash-fill me-1"></i> Launch Platform Cleanup Utility
-                                </a>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <a href="AntiMalware.php" class="btn btn-dark btn-sm rounded-pill fw-bold px-4 py-2">
+                                        <i class="bi bi-shield-shaded me-1"></i> Anti-Malware &amp; Device Defense
+                                    </a>
+                                    <a href="DatabaseTableCleaner.php" class="btn btn-danger btn-sm rounded-pill fw-bold px-4 py-2">
+                                        <i class="bi bi-database-x me-1"></i> Database Table Cleaner
+                                    </a>
+                                    <a href="RetiredProviderRepair.php" class="btn btn-outline-danger btn-sm rounded-pill fw-bold px-3 py-2">Retired Provider Database Repair</a>
+                                    <a href="cleanup_platform.php" target="_blank" class="btn btn-outline-danger btn-sm rounded-pill fw-bold px-4 py-2">
+                                        <i class="bi bi-trash-fill me-1"></i> Launch Platform Cleanup Utility
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Developer Tab -->
+                <div class="tab-pane fade" id="tab-developer">
+                    <div class="card shadow-sm border-0 rounded-4 mb-4">
+                        <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0"><i class="bi bi-code-slash me-2 text-primary"></i>Developer Tools &amp; Database Maintenance</h5></div>
+                        <div class="card-body p-4">
+                            <div class="bg-light p-4 rounded-4 border mb-4">
+                                <div class="d-flex align-items-center mb-3">
+                                    <div class="bg-danger bg-opacity-10 p-2 rounded-3 me-3">
+                                        <i class="bi bi-database-x text-danger fs-4"></i>
+                                    </div>
+                                    <div>
+                                        <h6 class="fw-bold mb-0">Dedicated Database Table Cleaner</h6>
+                                        <div class="small text-muted">Super Admin controlled schema cleanup</div>
+                                    </div>
+                                </div>
+                                <p class="small text-muted mb-3">
+                                    Scan live SAAS database tables against the codebase to identify redundant, archaic, or unreferenced tables with no active function, while strictly protecting all core financial, user, vendor, and audit tables. Requires Security PIN + 2FA confirmation.
+                                </p>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <a href="DatabaseTableCleaner.php" class="btn btn-danger rounded-pill fw-bold px-4 py-2">
+                                        <i class="bi bi-database-x me-1"></i> Launch Database Table Cleaner
+                                    </a>
+                                    <a href="RetiredProviderRepair.php" class="btn btn-outline-danger rounded-pill fw-bold px-4 py-2">
+                                        Retired Provider Database Repair
+                                    </a>
+                                    <a href="CronJobs.php" class="btn btn-outline-primary rounded-pill fw-bold px-4 py-2">
+                                        <i class="bi bi-clock-history me-1"></i> Manage Cron Jobs
+                                    </a>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -1681,6 +1724,16 @@ bc_adm_head('', array("area" => "spadmin"));
                         if (icon) icon.classList.remove('d-none');
                     });
                 }
+
+                (function () {
+                    var h = window.location.hash;
+                    if (h && /^#tab-[a-z0-9-]+$/i.test(h)) {
+                        var trigger = document.querySelector('[data-bs-target="' + h + '"]');
+                        if (trigger) {
+                            trigger.click();
+                        }
+                    }
+                })();
                 </script>
 
             </div>

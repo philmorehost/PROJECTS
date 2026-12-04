@@ -349,7 +349,7 @@ bc_adm_head("System Update Centre | Super Admin", array("area" => "spadmin"));
 
 
 <!-- confetti library for wow factor on success -->
-<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js" defer></script>
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {

@@ -316,6 +316,7 @@ foreach ($editions as $edition) {
             chk(strpos($cur, 'bc_pg_bank_account_allowed(') !== false, "$label enforces Service Control on virtual bank accounts");
             chk(strpos($cur, "isServiceEnabled('virtual_bank_display'") !== false && strpos($cur, "isServiceEnabled('manual_funding'") !== false, "$label enforces virtual_bank_display and manual_funding switches");
             chk(strpos($cur, 'bc_validate_csrf()') !== false, "$label protects manual deposit notification with CSRF");
+            chk(strpos($cur, 'bc_pg_infer_bank_gateway(') !== false && strpos($cur, 'Aggregator:') !== false && strpos($cur, 'Aggregator (Provider)') === false, "$label displays real aggregator names instead of masked label");
             continue;
         }
 

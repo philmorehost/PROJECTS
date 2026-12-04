@@ -12,4 +12,10 @@ button.disabled=true;await handlers.click({target:{closest:()=>button}});assert.
 const submit={name:'share-fund',value:'1',dataset:{},disabled:false};response={status:'error',message:'Invalid PIN'};
 await handlers.submit({target:form,submitter:submit,preventDefault(){}});assert.equal(pin.value,'9362');assert.equal(code.value,'123456');assert.equal(submit.disabled,false);assert.equal(status.textContent,'Invalid PIN');
 response={status:'success',message:'Wallet credit recorded'};await handlers.submit({target:form,submitter:submit,preventDefault(){}});assert.equal(submit.disabled,true);assert.equal(pin.value,'');assert.equal(code.value,'');
+const nonceInput={value:'nonce-1'},amountInput={value:'500'},bottomStatus={textContent:''};
+const form2={values:{_csrf_token:'csrf',user:'customer',amount:'500',pin:'9362',otp_code:'123456',wallet_request:'nonce-1'},elements:{_csrf_token:{value:'csrf'},factor_method:{value:'auto'},wallet_request:nonceInput,amount:amountInput},dataset:{},querySelector:(sel)=>sel==='#product-status-span'?bottomStatus:status,querySelectorAll:()=>[pin,code],matches:()=>true};
+const submit2={name:'share-fund',value:'1',dataset:{},disabled:false};pin.value='9362';code.value='123456';
+response={status:'success',message:'Wallet credit recorded. Reference: ADM_nonce-1',next_nonce:'nonce-2'};
+await handlers.submit({target:form2,submitter:submit2,preventDefault(){}});
+assert.equal(submit2.disabled,false);assert.equal(nonceInput.value,'nonce-2');assert.equal(amountInput.value,'');assert.equal(pin.value,'');assert.equal(code.value,'');assert.equal(bottomStatus.textContent,'Wallet credit recorded. Reference: ADM_nonce-1');
 console.log('Admin wallet UI passed: SENT on button, no reload/secret leak/input loss, duplicate handler/request guards.');

@@ -445,7 +445,7 @@ bc_adm_head("Domain Management | Super Admin", array("area" => "spadmin"));
     </section>
 
     
-    <script src="../assets-2/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+    <script src="../assets-2/vendor/bootstrap/js/bootstrap.bundle.min.js" defer></script>
     <script>
     (() => {
         const form = document.getElementById('bulk-delete-extensions-form');

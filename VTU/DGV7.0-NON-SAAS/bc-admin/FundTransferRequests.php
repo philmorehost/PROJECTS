@@ -47,6 +47,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
             ? bc_stepup_send_email_otp((int)$get_logged_admin_details['id'], (string)$get_logged_admin_details['email'], (string)$get_logged_admin_details['email'], 'fund_transfer_approve', 'Fund Transfer Approval')
             : 'Verification is unavailable.';
         $_SESSION["product_purchase_response"] = $send_err === '' ? "Verification code sent to your email. Enter it with your PIN in the action row." : "Error: $send_err";
+        if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); }
         header("Location: /bc-admin/FundTransferRequests.php");
         exit();
     }
@@ -193,6 +194,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         }
         $json_response_decode = json_decode($json_response_encode,true);
         $_SESSION["product_purchase_response"] = $json_response_decode["desc"];
+        if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); }
         header("Location: /bc-admin/FundTransferRequests.php");
         exit;
     }

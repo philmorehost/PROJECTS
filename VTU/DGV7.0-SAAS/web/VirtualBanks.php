@@ -153,8 +153,21 @@ bc_app_head("Virtual Bank Accounts | " . ($get_all_site_details["site_title"]));
                         }
                     }
                     if(!empty($visible_banks)){
+                        $aggregator_labels = [
+                            'payhub'      => 'PayHub',
+                            'paystack'    => 'Paystack',
+                            'monnify'     => 'Monnify',
+                            'payvessel'   => 'Payvessel',
+                            'beewave'     => 'BeeWave',
+                            'flutterwave' => 'Flutterwave',
+                        ];
                         foreach($visible_banks as $bank){
                             $bank_name_upper = strtoupper($bank['bank_name']);
+                            $gateway_slug = function_exists('bc_pg_infer_bank_gateway')
+                                ? bc_pg_infer_bank_gateway($bank)
+                                : strtolower(trim((string)($bank['gateway_name'] ?? '')));
+                            $aggregator_name = $aggregator_labels[$gateway_slug]
+                                ?? ($gateway_slug !== '' ? ucwords(str_replace(['_', '-'], ' ', $gateway_slug)) : 'Unknown');
                             $ussd_info = "";
                             foreach($ussd_codes as $name => $code) {
                                 if(stripos($bank_name_upper, $name) !== false) {
@@ -182,6 +195,8 @@ bc_app_head("Virtual Bank Accounts | " . ($get_all_site_details["site_title"]));
                                         </div>
                                         <div class="text-muted small">Account Name:</div>
                                         <div class="fw-bold mb-2"><?php echo htmlspecialchars($bank['account_name'], ENT_QUOTES, 'UTF-8'); ?></div>
+                                        <div class="text-muted small">Aggregator:</div>
+                                        <div class="fw-semibold mb-2"><?php echo htmlspecialchars($aggregator_name, ENT_QUOTES, 'UTF-8'); ?></div>
                                         <?php echo $ussd_info; ?>
                                     </div>
                                 </div>
@@ -202,13 +217,13 @@ bc_app_head("Virtual Bank Accounts | " . ($get_all_site_details["site_title"]));
                                 $should_auto_reload = true;
                             } else {
                                 $no_acct_heading = "Account retrieval in progress";
-                                $no_acct_detail  = "We attempted to fetch your Aggregator (Provider) virtual account but received: \""
-                                    . htmlspecialchars(function_exists('bc_mask_provider_names') ? bc_mask_provider_names(strip_tags($server_sync_result['message'])) : strip_tags($server_sync_result['message']))
+                                $no_acct_detail  = "We attempted to fetch your PayHub virtual account but received: \""
+                                    . htmlspecialchars(strip_tags($server_sync_result['message']), ENT_QUOTES, 'UTF-8')
                                     . "\". Please click RE-SYNC ACCOUNTS to try again, or contact support.";
                             }
                         } elseif (!empty($keys['secret_key'])) {
                             $no_acct_heading = "Checking for your accounts…";
-                            $no_acct_detail  = "We are looking up your virtual bank account via Aggregator (Provider). If nothing appears after a few seconds, click RE-SYNC ACCOUNTS.";
+                            $no_acct_detail  = "We are looking up your virtual bank account via PayHub. If nothing appears after a few seconds, click RE-SYNC ACCOUNTS.";
                         }
                         ?>
                         <div class="col-12">
@@ -362,10 +377,10 @@ bc_app_head("Virtual Bank Accounts | " . ($get_all_site_details["site_title"]));
                 .then(data => {
                     console.log('Sync result:', data);
                     let messages = [];
-                    if(data.payhub)    messages.push("Aggregator (Provider): " + data.payhub.message);
-                    if(data.paystack)  messages.push("Aggregator (Provider): " + data.paystack.message);
-                    if(data.monnify)   messages.push("Aggregator (Provider): " + data.monnify.message);
-                    if(data.payvessel) messages.push("Aggregator (Provider): " + data.payvessel.message);
+                    if(data.payhub)    messages.push("PayHub: " + data.payhub.message);
+                    if(data.paystack)  messages.push("Paystack: " + data.paystack.message);
+                    if(data.monnify)   messages.push("Monnify: " + data.monnify.message);
+                    if(data.payvessel) messages.push("Payvessel: " + data.payvessel.message);
 
                     const anySuccess = ['payhub','paystack','monnify','payvessel']
                         .some(gw => data[gw] && data[gw].status === 'success');

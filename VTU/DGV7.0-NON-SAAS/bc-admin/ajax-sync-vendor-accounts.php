@@ -38,6 +38,12 @@ if (!$is_manual && (time() - $last_sync < $throttle_duration)) {
 
 if (!$is_manual) $_SESSION['last_vendor_account_sync_time'] = time();
 
+// Release PHP session lock before making external gateway HTTP calls so
+// background account sync never stalls concurrent admin page loads or clicks.
+if (session_status() === PHP_SESSION_ACTIVE) {
+    @session_write_close();
+}
+
 $response = [
     "payhub" => ["status" => "skipped", "message" => "Already synced or not eligible"],
     "paystack" => ["status" => "skipped", "message" => "Already synced or not enabled"],

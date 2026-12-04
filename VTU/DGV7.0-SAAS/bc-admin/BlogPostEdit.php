@@ -241,8 +241,10 @@ bc_adm_head(($post_id ? 'Edit' : 'Add New') . " Post", array("area" => "admin"))
         </div>
     </section>
     
-    <script src="https://cdn.ckeditor.com/ckeditor5/36.0.1/classic/ckeditor.js"></script>
+    <script src="https://cdn.ckeditor.com/ckeditor5/36.0.1/classic/ckeditor.js" defer></script>
 <script>
+document.addEventListener('DOMContentLoaded', function() {
+    if (typeof ClassicEditor === 'undefined') return;
     ClassicEditor
         .create(document.querySelector('#content'), {
             toolbar: {
@@ -260,6 +262,7 @@ bc_adm_head(($post_id ? 'Edit' : 'Add New') . " Post", array("area" => "admin"))
         .catch(error => {
             console.error('There was a problem initializing the editor.', error);
         });
+});
 </script>
 
 

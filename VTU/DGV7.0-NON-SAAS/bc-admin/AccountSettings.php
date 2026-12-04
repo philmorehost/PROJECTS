@@ -2098,7 +2098,7 @@ bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_tit
                 <div class="tab-pane fade" id="tab-security">
                     <?php bc_enrollment_policy_form(false, (int)$get_logged_admin_details['id']); ?>
                     <?php bc_action_policy_form(false,$get_logged_admin_details); bc_question_policy_form($get_logged_admin_details); ?>
-                    <script src="../asset/bc-admin-wallet.js"></script>
+                    <script src="../asset/bc-admin-wallet.js" defer></script>
                     <div class="card shadow-sm border-0 rounded-4 mb-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0 text-primary"><i class="bi bi-info-circle me-2"></i>Google Client ID Setup Guide</h5></div>
                         <div class="card-body p-4">
@@ -2380,11 +2380,19 @@ bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_tit
 
                             <div class="mb-1">
                                 <label class="form-label small fw-bold text-muted text-uppercase d-block">System Tools & Maintenance</label>
-                                <a href="RetiredProviderRepair.php" class="btn btn-outline-danger btn-sm">Retired Provider Database Repair</a>
-                                <a href="cleanup_platform.php" target="_blank" class="btn btn-outline-primary btn-sm rounded-pill fw-bold px-4 py-2 mt-1">
-                                    <i class="bi bi-trash-fill me-1"></i> Launch Platform Cleanup Utility
-                                </a>
-                                <div class="small text-muted mt-1">Safely optimize database storage logs, delete redundant cache folders, and clean outdated ZIP backups.</div>
+                                <div class="d-flex flex-wrap gap-2 mt-1">
+                                    <a href="AntiMalware.php" class="btn btn-dark btn-sm rounded-pill fw-bold px-3 py-2">
+                                        <i class="bi bi-shield-shaded me-1"></i> Anti-Malware &amp; Device Defense
+                                    </a>
+                                    <a href="DatabaseTableCleaner.php" class="btn btn-danger btn-sm rounded-pill fw-bold px-3 py-2">
+                                        <i class="bi bi-database-x me-1"></i> Database Table Cleaner
+                                    </a>
+                                    <a href="RetiredProviderRepair.php" class="btn btn-outline-danger btn-sm rounded-pill fw-bold px-3 py-2">Retired Provider Database Repair</a>
+                                    <a href="cleanup_platform.php" target="_blank" class="btn btn-outline-primary btn-sm rounded-pill fw-bold px-4 py-2">
+                                        <i class="bi bi-trash-fill me-1"></i> Launch Platform Cleanup Utility
+                                    </a>
+                                </div>
+                                <div class="small text-muted mt-2">Scan and safely archive or drop redundant/unused database tables (protected by Security PIN + 2FA), or run maintenance cleanup.</div>
                             </div>
                         </div>
                     </div>

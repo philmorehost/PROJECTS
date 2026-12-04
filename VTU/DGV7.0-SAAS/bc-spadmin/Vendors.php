@@ -544,7 +544,6 @@ bc_adm_head('', array("area" => "spadmin"));
     }
     </script>
 
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script>
     function loginVendorAccount(id, email) {
         Swal.fire({
@@ -587,5 +586,5 @@ bc_adm_head('', array("area" => "spadmin"));
     </script>
 
 
-<script src="../asset/bc-admin-wallet.js"></script>
+<script src="../asset/bc-admin-wallet.js" defer></script>
 <?php bc_adm_foot(array("area" => "spadmin")); ?>

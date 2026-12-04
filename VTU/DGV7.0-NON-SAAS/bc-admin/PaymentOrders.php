@@ -73,6 +73,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                     $sec29_err = sec29_require_stepup($get_logged_admin_details, 'payment_order_approve');
                     if ($sec29_err !== '') {
                         $_SESSION["product_purchase_response"] = $sec29_err;
+                        if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); }
                         header("Location: " . $po_redirect_url);
                         exit();
                     }
@@ -124,6 +125,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                     $sec29_pin_err = sec29_verify_admin_pin_only($get_logged_admin_details, $_POST, 'payment_order_reject');
                     if ($sec29_pin_err !== '') {
                         $_SESSION["product_purchase_response"] = $sec29_pin_err;
+                        if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); }
                         header("Location: " . $po_redirect_url);
                         exit();
                     }
@@ -152,6 +154,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
             ? bc_stepup_send_email_otp((int)$get_logged_admin_details['id'], (string)$get_logged_admin_details['email'], (string)$get_logged_admin_details['email'], 'payment_order_approve', 'Payment Approval')
             : 'Verification is unavailable.';
         $_SESSION["product_purchase_response"] = $send_err === '' ? "Verification code sent to your email. Enter it with your PIN in the action row." : "Error: $send_err";
+        if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); }
         header("Location: " . $po_redirect_url);
         exit();
     }
@@ -410,20 +413,18 @@ bc_adm_head("Payment Orders | " . ($get_all_super_admin_site_details["site_title
                 $get_app_successful_transaction_details = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE vendor_id='".$get_logged_admin_details["id"]."' && status='1' && product_unique_id='manual_funding' $search_statement ORDER BY date DESC LIMIT $limit OFFSET $offset");
                 $get_app_failed_transaction_details = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE vendor_id='".$get_logged_admin_details["id"]."' && status='3' && product_unique_id='manual_funding' $search_statement ORDER BY date DESC LIMIT $limit OFFSET $offset");
 
-                // Totals for the summary tiles / tab badges.
-                $vid_po = $get_logged_admin_details["id"];
-                $po_count = function ($sql) use ($connection_server) {
-                    $q = mysqli_query($connection_server, $sql);
-                    if (!$q) return 0;
-                    $r = mysqli_fetch_assoc($q);
-                    return (int)($r['c'] ?? 0);
-                };
-                $count_web_pending  = $po_count("SELECT COUNT(*) c FROM sas_submitted_payments WHERE vendor_id='$vid_po' && status='2'");
-                $count_web_approved = $po_count("SELECT COUNT(*) c FROM sas_submitted_payments WHERE vendor_id='$vid_po' && status='1'");
-                $count_web_rejected = $po_count("SELECT COUNT(*) c FROM sas_submitted_payments WHERE vendor_id='$vid_po' && status='3'");
-                $count_app_pending  = $po_count("SELECT COUNT(*) c FROM sas_transactions WHERE vendor_id='$vid_po' && status='2' && product_unique_id='manual_funding'");
-                $count_app_approved = $po_count("SELECT COUNT(*) c FROM sas_transactions WHERE vendor_id='$vid_po' && status='1' && product_unique_id='manual_funding'");
-                $count_app_rejected = $po_count("SELECT COUNT(*) c FROM sas_transactions WHERE vendor_id='$vid_po' && status='3' && product_unique_id='manual_funding'");
+                // Totals for the summary tiles / tab badges (2 single-pass aggregate queries instead of 6).
+                $vid_po = (int)$get_logged_admin_details["id"];
+                $web_counts_q = mysqli_query($connection_server, "SELECT SUM(status='2') AS p, SUM(status='1') AS a, SUM(status='3') AS r FROM sas_submitted_payments WHERE vendor_id='$vid_po'");
+                $web_counts = ($web_counts_q ? mysqli_fetch_assoc($web_counts_q) : null) ?: array();
+                $app_counts_q = mysqli_query($connection_server, "SELECT SUM(status='2') AS p, SUM(status='1') AS a, SUM(status='3') AS r FROM sas_transactions WHERE vendor_id='$vid_po' && product_unique_id='manual_funding'");
+                $app_counts = ($app_counts_q ? mysqli_fetch_assoc($app_counts_q) : null) ?: array();
+                $count_web_pending  = (int)($web_counts['p'] ?? 0);
+                $count_web_approved = (int)($web_counts['a'] ?? 0);
+                $count_web_rejected = (int)($web_counts['r'] ?? 0);
+                $count_app_pending  = (int)($app_counts['p'] ?? 0);
+                $count_app_approved = (int)($app_counts['a'] ?? 0);
+                $count_app_rejected = (int)($app_counts['r'] ?? 0);
                 $count_pending_all  = $count_web_pending + $count_app_pending;
 
                 // Active tab (Pending by default so approvals are the first thing seen).
@@ -714,9 +715,7 @@ bc_adm_head("Payment Orders | " . ($get_all_super_admin_site_details["site_title
         });
     }
 
-    modalEl.addEventListener('show.bs.modal', function (ev) {
-        var btn = ev.relatedTarget;
-        var mode = btn ? btn.getAttribute('data-mode') : 'selected';
+    function prepareBulkDeleteModal(mode) {
         var selectedBox = document.getElementById('poBulkSelectedInputs');
         var scopeGroup = document.getElementById('poBulkScopeGroup');
         var title = document.getElementById('poBulkModalTitle');
@@ -751,6 +750,19 @@ bc_adm_head("Payment Orders | " . ($get_all_super_admin_site_details["site_title
             title.textContent = 'Delete ' + total + ' Selected Pending Order(s)';
             desc.textContent = 'Permanently delete ' + total + ' selected pending order(s) (Website: ' + webChecked.length + ', App: ' + appChecked.length + '). Approved and rejected orders are never affected.';
         }
+    }
+
+    [delSelectedBtn, delAllBtn].forEach(function (triggerBtn) {
+        if (triggerBtn) {
+            triggerBtn.addEventListener('click', function () {
+                prepareBulkDeleteModal(triggerBtn.getAttribute('data-mode') || 'selected');
+            });
+        }
+    });
+
+    modalEl.addEventListener('show.bs.modal', function (ev) {
+        var btn = ev.relatedTarget;
+        prepareBulkDeleteModal(btn ? btn.getAttribute('data-mode') : 'selected');
     });
 })();
 </script>

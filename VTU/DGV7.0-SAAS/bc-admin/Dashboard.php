@@ -145,148 +145,10 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         header("Location: ".$_SERVER["REQUEST_URI"]);
         exit;
     }
-	
 
-	if((!empty($get_logged_admin_details["bank_code"]) && is_numeric($get_logged_admin_details["bank_code"]) && !empty($get_logged_admin_details["bvn"]) && is_numeric($get_logged_admin_details["bvn"]) && strlen($get_logged_admin_details["bvn"]) == 11) || (!empty($get_logged_admin_details["bank_code"]) && is_numeric($get_logged_admin_details["bank_code"]) && !empty($get_logged_admin_details["nin"]) && is_numeric($get_logged_admin_details["nin"]) && strlen($get_logged_admin_details["nin"]) == 11)){
-		$virtual_account_vaccount_err = "";
-		$bvn_nin_monnify_account_creation = [];
-		$bvn_nin_payvessel_account_creation = [];
-		if((!empty($get_logged_admin_details["bvn"]) && is_numeric($get_logged_admin_details["bvn"]) && strlen($get_logged_admin_details["bvn"]) == 11) && (!empty($get_logged_admin_details["nin"]) && is_numeric($get_logged_admin_details["nin"]) && strlen($get_logged_admin_details["nin"]) == 11)){
-			$verification_type = 1;
-			$bvn_nin_monnify_account_creation = ["bvn" => $get_logged_admin_details["bvn"], "nin" => $get_logged_admin_details["nin"]];
-			$bvn_nin_payvessel_account_creation = ["bvn" => $get_logged_admin_details["bvn"]];
-		}else{
-			if((!empty($get_logged_admin_details["bvn"]) && is_numeric($get_logged_admin_details["bvn"]) && strlen($get_logged_admin_details["bvn"]) == 11)){
-				$verification_type = 1;
-				$bvn_nin_monnify_account_creation = ["bvn" => $get_logged_admin_details["bvn"]];
-				$bvn_nin_payvessel_account_creation = ["bvn" => $get_logged_admin_details["bvn"]];
-			}else{
-				if((!empty($get_logged_admin_details["nin"]) && is_numeric($get_logged_admin_details["nin"]) && strlen($get_logged_admin_details["nin"]) == 11)){
-					$verification_type = 2;
-					$bvn_nin_monnify_account_creation = ["nin" => $get_logged_admin_details["nin"]];
-				}
-			}
-		}
-		
-		$registered_virtual_bank_arr = array();
-		$virtual_bank_code_arr = array("232", "035", "50515", "120001", "PayHub");
-		if(is_array(getVendorVirtualBank()) == true){
-			foreach(getVendorVirtualBank() as $bank_json){
-				$bank_json = json_decode($bank_json, true);
-				array_push($registered_virtual_bank_arr, $bank_json["bank_code"]);
-			}
-		}
-
-        // PayHub Sync for Vendors
-        // Branch DG6.7 Optimization: Throttled sync to prevent slow dashboard loads
-        if (!in_array("PayHub", $registered_virtual_bank_arr)) {
-            $last_payhub_sync = $_SESSION['last_payhub_sync_admin'] ?? 0;
-            if (time() - $last_payhub_sync > 3600) {
-                syncPayhubVirtualAccounts($get_logged_admin_details['id'], $get_logged_admin_details['email'], true);
-                $_SESSION['last_payhub_sync_admin'] = time();
-            }
-        }
-		if((getVendorVirtualBank() == false) || ((is_array(getVendorVirtualBank()) == true) && (!empty(array_diff($virtual_bank_code_arr, $registered_virtual_bank_arr))))){
-		//Monnify
-		$get_monnify_access_token = json_decode(getVendorMonnifyAccessToken(), true);
-		if($get_monnify_access_token["status"] == "success"){
-
-			//Check If Monnify Virtual Account Exists
-			$admin_monnify_account_reference = md5($_SERVER["HTTP_HOST"]."-".$get_logged_admin_details["id"]."-".$get_logged_admin_details["email"]);
-			$get_monnify_reserve_account = json_decode(makeMonnifyRequest("get", $get_monnify_access_token["token"], "api/v2/bank-transfer/reserved-accounts/".$admin_monnify_account_reference, ""), true);
-			if($get_monnify_reserve_account["status"] == "success"){
-				$monnify_reserve_account_response = json_decode($get_monnify_reserve_account["json_result"], true);
-				foreach($monnify_reserve_account_response["responseBody"]["accounts"] as $monnify_accounts_json){
-					if(in_array($monnify_accounts_json["bankCode"], array("232", "035", "50515"))){
-						
-                        addVendorVirtualBank($admin_monnify_account_reference, $monnify_accounts_json["bankCode"], $monnify_accounts_json["bankName"], $monnify_accounts_json["accountNumber"], $monnify_reserve_account_response["responseBody"]["accountName"], $get_logged_admin_details["id"], 'monnify');
-					}
-				}
-			}else{
-				$select_monnify_gateway_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='monnify' LIMIT 1"));
-				$monnify_create_reserve_account_array = array("accountReference" => $admin_monnify_account_reference, "accountName" => $get_logged_admin_details["firstname"]." ".$get_logged_admin_details["lastname"]." ".$get_logged_admin_details["othername"], "currencyCode" => "NGN", "contractCode" => $select_monnify_gateway_details["encrypt_key"], "customerEmail" => $get_logged_admin_details["email"], "getAllAvailableBanks" => false, "preferredBanks" => ["232", "035", "50515", "058"]);
-				$monnify_create_reserve_account_array = array_merge($monnify_create_reserve_account_array, $bvn_nin_monnify_account_creation);
-				makeMonnifyRequest("post", $get_monnify_access_token["token"], "api/v2/bank-transfer/reserved-accounts", $monnify_create_reserve_account_array);
-				//$virtual_account_vaccount_err .= '<span class="color-4">Virtual Account Created Successfully</span>';
-			}
-		}else{
-			if($get_monnify_access_token["status"] == "failed"){
-				//$virtual_account_vaccount_err .= '<span class="color-4">'.$get_monnify_access_token["message"].'</span>';
-			}
-		}
-		
-		//Payvessel
-		if((!empty($get_logged_admin_details["bvn"]) && is_numeric($get_logged_admin_details["bvn"]) && strlen($get_logged_admin_details["bvn"]) == 11)){
-		$get_payvessel_access_token = json_decode(getVendorPayvesselAccessToken(), true);
-		if($get_payvessel_access_token["status"] == "success"){
-			$select_payvessel_gateway_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='payvessel' LIMIT 1"));
-			$admin_payvessel_account_reference = str_replace([".","-",":"], "", $_SERVER["HTTP_HOST"])."-".$get_logged_admin_details["id"]."-".$get_logged_admin_details["email"];
-			$payvessel_create_reserve_account_array = array("email" => $admin_payvessel_account_reference, "name" => $get_logged_admin_details["firstname"]." ".$get_logged_admin_details["lastname"], "phoneNumber" => $get_logged_admin_details["phone_number"], "businessid" => $select_payvessel_gateway_details["encrypt_key"], "bankcode" => ["101", "120001"], "account_type" => "STATIC");
-			$payvessel_create_reserve_account_array = array_merge($payvessel_create_reserve_account_array, $bvn_nin_payvessel_account_creation);
-			$get_payvessel_reserve_account = json_decode(makePayvesselRequest("post", $get_payvessel_access_token["token"], "api/external/request/customerReservedAccount/", $payvessel_create_reserve_account_array), true);
-			
-			if(isset($get_payvessel_reserve_account["status"]) && $get_payvessel_reserve_account["status"] == "success"){
-				$payvessel_reserve_account_response = json_decode($get_payvessel_reserve_account["json_result"], true);
-				
-				if (isset($payvessel_reserve_account_response["banks"])) {
-					foreach($payvessel_reserve_account_response["banks"] as $payvessel_accounts_json){
-						addVendorVirtualBank($payvessel_accounts_json["trackingReference"], $payvessel_accounts_json["bankCode"], $payvessel_accounts_json["bankName"], $payvessel_accounts_json["accountNumber"], $payvessel_accounts_json["accountName"], $get_logged_admin_details["id"], 'payvessel');
-					}
-				}
-				//$virtual_account_vaccount_err .= '<span class="color-4">Virtual Account Created Successfully</span>';
-			}
-			
-			if(isset($get_payvessel_reserve_account["status"]) && $get_payvessel_reserve_account["status"] == "failed"){
-				//$virtual_account_vaccount_err .= '<span class="color-4">'.$get_payvessel_access_token["message"].'</span>';
-			}
-		}else{
-			if($get_payvessel_access_token["status"] == "failed"){
-				//$virtual_account_vaccount_err .= '<span class="color-4">'.$get_payvessel_access_token["message"].'</span>';
-			}
-		}
-		}
-		}else{
-			foreach(getVendorVirtualBank() as $monnify_accounts_json){
-				$monnify_accounts_json = json_decode($monnify_accounts_json, true);
-				if(in_array($monnify_accounts_json["bank_code"], array("232", "035", "50515", "058", "101", "120001"))){
-					
-				}
-			}
-		}
-	}else{
-		if(empty($get_logged_admin_details["bank_code"])){
-			//$virtual_account_vaccount_err .= '<span class="color-4">Incomplete Bank Details, Update Your Bank Details In Account Settings</span><br/>';
-		}else{
-			if(!is_numeric($get_logged_admin_details["bank_code"])){
-				//$virtual_account_vaccount_err .= '<span class="color-4">Non-numeric Bank Code</span><br/>';
-			}else{
-				if(empty($get_logged_admin_details["bvn"])){
-					//$virtual_account_vaccount_err .= '<span class="color-4">Update BVN if neccessary</span><br/>';
-				}else{
-					if(!is_numeric($get_logged_admin_details["bvn"])){
-						//$virtual_account_vaccount_err .= '<span class="color-4">Non-numeric BVN</span><br/>';
-					}else{
-						if(strlen($get_logged_admin_details["bvn"]) !== 11){
-							//$virtual_account_vaccount_err .= '<span class="color-4">BVN must be 11 digit long</span><br/>';
-						}else{
-							if(empty($get_logged_admin_details["nin"])){
-								//$virtual_account_vaccount_err .= '<span class="color-4">Update NIN if neccessary</span><br/>';
-							}else{
-								if(!is_numeric($get_logged_admin_details["nin"])){
-									//$virtual_account_vaccount_err .= '<span class="color-4">Non-numeric NIN</span><br/>';
-								}else{
-									if(strlen($get_logged_admin_details["nin"]) !== 11){
-										//$virtual_account_vaccount_err .= '<span class="color-4">NIN must be 11 digit long</span>';
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-		
-	}
+	// Virtual bank account creation/sync is handled asynchronously via ajax-sync-vendor-accounts.php
+	// so Dashboard.php never blocks on external Monnify/Payvessel/PayHub HTTP calls during page render.
+	$dash_virtual_banks_cache = getVendorVirtualBank();
 ?>
 <?php include_once(__DIR__ . "/../func/bc-plate-admin.php"); bc_adm_head("Dashboard | " . $get_all_super_admin_site_details["site_title"]); ?>
 <style>
@@ -422,14 +284,15 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     <section class="section dashboard">
     <?php
     // Quick Actions / Urgent Notifications
-    $pending_unblocks = mysqli_query($connection_server, "SELECT COUNT(*) as count FROM sas_unblock_requests WHERE vendor_id='".$get_logged_admin_details["id"]."' AND status='pending'");
-    $unblock_count = mysqli_fetch_assoc($pending_unblocks)['count'] ?? 0;
+    $dash_vid = (int)$get_logged_admin_details["id"];
+    $pending_unblocks = mysqli_query($connection_server, "SELECT COUNT(*) as count FROM sas_unblock_requests WHERE vendor_id='$dash_vid' AND status='pending'");
+    $unblock_count = ($pending_unblocks ? (int)(mysqli_fetch_assoc($pending_unblocks)['count'] ?? 0) : 0);
 
-    $blocked_users = mysqli_query($connection_server, "SELECT COUNT(*) as count FROM sas_users WHERE vendor_id='".$get_logged_admin_details["id"]."' AND is_blocked=1");
-    $blocked_count = mysqli_fetch_assoc($blocked_users)['count'] ?? 0;
-
-    $pending_kyc = mysqli_query($connection_server, "SELECT COUNT(*) as count FROM sas_users WHERE vendor_id='".$get_logged_admin_details["id"]."' AND kyc_status=1");
-    $kyc_count = mysqli_fetch_assoc($pending_kyc)['count'] ?? 0;
+    $dash_user_counts_q = mysqli_query($connection_server, "SELECT COUNT(*) AS total_users, SUM(is_blocked=1) AS blocked_count, SUM(kyc_status=1) AS kyc_count FROM sas_users WHERE vendor_id='$dash_vid'");
+    $dash_user_counts = ($dash_user_counts_q ? mysqli_fetch_assoc($dash_user_counts_q) : null) ?: array();
+    $total_users_count = (int)($dash_user_counts['total_users'] ?? 0);
+    $blocked_count = (int)($dash_user_counts['blocked_count'] ?? 0);
+    $kyc_count = (int)($dash_user_counts['kyc_count'] ?? 0);
 
     if ($unblock_count > 0 || $blocked_count > 0 || $kyc_count > 0):
     ?>
@@ -496,10 +359,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                             <div class="ad2-metric__ic"><i class="bi bi-people-fill"></i></div>
                             <div>
                             <div class="k">Total Users</div>
-                            <div class="v"><?php
-                                $get_total_users = mysqli_query($connection_server, "SELECT COUNT(*) as count FROM sas_users WHERE vendor_id='".$get_logged_admin_details["id"]."'");
-                                echo number_format(mysqli_fetch_assoc($get_total_users)['count'] ?? 0);
-                            ?></div>
+                            <div class="v"><?php echo number_format($total_users_count); ?></div>
                             </div>
                         </div>
                     </div>
@@ -791,7 +651,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                         <i class="bi bi-arrow-repeat me-1"></i> RE-SYNC
                     </button>
                 </div>
-                <?php $v_banks = getVendorVirtualBank(); ?>
+                <?php $v_banks = $dash_virtual_banks_cache ?? getVendorVirtualBank(); ?>
                 <div class="ad2-bank-frame">
                     <div class="ad2-bank-track" id="adminBankTrack" role="region" aria-label="Auto-funding virtual bank accounts">
                         <?php

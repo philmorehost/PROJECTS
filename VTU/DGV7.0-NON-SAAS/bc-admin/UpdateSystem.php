@@ -347,7 +347,7 @@ bc_adm_head("System Update Centre | Platform Admin", array("area" => "admin"));
 
 
 <!-- confetti library for wow factor on success -->
-<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {

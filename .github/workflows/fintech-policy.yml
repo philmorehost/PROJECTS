@@ -157,6 +157,16 @@ on:
       - 'VTU/DGV7.0-NON-SAAS/web/virtual-card-ajax.php'
       - 'VTU/tests/upgrade25_test.php'
       - 'VTU/tests/provider_live_test.php'
+      - 'VTU/tests/db_table_cleaner_test.php'
+      - 'VTU/tests/antimalware_and_spa_test.php'
+      - 'VTU/DGV7.0-SAAS/func/bc-db-table-cleaner.php'
+      - 'VTU/DGV7.0-NON-SAAS/func/bc-db-table-cleaner.php'
+      - 'VTU/DGV7.0-SAAS/func/bc-db-table-cleaner-view.php'
+      - 'VTU/DGV7.0-NON-SAAS/func/bc-db-table-cleaner-view.php'
+      - 'VTU/DGV7.0-SAAS/func/bc-antimalware*.php'
+      - 'VTU/DGV7.0-NON-SAAS/func/bc-antimalware*.php'
+      - 'VTU/DGV7.0-SAAS/cron/antimalware_autoscan.php'
+      - 'VTU/DGV7.0-NON-SAAS/cron/antimalware_autoscan.php'
       - 'VTU/DGV7.0-SAAS/.htaccess'
       - 'VTU/DGV7.0-NON-SAAS/.htaccess'
       - '.github/workflows/fintech-policy.yml'
@@ -302,6 +312,17 @@ on:
       - 'VTU/tests/upgrade25_test.php'
       - 'VTU/tests/provider_live_test.php'
       - 'VTU/tests/fintech_ledger_mysql_test.php'
+      - 'VTU/tests/db_table_cleaner_test.php'
+      - 'VTU/tests/antimalware_and_spa_test.php'
+      - 'VTU/DGV7.0-SAAS/func/bc-db-table-cleaner.php'
+      - 'VTU/DGV7.0-NON-SAAS/func/bc-db-table-cleaner.php'
+      - 'VTU/DGV7.0-SAAS/func/bc-db-table-cleaner-view.php'
+      - 'VTU/DGV7.0-NON-SAAS/func/bc-db-table-cleaner-view.php'
+      - 'VTU/DGV7.0-SAAS/func/bc-antimalware*.php'
+      - 'VTU/DGV7.0-NON-SAAS/func/bc-antimalware*.php'
+      - 'VTU/DGV7.0-SAAS/cron/antimalware_autoscan.php'
+      - 'VTU/DGV7.0-NON-SAAS/cron/antimalware_autoscan.php'
+      - 'VTU/DGV7.0-SAAS/bc-spadmin/*.php'
       - 'VTU/DGV7.0-SAAS/.htaccess'
       - 'VTU/DGV7.0-NON-SAAS/.htaccess'
       - '.github/workflows/fintech-policy.yml'
@@ -325,6 +346,14 @@ jobs:
       - name: Syntax check
         run: |
           set -e
+          lint() {
+            local out
+            if ! out=$(php -l "$1" 2>&1); then
+              echo "::error file=$1::$out"
+              return 255
+            fi
+          }
+          export -f lint
           for edition in DGV7.0-SAAS DGV7.0-NON-SAAS; do
             for file in func/bc-fintech-policy.php func/bc-fintech-schema.php func/bc-app-token.php \
                         func/bc-fintech-gate.php func/bc-gateway-policy.php func/bc-connect.php \
@@ -345,37 +374,45 @@ jobs:
                         func/bc-fintech-oneglobal.php func/bc-virtualcard-flutterwave.php users-klasha.php \
                         users-flutterwave.php func/bc-plate-auth.php \
                         func/bc-plate-app.php func/bc-installer-shell.php \
+                        func/bc-db-table-cleaner.php func/bc-db-table-cleaner-view.php \
                         web/Dashboard.php \
                         web/Login.php web/Register.php web/PasswordRecovery.php \
                         web/VerifyOTP.php web/SecurityPIN.php web/LockoutResolution.php \
                         web/Inactive.php web/Suspended.php web/Error.php; do
-              php -l "VTU/${edition}/${file}"
+              lint "VTU/${edition}/${file}"
             done
             # Every console page must parse: the shell migration touches all of them.
-            find "VTU/${edition}/web" -maxdepth 1 -name '*.php' -print0 | xargs -0 -n1 php -l
+            find "VTU/${edition}/web" -maxdepth 1 -name '*.php' -print0 | xargs -0 -n1 -I{} bash -c 'lint "$1"' _ {}
             # Every app endpoint must parse: these carry the dual-auth bridge.
-            find "VTU/${edition}/web/api" -name '*.php' -print0 | xargs -0 -n1 php -l
+            find "VTU/${edition}/web/api" -name '*.php' -print0 | xargs -0 -n1 -I{} bash -c 'lint "$1"' _ {}
             # Every back-office page must parse: the admin shell migration touches all of them.
-            find "VTU/${edition}/bc-admin" -maxdepth 1 -name '*.php' -print0 | xargs -0 -n1 php -l
+            find "VTU/${edition}/bc-admin" -maxdepth 1 -name '*.php' -print0 | xargs -0 -n1 -I{} bash -c 'lint "$1"' _ {}
             if [ -d "VTU/${edition}/bc-spadmin" ]; then
-              find "VTU/${edition}/bc-spadmin" -maxdepth 1 -name '*.php' -print0 | xargs -0 -n1 php -l
+              find "VTU/${edition}/bc-spadmin" -maxdepth 1 -name '*.php' -print0 | xargs -0 -n1 -I{} bash -c 'lint "$1"' _ {}
             fi
           done
-          php -l VTU/DGV7.0-SAAS/web/api/login-otp.php
-          php -l VTU/tests/provider_smoke.php
-          php -l VTU/tests/fintech_gate_test.php
-          php -l VTU/tests/plate_migration_test.php
-          php -l VTU/tests/plate_bodies.php
-          php -l VTU/tests/backoffice_regression_test.php
-          php -l VTU/tests/upgrade25_test.php
-          php -l VTU/tests/provider_live_test.php
-          php -l VTU/DGV7.0-SAAS/func/bc-spadmin-config.php
-          php -l VTU/DGV7.0-SAAS/func/bc-levelup.php
-          php -l LM/check-update.php
-          php -l LM/includes/github.php
-          php -l LM/admin/ajax_upload_update.php
-          php -l LM/admin/patch_zip_manifests.php
-          php -l VTU/tests/lm_edition_test.php
+          lint VTU/DGV7.0-SAAS/web/api/login-otp.php
+          lint VTU/tests/provider_smoke.php
+          lint VTU/tests/fintech_gate_test.php
+          lint VTU/tests/plate_migration_test.php
+          lint VTU/tests/printhub_spa_test.php
+          lint VTU/tests/group_spa_test.php
+          lint VTU/tests/plate_bodies.php
+          lint VTU/tests/backoffice_regression_test.php
+          lint VTU/tests/upgrade25_test.php
+          lint VTU/tests/provider_live_test.php
+          lint VTU/tests/db_table_cleaner_test.php
+          lint VTU/tests/antimalware_and_spa_test.php
+          lint VTU/DGV7.0-SAAS/func/bc-antimalware.php
+          lint VTU/DGV7.0-SAAS/func/bc-antimalware-view.php
+          lint VTU/DGV7.0-SAAS/cron/antimalware_autoscan.php
+          lint VTU/DGV7.0-SAAS/func/bc-spadmin-config.php
+          lint VTU/DGV7.0-SAAS/func/bc-levelup.php
+          lint LM/check-update.php
+          lint LM/includes/github.php
+          lint LM/admin/ajax_upload_update.php
+          lint LM/admin/patch_zip_manifests.php
+          lint VTU/tests/lm_edition_test.php
       - name: Policy and gate tests
         run: |
           set -e
@@ -384,10 +421,14 @@ jobs:
           php -n VTU/tests/plate_app_test.php
           php -n VTU/tests/plate_admin_test.php
           php -n VTU/tests/plate_migration_test.php
+          php -n VTU/tests/printhub_spa_test.php
+          php -n VTU/tests/group_spa_test.php
           php -n VTU/tests/backoffice_regression_test.php
           php -n VTU/tests/lm_edition_test.php
           php -n VTU/tests/upgrade25_test.php
           php -n VTU/tests/provider_live_test.php
+          php -n VTU/tests/db_table_cleaner_test.php
+          php -n VTU/tests/antimalware_and_spa_test.php
       - name: Apache .htaccess context and parity
         run: |
           set -e
@@ -407,7 +448,8 @@ jobs:
                       bc-fintech-providers.php bc-fintech-ledger.php bc-fintech-webhook.php \
                       bc-fintech-klasha.php bc-fintech-flutterwave.php \
                       bc-fintech-platnova.php bc-fintech-oneglobal.php bc-virtualcard-flutterwave.php \
-                      bc-plate-auth.php bc-plate-app.php bc-plate-admin.php bc-installer-shell.php; do
+                      bc-plate-auth.php bc-plate-app.php bc-plate-admin.php bc-installer-shell.php \
+                      bc-db-table-cleaner.php bc-db-table-cleaner-view.php; do
             cmp "VTU/DGV7.0-SAAS/func/${file}" "VTU/DGV7.0-NON-SAAS/func/${file}"
           done
           # Phase 2b: the shared auth shell pages are identical across editions.

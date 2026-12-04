@@ -20,6 +20,10 @@ if (!function_exists('bc_compliance_ensure_notification_tables')) {
         if ($done || !($connection_server instanceof mysqli)) {
             return;
         }
+        if (session_status() === PHP_SESSION_ACTIVE && !empty($_SESSION['bc_compliance_tables_ready'])) {
+            $done = true;
+            return;
+        }
         $done = true;
 
         @mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_user_notifications (
@@ -46,6 +50,9 @@ if (!function_exists('bc_compliance_ensure_notification_tables')) {
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             INDEX idx_admin_unread (vendor_id, area, is_read, id)
         )");
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $_SESSION['bc_compliance_tables_ready'] = true;
+        }
     }
 }
 

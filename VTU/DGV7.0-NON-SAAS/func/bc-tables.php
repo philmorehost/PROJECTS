@@ -16,7 +16,7 @@
 // leaves no marker and the next request runs the file again - everything here is written to be
 // repeatable, which is what makes that safe.
 // To force a full run regardless (installer, debugging): $GLOBALS['bc_tables_force_run'] = true;
-if (!defined('BC_TABLES_VERSION')) define('BC_TABLES_VERSION', '2026.11.28-settings-innodb-1');
+if (!defined('BC_TABLES_VERSION')) define('BC_TABLES_VERSION', '2026.11.29-payhub-deposits-innodb-1');
 
 if (!function_exists('bc_ensure_wallet_transactional_schema')) {
     function bc_ensure_wallet_transactional_schema($connection_server) {
@@ -28,13 +28,32 @@ if (!function_exists('bc_ensure_wallet_transactional_schema')) {
             amount DECIMAL(30,8) NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             INDEX wallet_event_lookup(vendor_id,reference)
         ) ENGINE=InnoDB");
+        @mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_payhub_deposits (
+            provider_reference VARCHAR(128) NOT NULL,
+            fingerprint CHAR(64) NOT NULL,
+            vendor_id INT UNSIGNED NOT NULL,
+            target VARCHAR(16) NOT NULL,
+            username VARCHAR(225) NOT NULL DEFAULT '',
+            account_number CHAR(10) NOT NULL,
+            gross_minor BIGINT UNSIGNED NOT NULL,
+            fee_minor BIGINT UNSIGNED NOT NULL,
+            net_minor BIGINT UNSIGNED NOT NULL,
+            local_reference VARCHAR(160) NOT NULL,
+            state VARCHAR(24) NOT NULL,
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            credited_at TIMESTAMP NULL DEFAULT NULL,
+            PRIMARY KEY (provider_reference),
+            UNIQUE KEY uq_payhub_local_reference (local_reference),
+            KEY idx_payhub_owner (vendor_id, target, username),
+            KEY idx_payhub_account (account_number)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
         $chk_api_ref = @mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_transactions` LIKE 'api_reference'");
         if ($chk_api_ref && mysqli_num_rows($chk_api_ref) === 0) {
             @mysqli_query($connection_server, "ALTER TABLE `sas_transactions` ADD COLUMN api_reference VARCHAR(225) AFTER reference");
         }
 
-        $wallet_tables = ['sas_users', 'sas_vendors', 'sas_transactions', 'sas_vendor_transactions', 'sas_wallet_mutation_events'];
+        $wallet_tables = ['sas_users', 'sas_vendors', 'sas_user_banks', 'sas_vendor_banks', 'sas_transactions', 'sas_vendor_transactions', 'sas_wallet_mutation_events', 'sas_payhub_deposits', 'sas_payment_gateways', 'sas_super_admin_payment_gateways'];
         $in_list = "'" . implode("','", $wallet_tables) . "'";
         $q_eng = @mysqli_query($connection_server, "SELECT TABLE_NAME, ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ($in_list)");
         if ($q_eng) {

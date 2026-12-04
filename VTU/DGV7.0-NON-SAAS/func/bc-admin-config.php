@@ -21,10 +21,14 @@ if (!$connection_server) {
         exit();
     }
 }
-include_once(__DIR__ . "/bc-tables.php");
-include_once(__DIR__ . "/bc-email-templates.php");
 include_once(__DIR__ . "/email-design.php");
 include_once(__DIR__ . "/bc-security.php"); // DGV6.90 AI Edition — Security utilities
+
+$bc_req_method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+$bc_is_prefetch = (($_SERVER['HTTP_X_PK_PREFETCH'] ?? '') === '1') && ($bc_req_method === 'GET' || $bc_req_method === 'HEAD');
+if ($bc_req_method === 'POST') {
+    unset($_SESSION['admin_site_details_cache'], $_SESSION['bc_vendor_style_cache'], $_SESSION['bc_kyc_policy_cache']);
+}
 
 if ($connection_server) {
     // Branch DG6.7 Optimization: Only run migrations if not already done in current session
@@ -48,9 +52,26 @@ if ($connection_server) {
     // "Trying to access array offset on null".
     $get_all_super_admin_site_details = array('site_title' => 'Admin Panel', 'site_desc' => 'Admin Panel');
     if ($select_vendor_table) {
-        $q_site_details = mysqli_query($connection_server, "SELECT * FROM sas_site_details WHERE vendor_id='".$select_vendor_table["id"]."' LIMIT 1");
-        $get_all_super_admin_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? mysqli_fetch_array($q_site_details) : ['site_title' => 'Admin Panel', 'site_desc' => 'Admin Panel'];
-        seedVendorBlog($select_vendor_table["id"]);
+        $bc_admin_site_vid = (int)$select_vendor_table["id"];
+        if (!isset($_SESSION['admin_site_details_cache']) || (int)($_SESSION['admin_site_details_vid'] ?? 0) !== $bc_admin_site_vid || (time() - (int)($_SESSION['admin_site_details_time'] ?? 0) > 60)) {
+            $q_site_details = mysqli_query($connection_server, "SELECT * FROM sas_site_details WHERE vendor_id='$bc_admin_site_vid' LIMIT 1");
+            $get_all_super_admin_site_details = ($q_site_details && mysqli_num_rows($q_site_details) > 0) ? mysqli_fetch_array($q_site_details) : ['site_title' => 'Admin Panel', 'site_desc' => 'Admin Panel'];
+            $_SESSION['admin_site_details_cache'] = $get_all_super_admin_site_details;
+            $_SESSION['admin_site_details_vid'] = $bc_admin_site_vid;
+            $_SESSION['admin_site_details_time'] = time();
+        } else {
+            $get_all_super_admin_site_details = $_SESSION['admin_site_details_cache'];
+        }
+        if ($bc_admin_site_vid > 0 && !$bc_is_prefetch && empty($_SESSION['bc_blog_seeded_' . $bc_admin_site_vid])) {
+            seedVendorBlog($bc_admin_site_vid);
+            $_SESSION['bc_blog_seeded_' . $bc_admin_site_vid] = true;
+        }
+        if (PHP_SAPI !== 'cli' && is_file(__DIR__ . '/bc-antimalware.php')) {
+            include_once __DIR__ . '/bc-antimalware.php';
+            if (function_exists('bc_am_enforce_device_gate')) {
+                bc_am_enforce_device_gate($connection_server, (int)$select_vendor_table["id"]);
+            }
+        }
         if (isset($_SESSION["admin_session"])) {
             $vid = $select_vendor_table["id"];
             $email = $_SESSION["admin_session"];
@@ -181,38 +202,65 @@ if ($connection_server) {
                         $proceed_vendor_kyc_check = true;
 
                         if ($proceed_vendor_kyc_check) {
-                            $global_force_kyc = getSuperAdminOption('force_kyc', '0');
-
-                            $config_kyc_verification_status_array_value = array();
-                            $forced_kyc_configs = ["bvn", "nin", "liveliness_video", "liveliness_picture", "govt_id", "proof_of_address"];
-                            foreach ($forced_kyc_configs as $config_verification_name) {
-                                $config_get_verification_details_q = @mysqli_query($connection_server, "SELECT * FROM sas_kyc_verifications WHERE vendor_id='$vid' AND verification_name='$config_verification_name'");
-                                $config_get_verification_details = $config_get_verification_details_q ? mysqli_fetch_array($config_get_verification_details_q) : null;
-                                if ($config_get_verification_details && $config_get_verification_details["status"] == 1) {
-                                    $config_kyc_verification_status_array_value[] = ucwords(str_replace("_", " ", $config_verification_name));
-                                }
-                            }
-
                             $admin_kyc_status = (int)($get_logged_admin_details["kyc_status"] ?? 0);
-                            if ($global_force_kyc == 1 && count($config_kyc_verification_status_array_value) > 0 && $admin_kyc_status != 2) {
-                                $GLOBALS['bc_vendor_kyc_locked'] = true;
-                                $on_account_settings = in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/bc-admin/AccountSettings.php"));
-                                if (!$on_account_settings || (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST' && empty($_SESSION["product_purchase_response"]))) {
-                                    $_SESSION["product_purchase_response"] = $admin_kyc_status === 1
-                                        ? "Dear " . ucwords($get_logged_admin_details["firstname"]) . ", your Vendor KYC/KYB file is currently under Super Admin review. Full admin console access unlocks automatically once approved."
-                                        : "Dear " . ucwords($get_logged_admin_details["firstname"]) . ", To comply with CBN regulations and unlock all platform features.<br>Please complete your identity verification (" . implode(", ", $config_kyc_verification_status_array_value) . ") securely.<br>Your information is treated confidentially.";
+                            if ($admin_kyc_status != 2) {
+                                $bc_kyc_cache = $_SESSION['bc_kyc_policy_cache'] ?? null;
+                                if (!is_array($bc_kyc_cache) || (time() - (int)($bc_kyc_cache['ts'] ?? 0) > 60)) {
+                                    $global_force_kyc = getSuperAdminOption('force_kyc', '0');
+
+                                    $config_kyc_verification_status_array_value = array();
+                                    if ($global_force_kyc == 1) {
+                                        $q_kyc_en = @mysqli_query($connection_server, "SELECT verification_name FROM sas_kyc_verifications WHERE vendor_id='$vid' AND status=1 AND verification_name IN ('bvn','nin','liveliness_video','liveliness_picture','govt_id','proof_of_address')");
+                                        while ($q_kyc_en && ($r_kyc_en = mysqli_fetch_assoc($q_kyc_en))) {
+                                            $config_kyc_verification_status_array_value[] = ucwords(str_replace("_", " ", (string)$r_kyc_en['verification_name']));
+                                        }
+                                    }
+                                    $bc_kyc_cache = array(
+                                        'ts' => time(),
+                                        'force_kyc' => (string)$global_force_kyc,
+                                        'items' => $config_kyc_verification_status_array_value,
+                                    );
+                                    $_SESSION['bc_kyc_policy_cache'] = $bc_kyc_cache;
+                                } else {
+                                    $global_force_kyc = $bc_kyc_cache['force_kyc'];
+                                    $config_kyc_verification_status_array_value = $bc_kyc_cache['items'];
                                 }
-                                if (!$on_account_settings) {
-                                    header("Location: /bc-admin/AccountSettings.php#tab-kyc");
-                                    exit();
+
+                                if ($global_force_kyc == 1 && count($config_kyc_verification_status_array_value) > 0) {
+                                    $GLOBALS['bc_vendor_kyc_locked'] = true;
+                                    $on_account_settings = in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/bc-admin/AccountSettings.php"));
+                                    if (!$on_account_settings || (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST' && empty($_SESSION["product_purchase_response"]))) {
+                                        $_SESSION["product_purchase_response"] = $admin_kyc_status === 1
+                                            ? "Dear " . ucwords($get_logged_admin_details["firstname"]) . ", your Vendor KYC/KYB file is currently under Super Admin review. Full admin console access unlocks automatically once approved."
+                                            : "Dear " . ucwords($get_logged_admin_details["firstname"]) . ", To comply with CBN regulations and unlock all platform features.<br>Please complete your identity verification (" . implode(", ", $config_kyc_verification_status_array_value) . ") securely.<br>Your information is treated confidentially.";
+                                    }
+                                    if (!$on_account_settings) {
+                                        header("Location: /bc-admin/AccountSettings.php#tab-kyc");
+                                        exit();
+                                    }
                                 }
                             }
                         }
                     }
-                    alterVendor($get_logged_admin_details["id"], "last_login", date('Y-m-d H:i:s'));
-                    $create_select_sas_daily_purchase_tracker = @mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
-                    if ($create_select_sas_daily_purchase_tracker && mysqli_num_rows($create_select_sas_daily_purchase_tracker) == 0) {
-                        @mysqli_query($connection_server, "INSERT INTO sas_daily_purchase_limit (vendor_id, `limit`) VALUES ('" . $get_logged_admin_details["id"] . "', '5')");
+                    $bc_adm_vid_int = (int)$get_logged_admin_details["id"];
+                    if (!$bc_is_prefetch) {
+                        if (time() - (int)($_SESSION['bc_admin_last_login_ts'] ?? 0) >= 300) {
+                            alterVendor($bc_adm_vid_int, "last_login", date('Y-m-d H:i:s'));
+                            $_SESSION['bc_admin_last_login_ts'] = time();
+                        }
+                        if (empty($_SESSION['bc_daily_limit_checked_' . $bc_adm_vid_int])) {
+                            $create_select_sas_daily_purchase_tracker = @mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='$bc_adm_vid_int' LIMIT 1");
+                            if ($create_select_sas_daily_purchase_tracker && mysqli_num_rows($create_select_sas_daily_purchase_tracker) == 0) {
+                                @mysqli_query($connection_server, "INSERT INTO sas_daily_purchase_limit (vendor_id, `limit`) VALUES ('$bc_adm_vid_int', '5')");
+                            }
+                            $_SESSION['bc_daily_limit_checked_' . $bc_adm_vid_int] = true;
+                        }
+                    }
+                    if (function_exists('bc_generate_csrf_token')) {
+                        bc_generate_csrf_token();
+                    }
+                    if (empty($_SESSION["bc_admin_transactions_csrf"])) {
+                        $_SESSION["bc_admin_transactions_csrf"] = bin2hex(random_bytes(24));
                     }
                 } else {
                     header("Location: /admin-logout.php");
@@ -250,9 +298,19 @@ if ($connection_server) {
 $css_style_template_location = "/cssfile/template/bc-style-template-1.css";
 $vendor_primary_color = "#287bff";
 if (isset($select_vendor_table["id"])) {
-    $select_vendor_style_template = mysqli_query($connection_server, "SELECT * FROM sas_vendor_style_templates WHERE vendor_id='" . (int)$select_vendor_table["id"] . "' LIMIT 1");
-    if ($select_vendor_style_template && mysqli_num_rows($select_vendor_style_template) >= 1) {
-        $get_vendor_style_template = mysqli_fetch_array($select_vendor_style_template);
+    $bc_style_vid = (int)$select_vendor_table["id"];
+    $bc_style_cache = $_SESSION['bc_vendor_style_cache'] ?? null;
+    if (!is_array($bc_style_cache) || (int)($bc_style_cache['vid'] ?? 0) !== $bc_style_vid || (time() - (int)($bc_style_cache['ts'] ?? 0) > 60)) {
+        $bc_style_row = null;
+        $select_vendor_style_template = mysqli_query($connection_server, "SELECT template_name, primary_color FROM sas_vendor_style_templates WHERE vendor_id='$bc_style_vid' LIMIT 1");
+        if ($select_vendor_style_template && mysqli_num_rows($select_vendor_style_template) >= 1) {
+            $bc_style_row = mysqli_fetch_array($select_vendor_style_template);
+        }
+        $bc_style_cache = array('vid' => $bc_style_vid, 'ts' => time(), 'row' => $bc_style_row);
+        $_SESSION['bc_vendor_style_cache'] = $bc_style_cache;
+    }
+    $get_vendor_style_template = $bc_style_cache['row'] ?? null;
+    if (is_array($get_vendor_style_template)) {
         $style_template_name = $get_vendor_style_template["template_name"];
         if (!empty($style_template_name)) {
             $style_template_location = "/cssfile/template/" . $style_template_name;
@@ -265,6 +323,12 @@ if (isset($select_vendor_table["id"])) {
             $vendor_primary_color = $cand_color;
         }
     }
+}
+
+// Release the exclusive PHP session lock early on background SPA prefetch requests
+// so parallel warmup/hover prefetches never serialize or stall real user clicks.
+if (!empty($bc_is_prefetch) && session_status() === PHP_SESSION_ACTIVE) {
+    @session_write_close();
 }
 
 if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === true) {

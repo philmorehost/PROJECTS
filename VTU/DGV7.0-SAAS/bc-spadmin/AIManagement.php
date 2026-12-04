@@ -581,10 +581,15 @@ bc_adm_head("AI Management | Super Admin", array("area" => "spadmin"));
                                 AV Tokens Billed: <strong><?php echo number_format((int)($av_stats['tokens'] ?? 0)); ?></strong>
                             </div>
                         </div>
-                        <div class="btn-group btn-group-sm">
-                            <a href="AIManagement.php?av_verdict=all" class="btn btn-<?php echo $av_filter==='all'?'dark':'outline-secondary'; ?>">All</a>
-                            <a href="AIManagement.php?av_verdict=blocked" class="btn btn-<?php echo $av_filter==='blocked'?'danger':'outline-danger'; ?>">Blocked</a>
-                            <a href="AIManagement.php?av_verdict=clean" class="btn btn-<?php echo $av_filter==='clean'?'success':'outline-success'; ?>">Clean</a>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <a href="AntiMalware.php" class="btn btn-dark btn-sm rounded-pill fw-bold px-3">
+                                <i class="bi bi-shield-shaded me-1"></i> Anti-Malware &amp; Device Defense
+                            </a>
+                            <div class="btn-group btn-group-sm">
+                                <a href="AIManagement.php?av_verdict=all" class="btn btn-<?php echo $av_filter==='all'?'dark':'outline-secondary'; ?>">All</a>
+                                <a href="AIManagement.php?av_verdict=blocked" class="btn btn-<?php echo $av_filter==='blocked'?'danger':'outline-danger'; ?>">Blocked</a>
+                                <a href="AIManagement.php?av_verdict=clean" class="btn btn-<?php echo $av_filter==='clean'?'success':'outline-success'; ?>">Clean</a>
+                            </div>
                         </div>
                     </div>
                     <div class="card-body p-4">

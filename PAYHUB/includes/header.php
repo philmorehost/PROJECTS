@@ -21,12 +21,37 @@ require_once __DIR__ . '/functions.php';
     </style>
     <script>
         document.addEventListener('alpine:init', () => {
-            Alpine.store('nav', {
-                mobileMenuOpen: false,
-                toggle() { this.mobileMenuOpen = !this.mobileMenuOpen }
-            })
-        })
+            if (!Alpine.store('nav')) {
+                Alpine.store('nav', {
+                    mobileMenuOpen: false,
+                    desktopCollapsed: false,
+                    open() {
+                        if (window.innerWidth < 768) {
+                            this.mobileMenuOpen = true;
+                        } else {
+                            this.desktopCollapsed = false;
+                        }
+                    },
+                    close() {
+                        if (window.innerWidth < 768) {
+                            this.mobileMenuOpen = false;
+                        } else {
+                            this.desktopCollapsed = true;
+                        }
+                    },
+                    toggle() {
+                        if (window.innerWidth < 768) {
+                            this.mobileMenuOpen = !this.mobileMenuOpen;
+                        } else {
+                            this.desktopCollapsed = !this.desktopCollapsed;
+                        }
+                    }
+                });
+            }
+        });
     </script>
+    <script defer src="<?php echo BASE_URL; ?>assets/js/upload-shield.js"></script>
+    <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js"></script>
 </head>
 <body class="bg-white text-slate-900" x-data>
     <nav class="fixed top-0 w-full bg-white/80 backdrop-blur-md z-50 border-b border-slate-100">

@@ -11,6 +11,9 @@ if (!isset($_SESSION["user_session"]) && !isset($_SESSION["admin_session"])) {
 $vid = (int)($get_logged_user_details['vendor_id'] ?? $get_logged_admin_details['id']);
 $user_id = (int)($get_logged_user_details['id'] ?? 0);
 $is_admin = isset($_SESSION["admin_session"]);
+if (session_status() === PHP_SESSION_ACTIVE) {
+    @session_write_close();
+}
 
 if (isset($_POST['action']) && $_POST['action'] == 'send_message') {
     $trade_id = (int)$_POST['trade_id'];

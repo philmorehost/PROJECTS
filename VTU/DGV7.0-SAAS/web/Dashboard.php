@@ -11,7 +11,7 @@ if(empty($get_logged_user_details["transaction_pin"])){
 $select_user_vendor_status_message = mysqli_query($connection_server, "SELECT * FROM sas_vendor_status_messages WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "'");
 if ($select_user_vendor_status_message && mysqli_num_rows($select_user_vendor_status_message) == 1) {
 	$get_user_vendor_status_message = mysqli_fetch_array($select_user_vendor_status_message);
-	if (!isset($_SESSION["product_purchase_response"]) && isset($_SESSION["user_session"])) {
+	if (($_SERVER['HTTP_X_PK_PREFETCH'] ?? '') !== '1' && !isset($_SESSION["product_purchase_response"]) && isset($_SESSION["user_session"])) {
 		$user_vendor_status_message_template_encoded_text_array = array("{username}" => $get_logged_user_details["username"]);
 		foreach ($user_vendor_status_message_template_encoded_text_array as $array_key => $array_val) {
 			$user_vendor_status_message_template_text = str_replace($array_key, $array_val, $get_user_vendor_status_message["message"]);

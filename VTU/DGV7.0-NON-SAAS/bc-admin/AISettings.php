@@ -860,10 +860,15 @@ bc_adm_head("AI Business Suite | " . ($get_all_super_admin_site_details["site_ti
                                     Tokens Billed: <strong><?php echo number_format((int)($av_stats['tokens'] ?? 0)); ?></strong>
                                 </div>
                             </div>
-                            <div class="btn-group btn-group-sm">
-                                <a href="AISettings.php?tab=reports&av_verdict=all" class="btn btn-<?php echo $av_filter==='all'?'dark':'outline-secondary'; ?>">All</a>
-                                <a href="AISettings.php?tab=reports&av_verdict=blocked" class="btn btn-<?php echo $av_filter==='blocked'?'danger':'outline-danger'; ?>">Blocked</a>
-                                <a href="AISettings.php?tab=reports&av_verdict=clean" class="btn btn-<?php echo $av_filter==='clean'?'success':'outline-success'; ?>">Clean</a>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <a href="AntiMalware.php" class="btn btn-dark btn-sm rounded-pill fw-bold px-3">
+                                    <i class="bi bi-shield-shaded me-1"></i> Full Anti-Malware &amp; Device Defense
+                                </a>
+                                <div class="btn-group btn-group-sm">
+                                    <a href="AISettings.php?tab=reports&av_verdict=all" class="btn btn-<?php echo $av_filter==='all'?'dark':'outline-secondary'; ?>">All</a>
+                                    <a href="AISettings.php?tab=reports&av_verdict=blocked" class="btn btn-<?php echo $av_filter==='blocked'?'danger':'outline-danger'; ?>">Blocked</a>
+                                    <a href="AISettings.php?tab=reports&av_verdict=clean" class="btn btn-<?php echo $av_filter==='clean'?'success':'outline-success'; ?>">Clean</a>
+                                </div>
                             </div>
                         </div>
                         <div class="table-responsive" style="max-height:320px;">
@@ -962,7 +967,7 @@ bc_adm_head("AI Business Suite | " . ($get_all_super_admin_site_details["site_ti
     </div>
 </section>
 
-<script src="../assets-2/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+<script src="../assets-2/vendor/bootstrap/js/bootstrap.bundle.min.js" defer></script>
 <script>
     const pricePer1k = <?php echo json_encode((float)$price_1k); ?>;
     const tkAmtInput = document.getElementById('tk_amt');

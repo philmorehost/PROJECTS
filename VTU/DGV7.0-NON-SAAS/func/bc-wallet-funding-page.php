@@ -52,7 +52,7 @@ function bc_fund_validate_post($actor, $session, $post, array $allowed_gateways 
 }
 
 function bc_fund_instructions($db, $actor) {
-    if (getenv('BC_PAYHUB_DEPOSITS_ENABLED') !== '1') {
+    if (!bc_ph_deposits_enabled($db)) {
         throw new RuntimeException('Automatic PayHub crediting is not yet enabled. Do not transfer funds until support confirms funding is available.');
     }
     $vid = (int)$actor['vendor_id'];
@@ -63,8 +63,9 @@ function bc_fund_instructions($db, $actor) {
     bc_ph_storage_ready($db);
     $q = bc_ph_query($db, "SELECT option_value FROM sas_super_admin_options WHERE option_name='payhub_base_url' LIMIT 2");
     $options = $q->fetch_all(MYSQLI_ASSOC);
-    $base = $options[0]['option_value'] ?? 'https://merchant.payhub.com.ng/';
-    if (count($options) > 1 || !is_string($base) || !preg_match('~\Ahttps://merchant\.payhub\.com\.ng/?\z~D', $base)) {
+    $rawBase = $options[0]['option_value'] ?? null;
+    $base = ($rawBase === null || (is_string($rawBase) && trim($rawBase) === '')) ? 'https://merchant.payhub.com.ng/' : $rawBase;
+    if (count($options) > 1 || !is_string($base) || !preg_match('~\Ahttps://(?:merchant\.|www\.)?payhub\.com\.ng/?\z~D', $base)) {
         throw new RuntimeException('provider_endpoint_requires_review');
     }
     $q = bc_ph_query($db, 'SELECT status,is_blocked FROM sas_vendors WHERE id=?', [(string)$vid]);
