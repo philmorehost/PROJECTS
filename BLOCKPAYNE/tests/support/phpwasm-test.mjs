@@ -19,7 +19,7 @@ async function walk(dir, out = []) {
     if (SKIP.has(entry.name)) continue;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) await walk(full, out);
-    else if (/\.(php|sql|css|js|svg|json|webmanifest)$/.test(entry.name) || entry.name === 'artisan') out.push(full);
+    else if (/\.(php|sql|css|js|svg|json|webmanifest|png|jpg|jpeg|webp)$/.test(entry.name) || entry.name === 'artisan') out.push(full);
   }
   return out;
 }
@@ -46,7 +46,8 @@ async function runScript(scriptRelPath) {
     const rel = relative(root, file);
     const target = '/src/' + rel;
     await ensureDir(target.split('/').slice(0, -1).join('/'));
-    await runtime.writeFile(target, await readFile(file, 'utf8'));
+    const content = /\.(png|jpg|jpeg|webp|ico|zip|gz)$/.test(file) ? new Uint8Array(await readFile(file)) : await readFile(file, 'utf8');
+    await runtime.writeFile(target, content);
   }
   for (const d of ['/src/storage', '/src/storage/cache', '/src/storage/sessions', '/src/storage/logs', '/tmp']) {
     await ensureDir(d);

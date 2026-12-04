@@ -57,7 +57,7 @@ SVG;
     public static function renderLogoBadge(?string $siteTitle = null, string $sizeClass = 'bp-brand-badge'): string
     {
         $title = trim($siteTitle ?? Settings::get('site_title', 'BlockPayne'));
-        $customLogo = trim(Settings::get('custom_logo_url', ''));
+        $customLogo = trim(Settings::get('custom_logo_url', '/assets/logo.png'));
         if ($customLogo !== '' && preg_match('#^(https?://|/)#i', $customLogo)) {
             $safeUrl = bp_e($customLogo);
             $safeAlt = bp_e($title);

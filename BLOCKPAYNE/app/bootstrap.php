@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 define('BP_ROOT', dirname(__DIR__));
+define('BP_PUBLIC', BP_ROOT . '/public');
 define('BP_STORAGE', BP_ROOT . '/storage');
 define('BP_VERSION', '1.0.0');
 

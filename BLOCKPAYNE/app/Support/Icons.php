@@ -41,6 +41,11 @@ final class Icons
             'gift'     => '<polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>',
             'trash'    => '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>',
             'maximize' => '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>',
+            'user'     => '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+            'info'     => '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+            'help-circle' => '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+            'chevron-down' => '<polyline points="6 9 12 15 18 9"/>',
+            'chevron-up'   => '<polyline points="18 15 12 9 6 15"/>',
             default    => '<circle cx="12" cy="12" r="9"/>',
         };
 
@@ -51,5 +56,41 @@ final class Icons
             $size,
             $paths
         );
+    }
+
+    /**
+     * Render official crisp colored SVG cryptocurrency roundel badge for market tickers & checkout.
+     */
+    public static function cryptoLogo(string $coin, int $size = 22, string $extraClass = ''): string
+    {
+        $sym = strtoupper(trim($coin));
+        $cls = trim('bp-crypto-logo ' . $extraClass);
+
+        return match ($sym) {
+            'BTC' => sprintf(
+                '<svg class="%s" width="%d" height="%d" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Bitcoin"><circle cx="16" cy="16" r="16" fill="#f7931a"/><path fill="#ffffff" fill-rule="evenodd" d="M22.8 13.5c.3-1.9-.9-2.9-2.5-3.6l.5-2.1-1.3-.3-.5 2c-.3-.1-.7-.2-1.1-.3l.5-2.1-1.3-.3-.5 2.1c-.3-.1-.6-.2-.9-.2l-1.8-.4-.3 1.4s1 .2.9.2c.5.1.7.4.8.7l-1 4.1c.1 0 .2.1.3.1l-.3-.1-1.4 5.7c-.1.3-.3.8-.8.6.1 0-.9-.2-.9-.2l-.6 1.5 1.7.4c.3.1.6.2 1 .3l-.5 2.1 1.3.3.5-2.1c.4.1.7.2 1.1.2l-.5 2.1 1.3.3.5-2.1c2.3.4 4 .2 4.7-1.8.6-1.6 0-2.5-1.1-3.1.8-.5 1.4-1.2 1.2-2.4zm-2.2 4.8c-.4 1.7-3.1.8-4 .6l.7-2.9c.9.2 3.7.7 3.3 2.3zm.4-4.8c-.4 1.5-2.6.7-3.3.6l.7-2.6c.7.2 3 .6 2.6 2z"/></svg>',
+                htmlspecialchars($cls, ENT_QUOTES, 'UTF-8'), $size, $size
+            ),
+            'ETH' => sprintf(
+                '<svg class="%s" width="%d" height="%d" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Ethereum"><circle cx="16" cy="16" r="16" fill="#627eea"/><g fill="#ffffff" fill-rule="evenodd"><path d="M16 4l-.2.8v14.4l.2.2 6.7-4-6.7-11.4z" fill-opacity=".65"/><path d="M16 4L9.3 15.4l6.7 4V4z"/><path d="M16 20.4l-.1.2v7.1l.1.3 6.7-9.4-6.7 1.8z" fill-opacity=".65"/><path d="M16 28V20.4L9.3 18.6 16 28z"/><path d="M16 19.4l6.7-4-6.7-3v7z" fill-opacity=".25"/><path d="M9.3 15.4l6.7 4v-7l-6.7 3z" fill-opacity=".65"/></g></svg>',
+                htmlspecialchars($cls, ENT_QUOTES, 'UTF-8'), $size, $size
+            ),
+            'LTC' => sprintf(
+                '<svg class="%s" width="%d" height="%d" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Litecoin"><circle cx="16" cy="16" r="16" fill="#345d9d"/><path fill="#ffffff" fill-rule="evenodd" d="M11.6 18.1l.8-3.1 2.3-.9.9-3.4-2.3.9.7-2.6 2.3-.9 1.4-5.6h3.6l-1 4.2 2.3-.9-.7 2.6-2.3.9-.9 3.4 2.3-.9-.8 3.1-2.3.9-1.2 4.9h7.7l-.8 3.3H11.2l2.7-11-2.3.9z"/></svg>',
+                htmlspecialchars($cls, ENT_QUOTES, 'UTF-8'), $size, $size
+            ),
+            'BCH' => sprintf(
+                '<svg class="%s" width="%d" height="%d" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Bitcoin Cash"><circle cx="16" cy="16" r="16" fill="#0ac18e"/><path fill="#ffffff" fill-rule="evenodd" d="M19.8 14.5c.3-1.6-.7-2.5-2.1-3.1l.4-1.8-1.1-.3-.4 1.7c-.3-.1-.6-.2-.9-.2l.4-1.8-1.1-.3-.4 1.8c-.3-.1-.5-.1-.8-.2l-1.5-.4-.3 1.2s.8.2.8.2c.4.1.6.3.7.6l-.8 3.4c.1 0 .2.1.2.1l-.2-.1-1.2 4.8c-.1.2-.2.6-.7.5 0 0-.8-.2-.8-.2l-.5 1.3 1.4.3c.3.1.5.2.8.2l-.4 1.8 1.1.3.4-1.8c.3.1.6.2.9.2l-.4 1.8 1.1.3.4-1.8c1.9.3 3.4.2 4-1.5.5-1.3 0-2.1-.9-2.6.7-.4 1.2-1 1-2zm-1.9 4c-.3 1.4-2.6.7-3.4.5l.6-2.4c.8.2 3.1.6 2.8 1.9zm.3-4c-.3 1.3-2.2.6-2.8.5l.5-2.2c.6.2 2.5.5 2.3 1.7z"/></svg>',
+                htmlspecialchars($cls, ENT_QUOTES, 'UTF-8'), $size, $size
+            ),
+            'USDT-TRC20', 'USDT-ERC20', 'USDT' => sprintf(
+                '<svg class="%s" width="%d" height="%d" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Tether USDT"><circle cx="16" cy="16" r="16" fill="#26a17b"/><path fill="#ffffff" fill-rule="evenodd" d="M17.9 17.2c-.1 0-.6 0-1.9 0s-1.8 0-1.9 0c-3.8-.2-6.6-.9-6.6-1.7 0-.9 2.8-1.6 6.6-1.7v2.8c.1 0 .6 0 1.9 0s1.8 0 1.9 0v-2.8c3.8.2 6.6.9 6.6 1.7 0 .9-2.8 1.6-6.6 1.7zm0-4v-2.4h5.2V7.5H8.9v3.3h5.2v2.4c-4.3.2-7.5 1.1-7.5 2.3s3.2 2.1 7.5 2.3v7h3.8v-7c4.3-.2 7.5-1.1 7.5-2.3s-3.2-2.1-7.5-2.3z"/></svg>',
+                htmlspecialchars($cls, ENT_QUOTES, 'UTF-8'), $size, $size
+            ),
+            default => sprintf(
+                '<svg class="%s" width="%d" height="%d" viewBox="0 0 32 32" fill="#10b981"><circle cx="16" cy="16" r="16" fill="#0f172a" stroke="#10b981" stroke-width="2"/><text x="16" y="21" font-size="12" font-weight="700" text-anchor="middle" fill="#10b981">%s</text></svg>',
+                htmlspecialchars($cls, ENT_QUOTES, 'UTF-8'), $size, $size, htmlspecialchars(substr($sym, 0, 3), ENT_QUOTES, 'UTF-8')
+            ),
+        };
     }
 }
