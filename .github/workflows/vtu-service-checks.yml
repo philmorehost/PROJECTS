@@ -15,6 +15,7 @@ on:
       - 'VTU/tests/vtu_adapter_contract_test.php'
       - 'VTU/tests/incident_wallet_test.php'
       - 'VTU/tests/clubkonnect_requery_test.php'
+      - 'VTU/tests/requery_queue_resilience_test.php'
       - 'VTU/**/func/bc-clubkonnect-status.php'
       - 'VTU/**/cron/process_requery_queue.php'
       - 'VTU/**/cron/run_requery_queue.sh'
@@ -40,6 +41,7 @@ on:
       - 'VTU/tests/vtu_adapter_contract_test.php'
       - 'VTU/tests/incident_wallet_test.php'
       - 'VTU/tests/clubkonnect_requery_test.php'
+      - 'VTU/tests/requery_queue_resilience_test.php'
       - 'VTU/**/func/bc-clubkonnect-status.php'
       - 'VTU/**/cron/process_requery_queue.php'
       - 'VTU/**/cron/run_requery_queue.sh'
@@ -93,6 +95,7 @@ jobs:
           php -n VTU/tests/vtu_adapter_contract_test.php
           php -n VTU/tests/incident_wallet_test.php
           php -n VTU/tests/clubkonnect_requery_test.php
+          php -n VTU/tests/requery_queue_resilience_test.php
 
       - name: Exercise unattended CLI launcher without database or provider requests
         run: |

@@ -66,8 +66,12 @@ exit "${TEST_EXIT:-0}"
         self.assertIn('Confirmed Working Launcher', platform)
 
     def test_editions_identical(self):
-        self.assertEqual((ROOT / 'DGV7.0-SAAS/cron/run_requery_queue.sh').read_bytes(),
-                         (ROOT / 'DGV7.0-NON-SAAS/cron/run_requery_queue.sh').read_bytes())
+        saas = (ROOT / 'DGV7.0-SAAS/cron/run_requery_queue.sh').read_bytes()
+        non_saas = (ROOT / 'DGV7.0-NON-SAAS/cron/run_requery_queue.sh').read_bytes()
+        self.assertEqual(saas, non_saas)
+        text = saas.decode('utf-8')
+        self.assertIn('/opt/cpanel/ea-php85/root/usr/bin/php', text)
+        self.assertIn('/opt/plesk/php/8.5/bin/php', text)
 
 if __name__ == '__main__':
     unittest.main()

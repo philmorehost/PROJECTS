@@ -14,7 +14,7 @@ if [ -n "${BC_REQUERY_PHP:-}" ]; then
     if valid_php "$BC_REQUERY_PHP"; then PHP_CLI=$BC_REQUERY_PHP;
     else echo 'Configured PHP is not CLI PHP 8.2+ with mysqli and curl. No work performed.' >&2; exit 2; fi
 else
-    for candidate in /usr/local/bin/php /usr/bin/php /opt/cpanel/ea-php84/root/usr/bin/php /opt/cpanel/ea-php83/root/usr/bin/php /opt/cpanel/ea-php82/root/usr/bin/php /opt/plesk/php/8.4/bin/php /opt/plesk/php/8.3/bin/php /opt/plesk/php/8.2/bin/php; do
+    for candidate in /usr/local/bin/php /usr/bin/php /opt/cpanel/ea-php85/root/usr/bin/php /opt/cpanel/ea-php84/root/usr/bin/php /opt/cpanel/ea-php83/root/usr/bin/php /opt/cpanel/ea-php82/root/usr/bin/php /opt/plesk/php/8.5/bin/php /opt/plesk/php/8.4/bin/php /opt/plesk/php/8.3/bin/php /opt/plesk/php/8.2/bin/php; do
         if valid_php "$candidate"; then PHP_CLI=$candidate; break; fi
     done
     if [ -z "$PHP_CLI" ]; then
