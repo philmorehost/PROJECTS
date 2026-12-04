@@ -186,7 +186,7 @@ final class SecurityController
             'mail_from_address', 'admin_alert_email', 'maintenance_mode', 'kyc_enabled',
             // Processed provider rail: global new-invoice switch, account model and pilot list.
             'direct_new_invoices', 'nowpayments_new_invoices', 'provider_account_model',
-            'provider_pilot_allowlist',
+            'provider_pilot_allowlist', 'custody_fee_percent', 'custody_fee_mode', 'usd_ngn_auto',
         ];
 
         $toSave = [];

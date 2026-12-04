@@ -42,7 +42,8 @@ final class PayhubService
 
     public function quoteNgnKobo(float $usdAmount): int
     {
-        $rate = max(1.0, Settings::float('usd_ngn_rate', 1600.0));
+        $node = new BlockchainNodeService();
+        $rate = $node->getLiveUsdNgnRate(true);
         $minor = round($usdAmount * $rate * 100);
         return is_finite($minor) && $minor >= 100 && $minor <= PHP_INT_MAX ? (int) $minor : 0;
     }

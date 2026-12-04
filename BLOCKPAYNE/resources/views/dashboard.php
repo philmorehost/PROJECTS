@@ -1235,8 +1235,12 @@ print(res["checkout_url"])</code></pre>
               <input type="color" name="brand_color" class="bp-input" value="<?= bp_e($admSettings['brand_color'] ?? '#10b981') ?>" style="height:44px;padding:4px;">
             </div>
             <div class="bp-field">
-              <label class="bp-label">USD / NGN Rate (Payhub)</label>
+              <label class="bp-label">USD / NGN Rate (Automated)</label>
               <input type="number" step="1" name="usd_ngn_rate" class="bp-input" value="<?= bp_e($admSettings['usd_ngn_rate'] ?? '1600') ?>">
+              <div class="bp-subtle" style="font-size:11px;margin-top:4px;display:flex;align-items:center;gap:6px;">
+                <span class="bp-pulse-dot" style="width:6px;height:6px;"></span>
+                <span>Auto FX: <strong>&#8358;<?= number_format((new \App\Services\BlockchainNodeService())->getLiveUsdNgnRate(false), 2) ?></strong> / $1</span>
+              </div>
             </div>
             <div class="bp-field">
               <label class="bp-label">Exchange Markup (%)</label>
@@ -1255,6 +1259,21 @@ print(res["checkout_url"])</code></pre>
             These switches affect <strong>new invoices only</strong>. Existing invoices keep their rail, provider
             account, destination, callbacks and reconciliation. A global switch never overrides an account hold.
           </p>
+          <div class="bp-grid-2 bp-mb-3">
+            <div class="bp-field">
+              <label class="bp-label">Custody Rail Fee (%)</label>
+              <input type="number" step="0.01" min="0" max="15" name="custody_fee_percent" class="bp-input" value="<?= bp_e($admSettings['custody_fee_percent'] ?? '1.00') ?>" placeholder="e.g. 1.00">
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Separate fee for processed custody checkouts (default 1.00%).</div>
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">Custody Fee Collection Mode</label>
+              <select name="custody_fee_mode" class="bp-select">
+                <option value="prefund" <?= ($admSettings['custody_fee_mode'] ?? 'prefund') === 'prefund' ? 'selected' : '' ?>>Debit from Merchant Prefund Wallet (Standard)</option>
+                <option value="markup" <?= ($admSettings['custody_fee_mode'] ?? 'prefund') === 'markup' ? 'selected' : '' ?>>Charge Separately as Markup (Zero Prefund Debit)</option>
+              </select>
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Markup mode avoids debiting merchant prefund credits, embedding custody costs in quote.</div>
+            </div>
+          </div>
           <div class="bp-grid-2">
             <div class="bp-field"><label style="display:flex;align-items:flex-start;gap:9px;font-size:13px;">
               <input type="checkbox" name="direct_new_invoices" value="1" <?= ($admSettings['direct_new_invoices'] ?? '1') === '1' ? 'checked' : '' ?>>
