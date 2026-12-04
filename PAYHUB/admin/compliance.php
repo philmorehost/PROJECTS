@@ -264,6 +264,14 @@ include '../includes/dashboard-head.php';
                             class="px-4 py-2 rounded-xl text-xs font-extrabold transition-all">
                         <span x-text="selectedIds.length > 0 ? ('Delete Permanently (' + selectedIds.length + ')') : 'Delete Permanently'"></span>
                     </button>
+                    <button type="button"
+                            :disabled="selectedIds.length === 0"
+                            @click="openBulkDelete('permanent', selectedIds, true)"
+                            :class="selectedIds.length > 0 ? 'bg-slate-950 hover:bg-black text-white border border-rose-500/50 shadow-md cursor-pointer' : 'bg-slate-800/40 text-slate-400 border border-slate-500 cursor-not-allowed'"
+                            class="px-4 py-2 rounded-xl text-xs font-extrabold transition-all inline-flex items-center gap-1.5 border">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>
+                        <span x-text="selectedIds.length > 0 ? ('Delete Permanently & Block Domain/Device/IP (' + selectedIds.length + ')') : 'Delete Permanently & Block Domain/Device/IP'"></span>
+                    </button>
                 </div>
             </div>
             <?php endif; ?>
@@ -566,20 +574,35 @@ include '../includes/dashboard-head.php';
                         </div>
                     </div>
 
+                    <div class="p-3 rounded-xl bg-slate-900 text-white border border-slate-800 space-y-2 text-xs">
+                        <div class="flex items-start gap-2.5">
+                            <div class="w-7 h-7 rounded-lg bg-rose-500/20 border border-rose-400/30 text-rose-300 flex items-center justify-center shrink-0">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>
+                            </div>
+                            <div>
+                                <p class="text-[11px] font-extrabold uppercase tracking-wider text-rose-300">Delete & Block — System Will No Longer Access Website</p>
+                                <p class="text-[11px] leading-relaxed text-slate-300 mt-1">Blocked merchants see <strong class="text-white">403 Forbidden</strong> — PayHub <strong class="text-white">will not load</strong> on their device, IP or domain, even in Incognito/VPN.</p>
+                            </div>
+                        </div>
+                        <label class="flex items-center gap-2 p-2 rounded-lg bg-white/10 border border-white/10 cursor-pointer">
+                            <input type="checkbox" :checked="compBanBlockDomain && compBanBlockDevice && compBanBlockIp" @change="toggleCompBlockAll($event.target.checked)" class="w-4 h-4 rounded">
+                            <span class="font-bold text-white text-xs">Block Domain + Device + IP together (recommended)</span>
+                        </label>
+                    </div>
                     <div class="space-y-2.5 text-xs">
-                        <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
-                            <input type="checkbox" name="block_domain" value="1" class="mt-0.5 w-4 h-4 rounded">
-                            <span><strong>Block custom email/webhook domain(s)</strong> from future registrations</span>
+                        <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-all" :class="compBanBlockDomain ? 'bg-indigo-50 border-indigo-300' : 'bg-white border-slate-200 hover:bg-slate-50'">
+                            <input type="checkbox" name="block_domain" value="1" x-model="compBanBlockDomain" class="mt-0.5 w-4 h-4 rounded">
+                            <span><strong>Block custom email/webhook domain(s)</strong> — system will no longer access website from this domain <span class="text-rose-700 font-bold">(no new registrations)</span></span>
                         </label>
-                        <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
-                            <input type="checkbox" name="block_device" value="1" class="mt-0.5 w-4 h-4 rounded">
-                            <span><strong>Block merchant device(s)</strong> — refuse to load PayHub on their hardware</span>
+                        <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-all" :class="compBanBlockDevice ? 'bg-rose-50 border-rose-300' : 'bg-white border-slate-200 hover:bg-slate-50'">
+                            <input type="checkbox" name="block_device" value="1" x-model="compBanBlockDevice" class="mt-0.5 w-4 h-4 rounded">
+                            <span><strong>Block merchant device(s)</strong> — refuse to load PayHub on their hardware <span class="text-rose-700 font-bold">(system will no longer access website)</span></span>
                         </label>
-                        <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
-                            <input type="checkbox" name="block_ip" value="1" class="mt-0.5 w-4 h-4 rounded">
-                            <span><strong>Block merchant IP address(es)</strong></span>
+                        <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-all" :class="compBanBlockIp ? 'bg-rose-50 border-rose-300' : 'bg-white border-slate-200 hover:bg-slate-50'">
+                            <input type="checkbox" name="block_ip" value="1" x-model="compBanBlockIp" class="mt-0.5 w-4 h-4 rounded">
+                            <span><strong>Block merchant IP address(es)</strong> <span class="text-rose-700 font-bold">(system will no longer access website — 403 Forbidden)</span></span>
                         </label>
-                        <input type="text" name="ban_reason" maxlength="220" placeholder="Audit / block reason (optional)"
+                        <input type="text" name="ban_reason" maxlength="220" x-model="compBanReason" placeholder="Audit / block reason (optional) — e.g. Fraudulent KYC"
                                class="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:border-indigo-500">
                     </div>
 
@@ -631,6 +654,10 @@ include '../includes/dashboard-head.php';
                 showDeleteModal: false,
                 deleteMode: 'soft',
                 deleteTargetIds: [],
+                compBanBlockDomain: false,
+                compBanBlockDevice: false,
+                compBanBlockIp: false,
+                compBanReason: '',
                 confirmIrreversible: false,
                 showReview: false,
                 processing: false,
@@ -688,11 +715,22 @@ include '../includes/dashboard-head.php';
                     this.lastToggledId = null;
                 },
 
-                openBulkDelete(mode, ids) {
+                toggleCompBlockAll(checked) {
+                    this.compBanBlockDomain = checked;
+                    this.compBanBlockDevice = checked;
+                    this.compBanBlockIp = checked;
+                },
+
+                openBulkDelete(mode, ids, blockAll = null) {
                     const clean = Array.from(new Set((ids || []).map((x) => Number(x)).filter((x) => x > 0)));
                     if (clean.length === 0) return;
                     this.deleteMode = mode === 'permanent' ? 'permanent' : 'soft';
                     this.deleteTargetIds = clean;
+                    const shouldBlock = blockAll !== null ? !!blockAll : (this.deleteMode === 'permanent');
+                    this.compBanBlockDomain = shouldBlock;
+                    this.compBanBlockDevice = shouldBlock;
+                    this.compBanBlockIp = shouldBlock;
+                    this.compBanReason = '';
                     this.confirmIrreversible = false;
                     this.showDeleteModal = true;
                 },

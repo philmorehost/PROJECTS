@@ -722,6 +722,15 @@ include '../includes/dashboard-head.php';
                                     <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                                     <span x-text="selectedIds.length > 0 ? ('Delete Permanently (' + selectedIds.length + ')') : 'Delete Permanently'"></span>
                                 </button>
+                                <button type="button"
+                                        :disabled="selectedIds.length === 0"
+                                        :title="selectedIds.length === 0 ? 'Tick merchants first, then permanently delete AND block their domain, device and IP so PayHub never loads for them again' : 'Permanently delete AND block domain, device & IP — PayHub will no longer load for them (403 Forbidden)'"
+                                        @click="openDeleteModal('permanent', selectedIds, true)"
+                                        :class="selectedIds.length > 0 ? 'bg-slate-950 hover:bg-black text-white border border-rose-500/50 shadow-md shadow-rose-500/10 cursor-pointer' : 'bg-slate-800/40 text-slate-300 border border-slate-600 cursor-not-allowed'"
+                                        class="px-4 py-2 rounded-xl text-xs font-extrabold transition-all inline-flex items-center gap-1.5 border">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+                                    <span x-text="selectedIds.length > 0 ? ('Delete Permanently & Block Domain/Device/IP (' + selectedIds.length + ')') : 'Delete Permanently & Block Domain/Device/IP'"></span>
+                                </button>
                             </div>
                         </template>
 
@@ -1230,6 +1239,13 @@ include '../includes/dashboard-head.php';
                                 class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold transition-colors">
                             <span x-text="'Delete Permanently (' + selectedIds.length + ')'"></span>
                         </button>
+                        <button type="button"
+                                @click="openDeleteModal('permanent', selectedIds, true)"
+                                title="Permanently delete AND block domain, device & IP — PayHub will no longer load (403 Forbidden)"
+                                class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-black text-white border border-rose-500/40 text-xs font-extrabold transition-colors inline-flex items-center gap-1.5">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-3 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>
+                            <span x-text="'Block & Purge (' + selectedIds.length + ')'"></span>
+                        </button>
                     </div>
                 </template>
                 <template x-if="currentTab === 'deleted'">
@@ -1304,9 +1320,23 @@ include '../includes/dashboard-head.php';
                         </div>
                     </div>
 
-                    <!-- Optional Anti-Abuse / Anti-Fraud Block Controls -->
+                    <!-- Anti-Fraud Enforcement: Delete & Block — System Will No Longer Access Website -->
                     <div class="space-y-3">
-                        <p class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Optional Anti-Fraud Enforcement on Delete</p>
+                        <div class="p-4 rounded-2xl bg-slate-900 text-white border border-slate-800 space-y-2">
+                            <div class="flex items-start gap-3">
+                                <div class="w-8 h-8 rounded-xl bg-rose-500/20 border border-rose-400/30 text-rose-300 flex items-center justify-center shrink-0 mt-0.5">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>
+                                </div>
+                                <div class="flex-1 space-y-1">
+                                    <p class="text-xs font-extrabold uppercase tracking-wider text-rose-300">Delete & Block Options — System Will No Longer Access Website</p>
+                                    <p class="text-[11px] leading-relaxed text-slate-300">When blocked, PayHub shows <span class="font-bold text-white">403 Forbidden</span> and <span class="font-bold text-white">refuses to load the website</span> on that merchant's device, IP address, and email domain — even in Incognito or on VPN rotation.</p>
+                                </div>
+                            </div>
+                            <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 cursor-pointer transition-colors mt-2">
+                                <input type="checkbox" :checked="banBlockDomain && banBlockDevice && banBlockIp" @change="toggleBlockAll($event.target.checked)" class="w-4 h-4 rounded border-slate-400 text-indigo-600 focus:ring-indigo-500">
+                                <span class="text-xs font-extrabold text-white">Block Domain + Device + IP together (recommended for permanent delete)</span>
+                            </label>
+                        </div>
 
                         <!-- 1. Block Domain Registrations -->
                         <label class="flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all"
@@ -1314,8 +1344,8 @@ include '../includes/dashboard-head.php';
                             <input type="checkbox" name="block_domain" value="1" x-model="banBlockDomain"
                                    class="mt-0.5 w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
                             <div class="flex-1 text-xs space-y-1">
-                                <div class="font-bold text-slate-900">Block new registrations from merchant domain(s)</div>
-                                <p class="text-slate-500">Prevents future merchant or sub-account signups using the merchant's domain (and subdomains).</p>
+                                <div class="font-bold text-slate-900">Block new registrations from merchant domain(s) — <span class="text-rose-700">system will no longer access website from this domain</span></div>
+                                <p class="text-slate-500">Prevents future merchant or sub-account signups using the merchant's domain (and subdomains). Blocked domains show <strong>registration denied</strong> instantly.</p>
                                 <template x-if="deleteTargetSummary.customDomains.length > 0">
                                     <div class="pt-1 flex flex-wrap gap-1">
                                         <template x-for="d in deleteTargetSummary.customDomains" :key="'cdom-' + d">
@@ -1352,11 +1382,11 @@ include '../includes/dashboard-head.php';
                                    class="mt-0.5 w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500">
                             <div class="flex-1 text-xs space-y-1">
                                 <div class="flex items-center justify-between gap-2">
-                                    <span class="font-bold text-slate-900">Block merchant device(s) — Do Not Load Website</span>
+                                    <span class="font-bold text-slate-900">Block merchant device(s) — Do Not Load Website <span class="text-rose-700 font-extrabold">(system will no longer access website)</span></span>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700"
                                           x-text="deleteTargetSummary.deviceCount + ' device vector(s)'"></span>
                                 </div>
-                                <p class="text-slate-500">Automatically detects the merchant's computer/phone hardware signature, storage token, and signed cookie across sessions &amp; Incognito and refuses to load PayHub.</p>
+                                <p class="text-slate-500">Automatically detects hardware signature, storage token & signed cookie across Incognito/VPN and <strong class="text-slate-900">refuses to load PayHub — 403 Forbidden on every page</strong>.</p>
                             </div>
                         </label>
 
@@ -1367,11 +1397,11 @@ include '../includes/dashboard-head.php';
                                    class="mt-0.5 w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500">
                             <div class="flex-1 text-xs space-y-1">
                                 <div class="flex items-center justify-between gap-2">
-                                    <span class="font-bold text-slate-900">Block merchant IP address(es)</span>
+                                    <span class="font-bold text-slate-900">Block merchant IP address(es) <span class="text-rose-700 font-extrabold">(system will no longer access website)</span></span>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700"
                                           x-text="deleteTargetSummary.ipCount + ' recorded IP(s)'"></span>
                                 </div>
-                                <p class="text-slate-500">Blocks known signup, login, and portal IPs for these merchant(s). Admin &amp; whitelisted IPs are automatically protected.</p>
+                                <p class="text-slate-500">Blocks all recorded signup/login IPs for these merchant(s). Blocked IPs see <strong class="text-slate-900">403 Forbidden — PayHub will not load</strong>. Admin & whitelisted IPs are protected.</p>
                                 <template x-if="deleteTargetSummary.ipsPreview.length > 0">
                                     <div class="pt-1 flex flex-wrap gap-1">
                                         <template x-for="ipItem in deleteTargetSummary.ipsPreview" :key="'mip-' + ipItem">
@@ -1828,16 +1858,23 @@ include '../includes/dashboard-head.php';
                     this.lastToggledId = null;
                 },
 
-                openDeleteModal(mode, ids) {
+                toggleBlockAll(checked) {
+                    this.banBlockDomain = checked;
+                    this.banBlockDevice = checked;
+                    this.banBlockIp = checked;
+                },
+
+                openDeleteModal(mode, ids, blockAll = null) {
                     const cleanIds = Array.from(new Set((ids || []).map((x) => Number(x)).filter((x) => x > 0)));
                     if (cleanIds.length === 0) return;
                     this.deleteMode = mode === 'permanent' ? 'permanent' : 'soft';
                     this.deleteTargetIds = cleanIds;
-                    this.banBlockDomain = false;
+                    const shouldBlockAll = blockAll !== null ? !!blockAll : (this.deleteMode === 'permanent');
+                    this.banBlockDomain = shouldBlockAll;
                     this.banAllowPublicDomains = false;
                     this.banExtraDomains = '';
-                    this.banBlockDevice = false;
-                    this.banBlockIp = false;
+                    this.banBlockDevice = shouldBlockAll;
+                    this.banBlockIp = shouldBlockAll;
                     this.banReason = '';
                     this.confirmIrreversible = false;
                     this.showDeleteModal = true;
