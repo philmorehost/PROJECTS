@@ -228,8 +228,8 @@ if ($pending_user_id) {
         body { font-family: 'Inter', sans-serif; }
     </style>
     <?php echo payhub_render_head_device_guard(); ?>
-    <script defer src="assets/js/upload-shield.js"></script>
-    <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js"></script>
+    <script defer src="assets/js/upload-shield.js?v=1.3.5"></script>
+    <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js?v=1.3.5"></script>
 </head>
 <body class="min-h-screen bg-slate-50 flex items-center justify-center p-4 font-sans">
     <div class="max-w-md w-full">

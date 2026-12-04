@@ -1785,7 +1785,7 @@ if (!function_exists('payhub_compute_subnet_pool')) {
         $gateUrl = (defined('BASE_URL') ? BASE_URL : '/') . 'device-gate.php';
         $gateJson = json_encode($gateUrl, JSON_UNESCAPED_SLASHES);
 
-        return '<style id="ph-dev-cloak">html{visibility:hidden!important;opacity:0!important}</style>'
+        return '<style id="ph-dev-cloak" data-ph-no-sync="1">html{visibility:hidden!important;opacity:0!important}</style>'
             . '<noscript><style>#ph-dev-cloak{visibility:visible!important;opacity:1!important}</style></noscript>'
             . '<script>(function(){'
             . 'var revealed=false,gateUrl=' . $gateJson . ';'

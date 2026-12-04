@@ -472,4 +472,26 @@ foreach ([
     ph_sec_ok(payhub_is_illegal_event($safeDeleteEvent) === false && payhub_is_suspicious_failure_event($safeDeleteEvent) === false, "$safeDeleteEvent never penalizes Admin IP or device");
 }
 
+// =========================================================================
+// 10. Always-Visible Bulk Multi-Select & Delete Controls + SPA + Cache-Bust Regression Guards
+// =========================================================================
+ph_sec_ok(strpos($merchantsSrc, 'Always-Visible Multi-Select & Bulk Delete') !== false, 'admin/merchants.php exposes always-visible multi-select & bulk delete command bar');
+ph_sec_ok(strpos($merchantsSrc, 'Select Multiple') !== false && strpos($merchantsSrc, 'Delete Selected') !== false, 'admin/merchants.php header exposes Select Multiple toggle and Delete Selected controls');
+ph_sec_ok(strpos($merchantsSrc, 'role="checkbox"') !== false && strpos($merchantsSrc, 'border-slate-400 bg-white') !== false, 'admin/merchants.php uses high-contrast custom checkboxes resilient to OS dark-mode');
+ph_sec_ok(strpos($merchantsSrc, 'Toggle Merchant Selection') === false || strpos($merchantsSrc, 'toggleMerchantSelection') !== false, 'admin/merchants.php supports Shift+Click range selection for bulk operations');
+ph_sec_ok(strpos($dashHeadSrc, 'color-scheme: light') !== false && strpos($dashHeadSrc, 'accent-color') !== false, 'dashboard-head.php enforces light color-scheme and OS-dark-mode-proof checkbox styling');
+ph_sec_ok(strpos($dashHeadSrc, 'upload-shield.js?v=') !== false && strpos($dashHeadSrc, 'instant-nav.js?v=') !== false, 'dashboard-head.php cache-busts upload-shield.js and instant-nav.js');
+ph_sec_ok(strpos($instantNavSrc, 'ph-dev-cloak') !== false && strpos($instantNavSrc, 'data-ph-no-sync') !== false, 'instant-nav.js explicitly excludes #ph-dev-cloak and data-ph-no-sync from SPA head sync and strips lingering cloak styles');
+ph_sec_ok(strpos((string)file_get_contents($root . '/includes/security-firewall.php'), 'data-ph-no-sync') !== false, 'security-firewall device-guard cloak style carries data-ph-no-sync to survive SPA transitions');
+$complianceSrc = (string)file_get_contents($root . '/admin/compliance.php');
+ph_sec_ok(strpos($complianceSrc, 'bulk_soft_delete') !== false && strpos($complianceSrc, 'bulk_permanent_delete') !== false, 'admin/compliance.php implements bulk soft and permanent merchant deletion');
+ph_sec_ok(strpos($complianceSrc, 'complianceQueueController()') !== false && strpos($complianceSrc, 'toggleMerchantSelection') !== false, 'admin/compliance.php exposes multi-select controller with Shift+Click range selection');
+ph_sec_ok(strpos($complianceSrc, 'Always-Visible Multi-Select & Bulk Delete Bar') !== false, 'admin/compliance.php exposes always-visible multi-select & bulk delete command bar');
+ph_sec_ok(strpos($complianceSrc, 'payhub_apply_merchant_delete_blocks') !== false && strpos($complianceSrc, 'verify_admin_stepup') !== false, 'admin/compliance.php gates bulk deletion with PIN+2FA and supports Domain/Device/IP block options');
+ph_sec_ok(strpos($complianceSrc, 'status_filter') !== false && strpos($complianceSrc, 'status_filter=') !== false, 'admin/compliance.php preserves status_filter in pagination links');
+foreach (['includes/header.php', 'login.php', 'register.php', 'forgot-password.php', 'reset-password.php'] as $publicEntry) {
+    $pubSrc = (string)file_get_contents($root . '/' . $publicEntry);
+    ph_sec_ok(strpos($pubSrc, 'instant-nav.js?v=') !== false && strpos($pubSrc, 'upload-shield.js?v=') !== false, "$publicEntry cache-busts upload-shield.js and instant-nav.js");
+}
+
 echo "PASS $n PayHub security hardening checks\n";

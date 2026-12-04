@@ -72,10 +72,82 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $error_msg = "Critical error during compliance processing. Please check system logs.";
         }
         }
+    } elseif (in_array($_POST['action'], ['bulk_soft_delete', 'bulk_permanent_delete'], true)) {
+        $stepPin = trim((string)($_POST['stepup_pin'] ?? ($_POST['security_pin'] ?? '')));
+        $stepCode = trim((string)($_POST['stepup_code'] ?? ($_POST['totp_code'] ?? ($_POST['auth_code'] ?? ($_POST['otp_code'] ?? '')))));
+        $stepVerdict = verify_admin_stepup($user, $stepPin, $stepCode);
+        if (!$stepVerdict['ok']) {
+            $error_msg = $stepVerdict['error'];
+        } else {
+            $rawIds = explode(',', (string)($_POST['merchant_ids'] ?? ''));
+            $targetIds = [];
+            foreach ($rawIds as $rid) {
+                $cid = (int)trim($rid);
+                if ($cid > 0 && $cid !== (int)$user['id']) {
+                    $targetIds[$cid] = $cid;
+                }
+            }
+            $targetIds = array_values($targetIds);
+
+            if (empty($targetIds)) {
+                $error_msg = "Select at least one merchant account to delete.";
+            } elseif ($_POST['action'] === 'bulk_permanent_delete' && empty($_POST['confirm_irreversible'])) {
+                $error_msg = "Please confirm irreversible permanent deletion before continuing.";
+            } else {
+                $ph = implode(',', array_fill(0, count($targetIds), '?'));
+                $selStmt = $db->prepare("SELECT * FROM users WHERE id IN ({$ph}) AND role = 'merchant'");
+                $selStmt->execute($targetIds);
+                $targetRows = $selStmt->fetchAll(PDO::FETCH_ASSOC);
+
+                if (empty($targetRows)) {
+                    $error_msg = "No matching merchant accounts found.";
+                } else {
+                    $banResult = payhub_apply_merchant_delete_blocks($targetRows, [
+                        'block_domain'         => !empty($_POST['block_domain']),
+                        'allow_public_domains' => !empty($_POST['allow_public_domains']),
+                        'extra_domains'        => (string)($_POST['extra_domains'] ?? ''),
+                        'block_device'         => !empty($_POST['block_device']),
+                        'block_ip'             => !empty($_POST['block_ip']),
+                        'reason'               => trim((string)($_POST['ban_reason'] ?? '')),
+                    ], (int)$user['id']);
+
+                    if ($_POST['action'] === 'bulk_soft_delete') {
+                        $verifiedIds = array_map(static function (array $r): int {
+                            return (int)$r['id'];
+                        }, $targetRows);
+                        $vPh = implode(',', array_fill(0, count($verifiedIds), '?'));
+                        $db->prepare("UPDATE users SET is_deleted = 1, is_suspended = 1, api_access_enabled = 0, payout_api_enabled = 0 WHERE id IN ({$vPh}) AND role = 'merchant'")
+                           ->execute($verifiedIds);
+                        $cnt = count($verifiedIds);
+                        log_security_event(
+                            $cnt > 1 ? 'merchants_bulk_soft_deleted' : 'merchant_soft_deleted',
+                            "Admin soft-deleted {$cnt} merchant account(s) from Compliance Queue [" . implode(',', $verifiedIds) . "].",
+                            'warning',
+                            (int)$user['id']
+                        );
+                        $bulk_deleted_msg = "{$cnt} merchant account(s) moved to Deleted Accounts.";
+                    } else {
+                        $purged = 0;
+                        foreach ($targetRows as $mRow) {
+                            if (payhub_permanently_delete_merchant($db, (int)$mRow['id'])) {
+                                $purged++;
+                            }
+                        }
+                        log_security_event(
+                            'admin_permanent_delete_merchant',
+                            "Admin permanently purged {$purged} merchant account(s) from Compliance Queue.",
+                            'warning',
+                            (int)$user['id']
+                        );
+                        $bulk_deleted_msg = "{$purged} merchant account(s) permanently purged.";
+                    }
+                }
+            }
+        }
     }
 }
 
-$success_msg = isset($_GET['success']) ? "Compliance processed successfully." : "";
+$success_msg = $bulk_deleted_msg ?? (isset($_GET['success']) ? "Compliance processed successfully." : "");
 
 // Pagination
 $limit = 20;
@@ -113,37 +185,16 @@ $stmt->bindValue(2, $offset, PDO::PARAM_INT);
 $stmt->execute();
 $pending = $stmt->fetchAll();
 
+$compliancePageIds = array_values(array_map(static function (array $r): int {
+    return (int)$r['id'];
+}, $pending));
+
 include '../includes/dashboard-head.php';
 ?>
 <body class="bg-slate-50 text-slate-900 flex h-screen overflow-hidden" x-data>
     <?php include '../includes/sidebar.php'; ?>
     <main class="flex-1 flex flex-col min-w-0 overflow-hidden"
-          x-data="{
-              showReview: false,
-              processing: false,
-              merchant: {},
-              maskValue(val) {
-                  if (!val) return 'Not provided';
-                  const s = String(val);
-                  if (s.length <= 4) return s;
-                  return '*'.repeat(s.length - 4) + s.slice(-4);
-              },
-              openReview(m) {
-                  this.merchant = m;
-                  this.showReview = true;
-                  this.$nextTick(() => { if (typeof lucide !== 'undefined') lucide.createIcons(); });
-              },
-              submitKYC(status) {
-                  this.processing = true;
-                  document.getElementById('kycStatus').value = status;
-                  const f = document.getElementById('kycForm');
-                  if (typeof f.requestSubmit === 'function') {
-                      f.requestSubmit();
-                  } else {
-                      f.submit();
-                  }
-              }
-          }">
+          x-data="complianceQueueController()">
         <?php include '../includes/topbar.php'; ?>
         <div class="flex-1 overflow-y-auto p-4 sm:p-8">
             <?php if (isset($error_msg) && $error_msg): ?>
@@ -170,6 +221,53 @@ include '../includes/dashboard-head.php';
                 </div>
             </div>
 
+            <!-- Always-Visible Multi-Select & Bulk Delete Bar on Compliance Queue -->
+            <?php if (!empty($pending)): ?>
+            <div :class="selectedIds.length > 0 ? 'bg-slate-900 text-white border-slate-800 shadow-lg' : 'bg-white text-slate-800 border-slate-200 shadow-sm'"
+                 class="mb-5 p-3.5 sm:p-4 rounded-2xl border transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <button type="button"
+                            role="checkbox"
+                            :aria-checked="areAllPageSelected ? 'true' : 'false'"
+                            @click="toggleSelectPage(!areAllPageSelected)"
+                            :class="selectedIds.length > 0 ? 'bg-white/10 hover:bg-white/15 text-white border-white/20' : 'bg-slate-50 hover:bg-indigo-50 text-slate-800 border-slate-300'"
+                            class="inline-flex items-center gap-2.5 px-3 py-2 rounded-xl border text-xs font-extrabold transition-colors cursor-pointer">
+                        <span class="w-4 h-4 rounded flex items-center justify-center border-2 transition-colors shrink-0"
+                              :class="areAllPageSelected ? 'bg-indigo-600 border-indigo-600 text-white' : (selectedIds.length > 0 ? 'border-slate-300 bg-slate-800' : 'border-slate-400 bg-white')">
+                            <svg x-show="areAllPageSelected" xmlns="http://www.w3.org/2000/svg" class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                        </span>
+                        <span x-text="areAllPageSelected ? ('Unselect Page (' + pageIds.length + ')') : ('Select Page (' + pageIds.length + ')')"></span>
+                    </button>
+                    <button type="button"
+                            x-show="selectedIds.length > 0"
+                            x-cloak
+                            @click="clearSelection()"
+                            class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-bold transition-colors">
+                        Clear Selection
+                    </button>
+                    <span class="text-xs font-bold px-2.5 py-1 rounded-full"
+                          :class="selectedIds.length > 0 ? 'bg-indigo-500/25 border border-indigo-400/30 text-indigo-200' : 'bg-slate-100 text-slate-500'"
+                          x-text="selectedIds.length > 0 ? (selectedIds.length + ' merchant(s) selected') : 'Tick checkboxes to select multiple merchants for bulk deletion'"></span>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button type="button"
+                            :disabled="selectedIds.length === 0"
+                            @click="openBulkDelete('soft', selectedIds)"
+                            :class="selectedIds.length > 0 ? 'bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-sm cursor-pointer' : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'"
+                            class="px-4 py-2 rounded-xl text-xs font-extrabold transition-all">
+                        <span x-text="selectedIds.length > 0 ? ('Delete Selected (' + selectedIds.length + ')') : 'Delete Selected'"></span>
+                    </button>
+                    <button type="button"
+                            :disabled="selectedIds.length === 0"
+                            @click="openBulkDelete('permanent', selectedIds)"
+                            :class="selectedIds.length > 0 ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-sm cursor-pointer' : 'bg-rose-50/70 text-rose-300 border border-rose-200/70 cursor-not-allowed'"
+                            class="px-4 py-2 rounded-xl text-xs font-extrabold transition-all">
+                        <span x-text="selectedIds.length > 0 ? ('Delete Permanently (' + selectedIds.length + ')') : 'Delete Permanently'"></span>
+                    </button>
+                </div>
+            </div>
+            <?php endif; ?>
+
             <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
                 <div class="p-6 border-b border-slate-100 font-bold flex justify-between items-center">
                     <div>
@@ -182,6 +280,19 @@ include '../includes/dashboard-head.php';
                     <table class="w-full text-left">
                         <thead>
                             <tr class="bg-slate-50/50">
+                                <th class="pl-5 pr-3 py-4 w-24">
+                                    <button type="button"
+                                            role="checkbox"
+                                            :aria-checked="areAllPageSelected ? 'true' : 'false'"
+                                            @click="toggleSelectPage(!areAllPageSelected)"
+                                            class="inline-flex items-center gap-2 text-xs font-bold text-slate-600 hover:text-indigo-700 uppercase cursor-pointer select-none">
+                                        <span class="w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all shadow-sm shrink-0"
+                                              :class="areAllPageSelected ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-400 hover:border-indigo-500'">
+                                            <svg x-show="areAllPageSelected" xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                                        </span>
+                                        <span>Select</span>
+                                    </button>
+                                </th>
                                 <th class="px-4 sm:px-6 py-4 text-xs font-bold text-slate-500 uppercase">Merchant</th>
                                 <th class="hidden sm:table-cell px-6 py-4 text-xs font-bold text-slate-500 uppercase">Business Type</th>
                                 <th class="hidden md:table-cell px-6 py-4 text-xs font-bold text-slate-500 uppercase">Status</th>
@@ -191,13 +302,29 @@ include '../includes/dashboard-head.php';
                         <tbody class="divide-y divide-slate-100">
                             <?php if (empty($pending)): ?>
                                 <tr>
-                                    <td colspan="4" class="px-6 py-12 text-center text-slate-400 text-sm">
+                                    <td colspan="5" class="px-6 py-12 text-center text-slate-400 text-sm">
                                         No applications found for this filter status.
                                     </td>
                                 </tr>
                             <?php endif; ?>
                             <?php foreach ($pending as $m): ?>
-                                <tr class="hover:bg-slate-50/30 transition-colors">
+                                <?php $rowMid = (int)$m['id']; ?>
+                                <tr class="hover:bg-slate-50/30 transition-colors"
+                                    :class="isSelected(<?php echo $rowMid; ?>) ? 'bg-indigo-50/50' : ''">
+                                    <td class="pl-5 pr-3 py-4 align-middle">
+                                        <button type="button"
+                                                role="checkbox"
+                                                :aria-checked="isSelected(<?php echo $rowMid; ?>) ? 'true' : 'false'"
+                                                @click="toggleMerchantSelection(<?php echo $rowMid; ?>, $event)"
+                                                class="inline-flex items-center gap-2 py-1 pr-2 rounded-lg focus:outline-none cursor-pointer select-none group">
+                                            <span class="w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all shadow-sm shrink-0"
+                                                  :class="isSelected(<?php echo $rowMid; ?>) ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-400 group-hover:border-indigo-500'">
+                                                <svg x-show="isSelected(<?php echo $rowMid; ?>)" xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                                            </span>
+                                            <span class="text-[11px] font-bold"
+                                                  :class="isSelected(<?php echo $rowMid; ?>) ? 'text-indigo-700' : 'text-slate-400 group-hover:text-slate-700'">#<?php echo $rowMid; ?></span>
+                                        </button>
+                                    </td>
                                     <td class="px-4 sm:px-6 py-4">
                                         <div class="font-bold text-slate-900 truncate max-w-[150px] sm:max-w-none"><?php echo htmlspecialchars($m['business_name'] ?: 'N/A'); ?></div>
                                         <div class="text-xs text-slate-500 truncate max-w-[150px] sm:max-w-none"><?php echo htmlspecialchars($m['email']); ?></div>
@@ -224,7 +351,15 @@ include '../includes/dashboard-head.php';
                                         </span>
                                     </td>
                                     <td class="px-6 py-4">
-                                        <button @click="openReview(<?php echo htmlspecialchars(json_encode($m), ENT_QUOTES, 'UTF-8'); ?>)" class="bg-indigo-600 text-white px-4 py-2 rounded-xl text-xs font-bold hover:bg-indigo-700 transition-colors">Review Docs</button>
+                                        <div class="inline-flex items-center gap-2">
+                                            <button type="button" @click="openReview(<?php echo htmlspecialchars(json_encode($m), ENT_QUOTES, 'UTF-8'); ?>)" class="bg-indigo-600 text-white px-4 py-2 rounded-xl text-xs font-bold hover:bg-indigo-700 transition-colors">Review Docs</button>
+                                            <button type="button"
+                                                    @click="openBulkDelete('soft', [<?php echo $rowMid; ?>])"
+                                                    title="Delete Merchant"
+                                                    class="p-2 rounded-xl bg-slate-50 text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors">
+                                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                                            </button>
+                                        </div>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -237,8 +372,8 @@ include '../includes/dashboard-head.php';
                     <div class="p-6 border-t border-slate-100 flex items-center justify-between bg-slate-50/30">
                         <p class="text-xs text-slate-500">Showing <?php echo $offset + 1; ?> to <?php echo min($offset + $limit, $total_rows); ?> of <?php echo $total_rows; ?> entries</p>
                         <div class="flex gap-2">
-                            <a href="?page=<?php echo max(1, $page - 1); ?>" class="px-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold hover:bg-slate-50 transition-all <?php echo $page <= 1 ? 'opacity-50 pointer-events-none' : ''; ?>">Previous</a>
-                            <a href="?page=<?php echo min($total_pages, $page + 1); ?>" class="px-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold hover:bg-slate-50 transition-all <?php echo $page >= $total_pages ? 'opacity-50 pointer-events-none' : ''; ?>">Next</a>
+                            <a href="?status_filter=<?php echo (int)$status_filter; ?>&page=<?php echo max(1, $page - 1); ?>" class="px-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold hover:bg-slate-50 transition-all <?php echo $page <= 1 ? 'opacity-50 pointer-events-none' : ''; ?>">Previous</a>
+                            <a href="?status_filter=<?php echo (int)$status_filter; ?>&page=<?php echo min($total_pages, $page + 1); ?>" class="px-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold hover:bg-slate-50 transition-all <?php echo $page >= $total_pages ? 'opacity-50 pointer-events-none' : ''; ?>">Next</a>
                         </div>
                     </div>
                 <?php endif; ?>
@@ -399,8 +534,196 @@ include '../includes/dashboard-head.php';
                 </div>
             </div>
         </div>
+
+        <!-- Bulk Delete + Anti-Fraud Block Modal on Compliance Queue -->
+        <div x-show="showDeleteModal" x-cloak class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[105] p-4 overflow-y-auto" @click.self="showDeleteModal = false">
+            <div class="bg-white rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl border border-slate-200 my-auto">
+                <div class="px-6 py-5 border-b border-slate-100 flex justify-between items-center"
+                     :class="deleteMode === 'permanent' ? 'bg-rose-950 text-white' : 'bg-slate-900 text-white'">
+                    <div>
+                        <h3 class="font-bold text-base leading-tight"
+                            x-text="deleteMode === 'permanent' ? ('Permanently Purge ' + deleteTargetIds.length + ' Merchant(s)') : ('Delete ' + deleteTargetIds.length + ' Merchant(s)')"></h3>
+                        <p class="text-[11px] text-slate-300">Protected by Admin 4-Digit Security PIN + 2FA Step-Up</p>
+                    </div>
+                    <button type="button" @click="showDeleteModal = false" class="p-2 text-slate-300 hover:text-white rounded-lg">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                    </button>
+                </div>
+                <form method="POST" class="p-6 space-y-4">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="hidden" name="action" :value="deleteMode === 'permanent' ? 'bulk_permanent_delete' : 'bulk_soft_delete'">
+                    <input type="hidden" name="merchant_ids" :value="deleteTargetIds.join(',')">
+
+                    <div class="flex items-center justify-between p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
+                        <span class="font-bold text-slate-700" x-text="deleteTargetIds.length + ' merchant(s) targeted'"></span>
+                        <div class="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-[11px] font-bold">
+                            <button type="button" @click="deleteMode = 'soft'"
+                                    :class="deleteMode === 'soft' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'"
+                                    class="px-2.5 py-1 rounded-md transition-all">Soft Delete</button>
+                            <button type="button" @click="deleteMode = 'permanent'"
+                                    :class="deleteMode === 'permanent' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-600'"
+                                    class="px-2.5 py-1 rounded-md transition-all">Permanent Purge</button>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2.5 text-xs">
+                        <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                            <input type="checkbox" name="block_domain" value="1" class="mt-0.5 w-4 h-4 rounded">
+                            <span><strong>Block custom email/webhook domain(s)</strong> from future registrations</span>
+                        </label>
+                        <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                            <input type="checkbox" name="block_device" value="1" class="mt-0.5 w-4 h-4 rounded">
+                            <span><strong>Block merchant device(s)</strong> — refuse to load PayHub on their hardware</span>
+                        </label>
+                        <label class="flex items-start gap-2.5 p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                            <input type="checkbox" name="block_ip" value="1" class="mt-0.5 w-4 h-4 rounded">
+                            <span><strong>Block merchant IP address(es)</strong></span>
+                        </label>
+                        <input type="text" name="ban_reason" maxlength="220" placeholder="Audit / block reason (optional)"
+                               class="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:border-indigo-500">
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">Admin 4-Digit Security PIN</label>
+                            <input type="password" name="stepup_pin" inputmode="numeric" maxlength="4" pattern="\d{4}" required placeholder="\u2022\u2022\u2022\u2022"
+                                   class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-center font-mono text-lg tracking-[0.5em] font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1">Google Authenticator / Email OTP (6 digits)</label>
+                            <input type="text" name="stepup_code" inputmode="numeric" maxlength="6" pattern="\d{6}" required placeholder="000000"
+                                   class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-center font-mono text-lg tracking-[0.5em] font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
+                        </div>
+                    </div>
+
+                    <template x-if="deleteMode === 'permanent'">
+                        <div class="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs space-y-2">
+                            <p class="font-extrabold">IRREVERSIBLE PERMANENT PURGE</p>
+                            <label class="flex items-center gap-2 font-bold cursor-pointer">
+                                <input type="checkbox" name="confirm_irreversible" value="1" x-model="confirmIrreversible" required class="w-4 h-4 rounded">
+                                <span>I confirm permanent deletion cannot be undone</span>
+                            </label>
+                        </div>
+                    </template>
+
+                    <div class="flex items-center gap-3 pt-1">
+                        <button type="button" @click="showDeleteModal = false"
+                                class="flex-1 py-3 bg-slate-100 text-slate-700 rounded-xl font-bold text-sm hover:bg-slate-200">
+                            Cancel
+                        </button>
+                        <button type="submit"
+                                :disabled="deleteMode === 'permanent' && !confirmIrreversible"
+                                :class="deleteMode === 'permanent' ? 'bg-rose-600 hover:bg-rose-700 disabled:opacity-50' : 'bg-slate-900 hover:bg-slate-800'"
+                                class="flex-1 py-3 text-white rounded-xl font-bold text-sm shadow-lg">
+                            <span x-text="deleteMode === 'permanent' ? ('Permanently Delete (' + deleteTargetIds.length + ')') : ('Delete (' + deleteTargetIds.length + ')')"></span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
     </main>
-<script>
+    <script>
+        function complianceQueueController() {
+            return {
+                pageIds: <?php echo json_encode($compliancePageIds); ?>,
+                selectedIds: [],
+                lastToggledId: null,
+                showDeleteModal: false,
+                deleteMode: 'soft',
+                deleteTargetIds: [],
+                confirmIrreversible: false,
+                showReview: false,
+                processing: false,
+                merchant: {},
+
+                get areAllPageSelected() {
+                    if (this.pageIds.length === 0) return false;
+                    for (let i = 0; i < this.pageIds.length; i++) {
+                        if (!this.selectedIds.includes(this.pageIds[i])) return false;
+                    }
+                    return true;
+                },
+
+                isSelected(id) {
+                    return this.selectedIds.includes(Number(id));
+                },
+
+                toggleMerchantSelection(id, ev) {
+                    const numId = Number(id);
+                    const willSelect = !this.selectedIds.includes(numId);
+                    if (ev && ev.shiftKey && this.lastToggledId !== null && this.lastToggledId !== numId) {
+                        const idxA = this.pageIds.indexOf(this.lastToggledId);
+                        const idxB = this.pageIds.indexOf(numId);
+                        if (idxA !== -1 && idxB !== -1) {
+                            const range = this.pageIds.slice(Math.min(idxA, idxB), Math.max(idxA, idxB) + 1);
+                            if (willSelect) {
+                                this.selectedIds = Array.from(new Set([...this.selectedIds, ...range]));
+                            } else {
+                                const rm = new Set(range);
+                                this.selectedIds = this.selectedIds.filter((x) => !rm.has(x));
+                            }
+                            this.lastToggledId = numId;
+                            return;
+                        }
+                    }
+                    if (willSelect) {
+                        this.selectedIds = [...this.selectedIds, numId];
+                    } else {
+                        this.selectedIds = this.selectedIds.filter((x) => x !== numId);
+                    }
+                    this.lastToggledId = numId;
+                },
+
+                toggleSelectPage(checked) {
+                    if (checked) {
+                        this.selectedIds = Array.from(new Set([...this.selectedIds, ...this.pageIds]));
+                    } else {
+                        const rm = new Set(this.pageIds);
+                        this.selectedIds = this.selectedIds.filter((x) => !rm.has(x));
+                    }
+                },
+
+                clearSelection() {
+                    this.selectedIds = [];
+                    this.lastToggledId = null;
+                },
+
+                openBulkDelete(mode, ids) {
+                    const clean = Array.from(new Set((ids || []).map((x) => Number(x)).filter((x) => x > 0)));
+                    if (clean.length === 0) return;
+                    this.deleteMode = mode === 'permanent' ? 'permanent' : 'soft';
+                    this.deleteTargetIds = clean;
+                    this.confirmIrreversible = false;
+                    this.showDeleteModal = true;
+                },
+
+                maskValue(val) {
+                    if (!val) return 'Not provided';
+                    const s = String(val);
+                    if (s.length <= 4) return s;
+                    return '*'.repeat(s.length - 4) + s.slice(-4);
+                },
+
+                openReview(m) {
+                    this.merchant = m;
+                    this.showReview = true;
+                    this.$nextTick(() => { if (typeof lucide !== 'undefined') lucide.createIcons(); });
+                },
+
+                submitKYC(status) {
+                    this.processing = true;
+                    document.getElementById('kycStatus').value = status;
+                    const f = document.getElementById('kycForm');
+                    if (typeof f.requestSubmit === 'function') {
+                        f.requestSubmit();
+                    } else {
+                        f.submit();
+                    }
+                }
+            };
+        }
+        window.complianceQueueController = complianceQueueController;
+
         document.addEventListener('DOMContentLoaded', () => {
             if (typeof lucide !== 'undefined') {
                 lucide.createIcons();
