@@ -448,6 +448,47 @@ final class ProviderPayments
                     ->execute([Database::boolVal(true, $pdo), (int) $current['id']]);
             }
 
+            // Sub-account revenue cut to main account
+            $mStmt = $pdo->prepare('SELECT id, name, parent_user_id, parent_cut_percent, parent_cut_mode FROM users WHERE id = ? LIMIT 1');
+            $mStmt->execute([(int) $current['user_id']]);
+            $subUser = $mStmt->fetch();
+            if ($subUser && !empty($subUser['parent_user_id'])) {
+                $pId = (int) $subUser['parent_user_id'];
+                $cutPct = max(0.0, min(50.0, (float) ($subUser['parent_cut_percent'] ?? 0.0)));
+                if ($cutPct > 0.0) {
+                    $cutUsd = round(((float) $current['fiat_amount']) * ($cutPct / 100.0), 8);
+                    if ($cutUsd > 0.0) {
+                        $bCheck = $pdo->prepare("SELECT id FROM merchant_balances WHERE user_id = ? AND currency = 'USD' LIMIT 1");
+                        $bCheck->execute([$pId]);
+                        if (!$bCheck->fetchColumn()) {
+                            $pdo->prepare("INSERT INTO merchant_balances (user_id, currency, balance, updated_at) VALUES (?, 'USD', '0.00000000', ?)")->execute([$pId, bp_now()]);
+                        }
+                        $pdo->prepare("UPDATE merchant_balances SET balance = balance + ?, updated_at = ? WHERE user_id = ? AND currency = 'USD'")
+                            ->execute([number_format($cutUsd, 8, '.', ''), bp_now(), $pId]);
+                        $pdo->prepare("INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
+                             VALUES (?, 'subaccount_cut_credit', ?, 'USD', ?, 'subaccount_cut', ?, 'confirmed', ?)")
+                            ->execute([
+                                $pId,
+                                number_format($cutUsd, 8, '.', ''),
+                                'provider:' . (string) $attempt['provider_payment_id'],
+                                number_format($cutPct, 2) . '% cut from ' . $subUser['name'] . ' on invoice ' . $current['invoice_id'],
+                                bp_now(),
+                            ]);
+                        $pdo->prepare("INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
+                             VALUES (?, 'parent_cut_debit', ?, 'USD', ?, 'parent_cut', ?, 'confirmed', ?)")
+                            ->execute([
+                                (int) $current['user_id'],
+                                number_format($cutUsd, 8, '.', ''),
+                                'provider:' . (string) $attempt['provider_payment_id'],
+                                number_format($cutPct, 2) . '% cut to main account on invoice ' . $current['invoice_id'],
+                                bp_now(),
+                            ]);
+                        $pdo->prepare('UPDATE invoices SET parent_cut_percent = ?, parent_cut_amount = ? WHERE id = ?')
+                            ->execute([$cutPct, number_format($cutUsd, 8, '.', ''), (int) $current['id']]);
+                    }
+                }
+            }
+
             MerchantOutbox::queue('invoice.confirmed', $current, [
                 'rail'            => self::RAIL_NOWPAYMENTS,
                 'provider'        => (string) $attempt['provider'],

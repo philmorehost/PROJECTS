@@ -29,30 +29,46 @@ final class AccountSecurity
 
     public static function configured(array $user): bool
     {
-        $row = self::record((int) ($user['id'] ?? 0));
+        $uid = (int) ($user['id'] ?? 0);
+        if (!empty($user['parent_user_id'])) {
+            $uid = (int) $user['parent_user_id'];
+        }
+        $row = self::record($uid);
         return is_array($row) && !empty($row['pin_hash']) && in_array($row['mfa_method'], ['email', 'totp'], true);
     }
 
     public static function method(array $user): string
     {
-        return (string) (self::record((int) ($user['id'] ?? 0))['mfa_method'] ?? 'none');
+        $uid = (int) ($user['id'] ?? 0);
+        if (!empty($user['parent_user_id'])) {
+            $uid = (int) $user['parent_user_id'];
+        }
+        return (string) (self::record($uid)['mfa_method'] ?? 'none');
     }
 
     public static function emailVerified(array $user): bool
     {
-        return !empty(self::record((int) ($user['id'] ?? 0))['email_verified_at']);
+        $uid = (int) ($user['id'] ?? 0);
+        if (!empty($user['parent_user_id'])) {
+            $uid = (int) $user['parent_user_id'];
+        }
+        return !empty(self::record($uid)['email_verified_at']);
     }
 
     public static function isUnlocked(array $user): bool
     {
         Security::startSession();
         $uid = (int) ($user['id'] ?? 0);
-        if ($uid < 1 || (int) ($_SESSION['bp_user_id'] ?? 0) !== $uid
-            || (int) ($_SESSION['bp_stepup_uid'] ?? 0) !== $uid
+        $sessionUid = (int) ($_SESSION['bp_user_id'] ?? 0);
+        $isSubAccount = !empty($user['parent_user_id']) && (int) $user['parent_user_id'] === $sessionUid;
+        $checkUid = $isSubAccount ? $sessionUid : $uid;
+
+        if ($checkUid < 1 || $sessionUid !== $checkUid
+            || (int) ($_SESSION['bp_stepup_uid'] ?? 0) !== $checkUid
             || (int) ($_SESSION['bp_stepup_until'] ?? 0) < time()) {
             return false;
         }
-        $row = self::record($uid);
+        $row = self::record($checkUid);
         return is_array($row) && (empty($row['locked_until'])
             || strtotime((string) $row['locked_until'] . ' UTC') <= time());
     }

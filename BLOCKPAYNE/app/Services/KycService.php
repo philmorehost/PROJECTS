@@ -39,12 +39,25 @@ final class KycService
             return [];
         }
         $stmt = Database::connection()->query(
-            "SELECT k.user_id, u.name, u.email, k.entity_type, k.legal_name, k.registration_number,
+            "SELECT k.user_id, u.name, u.email, u.parent_user_id, k.entity_type, k.legal_name, k.registration_number,
                     k.document_type, k.status, k.review_note, k.submitted_at, k.reviewed_at
              FROM merchant_kyc k JOIN users u ON u.id = k.user_id
              ORDER BY k.submitted_at DESC LIMIT 100"
         );
-        return $stmt->fetchAll();
+        $rows = $stmt->fetchAll() ?: [];
+        foreach ($rows as &$r) {
+            $r['is_subaccount'] = !empty($r['parent_user_id']);
+            if (!empty($r['parent_user_id'])) {
+                $pStmt = Database::connection()->prepare("SELECT name, email FROM users WHERE id = ? LIMIT 1");
+                $pStmt->execute([(int) $r['parent_user_id']]);
+                $pRow = $pStmt->fetch();
+                if ($pRow) {
+                    $r['parent_merchant_name'] = $pRow['name'];
+                }
+            }
+        }
+        unset($r);
+        return $rows;
     }
 
     public static function cameraNonce(int $userId): string

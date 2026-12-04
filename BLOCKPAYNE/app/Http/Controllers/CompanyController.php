@@ -1,0 +1,292 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Http\Controllers;
+
+use App\Services\AccountSecurity;
+use App\Services\KycService;
+use App\Support\Database;
+use App\Support\Security;
+use PDO;
+
+/**
+ * Controller for Merchant Multi-Company Sub-Accounts:
+ * - Allows merchants to register and manage separate company sub-accounts under their primary master account.
+ * - Master account is the only account with direct password login.
+ * - Each company sub-account operates as a separate entity requiring its own KYC/KYB.
+ * - Supports merchant-configured percentage cut (0% to 50%) credited to the main account on each transaction.
+ */
+final class CompanyController
+{
+    /**
+     * List all companies (sub-accounts) associated with the authenticated merchant.
+     *
+     * @param array<string, mixed> $user
+     * @return array<string, mixed>
+     */
+    public function listCompanies(array $user): array
+    {
+        $pdo = Database::connection();
+        $userId = (int) ($user['id'] ?? 0);
+        $masterId = !empty($user['parent_user_id']) ? (int) $user['parent_user_id'] : $userId;
+
+        // Fetch master company
+        $mStmt = $pdo->prepare('SELECT id, name, email, company_name, status, created_at FROM users WHERE id = ? LIMIT 1');
+        $mStmt->execute([$masterId]);
+        $masterRow = $mStmt->fetch() ?: [];
+
+        // Fetch sub-account companies
+        $stmt = $pdo->prepare('SELECT id, name, email, company_name, status, parent_cut_percent, parent_cut_mode, exchange_markup_percent, api_key, created_at FROM users WHERE parent_user_id = ? ORDER BY id ASC');
+        $stmt->execute([$masterId]);
+        $subAccounts = $stmt->fetchAll() ?: [];
+
+        $companies = [];
+        $totalVolume = 0.0;
+        $totalCuts = 0.0;
+
+        foreach ($subAccounts as $sub) {
+            $subId = (int) $sub['id'];
+            $kycStatus = KycService::status($subId);
+
+            // Calculate total settled volume for this company
+            $vStmt = $pdo->prepare("SELECT COALESCE(SUM(fiat_amount), 0) FROM invoices WHERE user_id = ? AND status = 'confirmed'");
+            $vStmt->execute([$subId]);
+            $vol = (float) $vStmt->fetchColumn();
+            $totalVolume += $vol;
+
+            // Calculate total cuts paid to main
+            $cStmt = $pdo->prepare("SELECT COALESCE(SUM(parent_cut_amount), 0) FROM invoices WHERE user_id = ? AND status = 'confirmed'");
+            $cStmt->execute([$subId]);
+            $cutPaid = (float) $cStmt->fetchColumn();
+            $totalCuts += $cutPaid;
+
+            $companies[] = [
+                'id'                      => $subId,
+                'name'                    => (string) ($sub['name'] ?? ''),
+                'company_name'            => (string) ($sub['company_name'] ?? $sub['name'] ?? ''),
+                'email'                   => (string) ($sub['email'] ?? ''),
+                'status'                  => (string) ($sub['status'] ?? 'active'),
+                'parent_cut_percent'      => number_format((float) ($sub['parent_cut_percent'] ?? 0.0), 2, '.', ''),
+                'parent_cut_mode'         => (string) ($sub['parent_cut_mode'] ?? 'balance_credit'),
+                'kyc_status'              => $kycStatus,
+                'kyc_approved'            => $kycStatus === 'approved',
+                'has_api_key'             => !empty($sub['api_key']),
+                'total_volume_usd'        => number_format($vol, 2, '.', ''),
+                'total_cuts_paid_usd'     => number_format($cutPaid, 2, '.', ''),
+                'is_current'              => ($userId === $subId),
+                'created_at'              => (string) ($sub['created_at'] ?? ''),
+            ];
+        }
+
+        return [
+            'ok'               => true,
+            'is_master'        => empty($user['parent_user_id']),
+            'master_account'   => [
+                'id'           => $masterId,
+                'name'         => (string) ($masterRow['name'] ?? ''),
+                'email'        => (string) ($masterRow['email'] ?? ''),
+                'is_current'   => ($userId === $masterId),
+            ],
+            'current_company_id' => $userId,
+            'companies'        => $companies,
+            'kpis'             => [
+                'total_companies'   => count($companies),
+                'total_volume_usd'  => number_format($totalVolume, 2, '.', ''),
+                'total_cuts_earned' => number_format($totalCuts, 2, '.', ''),
+            ],
+        ];
+    }
+
+    /**
+     * Create a new company sub-account under the authenticated master merchant.
+     *
+     * @param array<string, mixed> $user
+     * @param array<string, mixed> $input
+     * @return array{ok:bool,company?:array<string,mixed>,error?:string,message?:string}
+     */
+    public function createCompany(array $user, array $input): array
+    {
+        // Only primary master accounts can create sub-accounts
+        if (!empty($user['parent_user_id'])) {
+            return ['ok' => false, 'error' => 'Sub-accounts cannot create additional companies. Use your primary master account.'];
+        }
+
+        $companyName = trim((string) ($input['company_name'] ?? $input['name'] ?? ''));
+        $email = strtolower(trim((string) ($input['email'] ?? '')));
+        $rawCut = (float) ($input['parent_cut_percent'] ?? 0.0);
+        $cutPercent = max(0.0, min(50.0, $rawCut));
+        $cutMode = in_array(($input['parent_cut_mode'] ?? ''), ['balance_credit', 'payout_ledger'], true)
+            ? (string) $input['parent_cut_mode']
+            : 'balance_credit';
+
+        if (strlen($companyName) < 2 || strlen($companyName) > 100) {
+            return ['ok' => false, 'error' => 'Company name must be between 2 and 100 characters.'];
+        }
+
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return ['ok' => false, 'error' => 'Please provide a valid company contact email.'];
+        }
+
+        $pdo = Database::connection();
+        Database::ensureSecuritySchema($pdo);
+
+        // Check email uniqueness across all users
+        $check = $pdo->prepare('SELECT id FROM users WHERE LOWER(email) = ? LIMIT 1');
+        $check->execute([$email]);
+        if ($check->fetchColumn()) {
+            return ['ok' => false, 'error' => 'An account with this email address already exists.'];
+        }
+
+        // Generate unguessable password hash; sub-accounts cannot log in directly
+        $dummyPassword = password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT);
+
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare(
+                'INSERT INTO users (name, company_name, email, password, role, status, parent_user_id, parent_cut_percent, parent_cut_mode, exchange_markup_percent, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+            $stmt->execute([
+                $companyName,
+                $companyName,
+                $email,
+                $dummyPassword,
+                'merchant',
+                'active',
+                (int) $user['id'],
+                number_format($cutPercent, 2, '.', ''),
+                $cutMode,
+                '0.00',
+                bp_now(),
+                bp_now(),
+            ]);
+
+            $subId = (int) $pdo->lastInsertId();
+
+            // Initialize prefund balance row
+            $bStmt = $pdo->prepare("INSERT INTO merchant_balances (user_id, currency, balance, updated_at) VALUES (?, 'USD', '0.00000000', ?)");
+            $bStmt->execute([$subId, bp_now()]);
+
+            // Log security audit entry
+            try {
+                $pdo->prepare(
+                    'INSERT INTO security_logs (ip_address, username_attempted, event_type, details, created_at)
+                     VALUES (?, ?, ?, ?, ?)'
+                )->execute([
+                    Security::ipAddress(),
+                    $email,
+                    'admin_alert',
+                    "Created sub-account company '{$companyName}' (ID: {$subId}) with {$cutPercent}% cut to main account",
+                    bp_now(),
+                ]);
+            } catch (\Throwable) {}
+
+            $pdo->commit();
+
+            return [
+                'ok'      => true,
+                'company' => [
+                    'id'                 => $subId,
+                    'name'               => $companyName,
+                    'email'              => $email,
+                    'parent_cut_percent' => number_format($cutPercent, 2, '.', ''),
+                    'parent_cut_mode'    => $cutMode,
+                    'kyc_status'         => 'not_submitted',
+                ],
+                'message' => "Company '{$companyName}' created successfully! Each company requires separate KYC/KYB review before live checkouts.",
+            ];
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return ['ok' => false, 'error' => 'Failed to create company: ' . $e->getMessage()];
+        }
+    }
+
+    /**
+     * Update an existing sub-account company's settings and percentage cut.
+     *
+     * @param array<string, mixed> $user
+     * @param array<string, mixed> $input
+     * @return array{ok:bool,error?:string,message?:string}
+     */
+    public function updateCompany(array $user, array $input): array
+    {
+        $pdo = Database::connection();
+        $subId = (int) ($input['company_id'] ?? 0);
+        $masterId = !empty($user['parent_user_id']) ? (int) $user['parent_user_id'] : (int) $user['id'];
+
+        // Verify company ownership
+        $stmt = $pdo->prepare('SELECT * FROM users WHERE id = ? AND parent_user_id = ? LIMIT 1');
+        $stmt->execute([$subId, $masterId]);
+        $company = $stmt->fetch();
+        if (!is_array($company)) {
+            return ['ok' => false, 'error' => 'Company not found or unauthorized.'];
+        }
+
+        $companyName = trim((string) ($input['company_name'] ?? $input['name'] ?? $company['name']));
+        $rawCut = (float) ($input['parent_cut_percent'] ?? $company['parent_cut_percent'] ?? 0.0);
+        $cutPercent = max(0.0, min(50.0, $rawCut));
+        $cutMode = in_array(($input['parent_cut_mode'] ?? ''), ['balance_credit', 'payout_ledger'], true)
+            ? (string) $input['parent_cut_mode']
+            : (string) ($company['parent_cut_mode'] ?? 'balance_credit');
+
+        if (strlen($companyName) < 2 || strlen($companyName) > 100) {
+            return ['ok' => false, 'error' => 'Company name must be between 2 and 100 characters.'];
+        }
+
+        $upd = $pdo->prepare('UPDATE users SET name = ?, company_name = ?, parent_cut_percent = ?, parent_cut_mode = ?, updated_at = ? WHERE id = ?');
+        $upd->execute([
+            $companyName,
+            $companyName,
+            number_format($cutPercent, 2, '.', ''),
+            $cutMode,
+            bp_now(),
+            $subId,
+        ]);
+
+        return ['ok' => true, 'message' => "Company '{$companyName}' settings and {$cutPercent}% revenue cut updated successfully."];
+    }
+
+    /**
+     * Switch active company context in the merchant session.
+     *
+     * @param array<string, mixed> $user
+     * @param int $targetCompanyId
+     * @return array{ok:bool,switched_to?:string|int,redirect?:string,error?:string}
+     */
+    public function switchCompany(array $user, int $targetCompanyId): array
+    {
+        Security::startSession();
+        $masterId = !empty($user['parent_user_id']) ? (int) $user['parent_user_id'] : (int) ($user['id'] ?? 0);
+
+        if ($targetCompanyId <= 0 || $targetCompanyId === $masterId) {
+            // Switch back to master primary account
+            unset($_SESSION['bp_active_sub_id']);
+            return [
+                'ok'          => true,
+                'switched_to' => 'master',
+                'message'     => 'Switched to primary master account context.',
+                'redirect'    => bp_url('dashboard'),
+            ];
+        }
+
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare('SELECT id, name FROM users WHERE id = ? AND parent_user_id = ? LIMIT 1');
+        $stmt->execute([$targetCompanyId, $masterId]);
+        $sub = $stmt->fetch();
+
+        if (!is_array($sub)) {
+            return ['ok' => false, 'error' => 'Target company not found under your master account.'];
+        }
+
+        $_SESSION['bp_active_sub_id'] = $targetCompanyId;
+
+        return [
+            'ok'          => true,
+            'switched_to' => $targetCompanyId,
+            'message'     => "Switched context to {$sub['name']}.",
+            'redirect'    => bp_url('dashboard'),
+        ];
+    }
+}

@@ -435,12 +435,16 @@ if ($route === 'dashboard') {
     if ($user === null) {
         bp_redirect(bp_url('login'));
     }
-    if (AccountSecurity::needsOnboarding($user)) {
+    if (empty($user['parent_user_id']) && AccountSecurity::needsOnboarding($user)) {
         bp_redirect(bp_url('onboarding'));
     }
     $payhubRef = trim((string) ($_GET['payhub_ref'] ?? $_GET['reference'] ?? $_GET['trxref'] ?? ''));
     if ($payhubRef !== '') {
         (new \App\Http\Controllers\PrefundController())->confirmPayhubReference($payhubRef, (int) $user['id']);
+    }
+    if (isset($_GET['switch_company'])) {
+        (new \App\Http\Controllers\CompanyController())->switchCompany($user, (int) $_GET['switch_company']);
+        bp_redirect(bp_url('dashboard'));
     }
     $includeCountries = (($_GET['tab'] ?? '') === 'admin_countries');
     $initialState = (new DashboardManager())->buildState($user, $includeCountries);

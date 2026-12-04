@@ -821,6 +821,53 @@ final class GatewayController
                         bp_now(),
                     ]);
                 }
+
+                // Sub-account revenue cut to main account
+                $subUserStmt = $pdo->prepare('SELECT id, name, parent_user_id, parent_cut_percent, parent_cut_mode FROM users WHERE id = ? LIMIT 1');
+                $subUserStmt->execute([$userId]);
+                $subUser = $subUserStmt->fetch();
+                if ($subUser && !empty($subUser['parent_user_id'])) {
+                    $parentUid = (int) $subUser['parent_user_id'];
+                    $cutPct = max(0.0, min(50.0, (float) ($subUser['parent_cut_percent'] ?? 0.0)));
+                    if ($cutPct > 0.0) {
+                        $cutUsd = round($usdValue * ($cutPct / 100.0), 8);
+                        if ($cutUsd > 0.0) {
+                            $pBal = $pdo->prepare("SELECT id FROM merchant_balances WHERE user_id = ? AND currency = 'USD' LIMIT 1");
+                            $pBal->execute([$parentUid]);
+                            if (!$pBal->fetchColumn()) {
+                                $pdo->prepare("INSERT INTO merchant_balances (user_id, currency, balance, updated_at) VALUES (?, 'USD', '0.00000000', ?)")
+                                    ->execute([$parentUid, bp_now()]);
+                            }
+                            $pdo->prepare("UPDATE merchant_balances SET balance = balance + ?, updated_at = ? WHERE user_id = ? AND currency = 'USD'")
+                                ->execute([number_format($cutUsd, 8, '.', ''), bp_now(), $parentUid]);
+
+                            $pdo->prepare(
+                                "INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
+                                 VALUES (?, 'subaccount_cut_credit', ?, 'USD', ?, 'subaccount_cut', ?, 'confirmed', ?)"
+                            )->execute([
+                                $parentUid,
+                                number_format($cutUsd, 8, '.', ''),
+                                $inv['invoice_id'],
+                                number_format($cutPct, 2) . '% cut from ' . $subUser['name'] . ' on invoice ' . $inv['invoice_id'],
+                                bp_now(),
+                            ]);
+
+                            $pdo->prepare(
+                                "INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
+                                 VALUES (?, 'parent_cut_debit', ?, 'USD', ?, 'parent_cut', ?, 'confirmed', ?)"
+                            )->execute([
+                                $userId,
+                                number_format($cutUsd, 8, '.', ''),
+                                $inv['invoice_id'],
+                                number_format($cutPct, 2) . '% revenue cut to main account on invoice ' . $inv['invoice_id'],
+                                bp_now(),
+                            ]);
+
+                            $pdo->prepare('UPDATE invoices SET parent_cut_percent = ?, parent_cut_amount = ? WHERE id = ?')
+                                ->execute([$cutPct, number_format($cutUsd, 8, '.', ''), (int) $inv['id']]);
+                        }
+                    }
+                }
             }
 
             $pdo->commit();
