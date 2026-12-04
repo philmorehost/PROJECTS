@@ -99,7 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $error_msg = "Valid settlement bank and 10-digit account number are required.";
         } else {
             // Inline Google Auth / Email OTP removed: unified Security Step-Up modal (PIN + OTP) handles verification via portal guard
-                try {
+            try {
                     $bankChanged = ($bank_code !== (string)($user['settlement_bank_code'] ?? ''))
                         || ($account_number !== (string)($user['settlement_account_number'] ?? ''));
 
@@ -132,7 +132,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     error_log('[PayHub Settlement Update] ' . $e->getMessage());
                     $error_msg = "Failed to update settlement details.";
                 }
-            }
         }
     } elseif ($_POST['action'] === 'change_password') {
         $currentPassword = (string)($_POST['current_password'] ?? '');
