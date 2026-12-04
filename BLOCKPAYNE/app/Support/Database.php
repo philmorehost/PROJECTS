@@ -277,6 +277,7 @@ final class Database
                 self::ensureProviderPostgres($conn);
                 $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code VARCHAR(32) NULL');
                 $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_id BIGINT NULL');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS exchange_markup_percent DECIMAL(5,2) DEFAULT 0.00');
                 $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS deletion_requested_at TIMESTAMP NULL');
                 try {
                     $conn->exec('ALTER TABLE users DROP CONSTRAINT IF EXISTS users_status_check');
@@ -314,6 +315,9 @@ final class Database
                 }
                 if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'referred_by_id'")->fetch()) {
                     $conn->exec('ALTER TABLE `users` ADD COLUMN `referred_by_id` BIGINT NULL AFTER `referral_code`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'exchange_markup_percent'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `exchange_markup_percent` DECIMAL(5,2) DEFAULT 0.00 AFTER `referred_by_id`');
                 }
                 if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'deletion_requested_at'")->fetch()) {
                     $conn->exec('ALTER TABLE `users` ADD COLUMN `deletion_requested_at` TIMESTAMP NULL AFTER `referred_by_id`');
@@ -372,6 +376,7 @@ final class Database
                 callback_url TEXT NULL,
                 referral_code VARCHAR(32) NULL,
                 referred_by_id BIGINT NULL,
+                exchange_markup_percent DECIMAL(5,2) DEFAULT 0.00,
                 deletion_requested_at TIMESTAMP NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP

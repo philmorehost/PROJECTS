@@ -974,6 +974,17 @@ print(res["checkout_url"])</code></pre>
           </div>
 
           <div class="bp-field">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <label class="bp-label" style="margin:0;">Exchange Rate Markup (%)</label>
+              <span class="bp-badge bp-badge-neutral" style="font-size:11px;padding:2px 7px;">0.0% &ndash; 1.0% max</span>
+            </div>
+            <input type="number" step="0.05" min="0" max="1" name="exchange_markup_percent" class="bp-input" value="<?= bp_e((string)($user['exchange_markup_percent'] ?? '0.00')) ?>" placeholder="0.00">
+            <p class="bp-subtle" style="font-size:12px;margin:5px 0 0;line-height:1.5;">
+              Optional markup buffer (0.0% to 1.0%) applied to customer checkouts and payment invoices. This buffer protects your business against cryptocurrency market volatility and price fluctuations while buyers complete payments. Default is 0.0% (exact global market spot rates with zero markup).
+            </p>
+          </div>
+
+          <div class="bp-field">
             <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
               <input type="checkbox" name="enable_login_notifications" value="1" <?= !empty($user['enable_login_notifications']) ? 'checked' : '' ?>>
               <span>Email me security alerts on unrecognized IP logins</span>

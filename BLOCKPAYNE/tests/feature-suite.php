@@ -430,6 +430,49 @@ $check('Checkout view includes real-time conversion rate and wallet credit lock 
     str_contains($checkoutViewHtml, 'bp-checkout-lock-status')
 );
 
+// ─── Test 20: Merchant-Specific Exchange Rate Markup (0% - 1%, Default 0%) ───
+$mUserRow = $pdo->query("SELECT * FROM users WHERE id = {$m2Id}")->fetch();
+$check('Merchant default exchange markup is 0.0%', (float)($mUserRow['exchange_markup_percent'] ?? 0.0) === 0.0);
+
+$authController = new \App\Http\Controllers\AuthController();
+// Unlock session for profile update
+$_SESSION['bp_user_id'] = (int) $m2Id;
+\App\Services\AccountSecurity::markUnlocked((int) $m2Id);
+$updateRes = $authController->updateProfile($mUserRow, [
+    'name' => (string)$mUserRow['name'],
+    'callback_url' => '',
+    'exchange_markup_percent' => '0.75',
+]);
+$check('Merchant updates custom exchange markup to 0.75%', ($updateRes['ok'] ?? false) === true);
+
+$freshMUser = $pdo->query("SELECT * FROM users WHERE id = {$m2Id}")->fetch();
+$check('Merchant custom markup persisted as 0.75%', (float)$freshMUser['exchange_markup_percent'] === 0.75);
+
+// Over-limit input capped at 1.0%
+\App\Services\AccountSecurity::markUnlocked((int) $m2Id);
+$authController->updateProfile($freshMUser, [
+    'name' => (string)$freshMUser['name'],
+    'callback_url' => '',
+    'exchange_markup_percent' => '2.50',
+]);
+$cappedMUser = $pdo->query("SELECT * FROM users WHERE id = {$m2Id}")->fetch();
+$check('Merchant custom markup strictly capped at max 1.0%', (float)$cappedMUser['exchange_markup_percent'] === 1.0);
+
+// Reset back to 0.0% default
+\App\Services\AccountSecurity::markUnlocked((int) $m2Id);
+$authController->updateProfile($cappedMUser, [
+    'name' => (string)$cappedMUser['name'],
+    'callback_url' => '',
+    'exchange_markup_percent' => '0.00',
+]);
+
+$freshDashHtml = file_get_contents(dirname(__DIR__) . '/resources/views/dashboard.php');
+$check('Dashboard Settings includes merchant exchange markup input and explanatory note',
+    str_contains($freshDashHtml, 'name="exchange_markup_percent"') &&
+    str_contains($freshDashHtml, '0.0% &ndash; 1.0% max') &&
+    str_contains($freshDashHtml, 'market volatility')
+);
+
 $failures = 0;
 foreach ($checks as [$label, $ok]) {
     if (!$ok) $failures++;

@@ -313,6 +313,12 @@ final class AuthController
             return ['ok' => false, 'error' => 'Webhook Callback URL must be a public HTTPS URL.'];
         }
 
+        $markup = (float) ($user['exchange_markup_percent'] ?? 0.0);
+        if (array_key_exists('exchange_markup_percent', $input)) {
+            $rawMarkup = (float) $input['exchange_markup_percent'];
+            $markup = max(0.0, min(1.0, round($rawMarkup, 2)));
+        }
+
         $newPass = (string) ($input['new_password'] ?? '');
         if ($newPass !== '') {
             if (strlen($newPass) < 8) {
@@ -322,14 +328,14 @@ final class AuthController
             if (!password_verify($currPass, (string) $user['password'])) {
                 return ['ok' => false, 'error' => 'Current password is incorrect.'];
             }
-            $stmt = $pdo->prepare('UPDATE users SET name = ?, callback_url = ?, enable_login_notifications = ?, password = ?, updated_at = ? WHERE id = ?');
-            $stmt->execute([$name, $callbackUrl ?: null, Database::boolVal($enableAlerts, $pdo), Security::hashPassword($newPass), bp_now(), $userId]);
+            $stmt = $pdo->prepare('UPDATE users SET name = ?, callback_url = ?, enable_login_notifications = ?, exchange_markup_percent = ?, password = ?, updated_at = ? WHERE id = ?');
+            $stmt->execute([$name, $callbackUrl ?: null, Database::boolVal($enableAlerts, $pdo), $markup, Security::hashPassword($newPass), bp_now(), $userId]);
             AccountSecurity::clearUnlock();
             return ['ok' => true, 'message' => 'Profile and password updated. Verify your PIN and code before further changes.'];
         }
 
-        $stmt = $pdo->prepare('UPDATE users SET name = ?, callback_url = ?, enable_login_notifications = ?, updated_at = ? WHERE id = ?');
-        $stmt->execute([$name, $callbackUrl ?: null, Database::boolVal($enableAlerts, $pdo), bp_now(), $userId]);
+        $stmt = $pdo->prepare('UPDATE users SET name = ?, callback_url = ?, enable_login_notifications = ?, exchange_markup_percent = ?, updated_at = ? WHERE id = ?');
+        $stmt->execute([$name, $callbackUrl ?: null, Database::boolVal($enableAlerts, $pdo), $markup, bp_now(), $userId]);
         return ['ok' => true, 'message' => 'Settings saved.'];
     }
 
@@ -346,6 +352,7 @@ final class AuthController
             'role'                       => (string) ($user['role'] ?? 'merchant'),
             'status'                     => (string) ($user['status'] ?? 'active'),
             'enable_login_notifications' => !empty($user['enable_login_notifications']),
+            'exchange_markup_percent'    => number_format((float) ($user['exchange_markup_percent'] ?? 0.0), 2, '.', ''),
             // Never leak live credentials in ordinary dashboard state or documentation HTML.
             'has_api_key'                => !empty($user['api_key']),
             'callback_url'               => (string) ($user['callback_url'] ?? ''),

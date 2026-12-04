@@ -247,7 +247,8 @@ final class GatewayController
             }
         }
 
-        $cryptoAmount = $this->node->fiatToCrypto($fiatAmount, $fiatCurrency, $coin, $allowNetworkRates);
+        $merchantMarkup = (float) ($merchantRow['exchange_markup_percent'] ?? 0.0);
+        $cryptoAmount = $this->node->fiatToCrypto($fiatAmount, $fiatCurrency, $coin, $allowNetworkRates, $merchantMarkup);
         $invoiceId = 'INV-' . strtoupper(bin2hex(random_bytes(6)));
         $expiryMin = max(5, Settings::int('invoice_expiry_minutes', 30));
         $expiresAt = bp_now($expiryMin * 60);
@@ -443,7 +444,8 @@ final class GatewayController
 
         $fiatAmount = (float) $inv['fiat_amount'];
         $fiatCurrency = (string) ($inv['fiat_currency'] ?: 'USD');
-        $cryptoAmount = $this->node->fiatToCrypto($fiatAmount, $fiatCurrency, $newCoin, $allowNetworkRates);
+        $merchantMarkup = (float) ($merchant['exchange_markup_percent'] ?? 0.0);
+        $cryptoAmount = $this->node->fiatToCrypto($fiatAmount, $fiatCurrency, $newCoin, $allowNetworkRates, $merchantMarkup);
         $callbackTokenHash = null;
 
         $pdo->beginTransaction();
@@ -743,7 +745,10 @@ final class GatewayController
                 $finalTxHash, (string) $inv['currency'], $reviewedBy, bp_now()]);
 
             $userId = (int) $inv['user_id'];
-            $usdValue = $this->node->toUsd((float) $inv['fiat_amount'], (string) ($inv['fiat_currency'] ?? 'USD'));
+            $mStmt = $pdo->prepare('SELECT exchange_markup_percent FROM users WHERE id = ? LIMIT 1');
+            $mStmt->execute([$userId]);
+            $merchantMarkup = (float) ($mStmt->fetchColumn() ?: 0.0);
+            $usdValue = $this->node->toUsd((float) $inv['fiat_amount'], (string) ($inv['fiat_currency'] ?? 'USD'), $merchantMarkup);
 
             $updInv = $pdo->prepare(
                 "UPDATE invoices
