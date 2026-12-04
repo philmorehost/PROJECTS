@@ -129,11 +129,15 @@ final class DashboardManager
         $pendingCount = (int) $pendStmt->fetchColumn();
 
         $node = new BlockchainNodeService();
+        $ngnDetails = $node->getUsdNgnRateDetails(true);
         $state = [
             'user'            => AuthController::sanitizeUser($freshUser),
             'prefund_balance' => number_format($balance, 2, '.', ''),
             'fee_percent'     => Settings::get('gateway_fee_percent', '1.00'),
-            'usd_ngn_rate'    => Settings::get('usd_ngn_rate', '1600'),
+            'usd_ngn_rate'    => (string) $ngnDetails['effective_rate'],
+            'usd_ngn_base'    => (string) $ngnDetails['base_rate'],
+            'usd_ngn_is_auto' => !$ngnDetails['is_manual'],
+            'usd_ngn_markup'  => (string) $ngnDetails['markup_percent'],
             'supported_coins' => array_values(BitcoinHDWalletService::supportedCoins()),
             'rates'           => $node->getUsdRates(true),
             'kpis'            => [

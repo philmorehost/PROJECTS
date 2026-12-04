@@ -123,17 +123,18 @@ if (str_starts_with($subRoute, 'v1/')) {
     if ($subRoute === 'v1/rates' && $method === 'GET') {
         $node = new BlockchainNodeService();
         $usdRates = $node->getUsdRates(true);
-        $ngnRate = max(1.0, Settings::float('usd_ngn_rate', 1600.0));
+        $ngnDetails = $node->getUsdNgnRateDetails(true);
         bp_json([
             'ok'            => true,
             'base_currency' => 'USD',
             'rates_usd'     => $usdRates,
             'fiat_per_usd'  => [
                 'USD' => 1.00,
-                'NGN' => $ngnRate,
+                'NGN' => $ngnDetails['effective_rate'],
                 'EUR' => 0.9259,
                 'GBP' => 0.7874,
             ],
+            'usd_ngn_details' => $ngnDetails,
             'timestamp'     => time(),
         ]);
     }
@@ -356,9 +357,22 @@ if (str_starts_with($subRoute, 'v1/')) {
 }
 
 // 3. Live Blockchain Address / xPub Inspector & Checkout Invoice Watcher
+if ($subRoute === 'rates/sync-fiat' && $method === 'POST') {
+    $input = Security::input();
+    $rate = (float) ($input['rate'] ?? 0);
+    $source = trim((string) ($input['source'] ?? 'client'));
+    if ($rate > 100.0 && $rate < 100000.0) {
+        $node = new BlockchainNodeService();
+        $node->updateLiveUsdNgnCache($rate, $source);
+        bp_json(['ok' => true, 'rate' => $rate, 'source' => $source]);
+    }
+    bp_json(['ok' => false, 'error' => 'Invalid rate value.'], 400);
+}
+
 if (($subRoute === 'rates' || $subRoute === 'v1/rates') && $method === 'GET') {
     $node = new BlockchainNodeService();
     $rawRates = $node->getUsdRates(true);
+    $ngnDetails = $node->getUsdNgnRateDetails(true);
     bp_json([
         'ok'              => true,
         'rates'           => $rawRates,
@@ -366,6 +380,10 @@ if (($subRoute === 'rates' || $subRoute === 'v1/rates') && $method === 'GET') {
         'raw_rates'       => $rawRates,
         'marked_up_rates' => $node->getMarkedUpRates(true),
         'markup_percent'  => $node->getMarkupPercent(),
+        'usd_ngn_rate'    => $ngnDetails['effective_rate'],
+        'usd_ngn_base'    => $ngnDetails['base_rate'],
+        'usd_ngn_is_auto' => !$ngnDetails['is_manual'],
+        'usd_ngn_markup'  => $ngnDetails['markup_percent'],
         'timestamp'       => time(),
     ]);
 }

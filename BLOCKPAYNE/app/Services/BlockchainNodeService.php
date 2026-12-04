@@ -219,20 +219,26 @@ final class BlockchainNodeService
     }
 
     /**
-     * Get live automated USD/NGN market exchange rate with 10-minute cache and fallback.
+     * Get live global USD/NGN market exchange rate without markup (cached 5 min).
      */
-    public function getLiveUsdNgnRate(bool $allowNetwork = true): float
+    public function getLiveGlobalUsdNgnRate(bool $allowNetwork = true): float
     {
         $cacheFile = BP_STORAGE . '/cache/fiat_rates.json';
         if (is_file($cacheFile)) {
             $raw = json_decode((string) @file_get_contents($cacheFile), true);
-            if (is_array($raw) && isset($raw['ts'], $raw['usd_ngn']) && (time() - (int) $raw['ts']) < 600) {
+            if (is_array($raw) && isset($raw['ts'], $raw['usd_ngn']) && (time() - (int) $raw['ts']) < 300) {
                 return (float) $raw['usd_ngn'];
             }
         }
 
         if (!$allowNetwork || !function_exists('curl_init') || !Settings::bool('usd_ngn_auto', true)) {
-            return max(1.0, Settings::float('usd_ngn_rate', 1600.0));
+            if (is_file($cacheFile)) {
+                $raw = json_decode((string) @file_get_contents($cacheFile), true);
+                if (is_array($raw) && isset($raw['usd_ngn']) && (float) $raw['usd_ngn'] > 100.0) {
+                    return (float) $raw['usd_ngn'];
+                }
+            }
+            return 1600.0;
         }
 
         // Provider 1: Coinbase Live Exchange Rates API
@@ -240,8 +246,7 @@ final class BlockchainNodeService
         if (is_array($cb) && isset($cb['data']['rates']['NGN'])) {
             $rate = (float) $cb['data']['rates']['NGN'];
             if ($rate > 100.0) {
-                @file_put_contents($cacheFile, json_encode(['ts' => time(), 'usd_ngn' => round($rate, 2), 'source' => 'coinbase']));
-                Settings::set('usd_ngn_rate', (string) round($rate, 2));
+                $this->updateLiveUsdNgnCache($rate, 'coinbase');
                 return round($rate, 2);
             }
         }
@@ -251,13 +256,117 @@ final class BlockchainNodeService
         if (is_array($er) && isset($er['rates']['NGN'])) {
             $rate = (float) $er['rates']['NGN'];
             if ($rate > 100.0) {
-                @file_put_contents($cacheFile, json_encode(['ts' => time(), 'usd_ngn' => round($rate, 2), 'source' => 'er-api']));
-                Settings::set('usd_ngn_rate', (string) round($rate, 2));
+                $this->updateLiveUsdNgnCache($rate, 'er-api');
                 return round($rate, 2);
             }
         }
 
-        return max(1.0, Settings::float('usd_ngn_rate', 1600.0));
+        // Provider 3: CoinGecko Tether NGN API
+        $cg = $this->httpGetJson('https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=ngn', 4);
+        if (is_array($cg) && isset($cg['tether']['ngn'])) {
+            $rate = (float) $cg['tether']['ngn'];
+            if ($rate > 100.0) {
+                $this->updateLiveUsdNgnCache($rate, 'coingecko');
+                return round($rate, 2);
+            }
+        }
+
+        if (is_file($cacheFile)) {
+            $raw = json_decode((string) @file_get_contents($cacheFile), true);
+            if (is_array($raw) && isset($raw['usd_ngn']) && (float) $raw['usd_ngn'] > 100.0) {
+                return (float) $raw['usd_ngn'];
+            }
+        }
+
+        return 1600.0;
+    }
+
+    /**
+     * Persist live USD/NGN rate into cache without overwriting manual admin settings.
+     */
+    public function updateLiveUsdNgnCache(float $rate, string $source = 'client'): void
+    {
+        if ($rate <= 100.0) {
+            return;
+        }
+        $cacheFile = BP_STORAGE . '/cache/fiat_rates.json';
+        $dir = dirname($cacheFile);
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        @file_put_contents($cacheFile, json_encode([
+            'ts'      => time(),
+            'usd_ngn' => round($rate, 2),
+            'source'  => $source,
+        ]));
+    }
+
+    /**
+     * Determine whether the USD/NGN rate is currently manually overridden or automated.
+     */
+    public function isUsdNgnManual(): bool
+    {
+        $mode = Settings::get('usd_ngn_mode', '');
+        if ($mode === 'auto') {
+            return false;
+        }
+        $raw = trim(Settings::get('usd_ngn_rate', ''));
+        if ($raw === '' || $raw === 'auto' || $raw === '0') {
+            return false;
+        }
+        if ($mode === 'manual') {
+            return is_numeric($raw) && (float) $raw > 0;
+        }
+        return false;
+    }
+
+    /**
+     * Get effective USD/NGN exchange rate:
+     * - If admin manually input an amount: uses that manual amount.
+     * - If admin did not manually input an amount: uses global rate with markup set by admin!
+     */
+    public function getEffectiveUsdNgnRate(bool $allowNetwork = true): float
+    {
+        if ($this->isUsdNgnManual()) {
+            return max(1.0, Settings::float('usd_ngn_rate', 1600.0));
+        }
+
+        $globalRate = $this->getLiveGlobalUsdNgnRate($allowNetwork);
+        $markup = $this->getMarkupPercent();
+        if ($markup > 0.0) {
+            return round($globalRate * (1.0 + ($markup / 100.0)), 2);
+        }
+        return round($globalRate, 2);
+    }
+
+    /**
+     * Get live automated USD/NGN market exchange rate with fallback.
+     */
+    public function getLiveUsdNgnRate(bool $allowNetwork = true): float
+    {
+        return $this->getEffectiveUsdNgnRate($allowNetwork);
+    }
+
+    /**
+     * Get detailed breakdown of USD/NGN rate for UI and APIs.
+     *
+     * @return array{base_rate:float,effective_rate:float,is_manual:bool,manual_rate:?float,markup_percent:float}
+     */
+    public function getUsdNgnRateDetails(bool $allowNetwork = true): array
+    {
+        $isManual = $this->isUsdNgnManual();
+        $globalRate = $this->getLiveGlobalUsdNgnRate($allowNetwork);
+        $markup = $this->getMarkupPercent();
+        $manualRate = $isManual ? Settings::float('usd_ngn_rate', 1600.0) : null;
+        $effectiveRate = $isManual ? $manualRate : round($globalRate * (1.0 + ($markup / 100.0)), 2);
+
+        return [
+            'base_rate'      => $globalRate,
+            'effective_rate' => $effectiveRate,
+            'is_manual'      => $isManual,
+            'manual_rate'    => $manualRate,
+            'markup_percent' => $markup,
+        ];
     }
 
     public function toUsd(float $amount, string $fiatCurrency): float
@@ -267,7 +376,7 @@ final class BlockchainNodeService
             return $amount;
         }
         if ($cur === 'NGN') {
-            $ngnRate = $this->getLiveUsdNgnRate(true);
+            $ngnRate = $this->getEffectiveUsdNgnRate(true);
             return $amount / $ngnRate;
         }
         if ($cur === 'EUR') {

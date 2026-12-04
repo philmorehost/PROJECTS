@@ -365,12 +365,33 @@ ob_start();
           <div class="bp-badge bp-badge-info bp-mb-2">NGN checkout · if configured</div>
           <h3 style="margin:4px 0 6px;font-size:16.5px;">Top Up with Payhub</h3>
           <p class="bp-muted" style="margin:0 0 14px;font-size:13px;">
-            When configured by the operator, fund USD fee credit via a quoted NGN checkout (configured rate: &#8358;<?= bp_e($initialState['usd_ngn_rate']) ?>/$1). Credit posts only after a matching payment is verified.
+            When configured by the operator, fund USD fee credit via a quoted NGN checkout (rate: <strong id="bp-prefund-fx-rate">&#8358;<?= number_format((float)($initialState['usd_ngn_rate'] ?? 1600), 2) ?></strong>/$1). Credit posts only after a matching payment is verified.
           </p>
           <form id="bp-form-payhub-topup">
             <div class="bp-field">
               <label class="bp-label">Credit Amount (USD)</label>
-              <input type="number" step="1" min="1" max="50000" name="usd_amount" class="bp-input" value="10" required>
+              <input type="number" step="1" min="1" max="50000" id="bp-payhub-usd-input" name="usd_amount" class="bp-input" value="10" required>
+            </div>
+            <!-- Live Real-Time Rate & Wallet Credit Display -->
+            <div id="bp-payhub-quote-card" class="bp-card-compact bp-mb-3" style="background:#090d16;border:1px solid #1e293b;border-radius:10px;padding:10px 12px;">
+              <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
+                <span class="bp-subtle" style="display:inline-flex;align-items:center;gap:5px;">
+                  <span class="bp-pulse-dot" style="width:6px;height:6px;"></span>
+                  <span>Live Real-Time Rate:</span>
+                </span>
+                <strong class="bp-mono" id="bp-payhub-live-rate" style="color:#f8fafc;">$1.00 = &#8358;<?= number_format((float)($initialState['usd_ngn_rate'] ?? 1600), 2) ?></strong>
+              </div>
+              <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
+                <span class="bp-subtle">Amount You Will Pay:</span>
+                <strong class="bp-mono" id="bp-payhub-calc-pay" style="color:#38bdf8;">&#8358;<?= number_format(10 * (float)($initialState['usd_ngn_rate'] ?? 1600), 2) ?> NGN</strong>
+              </div>
+              <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
+                <span class="bp-subtle">You Get in Prefund Wallet:</span>
+                <strong class="bp-mono" id="bp-payhub-calc-get" style="color:#10b981;font-size:13px;">$10.00 USD</strong>
+              </div>
+              <div style="font-size:11px;color:#94a3b8;border-top:1px dashed #1e293b;padding-top:4px;margin-top:4px;">
+                Rate locks instantly upon payment. Processed into wallet balance upon verification.
+              </div>
             </div>
             <button type="submit" class="bp-btn bp-btn-primary bp-btn-block">
               <span>Pay via Payhub</span>
@@ -390,11 +411,11 @@ ob_start();
             <div class="bp-grid-2">
               <div class="bp-field">
                 <label class="bp-label">USD Value</label>
-                <input type="number" step="1" min="2" max="50000" name="usd_amount" class="bp-input" value="15" required>
+                <input type="number" step="1" min="2" max="50000" id="bp-crypto-usd-input" name="usd_amount" class="bp-input" value="15" required>
               </div>
               <div class="bp-field">
                 <label class="bp-label">Coin</label>
-                <select name="coin_symbol" class="bp-select">
+                <select id="bp-crypto-coin-select" name="coin_symbol" class="bp-select">
                   <option value="USDT-TRC20">USDT (TRC-20)</option>
                   <option value="BTC">Bitcoin (BTC)</option>
                   <option value="LTC">Litecoin (LTC)</option>
@@ -402,6 +423,27 @@ ob_start();
                   <option value="ETH">Ethereum (ETH)</option>
                   <option value="USDT-ERC20">USDT (ERC-20)</option>
                 </select>
+              </div>
+            </div>
+            <!-- Live Real-Time Rate & Wallet Credit Display -->
+            <div id="bp-crypto-quote-card" class="bp-card-compact bp-mb-3" style="background:#090d16;border:1px solid #1e293b;border-radius:10px;padding:10px 12px;">
+              <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
+                <span class="bp-subtle" style="display:inline-flex;align-items:center;gap:5px;">
+                  <span class="bp-pulse-dot" style="width:6px;height:6px;"></span>
+                  <span>Live Spot Rate:</span>
+                </span>
+                <strong class="bp-mono" id="bp-crypto-live-rate" style="color:#f8fafc;">1 USDT = $1.00 USD</strong>
+              </div>
+              <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
+                <span class="bp-subtle">Exact Crypto to Send:</span>
+                <strong class="bp-mono" id="bp-crypto-calc-pay" style="color:#38bdf8;">15.00 USDT-TRC20</strong>
+              </div>
+              <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
+                <span class="bp-subtle">You Get in Prefund Wallet:</span>
+                <strong class="bp-mono" id="bp-crypto-calc-get" style="color:#10b981;font-size:13px;">$15.00 USD</strong>
+              </div>
+              <div style="font-size:11px;color:#94a3b8;border-top:1px dashed #1e293b;padding-top:4px;margin-top:4px;">
+                Rate is locked for 30 minutes once invoice is generated. Processed into wallet upon verification.
               </div>
             </div>
             <button type="submit" class="bp-btn bp-btn-secondary bp-btn-block">
@@ -1237,16 +1279,26 @@ print(res["checkout_url"])</code></pre>
               <input type="color" name="brand_color" class="bp-input" value="<?= bp_e($admSettings['brand_color'] ?? '#10b981') ?>" style="height:44px;padding:4px;">
             </div>
             <div class="bp-field">
-              <label class="bp-label">USD / NGN Rate (Automated)</label>
-              <input type="number" step="1" name="usd_ngn_rate" class="bp-input" value="<?= bp_e($admSettings['usd_ngn_rate'] ?? '1600') ?>">
-              <div class="bp-subtle" style="font-size:11px;margin-top:4px;display:flex;align-items:center;gap:6px;">
-                <span class="bp-pulse-dot" style="width:6px;height:6px;"></span>
-                <span>Auto FX: <strong>&#8358;<?= number_format((new \App\Services\BlockchainNodeService())->getLiveUsdNgnRate(false), 2) ?></strong> / $1</span>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                <label class="bp-label" style="margin:0;">USD / NGN Rate</label>
+                <button type="button" id="bp-btn-clear-auto-fx" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10.5px;padding:1px 6px;height:auto;line-height:1.4;" title="Clear manual input to use automated global rate + markup">Use Auto</button>
+              </div>
+              <input type="number" step="0.01" name="usd_ngn_rate" id="bp-admin-usd-ngn-input" class="bp-input" value="<?= (!empty($admSettings['usd_ngn_mode']) && $admSettings['usd_ngn_mode'] === 'manual') || (!empty($admSettings['usd_ngn_rate']) && $admSettings['usd_ngn_rate'] !== 'auto' && ($admSettings['usd_ngn_mode'] ?? '') !== 'auto') ? bp_e($admSettings['usd_ngn_rate']) : '' ?>" placeholder="Auto (Global Rate + Markup)">
+              <div id="bp-admin-auto-fx" class="bp-subtle" style="font-size:11px;margin-top:5px;display:flex;flex-direction:column;gap:3px;">
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span class="bp-pulse-dot" style="width:6px;height:6px;"></span>
+                  <span>Global FX: <strong id="bp-fx-global-val">&#8358;<?= number_format((new \App\Services\BlockchainNodeService())->getLiveGlobalUsdNgnRate(false), 2) ?></strong> / $1</span>
+                  <span id="bp-fx-live-badge" class="bp-badge bp-badge-success" style="font-size:9.5px;padding:1px 5px;">Live</span>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;color:#cbd5e1;">
+                  <span>Effective: <strong id="bp-fx-effective-val" style="color:var(--bp-accent, #10b981);">&#8358;<?= number_format((new \App\Services\BlockchainNodeService())->getEffectiveUsdNgnRate(false), 2) ?></strong> / $1</span>
+                  <span id="bp-fx-status-badge" class="bp-badge <?= (new \App\Services\BlockchainNodeService())->isUsdNgnManual() ? 'bp-badge-warn' : 'bp-badge-info' ?>" style="font-size:9.5px;padding:1px 5px;"><?= (new \App\Services\BlockchainNodeService())->isUsdNgnManual() ? 'Manual Override' : ('Auto FX +' . number_format((new \App\Services\BlockchainNodeService())->getMarkupPercent(), 1) . '%') ?></span>
+                </div>
               </div>
             </div>
             <div class="bp-field">
               <label class="bp-label">Exchange Markup (%)</label>
-              <input type="number" step="0.1" min="0" max="25" name="exchange_rate_markup_percent" class="bp-input" value="<?= bp_e((string)($admSettings['exchange_rate_markup_percent'] ?? '0.0')) ?>" placeholder="e.g. 1.5">
+              <input type="number" step="0.1" min="0" max="25" name="exchange_rate_markup_percent" id="bp-admin-markup-input" class="bp-input" value="<?= bp_e((string)($admSettings['exchange_rate_markup_percent'] ?? '0.0')) ?>" placeholder="e.g. 1.5">
             </div>
           </div>
 

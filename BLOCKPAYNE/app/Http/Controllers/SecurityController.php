@@ -186,7 +186,7 @@ final class SecurityController
             'mail_from_address', 'admin_alert_email', 'maintenance_mode', 'kyc_enabled',
             // Processed provider rail: global new-invoice switch, account model and pilot list.
             'direct_new_invoices', 'nowpayments_new_invoices', 'provider_account_model',
-            'provider_pilot_allowlist', 'custody_fee_percent', 'custody_fee_mode', 'usd_ngn_auto',
+            'provider_pilot_allowlist', 'custody_fee_percent', 'custody_fee_mode', 'usd_ngn_auto', 'usd_ngn_mode',
         ];
 
         $toSave = [];
@@ -207,6 +207,16 @@ final class SecurityController
                     }
                 }
                 $toSave[$key] = $value;
+            }
+        }
+        if (array_key_exists('usd_ngn_rate', $input)) {
+            $rawNgn = trim((string) $input['usd_ngn_rate']);
+            if ($rawNgn === '' || $rawNgn === 'auto' || $rawNgn === '0') {
+                $toSave['usd_ngn_rate'] = '';
+                $toSave['usd_ngn_mode'] = 'auto';
+            } else {
+                $toSave['usd_ngn_rate'] = (string) (float) $rawNgn;
+                $toSave['usd_ngn_mode'] = 'manual';
             }
         }
         if (isset($toSave['kyc_enabled'])) {

@@ -445,8 +445,168 @@
           }
         });
       }
+
+      // 5. Query live automated USD/NGN fiat market rate
+      let liveNgn = null;
+      try {
+        const cbRes = await fetchWithTimeout('https://api.coinbase.com/v2/exchange-rates?currency=USD', 1200);
+        if (cbRes && cbRes.ok) {
+          const cbData = await cbRes.json();
+          if (cbData && cbData.data && cbData.data.rates && cbData.data.rates.NGN) {
+            const nv = parseFloat(cbData.data.rates.NGN);
+            if (!isNaN(nv) && nv > 100) liveNgn = nv;
+          }
+        }
+      } catch (_) {}
+
+      if (!liveNgn) {
+        try {
+          const erRes = await fetchWithTimeout('https://open.er-api.com/v6/latest/USD', 1200);
+          if (erRes && erRes.ok) {
+            const erData = await erRes.json();
+            if (erData && erData.rates && erData.rates.NGN) {
+              const nv2 = parseFloat(erData.rates.NGN);
+              if (!isNaN(nv2) && nv2 > 100) liveNgn = nv2;
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (!liveNgn) {
+        try {
+          const cgRes = await fetchWithTimeout('https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=ngn', 1200);
+          if (cgRes && cgRes.ok) {
+            const cgData = await cgRes.json();
+            if (cgData && cgData.tether && cgData.tether.ngn) {
+              const nv3 = parseFloat(cgData.tether.ngn);
+              if (!isNaN(nv3) && nv3 > 100) liveNgn = nv3;
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (!liveNgn) {
+        try {
+          const bgRes = await apiGet('api/rates');
+          if (bgRes && bgRes.ok && bgRes.usd_ngn_base) {
+            liveNgn = parseFloat(bgRes.usd_ngn_base);
+          }
+        } catch (_) {}
+      }
+
+      if (liveNgn && liveNgn > 100) {
+        window.BP_GLOBAL_USD_NGN = liveNgn;
+        updateUsdNgnDisplay(liveNgn);
+        try {
+          apiPost('api/rates/sync-fiat', { rate: liveNgn, source: 'browser' });
+        } catch (_) {}
+      }
     } catch (_) {}
   };
+
+  const updateUsdNgnDisplay = function (globalNgn) {
+    if (!globalNgn || globalNgn <= 0) return;
+    const globalEl = document.getElementById('bp-fx-global-val');
+    const effectiveEl = document.getElementById('bp-fx-effective-val');
+    const statusBadge = document.getElementById('bp-fx-status-badge');
+    const manualInput = document.getElementById('bp-admin-usd-ngn-input');
+    const markupInput = document.getElementById('bp-admin-markup-input');
+    const prefundFxRate = document.getElementById('bp-prefund-fx-rate');
+    const payhubLiveRate = document.getElementById('bp-payhub-live-rate');
+
+    const markupVal = markupInput ? parseFloat(markupInput.value) || 0 : (window.BP_STATE && window.BP_STATE.admin && window.BP_STATE.admin.settings ? parseFloat(window.BP_STATE.admin.settings.exchange_rate_markup_percent) || 0 : 0);
+    const manualVal = manualInput ? parseFloat(manualInput.value) || 0 : 0;
+    const isManual = manualVal > 0;
+    const effectiveRate = isManual ? manualVal : (globalNgn * (1.0 + (markupVal / 100.0)));
+
+    if (globalEl) {
+      globalEl.innerHTML = '&#8358;' + globalNgn.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    if (effectiveEl) {
+      effectiveEl.innerHTML = '&#8358;' + effectiveRate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    if (statusBadge) {
+      statusBadge.textContent = isManual ? 'Manual Override' : ('Auto FX +' + markupVal.toFixed(1) + '%');
+      statusBadge.className = 'bp-badge ' + (isManual ? 'bp-badge-warn' : 'bp-badge-info');
+    }
+    if (prefundFxRate) {
+      prefundFxRate.innerHTML = '&#8358;' + effectiveRate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    if (payhubLiveRate) {
+      payhubLiveRate.innerHTML = '$1.00 = &#8358;' + effectiveRate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    updatePayhubCalc(effectiveRate);
+  };
+
+  const updatePayhubCalc = function (effectiveRate) {
+    const usdInput = document.getElementById('bp-payhub-usd-input');
+    const payEl = document.getElementById('bp-payhub-calc-pay');
+    const getEl = document.getElementById('bp-payhub-calc-get');
+    if (!usdInput || !payEl || !getEl) return;
+    const usd = parseFloat(usdInput.value) || 0;
+    const rate = effectiveRate || window.BP_GLOBAL_USD_NGN || 1600.0;
+    const ngn = usd * rate;
+    payEl.innerHTML = '&#8358;' + ngn.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' NGN';
+    getEl.textContent = '$' + usd.toFixed(2) + ' USD';
+  };
+
+  const updateCryptoCalc = function () {
+    const usdInput = document.getElementById('bp-crypto-usd-input');
+    const coinSelect = document.getElementById('bp-crypto-coin-select');
+    const liveRateEl = document.getElementById('bp-crypto-live-rate');
+    const payEl = document.getElementById('bp-crypto-calc-pay');
+    const getEl = document.getElementById('bp-crypto-calc-get');
+    if (!usdInput || !coinSelect || !payEl || !getEl) return;
+
+    const usd = parseFloat(usdInput.value) || 0;
+    const coin = coinSelect.value || 'USDT-TRC20';
+    const rate = (currentRates && currentRates[coin]) ? currentRates[coin] : 1.0;
+
+    if (liveRateEl) {
+      liveRateEl.textContent = '1 ' + coin + ' = $' + rate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' USD';
+    }
+    const decimals = (coin === 'USDT-TRC20' || coin === 'USDT-ERC20') ? 2 : 8;
+    const cryptoAmt = rate > 0 ? (usd / rate).toFixed(decimals) : '0';
+    payEl.textContent = cryptoAmt + ' ' + coin;
+    getEl.textContent = '$' + usd.toFixed(2) + ' USD';
+  };
+
+  const setupRealTimeCalculators = function () {
+    const manualInput = document.getElementById('bp-admin-usd-ngn-input');
+    const markupInput = document.getElementById('bp-admin-markup-input');
+    const clearBtn = document.getElementById('bp-btn-clear-auto-fx');
+
+    const recalc = function () {
+      const globalNgn = window.BP_GLOBAL_USD_NGN || 1600.0;
+      updateUsdNgnDisplay(globalNgn);
+    };
+
+    if (manualInput) manualInput.addEventListener('input', recalc);
+    if (markupInput) markupInput.addEventListener('input', recalc);
+    if (clearBtn && manualInput) {
+      clearBtn.addEventListener('click', function () {
+        manualInput.value = '';
+        recalc();
+        manualInput.focus();
+      });
+    }
+
+    const payhubUsdInput = document.getElementById('bp-payhub-usd-input');
+    if (payhubUsdInput) {
+      payhubUsdInput.addEventListener('input', function () { updatePayhubCalc(); });
+    }
+
+    const cryptoUsdInput = document.getElementById('bp-crypto-usd-input');
+    const cryptoCoinSelect = document.getElementById('bp-crypto-coin-select');
+    if (cryptoUsdInput) {
+      cryptoUsdInput.addEventListener('input', updateCryptoCalc);
+    }
+    if (cryptoCoinSelect) {
+      cryptoCoinSelect.addEventListener('change', updateCryptoCalc);
+    }
+  };
+  setTimeout(setupRealTimeCalculators, 100);
 
   // Immediate deferred fetch + regular background sync every 6 seconds
   setTimeout(pollRates, 60);
@@ -787,6 +947,17 @@
       }
       if (expLink && inv.explorer_url) {
         expLink.setAttribute('href', inv.explorer_url);
+      }
+
+      const lockStatusEl = document.getElementById('bp-checkout-lock-status');
+      if (lockStatusEl) {
+        if (currentStatus === 'confirmed') {
+          lockStatusEl.textContent = 'Rate Locked & Processed into Wallet';
+          lockStatusEl.style.color = '#34d399';
+        } else if (currentStatus === 'detected') {
+          lockStatusEl.textContent = 'Payment Detected & Rate Locked';
+          lockStatusEl.style.color = '#38bdf8';
+        }
       }
 
       if (prev !== currentStatus) {
