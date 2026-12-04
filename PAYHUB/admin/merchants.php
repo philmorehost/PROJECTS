@@ -480,6 +480,8 @@ foreach ($rawMerchants as $row) {
 
     $feePct = ($row['fee_percentage'] ?? null) !== null && $row['fee_percentage'] !== '' ? (string)$row['fee_percentage'] : null;
     $feeFlat = ($row['fee_flat'] ?? null) !== null && $row['fee_flat'] !== '' ? (string)$row['fee_flat'] : null;
+    $walletRaw = (float)($row['wallet_balance'] ?? 0);
+    $walletFormatted = formatCurrency($walletRaw);
 
     $bizName = (string)($row['business_name'] ?? '');
     $emailStr = (string)($row['email'] ?? '');
@@ -531,10 +533,23 @@ foreach ($rawMerchants as $row) {
         'public_domains'        => array_values($mBan['public_domains']),
         'ip_count'              => count($mBan['ips']),
         'ips_preview'           => array_slice($mBan['ips'], 0, 5),
+        'wallet_balance'        => $walletRaw,
+        'wallet_balance_formatted' => $walletFormatted,
         'device_count'          => count($mBan['devices']),
         'search_blob'           => $searchBlob,
     ];
 }
+
+$totalWalletActive = 0.0;
+$totalWalletAll = 0.0;
+foreach ($merchantDirectoryPayload as $mp) {
+    $totalWalletAll += (float)$mp['wallet_balance'];
+    if ((int)($mp['is_deleted'] ?? 0) === 0) {
+        $totalWalletActive += (float)$mp['wallet_balance'];
+    }
+}
+$totalWalletActiveFormatted = formatCurrency($totalWalletActive);
+$totalWalletAllFormatted = formatCurrency($totalWalletAll);
 
 $csrfVal = csrf_token();
 
@@ -660,6 +675,40 @@ include '../includes/dashboard-head.php';
                             <option :value="100">100 / page</option>
                         </select>
                     </div>
+                    <!-- Admin Wallet Portfolio Totals (accurate live wallet_balance, admin-only) -->
+                    <div class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div class="rounded-2xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 flex items-center justify-between">
+                            <div>
+                                <p class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Active Merchants Wallet Total</p>
+                                <p class="text-sm font-extrabold text-emerald-900 mt-1" x-text="formatNaira(tabWalletTotal)"></p>
+                                <p class="text-[11px] text-emerald-700/70 mt-1" x-text="tabCounts.active + ' active merchant(s)'"></p>
+                            </div>
+                            <div class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg>
+                            </div>
+                        </div>
+                        <div class="rounded-2xl border border-indigo-200 bg-indigo-50/60 px-4 py-3 flex items-center justify-between">
+                            <div>
+                                <p class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700">Filtered Wallet Total (search & tab)</p>
+                                <p class="text-sm font-extrabold text-indigo-900 mt-1" x-text="formatNaira(filteredWalletTotal)"></p>
+                                <p class="text-[11px] text-indigo-700/70 mt-1" x-text="filteredMerchants.length + ' matching · page ' + safePage + '/' + totalPages"></p>
+                            </div>
+                            <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+                            </div>
+                        </div>
+                        <div class="rounded-2xl border border-slate-200 bg-white px-4 py-3 flex items-center justify-between">
+                            <div>
+                                <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">All Merchants Portfolio (incl. deleted)</p>
+                                <p class="text-sm font-extrabold text-slate-900 mt-1"><?php echo htmlspecialchars($totalWalletAllFormatted, ENT_QUOTES, 'UTF-8'); ?></p>
+                                <p class="text-[11px] text-slate-500 mt-1"><?php echo count($merchantDirectoryPayload); ?> total record(s) · live DB wallet_balance</p>
+                            </div>
+                            <div class="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                            </div>
+                        </div>
+                    </div>
+                    <p class="mt-2 text-[11px] text-slate-400">Wallet balances are read live from <code class="font-mono bg-slate-100 px-1 rounded">users.wallet_balance</code> (source of truth updated atomically with <code class="font-mono bg-slate-100 px-1 rounded">ledger</code> entries) — visible only to verified admins on this page.</p>
                 </div>
 
                 <!-- Always-Visible Multi-Select & Bulk Delete Command Bar -->
@@ -806,6 +855,7 @@ include '../includes/dashboard-head.php';
                                     <th class="px-5 py-4 text-xs font-bold text-slate-500 uppercase">Account Status</th>
                                     <th class="hidden lg:table-cell px-5 py-4 text-xs font-bold text-slate-500 uppercase">Payout &amp; API</th>
                                     <th class="hidden xl:table-cell px-5 py-4 text-xs font-bold text-slate-500 uppercase">Custom Fees</th>
+                                    <th class="px-5 py-4 text-xs font-bold text-slate-500 uppercase">Wallet Balance</th>
                                     <th x-show="currentTab === 'pending_switches'" class="px-5 py-4 text-xs font-bold text-slate-500 uppercase">Switch Request</th>
                                     <th class="px-6 py-4 text-xs font-bold text-slate-500 uppercase text-right">Actions</th>
                                 </tr>
@@ -902,6 +952,11 @@ include '../includes/dashboard-head.php';
                                             <button type="button" @click="openFeesModal(m)" class="ml-2 text-slate-400 hover:text-indigo-600 align-middle" title="Edit Custom Fees">
                                                 <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" x2="5" y1="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>
                                             </button>
+                                        </td>
+                                        <td class="px-5 py-4 whitespace-nowrap">
+                                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border"
+                                                  :class="m.wallet_balance > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : (m.wallet_balance < 0 ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-50 text-slate-500 border-slate-200')"
+                                                  x-text="m.wallet_balance_formatted"></span>
                                         </td>
                                         <td x-show="currentTab === 'pending_switches'" class="px-5 py-4">
                                             <span class="text-[10px] font-bold text-amber-600 uppercase" x-text="'Switching to ' + m.pending_payout_method"></span>
@@ -1044,6 +1099,9 @@ include '../includes/dashboard-head.php';
                                     <button type="button" @click="openFeesModal(m)" class="font-bold text-indigo-600 hover:underline">
                                         <span x-text="m.fee_percentage !== null ? ('Fees: ' + m.fee_percentage + '% + ' + (m.fee_flat || 0)) : 'Fees: Global Default'"></span>
                                     </button>
+                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold border"
+                                          :class="m.wallet_balance > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : (m.wallet_balance < 0 ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-50 text-slate-500 border-slate-200')"
+                                          x-text="'Wallet: ' + m.wallet_balance_formatted"></span>
                                 </div>
 
                                 <!-- Quick API & Payout Toggles on Mobile -->
@@ -1659,6 +1717,11 @@ include '../includes/dashboard-head.php';
                 feePercentage: '',
                 feeFlat: '',
 
+                formatNaira(amount) {
+                    const n = Number(amount) || 0;
+                    return '\u20A6' + n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                },
+
                 get tabCounts() {
                     let active = 0, pending = 0, deleted = 0;
                     for (let i = 0; i < this.allMerchants.length; i++) {
@@ -1673,6 +1736,24 @@ include '../includes/dashboard-head.php';
                         }
                     }
                     return { active: active, pending_switches: pending, deleted: deleted };
+                },
+
+                get tabWalletTotal() {
+                    let sum = 0;
+                    for (let i = 0; i < this.tabMerchants.length; i++) sum += Number(this.tabMerchants[i].wallet_balance || 0);
+                    return sum;
+                },
+
+                get filteredWalletTotal() {
+                    let sum = 0;
+                    for (let i = 0; i < this.filteredMerchants.length; i++) sum += Number(this.filteredMerchants[i].wallet_balance || 0);
+                    return sum;
+                },
+
+                get paginatedWalletTotal() {
+                    let sum = 0;
+                    for (let i = 0; i < this.paginatedMerchants.length; i++) sum += Number(this.paginatedMerchants[i].wallet_balance || 0);
+                    return sum;
                 },
 
                 get tabMerchants() {
