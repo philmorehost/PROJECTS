@@ -1248,12 +1248,24 @@ if (!function_exists('lm_github_tree')) {
      * One API call (recursive git tree), so the admin can browse folders,
      * expand them and tick exactly what goes into the update package.
      *
+     * The cap passed here is applied PER TOP-LEVEL FOLDER, not to the whole
+     * repository. It used to be a single global cap of 8,000 entries, which a
+     * monorepo silently outgrew: this repository has 8,966 files on main, so
+     * every file after the 8,000th was dropped and the folders holding them
+     * showed 0 files. Those folders could not be ticked, and a pull using them
+     * packaged an incomplete release — 376 files missing from VTU/DGV7.0-SAAS
+     * alone, including select-user.php and the users-paystack gateway.
+     *
+     * A per-folder cap still bounds the response, but a folder is never paired
+     * against another folder's files, so a project's own folder is complete
+     * however large the rest of the repository is.
+     *
      * @param string $owner
      * @param string $repo
      * @param string $ref    Branch name, tag or commit SHA
      * @param string $token
-     * @param int    $limit  Max entries to return to the browser
-     * @return array{ok:bool,error:string,files:array,dirs:array,truncated:bool,sha:string,total:int}
+     * @param int    $limit  Max entries per top-level folder
+     * @return array{ok:bool,error:string,files:array,dirs:array,truncated:bool,sha:string,total:int,elided:int}
      */
     function lm_github_tree($owner, $repo, $ref, $token = '', $limit = 8000)
     {
@@ -1265,6 +1277,9 @@ if (!function_exists('lm_github_tree')) {
             'truncated' => false,
             'sha' => '',
             'total' => 0,
+            'elided' => 0,
+            'elided_by_folder' => array(),
+            'folders' => array(),
         );
 
         if ($owner === '' || $repo === '') {
@@ -1286,6 +1301,8 @@ if (!function_exists('lm_github_tree')) {
 
         $dirs = array();
         $files = array();
+        // Files kept per top-level folder — see the note on the cap above.
+        $perFolder = array();
 
         foreach ($res['data']['tree'] as $node) {
             if (!is_array($node) || empty($node['path'])) {
@@ -1299,6 +1316,9 @@ if (!function_exists('lm_github_tree')) {
 
             if ($type === 'tree') {
                 $dirs[$pathName] = true;
+                // A folder known only from a tree node still counts as present.
+                $slash = strpos($pathName, '/');
+                $out['folders'][$slash === false ? $pathName : substr($pathName, 0, $slash)] = true;
                 continue;
             }
             if ($type !== 'blob') {
@@ -1306,11 +1326,21 @@ if (!function_exists('lm_github_tree')) {
             }
 
             $out['total']++;
-            if (count($files) < $limit) {
+            $slash = strpos($pathName, '/');
+            $folder = $slash === false ? '' : substr($pathName, 0, $slash);
+            $out['folders'][$folder] = true;
+            $keptForFolder = isset($perFolder[$folder]) ? $perFolder[$folder] : 0;
+            if ($keptForFolder < $limit) {
+                $perFolder[$folder] = $keptForFolder + 1;
                 $files[] = array(
                     'path' => $pathName,
                     'size' => isset($node['size']) ? (int) $node['size'] : 0,
                 );
+            } else {
+                $out['elided']++;
+                $out['elided_by_folder'][$folder] = isset($out['elided_by_folder'][$folder])
+                    ? $out['elided_by_folder'][$folder] + 1
+                    : 1;
             }
         }
 
@@ -1330,8 +1360,10 @@ if (!function_exists('lm_github_tree')) {
         $out['files'] = $files;
         $out['dirs'] = $dirList;
         $out['ok'] = true;
+        $out['folders'] = array_keys($out['folders']);
+        sort($out['folders']);
 
-        if (count($files) < $out['total']) {
+        if ($out['elided'] > 0) {
             $out['truncated'] = true;
         }
 

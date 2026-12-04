@@ -291,7 +291,8 @@ lm_app_start('GitHub pull', array(
         dirBytes: {},       // dirPath -> total bytes
         expanded: new Set(),
         selected: new Set(),
-        query: ''
+        query: '',
+        cut: {}             // top-level folder -> files the server could not list
     };
 
     function fmtBytes(bytes) {
@@ -436,7 +437,7 @@ lm_app_start('GitHub pull', array(
             + '<input type="checkbox" class="tree-check" data-type="dir" data-path="' + escapeHtml(dir) + '"'
             + (state === 'all' ? ' checked' : '') + ' data-state="' + state + '">'
             + '<span class="fname" title="' + escapeHtml(dir) + '">' + escapeHtml(baseOf(dir)) + '</span>'
-            + '<span class="fcount">' + count + ' file' + (count === 1 ? '' : 's') + '</span>'
+            + dirCountLabel(count, dir)
             + '</div>';
 
         if (expanded) {
@@ -446,6 +447,30 @@ lm_app_start('GitHub pull', array(
         }
 
         return html;
+    }
+
+    /*
+     * The count next to a folder.
+     *
+     * "0 files" used to mean two different things — a folder that is genuinely
+     * empty, and one whose files the server never sent because the repo
+     * outgrew the listing cap. Both showed "0 files" and looked identical, so
+     * a partial list was indistinguishable from a complete one. PICKER.cut
+     * names the folders that were cut off, and they say so.
+     */
+    function dirCountLabel(count, dir) {
+        // Only a top-level folder can be cut: the cap is applied per project.
+        const top = String(dir).split('/')[0];
+        const cut = PICKER.cut && PICKER.cut[top] && String(dir) === top ? PICKER.cut[top] : 0;
+        if (cut) {
+            return '<span class="fcount is-elided" title="This folder is larger than the listing limit, '
+                + 'so some of its files are not shown and cannot be ticked.">'
+                + count + ' of ' + (count + cut) + ' files · some hidden</span>';
+        }
+        if (count === 0) {
+            return '<span class="fcount is-empty" title="This folder has no files on this branch.">empty</span>';
+        }
+        return '<span class="fcount">' + count + ' file' + (count === 1 ? '' : 's') + '</span>';
     }
 
     function syncIndeterminate() {
@@ -813,6 +838,7 @@ lm_app_start('GitHub pull', array(
 
         PICKER.files = result.files || [];
         PICKER.dirs = result.dirs || [];
+        PICKER.cut = result.elided || {};
         PICKER.selected = new Set();
         PICKER.expanded = new Set();
         PICKER.query = '';
@@ -843,8 +869,14 @@ lm_app_start('GitHub pull', array(
         updateStatus();
 
         if (result.truncated) {
-            el('treeStatus').innerHTML += '<br><span style="color:#b45309;">This repository is very large — use the filter box; only the first '
-                + PICKER.files.length + ' entries were loaded.</span>';
+            const cutList = Object.keys(PICKER.cut).sort();
+            const names = cutList.slice(0, 4).map(n => '<strong>' + escapeHtml(n) + '</strong>').join(', ');
+            el('treeStatus').innerHTML += '<br><span style="color:#b45309;">'
+                + '&#9888; Part of this repository was too large to list in full'
+                + (cutList.length ? ' — ' + names + (cutList.length > 4 ? ' and ' + (cutList.length - 4) + ' more' : '') : '')
+                + ' could not be read completely. Ticking one of those folders would publish an incomplete package, '
+                + 'so narrow the repository instead: set <strong>Default folder</strong> to the project this release is for, '
+                + 'then press <strong>Load files</strong> again.</span>';
         }
     }
 
