@@ -389,6 +389,12 @@ ob_start();
         <span>&bull;</span>
         <a href="<?= bp_e(bp_url('aml')) ?>" style="color:#64748b;">AML &amp; Sanctions Policy</a>
         <span>&bull;</span>
+        <a href="<?= bp_e(bp_url('refund')) ?>" style="color:#64748b;">Refund Policy</a>
+        <span>&bull;</span>
+        <a href="<?= bp_e(bp_url('risk-disclosure')) ?>" style="color:#64748b;">Risk Disclosure</a>
+        <span>&bull;</span>
+        <a href="<?= bp_e(bp_url('chargeback-policy')) ?>" style="color:#64748b;">Charge Back Policy</a>
+        <span>&bull;</span>
         <a href="<?= bp_e(bp_url('cookies')) ?>" style="color:#64748b;">Cookie Policy</a>
       </div>
     </div>

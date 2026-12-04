@@ -199,6 +199,41 @@ require $legalView;
 $amlHtml = (string) ob_get_clean();
 $check('AML Policy renders with KYC and Sanctions screening', str_contains($amlHtml, 'Anti-Money Laundering') && str_contains($amlHtml, 'Sanctions Screening'));
 
+ob_start();
+$policyKey = 'refund';
+require $legalView;
+$refundHtml = (string) ob_get_clean();
+$check('Refund Policy renders with blockchain finality and merchant refund authority', str_contains($refundHtml, 'Refund Policy') && str_contains($refundHtml, 'Irreversibility') && str_contains($refundHtml, 'Underpayments and Overpayments'));
+
+ob_start();
+$policyKey = 'risk';
+require $legalView;
+$riskHtml = (string) ob_get_clean();
+$check('Risk Disclosure renders with market volatility and key security warnings', str_contains($riskHtml, 'Risk Disclosure') && str_contains($riskHtml, 'Extreme Market Price Volatility') && str_contains($riskHtml, 'No Government Deposit Insurance'));
+
+ob_start();
+$policyKey = 'chargeback';
+require $legalView;
+$chargebackHtml = (string) ob_get_clean();
+$check('Chargeback Policy renders with cryptographic immunity and friendly fraud defense', str_contains($chargebackHtml, 'Chargeback Policy') && str_contains($chargebackHtml, 'Immunity to Chargebacks') && str_contains($chargebackHtml, 'Friendly Fraud'));
+
+$refundViewFile = dirname(__DIR__) . '/resources/views/refund.php';
+$riskViewFile = dirname(__DIR__) . '/resources/views/risk.php';
+$chargebackViewFile = dirname(__DIR__) . '/resources/views/chargeback.php';
+$check('Standalone refund view file exists', file_exists($refundViewFile));
+$check('Standalone risk view file exists', file_exists($riskViewFile));
+$check('Standalone chargeback view file exists', file_exists($chargebackViewFile));
+
+$landingFileHtml = file_get_contents(dirname(__DIR__) . '/resources/views/landing.php');
+$check('Landing footer links to Refund Policy', str_contains($landingFileHtml, 'href="<?= bp_e(bp_url(\'refund\')) ?>"'));
+$check('Landing footer links to Risk Disclosure', str_contains($landingFileHtml, 'href="<?= bp_e(bp_url(\'risk-disclosure\')) ?>"'));
+$check('Landing footer links to Charge Back Policy', str_contains($landingFileHtml, 'href="<?= bp_e(bp_url(\'chargeback-policy\')) ?>"'));
+
+$legalIconsCheck = \App\Support\Icons::svg('rotate-ccw', 16) !== '' &&
+                   \App\Support\Icons::svg('alert-triangle', 16) !== '' &&
+                   \App\Support\Icons::svg('shield-alert', 16) !== '';
+$check('Icons helper renders SVG icons for refund, risk, and chargeback', $legalIconsCheck);
+
 // ─── Test 8: Seeded Logo, DynamicBrand & Cryptocurrency SVG Logos ───
 $logoPath = defined('BP_PUBLIC') ? BP_PUBLIC . '/assets/logo.png' : dirname(__DIR__) . '/public/assets/logo.png';
 $check('Seeded logo file exists in public assets', file_exists($logoPath));
