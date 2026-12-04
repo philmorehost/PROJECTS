@@ -17,7 +17,11 @@ requireCompliance();
 
 $user = getAuthUser(true);
 $db = Database::connect();
-$merchantHas2fa = !empty($user['two_factor_enabled']) && !empty($user['two_factor_secret']);
+// Unified delegation: sub-accounts use master's security (PIN/TOTP/OTP) for settlement & settings
+$isSubAccount = function_exists('payhub_is_subaccount') ? payhub_is_subaccount($user) : !empty($user['parent_id']);
+$masterUser = function_exists('payhub_effective_security_user') ? payhub_effective_security_user($user) : $user;
+$masterInfo = function_exists('payhub_master_display_info') ? payhub_master_display_info($user) : ['master_email'=>($masterUser['email'] ?? $user['email'])];
+$merchantHas2fa = !empty($masterUser['two_factor_enabled']) && !empty($masterUser['two_factor_secret']);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'send_settings_otp') {
     header('Content-Type: application/json; charset=UTF-8');
@@ -26,15 +30,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'send_
         echo json_encode(['status' => false, 'message' => 'Invalid security token.']);
         exit;
     }
-    if (!email_send_allowed((string)$user['email'], 'merchant_settings_change')) {
+    $effectiveEmail = (string)($masterUser['email'] ?? $user['email']);
+    if (!email_send_allowed($effectiveEmail, 'merchant_settings_change')) {
         http_response_code(429);
         echo json_encode(['status' => false, 'message' => 'Too many verification codes requested. Wait before trying again.']);
         exit;
     }
-    $ok = generate_and_send_otp((string)$user['email'], 'merchant_settings_change');
+    $ok = generate_and_send_otp($effectiveEmail, 'merchant_settings_change');
     echo json_encode([
         'status' => (bool)$ok,
-        'message' => $ok ? ('6-digit code sent to ' . mask_email_address((string)$user['email'])) : 'Could not send verification email.'
+        'message' => $ok ? ('6-digit code sent to ' . mask_email_address($effectiveEmail)) : 'Could not send verification email.')
     ]);
     exit;
 }
@@ -97,8 +102,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $error_msg = "Valid settlement bank and 10-digit account number are required.";
         } else {
             $otpOk = $merchantHas2fa
-                ? TOTP::verifyCode((string)$user['two_factor_secret'], $otpCode)
-                : verify_otp((string)$user['email'], $otpCode, 'merchant_settings_change');
+                ? TOTP::verifyCode((string)$masterUser['two_factor_secret'], $otpCode)
+                : verify_otp((string)($masterUser['email'] ?? $user['email']), $otpCode, 'merchant_settings_change');
 
             if (!$otpOk) {
                 $error_msg = $merchantHas2fa
@@ -189,6 +194,16 @@ include '../includes/dashboard-head.php';
                 <?php endif; ?>
                 <?php if ($error_msg): ?>
                     <div class="mb-6 p-4 bg-red-50 text-red-700 rounded-2xl border border-red-100 font-medium"><?php echo htmlspecialchars($error_msg, ENT_QUOTES, 'UTF-8'); ?></div>
+                <?php endif; ?>
+
+                <?php if ($isSubAccount): ?>
+                    <div class="p-6 rounded-3xl bg-indigo-900 text-white shadow-xl relative overflow-hidden flex gap-4 items-start">
+                        <div class="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center shrink-0 mt-0.5"><i data-lucide="shield-check" class="w-5 h-5 text-indigo-200"></i></div>
+                        <div>
+                            <h3 class="font-bold text-base">Unified Master Account Security</h3>
+                            <p class="text-sm text-indigo-100 mt-1 leading-relaxed">This company (<strong><?php echo htmlspecialchars($user['business_name'] ?? $user['email'], ENT_QUOTES, 'UTF-8'); ?></strong>) is protected under your primary master account's single Security PIN and Email OTP / Authenticator (<strong><?php echo htmlspecialchars($masterInfo['master_email'], ENT_QUOTES, 'UTF-8'); ?></strong>). Verification codes requested here are delivered to your master email and the 6-digit code from your master Authenticator validates across all companies. Unlocking step-up once covers all sub-accounts in this session.</p>
+                        </div>
+                    </div>
                 <?php endif; ?>
 
                 <div class="grid lg:grid-cols-3 gap-8">

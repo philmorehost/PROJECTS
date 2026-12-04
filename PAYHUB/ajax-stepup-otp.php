@@ -31,20 +31,23 @@ if (!$user || empty($user['email'])) {
     echo json_encode(['status' => false, 'message' => 'Unable to identify authenticated account.']);
     exit;
 }
+// Unified delegation: sub-accounts receive OTP on master email
+$effective = function_exists('payhub_effective_security_user') ? payhub_effective_security_user($user) : $user;
+$targetEmail = (string)($effective['email'] ?? $user['email']);
 
 $purpose = ($_POST['purpose'] ?? '') === 'email_2fa_setup' ? 'email_2fa_setup' : 'action_stepup';
 
-if (!email_send_allowed((string)$user['email'], $purpose)) {
+if (!email_send_allowed($targetEmail, $purpose)) {
     http_response_code(429);
     echo json_encode(['status' => false, 'message' => 'Too many OTP requests. Please wait a minute before requesting another code.']);
     exit;
 }
 
-$sent = generate_and_send_otp((string)$user['email'], $purpose);
+$sent = generate_and_send_otp($targetEmail, $purpose);
 if ($sent) {
     echo json_encode([
         'status' => true,
-        'message' => '6-digit verification code sent to ' . mask_email_address((string)$user['email']) . '.',
+        'message' => '6-digit verification code sent to ' . mask_email_address($targetEmail) . '.',
     ]);
 } else {
     http_response_code(500);
