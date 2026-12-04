@@ -248,44 +248,63 @@ function tickProduct(element, networkName, productID, buttonID, fileExt) {
     }
     
     function adminConfirmUser(){
-        var username = document.getElementById("share-fund-user").value;
-        
+        var userInput = document.getElementById("share-fund-user");
         var userStatus = document.getElementById("user-status-span");
+        if(!userInput || !userStatus)return;
+        var username = userInput.value.trim();
+        if(username === ""){
+            userStatus.textContent = "Awaiting recipient username...";
+            userStatus.className = "small fw-bold text-muted";
+            adminUserVerification(false);
+            return;
+        }
+        if(window.__bcAdminConfirmUserHttp && typeof window.__bcAdminConfirmUserHttp.abort === "function"){
+            try{ window.__bcAdminConfirmUserHttp.abort(); }catch(e){}
+        }
         var selectUserHttp = new XMLHttpRequest();
+        window.__bcAdminConfirmUserHttp = selectUserHttp;
         selectUserHttp.open("POST", "../select-user.php");
         selectUserHttp.setRequestHeader("Content-Type", "application/json");
         var selectUserHttpBody = JSON.stringify({user: username, request_sender: 'admin'});
         selectUserHttp.onload = function(){
+            if(window.__bcAdminConfirmUserHttp !== selectUserHttp)return;
             if((selectUserHttp.readyState === 4) && (selectUserHttp.status === 200)){
-                var jsonDecoded = JSON.parse(selectUserHttp.responseText);
-                if(username.trim() !== ""){
+                try{
+                    var jsonDecoded = JSON.parse(selectUserHttp.responseText);
                     if(jsonDecoded.status == 200){
-                        userStatus.innerHTML = jsonDecoded.text;
-    					adminUserVerification(true);
+                        userStatus.textContent = jsonDecoded.text || "";
+                        userStatus.className = "small fw-bold text-success";
+                        adminUserVerification(true);
                     }else{
-                        userStatus.innerHTML = jsonDecoded.text;
+                        userStatus.textContent = jsonDecoded.text || jsonDecoded.desc || "User Not Exists";
+                        userStatus.className = "small fw-bold text-danger";
                         adminUserVerification(false);
                     }
-                }else{
-                    userStatus.innerHTML = "Enter User ID";
+                }catch(parseErr){
+                    userStatus.textContent = "System Error: Cannot Verify User";
+                    userStatus.className = "small fw-bold text-danger";
                     adminUserVerification(false);
                 }
             }else{
-                userStatus.innerHTML = "System Error: Cannot Verify User";
+                userStatus.textContent = "System Error: Cannot Verify User";
+                userStatus.className = "small fw-bold text-danger";
                 adminUserVerification(false);
             }
-        }
+        };
+        selectUserHttp.onerror = function(){
+            if(window.__bcAdminConfirmUserHttp !== selectUserHttp)return;
+            userStatus.textContent = "Network Error: Cannot Verify User";
+            userStatus.className = "small fw-bold text-danger";
+            adminUserVerification(false);
+        };
         selectUserHttp.send(selectUserHttpBody);
     }
     
     function adminUserVerification(userAccountStatus){
-    	var amount = document.getElementById("share-fund-amount").value.trim();
     	var proceedBtn = document.getElementById("proceedBtn");
-    	
-    	if((userAccountStatus == true) && Number(amount) && (amount.length >= 2) && (amount >= 10) && (amount <= 999999999)){
-    		proceedBtn.style = "pointer-events: auto;";
-    	}else{
-    		proceedBtn.style = "pointer-events: none;";
+    	if(proceedBtn){
+    		proceedBtn.style.pointerEvents = "auto";
+    		proceedBtn.style.opacity = "1";
     	}
     }
     
