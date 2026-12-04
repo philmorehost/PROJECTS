@@ -35,9 +35,12 @@ ServerSignature Off
     # Route dynamic favicon request
     RewriteRule ^favicon\.svg$ index.php?route=favicon [QSA,L]
 
+    # Map /assets/* directly to public/assets/*
+    RewriteRule ^assets/(.*)$ public/assets/$1 [L]
+
     # Serve existing public static files directly
     RewriteCond %{REQUEST_FILENAME} -f
-    RewriteRule ^(public|manifest\.webmanifest|sw\.js|inline\.js) - [L]
+    RewriteRule ^(public|assets|manifest\.webmanifest|sw\.js|inline\.js) - [L]
 
     # Clean routes: /pay/{invoice_id}, /link/{slug}, /api/v1/*, /api-docs, /dashboard, /login, /register
     RewriteCond %{REQUEST_FILENAME} !-f

@@ -185,13 +185,13 @@ ob_start();
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px;">
         <!-- Rail 1: Non-Custodial Direct -->
-        <div class="bp-glass-panel" style="padding:28px;border-top:3px solid #10b981;">
+        <div class="bp-glass-panel" style="padding:28px;border-top:3px solid var(--bp-accent, #c27848);">
           <div class="bp-row-between bp-mb-3">
-            <span class="bp-glass-pill" style="border-color:rgba(16,185,129,0.3);color:#6ee7b7;font-size:12px;">
+            <span class="bp-glass-pill" style="border-color:rgba(194,120,72,0.3);color:#f59e0b;font-size:12px;">
               <?= Icons::svg('shield', 14) ?>
               <span>Direct Non-Custodial Rail</span>
             </span>
-            <span style="font-size:12px;color:#6ee7b7;font-weight:600;background:rgba(16,185,129,0.12);padding:2px 8px;border-radius:6px;">Default &middot; Zero-Custody</span>
+            <span style="font-size:12px;color:#f59e0b;font-weight:600;background:rgba(194,120,72,0.12);padding:2px 8px;border-radius:6px;">Default &middot; Zero-Custody</span>
           </div>
           <h3 style="margin:0 0 10px;font-size:20px;color:#ffffff;font-weight:700;">Direct-to-Wallet Pay</h3>
           <p style="font-size:14.5px;line-height:1.6;margin:0 0 18px;color:#94a3b8;">
@@ -341,7 +341,7 @@ ob_start();
     <section style="margin-top:56px;">
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;">
         <div class="bp-glass-panel" style="padding:20px;">
-          <div style="color:#10b981;margin-bottom:8px;"><?= Icons::svg('shield', 22) ?></div>
+          <div style="color:var(--bp-accent, #c27848);margin-bottom:8px;"><?= Icons::svg('shield', 22) ?></div>
           <h4 style="margin:0 0 6px;font-size:16px;color:#ffffff;font-weight:700;">King's Crown IP Firewall</h4>
           <p style="font-size:13px;margin:0;color:#94a3b8;line-height:1.5;">Automated brute-force shielding with clean-session recognition and smart privilege exception.</p>
         </div>

@@ -1310,7 +1310,7 @@ print(res["checkout_url"])</code></pre>
 
             <div style="background:var(--bp-bg);border:1px dashed var(--bp-border);border-radius:12px;padding:20px;text-align:center;margin-bottom:16px;">
               <div style="margin-bottom:12px;">
-                <img id="bp-admin-logo-preview" src="<?= bp_e(Settings::get('custom_logo_url', '/assets/logo.png')) ?>" alt="Site Logo Preview" style="max-height:80px;max-width:220px;object-fit:contain;background:transparent;filter:drop-shadow(0 4px 12px rgba(0,0,0,0.15));">
+                <img id="bp-admin-logo-preview" src="<?= bp_e(Settings::get('custom_logo_url') ? bp_url(ltrim(Settings::get('custom_logo_url'), '/')) : bp_url('assets/logo.png')) ?>" alt="Site Logo Preview" style="max-height:85px;max-width:240px;object-fit:contain;background:transparent;filter:drop-shadow(0 4px 12px rgba(0,0,0,0.15));" onerror="this.onerror=null;this.src='<?= bp_e(bp_url('assets/logo.png')) ?>';">
               </div>
               <div class="bp-subtle" style="font-size:12px;margin-bottom:12px;">Current Active Site Logo (Transparent Background)</div>
               <div class="bp-flex-gap" style="justify-content:center;gap:10px;">
@@ -1328,7 +1328,7 @@ print(res["checkout_url"])</code></pre>
               <div class="bp-field">
                 <label class="bp-label">Custom Logo Image URL (Optional Direct Link)</label>
                 <div style="display:flex;gap:8px;">
-                  <input type="text" name="custom_logo_url" id="bp-admin-logo-url-input" class="bp-input" value="<?= bp_e(Settings::get('custom_logo_url', '/assets/logo.png')) ?>" placeholder="/assets/logo.png or https://...">
+                  <input type="text" name="custom_logo_url" id="bp-admin-logo-url-input" class="bp-input" value="<?= bp_e(Settings::get('custom_logo_url') ?: bp_url('assets/logo.png')) ?>" placeholder="/assets/logo.png or https://...">
                   <button type="submit" class="bp-btn bp-btn-secondary">Save URL</button>
                 </div>
                 <div class="bp-subtle" style="font-size:11.5px;margin-top:4px;">Supported: Transparent PNG, WebP, SVG, JPG (Max 3MB).</div>

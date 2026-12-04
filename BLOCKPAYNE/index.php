@@ -42,6 +42,30 @@ if ($route === 'favicon.svg' || ($_GET['route'] ?? '') === 'favicon') {
     bp_halt(DynamicBrand::faviconSvg(bp_installed() ? Settings::get('site_title', 'BlockPayne') : 'BlockPayne'), 200);
 }
 
+// Serve public static assets (/assets/* or /public/assets/*) directly with correct MIME types
+if (str_starts_with($route, 'assets/') || str_starts_with($route, 'public/assets/')) {
+    $rel = str_starts_with($route, 'public/assets/') ? substr($route, 14) : substr($route, 7);
+    $safeRel = preg_replace('#[^a-zA-Z0-9_\-\./]#', '', $rel);
+    $filePath = BP_PUBLIC . '/assets/' . ltrim($safeRel, '/');
+    if (is_file($filePath)) {
+        $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+        $mimes = [
+            'png'  => 'image/png',
+            'jpg'  => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'webp' => 'image/webp',
+            'svg'  => 'image/svg+xml',
+            'ico'  => 'image/x-icon',
+            'css'  => 'text/css; charset=UTF-8',
+            'js'   => 'application/javascript; charset=UTF-8',
+        ];
+        header('Content-Type: ' . ($mimes[$ext] ?? 'application/octet-stream'));
+        header('Cache-Control: public, max-age=86400');
+        readfile($filePath);
+        bp_halt();
+    }
+}
+
 // Forward /install and /api/* when rewritten through index.php on Apache/LiteSpeed
 if ($route === 'install' || str_starts_with($route, 'install/')) {
     require __DIR__ . '/install/index.php';
