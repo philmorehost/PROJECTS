@@ -5,9 +5,13 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
          
     require_once __DIR__.'/../func/bc-admin-wallet-adjustment.php';
     bc_admin_wallet_handle('spadmin',$get_logged_spadmin_details);
+    bc_admin_wallet_prepare();
+    if (!headers_sent()) {
+        header('Cache-Control: no-store');
+    }
 ?>
 <?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
-bc_adm_head("Super Fund Management | Super Admin", array("area" => "spadmin"));
+bc_adm_head("Super Fund Management | Super Admin", array("area" => "spadmin", "keep_session" => true));
 ?>
 <style data-pkx="page-redesign">
 /* Modern fintech redesign layer (2026-11) */

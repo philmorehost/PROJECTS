@@ -75,20 +75,38 @@ function bc_admin_wallet_handle($role,$actor) {
         if(!is_string($nonce) || !isset($_SESSION['admin_wallet_requests'][$nonce]) || !preg_match('/\A[a-f0-9]{32}\z/D',$nonce))throw new RuntimeException('Refresh the form to start a new wallet request.');
         $hash=hash('sha256',json_encode([$role,(int)$actor['id'],$request]));$old=$_SESSION['admin_wallet_requests'][$nonce];
         if($old!=='' && !hash_equals($old,$hash))throw new RuntimeException('This request was already bound to different details. Refresh for a new adjustment.');
-        $_SESSION['admin_wallet_requests'][$nonce]=$hash;
         $input=['pin'=>(string)($_POST['pin']??$_POST['security_pin']??''),'otp_code'=>(string)($_POST['otp_code']??''),'totp_code'=>(string)($_POST['otp_code']??''),'factor_method'=>(string)($_POST['factor_method']??'auto')];
         $error=$role==='spadmin'?bc_stepup_spadmin_verify($actor,$input,'share_fund'):bc_stepup_admin_verify($actor,$input,'share_fund');
         if($error!=='')$reply(false,$error);
+        $_SESSION['admin_wallet_requests'][$nonce]=$hash;
         global $connection_server;
         $result=bc_admin_wallet_apply($connection_server,$request,'ADM_'.$nonce);
         if($result['ok'] && function_exists('bc_sec_audit'))bc_sec_audit($role==='spadmin'?0:(int)$actor['id'],$role,(string)$actor['email'],'wallet_'.$request['type'],$request['identifier'],$result['message']);
-        $reply($result['ok'],$result['message']);
+        if($result['ok']){
+            $next_nonce=bc_admin_wallet_prepare(true);
+            header('Content-Type: application/json; charset=UTF-8');header('Cache-Control: no-store');
+            echo json_encode(['status'=>'success','message'=>$result['message'],'next_nonce'=>$next_nonce]);exit;
+        }
+        $reply(false,$result['message']);
     }catch(Throwable $e){$reply(false,'Unable to complete adjustment: '.(preg_match('/\A[A-Za-z ,.\-]+\z/D',$e->getMessage())?$e->getMessage():'Check the request and database migration.'));}
 }
-function bc_admin_wallet_fields() {
+function bc_admin_wallet_prepare($fresh=false) {
+    if(!$fresh && !empty($GLOBALS['bc_admin_wallet_prepared_nonce']) && isset($_SESSION['admin_wallet_requests'][$GLOBALS['bc_admin_wallet_prepared_nonce']])){
+        return $GLOBALS['bc_admin_wallet_prepared_nonce'];
+    }
     $nonce=bin2hex(random_bytes(16));
-    if(!isset($_SESSION['admin_wallet_requests']))$_SESSION['admin_wallet_requests']=[];
+    if(!isset($_SESSION['admin_wallet_requests']) || !is_array($_SESSION['admin_wallet_requests']))$_SESSION['admin_wallet_requests']=[];
     if(count($_SESSION['admin_wallet_requests'])>=64)array_shift($_SESSION['admin_wallet_requests']);
     $_SESSION['admin_wallet_requests'][$nonce]='';
+    $GLOBALS['bc_admin_wallet_prepared_nonce']=$nonce;
+    return $nonce;
+}
+function bc_admin_wallet_fields() {
+    $nonce=$GLOBALS['bc_admin_wallet_prepared_nonce']??null;
+    unset($GLOBALS['bc_admin_wallet_prepared_nonce']);
+    if(!is_string($nonce) || !isset($_SESSION['admin_wallet_requests'][$nonce])){
+        $nonce=bc_admin_wallet_prepare(true);
+        unset($GLOBALS['bc_admin_wallet_prepared_nonce']);
+    }
     echo '<input type="hidden" name="wallet_request" value="'.$nonce.'"><label class="d-block my-2">Original debit reference (required only for Refund)<input name="original_reference" class="form-control" maxlength="225"></label><label class="d-block my-2">Verification method<select name="factor_method" class="form-select"><option value="auto">Use my policy default</option><option value="google">Google Authenticator</option><option value="email">Email OTP</option></select></label><p data-wallet-status role="status" aria-live="polite"></p>';
 }

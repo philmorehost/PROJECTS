@@ -493,7 +493,7 @@ if (!function_exists('bc_adm_head')) {
         $req_method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
         $is_prefetch = (($_SERVER['HTTP_X_PK_PREFETCH'] ?? '') === '1');
         if ($req_method === 'GET' && session_status() === PHP_SESSION_ACTIVE) {
-            if ($is_prefetch || (empty($_SESSION['product_purchase_response']) && empty($_SESSION['admin_to_user_redirect']))) {
+            if ($is_prefetch || (empty($opts['keep_session']) && empty($_SESSION['product_purchase_response']) && empty($_SESSION['admin_to_user_redirect']))) {
                 if (function_exists('bc_generate_csrf_token')) {
                     bc_generate_csrf_token();
                 }
@@ -1725,6 +1725,12 @@ if (!function_exists('bc_adm_foot')) {
         'cleanup_platform.php': 1, 'CronJobs.php': 1,
         'spadmin-logout.php': 1, 'admin-logout.php': 1, 'logout.php': 1
     };
+    var NO_CACHE_FILES = {
+        'ShareFund.php': 1
+    };
+    function isNoCacheUrl(urlStr) {
+        return !!NO_CACHE_FILES[fileOf(urlStr)];
+    }
 
     var groups = [];
     var groupBySlug = {};
@@ -1962,6 +1968,7 @@ if (!function_exists('bc_adm_foot')) {
         var added = 0;
         var batch = [];
         for (var i = 0; i < urls.length && added < limit; i++) {
+            if (isNoCacheUrl(urls[i])) continue;
             var k = cacheKey(urls[i]);
             var hit = htmlCache.get(k);
             if (hit && (Date.now() - hit.ts) < FRESH_TTL_MS) continue;
@@ -2063,8 +2070,10 @@ if (!function_exists('bc_adm_foot')) {
     }
 
     function fetchPageHtml(url, isPrefetch, forceRefresh) {
+        var noCache = isNoCacheUrl(url);
+        if (isPrefetch && noCache) return Promise.resolve(null);
         var key = cacheKey(url);
-        var cached = htmlCache.get(key);
+        var cached = noCache ? null : htmlCache.get(key);
         var maxAge = isPrefetch ? FRESH_TTL_MS : CACHE_TTL_MS;
         if (!forceRefresh && cached && (Date.now() - cached.ts) < maxAge) {
             return Promise.resolve(cached);
@@ -2085,12 +2094,16 @@ if (!function_exists('bc_adm_foot')) {
                 if (!res.ok) throw new Error('HTTP ' + res.status);
                 var finalUrl = res.url || url;
                 if (BLOCKED_FILES[fileOf(finalUrl)]) throw new Error('Blocked target');
+                var cc = '';
+                try { cc = (res.headers && typeof res.headers.get === 'function') ? String(res.headers.get('cache-control') || '') : ''; } catch (e) {}
                 return res.text().then(function (html) {
                     if (html.indexOf('id="pkAdmMain"') === -1 && html.indexOf("id='pkAdmMain'") === -1) {
                         throw new Error('Non-shell response');
                     }
                     var entry = { html: html, finalUrl: finalUrl, ts: Date.now() };
-                    htmlCache.set(key, entry);
+                    if (!noCache && !isNoCacheUrl(finalUrl) && cc.toLowerCase().indexOf('no-store') === -1) {
+                        htmlCache.set(key, entry);
+                    }
                     return entry;
                 });
             })
@@ -2374,7 +2387,7 @@ if (!function_exists('bc_adm_foot')) {
         }
 
         var seq = ++navSeq;
-        var cached = htmlCache.get(targetKey);
+        var cached = isNoCacheUrl(resolved.href) ? null : htmlCache.get(targetKey);
         var age = cached ? (Date.now() - cached.ts) : Infinity;
         if (cached && age < CACHE_TTL_MS) {
             if (age > FRESH_TTL_MS) {
@@ -2501,6 +2514,7 @@ if (!function_exists('bc_adm_foot')) {
             var h = el.getAttribute('href') || el.getAttribute('data-href') || el.getAttribute('data-pk-href');
             if (!isEligibleHref(h)) return;
             var abs = new URL(h, window.location.href).href;
+            if (isNoCacheUrl(abs)) return;
             var key = cacheKey(abs);
             if (key === cacheKey(window.location.href)) return;
             var cached = htmlCache.get(key);
