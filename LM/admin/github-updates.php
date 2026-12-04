@@ -47,6 +47,10 @@ foreach ($tiers as $tier) {
 
 $cronUrl = lm_site_url('cron.php?key=' . rawurlencode(lm_get_cron_secret()));
 
+// What GitHub last told us about the quota, so the page can warn before a pull
+// is refused rather than after. Free to read: it is a setting, not a request.
+$quota = function_exists('lm_github_quota_report') ? lm_github_quota_report() : array();
+
 $actionsHtml = lm_guide_help_button('github')
     . '<a class="lm-btn lm-btn--ghost" href="updates.php">' . lm_icon('rocket') . ' Manual upload</a>'
     . '<a class="lm-btn lm-btn--glow" href="projects.php">' . lm_icon('layers') . ' Projects</a>';
@@ -91,6 +95,8 @@ lm_app_start('GitHub pull', array(
         </div>
     </div>
 </div>
+
+<div id="quotaBanner" hidden></div>
 
 <div style="display:grid;grid-template-columns:minmax(320px,430px) minmax(320px,1fr);gap:20px;align-items:start;">
     <!-- CONFIG -->
@@ -264,10 +270,22 @@ lm_app_start('GitHub pull', array(
 
 <script>
     const PROJECTS = <?= json_encode($projects, JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES) ?>;
+    const QUOTA = <?= json_encode($quota, JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES) ?>;
     let currentProject = null;
     let previewData = null;
 
     const el = id => document.getElementById(id);
+
+    /*
+     * Route this page's AJAX through a wrapper that adopts the quota figure the
+     * server attaches to every reply. Doing it here rather than at each of the
+     * fifteen call sites means no future call can forget to update the banner.
+     */
+    const post = async function (url, data) {
+        const result = await window.lmPost(url, data);
+        adoptQuota(result);
+        return result;
+    };
 
     function projectById(id) {
         return PROJECTS.find(p => String(p.id) === String(id)) || null;
@@ -688,7 +706,7 @@ lm_app_start('GitHub pull', array(
         REPOS.error = '';
         renderRepoMenu();
 
-        const result = await lmPost('ajax_github.php', {
+        const result = await post('ajax_github.php', {
             action: 'repos',
             tier_id: currentProject ? currentProject.id : 0,
             refresh: force ? 1 : 0
@@ -724,7 +742,7 @@ lm_app_start('GitHub pull', array(
         const repo = el('githubRepo').value.trim();
         if (!repo) return;
 
-        const result = await lmPost('ajax_github.php', {
+        const result = await post('ajax_github.php', {
             action: 'branches',
             tier_id: currentProject.id,
             repo: repo,
@@ -819,7 +837,7 @@ lm_app_start('GitHub pull', array(
         button.textContent = 'Loading…';
         PICKER.loading = true;
 
-        const result = await lmPost('ajax_github.php', {
+        const result = await post('ajax_github.php', {
             action: 'tree',
             tier_id: currentProject.id,
             repo: el('githubRepo').value.trim(),
@@ -909,6 +927,76 @@ lm_app_start('GitHub pull', array(
         return matched;
     }
 
+    /*
+     * How much of the GitHub quota is left.
+     *
+     * The anonymous budget is 60 requests an hour for the whole server IP, and a
+     * single pull costs about five. Without this the first sign of trouble is a
+     * pull that will not start, which is exactly what happened: the picker spent
+     * the hour in a minute of folder ticking, and the failure looked like
+     * "Git Pull has stopped working".
+     *
+     * Shown from 25 requests left, urgent from 8, and at zero it says when the
+     * window reopens rather than leaving the operator to guess.
+     */
+    function renderQuotaBanner(quota) {
+        const box = el('quotaBanner');
+        if (!box) return;
+
+        if (!quota || typeof quota.remaining !== 'number') {
+            box.hidden = true;
+            return;
+        }
+
+        const left = quota.remaining;
+        const limit = typeof quota.limit === 'number' ? quota.limit : null;
+        const minutes = quota.reset ? Math.max(0, Math.round((quota.reset * 1000 - Date.now()) / 60000)) : 0;
+        const resetAt = quota.reset
+            ? new Date(quota.reset * 1000).toISOString().slice(11, 16) + ' UTC'
+            : '';
+        const soon = minutes <= 1 ? 'in under a minute' : 'in about ' + minutes + ' minutes';
+
+        let tone = '';
+        let text = '';
+
+        if (left <= 0) {
+            tone = 'banner-err';
+            text = 'GitHub\'s request quota for this server is used up, so a pull cannot start yet. '
+                + 'It reopens ' + soon + (resetAt ? ' (at ' + resetAt + ')' : '') + '. '
+                + 'Saving a token in Settings → GitHub gives 5,000 requests an hour instead of 60.';
+        } else if (left <= 8) {
+            tone = 'banner-err';
+            text = 'Only ' + left + ' of ' + (limit || 60) + ' GitHub requests left this hour. '
+                + 'It reopens ' + soon + '. A pull needs about 5, '
+                + 'so save a token in Settings → GitHub before starting one.';
+        } else if (left <= 25) {
+            tone = 'banner-warn';
+            text = left + ' of ' + (limit || 60) + ' GitHub requests left this hour. '
+                + 'A pull needs about 5. Save a token in Settings → GitHub for 5,000 an hour.';
+        } else {
+            box.hidden = true;
+            box.innerHTML = '';
+            return;
+        }
+
+        box.hidden = false;
+        box.innerHTML = '<div class="banner ' + tone + '" style="margin:0 0 16px;">' + escapeHtml(text) + '</div>';
+    }
+
+    /**
+     * Every ajax_github reply may carry the quota GitHub just reported.
+     * Adopt it so the banner tracks the real budget during a session.
+     */
+    function adoptQuota(result) {
+        if (!result || !result.quota) return;
+        const q = result.quota;
+        if (typeof q.remaining !== 'number') return;
+        QUOTA.remaining = q.remaining;
+        QUOTA.limit = q.limit;
+        QUOTA.reset = q.reset;
+        renderQuotaBanner(QUOTA);
+    }
+
     function tokenBadge(project) {
         const badge = el('tokenBadge');
         if (project.token_source === 'project') {
@@ -991,7 +1079,7 @@ lm_app_start('GitHub pull', array(
             data['github_includes[]'].push(selector);
         });
 
-        const result = await lmPost('ajax_github.php', data);
+        const result = await post('ajax_github.php', data);
         toast(result.message, result.status === 'error' ? 'err' : 'ok');
 
         if (result.status === 'error') {
@@ -1011,7 +1099,7 @@ lm_app_start('GitHub pull', array(
 
     el('clearTokenBtn').addEventListener('click', async function () {
         if (!confirm('Remove the stored GitHub token?')) return;
-        const result = await lmPost('ajax_github.php', { action: 'clear_token', tier_id: currentProject.id });
+        const result = await post('ajax_github.php', { action: 'clear_token', tier_id: currentProject.id });
         toast(result.message, result.status === 'error' ? 'err' : 'ok');
         if (result.status !== 'error') {
             currentProject.has_token = false;
@@ -1132,7 +1220,7 @@ lm_app_start('GitHub pull', array(
         };
         data['github_includes[]'] = summary.selectors;
 
-        const result = await lmPost('ajax_github.php', data);
+        const result = await post('ajax_github.php', data);
         toast(result.message, result.status === 'error' ? 'err' : 'ok');
         if (result.status !== 'error') {
             currentProject.includes = summary.selectors;
@@ -1145,7 +1233,7 @@ lm_app_start('GitHub pull', array(
         const button = this;
         button.disabled = true;
         button.textContent = 'Testing…';
-        const result = await lmPost('ajax_github.php', {
+        const result = await post('ajax_github.php', {
             action: 'test',
             tier_id: currentProject.id,
             repo: el('githubRepo').value.trim(),
@@ -1240,7 +1328,7 @@ lm_app_start('GitHub pull', array(
             payload.selection_cleared = '1';
         }
 
-        const result = await lmPost('ajax_github.php', payload);
+        const result = await post('ajax_github.php', payload);
         el('previewBtn').disabled = false;
 
         if (result.status === 'error') {
@@ -1508,7 +1596,7 @@ lm_app_start('GitHub pull', array(
     async function checkLatestJob(announce) {
         if (!currentProject) return;
 
-        const result = await lmPost('ajax_github.php', { action: 'pull_last', tier_id: currentProject.id });
+        const result = await post('ajax_github.php', { action: 'pull_last', tier_id: currentProject.id });
         if (!result || !result.job) { renderJobCard(null); return; }
 
         const job = result.job;
@@ -1559,7 +1647,7 @@ lm_app_start('GitHub pull', array(
         STOPPING = true;
         if (LAST_JOB) renderJobCard(LAST_JOB);
 
-        const result = await lmPost('ajax_github.php', {
+        const result = await post('ajax_github.php', {
             action: 'pull_cancel',
             job_id: jobId,
             tier_id: currentProject ? currentProject.id : 0
@@ -1613,7 +1701,7 @@ lm_app_start('GitHub pull', array(
 
         const step = async () => {
             attempts++;
-            const result = await lmPost('ajax_github.php', { action: 'pull_status', job_id: jobId, tier_id: currentProject ? currentProject.id : 0 });
+            const result = await post('ajax_github.php', { action: 'pull_status', job_id: jobId, tier_id: currentProject ? currentProject.id : 0 });
 
             if (!result || !result.job) {
                 // Transient failure (network, server busy): keep trying.
@@ -1692,7 +1780,7 @@ lm_app_start('GitHub pull', array(
             }
         }
 
-        const result = await lmPost('ajax_github.php', payload);
+        const result = await post('ajax_github.php', payload);
 
         button.disabled = false;
         button.textContent = original;
@@ -1713,7 +1801,7 @@ lm_app_start('GitHub pull', array(
 
     async function loadPulls() {
         if (!currentProject) return;
-        const result = await lmPost('ajax_github.php', { action: 'pulls', tier_id: currentProject.id });
+        const result = await post('ajax_github.php', { action: 'pulls', tier_id: currentProject.id });
 
         if (result.status === 'error' || !result.pulls || !result.pulls.length) {
             el('pullsBody').innerHTML = '<div class="empty">No pulls yet.</div>';
@@ -1735,6 +1823,10 @@ lm_app_start('GitHub pull', array(
         html += '</tbody></table>';
         el('pullsBody').innerHTML = html;
     }
+
+    // Show the quota before anything is clicked. The figure is the one GitHub
+    // reported on the last real response, so this costs no request.
+    renderQuotaBanner(QUOTA);
 
     selectProject(el('tierSelect').value);
     loadRepos(false);

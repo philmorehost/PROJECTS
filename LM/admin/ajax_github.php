@@ -30,10 +30,10 @@ require_once __DIR__ . '/../includes/github.php';
 lm_require_admin(true);
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    lm_json(array('status' => 'error', 'message' => 'Invalid request method.'), 405);
+    lm_github_json(array('status' => 'error', 'message' => 'Invalid request method.'), 405);
 }
 if (!lm_verify_csrf()) {
-    lm_json(array('status' => 'error', 'message' => 'Session not saved — reload and try again. If it repeats, open System Check → PHP & sessions.'), 419);
+    lm_github_json(array('status' => 'error', 'message' => 'Session not saved — reload and try again. If it repeats, open System Check → PHP & sessions.'), 419);
 }
 
 // A pull downloads and packages an archive that can be hundreds of MB.
@@ -42,13 +42,31 @@ if (($_POST['action'] ?? '') === 'pull') {
     @ignore_user_abort(true);
 }
 
+/**
+ * lm_json() with the GitHub quota attached.
+ *
+ * The console shows how much of the hourly budget is left and cannot ask GitHub
+ * for it without spending some of it, so every reply carries the figure the
+ * last real response reported. Costs nothing, and keeps the warning current
+ * down to the last few requests.
+ *
+ * @param array $payload
+ * @param int   $status
+ * @return void
+ */
+function lm_github_json(array $payload, $status = 200)
+{
+    $payload['quota'] = function_exists('lm_github_quota_report') ? lm_github_quota_report() : null;
+    lm_json($payload, $status);
+}
+
 $action = (string) ($_POST['action'] ?? '');
 
 // A probe the console and health.php can send to this exact endpoint: if it
 // answers, the session, the CSRF token and the server rules all allow a POST
 // here, so a failure on a real action is about that action's payload.
 if ($action === 'ping') {
-    lm_json(array(
+    lm_github_json(array(
         'status' => 'success',
         'endpoint' => 'ajax_github.php',
         'server_version' => LM_VERSION,
@@ -105,7 +123,7 @@ function lm_github_request_target(array $tier, array $config)
 
 if ($action === 'repos') {
     if (!lm_github_available()) {
-        lm_json(array('status' => 'error', 'message' => 'Enable the PHP cURL extension to list repositories.'));
+        lm_github_json(array('status' => 'error', 'message' => 'Enable the PHP cURL extension to list repositories.'));
     }
 
     $token = $tier ? lm_github_tier_token($tier) : lm_github_default_token();
@@ -113,7 +131,7 @@ if ($action === 'repos') {
 
     if ($token === '') {
         $state = lm_github_default_token_state();
-        lm_json(array(
+        lm_github_json(array(
             'status' => 'error',
             'message' => $state['state'] === 'unreadable'
                 ? 'The stored GitHub token cannot be decrypted (LM/storage/app_secret.key changed). Re-save it in Settings → GitHub Access Token.'
@@ -124,10 +142,10 @@ if ($action === 'repos') {
     $list = lm_github_list_repos($token, array('refresh' => !empty($_POST['refresh'])));
 
     if (!$list['ok']) {
-        lm_json(array('status' => 'error', 'message' => $list['error']));
+        lm_github_json(array('status' => 'error', 'message' => $list['error']));
     }
 
-    lm_json(array(
+    lm_github_json(array(
         'status' => 'success',
         'repos' => $list['repos'],
         'count' => $list['count'],
@@ -139,7 +157,7 @@ if ($action === 'repos') {
 }
 
 if (!$tier) {
-    lm_json(array('status' => 'error', 'message' => 'Choose a script project.'), 400);
+    lm_github_json(array('status' => 'error', 'message' => 'Choose a script project.'), 400);
 }
 
 if ($action === 'branches') {
@@ -147,15 +165,15 @@ if ($action === 'branches') {
     $target = lm_github_request_target($tier, $config);
 
     if ($target['owner'] === '' || $target['repo'] === '') {
-        lm_json(array('status' => 'error', 'message' => 'Choose a repository first.'));
+        lm_github_json(array('status' => 'error', 'message' => 'Choose a repository first.'));
     }
 
     $branches = lm_github_list_branches($target['owner'], $target['repo'], $target['token']);
     if (!$branches['ok']) {
-        lm_json(array('status' => 'error', 'message' => $branches['error']));
+        lm_github_json(array('status' => 'error', 'message' => $branches['error']));
     }
 
-    lm_json(array(
+    lm_github_json(array(
         'status' => 'success',
         'branch' => $target['branch'],
         'branches' => $branches['branches'],
@@ -195,7 +213,7 @@ if ($action === 'save_config') {
     if ($repoInput !== '') {
         $parsed = lm_github_parse_repo($repoInput);
         if (!$parsed) {
-            lm_json(array('status' => 'error', 'message' => 'Enter a repository as "owner/repo" or https://github.com/owner/repo.'));
+            lm_github_json(array('status' => 'error', 'message' => 'Enter a repository as "owner/repo" or https://github.com/owner/repo.'));
         }
         $repoInput = $parsed['owner'] . '/' . $parsed['repo'];
         if ($branch === '' && $parsed['branch'] !== '') {
@@ -244,7 +262,7 @@ if ($action === 'save_config') {
                 // losing the rest of the form.
                 $saveNotice = $branchVerified['error'];
             } else {
-                lm_json(array(
+                lm_github_json(array(
                     'status' => 'error',
                     'message' => $branchVerified['error'],
                     'branch_missing' => true,
@@ -259,7 +277,7 @@ if ($action === 'save_config') {
         $tokenSql = ', github_token = NULL';
     } elseif ($tokenInput !== '') {
         if (strlen($tokenInput) < 20) {
-            lm_json(array('status' => 'error', 'message' => 'That does not look like a GitHub token. Paste the full token (ghp_… or github_pat_…).'));
+            lm_github_json(array('status' => 'error', 'message' => 'That does not look like a GitHub token. Paste the full token (ghp_… or github_pat_…).'));
         }
         $tokenSql = ', github_token = ?';
         $tokenParams[] = lm_encrypt($tokenInput);
@@ -302,14 +320,14 @@ if ($action === 'save_config') {
     try {
         $pdo->prepare($sql)->execute($params);
     } catch (PDOException $e) {
-        lm_json(array('status' => 'error', 'message' => 'Could not save the GitHub configuration: ' . $e->getMessage()));
+        lm_github_json(array('status' => 'error', 'message' => 'Could not save the GitHub configuration: ' . $e->getMessage()));
     }
 
     $fresh = $pdo->prepare("SELECT * FROM script_tiers WHERE id = ?");
     $fresh->execute(array($tierId));
     $freshTier = $fresh->fetch(PDO::FETCH_ASSOC) ?: $tier;
 
-    lm_json(array(
+    lm_github_json(array(
         'status' => 'success',
         'message' => 'GitHub configuration saved for ' . $tier['tier_name'] . '.',
         'repo' => $repoInput,
@@ -328,7 +346,7 @@ if ($action === 'clear_token') {
     $message = $source === 'default'
         ? 'Project token removed — this project now uses the shared token from Settings.'
         : 'Project token removed. No shared token is configured, so only public repositories will work.';
-    lm_json(array(
+    lm_github_json(array(
         'status' => 'success',
         'message' => $message,
         'has_token' => false,
@@ -338,7 +356,7 @@ if ($action === 'clear_token') {
 
 if ($action === 'test') {
     if (!lm_github_available()) {
-        lm_json(array('status' => 'error', 'message' => 'Enable the PHP cURL extension to connect to GitHub.'));
+        lm_github_json(array('status' => 'error', 'message' => 'Enable the PHP cURL extension to connect to GitHub.'));
     }
 
     $postedRepo = trim((string) ($_POST['repo'] ?? ''));
@@ -353,7 +371,7 @@ if ($action === 'test') {
     $test = lm_github_test_connection($testTier);
 
     if (!$test['ok']) {
-        lm_json(array(
+        lm_github_json(array(
             'status' => 'error',
             'message' => $test['error'],
             'branch_missing' => !empty($test['branch_missing']),
@@ -365,7 +383,7 @@ if ($action === 'test') {
     $repo = $test['repo'];
     $head = $test['head'];
 
-    lm_json(array(
+    lm_github_json(array(
         'status' => 'success',
         'message' => 'Connected to ' . ($repo['full_name'] ?? '') . '.',
         'repo' => array(
@@ -401,7 +419,7 @@ if ($action === 'preview') {
     ));
 
     if (!$preview['ok']) {
-        lm_json(array(
+        lm_github_json(array(
             'status' => 'error',
             'message' => $preview['error'],
             'branch_missing' => !empty($preview['branch_missing']),
@@ -411,7 +429,7 @@ if ($action === 'preview') {
         ));
     }
 
-    lm_json(array(
+    lm_github_json(array(
         'status' => 'success',
         'repo' => array(
             'full_name' => $preview['repo']['full_name'] ?? '',
@@ -438,7 +456,7 @@ if ($action === 'preview') {
 
 if ($action === 'pull') {
     if (!lm_zip_available()) {
-        lm_json(array('status' => 'error', 'message' => 'ZIP support is unavailable: enable the PHP zlib extension.'));
+        lm_github_json(array('status' => 'error', 'message' => 'ZIP support is unavailable: enable the PHP zlib extension.'));
     }
 
     require_once __DIR__ . '/../includes/pull_jobs.php';
@@ -459,7 +477,7 @@ if ($action === 'pull') {
     ), (isset($_SESSION['admin_username']) && $_SESSION['admin_username'] !== '' ? (string) $_SESSION['admin_username'] : 'admin'));
 
     if (!$job) {
-        lm_json(array('status' => 'error', 'message' => 'Could not queue the pull. Run the database repair tool, then try again.'));
+        lm_github_json(array('status' => 'error', 'message' => 'Could not queue the pull. Run the database repair tool, then try again.'));
     }
 
     $started = array('ok' => false, 'method' => 'none', 'detail' => '');
@@ -475,7 +493,7 @@ if ($action === 'pull') {
     // pretending a second one started.
     $already = ($job['status'] !== 'queued');
 
-    lm_json(array(
+    lm_github_json(array(
         'status' => 'success',
         'message' => $already
             ? 'A pull is already running for this project. Press Stop this pull on the card above if you want to start over.'
@@ -502,7 +520,7 @@ if ($action === 'pull_cancel') {
     }
 
     if ($jobId <= 0) {
-        lm_json(array('status' => 'error', 'message' => 'No pull is running for this project.'));
+        lm_github_json(array('status' => 'error', 'message' => 'No pull is running for this project.'));
     }
 
     $actor = (isset($_SESSION['admin_username']) && $_SESSION['admin_username'] !== '')
@@ -515,7 +533,7 @@ if ($action === 'pull_cancel') {
         $job['message_text'] = lm_pull_job_summary($job);
     }
 
-    lm_json(array(
+    lm_github_json(array(
         'status' => $cancel['ok'] ? 'success' : 'error',
         'message' => $cancel['message'],
         'job' => $job ?: null,
@@ -536,7 +554,7 @@ if ($action === 'pull_status') {
     }
 
     if (!$job) {
-        lm_json(array('status' => 'success', 'job' => null));
+        lm_github_json(array('status' => 'success', 'job' => null));
     }
 
     // A queued job whose worker never started is retried on the poll, so the
@@ -564,7 +582,7 @@ if ($action === 'pull_status') {
     $payload = lm_pull_job_public($job);
     $payload['message_text'] = lm_pull_job_summary($payload);
 
-    lm_json(array('status' => 'success', 'job' => $payload));
+    lm_github_json(array('status' => 'success', 'job' => $payload));
 }
 
 if ($action === 'pull_last') {
@@ -576,24 +594,24 @@ if ($action === 'pull_last') {
         $payload['message_text'] = lm_pull_job_summary($payload);
     }
 
-    lm_json(array('status' => 'success', 'job' => $payload ?: null));
+    lm_github_json(array('status' => 'success', 'job' => $payload ?: null));
 }
 
 if ($action === 'tree') {
     if (!lm_github_available()) {
-        lm_json(array('status' => 'error', 'message' => 'Enable the PHP cURL extension to browse the repository.'));
+        lm_github_json(array('status' => 'error', 'message' => 'Enable the PHP cURL extension to browse the repository.'));
     }
 
     $config = lm_github_tier_config($tier);
     $target = lm_github_request_target($tier, $config);
 
     if ($target['owner'] === '' || $target['repo'] === '') {
-        lm_json(array('status' => 'error', 'message' => 'Choose a repository first.'));
+        lm_github_json(array('status' => 'error', 'message' => 'Choose a repository first.'));
     }
 
     $info = lm_github_repo_info($target['owner'], $target['repo'], $target['token']);
     if (!$info['ok']) {
-        lm_json(array('status' => 'error', 'message' => $info['error']));
+        lm_github_json(array('status' => 'error', 'message' => $info['error']));
     }
 
     $branch = $target['branch'] !== '' ? $target['branch'] : (string) ($info['data']['default_branch'] ?? 'main');
@@ -604,12 +622,14 @@ if ($action === 'tree') {
 
     $head = lm_github_branch_head($target['owner'], $target['repo'], $ref, $target['token']);
     if (!$head['ok']) {
-        lm_json(array('status' => 'error', 'message' => $head['error']));
+        lm_github_json(array('status' => 'error', 'message' => $head['error']));
     }
 
-    $tree = lm_github_tree($target['owner'], $target['repo'], $head['commit']['sha'], $target['token']);
+    // Cached by commit SHA, so re-opening the picker or pressing "Load files"
+    // twice costs nothing against the anonymous quota.
+    $tree = lm_github_tree($target['owner'], $target['repo'], $head['commit']['sha'], $target['token'], 8000, array('cache' => 600));
     if (!$tree['ok']) {
-        lm_json(array('status' => 'error', 'message' => $tree['error']));
+        lm_github_json(array('status' => 'error', 'message' => $tree['error']));
     }
 
     $stored = isset($_POST['github_includes']) && is_array($_POST['github_includes'])
@@ -618,7 +638,7 @@ if ($action === 'tree') {
 
     $selection = lm_github_expand_selection($tree['files'], $stored);
 
-    lm_json(array(
+    lm_github_json(array(
         'status' => 'success',
         'repo' => $info['data']['full_name'] ?? ($target['owner'] . '/' . $target['repo']),
         'private' => !empty($info['data']['private']),
@@ -647,7 +667,7 @@ if ($action === 'pulls') {
     $stmt = $pdo->prepare("SELECT * FROM github_pulls WHERE tier_id = ? ORDER BY id DESC LIMIT 20");
     $stmt->execute(array($tierId));
 
-    lm_json(array('status' => 'success', 'pulls' => $stmt->fetchAll(PDO::FETCH_ASSOC)));
+    lm_github_json(array('status' => 'success', 'pulls' => $stmt->fetchAll(PDO::FETCH_ASSOC)));
 }
 
-lm_json(array('status' => 'error', 'message' => 'Unknown action.'), 400);
+lm_github_json(array('status' => 'error', 'message' => 'Unknown action.'), 400);
