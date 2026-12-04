@@ -389,6 +389,47 @@ $check('Landing header includes mobile navigation drawer panel', str_contains($l
 $pricingHtml = file_get_contents(dirname(__DIR__) . '/resources/views/pricing.php');
 $check('Pricing header includes mobile menu toggle button and panel', str_contains($pricingHtml, 'bp-mobile-menu-toggle') && str_contains($pricingHtml, 'bp-mobile-nav-panel'));
 
+// ─── Test 19: Automated USD/NGN Real-Time Rate, Markup & Wallet Settlement Lock ───
+\App\Support\Settings::set('usd_ngn_mode', 'auto');
+\App\Support\Settings::set('usd_ngn_rate', '');
+\App\Support\Settings::set('exchange_rate_markup_percent', '2.0');
+$autoDetails = $node->getUsdNgnRateDetails(false);
+$check('Automated USD/NGN uses global rate with admin markup when no manual input',
+    $autoDetails['is_manual'] === false && $autoDetails['markup_percent'] === 2.0
+    && $autoDetails['effective_rate'] === round($autoDetails['base_rate'] * 1.02, 2)
+);
+
+\App\Support\Settings::set('usd_ngn_mode', 'manual');
+\App\Support\Settings::set('usd_ngn_rate', '1750.00');
+$manualDetails = $node->getUsdNgnRateDetails(false);
+$check('Manual USD/NGN rate override takes precedence when entered by admin',
+    $manualDetails['is_manual'] === true && $manualDetails['effective_rate'] === 1750.00
+);
+
+// Reset for clean isolation
+\App\Support\Settings::set('usd_ngn_mode', 'auto');
+\App\Support\Settings::set('usd_ngn_rate', '');
+\App\Support\Settings::set('exchange_rate_markup_percent', '0.0');
+
+$dashHtml = file_get_contents(dirname(__DIR__) . '/resources/views/dashboard.php');
+$check('Dashboard Gateway Setup displays live FX rate and Use Auto button',
+    str_contains($dashHtml, 'bp-fx-global-val') &&
+    str_contains($dashHtml, 'bp-fx-effective-val') &&
+    str_contains($dashHtml, 'bp-btn-clear-auto-fx')
+);
+$check('Dashboard Prefund panel includes real-time rate and wallet credit cards',
+    str_contains($dashHtml, 'bp-payhub-quote-card') &&
+    str_contains($dashHtml, 'bp-crypto-quote-card') &&
+    str_contains($dashHtml, 'bp-payhub-live-rate')
+);
+
+$checkoutViewHtml = file_get_contents(dirname(__DIR__) . '/resources/views/checkout.php');
+$check('Checkout view includes real-time conversion rate and wallet credit lock card',
+    str_contains($checkoutViewHtml, 'bp-checkout-rate-card') &&
+    str_contains($checkoutViewHtml, 'bp-checkout-rate-val') &&
+    str_contains($checkoutViewHtml, 'bp-checkout-lock-status')
+);
+
 $failures = 0;
 foreach ($checks as [$label, $ok]) {
     if (!$ok) $failures++;

@@ -73,6 +73,7 @@ final class Settings
             'custody_fee_percent'         => '1.00',
             'custody_fee_mode'            => 'prefund', // prefund | markup
             'usd_ngn_auto'                => '1',
+            'usd_ngn_mode'                => 'auto', // auto | manual
             'provider_account_model'      => 'merchant_owned', // merchant_owned | operator_owned
             'provider_pilot_allowlist'    => '',
             'nowpayments_new_invoice_asset' => 'BTC,USDT-TRC20',

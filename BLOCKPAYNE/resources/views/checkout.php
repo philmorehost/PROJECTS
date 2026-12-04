@@ -110,6 +110,11 @@ ob_start();
       $returnLabel = !empty($invoice['redirect_url'])
           ? 'Continue to Merchant Website'
           : ($invoice['is_prefund'] ? 'Return to Prefund Balance' : 'Return Home');
+      $fiatAmt = (float) ($invoice['fiat_amount'] ?? 0);
+      $cryptoAmt = (float) ($invoice['crypto_amount'] ?? 0);
+      $fiatCur = (string) ($invoice['fiat_currency'] ?? 'USD');
+      $coinSym = (string) ($invoice['currency'] ?? 'BTC');
+      $unitRate = ($cryptoAmt > 0) ? round($fiatAmt / $cryptoAmt, 2) : 0;
     ?>
     <div class="<?= $isInline ? 'bp-card bp-card-inline' : 'bp-card' ?>">
       <div class="bp-row-between bp-mb-2">
@@ -166,6 +171,34 @@ ob_start();
         <div id="bp-step-pending" class="bp-step <?= $st === 'pending' ? 'active' : 'done' ?>">1. Send</div>
         <div id="bp-step-detected" class="bp-step <?= $st === 'detected' ? 'active' : ($st === 'confirmed' ? 'done' : '') ?>">2. Detected</div>
         <div id="bp-step-confirmed" class="bp-step <?= $st === 'confirmed' ? 'done' : '' ?>">3. Confirmed</div>
+      </div>
+
+      <!-- Real-Time Conversion Rate & Wallet Credit Settlement Card -->
+      <div id="bp-checkout-rate-card" class="bp-card-compact bp-mb-3" style="background:#090d16;border:1px solid #1e293b;border-radius:12px;padding:12px 14px;">
+        <div class="bp-row-between" style="font-size:12.5px;margin-bottom:6px;">
+          <span class="bp-subtle" style="display:inline-flex;align-items:center;gap:5px;">
+            <span class="bp-pulse-dot" style="width:6px;height:6px;"></span>
+            <span>Real-Time Conversion Rate:</span>
+          </span>
+          <strong class="bp-mono" id="bp-checkout-rate-val" style="color:#f8fafc;">
+            1 <?= bp_e($coinSym) ?> = <?= $fiatCur === 'USD' ? '$' : ($fiatCur === 'NGN' ? '&#8358;' : '') ?><?= number_format($unitRate, 2) ?> <?= bp_e($fiatCur) ?>
+          </strong>
+        </div>
+        <div class="bp-row-between" style="font-size:12.5px;margin-bottom:6px;">
+          <span class="bp-subtle"><?= !empty($invoice['is_prefund']) ? 'Wallet Balance Credit (You Get):' : 'Order Credit (Merchant Gets):' ?></span>
+          <strong class="bp-mono" id="bp-checkout-credit-val" style="color:#10b981;font-size:13.5px;">
+            <?= $fiatCur === 'USD' ? '$' : ($fiatCur === 'NGN' ? '&#8358;' : '') ?><?= number_format($fiatAmt, 2) ?> <?= bp_e($fiatCur) ?>
+          </strong>
+        </div>
+        <div class="bp-row-between" style="font-size:11px;color:#94a3b8;border-top:1px dashed #1e293b;padding-top:6px;margin-top:4px;">
+          <span style="display:inline-flex;align-items:center;gap:4px;">
+            <?= Icons::svg('shield', 12) ?>
+            <span>Rate Settlement:</span>
+          </span>
+          <span id="bp-checkout-lock-status" class="bp-mono" style="color:<?= $st === 'confirmed' ? '#34d399' : '#38bdf8' ?>;font-weight:600;">
+            <?= $st === 'confirmed' ? 'Rate Locked &amp; Processed into Wallet' : ($st === 'detected' ? 'Payment Detected &amp; Rate Locked' : 'Rate Locked &amp; Guaranteed (No Slippage)') ?>
+          </span>
+        </div>
       </div>
 
       <!-- Confirmed State -->
