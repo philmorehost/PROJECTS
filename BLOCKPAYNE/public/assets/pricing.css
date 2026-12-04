@@ -34,8 +34,10 @@
 }
 
 .bp-pricing-rate {
-  background: linear-gradient(145deg, #0e2b2a 0%, #0f172a 75%);
-  border-color: rgba(16, 185, 129, 0.4);
+  background: linear-gradient(145deg, #fffbeb 0%, #ffffff 80%);
+  border-color: #fde68a;
+  box-shadow: 0 10px 25px -5px rgba(194, 120, 72, 0.1);
+  color: #0f172a;
 }
 
 .bp-pricing-kicker {
@@ -43,7 +45,7 @@
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: #6ee7b7;
+  color: #b45309;
 }
 
 .bp-pricing-value {
@@ -52,12 +54,13 @@
   line-height: 1.1;
   letter-spacing: -0.05em;
   margin: 6px 0 12px;
+  color: #0f172a;
 }
 
 .bp-pricing-value span {
   font-size: 0.48em;
   vertical-align: 18%;
-  color: #6ee7b7;
+  color: #b45309;
 }
 
 .bp-pricing-rate p {

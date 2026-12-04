@@ -13,18 +13,16 @@ $siteTitle = bp_installed() ? Settings::get('site_title', 'BlockPayne') : 'Block
 $accent = bp_installed() ? DynamicBrand::accentColor() : '#10b981';
 $fullTitle = isset($pageTitle) && $pageTitle !== '' ? ($pageTitle . ' · ' . $siteTitle) : $siteTitle;
 $isDashboard = (($pageTitle ?? '') === 'Dashboard');
-$themeColor = $isDashboard ? '#ffffff' : '#020617';
+$themeColor = '#ffffff';
 
-$bodyClasses = [];
+$bodyClasses = ['bp-theme-light'];
 if (!empty($_GET['inline'])) {
     $bodyClasses[] = 'bp-inline-body';
 }
-if (!empty($bodyClass)) {
+if (!empty($bodyClass) && !in_array($bodyClass, $bodyClasses, true)) {
     $bodyClasses[] = $bodyClass;
-} elseif ($isDashboard) {
-    $bodyClasses[] = 'bp-theme-light';
 }
-$bodyClassAttr = !empty($bodyClasses) ? ' class="' . bp_e(implode(' ', $bodyClasses)) . '"' : '';
+$bodyClassAttr = ' class="' . bp_e(implode(' ', array_unique($bodyClasses))) . '"';
 ?>
 <!DOCTYPE html>
 <html lang="en">
