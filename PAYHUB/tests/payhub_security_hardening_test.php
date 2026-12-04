@@ -319,24 +319,157 @@ if (extension_loaded('pdo_sqlite') && !class_exists('Database')) {
 
     $revokedRow = Database::connect()->query("SELECT is_active, revoked_reason FROM security_ip_whitelist WHERE target_value = '102.89.34.12' LIMIT 1")->fetch();
     ph_sec_ok((int)$revokedRow['is_active'] === 0 && strpos((string)$revokedRow['revoked_reason'], 'malware_upload_blocked') !== false, 'Revoked whitelist record preserves audit reason');
+
+    // =====================================================================
+    // Live Behavioral Tests: Domain Registration Blocklist, Multi-Vector
+    // Device Detection (Incognito + VPN Rotation), & Delete-Time Bans
+    // =====================================================================
+    Database::connect()->exec("CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email TEXT,
+        role TEXT DEFAULT 'merchant',
+        webhook_url TEXT,
+        registration_ip TEXT,
+        last_login_ip TEXT,
+        last_device_hash TEXT,
+        is_suspended INTEGER DEFAULT 0,
+        is_deleted INTEGER DEFAULT 0
+    )");
+    Database::connect()->exec("INSERT INTO users (id, email, role) VALUES (1, 'admin@payhub.com.ng', 'admin')");
+    Database::connect()->exec("INSERT INTO users (id, email, role, webhook_url, registration_ip, last_login_ip) VALUES (50, 'scammer@fraudvtu.ng', 'merchant', 'https://api.fraudhook.io/cb', '197.210.55.10', '197.210.55.11')");
+    Database::connect()->exec("INSERT INTO users (id, email, role, registration_ip) VALUES (51, 'casual@gmail.com', 'merchant', '197.210.55.12')");
+
+    // 1. Domain normalization & public provider detection
+    ph_sec_ok(payhub_normalize_domain('CEO@Sub.FraudVTU.ng') === 'sub.fraudvtu.ng', 'Normalizes email to lowercase domain');
+    ph_sec_ok(payhub_normalize_domain('https://www.EvilShop.com:8443/register?x=1') === 'www.evilshop.com', 'Normalizes URL to hostname');
+    ph_sec_ok(payhub_normalize_domain('*.spamwave.org') === 'spamwave.org', 'Normalizes wildcard domain');
+    ph_sec_ok(payhub_normalize_domain('localhost') === '' && payhub_normalize_domain('127.0.0.1') === '', 'Rejects localhost and raw IP as registration domain');
+    ph_sec_ok(payhub_is_public_email_domain('gmail.com') === true && payhub_is_public_email_domain('fraudvtu.ng') === false, 'Distinguishes public email providers from custom domains');
+
+    // 2. Standalone domain registration block + subdomain enforcement + unblock
+    $blkDom = payhub_block_registration_domain('@scamcorp.io', 'Abusive signup wave', 1, 'manual', true);
+    ph_sec_ok($blkDom['ok'] === true && $blkDom['domain'] === 'scamcorp.io', 'Blocks custom registration domain');
+    ph_sec_ok(payhub_check_blocked_registration_domain('owner@scamcorp.io') !== null, 'Blocks exact @scamcorp.io signup');
+    ph_sec_ok(payhub_check_blocked_registration_domain('ops@mail.scamcorp.io') !== null, 'Blocks subdomain @mail.scamcorp.io signup automatically');
+    ph_sec_ok(payhub_check_blocked_registration_domain('legit@notscamcorp.io') === null, 'Does not false-match sibling lookalike domain');
+    $unblkDom = payhub_unblock_registration_domain('scamcorp.io', 1);
+    ph_sec_ok($unblkDom !== null && payhub_check_blocked_registration_domain('owner@scamcorp.io') === null, 'Unblocks registration domain cleanly');
+
+    // 3. Record merchant multi-vector device sightings (and verify Admin impersonation NEVER pollutes merchant ledger)
+    $merchantVectors = [
+        'device_id'    => 'dev_merch50_primary_hash_0001',
+        'hw_hash'      => 'hw_merch50_gpu_canvas_99887766',
+        'ls_hash'      => 'ls_merch50_storage_tok_55443322',
+        'token_hash'   => 'tok_merch50_signed_did_11223344',
+        'passive_hash' => 'pas_merch50_ch_ua_sig',
+    ];
+    payhub_record_user_device_activity(50, '197.210.55.11', $merchantVectors, true);
+
+    // Simulate Admin impersonating merchant #50 -> Admin workstation MUST NOT be recorded under merchant #50
+    $_SESSION['admin_id'] = 1;
+    payhub_record_user_device_activity(50, '105.112.10.10', [
+        'device_id'    => 'dev_admin_laptop_safe',
+        'hw_hash'      => 'hw_admin_laptop_safe',
+        'ls_hash'      => 'ls_admin_laptop_safe',
+        'token_hash'   => 'tok_admin_laptop_safe',
+        'passive_hash' => 'pas_admin_laptop_safe',
+    ], false);
+    unset($_SESSION['admin_id']);
+
+    // Record Admin's own device under user #1 so anti-self-lockout guard also knows it
+    payhub_record_user_device_activity(1, '105.112.10.10', [
+        'device_id'    => 'dev_admin_laptop_safe',
+        'hw_hash'      => 'hw_admin_laptop_safe',
+        'ls_hash'      => 'ls_admin_laptop_safe',
+        'token_hash'   => 'tok_admin_laptop_safe',
+        'passive_hash' => 'pas_admin_laptop_safe',
+    ], false);
+
+    // 4. Bulk delete-time ban target collection & application (Merchants #50 and #51)
+    $mRowsToDel = Database::connect()->query("SELECT * FROM users WHERE id IN (50, 51)")->fetchAll(PDO::FETCH_ASSOC);
+    $targets = payhub_collect_merchants_ban_targets($mRowsToDel);
+    ph_sec_ok(in_array('fraudvtu.ng', $targets['custom_domains'], true) && in_array('api.fraudhook.io', $targets['custom_domains'], true), 'Collects merchant email & webhook custom domains');
+    ph_sec_ok(in_array('gmail.com', $targets['public_domains'], true) && !in_array('gmail.com', $targets['custom_domains'], true), 'Segregates gmail.com into public_domains');
+    ph_sec_ok(in_array('hw_merch50_gpu_canvas_99887766', $targets['devices'], true) && !in_array('hw_admin_laptop_safe', $targets['devices'], true), 'Collects merchant hardware vector and excludes impersonating admin device');
+
+    $banOut = payhub_apply_merchant_delete_blocks($mRowsToDel, [
+        'block_domain'         => true,
+        'allow_public_domains' => false, // must NOT block gmail.com by accident!
+        'extra_domains'        => 'clone-fraudvtu.ng',
+        'block_device'         => true,
+        'block_ip'             => true,
+        'reason'               => 'Bulk fraud merchant removal',
+    ], 1);
+
+    ph_sec_ok(in_array('fraudvtu.ng', $banOut['domains_blocked'], true) && in_array('clone-fraudvtu.ng', $banOut['domains_blocked'], true), 'Delete-time ban blocks merchant custom + extra domains');
+    ph_sec_ok(!in_array('gmail.com', $banOut['domains_blocked'], true) && payhub_check_blocked_registration_domain('newuser@gmail.com') === null, 'Public email provider gmail.com protected unless explicitly overridden');
+    ph_sec_ok($banOut['devices_blocked'] >= 4, 'Blocks all recorded device vectors (dev, hw, ls, tok) of deleted merchant');
+    ph_sec_ok(in_array('197.210.55.10', $banOut['ips_blocked'], true) && in_array('197.210.55.12', $banOut['ips_blocked'], true), 'Blocks all recorded merchant IPs');
+
+    // 5. Verify blocked merchant device is detected even in INCOGNITO (no __ph_did / __ph_ls) AND on a BRAND-NEW VPN IP!
+    $_COOKIE = ['__ph_hw' => '99887766554433221100aabbccddeeff0011223344556677'];
+    $computedVectors = payhub_device_vectors();
+    payhub_create_security_block('device', $computedVectors['hw_hash'], 'Hardware ban test', 500, null, ['197.210.55.11'], $computedVectors['hw_hash']);
+    // Clear __ph_did & __ph_ls to simulate fresh Incognito window on brand-new VPN IP 185.220.101.45 where only hardware signature matches
+    unset($_COOKIE['__ph_did'], $_COOKIE['__ph_ls']);
+    $incogVpnBlock = payhub_check_active_block('185.220.101.45', null);
+    ph_sec_ok($incogVpnBlock !== null && $incogVpnBlock['block_type'] === 'device', 'Blocked device is automatically detected and blocked in Incognito across VPN IP rotation');
+    $_COOKIE = [];
+
+    // Verify Admin's own device & IP remained completely unblocked
+    ph_sec_ok(payhub_check_active_block('105.112.10.10', 'hw_admin_laptop_safe') === null, 'Admin workstation remains completely unblocked');
+
+    // Verify correlated unblock of a single merchant vector clears ALL sibling vectors (dev, hw, ls, tok)
+    payhub_unblock_target_and_correlations('device', 'hw_merch50_gpu_canvas_99887766', 1);
+    ph_sec_ok(payhub_check_active_block('41.58.100.9', 'tok_merch50_signed_did_11223344') === null, 'Unblocking one device vector clears all sibling vectors of that device');
 }
 
 // =========================================================================
-// 9. Automated Merchant Live Search, Responsive Pagination & 0s Instant Navigation
+// 9. Automated Merchant Live Search, Responsive Pagination, Bulk Delete & Zero-Load Device Gate
 // =========================================================================
 ph_sec_ok(strpos($merchantsSrc, 'merchantDirectoryController()') !== false && strpos($merchantsSrc, 'x-model="searchQuery"') !== false, 'admin/merchants.php implements client-side automated live search without page reload');
 ph_sec_ok(strpos($merchantsSrc, 'paginatedMerchants') !== false && strpos($merchantsSrc, 'visiblePageItems') !== false && strpos($merchantsSrc, 'md:hidden') !== false && strpos($merchantsSrc, 'hidden md:block') !== false, 'admin/merchants.php provides responsive pagination and mobile/desktop layouts across all devices');
 ph_sec_ok(!preg_match('/\$merchantDirectoryPayload\[\]\s*=[\s\S]*?(password_hash|secret_key|two_factor_secret|security_pin)/', $merchantsSrc), 'admin/merchants.php never serializes sensitive credentials into client JSON payload');
+ph_sec_ok(
+    strpos($merchantsSrc, 'bulk_soft_delete') !== false
+    && strpos($merchantsSrc, 'bulk_permanent_delete') !== false
+    && strpos($merchantsSrc, 'bulk_restore_merchants') !== false
+    && strpos($merchantsSrc, 'block_registration_domain') !== false
+    && strpos($merchantsSrc, 'payhub_apply_merchant_delete_blocks') !== false
+    && strpos($merchantsSrc, 'verify_admin_stepup($user') !== false,
+    'admin/merchants.php implements PIN+2FA-gated bulk soft delete, bulk permanent delete, domain blocklist, and delete-time Domain/Device/IP bans'
+);
+
+$regSrc = (string)file_get_contents($root . '/register.php');
+$subAccSrc = (string)file_get_contents($root . '/merchant/sub-accounts.php');
+ph_sec_ok(strpos($regSrc, 'payhub_check_blocked_registration_domain') !== false && strpos($subAccSrc, 'payhub_check_blocked_registration_domain') !== false, 'Blocked registration domains enforced across both register.php and merchant/sub-accounts.php');
+ph_sec_ok(is_file($root . '/device-gate.php'), 'Pre-paint zero-website-load device-gate.php endpoint exists');
+
+foreach (['includes/dashboard-head.php', 'includes/header.php', 'login.php', 'register.php', 'forgot-password.php', 'reset-password.php', 'checkout.php'] as $devGuardRel) {
+    $dgSrc = (string)file_get_contents($root . '/' . $devGuardRel);
+    ph_sec_ok(strpos($dgSrc, 'payhub_render_head_device_guard()') !== false, "$devGuardRel enforces pre-paint zero-website-load device guard");
+}
 
 $instantNavPath = $root . '/assets/js/instant-nav.js';
 ph_sec_ok(is_file($instantNavPath), 'assets/js/instant-nav.js exists');
 $instantNavSrc = (string)file_get_contents($instantNavPath);
 ph_sec_ok(strpos($instantNavSrc, 'pageCache') !== false && strpos($instantNavSrc, 'warmMenuLinks') !== false && strpos($instantNavSrc, 'swapDocument') !== false, 'instant-nav.js prefetches menu links into memory cache and swaps DOM in 0s without browser reload');
-ph_sec_ok(strpos($instantNavSrc, 'logout.php') !== false && strpos($instantNavSrc, 'checkout.php') !== false && strpos($instantNavSrc, 'verify.php') !== false && strpos($instantNavSrc, 'webhook-paystack.php') !== false, 'instant-nav.js never prefetches logout or payment mutation endpoints');
+ph_sec_ok(strpos($instantNavSrc, 'logout.php') !== false && strpos($instantNavSrc, 'checkout.php') !== false && strpos($instantNavSrc, 'verify.php') !== false && strpos($instantNavSrc, 'webhook-paystack.php') !== false && strpos($instantNavSrc, 'device-gate.php') !== false, 'instant-nav.js never prefetches logout, device-gate, or payment mutation endpoints');
 
 foreach (['includes/dashboard-head.php', 'includes/header.php', 'login.php', 'register.php', 'forgot-password.php', 'reset-password.php'] as $navEntryRel) {
     $entrySrc = (string)file_get_contents($root . '/' . $navEntryRel);
     ph_sec_ok(strpos($entrySrc, 'instant-nav.js') !== false, "$navEntryRel loads instant-nav.js for 0-second navigation");
+}
+
+// Verify new Admin delete/domain audit events NEVER penalize Admin IP/device
+foreach ([
+    'merchant_soft_deleted',
+    'merchants_bulk_soft_deleted',
+    'merchants_bulk_restored',
+    'domain_registration_blocked',
+    'domain_registration_unblocked',
+] as $safeDeleteEvent) {
+    ph_sec_ok(payhub_is_illegal_event($safeDeleteEvent) === false && payhub_is_suspicious_failure_event($safeDeleteEvent) === false, "$safeDeleteEvent never penalizes Admin IP or device");
 }
 
 echo "PASS $n PayHub security hardening checks\n";

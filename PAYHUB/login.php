@@ -227,6 +227,7 @@ if ($pending_user_id) {
     <style>
         body { font-family: 'Inter', sans-serif; }
     </style>
+    <?php echo payhub_render_head_device_guard(); ?>
     <script defer src="assets/js/upload-shield.js"></script>
     <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js"></script>
 </head>

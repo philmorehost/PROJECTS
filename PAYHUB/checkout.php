@@ -86,6 +86,7 @@ if (!$isEmbedded) {
             #pay-btn.ph-test { background: #f59e0b; }
             #pay-btn.ph-live { background: #4f46e5; }
         </style>
+        <?php echo payhub_render_head_device_guard(); ?>
     </head>
     <body class="bg-white">
     <?php

@@ -40,6 +40,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL) || is_burner_email($email)) {
                 $error = 'Please use a valid, deliverable email address.';
                 log_email_abuse($email, 'REGISTER_BURNER_EMAIL');
+            } elseif (($blockedDomRow = payhub_check_blocked_registration_domain($email)) !== null) {
+                $blockedDomName = (string)($blockedDomRow['domain'] ?? payhub_normalize_domain($email));
+                $error = "Registration from @{$blockedDomName} is restricted by the administrator.";
+                log_security_event('blocked_domain_registration_attempt', "Blocked signup attempt from restricted domain @{$blockedDomName} ({$email})", 'warning');
             } elseif (($pwPolicyErr = validate_strong_password($password)) !== null) {
                 $error = $pwPolicyErr;
             } elseif (empty($full_name)) {
@@ -84,6 +88,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($email === '' || $email === 'blocked@invalid.local') {
                     unset($_SESSION['pending_registration']);
                     $error = 'Invalid registration session. Please start over.';
+                } elseif (($blockedDomRow = payhub_check_blocked_registration_domain($email)) !== null) {
+                    $blockedDomName = (string)($blockedDomRow['domain'] ?? payhub_normalize_domain($email));
+                    unset($_SESSION['pending_registration']);
+                    $error = "Registration from @{$blockedDomName} is restricted by the administrator.";
+                    log_security_event('blocked_domain_registration_attempt', "Blocked OTP completion from restricted domain @{$blockedDomName} ({$email})", 'warning');
                 } elseif (verify_otp($email, $otp, 'registration')) {
                     $db         = Database::connect();
                     $dupCheck = $db->prepare("SELECT id FROM users WHERE email = ? LIMIT 1");
@@ -104,6 +113,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $stmt = $db->prepare("INSERT INTO users (email, password_hash, full_name, business_name, public_key, secret_key, secret_key_hash, test_public_key, test_secret_key, test_secret_key_hash, role, is_test_mode, require_payout_review, api_access_enabled, payout_api_enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'merchant', 1, 1, 1, 0)");
                         if ($stmt->execute([$email, $pending['password_hash'], $pending['full_name'], $pending['business_name'], $public_key, $enc_sk, $sk_hash, $test_pk, $enc_tsk, $tsk_hash])) {
                             $newUserId = (int)$db->lastInsertId();
+                            payhub_record_user_device_activity($newUserId, $clientIp, null, true);
                             log_security_event('merchant_registered', "New merchant account registered: {$email}", 'info', $newUserId);
                             unset($_SESSION['pending_registration']);
                             redirect('login.php?registered=1');
@@ -120,6 +130,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($action === 'resend_otp') {
             if (empty($_SESSION['pending_registration'])) {
                 $error = 'Session expired. Please start over.';
+            } elseif (($blockedDomRow = payhub_check_blocked_registration_domain((string)($_SESSION['pending_registration']['email'] ?? ''))) !== null) {
+                $blockedDomName = (string)($blockedDomRow['domain'] ?? '');
+                unset($_SESSION['pending_registration']);
+                $error = "Registration from @{$blockedDomName} is restricted by the administrator.";
             } elseif (!email_send_allowed($_SESSION['pending_registration']['email'], 'registration')) {
                 $error = 'Too many verification attempts. Please try again later.';
                 log_email_abuse($_SESSION['pending_registration']['email'], 'REGISTER_RESEND_RATE_LIMITED');
@@ -159,6 +173,7 @@ $pending_email = htmlspecialchars($_SESSION['pending_registration']['email'] ?? 
     <style>
         body { font-family: 'Inter', sans-serif; }
     </style>
+    <?php echo payhub_render_head_device_guard(); ?>
     <script defer src="assets/js/upload-shield.js"></script>
     <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js"></script>
 </head>

@@ -108,14 +108,22 @@ try {
                 $r2 = $db->query("SELECT id, business_name, email, COALESCE(email_otp_2fa_enabled, 0) AS email_otp_2fa_enabled, COALESCE(force_security_setup, 0) AS force_security_setup, COALESCE(api_access_enabled, 1) AS api_access_enabled, COALESCE(payout_api_enabled, 0) AS payout_api_enabled, api_key_rotated_at FROM users WHERE role = \'merchant\' AND COALESCE(is_deleted, 0) = 0")->fetchAll();
                 $r3 = $db->query("SELECT * FROM security_blocks WHERE is_active = 1 LIMIT 10")->fetchAll();
                 $r4 = $db->query("SELECT * FROM security_ip_whitelist WHERE is_active = 1 LIMIT 10")->fetchAll();
+                $r5 = $db->query("SELECT * FROM security_blocked_domains WHERE is_active = 1 LIMIT 10")->fetchAll();
+                $r6 = $db->query("SELECT * FROM security_user_devices LIMIT 10")->fetchAll();
                 $ver = getConfig("sys_db_version");
                 $decCfg = getConfig("paystack_secret_key");
                 $cleanHtml = sanitize_rich_html("<p onclick=\"evil()\">Safe</p><script>alert(1)</script><a href=\"javascript:alert(2)\">x</a>");
                 $pFees = calculate_payout_fees(5000);
                 $totpSec = TOTP::generateSecret(16);
                 $totpOk = TOTP::verifyCode($totpSec, TOTP::getCode($totpSec));
-                if ($ver !== "1.3.3" || !is_array($r4) || $decCfg !== $expectedKey || count($r2) !== 1 || !$totpOk || strpos($cleanHtml, "<script") !== false || strpos($cleanHtml, "onclick") !== false || !isset($pFees["total"])) {
-                    fwrite(STDERR, "Subprocess assertion failed: ver=$ver decCfg=$decCfg cleanHtml=$cleanHtml\n");
+                $domBlk = payhub_block_registration_domain("@fraudshop.ng", "CI domain block test", 1, "manual", true);
+                $domHit = payhub_check_blocked_registration_domain("attacker@mail.fraudshop.ng", true);
+                $insDelM = $db->prepare("INSERT INTO users (email, password_hash, business_name, role, is_deleted) VALUES (\'purge-me@fraudshop.ng\', \'hash\', \'Purge Co\', \'merchant\', 1)");
+                $insDelM->execute();
+                $delMid = (int)$db->lastInsertId();
+                $purgedOk = payhub_permanently_delete_merchant($db, $delMid);
+                if ($ver !== "1.3.4" || !is_array($r4) || !is_array($r5) || !is_array($r6) || !$domBlk["ok"] || $domHit === null || !$purgedOk || $decCfg !== $expectedKey || count($r2) !== 1 || !$totpOk || strpos($cleanHtml, "<script") !== false || strpos($cleanHtml, "onclick") !== false || !isset($pFees["total"])) {
+                    fwrite(STDERR, "Subprocess assertion failed: ver=$ver decCfg=$decCfg cleanHtml=$cleanHtml purgedOk=" . ($purgedOk ? "1" : "0") . "\n");
                     exit(1);
                 }
                 echo "SUBPROCESS_OK";

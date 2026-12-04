@@ -179,14 +179,32 @@ if (!function_exists('payhub_compute_subnet_pool')) {
     /**
      * Generates and persists an HMAC-signed computer device identifier + passive/client hardware fingerprint hash.
      */
-    function payhub_device_fingerprint(): string {
-        static $cached = null;
-        if ($cached !== null && (!defined('PAYHUB_FIREWALL_FORCE_ENABLE') || !PAYHUB_FIREWALL_FORCE_ENABLE)) {
-            return $cached;
-        }
+    /**
+     * Extracts multi-vector device identifiers for the current request:
+     *  - `device_id`: primary canonical `dev_...` hash
+     *  - `hw_hash`: `hw_...` deterministic client hardware trait signature (WebGL GPU, Canvas 2D, CPU, RAM, Screen, Timezone)
+     *  - `ls_hash`: `ls_...` persistent browser storage token hash
+     *  - `token_hash`: `tok_...` HMAC-signed HttpOnly cookie token hash
+     *  - `passive_hash`: `pas_...` HTTP User-Agent + Sec-CH-UA Client Hints signature
+     *
+     * Checking all vectors simultaneously ensures a blocked computer/phone cannot load PayHub
+     * even if cookies are cleared, Incognito mode is used, or the user switches VPN/mobile IPs.
+     *
+     * @return array{device_id:string,hw_hash:string,ls_hash:string,token_hash:string,passive_hash:string}
+     */
+    function payhub_device_vectors(): array {
         if (PHP_SAPI === 'cli' && (!defined('PAYHUB_FIREWALL_FORCE_ENABLE') || !PAYHUB_FIREWALL_FORCE_ENABLE)) {
-            $cached = 'cli_local';
-            return $cached;
+            return [
+                'device_id'    => 'cli_local',
+                'hw_hash'      => '',
+                'ls_hash'      => '',
+                'token_hash'   => '',
+                'passive_hash' => '',
+            ];
+        }
+
+        if (PHP_SAPI !== 'cli' && !headers_sent()) {
+            @header('Accept-CH: Sec-CH-UA, Sec-CH-UA-Platform, Sec-CH-UA-Platform-Version, Sec-CH-UA-Model, Sec-CH-UA-Arch, Sec-CH-UA-Bitness');
         }
 
         $cookieName = '__ph_did';
@@ -218,24 +236,75 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             $_COOKIE[$cookieName] = $validToken . '.' . $mac;
         }
 
-        // Combine with client system traits (when browser cookie is cleared/rotated) so headless or incognito retries still cluster
         $clientHw = preg_replace('/[^a-f0-9]/', '', strtolower((string)($_COOKIE['__ph_hw'] ?? ($_POST['_device_fp'] ?? ($_SERVER['HTTP_X_PAYHUB_DEVICE'] ?? '')))));
+        $clientLs = preg_replace('/[^a-f0-9]/', '', strtolower((string)($_COOKIE['__ph_ls'] ?? ($_POST['_device_ls'] ?? ($_SERVER['HTTP_X_PAYHUB_LS'] ?? '')))));
+
         $passiveSig = implode('|', [
             substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 180),
             substr((string)($_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? ''), 0, 64),
             substr((string)($_SERVER['HTTP_SEC_CH_UA'] ?? ''), 0, 120),
             substr((string)($_SERVER['HTTP_SEC_CH_UA_PLATFORM'] ?? ''), 0, 40),
+            substr((string)($_SERVER['HTTP_SEC_CH_UA_MODEL'] ?? ''), 0, 60),
+            substr((string)($_SERVER['HTTP_SEC_CH_UA_ARCH'] ?? ''), 0, 32),
         ]);
 
+        $hwHash = ($clientHw !== '' && strlen($clientHw) >= 16)
+            ? ('hw_' . substr(hash('sha256', 'ph_hw_v1|' . $clientHw), 0, 32))
+            : '';
+        $lsHash = ($clientLs !== '' && strlen($clientLs) >= 16)
+            ? ('ls_' . substr(hash('sha256', 'ph_ls_v1|' . $clientLs), 0, 32))
+            : '';
+        $tokenHash = ($validToken !== '')
+            ? ('tok_' . substr(hash('sha256', 'ph_tok_v1|' . $validToken), 0, 32))
+            : '';
+        $passiveHash = 'pas_' . substr(hash('sha256', 'ph_pas_v1|' . $passiveSig), 0, 32);
+
         if ($clientHw !== '' && strlen($clientHw) >= 16) {
-            $computed = 'dev_' . substr(hash('sha256', $clientHw . '|' . $passiveSig), 0, 32);
+            $primary = 'dev_' . substr(hash('sha256', $clientHw . '|' . $passiveSig), 0, 32);
         } elseif ($validToken !== '') {
-            $computed = 'dev_' . substr(hash('sha256', $validToken), 0, 32);
+            $primary = 'dev_' . substr(hash('sha256', $validToken), 0, 32);
         } else {
-            $computed = 'dev_' . substr(hash('sha256', $passiveSig), 0, 32);
+            $primary = 'dev_' . substr(hash('sha256', $passiveSig), 0, 32);
         }
-        $cached = $computed;
-        return $computed;
+
+        return [
+            'device_id'    => $primary,
+            'hw_hash'      => $hwHash,
+            'ls_hash'      => $lsHash,
+            'token_hash'   => $tokenHash,
+            'passive_hash' => $passiveHash,
+        ];
+    }
+
+    function payhub_device_fingerprint(): string {
+        static $cached = null;
+        if ($cached !== null && (!defined('PAYHUB_FIREWALL_FORCE_ENABLE') || !PAYHUB_FIREWALL_FORCE_ENABLE)) {
+            return $cached;
+        }
+        $vectors = payhub_device_vectors();
+        $cached = $vectors['device_id'];
+        return $cached;
+    }
+
+    /**
+     * Returns all candidate device lookup keys to check against `security_blocks (block_type = 'device')`.
+     * When an explicit synthetic `$device` is passed (e.g. unit tests), restricts to that explicit value;
+     * on live requests, checks `device_id`, `hw_hash`, `ls_hash`, and `token_hash` simultaneously.
+     *
+     * @return string[]
+     */
+    function payhub_candidate_device_keys(?string $explicitDevice = null): array {
+        if ($explicitDevice !== null) {
+            $trimmed = trim($explicitDevice);
+            return $trimmed !== '' ? [$trimmed] : [];
+        }
+        $v = payhub_device_vectors();
+        return array_values(array_unique(array_filter([
+            $v['device_id'] ?? '',
+            $v['hw_hash'] ?? '',
+            $v['ls_hash'] ?? '',
+            $v['token_hash'] ?? '',
+        ])));
     }
 
     function payhub_ensure_firewall_tables(): void {
@@ -293,6 +362,34 @@ if (!function_exists('payhub_compute_subnet_pool')) {
                     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE(target_type, target_value)
                 )");
+                $db->exec("CREATE TABLE IF NOT EXISTS security_blocked_domains (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    domain TEXT NOT NULL UNIQUE,
+                    reason TEXT NOT NULL DEFAULT '',
+                    source TEXT NOT NULL DEFAULT 'manual',
+                    blocked_by INTEGER,
+                    hit_count INTEGER NOT NULL DEFAULT 0,
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    unblocked_by INTEGER,
+                    unblocked_at DATETIME,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                )");
+                $db->exec("CREATE TABLE IF NOT EXISTS security_user_devices (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    device_id TEXT NOT NULL,
+                    hw_hash TEXT NOT NULL DEFAULT '',
+                    ls_hash TEXT NOT NULL DEFAULT '',
+                    token_hash TEXT NOT NULL DEFAULT '',
+                    passive_hash TEXT NOT NULL DEFAULT '',
+                    ip_address TEXT NOT NULL DEFAULT '',
+                    user_agent TEXT NOT NULL DEFAULT '',
+                    hit_count INTEGER NOT NULL DEFAULT 1,
+                    first_seen_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    last_seen_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(user_id, device_id)
+                )");
             } else {
                 $db->exec("CREATE TABLE IF NOT EXISTS security_blocks (
                     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -340,6 +437,41 @@ if (!function_exists('payhub_compute_subnet_pool')) {
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                     UNIQUE KEY uniq_whitelist_target (target_type, target_value),
                     INDEX idx_whitelist_active (is_active, target_type)
+                ) ENGINE=InnoDB");
+
+                $db->exec("CREATE TABLE IF NOT EXISTS security_blocked_domains (
+                    id INT AUTO_INCREMENT PRIMARY KEY,
+                    domain VARCHAR(190) NOT NULL,
+                    reason VARCHAR(255) NOT NULL DEFAULT '',
+                    source VARCHAR(32) NOT NULL DEFAULT 'manual',
+                    blocked_by INT DEFAULT NULL,
+                    hit_count INT NOT NULL DEFAULT 0,
+                    is_active TINYINT NOT NULL DEFAULT 1,
+                    unblocked_by INT DEFAULT NULL,
+                    unblocked_at DATETIME DEFAULT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    UNIQUE KEY uniq_blocked_domain (domain),
+                    INDEX idx_domain_active (is_active, domain)
+                ) ENGINE=InnoDB");
+
+                $db->exec("CREATE TABLE IF NOT EXISTS security_user_devices (
+                    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                    user_id INT NOT NULL,
+                    device_id VARCHAR(128) NOT NULL,
+                    hw_hash VARCHAR(128) NOT NULL DEFAULT '',
+                    ls_hash VARCHAR(128) NOT NULL DEFAULT '',
+                    token_hash VARCHAR(128) NOT NULL DEFAULT '',
+                    passive_hash VARCHAR(128) NOT NULL DEFAULT '',
+                    ip_address VARCHAR(64) NOT NULL DEFAULT '',
+                    user_agent VARCHAR(255) NOT NULL DEFAULT '',
+                    hit_count INT NOT NULL DEFAULT 1,
+                    first_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    UNIQUE KEY uniq_user_device (user_id, device_id),
+                    INDEX idx_user_devices_uid (user_id),
+                    INDEX idx_user_devices_hw (hw_hash),
+                    INDEX idx_user_devices_ip (ip_address)
                 ) ENGINE=InnoDB");
             }
             $readyForPdo = $pdoId;
@@ -489,6 +621,24 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             }
 
             $correlatedDevices = array_values(array_unique(array_filter($correlatedDevices)));
+            if (!empty($correlatedDevices)) {
+                try {
+                    $phList = implode(',', array_fill(0, count($correlatedDevices), '?'));
+                    $sibStmt = $db->prepare(
+                        "SELECT device_id, hw_hash, ls_hash, token_hash FROM security_user_devices
+                         WHERE device_id IN ($phList) OR hw_hash IN ($phList) OR ls_hash IN ($phList) OR token_hash IN ($phList)"
+                    );
+                    $sibStmt->execute(array_merge($correlatedDevices, $correlatedDevices, $correlatedDevices, $correlatedDevices));
+                    foreach ($sibStmt->fetchAll(PDO::FETCH_ASSOC) as $sibRow) {
+                        foreach (['device_id', 'hw_hash', 'ls_hash', 'token_hash'] as $vCol) {
+                            if (!empty($sibRow[$vCol])) {
+                                $correlatedDevices[] = (string)$sibRow[$vCol];
+                            }
+                        }
+                    }
+                    $correlatedDevices = array_values(array_unique(array_filter($correlatedDevices)));
+                } catch (\Throwable $e) {}
+            }
             foreach ($correlatedDevices as $devHash) {
                 $uDev = $db->prepare("UPDATE security_blocks SET is_active = 0, unblocked_by = ?, unblocked_at = ?, updated_at = ? WHERE is_active = 1 AND block_type = 'device' AND target_value = ?");
                 $uDev->execute([$adminUserId, $now, $now, $devHash]);
@@ -855,8 +1005,600 @@ if (!function_exists('payhub_compute_subnet_pool')) {
     }
 
     /**
-     * Checks whether the current request's IP, CIDR pool, or computer device is actively blocked.
-     * Active Trusted IP Whitelist rules take precedence unless revoked by an illegal action.
+     * Normalizes an email address, URL, `@domain.com`, `*.domain.com`, or raw hostname into a canonical lowercase domain.
+     * Returns '' if invalid, localhost, raw IP, or single-label hostname.
+     */
+    function payhub_normalize_domain(string $raw): string {
+        $val = strtolower(trim($raw));
+        if ($val === '') {
+            return '';
+        }
+        if (strpos($val, '@') !== false) {
+            $val = substr($val, strrpos($val, '@') + 1);
+        } elseif (preg_match('#^[a-z][a-z0-9+\-.]*://#i', $val)) {
+            $parsedHost = parse_url($val, PHP_URL_HOST);
+            $val = is_string($parsedHost) ? strtolower($parsedHost) : '';
+        } else {
+            $val = preg_replace('#/.*$#', '', $val);
+            $val = preg_replace('#:\d+$#', '', $val);
+        }
+        $val = ltrim($val, '*.@');
+        $val = trim($val, ". \t\n\r\0\x0B");
+        if ($val === '' || strlen($val) > 190 || strpos($val, '.') === false) {
+            return '';
+        }
+        if (function_exists('idn_to_ascii')) {
+            $ascii = @idn_to_ascii($val, defined('IDNA_DEFAULT') ? IDNA_DEFAULT : 0, defined('INTL_IDNA_VARIANT_UTS46') ? INTL_IDNA_VARIANT_UTS46 : 1);
+            if (is_string($ascii) && $ascii !== '') {
+                $val = strtolower($ascii);
+            }
+        }
+        if (@inet_pton($val) !== false || in_array($val, ['localhost', 'localhost.localdomain'], true)) {
+            return '';
+        }
+        if (!preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/', $val)) {
+            return '';
+        }
+        return $val;
+    }
+
+    /**
+     * Identifies widely shared public consumer email providers so deleting a single merchant
+     * on `@gmail.com` does not inadvertently block all Gmail signups unless explicitly requested.
+     */
+    function payhub_is_public_email_domain(string $domain): bool {
+        static $publicProviders = [
+            'gmail.com'      => true,
+            'googlemail.com' => true,
+            'yahoo.com'      => true,
+            'yahoo.co.uk'    => true,
+            'ymail.com'      => true,
+            'outlook.com'    => true,
+            'hotmail.com'    => true,
+            'hotmail.co.uk'  => true,
+            'live.com'       => true,
+            'msn.com'        => true,
+            'icloud.com'     => true,
+            'me.com'         => true,
+            'mac.com'        => true,
+            'aol.com'        => true,
+            'proton.me'      => true,
+            'protonmail.com' => true,
+            'pm.me'          => true,
+            'zoho.com'       => true,
+            'zohomail.com'   => true,
+            'gmx.com'        => true,
+            'mail.com'       => true,
+            'yandex.com'     => true,
+            'fastmail.com'   => true,
+            'hey.com'        => true,
+        ];
+        $norm = payhub_normalize_domain($domain);
+        return $norm !== '' && isset($publicProviders[$norm]);
+    }
+
+    /**
+     * Blocks new merchant registrations from a domain (and all of its subdomains).
+     *
+     * @return array{ok:bool,domain?:string,message:string}
+     */
+    function payhub_block_registration_domain(
+        string $domainInput,
+        string $reason = '',
+        ?int $adminUserId = null,
+        string $source = 'manual',
+        bool $allowPublicProvider = true
+    ): array {
+        $domain = payhub_normalize_domain($domainInput);
+        if ($domain === '') {
+            return [
+                'ok'      => false,
+                'message' => 'Enter a valid domain name (for example: fraudstore.ng or @fraudstore.ng).',
+            ];
+        }
+
+        // Never allow blocking PayHub's own active host domain
+        $selfHost = payhub_normalize_domain((string)($_SERVER['HTTP_HOST'] ?? ''));
+        if ($selfHost !== '' && ($domain === $selfHost || substr($selfHost, -strlen('.' . $domain)) === ('.' . $domain))) {
+            return [
+                'ok'      => false,
+                'message' => "Cannot block PayHub's own host domain ({$domain}).",
+            ];
+        }
+
+        if (!$allowPublicProvider && payhub_is_public_email_domain($domain)) {
+            return [
+                'ok'      => false,
+                'message' => "Skipped shared public email provider ({$domain}). Enable public-provider override if you intend to block all @{$domain} signups.",
+            ];
+        }
+
+        payhub_ensure_firewall_tables();
+        $cleanReason = substr(trim($reason) !== '' ? trim($reason) : 'Domain registration restricted by administrator', 0, 240);
+        $cleanSource = in_array($source, ['manual', 'merchant_delete'], true) ? $source : 'manual';
+        $now = date('Y-m-d H:i:s');
+
+        try {
+            $db = Database::connect();
+            $chk = $db->prepare("SELECT id FROM security_blocked_domains WHERE domain = ? LIMIT 1");
+            $chk->execute([$domain]);
+            $existingId = $chk->fetchColumn();
+
+            if ($existingId !== false) {
+                $upd = $db->prepare("UPDATE security_blocked_domains SET reason = ?, source = ?, blocked_by = ?, is_active = 1, unblocked_by = NULL, unblocked_at = NULL, updated_at = ? WHERE id = ?");
+                $upd->execute([$cleanReason, $cleanSource, $adminUserId, $now, (int)$existingId]);
+            } else {
+                $ins = $db->prepare("INSERT INTO security_blocked_domains (domain, reason, source, blocked_by, hit_count, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 0, 1, ?, ?)");
+                $ins->execute([$domain, $cleanReason, $cleanSource, $adminUserId, $now, $now]);
+            }
+
+            return [
+                'ok'      => true,
+                'domain'  => $domain,
+                'message' => "Domain @{$domain} (including subdomains) is now blocked from new registrations.",
+            ];
+        } catch (\Throwable $e) {
+            error_log('[PayHub firewall] Domain block write error: ' . $e->getMessage());
+            return [
+                'ok'      => false,
+                'message' => 'Could not save domain block rule. Please try again.',
+            ];
+        }
+    }
+
+    /**
+     * Unblocks a previously blocked registration domain by row ID or domain string.
+     *
+     * @param int|string $idOrDomain
+     */
+    function payhub_unblock_registration_domain($idOrDomain, ?int $adminUserId = null): ?array {
+        payhub_ensure_firewall_tables();
+        try {
+            $db = Database::connect();
+            if (is_int($idOrDomain) || (is_string($idOrDomain) && ctype_digit($idOrDomain))) {
+                $stmt = $db->prepare("SELECT * FROM security_blocked_domains WHERE id = ? LIMIT 1");
+                $stmt->execute([(int)$idOrDomain]);
+            } else {
+                $norm = payhub_normalize_domain((string)$idOrDomain);
+                if ($norm === '') {
+                    return null;
+                }
+                $stmt = $db->prepare("SELECT * FROM security_blocked_domains WHERE domain = ? LIMIT 1");
+                $stmt->execute([$norm]);
+            }
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$row) {
+                return null;
+            }
+            $now = date('Y-m-d H:i:s');
+            $db->prepare("UPDATE security_blocked_domains SET is_active = 0, unblocked_by = ?, unblocked_at = ?, updated_at = ? WHERE id = ?")
+               ->execute([$adminUserId, $now, $now, (int)$row['id']]);
+            return $row;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Checks whether an email address or hostname belongs to an actively blocked registration domain
+     * (exact match OR subdomain suffix match, e.g. blocking `evil.com` also blocks `ops@mail.evil.com`).
+     *
+     * @return array|null Matching `security_blocked_domains` row if blocked, or null if allowed.
+     */
+    function payhub_check_blocked_registration_domain(string $emailOrDomain, bool $recordHit = true): ?array {
+        if (!function_exists('isInstalled') || !isInstalled()) {
+            return null;
+        }
+        $domain = payhub_normalize_domain($emailOrDomain);
+        if ($domain === '') {
+            return null;
+        }
+        payhub_ensure_firewall_tables();
+
+        $labels = explode('.', $domain);
+        $candidates = [];
+        $count = count($labels);
+        for ($i = 0; $i <= $count - 2; $i++) {
+            $cand = implode('.', array_slice($labels, $i));
+            if ($cand !== '') {
+                $candidates[] = $cand;
+            }
+        }
+        if (empty($candidates)) {
+            return null;
+        }
+
+        try {
+            $db = Database::connect();
+            $ph = implode(',', array_fill(0, count($candidates), '?'));
+            $stmt = $db->prepare("SELECT * FROM security_blocked_domains WHERE is_active = 1 AND domain IN ($ph) ORDER BY LENGTH(domain) DESC LIMIT 1");
+            $stmt->execute($candidates);
+            $matched = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($matched && $recordHit) {
+                $db->prepare("UPDATE security_blocked_domains SET hit_count = hit_count + 1, updated_at = ? WHERE id = ?")
+                   ->execute([date('Y-m-d H:i:s'), (int)$matched['id']]);
+            }
+            return $matched ?: null;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Records or updates persistent device & IP telemetry for a user account (`security_user_devices` + `users` columns).
+     * Automatically skips recording during Admin-to-Merchant impersonation so Admin IPs/devices are never attributed to a merchant.
+     */
+    function payhub_record_user_device_activity(int $userId, ?string $explicitIp = null, ?array $explicitVectors = null, bool $isRegistration = false): void {
+        if ($userId <= 0 || !function_exists('isInstalled') || !isInstalled()) {
+            return;
+        }
+        // Never pollute merchant device/IP ledger with an impersonating Admin's workstation!
+        if (!empty($_SESSION['admin_id']) && (int)$_SESSION['admin_id'] !== $userId) {
+            return;
+        }
+
+        $ip = $explicitIp ?? (function_exists('getClientIp') ? getClientIp() : (string)($_SERVER['REMOTE_ADDR'] ?? ''));
+        $vectors = $explicitVectors ?? payhub_device_vectors();
+        $deviceId = (string)($vectors['device_id'] ?? '');
+        if ($deviceId === '' || $deviceId === 'cli_local') {
+            if ($explicitVectors === null) {
+                return;
+            }
+        }
+
+        $hwHash = (string)($vectors['hw_hash'] ?? '');
+        $lsHash = (string)($vectors['ls_hash'] ?? '');
+        $tokenHash = (string)($vectors['token_hash'] ?? '');
+        $passiveHash = (string)($vectors['passive_hash'] ?? '');
+        $ua = substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 250);
+
+        $dedupSig = implode('|', [$userId, $ip, $deviceId, $hwHash, $lsHash, $tokenHash]);
+        if (!$isRegistration && isset($_SESSION['__ph_dev_logged_sig']) && $_SESSION['__ph_dev_logged_sig'] === $dedupSig) {
+            return;
+        }
+
+        payhub_ensure_firewall_tables();
+        $now = date('Y-m-d H:i:s');
+
+        try {
+            $db = Database::connect();
+            if ($deviceId !== '') {
+                $sel = $db->prepare("SELECT id, hw_hash, ls_hash, token_hash, passive_hash, ip_address FROM security_user_devices WHERE user_id = ? AND device_id = ? LIMIT 1");
+                $sel->execute([$userId, $deviceId]);
+                $existing = $sel->fetch(PDO::FETCH_ASSOC);
+
+                if ($existing) {
+                    $upd = $db->prepare(
+                        "UPDATE security_user_devices
+                         SET hw_hash = ?, ls_hash = ?, token_hash = ?, passive_hash = ?, ip_address = ?, user_agent = ?, hit_count = hit_count + 1, last_seen_at = ?
+                         WHERE id = ?"
+                    );
+                    $upd->execute([
+                        $hwHash !== '' ? $hwHash : (string)$existing['hw_hash'],
+                        $lsHash !== '' ? $lsHash : (string)$existing['ls_hash'],
+                        $tokenHash !== '' ? $tokenHash : (string)$existing['token_hash'],
+                        $passiveHash !== '' ? $passiveHash : (string)$existing['passive_hash'],
+                        $ip !== '' ? $ip : (string)$existing['ip_address'],
+                        $ua,
+                        $now,
+                        (int)$existing['id'],
+                    ]);
+                } else {
+                    $ins = $db->prepare(
+                        "INSERT INTO security_user_devices (user_id, device_id, hw_hash, ls_hash, token_hash, passive_hash, ip_address, user_agent, hit_count, first_seen_at, last_seen_at)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)"
+                    );
+                    $ins->execute([$userId, $deviceId, $hwHash, $lsHash, $tokenHash, $passiveHash, $ip, $ua, $now, $now]);
+                }
+            }
+
+            // Best-effort update of quick-reference IP/device columns on `users` if present
+            try {
+                if ($isRegistration && $ip !== '') {
+                    $db->prepare("UPDATE users SET registration_ip = COALESCE(NULLIF(registration_ip, ''), ?), last_login_ip = ?, last_device_hash = ? WHERE id = ?")
+                       ->execute([$ip, $ip, $hwHash !== '' ? $hwHash : $deviceId, $userId]);
+                } elseif ($ip !== '' || $deviceId !== '') {
+                    $db->prepare("UPDATE users SET last_login_ip = CASE WHEN ? <> '' THEN ? ELSE last_login_ip END, last_device_hash = CASE WHEN ? <> '' THEN ? ELSE last_device_hash END WHERE id = ?")
+                       ->execute([$ip, $ip, $hwHash !== '' ? $hwHash : $deviceId, $hwHash !== '' ? $hwHash : $deviceId, $userId]);
+                }
+            } catch (\Throwable $colErr) {
+                // Non-fatal before users columns are migrated
+            }
+
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['__ph_dev_logged_sig'] = $dedupSig;
+            }
+        } catch (\Throwable $e) {
+            error_log('[PayHub firewall] Device ledger warning: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Collects all known domains, IP addresses, and multi-vector device hashes associated with a set of merchant rows.
+     *
+     * @param array<int,array<string,mixed>> $merchantRows
+     * @return array{
+     *   custom_domains:string[],
+     *   public_domains:string[],
+     *   all_domains:string[],
+     *   ips:string[],
+     *   devices:string[],
+     *   per_merchant:array<int,array{domains:string[],custom_domains:string[],public_domains:string[],ips:string[],devices:string[]}>
+     * }
+     */
+    function payhub_collect_merchants_ban_targets(array $merchantRows): array {
+        payhub_ensure_firewall_tables();
+        $selfHost = payhub_normalize_domain((string)($_SERVER['HTTP_HOST'] ?? ''));
+
+        $perMerchant = [];
+        $merchantIds = [];
+        foreach ($merchantRows as $mRow) {
+            $mid = (int)($mRow['id'] ?? 0);
+            if ($mid <= 0) {
+                continue;
+            }
+            $merchantIds[] = $mid;
+            $mCustomDomains = [];
+            $mPublicDomains = [];
+            $mIps = [];
+            $mDevices = [];
+
+            $emailDom = payhub_normalize_domain((string)($mRow['email'] ?? ''));
+            if ($emailDom !== '' && $emailDom !== $selfHost) {
+                if (payhub_is_public_email_domain($emailDom)) {
+                    $mPublicDomains[] = $emailDom;
+                } else {
+                    $mCustomDomains[] = $emailDom;
+                }
+            }
+
+            $whDom = payhub_normalize_domain((string)($mRow['webhook_url'] ?? ''));
+            if ($whDom !== '' && $whDom !== $selfHost && !payhub_is_public_email_domain($whDom)) {
+                $mCustomDomains[] = $whDom;
+            }
+
+            foreach (['registration_ip', 'last_login_ip'] as $ipCol) {
+                $candIp = trim((string)($mRow[$ipCol] ?? ''));
+                if ($candIp !== '' && @inet_pton($candIp) !== false && !in_array($candIp, ['127.0.0.1', '::1', '0.0.0.0'], true)) {
+                    $mIps[] = $candIp;
+                }
+            }
+
+            $lastDev = trim((string)($mRow['last_device_hash'] ?? ''));
+            if ($lastDev !== '' && $lastDev !== 'cli_local') {
+                $mDevices[] = $lastDev;
+            }
+
+            $perMerchant[$mid] = [
+                'custom_domains' => array_values(array_unique($mCustomDomains)),
+                'public_domains' => array_values(array_unique($mPublicDomains)),
+                'domains'        => array_values(array_unique(array_merge($mCustomDomains, $mPublicDomains))),
+                'ips'            => array_values(array_unique($mIps)),
+                'devices'        => array_values(array_unique($mDevices)),
+            ];
+        }
+
+        if (!empty($merchantIds)) {
+            $ph = implode(',', array_fill(0, count($merchantIds), '?'));
+            try {
+                $db = Database::connect();
+
+                // 1. Pull persistent device vectors & IPs from `security_user_devices`
+                $udStmt = $db->prepare("SELECT user_id, device_id, hw_hash, ls_hash, token_hash, ip_address FROM security_user_devices WHERE user_id IN ($ph)");
+                $udStmt->execute($merchantIds);
+                foreach ($udStmt->fetchAll(PDO::FETCH_ASSOC) as $ud) {
+                    $uid = (int)$ud['user_id'];
+                    if (!isset($perMerchant[$uid])) {
+                        continue;
+                    }
+                    foreach (['device_id', 'hw_hash', 'ls_hash', 'token_hash'] as $vKey) {
+                        $val = trim((string)($ud[$vKey] ?? ''));
+                        if ($val !== '' && $val !== 'cli_local') {
+                            $perMerchant[$uid]['devices'][] = $val;
+                        }
+                    }
+                    $uIp = trim((string)($ud['ip_address'] ?? ''));
+                    if ($uIp !== '' && @inet_pton($uIp) !== false && !in_array($uIp, ['127.0.0.1', '::1', '0.0.0.0'], true)) {
+                        $perMerchant[$uid]['ips'][] = $uIp;
+                    }
+                }
+
+                // 2. Pull historical sightings from `security_device_sightings`
+                $sdStmt = $db->prepare("SELECT user_id, device_hash, ip_address FROM security_device_sightings WHERE user_id IN ($ph)");
+                $sdStmt->execute($merchantIds);
+                foreach ($sdStmt->fetchAll(PDO::FETCH_ASSOC) as $sd) {
+                    $uid = (int)$sd['user_id'];
+                    if (!isset($perMerchant[$uid])) {
+                        continue;
+                    }
+                    $dHash = trim((string)($sd['device_hash'] ?? ''));
+                    if ($dHash !== '' && $dHash !== 'cli_local') {
+                        $perMerchant[$uid]['devices'][] = $dHash;
+                    }
+                    $sIp = trim((string)($sd['ip_address'] ?? ''));
+                    if ($sIp !== '' && @inet_pton($sIp) !== false && !in_array($sIp, ['127.0.0.1', '::1', '0.0.0.0'], true)) {
+                        $perMerchant[$uid]['ips'][] = $sIp;
+                    }
+                }
+
+                // 3. Pull historical audit IPs from `security_audit_logs` where actor_user_id was the merchant themselves
+                try {
+                    $alStmt = $db->prepare("SELECT DISTINCT actor_user_id, ip_address FROM security_audit_logs WHERE actor_user_id IN ($ph) AND ip_address IS NOT NULL AND ip_address <> ''");
+                    $alStmt->execute($merchantIds);
+                    foreach ($alStmt->fetchAll(PDO::FETCH_ASSOC) as $al) {
+                        $uid = (int)$al['actor_user_id'];
+                        $aIp = trim((string)($al['ip_address'] ?? ''));
+                        if (isset($perMerchant[$uid]) && $aIp !== '' && @inet_pton($aIp) !== false && !in_array($aIp, ['127.0.0.1', '::1', '0.0.0.0'], true)) {
+                            $perMerchant[$uid]['ips'][] = $aIp;
+                        }
+                    }
+                } catch (\Throwable $auditIgnore) {}
+            } catch (\Throwable $e) {
+                error_log('[PayHub firewall] Collect ban targets warning: ' . $e->getMessage());
+            }
+        }
+
+        $allCustomDomains = [];
+        $allPublicDomains = [];
+        $allIps = [];
+        $allDevices = [];
+
+        foreach ($perMerchant as $mid => &$entry) {
+            $entry['ips'] = array_values(array_unique($entry['ips']));
+            $entry['devices'] = array_values(array_unique($entry['devices']));
+            $allCustomDomains = array_merge($allCustomDomains, $entry['custom_domains']);
+            $allPublicDomains = array_merge($allPublicDomains, $entry['public_domains']);
+            $allIps = array_merge($allIps, $entry['ips']);
+            $allDevices = array_merge($allDevices, $entry['devices']);
+        }
+        unset($entry);
+
+        $allCustomDomains = array_values(array_unique($allCustomDomains));
+        $allPublicDomains = array_values(array_unique($allPublicDomains));
+
+        return [
+            'custom_domains' => $allCustomDomains,
+            'public_domains' => $allPublicDomains,
+            'all_domains'    => array_values(array_unique(array_merge($allCustomDomains, $allPublicDomains))),
+            'ips'            => array_values(array_unique($allIps)),
+            'devices'        => array_values(array_unique($allDevices)),
+            'per_merchant'   => $perMerchant,
+        ];
+    }
+
+    /**
+     * Applies Domain, Device, and/or IP blocks chosen by an Admin during single or bulk merchant deletion.
+     * Enforces strict anti-self-lockout safeguards so an Admin's active IP, whitelisted IPs, or Admin devices can never be blocked.
+     *
+     * @param array<int,array<string,mixed>> $merchantRows
+     * @param array{
+     *   block_domain?:bool,
+     *   allow_public_domains?:bool,
+     *   extra_domains?:string,
+     *   block_device?:bool,
+     *   block_ip?:bool,
+     *   reason?:string
+     * } $options
+     * @return array{domains_blocked:string[],devices_blocked:int,ips_blocked:string[],skipped_notes:string[]}
+     */
+    function payhub_apply_merchant_delete_blocks(array $merchantRows, array $options, ?int $adminUserId = null): array {
+        $result = [
+            'domains_blocked' => [],
+            'devices_blocked' => 0,
+            'ips_blocked'     => [],
+            'skipped_notes'   => [],
+        ];
+        $blockDomain = !empty($options['block_domain']);
+        $allowPublic = !empty($options['allow_public_domains']);
+        $extraDomainsRaw = (string)($options['extra_domains'] ?? '');
+        $blockDevice = !empty($options['block_device']);
+        $blockIp = !empty($options['block_ip']);
+
+        if (!$blockDomain && !$blockDevice && !$blockIp && trim($extraDomainsRaw) === '') {
+            return $result;
+        }
+
+        $targets = payhub_collect_merchants_ban_targets($merchantRows);
+        $baseReason = trim((string)($options['reason'] ?? ''));
+        if ($baseReason === '') {
+            $baseReason = 'Blocked during merchant account removal by Admin' . ($adminUserId ? " #{$adminUserId}" : '');
+        }
+
+        // Gather protected Admin IPs and Admin Device vectors so an Admin can NEVER lock themselves or another Admin out
+        $protectedIps = ['127.0.0.1' => true, '::1' => true, '0.0.0.0' => true];
+        $currentIp = function_exists('getClientIp') ? getClientIp() : (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        if ($currentIp !== '') {
+            $protectedIps[$currentIp] = true;
+        }
+        $protectedDevices = [];
+        foreach (payhub_candidate_device_keys() as $curDevKey) {
+            if ($curDevKey !== '') {
+                $protectedDevices[$curDevKey] = true;
+            }
+        }
+
+        try {
+            $db = Database::connect();
+            $admStmt = $db->query("SELECT ud.device_id, ud.hw_hash, ud.ls_hash, ud.token_hash, ud.ip_address FROM security_user_devices ud INNER JOIN users u ON u.id = ud.user_id WHERE u.role = 'admin'");
+            if ($admStmt) {
+                foreach ($admStmt->fetchAll(PDO::FETCH_ASSOC) as $admRow) {
+                    foreach (['device_id', 'hw_hash', 'ls_hash', 'token_hash'] as $dk) {
+                        if (!empty($admRow[$dk])) {
+                            $protectedDevices[(string)$admRow[$dk]] = true;
+                        }
+                    }
+                    if (!empty($admRow['ip_address'])) {
+                        $protectedIps[(string)$admRow['ip_address']] = true;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {}
+
+        // 1. Domain Registration Blocking
+        if ($blockDomain || trim($extraDomainsRaw) !== '') {
+            $domainsToBlock = $blockDomain ? $targets['custom_domains'] : [];
+            if ($blockDomain && !empty($targets['public_domains'])) {
+                if ($allowPublic) {
+                    $domainsToBlock = array_merge($domainsToBlock, $targets['public_domains']);
+                } else {
+                    $result['skipped_notes'][] = 'Skipped public email provider(s): ' . implode(', ', $targets['public_domains']);
+                }
+            }
+            if (trim($extraDomainsRaw) !== '') {
+                foreach (preg_split('/[\s,;]+/', $extraDomainsRaw) ?: [] as $piece) {
+                    $normExtra = payhub_normalize_domain($piece);
+                    if ($normExtra !== '') {
+                        $domainsToBlock[] = $normExtra;
+                    }
+                }
+            }
+            foreach (array_values(array_unique($domainsToBlock)) as $dom) {
+                $dRes = payhub_block_registration_domain($dom, $baseReason, $adminUserId, 'merchant_delete', true);
+                if ($dRes['ok'] && !empty($dRes['domain'])) {
+                    $result['domains_blocked'][] = $dRes['domain'];
+                }
+            }
+        }
+
+        // 2. Multi-Vector Device Blocking (blocks dev_..., hw_..., ls_..., tok_... permanently so website refuses to load)
+        if ($blockDevice) {
+            foreach ($targets['devices'] as $devVector) {
+                if (isset($protectedDevices[$devVector])) {
+                    $result['skipped_notes'][] = 'Skipped active Admin device to prevent self-lockout.';
+                    continue;
+                }
+                payhub_create_security_block('device', $devVector, $baseReason . ' [Device Ban]', 500, null, $targets['ips'], $devVector);
+                $result['devices_blocked']++;
+            }
+        }
+
+        // 3. IP Address Blocking
+        if ($blockIp) {
+            foreach ($targets['ips'] as $mIp) {
+                if (isset($protectedIps[$mIp])) {
+                    $result['skipped_notes'][] = "Skipped protected Admin IP ({$mIp}).";
+                    continue;
+                }
+                if (payhub_is_ip_whitelisted($mIp) !== null) {
+                    $result['skipped_notes'][] = "Skipped whitelisted IP ({$mIp}).";
+                    continue;
+                }
+                payhub_create_security_block('ip', $mIp, $baseReason . ' [IP Ban]', 500, null, [$mIp], $targets['devices'][0] ?? null);
+                $result['ips_blocked'][] = $mIp;
+            }
+        }
+
+        $result['skipped_notes'] = array_values(array_unique($result['skipped_notes']));
+        return $result;
+    }
+
+    /**
+     * Checks whether the current request's IP, CIDR pool, or ANY vector of its computer/mobile device is actively blocked.
+     *
+     * Note on Whitelist Precedence:
+     *  - An explicit Device Ban (`block_type = 'device'`) checks across all device vectors (`dev_...`, `hw_...`, `ls_...`, `tok_...`)
+     *    for non-whitelisted IPs so rotating VPNs, clearing cookies, or opening Incognito cannot bypass a device block.
+     *  - Active Trusted IP Whitelist rules protect trusted Admin/Ops IPs unless revoked by an illegal action.
      *
      * @return array|null Returns matching block row if blocked, or null if clean/whitelisted.
      */
@@ -865,31 +1607,48 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             return null;
         }
         $ip = $ip ?? (function_exists('getClientIp') ? getClientIp() : ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'));
-        if (in_array($ip, ['127.0.0.1', '::1', '0.0.0.0'], true)) {
-            return null;
-        }
+        $isLoopback = in_array($ip, ['127.0.0.1', '::1', '0.0.0.0'], true);
 
         // Trusted IP Whitelist check: whitelisted IPs remain allowed until/unless revoked by an illegal action
-        if (payhub_is_ip_whitelisted($ip) !== null) {
+        if (!$isLoopback && payhub_is_ip_whitelisted($ip) !== null) {
             return null;
         }
 
-        $device = $device ?? payhub_device_fingerprint();
+        $deviceKeys = payhub_candidate_device_keys($device);
+        if ($isLoopback && empty($deviceKeys)) {
+            return null;
+        }
+
         payhub_ensure_firewall_tables();
 
         try {
             $db = Database::connect();
             $now = date('Y-m-d H:i:s');
 
-            // Fast exact match on IP or Device
-            $stmt = $db->prepare("SELECT * FROM security_blocks WHERE is_active = 1 AND (expires_at IS NULL OR expires_at > ?) AND ((block_type = 'ip' AND target_value = ?) OR (block_type = 'device' AND target_value = ?)) LIMIT 1");
-            $stmt->execute([$now, $ip, $device]);
+            // 1. Check multi-vector Device blocks FIRST (works even across VPN IP rotation or local proxies when device vector matches)
+            if (!empty($deviceKeys) && !$isLoopback) {
+                $dPh = implode(',', array_fill(0, count($deviceKeys), '?'));
+                $dStmt = $db->prepare("SELECT * FROM security_blocks WHERE is_active = 1 AND block_type = 'device' AND (expires_at IS NULL OR expires_at > ?) AND target_value IN ($dPh) LIMIT 1");
+                $dStmt->execute(array_merge([$now], $deviceKeys));
+                $devBlock = $dStmt->fetch(PDO::FETCH_ASSOC);
+                if ($devBlock) {
+                    return $devBlock;
+                }
+            }
+
+            if ($isLoopback) {
+                return null;
+            }
+
+            // 2. Exact IP match
+            $stmt = $db->prepare("SELECT * FROM security_blocks WHERE is_active = 1 AND block_type = 'ip' AND target_value = ? AND (expires_at IS NULL OR expires_at > ?) LIMIT 1");
+            $stmt->execute([$ip, $now]);
             $direct = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($direct) {
                 return $direct;
             }
 
-            // Check active CIDR IP-Pool blocks
+            // 3. Check active CIDR IP-Pool blocks
             $cidrStmt = $db->prepare("SELECT * FROM security_blocks WHERE is_active = 1 AND block_type = 'cidr' AND (expires_at IS NULL OR expires_at > ?)");
             $cidrStmt->execute([$now]);
             $cidrs = $cidrStmt->fetchAll(PDO::FETCH_ASSOC);
@@ -902,6 +1661,72 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             return null;
         }
         return null;
+    }
+
+    /**
+     * Immediately terminates an HTTP request from a blocked device, IP, or CIDR pool BEFORE any PayHub website HTML,
+     * navigation, branding, scripts, or portal content can load, and severs any active session on that browser.
+     */
+    function payhub_terminate_blocked_request(array $block): void {
+        $curIp = function_exists('getClientIp') ? getClientIp() : (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        try {
+            $db = Database::connect();
+            $existingSamples = json_decode((string)($block['sample_ips'] ?? '[]'), true);
+            if (!is_array($existingSamples)) {
+                $existingSamples = [];
+            }
+            if ($curIp !== '' && !in_array($curIp, ['127.0.0.1', '::1', '0.0.0.0'], true) && !in_array($curIp, $existingSamples, true)) {
+                $existingSamples[] = $curIp;
+                $existingSamples = array_slice($existingSamples, -25);
+                $db->prepare("UPDATE security_blocks SET hit_count = hit_count + 1, sample_ips = ? WHERE id = ?")
+                   ->execute([json_encode($existingSamples), (int)$block['id']]);
+            } else {
+                $db->prepare("UPDATE security_blocks SET hit_count = hit_count + 1 WHERE id = ?")
+                   ->execute([(int)$block['id']]);
+            }
+        } catch (\Throwable $e) {}
+
+        // Sever any active session immediately so open tabs are logged out instantly
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            $_SESSION = [];
+            if (!headers_sent() && ini_get('session.use_cookies')) {
+                $params = session_get_cookie_params();
+                @setcookie(session_name(), '', time() - 42000, $params['path'] ?? '/', $params['domain'] ?? '', (bool)($params['secure'] ?? false), (bool)($params['httponly'] ?? true));
+            }
+            @session_destroy();
+        }
+
+        if (!headers_sent()) {
+            http_response_code(403);
+            header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+            header('Pragma: no-cache');
+            header('X-Robots-Tag: noindex, nofollow');
+        }
+
+        $isApi = (strpos((string)($_SERVER['SCRIPT_NAME'] ?? ''), '/api/') !== false)
+            || (basename((string)($_SERVER['SCRIPT_NAME'] ?? '')) === 'device-gate.php')
+            || (stripos((string)($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json') !== false);
+
+        if ($isApi) {
+            if (!headers_sent()) {
+                header('Content-Type: application/json; charset=utf-8');
+            }
+            echo json_encode([
+                'status'     => false,
+                'blocked'    => true,
+                'code'       => 'FIREWALL_BLOCKED',
+                'block_type' => (string)($block['block_type'] ?? 'device'),
+                'message'    => 'Connection refused.',
+            ]);
+            exit;
+        }
+
+        // Zero-website-load termination: do NOT load any PayHub website DOM, assets, navigation, or branding.
+        if (!headers_sent()) {
+            header('Content-Type: text/plain; charset=utf-8');
+        }
+        echo "403 Forbidden — Access from this device or network is not permitted.";
+        exit;
     }
 
     /**
@@ -932,28 +1757,51 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             return;
         }
 
-        try {
-            $db = Database::connect();
-            $db->prepare("UPDATE security_blocks SET hit_count = hit_count + 1 WHERE id = ?")->execute([(int)$block['id']]);
-        } catch (\Throwable $e) {}
+        payhub_terminate_blocked_request($block);
+    }
 
-        $isApi = (strpos((string)($_SERVER['SCRIPT_NAME'] ?? ''), '/api/') !== false)
-            || (stripos((string)($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json') !== false);
-
-        http_response_code(403);
-        if ($isApi) {
-            header('Content-Type: application/json');
-            echo json_encode([
-                'status' => false,
-                'code' => 'FIREWALL_BLOCKED',
-                'message' => 'Access blocked by PayHub Automated Security Firewall (Block #' . (int)$block['id'] . '). Contact administrator.',
-            ]);
-            exit;
+    /**
+     * Renders an ultra-fast pre-paint `<head>` hardware device guard on browser pages.
+     *
+     * How it prevents the website from loading even in Incognito or after clearing cookies:
+     *  1. If the browser already sent `__ph_hw` AND the session already passed verification for that signature,
+     *     `payhub_enforce_firewall()` already verified it in PHP with 0ms client cloak overhead.
+     *  2. On a fresh browser visit / Incognito tab where `__ph_hw` is not yet verified in session, `<head>` cloaks
+     *     rendering (`visibility:hidden;opacity:0`), computes the deterministic hardware signature (WebGL GPU,
+     *     Canvas 2D subpixel geometry, CPU cores, RAM, physical screen traits, timezone, touch hardware) +
+     *     persistent storage token, and checks `device-gate.php` BEFORE first paint:
+     *     - If blocked: immediately aborts page load (`window.stop()`) and replaces the entire document with a bare
+     *       `403 Forbidden` plain screen so the website NEVER renders a single pixel.
+     *     - If allowed: reveals `<html>` immediately and caches verification in session so subsequent pages render in 0ms.
+     */
+    function payhub_render_head_device_guard(): string {
+        if (PHP_SAPI === 'cli' || !function_exists('isInstalled') || !isInstalled()) {
+            return '';
         }
+        $curHw = preg_replace('/[^a-f0-9]/', '', strtolower((string)($_COOKIE['__ph_hw'] ?? '')));
+        if ($curHw !== '' && strlen($curHw) >= 32 && isset($_SESSION['__ph_hw_verified']) && $_SESSION['__ph_hw_verified'] === $curHw) {
+            return '';
+        }
+        $gateUrl = (defined('BASE_URL') ? BASE_URL : '/') . 'device-gate.php';
+        $gateJson = json_encode($gateUrl, JSON_UNESCAPED_SLASHES);
 
-        $blockId = (int)$block['id'];
-        $blockType = htmlspecialchars(strtoupper((string)$block['block_type']), ENT_QUOTES, 'UTF-8');
-        echo "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Access Blocked - Security Firewall</title><style>body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f172a;color:#f8fafc;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px}.card{max-width:500px;background:#1e293b;border:1px solid #334155;border-radius:24px;padding:36px;text-align:center;box-shadow:0 25px 50px -12px rgba(0,0,0,.5)}.badge{display:inline-block;padding:6px 14px;border-radius:999px;background:rgba(244,63,94,.15);color:#fb7185;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin-bottom:16px}h1{margin:0 0 12px;font-size:24px}p{color:#94a3b8;font-size:14px;line-height:1.6;margin:0 0 20px}.ref{background:#0f172a;border:1px solid #334155;border-radius:12px;padding:12px;font-family:monospace;font-size:12px;color:#cbd5e1}</style></head><body><div class='card'><div class='badge'>Automated Security Firewall</div><h1>Access Restricted</h1><p>This network, IP pool, or computer system has been automatically blocked due to suspicious security activity.</p><div class='ref'>Firewall Reference: FW-{$blockId} ({$blockType})</div></div></body></html>";
-        exit;
+        return '<style id="ph-dev-cloak">html{visibility:hidden!important;opacity:0!important}</style>'
+            . '<noscript><style>#ph-dev-cloak{visibility:visible!important;opacity:1!important}</style></noscript>'
+            . '<script>(function(){'
+            . 'var revealed=false,gateUrl=' . $gateJson . ';'
+            . 'function reveal(){if(revealed)return;revealed=true;var s=document.getElementById("ph-dev-cloak");if(s&&s.parentNode)s.parentNode.removeChild(s);}'
+            . 'function abortBlocked(){revealed=true;try{window.stop();}catch(e){}try{document.documentElement.innerHTML="<head><meta charset=\"UTF-8\"><title>403 Forbidden</title></head><body style=\"margin:0;padding:24px;background:#0b0f19;color:#94a3b8;font-family:monospace;font-size:13px\">403 Forbidden — Access from this device or network is not permitted.</body>";document.documentElement.style.cssText="visibility:visible!important;opacity:1!important";}catch(e){}}'
+            . 'var failOpenTimer=setTimeout(reveal,900);'
+            . 'function sha256Fallback(str){var h1=0xdeadbeef^str.length,h2=0x41c6ce57^str.length;for(var i=0;i<str.length;i++){var ch=str.charCodeAt(i);h1=Math.imul(h1^ch,2654435761);h2=Math.imul(h2^ch,1597334677);}h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);var p1=(h1>>>0).toString(16).padStart(8,"0"),p2=(h2>>>0).toString(16).padStart(8,"0");return (p1+p2+p1+p2).slice(0,32);}'
+            . 'function collectTraits(){var t=[];try{var s=window.screen||{};t.push([s.width||0,s.height||0,s.colorDepth||0,window.devicePixelRatio||1].join("x"));t.push(Intl.DateTimeFormat().resolvedOptions().timeZone||"");t.push(String(navigator.hardwareConcurrency||0));t.push(String(navigator.deviceMemory||0));t.push(String(navigator.platform||""));t.push(String(navigator.maxTouchPoints||0));var c=document.createElement("canvas");var gl=c.getContext("webgl")||c.getContext("experimental-webgl");if(gl){var dbg=gl.getExtension("WEBGL_debug_renderer_info");t.push(dbg?String(gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL)||"")+"~"+String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)||""):String(gl.getParameter(gl.RENDERER)||""));}var c2=document.createElement("canvas");c2.width=120;c2.height=28;var ctx=c2.getContext("2d");if(ctx){ctx.textBaseline="top";ctx.font="13px Arial";ctx.fillStyle="#f60";ctx.fillRect(10,1,42,18);ctx.fillStyle="#069";ctx.fillText("PH-Dev-v2",2,4);t.push(c2.toDataURL().slice(-48));}}catch(e){}return t.join("|");}'
+            . 'function getLsTok(){var k="__ph_ls_id",v="";try{v=localStorage.getItem(k)||"";}catch(e){}if(!/^[a-f0-9]{32}$/.test(v)){var arr=new Uint8Array(16);if(window.crypto&&crypto.getRandomValues){crypto.getRandomValues(arr);v=Array.from(arr).map(function(b){return b.toString(16).padStart(2,"0");}).join("");}else{v=sha256Fallback(String(Math.random())+String(Date.now()));}try{localStorage.setItem(k,v);}catch(e){}}return v;}'
+            . 'function setCk(n,v){var sec=location.protocol==="https:"?"; Secure":"";document.cookie=n+"="+v+"; Max-Age=31536000; Path=/; SameSite=Lax"+sec;}'
+            . 'var raw=collectTraits(),ls=getLsTok();'
+            . 'var p=(window.crypto&&crypto.subtle&&window.TextEncoder)?crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw)).then(function(buf){return Array.from(new Uint8Array(buf)).map(function(b){return b.toString(16).padStart(2,"0");}).join("").slice(0,48);}):Promise.resolve(sha256Fallback(raw));'
+            . 'p.then(function(hw){window.__phHwSig=hw;setCk("__ph_hw",hw);setCk("__ph_ls",ls);return fetch(gateUrl,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json","Accept":"application/json","X-Payhub-Device":hw,"X-Payhub-Ls":ls},body:JSON.stringify({hw:hw,ls:ls})});})'
+            . '.then(function(r){clearTimeout(failOpenTimer);if(r.status===403){abortBlocked();return null;}return r.json().catch(function(){return null;});})'
+            . '.then(function(d){if(d&&d.blocked){abortBlocked();}else{reveal();}})'
+            . '.catch(function(){clearTimeout(failOpenTimer);reveal();});'
+            . '})();</script>';
     }
 }

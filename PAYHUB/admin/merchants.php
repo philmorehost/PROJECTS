@@ -35,53 +35,133 @@ $user = getAuthUser(true);
 $pageTitle = 'Merchant Directory - Admin Hub';
 
 $db = Database::connect();
+payhub_ensure_firewall_tables();
 $error_msg = '';
 
-// Handle Actions (ALL require valid CSRF token)
+/**
+ * Parses single `merchant_id` or multi-select `merchant_ids` into a clean deduplicated list of positive merchant IDs.
+ *
+ * @return int[]
+ */
+$parseSelectedMerchantIds = static function (array $postData): array {
+    $ids = [];
+    if (isset($postData['merchant_ids'])) {
+        $rawList = $postData['merchant_ids'];
+        if (is_array($rawList)) {
+            foreach ($rawList as $item) {
+                $v = (int)$item;
+                if ($v > 0) {
+                    $ids[] = $v;
+                }
+            }
+        } elseif (is_string($rawList) && trim($rawList) !== '') {
+            foreach (preg_split('/[\s,]+/', trim($rawList)) ?: [] as $part) {
+                $v = (int)$part;
+                if ($v > 0) {
+                    $ids[] = $v;
+                }
+            }
+        }
+    }
+    if (!empty($postData['merchant_id'])) {
+        $single = (int)$postData['merchant_id'];
+        if ($single > 0) {
+            $ids[] = $single;
+        }
+    }
+    return array_values(array_unique($ids));
+};
+
+/**
+ * Formats a concise human-readable summary of applied Domain / Device / IP blocks after deletion.
+ */
+$formatBanSummarySuffix = static function (array $banResult): string {
+    $parts = [];
+    if (!empty($banResult['domains_blocked'])) {
+        $parts[] = count($banResult['domains_blocked']) . ' domain(s) blocked (' . implode(', ', array_slice($banResult['domains_blocked'], 0, 4)) . ')';
+    }
+    if (!empty($banResult['devices_blocked'])) {
+        $parts[] = (int)$banResult['devices_blocked'] . ' device vector(s) blocked';
+    }
+    if (!empty($banResult['ips_blocked'])) {
+        $parts[] = count($banResult['ips_blocked']) . ' IP(s) blocked';
+    }
+    if (!empty($banResult['skipped_notes'])) {
+        $parts[] = implode(' ', $banResult['skipped_notes']);
+    }
+    return !empty($parts) ? (' Security blocks applied: ' . implode('; ', $parts) . '.') : '';
+};
+
+// Handle Actions (ALL require valid CSRF token + universal portal PIN & 2FA step-up)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     try {
         if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
             $error_msg = "Invalid security token. Please refresh the page and try again.";
         } else {
+            $actionName = (string)$_POST['action'];
             $merchantId = (int)($_POST['merchant_id'] ?? 0);
 
-            if ($_POST['action'] === 'verify_merchant') {
+            // Explicit server-side Admin PIN + 2FA step-up defense-in-depth on destructive delete & domain-block mutations
+            $destructiveActions = [
+                'soft_delete',
+                'bulk_soft_delete',
+                'permanent_delete',
+                'bulk_permanent_delete',
+                'restore_merchant',
+                'bulk_restore_merchants',
+                'block_registration_domain',
+                'unblock_registration_domain',
+            ];
+            $stepupPassed = true;
+            if (in_array($actionName, $destructiveActions, true)) {
+                $stepPin = trim((string)($_POST['stepup_pin'] ?? ($_POST['security_pin'] ?? '')));
+                $stepCode = trim((string)($_POST['stepup_code'] ?? ($_POST['totp_code'] ?? ($_POST['auth_code'] ?? ($_POST['otp_code'] ?? '')))));
+                $stepVerdict = verify_admin_stepup($user, $stepPin, $stepCode);
+                if (!$stepVerdict['ok']) {
+                    $stepupPassed = false;
+                    $error_msg = $stepVerdict['error'];
+                }
+            }
+
+            if (!$stepupPassed) {
+                // Error already populated above
+            } elseif ($actionName === 'verify_merchant') {
                 $status = (int)($_POST['status'] ?? 0);
                 $stmt = $db->prepare("UPDATE users SET is_kyc_verified = ? WHERE id = ? AND role = 'merchant'");
                 $stmt->execute([$status, $merchantId]);
                 log_security_event('merchant_kyc_updated', "Admin updated is_kyc_verified={$status} for merchant #{$merchantId}", 'info', (int)$user['id']);
                 $success_msg = "Merchant verification status updated.";
-            } elseif ($_POST['action'] === 'suspend_merchant') {
+            } elseif ($actionName === 'suspend_merchant') {
                 $status = (int)($_POST['status'] ?? 0) === 1 ? 1 : 0;
                 $stmt = $db->prepare("UPDATE users SET is_suspended = ? WHERE id = ? AND role = 'merchant'");
                 $stmt->execute([$status, $merchantId]);
                 log_security_event('merchant_suspension_updated', "Admin set is_suspended={$status} for merchant #{$merchantId}", 'warning', (int)$user['id']);
                 $success_msg = $status ? "Merchant account suspended and sessions revoked." : "Merchant account reactivated.";
-            } elseif ($_POST['action'] === 'toggle_api_access') {
+            } elseif ($actionName === 'toggle_api_access') {
                 $status = (int)($_POST['status'] ?? 0) === 1 ? 1 : 0;
                 $stmt = $db->prepare("UPDATE users SET api_access_enabled = ? WHERE id = ? AND role = 'merchant'");
                 $stmt->execute([$status, $merchantId]);
                 log_security_event('merchant_api_toggled', "Admin set api_access_enabled={$status} for merchant #{$merchantId}", 'warning', (int)$user['id']);
                 $success_msg = $status ? "Merchant API access enabled." : "Merchant API access turned OFF.";
-            } elseif ($_POST['action'] === 'toggle_payout_api') {
+            } elseif ($actionName === 'toggle_payout_api') {
                 $status = (int)($_POST['status'] ?? 0) === 1 ? 1 : 0;
                 $stmt = $db->prepare("UPDATE users SET payout_api_enabled = ? WHERE id = ? AND role = 'merchant'");
                 $stmt->execute([$status, $merchantId]);
                 log_security_event('merchant_payout_api_toggled', "Admin set payout_api_enabled={$status} for merchant #{$merchantId}", 'warning', (int)$user['id']);
                 $success_msg = $status ? "Payout via API enabled for merchant." : "Payout via API disabled for merchant (payment collection API unaffected).";
-            } elseif ($_POST['action'] === 'toggle_force_security_setup') {
+            } elseif ($actionName === 'toggle_force_security_setup') {
                 $status = (int)($_POST['status'] ?? 0) === 1 ? 1 : 0;
                 $stmt = $db->prepare("UPDATE users SET force_security_setup = ? WHERE id = ? AND role = 'merchant'");
                 $stmt->execute([$status, $merchantId]);
                 log_security_event('merchant_force_security_toggled', "Admin set force_security_setup={$status} for merchant #{$merchantId}", 'info', (int)$user['id']);
                 $success_msg = $status ? "Mandatory Security PIN + 2FA setup enforced for merchant." : "Per-merchant mandatory security setup flag cleared.";
-            } elseif ($_POST['action'] === 'update_fees') {
+            } elseif ($actionName === 'update_fees') {
                 $percent = $_POST['fee_percentage'] === '' ? null : (float)$_POST['fee_percentage'];
                 $flat = $_POST['fee_flat'] === '' ? null : (float)$_POST['fee_flat'];
                 $stmt = $db->prepare("UPDATE users SET fee_percentage = ?, fee_flat = ? WHERE id = ? AND role = 'merchant'");
                 $stmt->execute([$percent, $flat, $merchantId]);
                 $success_msg = "Merchant custom fees updated.";
-            } elseif ($_POST['action'] === 'update_details') {
+            } elseif ($actionName === 'update_details') {
                 $biz_name = sanitize($_POST['business_name'] ?? '');
                 $email = trim((string)($_POST['email'] ?? ''));
                 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -91,13 +171,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     $stmt->execute([$biz_name, $email, $merchantId]);
                     $success_msg = "Merchant details updated.";
                 }
-            } elseif ($_POST['action'] === 'toggle_payout_review') {
+            } elseif ($actionName === 'toggle_payout_review') {
                 $status = (int)($_POST['status'] ?? 1) === 1 ? 1 : 0;
                 $stmt = $db->prepare("UPDATE users SET require_payout_review = ? WHERE id = ? AND role = 'merchant'");
                 $stmt->execute([$status, $merchantId]);
                 log_security_event('merchant_payout_review_toggled', "Admin set require_payout_review={$status} for merchant #{$merchantId}", 'warning', (int)$user['id']);
                 $success_msg = "Payout review status updated for merchant.";
-            } elseif ($_POST['action'] === 'approve_payout_switch') {
+            } elseif ($actionName === 'approve_payout_switch') {
                 $stmt = $db->prepare("SELECT pending_payout_method, email, business_name FROM users WHERE id = ? AND role = 'merchant'");
                 $stmt->execute([$merchantId]);
                 $m = $stmt->fetch();
@@ -115,7 +195,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     ");
                     $success_msg = "Payout method switch approved for {$m['business_name']}.";
                 }
-            } elseif ($_POST['action'] === 'reject_payout_switch') {
+            } elseif ($actionName === 'reject_payout_switch') {
                 $stmt = $db->prepare("SELECT payout_method, email, business_name FROM users WHERE id = ? AND role = 'merchant'");
                 $stmt->execute([$merchantId]);
                 $m = $stmt->fetch();
@@ -131,7 +211,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     ");
                     $success_msg = "Payout method switch rejected for {$m['business_name']}.";
                 }
-            } elseif ($_POST['action'] === 'impersonate') {
+            } elseif ($actionName === 'impersonate') {
                 if ($merchantId > 0 && $merchantId !== (int)$user['id']) {
                     $targetStmt = $db->prepare("SELECT * FROM users WHERE id = ? AND role = 'merchant' AND COALESCE(is_deleted, 0) = 0 LIMIT 1");
                     $targetStmt->execute([$merchantId]);
@@ -145,7 +225,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                         redirect('../merchant/dashboard.php');
                     }
                 }
-            } elseif ($_POST['action'] === 'reset_password') {
+            } elseif ($actionName === 'reset_password') {
                 $rawPass = (string)($_POST['password'] ?? '');
                 $pwErr = validate_strong_password($rawPass);
                 if ($pwErr !== null) {
@@ -157,28 +237,178 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     log_security_event('admin_reset_merchant_password', "Admin reset password for merchant #{$merchantId}", 'warning', (int)$user['id']);
                     $success_msg = "Merchant password has been reset and active sessions invalidated.";
                 }
-            } elseif ($_POST['action'] === 'soft_delete') {
-                $stmt = $db->prepare("UPDATE users SET is_deleted = 1, api_access_enabled = 0 WHERE id = ? AND role = 'merchant'");
-                $stmt->execute([$merchantId]);
-                log_security_event('merchant_soft_deleted', "Admin moved merchant #{$merchantId} to deleted list.", 'warning', (int)$user['id']);
-                $success_msg = "Merchant account moved to deleted list and API access disabled.";
-            } elseif ($_POST['action'] === 'restore_merchant') {
-                $stmt = $db->prepare("UPDATE users SET is_deleted = 0 WHERE id = ? AND role = 'merchant'");
-                $stmt->execute([$merchantId]);
-                $success_msg = "Merchant account restored.";
-            } elseif ($_POST['action'] === 'permanent_delete') {
-                $db->beginTransaction();
-                try {
-                    $db->prepare("DELETE FROM virtual_accounts WHERE user_id = ?")->execute([$merchantId]);
-                    $db->prepare("DELETE FROM transactions WHERE user_id = ?")->execute([$merchantId]);
-                    $db->prepare("DELETE FROM users WHERE id = ? AND role = 'merchant'")->execute([$merchantId]);
-                    $db->commit();
-                    log_security_event('merchant_permanently_deleted', "Admin permanently deleted merchant #{$merchantId}", 'critical', (int)$user['id']);
-                    $success_msg = "Merchant and all associated data permanently deleted.";
-                } catch (Exception $e) {
-                    $db->rollBack();
-                    error_log('[PayHub Permanent Delete] ' . $e->getMessage());
-                    $error_msg = "Delete failed. Remove dependent records first.";
+            } elseif ($actionName === 'soft_delete' || $actionName === 'bulk_soft_delete') {
+                $targetIds = $parseSelectedMerchantIds($_POST);
+                $targetIds = array_values(array_filter($targetIds, static function (int $id) use ($user): bool {
+                    return $id > 0 && $id !== (int)$user['id'];
+                }));
+
+                if (empty($targetIds)) {
+                    $error_msg = "Select at least one merchant account to delete.";
+                } else {
+                    $ph = implode(',', array_fill(0, count($targetIds), '?'));
+                    $selStmt = $db->prepare("SELECT * FROM users WHERE id IN ({$ph}) AND role = 'merchant'");
+                    $selStmt->execute($targetIds);
+                    $targetRows = $selStmt->fetchAll(PDO::FETCH_ASSOC);
+
+                    if (empty($targetRows)) {
+                        $error_msg = "No matching merchant accounts found.";
+                    } else {
+                        $verifiedIds = array_map(static function (array $r): int {
+                            return (int)$r['id'];
+                        }, $targetRows);
+                        $vPh = implode(',', array_fill(0, count($verifiedIds), '?'));
+
+                        // Apply optional Domain / Device / IP blocks BEFORE completing soft delete
+                        $banResult = payhub_apply_merchant_delete_blocks($targetRows, [
+                            'block_domain'         => !empty($_POST['block_domain']),
+                            'allow_public_domains' => !empty($_POST['allow_public_domains']),
+                            'extra_domains'        => (string)($_POST['extra_domains'] ?? ''),
+                            'block_device'         => !empty($_POST['block_device']),
+                            'block_ip'             => !empty($_POST['block_ip']),
+                            'reason'               => trim((string)($_POST['ban_reason'] ?? '')),
+                        ], (int)$user['id']);
+
+                        $upd = $db->prepare("UPDATE users SET is_deleted = 1, is_suspended = 1, api_access_enabled = 0, payout_api_enabled = 0 WHERE id IN ({$vPh}) AND role = 'merchant'");
+                        $upd->execute($verifiedIds);
+                        $affected = count($verifiedIds);
+
+                        $banSuffix = $formatBanSummarySuffix($banResult);
+                        log_security_event(
+                            $affected > 1 ? 'merchants_bulk_soft_deleted' : 'merchant_soft_deleted',
+                            "Admin soft-deleted {$affected} merchant account(s) [" . implode(',', $verifiedIds) . "].{$banSuffix}",
+                            'warning',
+                            (int)$user['id']
+                        );
+                        $success_msg = "{$affected} merchant account(s) moved to the deleted list and API access disabled.{$banSuffix}";
+                    }
+                }
+            } elseif ($actionName === 'restore_merchant' || $actionName === 'bulk_restore_merchants') {
+                $targetIds = $parseSelectedMerchantIds($_POST);
+                if (empty($targetIds)) {
+                    $error_msg = "Select at least one deleted merchant account to restore.";
+                } else {
+                    $ph = implode(',', array_fill(0, count($targetIds), '?'));
+                    $stmt = $db->prepare("UPDATE users SET is_deleted = 0, is_suspended = 0 WHERE id IN ({$ph}) AND role = 'merchant'");
+                    $stmt->execute($targetIds);
+                    $restoredCount = $stmt->rowCount();
+                    log_security_event(
+                        $restoredCount > 1 ? 'merchants_bulk_restored' : 'merchant_restored',
+                        "Admin restored {$restoredCount} merchant account(s) [" . implode(',', $targetIds) . "].",
+                        'info',
+                        (int)$user['id']
+                    );
+                    $success_msg = "{$restoredCount} merchant account(s) restored.";
+                }
+            } elseif ($actionName === 'permanent_delete' || $actionName === 'bulk_permanent_delete') {
+                $targetIds = $parseSelectedMerchantIds($_POST);
+                $targetIds = array_values(array_filter($targetIds, static function (int $id) use ($user): bool {
+                    return $id > 0 && $id !== (int)$user['id'];
+                }));
+
+                if (empty($targetIds)) {
+                    $error_msg = "Select at least one merchant account to permanently delete.";
+                } elseif (isset($_POST['from_delete_modal']) && empty($_POST['confirm_irreversible'])) {
+                    $error_msg = "Please confirm irreversible permanent deletion before continuing.";
+                } else {
+                    $ph = implode(',', array_fill(0, count($targetIds), '?'));
+                    $selStmt = $db->prepare("SELECT * FROM users WHERE id IN ({$ph}) AND role = 'merchant'");
+                    $selStmt->execute($targetIds);
+                    $targetRows = $selStmt->fetchAll(PDO::FETCH_ASSOC);
+
+                    if (empty($targetRows)) {
+                        $error_msg = "No matching merchant accounts found for permanent deletion.";
+                    } else {
+                        // Collect & apply optional Domain / Device / IP blocks BEFORE purging security_user_devices rows
+                        $banResult = payhub_apply_merchant_delete_blocks($targetRows, [
+                            'block_domain'         => !empty($_POST['block_domain']),
+                            'allow_public_domains' => !empty($_POST['allow_public_domains']),
+                            'extra_domains'        => (string)($_POST['extra_domains'] ?? ''),
+                            'block_device'         => !empty($_POST['block_device']),
+                            'block_ip'             => !empty($_POST['block_ip']),
+                            'reason'               => trim((string)($_POST['ban_reason'] ?? '')),
+                        ], (int)$user['id']);
+
+                        $purgedIds = [];
+                        $failedIds = [];
+                        foreach ($targetRows as $mRow) {
+                            $mId = (int)$mRow['id'];
+                            try {
+                                if (payhub_permanently_delete_merchant($db, $mId)) {
+                                    $purgedIds[] = $mId;
+                                } else {
+                                    $failedIds[] = $mId;
+                                }
+                            } catch (\Throwable $delErr) {
+                                error_log("[PayHub Permanent Delete #{$mId}] " . $delErr->getMessage());
+                                $failedIds[] = $mId;
+                            }
+                        }
+
+                        $banSuffix = $formatBanSummarySuffix($banResult);
+                        if (!empty($purgedIds)) {
+                            $purgedCount = count($purgedIds);
+                            log_security_event(
+                                'merchant_permanently_deleted',
+                                "Admin permanently purged {$purgedCount} merchant account(s) [" . implode(',', $purgedIds) . "].{$banSuffix}",
+                                'critical',
+                                (int)$user['id']
+                            );
+                            $success_msg = "{$purgedCount} merchant account(s) and associated data permanently deleted.{$banSuffix}";
+                            if (!empty($failedIds)) {
+                                $error_msg = count($failedIds) . " account(s) could not be purged (#" . implode(', #', $failedIds) . ").";
+                            }
+                        } else {
+                            $error_msg = "Permanent delete could not remove the selected account(s).{$banSuffix}";
+                        }
+                    }
+                }
+            } elseif ($actionName === 'block_registration_domain') {
+                $rawDomainsInput = trim((string)($_POST['domain_input'] ?? ''));
+                $reasonInput = trim((string)($_POST['domain_reason'] ?? ''));
+                $allowPub = !empty($_POST['allow_public_provider']);
+
+                if ($rawDomainsInput === '') {
+                    $error_msg = "Enter one or more domain names to block from new registrations.";
+                } else {
+                    $entries = array_values(array_filter(preg_split('/[\s,;]+/', $rawDomainsInput) ?: []));
+                    $blockedOk = [];
+                    $errorsOut = [];
+                    foreach ($entries as $entry) {
+                        $res = payhub_block_registration_domain($entry, $reasonInput, (int)$user['id'], 'manual', $allowPub);
+                        if ($res['ok'] && !empty($res['domain'])) {
+                            $blockedOk[] = $res['domain'];
+                        } else {
+                            $errorsOut[] = $res['message'];
+                        }
+                    }
+                    $blockedOk = array_values(array_unique($blockedOk));
+                    if (!empty($blockedOk)) {
+                        log_security_event(
+                            'domain_registration_blocked',
+                            "Admin blocked new merchant registrations from domain(s): " . implode(', ', $blockedOk),
+                            'warning',
+                            (int)$user['id']
+                        );
+                        $success_msg = "Blocked new registrations from: @" . implode(', @', $blockedOk) . " (including all subdomains).";
+                    }
+                    if (!empty($errorsOut)) {
+                        $error_msg = implode(' ', array_values(array_unique($errorsOut)));
+                    }
+                }
+            } elseif ($actionName === 'unblock_registration_domain') {
+                $domId = (int)($_POST['domain_id'] ?? 0);
+                $removed = $domId > 0 ? payhub_unblock_registration_domain($domId, (int)$user['id']) : null;
+                if ($removed) {
+                    log_security_event(
+                        'domain_registration_unblocked',
+                        "Admin unblocked registration domain @{$removed['domain']}",
+                        'info',
+                        (int)$user['id']
+                    );
+                    $success_msg = "Registration domain @{$removed['domain']} has been unblocked.";
+                } else {
+                    $error_msg = "Blocked domain record not found.";
                 }
             }
         }
@@ -217,9 +447,28 @@ try {
     }
 }
 
+// Precollect non-sensitive domain / IP / device counts per merchant for the Delete & Anti-Abuse Modal
+$banSummaryMap = [];
+try {
+    $collected = payhub_collect_merchants_ban_targets($rawMerchants);
+    $banSummaryMap = $collected['per_merchant'] ?? [];
+} catch (\Throwable $e) {
+    $banSummaryMap = [];
+}
+
+// Fetch active blocked registration domains for standalone management modal
+$blockedDomainsRows = [];
+try {
+    $bdStmt = $db->query("SELECT id, domain, reason, source, hit_count, created_at, updated_at FROM security_blocked_domains WHERE is_active = 1 ORDER BY updated_at DESC");
+    $blockedDomainsRows = $bdStmt ? $bdStmt->fetchAll(PDO::FETCH_ASSOC) : [];
+} catch (\Throwable $e) {
+    $blockedDomainsRows = [];
+}
+
 // Project ONLY safe non-sensitive display fields for instant client-side search & responsive pagination
 $merchantDirectoryPayload = [];
 foreach ($rawMerchants as $row) {
+    $mId = (int)$row['id'];
     $kycVal = (int)($row['is_kyc_verified'] ?? 0);
     $kycLabel = $kycVal === 1 ? 'Verified' : ($kycVal === 2 ? 'Submitted' : 'Pending');
     $suspended = ((int)($row['is_suspended'] ?? 0) === 1);
@@ -238,9 +487,16 @@ foreach ($rawMerchants as $row) {
     $countryStr = (string)($row['country'] ?? '');
     $rcNum = (string)($row['rc_number'] ?? ($row['registration_number'] ?? ($row['bn_number'] ?? '')));
 
+    $mBan = $banSummaryMap[$mId] ?? [
+        'custom_domains' => [],
+        'public_domains' => [],
+        'ips'            => [],
+        'devices'        => [],
+    ];
+
     $searchBlob = strtolower(implode(' ', [
-        '#' . (int)$row['id'],
-        (string)(int)$row['id'],
+        '#' . $mId,
+        (string)$mId,
         $bizName,
         $emailStr,
         $parentName,
@@ -250,11 +506,12 @@ foreach ($rawMerchants as $row) {
         $phoneStr,
         $countryStr,
         $rcNum,
+        implode(' ', $mBan['ips']),
     ]));
 
     $merchantDirectoryPayload[] = [
-        'id'                    => (int)$row['id'],
-        'business_name'         => $bizName !== '' ? $bizName : ('Merchant #' . (int)$row['id']),
+        'id'                    => $mId,
+        'business_name'         => $bizName !== '' ? $bizName : ('Merchant #' . $mId),
         'email'                 => $emailStr,
         'parent_id'             => $parentId,
         'parent_name'           => $parentName,
@@ -270,6 +527,11 @@ foreach ($rawMerchants as $row) {
         'fee_flat'              => $feeFlat,
         'payout_method_status'  => (string)($row['payout_method_status'] ?? 'active'),
         'pending_payout_method' => ucfirst((string)($row['pending_payout_method'] ?? 'manual')),
+        'custom_domains'        => array_values($mBan['custom_domains']),
+        'public_domains'        => array_values($mBan['public_domains']),
+        'ip_count'              => count($mBan['ips']),
+        'ips_preview'           => array_slice($mBan['ips'], 0, 5),
+        'device_count'          => count($mBan['devices']),
         'search_blob'           => $searchBlob,
     ];
 }
@@ -295,7 +557,7 @@ include '../includes/dashboard-head.php';
                     </div>
                 <?php endif; ?>
 
-                <!-- Header & Instant Tabs -->
+                <!-- Header & Instant Tabs + Domain Blocklist Manager Button -->
                 <div class="mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>
                         <h1 class="text-2xl sm:text-3xl font-bold text-slate-900">Merchant Directory</h1>
@@ -326,13 +588,22 @@ include '../includes/dashboard-head.php';
                             </button>
                         </div>
                     </div>
-                    <div x-show="currentTab === 'active'" class="text-xs text-slate-500 bg-slate-100 px-3.5 py-1.5 rounded-full font-medium self-start md:self-auto">
-                        Empty fee fields revert to Global Platform Fees
+                    <div class="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
+                        <button type="button"
+                                @click="showDomainModal = true"
+                                class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-all shadow-sm">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>
+                            <span>Blocked Domains</span>
+                            <span class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-white/15 text-white"><?php echo count($blockedDomainsRows); ?></span>
+                        </button>
+                        <div x-show="currentTab === 'active'" class="text-xs text-slate-500 bg-slate-100 px-3.5 py-2 rounded-xl font-medium">
+                            Empty fee fields revert to Global Platform Fees
+                        </div>
                     </div>
                 </div>
 
                 <!-- Automated Instant Search & Filter Bar (Zero Page Reload) -->
-                <div class="mb-5 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                <div class="mb-4 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
                     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(260px,1fr)_165px_165px_135px] gap-3 items-center">
                         <div class="relative sm:col-span-2 lg:col-span-1">
                             <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
@@ -342,7 +613,7 @@ include '../includes/dashboard-head.php';
                                    @input="onFilterChange()"
                                    @keydown.escape="searchQuery = ''; onFilterChange()"
                                    aria-label="Search merchants automatically"
-                                   placeholder="Type to search business name, email, #ID, parent, phone..."
+                                   placeholder="Type to search business name, email, #ID, parent, phone, IP..."
                                    class="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 outline-none transition-all">
                             <button type="button"
                                     x-show="searchQuery !== ''"
@@ -379,6 +650,66 @@ include '../includes/dashboard-head.php';
                     </div>
                 </div>
 
+                <!-- Multi-Select Bulk Action Command Bar -->
+                <div x-show="selectedIds.length > 0"
+                     x-cloak
+                     x-transition
+                     class="mb-5 p-4 rounded-2xl bg-slate-900 text-white shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-3">
+                        <span class="px-3 py-1 rounded-full bg-indigo-500/25 border border-indigo-400/30 text-indigo-200 text-xs font-extrabold"
+                              x-text="selectedIds.length + ' merchant(s) selected'"></span>
+                        <button type="button"
+                                x-show="filteredMerchants.length > selectedIds.length"
+                                @click="selectAllFiltered()"
+                                class="text-xs font-bold text-indigo-300 hover:text-white underline"
+                                x-text="'Select all ' + filteredMerchants.length + ' matching'"></button>
+                        <button type="button"
+                                @click="clearSelection()"
+                                class="text-xs font-bold text-slate-400 hover:text-white">
+                            Clear selection
+                        </button>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <template x-if="currentTab !== 'deleted'">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button type="button"
+                                        @click="openDeleteModal('soft', selectedIds)"
+                                        class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold transition-colors inline-flex items-center gap-1.5">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                                    <span x-text="'Delete Selected (' + selectedIds.length + ')'"></span>
+                                </button>
+                                <button type="button"
+                                        @click="openDeleteModal('permanent', selectedIds)"
+                                        class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold transition-colors inline-flex items-center gap-1.5">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                                    <span x-text="'Delete Permanently (' + selectedIds.length + ')'"></span>
+                                </button>
+                            </div>
+                        </template>
+
+                        <template x-if="currentTab === 'deleted'">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <form method="POST" class="inline">
+                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfVal, ENT_QUOTES, 'UTF-8'); ?>">
+                                    <input type="hidden" name="action" value="bulk_restore_merchants">
+                                    <input type="hidden" name="merchant_ids" :value="selectedIds.join(',')">
+                                    <button type="submit"
+                                            class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors">
+                                        <span x-text="'Restore Selected (' + selectedIds.length + ')'"></span>
+                                    </button>
+                                </form>
+                                <button type="button"
+                                        @click="openDeleteModal('permanent', selectedIds)"
+                                        class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold transition-colors inline-flex items-center gap-1.5">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                                    <span x-text="'Permanently Delete Selected (' + selectedIds.length + ')'"></span>
+                                </button>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
                 <!-- Directory Card (Desktop Table + Mobile Responsive Cards + Responsive Pagination) -->
                 <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
 
@@ -404,7 +735,14 @@ include '../includes/dashboard-head.php';
                         <table class="w-full text-left">
                             <thead>
                                 <tr class="bg-slate-50/70 border-b border-slate-100">
-                                    <th class="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Business Name</th>
+                                    <th class="pl-5 pr-2 py-4 w-10">
+                                        <input type="checkbox"
+                                               aria-label="Select all merchants on this page"
+                                               :checked="areAllPageSelected"
+                                               @change="toggleSelectPage($event.target.checked)"
+                                               class="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer">
+                                    </th>
+                                    <th class="px-4 py-4 text-xs font-bold text-slate-500 uppercase">Business Name</th>
                                     <th class="hidden lg:table-cell px-5 py-4 text-xs font-bold text-slate-500 uppercase">Type</th>
                                     <th class="hidden xl:table-cell px-5 py-4 text-xs font-bold text-slate-500 uppercase">Joined On</th>
                                     <th class="px-5 py-4 text-xs font-bold text-slate-500 uppercase">KYC Status</th>
@@ -417,8 +755,16 @@ include '../includes/dashboard-head.php';
                             </thead>
                             <tbody class="divide-y divide-slate-100">
                                 <template x-for="m in paginatedMerchants" :key="'row-' + m.id">
-                                    <tr class="hover:bg-slate-50/50 transition-colors">
-                                        <td class="px-6 py-4">
+                                    <tr class="hover:bg-slate-50/50 transition-colors"
+                                        :class="isSelected(m.id) ? 'bg-indigo-50/50' : ''">
+                                        <td class="pl-5 pr-2 py-4 align-middle">
+                                            <input type="checkbox"
+                                                   :aria-label="'Select ' + m.business_name"
+                                                   :checked="isSelected(m.id)"
+                                                   @change="toggleSelectOne(m.id, $event.target.checked)"
+                                                   class="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer">
+                                        </td>
+                                        <td class="px-4 py-4">
                                             <div class="font-bold text-slate-900" x-text="m.business_name"></div>
                                             <div class="text-xs text-slate-500" x-text="m.email"></div>
                                         </td>
@@ -541,14 +887,12 @@ include '../includes/dashboard-head.php';
                                                         <button type="button" @click="impersonate(m.id)" class="p-2 bg-slate-50 text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 rounded-lg transition-all" title="Login as Merchant">
                                                             <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" x2="3" y1="12" y2="12"/></svg>
                                                         </button>
-                                                        <form method="POST" class="inline" onsubmit="return confirm('Move this merchant to deleted list?');">
-                                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfVal, ENT_QUOTES, 'UTF-8'); ?>">
-                                                            <input type="hidden" name="action" value="soft_delete">
-                                                            <input type="hidden" name="merchant_id" :value="m.id">
-                                                            <button type="submit" class="p-2 bg-slate-50 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-all" title="Delete Account">
-                                                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-                                                            </button>
-                                                        </form>
+                                                        <button type="button"
+                                                                @click="openDeleteModal('soft', [m.id])"
+                                                                class="p-2 bg-slate-50 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-all"
+                                                                title="Delete / Block Domain, Device & IP">
+                                                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                                                        </button>
                                                     </div>
                                                 </template>
 
@@ -560,12 +904,11 @@ include '../includes/dashboard-head.php';
                                                             <input type="hidden" name="merchant_id" :value="m.id">
                                                             <button type="submit" class="text-emerald-600 font-bold text-xs hover:underline">Restore</button>
                                                         </form>
-                                                        <form method="POST" class="inline" onsubmit="return confirm('PERMANENTLY DELETE this merchant and all associated data? This cannot be undone.');">
-                                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfVal, ENT_QUOTES, 'UTF-8'); ?>">
-                                                            <input type="hidden" name="action" value="permanent_delete">
-                                                            <input type="hidden" name="merchant_id" :value="m.id">
-                                                            <button type="submit" class="text-red-600 font-bold text-xs hover:underline">Delete Permanently</button>
-                                                        </form>
+                                                        <button type="button"
+                                                                @click="openDeleteModal('permanent', [m.id])"
+                                                                class="text-red-600 font-bold text-xs hover:underline">
+                                                            Delete Permanently
+                                                        </button>
                                                     </div>
                                                 </template>
                                             </div>
@@ -578,13 +921,30 @@ include '../includes/dashboard-head.php';
 
                     <!-- Mobile Responsive Card List (< md) -->
                     <div class="md:hidden divide-y divide-slate-100" x-show="filteredMerchants.length > 0">
+                        <div class="px-4 py-2.5 bg-slate-50/80 flex items-center justify-between text-xs">
+                            <label class="inline-flex items-center gap-2 font-bold text-slate-600 cursor-pointer">
+                                <input type="checkbox"
+                                       :checked="areAllPageSelected"
+                                       @change="toggleSelectPage($event.target.checked)"
+                                       class="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                                <span>Select page</span>
+                            </label>
+                            <span class="text-slate-400 font-semibold" x-show="selectedIds.length > 0" x-text="selectedIds.length + ' selected'"></span>
+                        </div>
                         <template x-for="m in paginatedMerchants" :key="'card-' + m.id">
-                            <div class="p-4 space-y-3.5">
+                            <div class="p-4 space-y-3.5" :class="isSelected(m.id) ? 'bg-indigo-50/40' : ''">
                                 <div class="flex items-start justify-between gap-3">
-                                    <div class="min-w-0">
-                                        <p class="font-bold text-slate-900 truncate" x-text="m.business_name"></p>
-                                        <p class="text-xs text-slate-500 truncate" x-text="m.email"></p>
-                                        <p class="text-[11px] text-slate-400 mt-0.5" x-text="'#' + m.id + ' · Joined ' + m.created_label"></p>
+                                    <div class="flex items-start gap-3 min-w-0">
+                                        <input type="checkbox"
+                                               :aria-label="'Select ' + m.business_name"
+                                               :checked="isSelected(m.id)"
+                                               @change="toggleSelectOne(m.id, $event.target.checked)"
+                                               class="mt-1 w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 shrink-0">
+                                        <div class="min-w-0">
+                                            <p class="font-bold text-slate-900 truncate" x-text="m.business_name"></p>
+                                            <p class="text-xs text-slate-500 truncate" x-text="m.email"></p>
+                                            <p class="text-[11px] text-slate-400 mt-0.5" x-text="'#' + m.id + ' · Joined ' + m.created_label"></p>
+                                        </div>
                                     </div>
                                     <div class="flex flex-col items-end gap-1 shrink-0">
                                         <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold"
@@ -681,12 +1041,11 @@ include '../includes/dashboard-head.php';
                                                         :class="m.is_suspended ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-600'"
                                                         x-text="m.is_suspended ? 'Unsuspend' : 'Suspend'"></button>
                                             </form>
-                                            <form method="POST" class="inline ml-auto" onsubmit="return confirm('Move this merchant to deleted list?');">
-                                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfVal, ENT_QUOTES, 'UTF-8'); ?>">
-                                                <input type="hidden" name="action" value="soft_delete">
-                                                <input type="hidden" name="merchant_id" :value="m.id">
-                                                <button type="submit" class="px-3 py-1.5 bg-slate-100 text-rose-600 rounded-xl text-xs font-bold">Delete</button>
-                                            </form>
+                                            <button type="button"
+                                                    @click="openDeleteModal('soft', [m.id])"
+                                                    class="ml-auto px-3 py-1.5 bg-slate-100 text-rose-600 rounded-xl text-xs font-bold">
+                                                Delete
+                                            </button>
                                         </div>
                                     </template>
 
@@ -698,12 +1057,11 @@ include '../includes/dashboard-head.php';
                                                 <input type="hidden" name="merchant_id" :value="m.id">
                                                 <button type="submit" class="px-3.5 py-1.5 bg-emerald-50 text-emerald-700 rounded-xl text-xs font-bold">Restore</button>
                                             </form>
-                                            <form method="POST" class="inline" onsubmit="return confirm('PERMANENTLY DELETE this merchant and all associated data? This cannot be undone.');">
-                                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfVal, ENT_QUOTES, 'UTF-8'); ?>">
-                                                <input type="hidden" name="action" value="permanent_delete">
-                                                <input type="hidden" name="merchant_id" :value="m.id">
-                                                <button type="submit" class="px-3.5 py-1.5 bg-rose-50 text-rose-700 rounded-xl text-xs font-bold">Delete Permanently</button>
-                                            </form>
+                                            <button type="button"
+                                                    @click="openDeleteModal('permanent', [m.id])"
+                                                    class="px-3.5 py-1.5 bg-rose-50 text-rose-700 rounded-xl text-xs font-bold">
+                                                Delete Permanently
+                                            </button>
                                         </div>
                                     </template>
                                 </div>
@@ -769,6 +1127,262 @@ include '../includes/dashboard-head.php';
                             </button>
                         </div>
                     </nav>
+                </div>
+            </div>
+        </div>
+
+        <!-- Unified Single & Bulk Merchant Delete + Domain / Device / IP Block Modal -->
+        <div x-show="showDeleteModal" x-cloak class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[105] p-4 overflow-y-auto" @click.self="showDeleteModal = false">
+            <div class="bg-white rounded-3xl w-full max-w-xl overflow-hidden shadow-2xl border border-slate-200 my-auto">
+                <div class="px-6 py-5 border-b border-slate-100 flex justify-between items-center"
+                     :class="deleteMode === 'permanent' ? 'bg-rose-950 text-white' : 'bg-slate-900 text-white'">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl flex items-center justify-center"
+                             :class="deleteMode === 'permanent' ? 'bg-rose-500/20 text-rose-300 border border-rose-400/30' : 'bg-amber-500/20 text-amber-300 border border-amber-400/30'">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-base leading-tight"
+                                x-text="deleteMode === 'permanent' ? ('Permanently Purge ' + deleteTargetMerchants.length + ' Merchant Account(s)') : ('Delete ' + deleteTargetMerchants.length + ' Merchant Account(s)')"></h3>
+                            <p class="text-[11px] text-slate-300">Protected by Admin 4-Digit Security PIN + 2FA Step-Up</p>
+                        </div>
+                    </div>
+                    <button type="button" @click="showDeleteModal = false" class="p-2 text-slate-300 hover:text-white rounded-lg">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                    </button>
+                </div>
+
+                <form method="POST" class="p-6 space-y-5 max-h-[82vh] overflow-y-auto">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfVal, ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="hidden" name="from_delete_modal" value="1">
+                    <input type="hidden" name="action" :value="deleteMode === 'permanent' ? (deleteTargetIds.length > 1 ? 'bulk_permanent_delete' : 'permanent_delete') : (deleteTargetIds.length > 1 ? 'bulk_soft_delete' : 'soft_delete')">
+                    <input type="hidden" name="merchant_ids" :value="deleteTargetIds.join(',')">
+                    <input type="hidden" name="merchant_id" :value="deleteTargetIds.length === 1 ? deleteTargetIds[0] : ''">
+
+                    <!-- Selected Merchant Preview -->
+                    <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="font-bold text-slate-700" x-text="'Target Account(s): ' + deleteTargetMerchants.length"></span>
+                            <div class="inline-flex rounded-lg bg-slate-200/70 p-0.5 text-[11px] font-bold">
+                                <button type="button" @click="deleteMode = 'soft'"
+                                        :class="deleteMode === 'soft' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'"
+                                        class="px-2.5 py-1 rounded-md transition-all">Soft Delete</button>
+                                <button type="button" @click="deleteMode = 'permanent'"
+                                        :class="deleteMode === 'permanent' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-600'"
+                                        class="px-2.5 py-1 rounded-md transition-all">Permanent Purge</button>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                            <template x-for="tm in deleteTargetMerchants" :key="'del-chip-' + tm.id">
+                                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700">
+                                    <span class="font-bold text-slate-900" x-text="tm.business_name"></span>
+                                    <span class="text-slate-400" x-text="'(' + tm.email + ')'"></span>
+                                </span>
+                            </template>
+                        </div>
+                    </div>
+
+                    <!-- Optional Anti-Abuse / Anti-Fraud Block Controls -->
+                    <div class="space-y-3">
+                        <p class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Optional Anti-Fraud Enforcement on Delete</p>
+
+                        <!-- 1. Block Domain Registrations -->
+                        <label class="flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all"
+                               :class="banBlockDomain ? 'bg-indigo-50/60 border-indigo-300' : 'bg-white border-slate-200 hover:bg-slate-50'">
+                            <input type="checkbox" name="block_domain" value="1" x-model="banBlockDomain"
+                                   class="mt-0.5 w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                            <div class="flex-1 text-xs space-y-1">
+                                <div class="font-bold text-slate-900">Block new registrations from merchant domain(s)</div>
+                                <p class="text-slate-500">Prevents future merchant or sub-account signups using the merchant's domain (and subdomains).</p>
+                                <template x-if="deleteTargetSummary.customDomains.length > 0">
+                                    <div class="pt-1 flex flex-wrap gap-1">
+                                        <template x-for="d in deleteTargetSummary.customDomains" :key="'cdom-' + d">
+                                            <span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-mono text-[10px] font-bold" x-text="'@' + d"></span>
+                                        </template>
+                                    </div>
+                                </template>
+                                <template x-if="banBlockDomain && deleteTargetSummary.publicDomains.length > 0">
+                                    <div class="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1.5">
+                                        <p class="text-[11px] font-semibold">
+                                            Detected shared public email provider(s): <span class="font-mono font-bold" x-text="deleteTargetSummary.publicDomains.join(', ')"></span>
+                                        </p>
+                                        <label class="inline-flex items-center gap-2 text-[11px] font-bold cursor-pointer">
+                                            <input type="checkbox" name="allow_public_domains" value="1" x-model="banAllowPublicDomains"
+                                                   class="w-3.5 h-3.5 rounded border-amber-400 text-amber-600 focus:ring-amber-500">
+                                            <span>Also block all signups from these public email provider(s)</span>
+                                        </label>
+                                    </div>
+                                </template>
+                            </div>
+                        </label>
+
+                        <div x-show="banBlockDomain" x-cloak class="pl-2">
+                            <label class="block text-[11px] font-bold text-slate-600 mb-1">Additional Domain(s) to Block (Optional)</label>
+                            <input type="text" name="extra_domains" x-model="banExtraDomains"
+                                   placeholder="e.g. clone-domain.com, anotherdomain.ng"
+                                   class="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:border-indigo-500 outline-none">
+                        </div>
+
+                        <!-- 2. Block Merchant Device(s) -->
+                        <label class="flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all"
+                               :class="banBlockDevice ? 'bg-rose-50/60 border-rose-300' : 'bg-white border-slate-200 hover:bg-slate-50'">
+                            <input type="checkbox" name="block_device" value="1" x-model="banBlockDevice"
+                                   class="mt-0.5 w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500">
+                            <div class="flex-1 text-xs space-y-1">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="font-bold text-slate-900">Block merchant device(s) — Do Not Load Website</span>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700"
+                                          x-text="deleteTargetSummary.deviceCount + ' device vector(s)'"></span>
+                                </div>
+                                <p class="text-slate-500">Automatically detects the merchant's computer/phone hardware signature, storage token, and signed cookie across sessions &amp; Incognito and refuses to load PayHub.</p>
+                            </div>
+                        </label>
+
+                        <!-- 3. Block Merchant IP(s) -->
+                        <label class="flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all"
+                               :class="banBlockIp ? 'bg-rose-50/60 border-rose-300' : 'bg-white border-slate-200 hover:bg-slate-50'">
+                            <input type="checkbox" name="block_ip" value="1" x-model="banBlockIp"
+                                   class="mt-0.5 w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500">
+                            <div class="flex-1 text-xs space-y-1">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="font-bold text-slate-900">Block merchant IP address(es)</span>
+                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700"
+                                          x-text="deleteTargetSummary.ipCount + ' recorded IP(s)'"></span>
+                                </div>
+                                <p class="text-slate-500">Blocks known signup, login, and portal IPs for these merchant(s). Admin &amp; whitelisted IPs are automatically protected.</p>
+                                <template x-if="deleteTargetSummary.ipsPreview.length > 0">
+                                    <div class="pt-1 flex flex-wrap gap-1">
+                                        <template x-for="ipItem in deleteTargetSummary.ipsPreview" :key="'mip-' + ipItem">
+                                            <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px]" x-text="ipItem"></span>
+                                        </template>
+                                    </div>
+                                </template>
+                            </div>
+                        </label>
+
+                        <div x-show="banBlockDomain || banBlockDevice || banBlockIp" x-cloak>
+                            <label class="block text-[11px] font-bold text-slate-600 mb-1">Audit / Block Reason (Optional)</label>
+                            <input type="text" name="ban_reason" x-model="banReason" maxlength="220"
+                                   placeholder="e.g. Fraudulent KYC / chargeback abuse"
+                                   class="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:border-indigo-500 outline-none">
+                        </div>
+                    </div>
+
+                    <!-- Irreversible Warning for Permanent Purge -->
+                    <template x-if="deleteMode === 'permanent'">
+                        <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 space-y-2.5 text-xs">
+                            <p class="font-extrabold text-rose-800">IRREVERSIBLE PERMANENT PURGE</p>
+                            <p>This permanently deletes the selected merchant account(s) along with virtual accounts, transactions, ledger entries, payouts, invoices, and customer records.</p>
+                            <label class="flex items-center gap-2.5 font-bold text-rose-900 cursor-pointer pt-1">
+                                <input type="checkbox" name="confirm_irreversible" value="1" x-model="confirmIrreversible" required
+                                       class="w-4 h-4 rounded border-rose-400 text-rose-600 focus:ring-rose-500">
+                                <span>I understand this permanent deletion cannot be undone</span>
+                            </label>
+                        </div>
+                    </template>
+
+                    <div class="flex items-center gap-3 pt-1">
+                        <button type="button" @click="showDeleteModal = false"
+                                class="flex-1 py-3 bg-slate-100 text-slate-700 rounded-xl font-bold text-sm hover:bg-slate-200 transition-colors">
+                            Cancel
+                        </button>
+                        <button type="submit"
+                                :disabled="deleteMode === 'permanent' && !confirmIrreversible"
+                                :class="deleteMode === 'permanent' ? 'bg-rose-600 hover:bg-rose-700 disabled:opacity-50' : 'bg-slate-900 hover:bg-slate-800'"
+                                class="flex-1 py-3 text-white rounded-xl font-bold text-sm transition-all shadow-lg">
+                            <span x-text="deleteMode === 'permanent' ? ('Permanently Delete (' + deleteTargetMerchants.length + ')') : ('Delete Account(s) (' + deleteTargetMerchants.length + ')')"></span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Standalone Domain Registration Blocklist Modal -->
+        <div x-show="showDomainModal" x-cloak class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[105] p-4 overflow-y-auto" @click.self="showDomainModal = false">
+            <div class="bg-white rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl border border-slate-200 my-auto">
+                <div class="px-6 py-5 bg-slate-900 text-white flex justify-between items-center">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-400/30 text-rose-300 flex items-center justify-center">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-base leading-tight">Blocked Registration Domains</h3>
+                            <p class="text-[11px] text-slate-400">Block new merchant &amp; sub-account signups from specific email domains</p>
+                        </div>
+                    </div>
+                    <button type="button" @click="showDomainModal = false" class="p-2 text-slate-400 hover:text-white rounded-lg">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                    </button>
+                </div>
+
+                <div class="p-6 space-y-6 max-h-[82vh] overflow-y-auto">
+                    <form method="POST" class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfVal, ENT_QUOTES, 'UTF-8'); ?>">
+                        <input type="hidden" name="action" value="block_registration_domain">
+                        <input type="hidden" name="allow_public_provider" value="1">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Domain(s) to Block</label>
+                                <input type="text" name="domain_input" required
+                                       placeholder="e.g. scamdomain.com, @fraudshop.ng"
+                                       class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-mono focus:border-indigo-500 outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Reason (Optional)</label>
+                                <input type="text" name="domain_reason" maxlength="200"
+                                       placeholder="e.g. Disposable / abusive signup wave"
+                                       class="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs focus:border-indigo-500 outline-none">
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between gap-3 pt-1">
+                            <span class="text-[11px] text-slate-500">Blocking <code class="font-mono text-slate-700">domain.com</code> also blocks <code class="font-mono text-slate-700">*.domain.com</code>.</span>
+                            <button type="submit" class="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-extrabold transition-colors shrink-0">
+                                Block Domain(s)
+                            </button>
+                        </div>
+                    </form>
+
+                    <div>
+                        <div class="flex items-center justify-between mb-3">
+                            <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Active Blocked Domains (<?php echo count($blockedDomainsRows); ?>)</h4>
+                            <a href="security-logs.php" class="text-xs font-bold text-indigo-600 hover:underline">Open Full Firewall Center &rarr;</a>
+                        </div>
+
+                        <?php if (empty($blockedDomainsRows)): ?>
+                            <div class="p-8 text-center rounded-2xl border border-dashed border-slate-200 text-xs text-slate-400">
+                                No custom domains are currently blocked from registration.
+                            </div>
+                        <?php else: ?>
+                            <div class="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden">
+                                <?php foreach ($blockedDomainsRows as $bdRow): ?>
+                                    <div class="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white hover:bg-slate-50/70">
+                                        <div class="min-w-0">
+                                            <div class="flex items-center gap-2 flex-wrap">
+                                                <span class="font-mono text-xs font-extrabold text-slate-900">@<?php echo htmlspecialchars((string)$bdRow['domain'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700">
+                                                    <?php echo (int)($bdRow['hit_count'] ?? 0); ?> blocked signup(s)
+                                                </span>
+                                                <?php if (($bdRow['source'] ?? '') === 'merchant_delete'): ?>
+                                                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700">From Merchant Delete</span>
+                                                <?php endif; ?>
+                                            </div>
+                                            <p class="text-[11px] text-slate-500 truncate mt-0.5">
+                                                <?php echo htmlspecialchars((string)($bdRow['reason'] ?: 'Restricted by administrator'), ENT_QUOTES, 'UTF-8'); ?>
+                                            </p>
+                                        </div>
+                                        <form method="POST" class="shrink-0">
+                                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfVal, ENT_QUOTES, 'UTF-8'); ?>">
+                                            <input type="hidden" name="action" value="unblock_registration_domain">
+                                            <input type="hidden" name="domain_id" value="<?php echo (int)$bdRow['id']; ?>">
+                                            <button type="submit" class="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-bold transition-colors">
+                                                Unblock
+                                            </button>
+                                        </form>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
+                    </div>
                 </div>
             </div>
         </div>
@@ -869,6 +1483,19 @@ include '../includes/dashboard-head.php';
                 statusFilter: '',
                 currentPage: 1,
                 perPage: 10,
+
+                selectedIds: [],
+                showDeleteModal: false,
+                showDomainModal: false,
+                deleteMode: 'soft',
+                deleteTargetIds: [],
+                banBlockDomain: false,
+                banAllowPublicDomains: false,
+                banExtraDomains: '',
+                banBlockDevice: false,
+                banBlockIp: false,
+                banReason: '',
+                confirmIrreversible: false,
 
                 showEdit: false,
                 showReset: false,
@@ -974,9 +1601,101 @@ include '../includes/dashboard-head.php';
                     return items;
                 },
 
+                get areAllPageSelected() {
+                    const pageItems = this.paginatedMerchants;
+                    if (pageItems.length === 0) return false;
+                    for (let i = 0; i < pageItems.length; i++) {
+                        if (!this.selectedIds.includes(pageItems[i].id)) {
+                            return false;
+                        }
+                    }
+                    return true;
+                },
+
+                get deleteTargetMerchants() {
+                    const idSet = new Set(this.deleteTargetIds.map(Number));
+                    return this.allMerchants.filter((m) => idSet.has(Number(m.id)));
+                },
+
+                get deleteTargetSummary() {
+                    const customSet = new Set();
+                    const publicSet = new Set();
+                    const ipPreviewSet = new Set();
+                    let ipCount = 0;
+                    let deviceCount = 0;
+
+                    for (const m of this.deleteTargetMerchants) {
+                        (m.custom_domains || []).forEach((d) => customSet.add(d));
+                        (m.public_domains || []).forEach((d) => publicSet.add(d));
+                        (m.ips_preview || []).forEach((ip) => {
+                            if (ipPreviewSet.size < 8) ipPreviewSet.add(ip);
+                        });
+                        ipCount += Number(m.ip_count || 0);
+                        deviceCount += Number(m.device_count || 0);
+                    }
+
+                    return {
+                        customDomains: Array.from(customSet),
+                        publicDomains: Array.from(publicSet),
+                        ipsPreview: Array.from(ipPreviewSet),
+                        ipCount: ipCount,
+                        deviceCount: deviceCount,
+                    };
+                },
+
+                isSelected(id) {
+                    return this.selectedIds.includes(Number(id));
+                },
+
+                toggleSelectOne(id, checked) {
+                    const numId = Number(id);
+                    if (checked) {
+                        if (!this.selectedIds.includes(numId)) {
+                            this.selectedIds.push(numId);
+                        }
+                    } else {
+                        this.selectedIds = this.selectedIds.filter((x) => x !== numId);
+                    }
+                },
+
+                toggleSelectPage(checked) {
+                    const pageIds = this.paginatedMerchants.map((m) => Number(m.id));
+                    if (checked) {
+                        const merged = new Set([...this.selectedIds, ...pageIds]);
+                        this.selectedIds = Array.from(merged);
+                    } else {
+                        const pageSet = new Set(pageIds);
+                        this.selectedIds = this.selectedIds.filter((id) => !pageSet.has(id));
+                    }
+                },
+
+                selectAllFiltered() {
+                    this.selectedIds = this.filteredMerchants.map((m) => Number(m.id));
+                },
+
+                clearSelection() {
+                    this.selectedIds = [];
+                },
+
+                openDeleteModal(mode, ids) {
+                    const cleanIds = Array.from(new Set((ids || []).map((x) => Number(x)).filter((x) => x > 0)));
+                    if (cleanIds.length === 0) return;
+                    this.deleteMode = mode === 'permanent' ? 'permanent' : 'soft';
+                    this.deleteTargetIds = cleanIds;
+                    this.banBlockDomain = false;
+                    this.banAllowPublicDomains = false;
+                    this.banExtraDomains = '';
+                    this.banBlockDevice = false;
+                    this.banBlockIp = false;
+                    this.banReason = '';
+                    this.confirmIrreversible = false;
+                    this.showDeleteModal = true;
+                },
+
                 setTab(tab) {
                     this.currentTab = tab;
                     this.currentPage = 1;
+                    this.selectedIds = [];
                     this.syncUrlState();
                 },
 

@@ -22,6 +22,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $error_msg = "Please provide a valid contact email.";
+        } elseif (($blockedSubDom = payhub_check_blocked_registration_domain($email)) !== null) {
+            $blockedDomName = (string)($blockedSubDom['domain'] ?? payhub_normalize_domain($email));
+            $error_msg = "Registration from @{$blockedDomName} is restricted by the administrator.";
+            log_security_event('blocked_domain_registration_attempt', "Blocked sub-account creation on restricted domain @{$blockedDomName} ({$email})", 'warning', (int)$user['id']);
         } elseif (($pwErr = validate_strong_password($rawPassword)) !== null) {
             $error_msg = $pwErr;
         } else {
