@@ -255,6 +255,30 @@ ob_start();
         </div>
       </div>
 
+      <?php if ((int)($initialState['kpis']['wallets_count'] ?? 0) === 0): ?>
+        <div class="bp-card bp-mb-4" style="background:linear-gradient(135deg, rgba(16,185,129,0.08) 0%, rgba(56,189,248,0.08) 100%);border:1.5px solid rgba(16,185,129,0.35);padding:14px 18px;">
+          <div class="bp-row-between" style="gap:12px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <div style="width:38px;height:38px;border-radius:10px;background:var(--bp-accent);color:#022c22;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                <?= Icons::svg('wallet', 20) ?>
+              </div>
+              <div>
+                <strong style="font-size:14.5px;color:var(--bp-text);">Connect Non-Custodial Wallet to Receive Crypto</strong>
+                <div class="bp-muted" style="font-size:12.5px;margin-top:2px;">Add your BIP84 watch-only key (zPub/xPub). Payments route directly into your private wallet with zero platform custody.</div>
+              </div>
+            </div>
+            <div class="bp-flex-gap">
+              <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-open-modal="bp-modal-wallets-guide" style="border:1px solid var(--bp-border);">
+                <?= Icons::svg('book', 14) ?><span>Follow Full Guide</span>
+              </button>
+              <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-add-wallet">
+                <?= Icons::svg('plus', 14) ?><span>Connect Wallet</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      <?php endif; ?>
+
       <!-- Live Real-Time Market Ticker with Coin Logos (Zero Markup Spot Rates) -->
       <div class="bp-card-compact bp-mb-4" style="background:var(--bp-card-bg);border:1px solid var(--bp-border);">
         <div class="bp-row-between bp-mb-2">
@@ -353,25 +377,62 @@ ob_start();
 
     <!-- 3. WALLETS (xPub / Address) PANEL -->
     <section data-spa-panel="wallets" class="bp-hidden">
-      <?= Guide::render('wallets') ?>
-      <div class="bp-row-between bp-mb-4">
+      <!-- TOP ACTION & HEADER BAR (Positioned at top for merchants to immediately see) -->
+      <div class="bp-row-between bp-mb-4" style="align-items:flex-start;">
         <div>
-          <h1 style="margin:0;font-size:21px;">Non-Custodial Wallets</h1>
-          <div class="bp-muted" style="font-size:13.5px;">Receive through a derived address, direct wallet address, or configured forwarding provider. Private keys never touch this server.</div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <h1 style="margin:0;font-size:22px;">Non-Custodial Wallets</h1>
+            <span class="bp-badge bp-badge-success" style="font-size:11px;padding:2px 7px;">Direct-to-Wallet</span>
+          </div>
+          <div class="bp-muted" style="font-size:13.5px;margin-top:3px;">
+            Connect your BIP84 watch-only Extended Public Key (<code class="bp-mono">zPub</code>/<code class="bp-mono">xPub</code>) or receiving address. Direct payments settle straight to your custody.
+          </div>
         </div>
-        <div class="bp-flex-gap">
+        <div class="bp-flex-gap" style="flex-wrap:wrap;justify-content:flex-end;">
+          <button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-open-modal="bp-modal-wallets-guide" title="Open complete interactive tutorial and wallet export guide">
+            <?= Icons::svg('book', 14) ?><span>Follow Full Guide</span>
+          </button>
           <a href="/docs/how-to-get-xpub-zpub" download="HOW_TO_GET_XPUB_ZPUB.md" class="bp-btn bp-btn-ghost bp-btn-sm" style="border:1px solid var(--bp-border);" title="Download the reference guide for obtaining your xPub or zPub keys">
-            <?= Icons::svg('download', 14) ?><span>xPub / zPub Guide (.md)</span>
+            <?= Icons::svg('download', 14) ?><span>Reference Note (.md)</span>
           </a>
           <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-add-wallet">
             <?= Icons::svg('plus', 15) ?><span>Connect Wallet</span>
           </button>
         </div>
       </div>
+
+      <!-- Prominent Quick Connect Card directly at the top -->
+      <div class="bp-card bp-mb-4" style="background:linear-gradient(135deg, rgba(16,185,129,0.06) 0%, rgba(56,189,248,0.06) 100%);border:1.5px solid rgba(16,185,129,0.3);padding:18px 20px;">
+        <div class="bp-row-between" style="gap:14px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:14px;">
+            <div style="width:44px;height:44px;border-radius:12px;background:var(--bp-accent);color:#022c22;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+              <?= Icons::svg('wallet', 22) ?>
+            </div>
+            <div>
+              <div style="font-size:15.5px;font-weight:700;color:var(--bp-text);margin-bottom:2px;">
+                Connect Your External Non-Custodial Wallet
+              </div>
+              <div class="bp-muted" style="font-size:13px;line-height:1.45;">
+                Zero platform custody. BlockPayne generates fresh child addresses directly from your master watch-only key (<code class="bp-mono">zPub</code>/<code class="bp-mono">xPub</code>). Funds settle instantly to your private wallet.
+              </div>
+            </div>
+          </div>
+          <div class="bp-flex-gap">
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-open-modal="bp-modal-wallets-guide" style="border:1px solid var(--bp-border);">
+              <?= Icons::svg('video', 14) ?><span>Follow Full Guide</span>
+            </button>
+            <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-add-wallet">
+              <?= Icons::svg('plus', 14) ?><span>+ Connect Wallet</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
       <div class="bp-card-compact bp-mb-4" role="note" style="border-color:rgba(56,189,248,0.35);">
         <strong style="font-size:13.5px;">Verify the destination before sharing an invoice.</strong>
         <p class="bp-muted" style="font-size:13px;margin:6px 0 0;">Use a public, coin-specific account key and match the first three derived addresses with your wallet. Static/direct addresses require manual admin review; never rely on a shared address or micro-amount alone. Unpaid invoices still consume new HD indexes: check your wallet’s address gap limit instead of recycling addresses. This receiving service cannot sign outgoing payouts. <a href="<?= bp_e(bp_url('api-docs#wallet-setup')) ?>" style="color:#34d399;text-decoration:underline;">Wallet integration guidance</a></p>
       </div>
+
       <div id="bp-wallets-list" style="display:flex;flex-direction:column;gap:10px;"></div>
     </section>
 
@@ -2158,7 +2219,10 @@ print(res["checkout_url"])</code></pre>
       <div class="bp-field">
         <div class="bp-row-between bp-mb-1">
           <label class="bp-label" style="margin:0;">Account Extended Public Key (<code class="bp-mono">zpub</code>/<code class="bp-mono">xpub</code>) or Receiving Address</label>
-          <a href="/docs/how-to-get-xpub-zpub" download="HOW_TO_GET_XPUB_ZPUB.md" style="font-size:11.5px;color:#c27848;text-decoration:underline;" title="Download step-by-step export guide for Exodus, Sparrow, BlueWallet, Ledger, Electrum">Where do I get my xPub/zPub?</a>
+          <div class="bp-flex-gap">
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-xs" data-open-modal="bp-modal-wallets-guide" style="font-size:11px;padding:2px 6px;color:var(--bp-accent);text-decoration:underline;">Follow Full Guide</button>
+            <a href="/docs/how-to-get-xpub-zpub" download="HOW_TO_GET_XPUB_ZPUB.md" style="font-size:11.5px;color:#c27848;text-decoration:underline;" title="Download step-by-step export guide for Exodus, Sparrow, BlueWallet, Ledger, Electrum">Where do I get my xPub/zPub?</a>
+          </div>
         </div>
         <textarea id="bp-wallet-xpub-input" name="xpub_key" rows="3" class="bp-textarea bp-mono" style="font-size:12.5px;" placeholder="Paste a coin-specific public account key OR matching receiving address (bc1q..., ltc1q..., 0x..., T...)" required></textarea>
         <p class="bp-subtle" style="font-size:12px;margin:6px 0 0;">Public keys derive m/0/index. Preview and compare them in your wallet before saving. A direct/static address needs manual invoice review unless a provider creates a verified unique forwarding address. Never paste a seed or private key.</p>
@@ -2171,6 +2235,40 @@ print(res["checkout_url"])</code></pre>
         <button type="submit" class="bp-btn bp-btn-primary">Save Live Wallet</button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- MODAL: Follow Full Guide (Non-Custodial xPub / zPub Tutorial Popup) -->
+<div id="bp-modal-wallets-guide" class="bp-backdrop bp-hidden">
+  <div class="bp-modal" style="max-width:880px;max-height:90vh;overflow-y:auto;padding:22px;">
+    <div class="bp-row-between bp-mb-3" style="border-bottom:1px solid var(--bp-border);padding-bottom:12px;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div style="width:38px;height:38px;border-radius:10px;background:rgba(16,185,129,0.12);color:var(--bp-accent);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+          <?= Icons::svg('wallet', 20) ?>
+        </div>
+        <div>
+          <h3 style="margin:0;font-size:18px;">Non-Custodial Wallet Setup &middot; Full Guide</h3>
+          <div class="bp-muted" style="font-size:12.5px;">Step-by-step instructions for exporting and connecting your watch-only master keys</div>
+        </div>
+      </div>
+      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal aria-label="Close">
+        <?= Icons::svg('close', 17) ?>
+      </button>
+    </div>
+
+    <?= Guide::render('wallets') ?>
+
+    <div class="bp-row-between bp-mt-4" style="border-top:1px solid var(--bp-border);padding-top:14px;">
+      <a href="/docs/how-to-get-xpub-zpub" download="HOW_TO_GET_XPUB_ZPUB.md" class="bp-btn bp-btn-ghost bp-btn-sm" style="border:1px solid var(--bp-border);">
+        <?= Icons::svg('download', 14) ?><span>Download Reference Guide (.md)</span>
+      </a>
+      <div class="bp-flex-gap">
+        <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal>Close</button>
+        <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-close-modal data-open-modal="bp-modal-add-wallet">
+          <?= Icons::svg('plus', 14) ?><span>+ Connect Wallet Now</span>
+        </button>
+      </div>
+    </div>
   </div>
 </div>
 
