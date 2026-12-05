@@ -1135,4 +1135,4 @@ bc_adm_head("Vendor Onboarding | Platform Registration", array("area" => "spadmi
     updateDomainExtensionCatalog();
     </script>
     <?php endif; ?>
-<?php if($is_admin_session) { bc_adm_foot(array("area" => "spadmin")); } else { echo '</main><script src="../assets-2/vendor/sweetalert2/sweetalert2.all.min.js?v=11.0.16" defer></script>'; bc_adm_flash(); echo '</body></html>'; } ?>
+<?php if($is_admin_session) { bc_adm_foot(array("area" => "spadmin")); } else { ?><script src="../assets-2/vendor/sweetalert2/sweetalert2.all.min.js?v=11.0.16" defer></script><?php bc_adm_flash(); echo '</main></body></html>'; } ?>
