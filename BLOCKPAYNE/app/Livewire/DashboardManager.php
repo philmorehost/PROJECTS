@@ -276,6 +276,8 @@ final class DashboardManager
             'admin.security_policy_otp'     => \App\Services\SecurityPolicyService::sendToggleOtp($user),
             'admin.security_policy_confirm' => \App\Services\SecurityPolicyService::confirmToggle((string) ($payload['token'] ?? ''), $user),
             'admin.security_policies_get'   => ['ok' => true, 'policies' => \App\Services\SecurityPolicyService::getPoliciesSummary((int) ($payload['merchant_id'] ?? 0))],
+            'admin.antimalware_scan'        => \App\Services\AntimalwareService::runFullScan('manual'),
+            'admin.save_antimalware_frequency' => $this->saveAntimalwareFrequency($user, $payload),
             default                 => ['ok' => false, 'error' => 'Unknown SPA action: ' . $action],
         };
 
@@ -477,6 +479,13 @@ final class DashboardManager
                 return ['ok' => false, 'error' => 'Uploaded logo exceeds maximum size limit (3MB).'];
             }
 
+            // Antivirus inspection of uploaded logo payload
+            $av = \App\Services\AntimalwareService::scanBytes($data, 'custom-logo.' . $ext);
+            if (!$av['clean']) {
+                \App\Services\AntimalwareService::quarantine($data, 'custom-logo.' . $ext, $av['signature'], (int) $user['id']);
+                return ['ok' => false, 'error' => 'Antivirus blocked malicious logo file (' . $av['reason'] . '). File quarantined.'];
+            }
+
             $uploadDir = BP_PUBLIC . '/assets/uploads';
             if (!is_dir($uploadDir)) {
                 @mkdir($uploadDir, 0755, true);
@@ -595,6 +604,16 @@ final class DashboardManager
         } catch (\Throwable) {}
 
         return ['ok' => true, 'message' => 'Administrator profile and security settings saved successfully!'];
+    }
+
+    private function saveAntimalwareFrequency(array $user, array $payload): array
+    {
+        if (($user['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($user)) {
+            return ['ok' => false, 'error' => 'Only unlocked administrators can configure scanner settings.'];
+        }
+        $hours = (string) max(0, (int) ($payload['interval_hours'] ?? 6));
+        Settings::set('antimalware_scan_interval_hours', $hours);
+        return ['ok' => true, 'message' => "Antivirus scan frequency updated to every {$hours} hour(s)."];
     }
 
     /**
@@ -724,6 +743,7 @@ final class DashboardManager
             'ip_rules'      => $ipRules,
             'settings'      => $publicSettings,
             'kyc_submissions' => $unlockedAdmin ? KycService::forAdmin($admin) : [],
+            'antimalware'   => \App\Services\AntimalwareService::getForensicReport(),
             'manual_payments' => $manualPayments,
             'pending_deletions' => $pendingDeletions,
             'admin_profile' => [

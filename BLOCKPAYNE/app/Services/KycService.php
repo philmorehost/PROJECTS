@@ -40,12 +40,21 @@ final class KycService
         }
         $stmt = Database::connection()->query(
             "SELECT k.user_id, u.name, u.email, u.parent_user_id, k.entity_type, k.legal_name, k.registration_number,
-                    k.document_type, k.status, k.review_note, k.submitted_at, k.reviewed_at
+                    k.document_type, k.document_file, k.selfie_file, k.business_file,
+                    k.status, k.review_note, k.submitted_at, k.reviewed_at
              FROM merchant_kyc k JOIN users u ON u.id = k.user_id
              ORDER BY k.submitted_at DESC LIMIT 100"
         );
         $rows = $stmt->fetchAll() ?: [];
         foreach ($rows as &$r) {
+            $r['has_id'] = !empty($r['document_file']);
+            $r['has_selfie'] = !empty($r['selfie_file']);
+            $r['has_business'] = !empty($r['business_file']);
+            $r['id_preview_url'] = bp_url("kyc/file/{$r['user_id']}/id?preview=1");
+            $r['selfie_preview_url'] = bp_url("kyc/file/{$r['user_id']}/selfie?preview=1");
+            $r['business_preview_url'] = !empty($r['business_file']) ? bp_url("kyc/file/{$r['user_id']}/business?preview=1") : null;
+            unset($r['document_file'], $r['selfie_file'], $r['business_file']);
+
             $r['is_subaccount'] = !empty($r['parent_user_id']);
             if (!empty($r['parent_user_id'])) {
                 $pStmt = Database::connection()->prepare("SELECT name, email FROM users WHERE id = ? LIMIT 1");
@@ -183,6 +192,30 @@ final class KycService
             return ['ok' => false, 'error' => 'Business verification requires a valid registration number.'];
         }
 
+        // Deep Pre-Upload Antivirus & Anti-Malware Scan
+        $uploadChecks = [
+            'identity_document' => (array) ($files['identity_document'] ?? []),
+            'selfie'            => (array) ($files['selfie'] ?? []),
+        ];
+        if ($entity === 'business' && !empty($files['business_document'])) {
+            $uploadChecks['business_document'] = (array) $files['business_document'];
+        }
+
+        foreach ($uploadChecks as $fieldKey => $f) {
+            $tmpPath = (string) ($f['tmp_name'] ?? '');
+            if ($tmpPath !== '' && (is_uploaded_file($tmpPath) || file_exists($tmpPath))) {
+                $raw = @file_get_contents($tmpPath);
+                if (is_string($raw) && strlen($raw) > 0) {
+                    $origName = (string) ($f['name'] ?? $fieldKey);
+                    $scan = AntimalwareService::scanBytes($raw, $origName);
+                    if (!$scan['clean']) {
+                        $lock = AntimalwareService::handleInfectedUpload((int) $user['id'], $origName, $scan['signature'], $raw);
+                        return ['ok' => false, 'error' => $lock['message']];
+                    }
+                }
+            }
+        }
+
         $idBytes = self::uploadedBytes((array) ($files['identity_document'] ?? []), false);
         $selfieBytes = self::uploadedBytes((array) ($files['selfie'] ?? []), true);
         $businessBytes = $entity === 'business' ? self::uploadedBytes((array) ($files['business_document'] ?? []), false) : null;
@@ -303,11 +336,15 @@ final class KycService
         return ['ok' => true, 'message' => 'Identity ' . $decision . '.'];
     }
 
-    /** Only an unlocked admin may retrieve a specific document; never expose raw storage paths. */
-    public static function documentForAdmin(array $admin, int $merchantId, string $kind): ?array
+    /** Retrieve a decrypted document for an unlocked admin or the document owner. */
+    public static function documentForUser(array $viewer, int $merchantId, string $kind): ?array
     {
-        if (($admin['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($admin)
-            || !in_array($kind, ['id', 'selfie', 'business'], true)) {
+        $isOwner = ((int) ($viewer['id'] ?? 0)) === $merchantId;
+        $isAdmin = ($viewer['role'] ?? '') === 'admin' && AccountSecurity::isUnlocked($viewer);
+        if (!$isOwner && !$isAdmin) {
+            return null;
+        }
+        if (!in_array($kind, ['id', 'selfie', 'business'], true)) {
             return null;
         }
         $column = ['id' => 'document_file', 'selfie' => 'selfie_file', 'business' => 'business_file'][$kind];
@@ -331,5 +368,14 @@ final class KycService
             return null;
         }
         return ['bytes' => $bytes, 'mime' => $mime, 'extension' => $mime === 'application/pdf' ? 'pdf' : ($mime === 'image/png' ? 'png' : 'jpg')];
+    }
+
+    /** Only an unlocked admin may retrieve a specific document; never expose raw storage paths. */
+    public static function documentForAdmin(array $admin, int $merchantId, string $kind): ?array
+    {
+        if (($admin['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($admin)) {
+            return null;
+        }
+        return self::documentForUser($admin, $merchantId, $kind);
     }
 }

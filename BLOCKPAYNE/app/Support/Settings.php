@@ -77,6 +77,13 @@ final class Settings
             'provider_account_model'      => 'merchant_owned', // merchant_owned | operator_owned
             'provider_pilot_allowlist'    => '',
             'nowpayments_new_invoice_asset' => 'BTC,USDT-TRC20',
+
+            // Antivirus & Anti-Malware Deep Inspection & Defense
+            'antimalware_enabled'         => '1',
+            'antimalware_scan_interval_hours' => '6', // 1, 6, 12, 24, 0 (disabled)
+            'antimalware_auto_quarantine' => '1',
+            'antimalware_max_strikes'     => '3', // 3 strikes before merchant account lockout
+            'last_antimalware_scan_at'    => '',
         ];
     }
 
