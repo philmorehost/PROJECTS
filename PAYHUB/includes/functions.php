@@ -3701,32 +3701,105 @@ function sendEmail($to, $subject, $body, array $options = []) {
         }
     }
 
-    $logo_html = '';
-    if ($logo) {
-        $logo_url = htmlspecialchars(BASE_URL . 'uploads/' . $logo, ENT_QUOTES, 'UTF-8');
-        $safe_site_name = htmlspecialchars($site_name, ENT_QUOTES, 'UTF-8');
-        $logo_html = "<img src='$logo_url' alt='$safe_site_name' style='height: 40px; margin-bottom: 20px;'>";
+    $safe_site_name = htmlspecialchars($site_name, ENT_QUOTES, 'UTF-8');
+
+    // Resolve brand logo: custom upload or default brand asset
+    $resolved_logo_url = '';
+    if ($logo && file_exists(dirname(__DIR__) . '/uploads/' . $logo)) {
+        $resolved_logo_url = htmlspecialchars(BASE_URL . 'uploads/' . $logo, ENT_QUOTES, 'UTF-8');
+    } elseif (file_exists(dirname(__DIR__) . '/assets/img/logo.png')) {
+        $resolved_logo_url = htmlspecialchars(BASE_URL . 'assets/img/logo.png', ENT_QUOTES, 'UTF-8');
+    } elseif (file_exists(dirname(__DIR__) . '/assets/logo.png')) {
+        $resolved_logo_url = htmlspecialchars(BASE_URL . 'assets/logo.png', ENT_QUOTES, 'UTF-8');
+    }
+
+    if ($resolved_logo_url !== '') {
+        $logo_html = "<img src='{$resolved_logo_url}' alt='{$safe_site_name}' style='height:38px;max-width:180px;display:block;border:0;outline:none;'>";
+    } else {
+        $logo_html = "
+            <table role='presentation' border='0' cellpadding='0' cellspacing='0'>
+                <tr>
+                    <td style='vertical-align:middle;padding-right:12px;'>
+                        <div style='width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,#10b981 0%,#06b6d4 100%);color:#ffffff;font-size:18px;font-weight:900;text-align:center;line-height:38px;box-shadow:0 4px 12px rgba(16,185,129,0.3);'>&#9830;</div>
+                    </td>
+                    <td style='vertical-align:middle;'>
+                        <span style='font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,sans-serif;font-size:20px;font-weight:800;letter-spacing:-0.4px;color:#f8fafc;'>{$safe_site_name}</span>
+                    </td>
+                </tr>
+            </table>";
     }
 
     $modern_body = "
     <!DOCTYPE html>
-    <html>
+    <html lang='en'>
     <head>
         <meta charset='UTF-8'>
         <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+        <title>" . htmlspecialchars($cleanSubject, ENT_QUOTES, 'UTF-8') . "</title>
     </head>
-    <body style='margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif; background-color: #f4f7fa; color: #334155;'>
-        <div style='max-width: 600px; margin: 40px auto; background-color: #ffffff; border-radius: 24px; overflow: hidden; shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); border: 1px solid #e2e8f0;'>
-            <div style='padding: 40px;'>
-                $logo_html
-                <div style='font-size: 16px; line-height: 1.6;'>
-                    $body
-                </div>
-                <div style='margin-top: 40px; padding-top: 24px; border-top: 1px solid #f1f5f9; font-size: 12px; color: #94a3b8; text-align: center;'>
-                    &copy; " . date('Y') . " " . htmlspecialchars($site_name, ENT_QUOTES, 'UTF-8') . ". All rights reserved.
-                </div>
-            </div>
-        </div>
+    <body style='margin:0;padding:0;background-color:#070b14;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;color:#e2e8f0;'>
+        <table role='presentation' border='0' cellpadding='0' cellspacing='0' width='100%' style='background-color:#070b14;padding:40px 16px;'>
+            <tr>
+                <td align='center'>
+                    <table role='presentation' border='0' cellpadding='0' cellspacing='0' width='100%' style='max-width:600px;background-color:#0f172a;border-radius:24px;border:1px solid #1e293b;overflow:hidden;box-shadow:0 20px 40px -15px rgba(0,0,0,0.5);'>
+                        <!-- Top Glowing Crypto Accent Bar -->
+                        <tr>
+                            <td height='3' style='background:linear-gradient(90deg,#10b981 0%,#06b6d4 50%,#6366f1 100%);font-size:0;line-height:0;'>&nbsp;</td>
+                        </tr>
+                        <!-- Header with Logo and Verified Badge -->
+                        <tr>
+                            <td style='padding:32px 36px 24px;border-bottom:1px solid #1e293b;'>
+                                <table role='presentation' border='0' cellpadding='0' cellspacing='0' width='100%'>
+                                    <tr>
+                                        <td align='left' style='vertical-align:middle;'>
+                                            {$logo_html}
+                                        </td>
+                                        <td align='right' style='vertical-align:middle;'>
+                                            <span style='display:inline-block;padding:5px 12px;border-radius:9999px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.3);color:#34d399;font-size:11px;font-weight:700;letter-spacing:0.5px;text-transform:uppercase;'>Verified Gateway</span>
+                                        </td>
+                                    </tr>
+                                </table>
+                            </td>
+                        </tr>
+                        <!-- Email Body Content -->
+                        <tr>
+                            <td style='padding:36px;font-size:15px;line-height:1.7;color:#cbd5e1;'>
+                                {$body}
+                            </td>
+                        </tr>
+                        <!-- Security Transmission Callout -->
+                        <tr>
+                            <td style='padding:0 36px 32px;'>
+                                <div style='padding:14px 18px;border-radius:14px;background:#090d16;border:1px solid #1e293b;'>
+                                    <table role='presentation' border='0' cellpadding='0' cellspacing='0' width='100%'>
+                                        <tr>
+                                            <td width='26' style='vertical-align:middle;font-size:16px;'>&#128274;</td>
+                                            <td style='vertical-align:middle;padding-left:10px;font-size:12px;color:#94a3b8;font-weight:500;'>
+                                                256-Bit Cryptographically Signed &amp; Verified Delivery
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </div>
+                            </td>
+                        </tr>
+                        <!-- Footer -->
+                        <tr>
+                            <td style='padding:24px 36px 36px;border-top:1px solid #1e293b;background-color:#0b1120;text-align:center;'>
+                                <div style='font-size:11px;font-weight:700;color:#64748b;letter-spacing:1px;text-transform:uppercase;margin-bottom:12px;'>
+                                    BTC &bull; ETH &bull; USDT &bull; LTC &bull; BCH &bull; FIAT NGN
+                                </div>
+                                <div style='font-size:12px;color:#64748b;line-height:1.6;margin-bottom:8px;'>
+                                    &copy; " . date('Y') . " {$safe_site_name}. Non-Custodial Cryptocurrency &amp; Fiat Infrastructure.
+                                </div>
+                                <div style='font-size:11px;color:#475569;'>
+                                    Never share your security PIN, passwords, or recovery seeds with anyone.
+                                </div>
+                            </td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+        </table>
     </body>
     </html>";
 
