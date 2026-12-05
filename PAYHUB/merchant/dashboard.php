@@ -275,7 +275,13 @@ include '../includes/dashboard-head.php';
             <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
                 <div class="p-6 border-b border-slate-100 flex items-center justify-between">
                     <h3 class="font-bold text-slate-900">Recent Transactions</h3>
-                    <a href="transactions.php" class="text-sm font-bold text-indigo-600 hover:text-indigo-700">View All</a>
+                    <div class="flex items-center gap-3">
+                        <a href="transaction-history.php" class="text-sm font-bold text-slate-600 hover:text-indigo-600 flex items-center gap-1">
+                            <i data-lucide="history" class="w-4 h-4"></i>
+                            <span class="hidden sm:inline">Transaction History</span>
+                        </a>
+                        <a href="transactions.php" class="text-sm font-bold text-indigo-600 hover:text-indigo-700">View All</a>
+                    </div>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-left">

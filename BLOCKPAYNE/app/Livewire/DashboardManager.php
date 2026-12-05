@@ -98,7 +98,7 @@ final class DashboardManager
         }
 
         // Prefund & Fee ledger transactions
-        $txStmt = $pdo->prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 50');
+        $txStmt = $pdo->prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 500');
         $txStmt->execute([$userId]);
         $transactions = [];
         foreach ($txStmt->fetchAll() as $t) {
@@ -733,6 +733,34 @@ final class DashboardManager
             }
         } catch (\Throwable) {}
 
+        $adminTransactions = [];
+        try {
+            $adminTxStmt = $pdo->query(
+                "SELECT t.*, u.name AS merchant_name, u.email AS merchant_email
+                 FROM transactions t
+                 LEFT JOIN users u ON u.id = t.user_id
+                 ORDER BY t.id DESC LIMIT 500"
+            );
+            if ($adminTxStmt) {
+                foreach ($adminTxStmt->fetchAll() as $t) {
+                    $adminTransactions[] = [
+                        'id'             => (int) $t['id'],
+                        'user_id'        => (int) ($t['user_id'] ?? 0),
+                        'merchant_name'  => (string) ($t['merchant_name'] ?? 'Unknown Merchant'),
+                        'merchant_email' => (string) ($t['merchant_email'] ?? ''),
+                        'type'           => (string) $t['type'],
+                        'amount'         => number_format((float) $t['amount'], 4, '.', ''),
+                        'currency'       => (string) $t['currency'],
+                        'tx_hash'        => (string) ($t['tx_hash'] ?? ''),
+                        'gateway'        => (string) ($t['gateway'] ?? ''),
+                        'description'    => (string) ($t['description'] ?? ''),
+                        'status'         => (string) $t['status'],
+                        'created_at'     => (string) $t['created_at'],
+                    ];
+                }
+            }
+        } catch (\Throwable) {}
+
         $out = [
             'stats' => [
                 'total_merchants'     => count($merchants),
@@ -743,6 +771,7 @@ final class DashboardManager
                 'pending_deletions_count' => count($pendingDeletions),
             ],
             'merchants'     => $merchants,
+            'transactions'  => $adminTransactions,
             'security_logs' => $secLogs,
             'security_policies' => \App\Services\SecurityPolicyService::getPoliciesSummary(),
             'ip_rules'      => $ipRules,

@@ -470,6 +470,73 @@ if (($route === 'api/admin/antimalware/export' || $route === 'admin/antimalware-
     bp_halt($export, 200);
 }
 
+// Transaction History Export (CSV) for Merchant & Admin
+if (($route === 'api/transactions/export' || $route === 'transactions/export' || $route === 'api/admin/transactions/export' || $route === 'admin/transactions-export') && $method === 'GET') {
+    if ($user === null) {
+        bp_halt('Authentication required.', 401);
+    }
+    $isAdmin = (($user['role'] ?? '') === 'admin');
+    $pdo = Database::connection();
+    $targetUserId = (int) $user['id'];
+    $merchantFilter = isset($_GET['merchant_id']) ? (int) $_GET['merchant_id'] : 0;
+
+    if ($isAdmin && $merchantFilter > 0) {
+        $stmt = $pdo->prepare("SELECT t.*, u.name AS merchant_name, u.email AS merchant_email FROM transactions t LEFT JOIN users u ON u.id = t.user_id WHERE t.user_id = ? ORDER BY t.id DESC LIMIT 1000");
+        $stmt->execute([$merchantFilter]);
+    } elseif ($isAdmin && ($merchantFilter === 0 || isset($_GET['all']) || str_contains($route, 'admin'))) {
+        $stmt = $pdo->query("SELECT t.*, u.name AS merchant_name, u.email AS merchant_email FROM transactions t LEFT JOIN users u ON u.id = t.user_id ORDER BY t.id DESC LIMIT 1000");
+    } else {
+        $stmt = $pdo->prepare("SELECT t.*, u.name AS merchant_name, u.email AS merchant_email FROM transactions t LEFT JOIN users u ON u.id = t.user_id WHERE t.user_id = ? ORDER BY t.id DESC LIMIT 1000");
+        $stmt->execute([$targetUserId]);
+    }
+    $rows = $stmt ? $stmt->fetchAll() : [];
+
+    $filename = ($isAdmin ? 'platform' : 'merchant') . '-transactions-' . date('Ymd-His') . '.csv';
+    if (!headers_sent()) {
+        header('Content-Type: text/csv; charset=UTF-8');
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Cache-Control: no-store, max-age=0');
+    }
+
+    $out = fopen('php://output', 'w');
+    if ($isAdmin) {
+        fputcsv($out, ['ID', 'Merchant ID', 'Merchant Name', 'Merchant Email', 'Type', 'Amount', 'Currency', 'Gateway', 'Status', 'Tx Hash', 'Description', 'Created At (UTC)']);
+        foreach ($rows as $r) {
+            fputcsv($out, [
+                $r['id'],
+                $r['user_id'],
+                $r['merchant_name'] ?? '',
+                $r['merchant_email'] ?? '',
+                $r['type'],
+                number_format((float) $r['amount'], 4, '.', ''),
+                $r['currency'],
+                $r['gateway'] ?? '',
+                $r['status'],
+                $r['tx_hash'] ?? '',
+                $r['description'] ?? '',
+                $r['created_at'],
+            ]);
+        }
+    } else {
+        fputcsv($out, ['ID', 'Type', 'Amount', 'Currency', 'Gateway', 'Status', 'Tx Hash', 'Description', 'Created At (UTC)']);
+        foreach ($rows as $r) {
+            fputcsv($out, [
+                $r['id'],
+                $r['type'],
+                number_format((float) $r['amount'], 4, '.', ''),
+                $r['currency'],
+                $r['gateway'] ?? '',
+                $r['status'],
+                $r['tx_hash'] ?? '',
+                $r['description'] ?? '',
+                $r['created_at'],
+            ]);
+        }
+    }
+    fclose($out);
+    bp_halt();
+}
+
 // Security Policy Toggle Confirmation Link (`/security/confirm-toggle?token=...`)
 if ($route === 'security/confirm-toggle' || isset($_GET['confirm_security_toggle'])) {
     $token = trim((string) ($_GET['token'] ?? $_GET['confirm_security_toggle'] ?? ''));

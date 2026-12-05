@@ -267,6 +267,10 @@ include '../includes/dashboard-head.php';
                         </div>
                     </div>
                     <div class="flex items-center gap-2">
+                        <a href="transaction-history.php" class="px-3 py-2 bg-indigo-50 border border-indigo-100 text-indigo-700 rounded-xl text-xs font-bold hover:bg-indigo-100 transition-all flex items-center gap-1.5 whitespace-nowrap">
+                            <i data-lucide="history" class="w-4 h-4"></i>
+                            <span class="hidden sm:inline">Transaction History</span>
+                        </a>
                         <div class="relative">
                             <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400"></i>
                             <input type="text" x-model="txSearch" @input.debounce.300ms="fetchTransactions()" 

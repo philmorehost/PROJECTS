@@ -141,6 +141,9 @@ ob_start();
       <button type="button" class="bp-nav-item" data-spa-tab="prefund">
         <?= Icons::svg('zap', 18) ?><span>Prefund Credit</span>
       </button>
+      <button type="button" class="bp-nav-item" data-spa-tab="transactions">
+        <?= Icons::svg('history', 18) ?><span>Transaction History</span>
+      </button>
       <button type="button" class="bp-nav-item" data-spa-tab="api">
         <?= Icons::svg('code', 18) ?><span>API &amp; Webhooks</span>
       </button>
@@ -168,6 +171,9 @@ ob_start();
       <div class="bp-nav-section-label">Admin &amp; Security</div>
       <button type="button" class="bp-nav-item" data-spa-tab="admin_merchants">
         <?= Icons::svg('users', 18) ?><span>Merchants</span>
+      </button>
+      <button type="button" class="bp-nav-item" data-spa-tab="admin_transactions">
+        <?= Icons::svg('history', 18) ?><span>Transaction History</span>
       </button>
       <button type="button" class="bp-nav-item" data-spa-tab="admin_kyc">
         <?= Icons::svg('shield', 18) ?><span>KYC / KYB Review</span>
@@ -602,11 +608,114 @@ ob_start();
       </div>
 
       <div class="bp-card">
-        <h3 style="margin:0 0 10px;font-size:15.5px;">Credit &amp; Fee Ledger</h3>
+        <div class="bp-row-between" style="margin-bottom:10px;">
+          <h3 style="margin:0;font-size:15.5px;">Credit &amp; Fee Ledger</h3>
+          <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-spa-tab="transactions">
+            <span>View Full History</span>
+            <?= Icons::svg('arrow-right', 14) ?>
+          </button>
+        </div>
         <div class="bp-table-wrap">
           <table class="bp-table">
             <thead><tr><th>Description</th><th>Source</th><th>Amount</th><th>Status</th><th>Time</th></tr></thead>
             <tbody id="bp-transactions-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TRANSACTION HISTORY PANEL (MERCHANT) -->
+    <section data-spa-panel="transactions" class="bp-hidden">
+      <div class="bp-row-between bp-mb-4" style="flex-wrap:wrap;gap:12px;">
+        <div>
+          <h1 style="margin:0;font-size:21px;">Transaction History</h1>
+          <div class="bp-muted" style="font-size:13.5px;">
+            Full financial ledger of fee debits, prefund top-ups, referral bonuses, and custody payouts.
+          </div>
+        </div>
+        <div class="bp-flex-gap">
+          <a href="<?= bp_e(bp_url('api/transactions/export?format=csv')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm" id="bp-btn-export-tx-csv" download>
+            <?= Icons::svg('download', 14) ?><span>Export CSV</span>
+          </a>
+          <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" id="bp-btn-print-tx-statement">
+            <?= Icons::svg('receipt', 14) ?><span>Print Statement</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Financial KPI Metrics -->
+      <div class="bp-grid-4 bp-mb-4">
+        <div class="bp-card bp-stat-card">
+          <div class="bp-subtle" style="font-size:11.5px;font-weight:600;text-transform:uppercase;">Total Transactions</div>
+          <div class="bp-stat-val bp-mono" id="bp-kpi-tx-count">0</div>
+          <div class="bp-subtle" style="font-size:11px;">All recorded entries</div>
+        </div>
+        <div class="bp-card bp-stat-card">
+          <div class="bp-subtle" style="font-size:11.5px;font-weight:600;text-transform:uppercase;">Total Credits</div>
+          <div class="bp-stat-val bp-mono" style="color:#10b981;" id="bp-kpi-tx-credits">$0.00</div>
+          <div class="bp-subtle" style="font-size:11px;">Top-ups &amp; rewards</div>
+        </div>
+        <div class="bp-card bp-stat-card">
+          <div class="bp-subtle" style="font-size:11.5px;font-weight:600;text-transform:uppercase;">Total Debits</div>
+          <div class="bp-stat-val bp-mono" style="color:#f43f5e;" id="bp-kpi-tx-debits">$0.00</div>
+          <div class="bp-subtle" style="font-size:11px;">Gateway fees &amp; payouts</div>
+        </div>
+        <div class="bp-card bp-stat-card">
+          <div class="bp-subtle" style="font-size:11.5px;font-weight:600;text-transform:uppercase;">Prefund Balance</div>
+          <div class="bp-stat-val bp-mono" style="color:var(--bp-accent);" data-bind="prefund_balance">$<?= bp_e($initialState['prefund_balance']) ?></div>
+          <div class="bp-subtle" style="font-size:11px;">Current fee credit</div>
+        </div>
+      </div>
+
+      <!-- Filters & Search Toolbar -->
+      <div class="bp-card bp-mb-4" style="padding:14px 16px;">
+        <div class="bp-row-between" style="gap:12px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:220px;">
+            <input type="text" id="bp-tx-search-input" class="bp-input" placeholder="Search reference, description, tx hash, or gateway..." style="width:100%;">
+          </div>
+          <div class="bp-flex-gap" style="flex-wrap:wrap;">
+            <select id="bp-tx-type-filter" class="bp-select" style="min-width:140px;">
+              <option value="">All Types</option>
+              <option value="fee_debit">Fee Debits</option>
+              <option value="prefund">Prefund Credits</option>
+              <option value="referral">Referral Rewards</option>
+              <option value="withdrawal">Payouts / Withdrawals</option>
+              <option value="subaccount">Sub-account Cuts</option>
+            </select>
+            <select id="bp-tx-status-filter" class="bp-select" style="min-width:130px;">
+              <option value="">All Statuses</option>
+              <option value="confirmed">Confirmed</option>
+              <option value="pending">Pending</option>
+              <option value="failed">Failed</option>
+            </select>
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" id="bp-btn-tx-reset-filters">
+              <?= Icons::svg('rotate-ccw', 14) ?><span>Reset</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Transactions Ledger Table -->
+      <div class="bp-card">
+        <div class="bp-row-between bp-mb-2">
+          <div class="bp-subtle" style="font-size:12px;">
+            Showing <strong id="bp-tx-visible-count">0</strong> of <strong id="bp-tx-total-count">0</strong> transactions
+          </div>
+        </div>
+        <div class="bp-table-wrap">
+          <table class="bp-table" id="bp-tx-full-table">
+            <thead>
+              <tr>
+                <th>Description &amp; Reference</th>
+                <th>Category</th>
+                <th>Gateway / Rail</th>
+                <th>Amount (USD)</th>
+                <th>Status</th>
+                <th>Time (UTC)</th>
+                <th style="text-align:right;">Details</th>
+              </tr>
+            </thead>
+            <tbody id="bp-tx-history-tbody"></tbody>
           </table>
         </div>
       </div>
@@ -1411,6 +1520,107 @@ print(res["checkout_url"])</code></pre>
           <div class="bp-table-wrap"><table class="bp-table"><thead><tr><th>Merchant / Invoice</th><th>Deposit</th><th>Address / Explorer</th><th>Action</th></tr></thead>
             <tbody id="bp-admin-manual-payments-tbody"></tbody>
           </table></div>
+        </div>
+      </section>
+
+      <!-- ADMIN: PLATFORM TRANSACTION HISTORY PANEL -->
+      <section data-spa-panel="admin_transactions" class="bp-hidden">
+        <div class="bp-row-between bp-mb-4" style="flex-wrap:wrap;gap:12px;">
+          <div>
+            <h1 style="margin:0;font-size:21px;">Platform Transaction History</h1>
+            <div class="bp-muted" style="font-size:13.5px;">
+              Global ledger across all merchants, clearing fees, crypto top-ups, and settlement operations.
+            </div>
+          </div>
+          <div class="bp-flex-gap">
+            <a href="<?= bp_e(bp_url('api/admin/transactions/export?format=csv&all=1')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm" id="bp-btn-admin-export-tx-csv" download>
+              <?= Icons::svg('download', 14) ?><span>Export All CSV</span>
+            </a>
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" id="bp-btn-admin-print-statement">
+              <?= Icons::svg('receipt', 14) ?><span>Print Report</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Admin Platform Financial KPIs -->
+        <div class="bp-grid-4 bp-mb-4">
+          <div class="bp-card bp-stat-card">
+            <div class="bp-subtle" style="font-size:11.5px;font-weight:600;text-transform:uppercase;">Total Volume</div>
+            <div class="bp-stat-val bp-mono" style="color:#10b981;" id="bp-adm-kpi-volume">$<?= bp_e($initialState['admin']['stats']['platform_volume_usd'] ?? '0.00') ?></div>
+            <div class="bp-subtle" style="font-size:11px;">Confirmed buyer checkout</div>
+          </div>
+          <div class="bp-card bp-stat-card">
+            <div class="bp-subtle" style="font-size:11.5px;font-weight:600;text-transform:uppercase;">Platform Fees Earned</div>
+            <div class="bp-stat-val bp-mono" style="color:var(--bp-accent);" id="bp-adm-kpi-fees">$<?= bp_e($initialState['admin']['stats']['total_fees_usd'] ?? '0.00') ?></div>
+            <div class="bp-subtle" style="font-size:11px;">Fee revenue debited</div>
+          </div>
+          <div class="bp-card bp-stat-card">
+            <div class="bp-subtle" style="font-size:11.5px;font-weight:600;text-transform:uppercase;">Total Transactions</div>
+            <div class="bp-stat-val bp-mono" id="bp-adm-kpi-count">0</div>
+            <div class="bp-subtle" style="font-size:11px;">All platform records</div>
+          </div>
+          <div class="bp-card bp-stat-card">
+            <div class="bp-subtle" style="font-size:11.5px;font-weight:600;text-transform:uppercase;">Active Merchants</div>
+            <div class="bp-stat-val bp-mono" id="bp-adm-kpi-merchants"><?= count($initialState['admin']['merchants'] ?? []) ?></div>
+            <div class="bp-subtle" style="font-size:11px;">Registered accounts</div>
+          </div>
+        </div>
+
+        <!-- Admin Filters & Search Toolbar -->
+        <div class="bp-card bp-mb-4" style="padding:14px 16px;">
+          <div class="bp-row-between" style="gap:12px;flex-wrap:wrap;">
+            <div style="flex:1;min-width:200px;">
+              <input type="text" id="bp-admin-tx-search-input" class="bp-input" placeholder="Search merchant, email, reference, tx hash..." style="width:100%;">
+            </div>
+            <div class="bp-flex-gap" style="flex-wrap:wrap;">
+              <select id="bp-admin-tx-merchant-filter" class="bp-select" style="min-width:180px;">
+                <option value="">All Merchants</option>
+              </select>
+              <select id="bp-admin-tx-type-filter" class="bp-select" style="min-width:140px;">
+                <option value="">All Types</option>
+                <option value="fee_debit">Fee Debits</option>
+                <option value="prefund">Prefund Credits</option>
+                <option value="referral">Referral Rewards</option>
+                <option value="withdrawal">Payouts / Withdrawals</option>
+                <option value="subaccount">Sub-account Cuts</option>
+              </select>
+              <select id="bp-admin-tx-status-filter" class="bp-select" style="min-width:130px;">
+                <option value="">All Statuses</option>
+                <option value="confirmed">Confirmed</option>
+                <option value="pending">Pending</option>
+                <option value="failed">Failed</option>
+              </select>
+              <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" id="bp-btn-admin-tx-reset">
+                <?= Icons::svg('rotate-ccw', 14) ?><span>Reset</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Admin Transactions Ledger Table -->
+        <div class="bp-card">
+          <div class="bp-row-between bp-mb-2">
+            <div class="bp-subtle" style="font-size:12px;">
+              Showing <strong id="bp-admin-tx-visible-count">0</strong> of <strong id="bp-admin-tx-total-count">0</strong> platform transactions
+            </div>
+          </div>
+          <div class="bp-table-wrap">
+            <table class="bp-table" id="bp-admin-tx-full-table">
+              <thead>
+                <tr>
+                  <th>Merchant</th>
+                  <th>Description &amp; Reference</th>
+                  <th>Category</th>
+                  <th>Gateway / Rail</th>
+                  <th>Amount</th>
+                  <th>Status</th>
+                  <th>Time (UTC)</th>
+                  <th style="text-align:right;">Details</th>
+                </tr>
+              </thead>
+              <tbody id="bp-admin-tx-history-tbody"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 
@@ -2506,6 +2716,74 @@ print(res["checkout_url"])</code></pre>
         <a id="bp-kyc-lightbox-download" href="#" class="bp-btn bp-btn-secondary bp-btn-sm" download>Download Original File</a>
         <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-close-modal>Close</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: Transaction Details -->
+<div id="bp-modal-tx-detail" class="bp-backdrop bp-hidden">
+  <div class="bp-modal" style="padding:22px;max-width:540px;">
+    <div class="bp-row-between bp-mb-3">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <div style="width:34px;height:34px;border-radius:8px;background:rgba(56,189,248,0.12);color:#38bdf8;display:flex;align-items:center;justify-content:center;">
+          <?= Icons::svg('history', 18) ?>
+        </div>
+        <div>
+          <h3 style="margin:0;font-size:17.5px;">Transaction Details</h3>
+          <div class="bp-subtle" style="font-size:11.5px;">Financial ledger entry &amp; audit trail</div>
+        </div>
+      </div>
+      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal aria-label="Close">
+        <?= Icons::svg('close', 17) ?>
+      </button>
+    </div>
+
+    <div class="bp-card-compact bp-mb-3" style="background:var(--bp-bg);border:1px solid var(--bp-border);">
+      <div class="bp-row-between bp-mb-2">
+        <span class="bp-subtle" style="font-size:12px;">Transaction Reference</span>
+        <strong class="bp-mono" id="bp-tx-detail-ref" style="font-size:12px;color:var(--bp-text);">--</strong>
+      </div>
+      <div class="bp-row-between bp-mb-2">
+        <span class="bp-subtle" style="font-size:12px;">Category / Type</span>
+        <span id="bp-tx-detail-type" class="bp-badge bp-badge-neutral">--</span>
+      </div>
+      <div class="bp-row-between bp-mb-2">
+        <span class="bp-subtle" style="font-size:12px;">Payment Gateway / Rail</span>
+        <span id="bp-tx-detail-gateway" class="bp-badge bp-badge-info">--</span>
+      </div>
+      <div class="bp-row-between bp-mb-2">
+        <span class="bp-subtle" style="font-size:12px;">Amount</span>
+        <strong class="bp-mono" id="bp-tx-detail-amount" style="font-size:15px;">--</strong>
+      </div>
+      <div class="bp-row-between bp-mb-2">
+        <span class="bp-subtle" style="font-size:12px;">Settlement Status</span>
+        <span id="bp-tx-detail-status">--</span>
+      </div>
+      <div class="bp-row-between bp-mb-2">
+        <span class="bp-subtle" style="font-size:12px;">Timestamp</span>
+        <span class="bp-subtle" id="bp-tx-detail-time" style="font-size:12px;">--</span>
+      </div>
+      <div id="bp-tx-detail-merchant-row" class="bp-row-between bp-mb-2 bp-hidden">
+        <span class="bp-subtle" style="font-size:12px;">Merchant</span>
+        <span id="bp-tx-detail-merchant" style="font-size:12px;font-weight:600;">--</span>
+      </div>
+      <div class="bp-mt-2" style="border-top:1px solid var(--bp-border);padding-top:8px;">
+        <span class="bp-subtle" style="font-size:11.5px;">Description / Memo:</span>
+        <div id="bp-tx-detail-desc" style="font-size:12.5px;color:var(--bp-text);margin-top:2px;word-break:break-word;">--</div>
+      </div>
+      <div id="bp-tx-detail-hash-row" class="bp-mt-2 bp-hidden" style="border-top:1px solid var(--bp-border);padding-top:8px;">
+        <span class="bp-subtle" style="font-size:11.5px;">On-Chain Hash / Transaction ID:</span>
+        <div class="bp-row-between" style="gap:8px;margin-top:2px;">
+          <code class="bp-mono" id="bp-tx-detail-hash" style="font-size:11px;word-break:break-all;color:#38bdf8;">--</code>
+          <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" id="bp-btn-copy-tx-hash" title="Copy Hash">
+            <?= Icons::svg('copy', 13) ?>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;">
+      <button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-close-modal>Close</button>
     </div>
   </div>
 </div>
