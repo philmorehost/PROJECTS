@@ -302,6 +302,39 @@ $check('Step-by-step guide renders for invoices section', str_contains($guideInv
 $guideProfile = \App\Support\Guide::render('admin_profile');
 $check('Step-by-step guide renders for admin profile section', str_contains($guideProfile, 'Quick Guide') && str_contains($guideProfile, 'Administrator Credentials'));
 
+$guideWallets = \App\Support\Guide::render('wallets');
+$check('Non-custodial wallets guide renders step cards and video tutorial link',
+    str_contains($guideWallets, 'Non-Custodial HD Extended Keys') &&
+    str_contains($guideWallets, 'Watch Video Tutorial') &&
+    str_contains($guideWallets, 'how+to+export+xpub+zpub+wallet'));
+$check('Non-custodial wallets guide includes Exodus, Sparrow, BlueWallet, Ledger, and Electrum export instructions',
+    str_contains($guideWallets, 'Exodus (Desktop Only)') &&
+    str_contains($guideWallets, 'Sparrow Wallet') &&
+    str_contains($guideWallets, 'BlueWallet') &&
+    str_contains($guideWallets, 'Ledger (Hardware Wallet)') &&
+    str_contains($guideWallets, 'Electrum (Desktop)'));
+$check('Non-custodial wallets guide displays dynamic gateway fee percent',
+    str_contains($guideWallets, 'Non-Custodial Fee:'));
+
+$guideProvider = \App\Support\Guide::render('provider');
+$check('Custody rail guide renders 5 setup steps and video tutorial link',
+    str_contains($guideProvider, 'Custody Rail Setup') &&
+    str_contains($guideProvider, 'Watch Video Tutorial') &&
+    str_contains($guideProvider, 'nowpayments+api+key+ipn+setup'));
+$check('Custody rail guide displays dynamic custody token fee',
+    str_contains($guideProvider, 'Custody Token Fee:'));
+
+$refDocFile = dirname(__DIR__) . '/docs/HOW_TO_GET_XPUB_ZPUB.md';
+$check('xPub / zPub reference documentation file exists in docs directory', file_exists($refDocFile));
+$refDocContent = (string) file_get_contents($refDocFile);
+$check('xPub / zPub reference note covers Exodus, Sparrow, BlueWallet, Ledger and Electrum',
+    str_contains($refDocContent, 'Reference Note: How to Get Your xpub / zpub') &&
+    str_contains($refDocContent, 'Exodus (Desktop Only)') &&
+    str_contains($refDocContent, 'Sparrow Wallet') &&
+    str_contains($refDocContent, 'BlueWallet') &&
+    str_contains($refDocContent, 'Ledger (Hardware Wallet)') &&
+    str_contains($refDocContent, 'Electrum'));
+
 // ─── Test 11: 4 Referral Ad Designs, Generator & Embed Endpoints ───
 $ads = ReferralService::adBanners('BPTEST99');
 $check('ReferralService generates 4 distinct ad designs', count($ads) === 4);

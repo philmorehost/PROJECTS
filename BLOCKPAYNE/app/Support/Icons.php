@@ -50,6 +50,8 @@ final class Icons
             'chevron-down' => '<polyline points="6 9 12 15 18 9"/>',
             'chevron-up'   => '<polyline points="18 15 12 9 6 15"/>',
             'briefcase'    => '<rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
+            'video'        => '<polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>',
+            'play'         => '<polygon points="5 3 19 12 5 21 5 3"/>',
             default    => '<circle cx="12" cy="12" r="9"/>',
         };
 

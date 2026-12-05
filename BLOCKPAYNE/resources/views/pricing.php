@@ -123,7 +123,7 @@ ob_start();
       </div>
       <h3 style="margin:4px 0 8px;font-size:16.5px;">Managed Multi-Asset Liquidity</h3>
       <p class="bp-muted" style="font-size:13.5px;line-height:1.55;margin:0 0 12px;">
-        Processed multi-asset rail with automated settlement. Billed at <?= bp_e($custodyFeeLabel) ?>% token fee debited directly from merchant USD prefund balance (NOWPayments processes liquidity, BLOCKPAYNE charges a low 0.50% platform token fee).
+        Processed multi-asset rail with automated settlement. Billed at <?= bp_e($custodyFeeLabel) ?>% token fee debited directly from merchant USD prefund balance (NOWPayments processes liquidity, BLOCKPAYNE charges a low <?= bp_e($custodyFeeLabel) ?>% platform token fee).
       </p>
       <div class="bp-pricing-line" style="font-size:12.5px;"><span>Fee collection</span><strong>USD Prefund Wallet Debit</strong></div>
       <div class="bp-pricing-line" style="font-size:12.5px;"><span>$100 example fee</span><strong>$<?= bp_e(number_format($custodyExampleFee, 2, '.', '')) ?> USD</strong></div>

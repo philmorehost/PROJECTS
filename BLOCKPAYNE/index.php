@@ -217,6 +217,15 @@ if (preg_match('#^integrations/download/([a-z0-9\-]+)$#', $route, $dm)) {
     bp_download_binary($pkg['filename'], $pkg['binary'], 'application/zip');
 }
 
+// Downloadable Reference Guide for xpub / zpub (`/docs/xpub-reference` or `/docs/how-to-get-xpub-zpub`)
+if ($route === 'docs/xpub-reference' || $route === 'docs/how-to-get-xpub-zpub' || $route === 'docs/HOW_TO_GET_XPUB_ZPUB.md') {
+    $filePath = __DIR__ . '/docs/HOW_TO_GET_XPUB_ZPUB.md';
+    if (file_exists($filePath)) {
+        bp_download_binary('HOW_TO_GET_XPUB_ZPUB.md', (string) file_get_contents($filePath), 'text/markdown; charset=UTF-8');
+    }
+    bp_halt('Document not found.', 404);
+}
+
 // Signed Hosted Checkout Form Endpoint (`POST /pay/hosted`) — used by WHMCS, FOSSBilling, CMS & HTML/PHP forms
 if ($route === 'pay/hosted' && $method === 'POST') {
     $apiKey        = trim((string) ($_POST['api_key'] ?? ''));
