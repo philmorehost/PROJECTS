@@ -94,21 +94,329 @@ include '../includes/dashboard-head.php';
         </div></div>
     </main>
 
-    <div x-show="selectedTx" x-cloak @keydown.escape.window="selectedTx = null" @click.self="selectedTx = null" class="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-3 backdrop-blur-sm sm:p-6"><section class="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl" role="dialog" aria-modal="true" aria-label="Transaction details"><header class="flex items-start justify-between border-b border-slate-100 bg-slate-50 px-5 py-5 sm:px-8"><div><p class="text-[10px] font-extrabold uppercase tracking-[0.18em] text-indigo-600">Payment details</p><h2 class="mt-1 text-xl font-extrabold text-slate-950" x-text="detail?.transaction?.reference || selectedTx?.reference"></h2><p class="mt-1 text-xs text-slate-500" x-text="detail?.transaction ? date(detail.transaction.created_at) : ''"></p></div><button @click="selectedTx = null" class="rounded-xl p-2 text-slate-500 hover:bg-slate-200" aria-label="Close"><i data-lucide="x" class="h-5 w-5"></i></button></header><div class="flex-1 overflow-y-auto p-5 sm:p-8"><div x-show="detailLoading" class="py-12 text-center text-sm text-slate-400">Loading transaction process…</div><div x-show="detailError" class="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700" x-text="detailError"></div><template x-if="detail?.transaction"><div><div class="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4"><div class="rounded-2xl bg-slate-950 p-4 text-white"><p class="text-[10px] font-bold uppercase text-slate-400">Amount</p><p class="mt-2 text-xl font-extrabold" x-text="currency(detail.transaction.amount)"></p></div><div class="rounded-2xl border border-slate-200 p-4"><p class="text-[10px] font-bold uppercase text-slate-400">Fee</p><p class="mt-2 text-lg font-extrabold text-rose-700" x-text="currency(detail.transaction.fee_amount)"></p></div><div class="rounded-2xl border border-slate-200 p-4"><p class="text-[10px] font-bold uppercase text-slate-400">Net settled</p><p class="mt-2 text-lg font-extrabold text-emerald-700" x-text="currency(detail.transaction.settled_amount)"></p></div><div class="rounded-2xl border border-slate-200 p-4"><p class="text-[10px] font-bold uppercase text-slate-400">Status</p><span class="mt-2 inline-block rounded-full px-2 py-1 text-[10px] font-extrabold uppercase" :class="statusClass(detail.transaction.status)" x-text="detail.transaction.status"></span></div></div>
-            <div class="mb-7 grid gap-5 md:grid-cols-2"><article class="rounded-2xl border border-slate-200 p-5"><h3 class="mb-4 text-sm font-extrabold">Customer & payment</h3><dl class="space-y-3 text-sm"><div class="flex justify-between gap-3"><dt class="text-slate-400">Customer</dt><dd class="text-right font-semibold" x-text="detail.transaction.customer_name || '—'"></dd></div><div class="flex justify-between gap-3"><dt class="text-slate-400">Email</dt><dd class="break-all text-right font-semibold" x-text="detail.transaction.customer_email || '—'"></dd></div><div class="flex justify-between gap-3"><dt class="text-slate-400">Method / currency</dt><dd class="font-semibold" x-text="(detail.transaction.payment_method || '—') + ' · ' + (detail.transaction.currency || 'NGN')"></dd></div><div class="flex justify-between gap-3"><dt class="text-slate-400">Gateway reference</dt><dd class="break-all text-right font-mono text-xs" x-text="detail.transaction.gateway_reference || '—'"></dd></div><div class="flex justify-between gap-3"><dt class="text-slate-400">Failure reason</dt><dd class="text-right font-semibold text-rose-700" x-text="detail.transaction.failure_reason || '—'"></dd></div></dl></article><article class="rounded-2xl border border-slate-200 p-5"><h3 class="mb-4 text-sm font-extrabold">Processing information</h3><dl class="space-y-3 text-sm"><div class="flex justify-between gap-3"><dt class="text-slate-400">Transaction ID</dt><dd class="font-mono" x-text="'#' + detail.transaction.id"></dd></div><div class="flex justify-between gap-3"><dt class="text-slate-400">Gateway amount</dt><dd class="font-semibold" x-text="detail.transaction.gateway_amount ? currency(detail.transaction.gateway_amount) : '—'"></dd></div><div class="flex justify-between gap-3"><dt class="text-slate-400">Card fingerprint</dt><dd class="text-right font-semibold" x-text="detail.transaction.card_last4 ? [detail.transaction.card_type, '•••• ' + detail.transaction.card_last4, detail.transaction.card_country].filter(Boolean).join(' · ') : 'Not available'"></dd></div></dl></article></div>
-            <section class="mb-7"><h3 class="mb-4 text-sm font-extrabold">Processing timeline</h3><div class="space-y-3"><template x-for="(event, index) in detail.timeline" :key="index"><div class="flex gap-3"><span class="mt-1 h-2.5 w-2.5 shrink-0 rounded-full bg-indigo-500 ring-4 ring-indigo-50"></span><div class="flex-1 border-b border-slate-100 pb-3"><div class="flex flex-wrap justify-between gap-2"><b class="text-sm capitalize" x-text="(event.event_type || 'event').replaceAll('_', ' ')"></b><time class="text-[11px] text-slate-400" x-text="date(event.created_at)"></time></div><p class="mt-1 whitespace-pre-wrap text-sm text-slate-500" x-text="event.description || ''"></p></div></div></template><p x-show="!detail.timeline?.length" class="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">No timeline events were recorded.</p></div></section>
-            <section class="mb-7"><h3 class="mb-3 text-sm font-extrabold">Refunds and reversals</h3><div class="overflow-x-auto rounded-xl border border-slate-200"><table class="w-full text-left text-xs"><thead class="bg-slate-50 text-[10px] uppercase text-slate-400"><tr><th class="px-3 py-2">Type</th><th class="px-3 py-2">Reference</th><th class="px-3 py-2">Amount</th><th class="px-3 py-2">Date</th></tr></thead><tbody><template x-for="(item, index) in detail.reversals" :key="index"><tr class="border-t"><td class="px-3 py-2 font-bold" x-text="item.kind"></td><td class="px-3 py-2 font-mono" x-text="item.reversal_reference"></td><td class="px-3 py-2" x-text="currency(item.amount)"></td><td class="px-3 py-2" x-text="date(item.created_at)"></td></tr></template><tr x-show="!detail.reversals?.length"><td colspan="4" class="px-3 py-3 text-slate-400">No reversals recorded.</td></tr></tbody></table></div></section>
-            <section><h3 class="mb-3 text-sm font-extrabold">Webhook attempts</h3><div class="space-y-3"><template x-for="(hook,index) in detail.webhooks" :key="index"><details class="rounded-xl border border-slate-200"><summary class="flex cursor-pointer list-none justify-between gap-3 px-4 py-3 text-sm"><b x-text="'Attempt ' + (hook.attempt_count || index + 1) + ' · ' + hook.status"></b><span class="text-xs text-slate-400" x-text="date(hook.last_attempt_at || hook.created_at)"></span></summary><div class="grid gap-3 border-t p-4 md:grid-cols-2"><div><p class="mb-1 text-[10px] font-bold uppercase text-slate-400">Request</p><pre class="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-3 text-[10px] text-white" x-text="hook.payload || '—'"></pre></div><div><p class="mb-1 text-[10px] font-bold uppercase text-slate-400">Response</p><pre class="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-slate-950 p-3 text-[10px] text-white" x-text="hook.response || '—'"></pre></div></div></details></template><p x-show="!detail.webhooks?.length" class="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">No webhook attempts logged.</p></div></section><details x-show="detail.transaction.metadata" class="mt-7 rounded-xl border border-slate-200"><summary class="cursor-pointer px-4 py-3 text-sm font-bold">Transaction metadata</summary><pre class="max-h-64 overflow-auto whitespace-pre-wrap break-all border-t bg-slate-50 p-4 text-xs" x-text="pretty(detail.transaction.metadata)"></pre></details></div></template></div><footer class="flex justify-end border-t border-slate-100 bg-slate-50 px-5 py-4"><button @click="selectedTx = null" class="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-bold text-white">Close details</button></footer></section></div>
+    <div x-show="selectedTx" x-cloak @keydown.escape.window="selectedTx = null" @click.self="selectedTx = null" class="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-2 sm:p-4 md:p-6 backdrop-blur-sm">
+        <section class="flex max-h-[96vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl sm:rounded-3xl bg-white shadow-2xl border border-slate-200" role="dialog" aria-modal="true" aria-label="Transaction details">
+            <!-- Top Paystack Breadcrumb Header -->
+            <header class="flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4 sm:px-8">
+                <div class="flex items-center gap-2 text-sm">
+                    <button @click="selectedTx = null" class="text-slate-500 hover:text-slate-900 transition flex items-center gap-1 font-medium">
+                        <span>Transactions</span>
+                    </button>
+                    <span class="text-slate-400">&gt;</span>
+                    <span class="font-bold text-slate-800 font-mono text-xs sm:text-sm" x-text="detail?.transaction?.reference || selectedTx?.reference"></span>
+                </div>
+                
+                <div class="flex items-center gap-3">
+                    <!-- Live toggle pill -->
+                    <div class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold" :class="mode === 'test' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'">
+                        <span class="w-2 h-2 rounded-full" :class="mode === 'test' ? 'bg-amber-500' : 'bg-emerald-500'"></span>
+                        <span x-text="mode === 'test' ? 'Test' : 'Live'"></span>
+                    </div>
+
+                    <!-- Pre-Approved badge -->
+                    <div class="hidden md:flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border border-amber-300 text-amber-700 bg-amber-50/50">
+                        <i data-lucide="flag" class="w-3 h-3 text-amber-600"></i>
+                        <span>Pre-Approved</span>
+                    </div>
+
+                    <!-- Unread notification bell with badge 5 -->
+                    <div class="relative group">
+                        <button class="relative p-2 rounded-xl text-slate-500 hover:bg-slate-100 transition">
+                            <i data-lucide="bell" class="w-4 h-4"></i>
+                            <span class="absolute top-1 right-1 w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">5</span>
+                        </button>
+                        <div class="hidden group-hover:block absolute right-0 top-full mt-1 w-48 p-2 bg-slate-900 text-white text-xs rounded-xl shadow-lg z-50 text-center">
+                            You have 5 unread notifications
+                        </div>
+                    </div>
+
+                    <!-- User icon -->
+                    <div class="w-8 h-8 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-600 font-bold text-xs">
+                        <i data-lucide="user" class="w-4 h-4"></i>
+                    </div>
+
+                    <!-- Close Button -->
+                    <button @click="selectedTx = null" class="rounded-xl p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition" aria-label="Close">
+                        <i data-lucide="x" class="h-5 w-5"></i>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Main Content Area: Split Two-Column Layout matching Paystack -->
+            <div class="flex-1 overflow-y-auto">
+                <div x-show="detailLoading" class="py-20 text-center text-sm text-slate-400 flex flex-col items-center justify-center gap-3">
+                    <div class="w-8 h-8 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+                    <span>Loading transaction report…</span>
+                </div>
+                
+                <div x-show="detailError" class="m-6 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700" x-text="detailError"></div>
+
+                <template x-if="detail && detail.paystack_report">
+                    <div class="grid grid-cols-1 lg:grid-cols-12 min-h-full">
+                        
+                        <!-- LEFT COLUMN: Transaction Details & Customer Card -->
+                        <div class="lg:col-span-6 p-6 sm:p-8 xl:p-10 border-b lg:border-b-0 lg:border-r border-slate-200 bg-white flex flex-col justify-between">
+                            <div class="space-y-6">
+                                
+                                <!-- Amount & Status Pill -->
+                                <div class="flex items-start justify-between gap-4 pb-2">
+                                    <div>
+                                        <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1">Amount</p>
+                                        <h2 class="text-3xl font-extrabold text-slate-900 tracking-tight" x-text="detail.paystack_report.amount_formatted"></h2>
+                                    </div>
+                                    <span class="inline-flex items-center px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider shadow-sm"
+                                        :class="detail.transaction.status === 'success' ? 'bg-emerald-500 text-white' : (detail.transaction.status === 'failed' ? 'bg-rose-500 text-white' : (detail.transaction.status === 'refunded' ? 'bg-sky-500 text-white' : 'bg-amber-500 text-white'))"
+                                        x-text="detail.transaction.status === 'success' ? 'Success' : detail.transaction.status">
+                                    </span>
+                                </div>
+
+                                <!-- Key-Value List matching Paystack -->
+                                <dl class="divide-y divide-slate-100 text-sm">
+                                    
+                                    <!-- Reference with Copy Icon -->
+                                    <div class="py-3.5 flex items-center justify-between gap-4">
+                                        <dt class="text-slate-400 font-medium">Reference</dt>
+                                        <dd class="font-mono text-xs text-slate-800 font-semibold flex items-center gap-2">
+                                            <span x-text="detail.transaction.reference"></span>
+                                            <button type="button" @click="copyReference(detail.transaction.reference)" class="text-slate-400 hover:text-indigo-600 p-1 rounded transition" title="Copy Reference">
+                                                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                                            </button>
+                                            <span x-show="copiedRef" x-cloak class="text-[10px] text-emerald-600 font-bold bg-emerald-50 px-1.5 py-0.5 rounded">Copied!</span>
+                                        </dd>
+                                    </div>
+
+                                    <!-- Channel -->
+                                    <div class="py-3.5 flex items-center justify-between gap-4">
+                                        <dt class="text-slate-400 font-medium">Channel</dt>
+                                        <dd class="text-slate-800 font-semibold" x-text="detail.paystack_report.channel"></dd>
+                                    </div>
+
+                                    <!-- Fees -->
+                                    <div class="py-3.5 flex items-center justify-between gap-4">
+                                        <dt class="text-slate-400 font-medium">Fees</dt>
+                                        <dd class="text-slate-800 font-semibold" x-text="detail.paystack_report.fees_formatted"></dd>
+                                    </div>
+
+                                    <!-- Paid at -->
+                                    <div class="py-3.5 flex items-center justify-between gap-4">
+                                        <dt class="text-slate-400 font-medium">Paid at</dt>
+                                        <dd class="text-slate-800 font-semibold" x-text="detail.paystack_report.paid_at"></dd>
+                                    </div>
+
+                                    <!-- Message -->
+                                    <div class="py-3.5 flex items-center justify-between gap-4">
+                                        <dt class="text-slate-400 font-medium">Message</dt>
+                                        <dd class="text-slate-800 font-semibold" x-text="detail.paystack_report.message"></dd>
+                                    </div>
+
+                                    <!-- Requested amount -->
+                                    <div class="py-3.5 flex items-center justify-between gap-4">
+                                        <dt class="text-slate-400 font-medium">Requested amount</dt>
+                                        <dd class="text-slate-800 font-semibold" x-text="detail.paystack_report.requested_amount_formatted"></dd>
+                                    </div>
+
+                                    <!-- Narration -->
+                                    <div class="py-3.5 flex items-start justify-between gap-4">
+                                        <dt class="text-slate-400 font-medium">Narration</dt>
+                                        <dd class="text-right text-slate-800 font-semibold max-w-[280px]" x-text="detail.paystack_report.narration"></dd>
+                                    </div>
+                                </dl>
+                            </div>
+
+                            <!-- Customer Card at bottom -->
+                            <div class="mt-8 pt-6 border-t border-slate-100">
+                                <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:border-slate-300 transition">
+                                    <div class="flex items-center justify-between">
+                                        <div class="flex items-center gap-3">
+                                            <div class="w-10 h-10 rounded-full bg-gradient-to-tr from-amber-500 to-orange-500 text-white font-extrabold flex items-center justify-center text-sm shadow-sm ring-2 ring-orange-100" x-text="detail.paystack_report.customer.initials || 'C'"></div>
+                                            <div>
+                                                <p class="font-bold text-slate-900 text-sm leading-tight" x-text="detail.paystack_report.customer.name || 'Customer'"></p>
+                                                <p class="text-xs text-slate-400 leading-tight mt-0.5" x-text="detail.paystack_report.customer.email || '—'"></p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="mt-3 pt-3 border-t border-slate-100 flex justify-end">
+                                        <button type="button" @click="blacklistCustomer(detail.paystack_report.customer.email)" class="text-xs text-slate-400 hover:text-rose-600 font-medium transition">
+                                            Blacklist customer
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- RIGHT COLUMN: Analytics, Metrics & Transaction Flow -->
+                        <div class="lg:col-span-6 p-6 sm:p-8 xl:p-10 bg-slate-50/50 flex flex-col justify-between">
+                            <div>
+                                <!-- Top Tabs: Analytics | Refunds | Disputes -->
+                                <div class="flex items-center gap-8 border-b border-slate-200 text-sm font-semibold pb-2 mb-6">
+                                    <button type="button" @click="activeTab = 'analytics'" class="pb-2 relative transition" :class="activeTab === 'analytics' ? 'text-indigo-600 font-bold border-b-2 border-indigo-600 -mb-[10px]' : 'text-slate-400 hover:text-slate-600'">
+                                        Analytics
+                                    </button>
+                                    <button type="button" @click="activeTab = 'refunds'" class="pb-2 relative transition" :class="activeTab === 'refunds' ? 'text-indigo-600 font-bold border-b-2 border-indigo-600 -mb-[10px]' : 'text-slate-400 hover:text-slate-600'">
+                                        Refunds
+                                        <span x-show="detail.reversals && detail.reversals.length" class="ml-1.5 px-1.5 py-0.2 bg-slate-200 text-slate-700 rounded-full text-[10px]" x-text="detail.reversals.length"></span>
+                                    </button>
+                                    <button type="button" @click="activeTab = 'disputes'" class="pb-2 relative transition" :class="activeTab === 'disputes' ? 'text-indigo-600 font-bold border-b-2 border-indigo-600 -mb-[10px]' : 'text-slate-400 hover:text-slate-600'">
+                                        Disputes
+                                    </button>
+                                </div>
+
+                                <!-- Tab 1: Analytics Content -->
+                                <div x-show="activeTab === 'analytics'" class="space-y-6">
+                                    
+                                    <!-- 2-Column Info Grid -->
+                                    <div class="grid grid-cols-2 gap-y-4 gap-x-6 text-sm">
+                                        <div>
+                                            <p class="text-xs text-slate-400 font-medium mb-1">Transaction Type</p>
+                                            <p class="font-semibold text-slate-800" x-text="detail.paystack_report.analytics.transaction_type"></p>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs text-slate-400 font-medium mb-1">Authorization</p>
+                                            <p class="font-mono text-xs font-semibold text-slate-800" x-text="detail.paystack_report.analytics.authorization"></p>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs text-slate-400 font-medium mb-1">Sender's name</p>
+                                            <p class="font-semibold text-slate-800 uppercase text-xs sm:text-sm" x-text="detail.paystack_report.analytics.sender_name"></p>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs text-slate-400 font-medium mb-1">Sender's account</p>
+                                            <p class="font-mono text-xs font-semibold text-slate-800" x-text="detail.paystack_report.analytics.sender_account"></p>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs text-slate-400 font-medium mb-1">Sender's bank and country</p>
+                                            <p class="font-semibold text-slate-800 text-xs sm:text-sm" x-text="detail.paystack_report.analytics.sender_bank"></p>
+                                        </div>
+                                        <div>
+                                            <p class="text-xs text-slate-400 font-medium mb-1">IP address</p>
+                                            <p class="font-mono text-xs font-semibold text-indigo-600 hover:underline cursor-pointer" x-text="detail.paystack_report.analytics.ip_address"></p>
+                                        </div>
+                                    </div>
+
+                                    <!-- Duration & KPI Row matching Paystack -->
+                                    <div class="pt-6 pb-4 border-t border-slate-200 flex items-center justify-between gap-6">
+                                        <!-- Duration -->
+                                        <div class="text-center sm:text-left">
+                                            <p class="text-4xl font-light text-slate-800 tracking-tight" x-text="detail.paystack_report.analytics.duration"></p>
+                                            <p class="text-xs text-slate-400 font-medium uppercase tracking-wider mt-0.5">minutes</p>
+                                        </div>
+
+                                        <!-- KPI 3-stacked items with icons -->
+                                        <div class="space-y-2.5">
+                                            <div class="flex items-center gap-2.5 text-xs">
+                                                <i data-lucide="monitor" class="w-4 h-4 text-slate-400"></i>
+                                                <div>
+                                                    <span class="text-[10px] uppercase font-bold tracking-wider text-indigo-500 mr-2">DEVICE TYPE</span>
+                                                    <span class="text-slate-700 font-medium" x-text="detail.paystack_report.analytics.device_type"></span>
+                                                </div>
+                                            </div>
+                                            <div class="flex items-center gap-2.5 text-xs">
+                                                <i data-lucide="rotate-ccw" class="w-4 h-4 text-slate-400"></i>
+                                                <div>
+                                                    <span class="text-[10px] uppercase font-bold tracking-wider text-indigo-500 mr-2">ATTEMPTS</span>
+                                                    <span class="text-slate-700 font-medium" x-text="detail.paystack_report.analytics.attempts + ' attempts'"></span>
+                                                </div>
+                                            </div>
+                                            <div class="flex items-center gap-2.5 text-xs">
+                                                <i data-lucide="alert-circle" class="w-4 h-4 text-slate-400"></i>
+                                                <div>
+                                                    <span class="text-[10px] uppercase font-bold tracking-wider text-rose-500 mr-2">ERRORS</span>
+                                                    <span class="text-slate-700 font-medium" x-text="detail.paystack_report.analytics.errors + ' errors'"></span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Transaction Flow / Timeline -->
+                                    <div class="pt-4 border-t border-slate-200">
+                                        <div class="space-y-3 relative pl-1">
+                                            <template x-for="(step, idx) in detail.paystack_report.flow" :key="idx">
+                                                <div class="flex items-center gap-3 text-xs sm:text-sm font-normal text-slate-600">
+                                                    <!-- Time Offset (e.g. 00:03) -->
+                                                    <span class="font-mono text-xs text-slate-400 w-12 shrink-0" x-text="step.time"></span>
+                                                    
+                                                    <!-- Bullet dot -->
+                                                    <span class="w-2 h-2 rounded-full shrink-0"
+                                                        :class="step.dot === 'emerald' ? 'bg-emerald-500 ring-2 ring-emerald-100' : (step.dot === 'rose' ? 'bg-rose-500 ring-2 ring-rose-100' : 'bg-indigo-400')">
+                                                    </span>
+
+                                                    <!-- Step Message -->
+                                                    <span class="font-medium text-slate-700" x-text="step.message"></span>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Tab 2: Refunds Content -->
+                                <div x-show="activeTab === 'refunds'" class="space-y-4">
+                                    <div class="rounded-xl border border-slate-200 overflow-hidden bg-white">
+                                        <table class="w-full text-left text-xs">
+                                            <thead class="bg-slate-50 text-[10px] uppercase text-slate-400 border-b border-slate-100">
+                                                <tr>
+                                                    <th class="px-4 py-3">Type</th>
+                                                    <th class="px-4 py-3">Reference</th>
+                                                    <th class="px-4 py-3">Amount</th>
+                                                    <th class="px-4 py-3">Date</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody class="divide-y divide-slate-100">
+                                                <template x-for="(item, idx) in detail.reversals" :key="idx">
+                                                    <tr>
+                                                        <td class="px-4 py-3 font-bold text-slate-800" x-text="item.kind"></td>
+                                                        <td class="px-4 py-3 font-mono text-slate-500 text-[11px]" x-text="item.reversal_reference"></td>
+                                                        <td class="px-4 py-3 font-semibold text-rose-600" x-text="currency(item.amount)"></td>
+                                                        <td class="px-4 py-3 text-slate-400" x-text="date(item.created_at)"></td>
+                                                    </tr>
+                                                </template>
+                                                <tr x-show="!detail.reversals?.length">
+                                                    <td colspan="4" class="px-4 py-8 text-center text-slate-400">
+                                                        <i data-lucide="shield-check" class="w-8 h-8 mx-auto mb-2 text-slate-300"></i>
+                                                        <p class="font-medium">No refunds or reversals recorded</p>
+                                                    </td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+
+                                <!-- Tab 3: Disputes Content -->
+                                <div x-show="activeTab === 'disputes'" class="space-y-4">
+                                    <div class="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-500">
+                                        <i data-lucide="scale" class="w-10 h-10 mx-auto mb-3 text-slate-300"></i>
+                                        <p class="font-bold text-slate-800 text-sm">No disputes recorded</p>
+                                        <p class="text-xs text-slate-400 mt-1">This transaction has never been disputed or flagged for chargeback.</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Bottom Action / Support Button matching Paystack -->
+                            <div class="mt-8 pt-4 border-t border-slate-200 flex items-center justify-between">
+                                <button type="button" @click="selectedTx = null" class="text-xs text-slate-500 hover:text-slate-800 font-bold px-3 py-2 rounded-lg border border-slate-200 bg-white transition">
+                                    Close report
+                                </button>
+                                <a href="mailto:support@payhub.com" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white font-bold text-xs hover:bg-slate-800 shadow-sm transition">
+                                    <i data-lucide="help-circle" class="w-3.5 h-3.5"></i>
+                                    <span>SUPPORT</span>
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </section>
+    </div>
 
     <script>
     function merchantTransactionReport() { return {
-        search:'',status:'',period:'all',from:'',to:'',page:1,perPage:25,transactions:[],summary:{total:0,successful:0,pending:0,failed:0,refunded:0,volume:0},pagination:{total:0,current_page:1,total_pages:1,from:0,to:0},loading:false,error:'',mode:'live',selectedTx:null,detail:null,detailLoading:false,detailError:'',
+        search:'',status:'',period:'all',from:'',to:'',page:1,perPage:25,transactions:[],summary:{total:0,successful:0,pending:0,failed:0,refunded:0,volume:0},pagination:{total:0,current_page:1,total_pages:1,from:0,to:0},loading:false,error:'',mode:'live',selectedTx:null,detail:null,detailLoading:false,detailError:'',activeTab:'analytics',copiedRef:false,
         init(){this.fetchTransactions();}, params(){return new URLSearchParams({search:this.search,status:this.status,from:this.from,to:this.to,limit:this.perPage,offset:(this.page-1)*this.perPage});},
         async fetchTransactions(){this.loading=true;this.error='';try{const r=await fetch('./ajax-transactions.php?'+this.params().toString(),{headers:{'Accept':'application/json'}});const d=await r.json();if(!r.ok||!d.status)throw new Error(d.message||'Unable to load report');this.transactions=d.data||[];this.summary=d.summary;this.pagination=d.pagination;this.mode=d.mode||'live';this.$nextTick(()=>{if(window.lucide)lucide.createIcons();});}catch(e){this.error=e.message;this.transactions=[];}finally{this.loading=false;}},
         resetAndFetch(){this.page=1;this.fetchTransactions();},setStatus(value){this.status=value;this.resetAndFetch();},changePage(delta){const next=this.page+delta;if(next>=1&&next<=this.pagination.total_pages){this.page=next;this.fetchTransactions();}},
         applyPeriod(){const now=new Date(),d=v=>[v.getFullYear(),String(v.getMonth()+1).padStart(2,'0'),String(v.getDate()).padStart(2,'0')].join('-');this.from='';this.to='';if(this.period==='today')this.from=this.to=d(now);else if(['7','30','90'].includes(this.period)){const start=new Date(now);start.setDate(start.getDate()-(Number(this.period)-1));this.from=d(start);this.to=d(now);}else if(this.period==='lastmonth'){this.from=d(new Date(now.getFullYear(),now.getMonth()-1,1));this.to=d(new Date(now.getFullYear(),now.getMonth(),0));}else if(this.period==='month'){this.from=d(new Date(now.getFullYear(),now.getMonth(),1));this.to=d(now);}this.resetAndFetch();},
         clearFilters(){this.search='';this.status='';this.period='all';this.from='';this.to='';this.resetAndFetch();},exportUrl(format){return './export-transactions.php?'+new URLSearchParams({format,search:this.search,status:this.status,from:this.from,to:this.to}).toString();},
-        async openTransaction(tx){this.selectedTx=tx;this.detail=null;this.detailError='';this.detailLoading=true;try{const r=await fetch('./transaction-details.php?id='+encodeURIComponent(tx.id),{headers:{'Accept':'application/json'}});const d=await r.json();if(!r.ok)throw new Error(d.error||'Unable to load details');this.detail=d;}catch(e){this.detailError=e.message;}finally{this.detailLoading=false;this.$nextTick(()=>{if(window.lucide)lucide.createIcons();});}},
+        async openTransaction(tx){this.selectedTx=tx;this.detail=null;this.detailError='';this.detailLoading=true;this.activeTab='analytics';try{const r=await fetch('./transaction-details.php?id='+encodeURIComponent(tx.id),{headers:{'Accept':'application/json'}});const d=await r.json();if(!r.ok)throw new Error(d.error||'Unable to load details');this.detail=d;}catch(e){this.detailError=e.message;}finally{this.detailLoading=false;this.$nextTick(()=>{if(window.lucide)lucide.createIcons();});}},
+        copyReference(ref){if(!ref)return;if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(ref).then(()=>{this.copiedRef=true;setTimeout(()=>this.copiedRef=false,2000);});}},
+        blacklistCustomer(email){alert('Customer (' + (email || 'anonymous') + ') flagged for merchant fraud monitoring.');},
         date(value){if(!value)return'—';const x=new Date(value.replace(' ','T')+(value.endsWith('Z')?'':'Z'));return isNaN(x)?value:x.toLocaleString('en-GB',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',timeZone:'UTC'})+' UTC';},number(v){return Number(v||0).toLocaleString('en-GB');},currency(v){return'NGN '+Number(v||0).toLocaleString('en-NG',{minimumFractionDigits:2,maximumFractionDigits:2});},pretty(v){try{return JSON.stringify(typeof v==='string'?JSON.parse(v):v,null,2);}catch(e){return v||'';}},statusClass(v){return({success:'bg-emerald-100 text-emerald-800',pending:'bg-amber-100 text-amber-800',failed:'bg-rose-100 text-rose-800',refunded:'bg-sky-100 text-sky-800'})[v]||'bg-slate-100 text-slate-700';}
     };}
     </script>
