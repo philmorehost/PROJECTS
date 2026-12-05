@@ -1735,15 +1735,20 @@ print(res["checkout_url"])</code></pre>
           </div>
 
           <hr style="border:none;border-top:1px solid var(--bp-border);margin:16px 0;">
-          <h3 style="margin:0 0 12px;font-size:15.5px;">Live Blockchain RPC / Explorer Endpoints &amp; Alerts</h3>
+          <h3 style="margin:0 0 6px;font-size:15.5px;">Live Blockchain RPC / Explorer Endpoints &amp; Alerts</h3>
+          <p class="bp-subtle" style="font-size:12px;margin:0 0 12px;">
+            Pre-configured and active by default out of the box. You do not need to paste or configure anything manually unless you prefer to connect your own private node.
+          </p>
           <div class="bp-grid-2">
             <div class="bp-field">
               <label class="bp-label">BTC Esplora / Mempool API</label>
-              <input type="url" name="btc_rpc_or_api_url" class="bp-input bp-mono" value="" placeholder="Saved privately · default: https://mempool.space/api">
+              <input type="url" name="btc_rpc_or_api_url" class="bp-input bp-mono" value="" placeholder="Default active: https://mempool.space/api">
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Active default: <code class="bp-mono">https://mempool.space/api</code> (with automatic Blockstream Esplora failover). Leave blank to keep default.</div>
             </div>
             <div class="bp-field">
               <label class="bp-label">Ethereum JSON-RPC URL</label>
-              <input type="url" name="eth_rpc_url" class="bp-input bp-mono" value="" placeholder="Saved privately · default: https://cloudflare-eth.com">
+              <input type="url" name="eth_rpc_url" class="bp-input bp-mono" value="" placeholder="Default active: https://cloudflare-eth.com">
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Active default: <code class="bp-mono">https://cloudflare-eth.com</code>. Leave blank to keep default, or enter custom RPC (Infura, Alchemy, etc.).</div>
             </div>
             <div class="bp-field">
               <label class="bp-label">Sender Email (Mail From)</label>
