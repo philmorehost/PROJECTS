@@ -17,7 +17,11 @@ requireCompliance();
 
 $user = getAuthUser(true);
 $db = Database::connect();
-$merchantHas2fa = !empty($user['two_factor_enabled']) && !empty($user['two_factor_secret']);
+// Unified delegation for payouts: sub-accounts use master's PIN/TOTP/OTP
+$isSubAccount = function_exists('payhub_is_subaccount') ? payhub_is_subaccount($user) : !empty($user['parent_id']);
+$masterUser = function_exists('payhub_effective_security_user') ? payhub_effective_security_user($user) : $user;
+$masterInfo = function_exists('payhub_master_display_info') ? payhub_master_display_info($user) : ['master_email'=>($masterUser['email'] ?? $user['email'])];
+$merchantHas2fa = !empty($masterUser['two_factor_enabled']) && !empty($masterUser['two_factor_secret']);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'send_payout_otp') {
     header('Content-Type: application/json; charset=UTF-8');
@@ -26,15 +30,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'send_
         echo json_encode(['status' => false, 'message' => 'Invalid security token. Reload and try again.']);
         exit;
     }
-    if (!email_send_allowed((string)$user['email'], 'merchant_payout_request')) {
+    $effEmail = (string)($masterUser['email'] ?? $user['email']);
+    if (!email_send_allowed($effEmail, 'merchant_payout_request')) {
         http_response_code(429);
         echo json_encode(['status' => false, 'message' => 'Too many OTP emails requested. Please wait before requesting another code.']);
         exit;
     }
-    $ok = generate_and_send_otp((string)$user['email'], 'merchant_payout_request');
+    $ok = generate_and_send_otp($effEmail, 'merchant_payout_request');
     echo json_encode([
         'status' => (bool)$ok,
-        'message' => $ok ? ('6-digit code sent to ' . mask_email_address((string)$user['email'])) : 'Could not send verification email. Try again shortly.'
+        'message' => $ok ? ('6-digit code sent to ' . mask_email_address($effEmail)) : 'Could not send verification email. Try again shortly.'
     ]);
     exit;
 }
@@ -51,6 +56,11 @@ $cutoff24h = date('Y-m-d H:i:s', time() - 86400);
 $stmt = $db->prepare("SELECT COUNT(*) as daily_count FROM payouts WHERE user_id = ? AND request_date >= ?");
 $stmt->execute([$user['id'], $cutoff24h]);
 $daily_count = (int)$stmt->fetch()['daily_count'];
+
+// T+1 settlement for manual merchants: today's collections only available tomorrow 10:00 WAT (same as automated)
+$manualAvailable = function_exists('payhub_get_manual_available_balance') ? payhub_get_manual_available_balance((int)$user['id'], (bool)$user['is_test_mode']) : (float)$user['wallet_balance'];
+$manualUnsettled = max(0.0, (float)$user['wallet_balance'] - $manualAvailable);
+$settlementCutoffStr = function_exists('payhub_settlement_cutoff_timestamp') ? date('Y-m-d H:i:s', payhub_settlement_cutoff_timestamp()) : '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
@@ -120,7 +130,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
                     if (!empty($_SESSION['admin_id']) && (int)$_SESSION['admin_id'] !== (int)$user['id']) {
                         $error_msg = "Payouts cannot be requested while impersonating a merchant account.";
-                    } elseif (security_rate_limit_exceeded('merchant_payout_auth', (string)$user['email'], 5, 900)) {
+                    } elseif (security_rate_limit_exceeded('merchant_payout_auth', (string)($masterUser['email'] ?? $user['email']), 5, 900)) {
                         $error_msg = "Too many failed payout verification attempts. Please wait 15 minutes.";
                     } elseif (!is_finite($amount) || $amount < $min_payout) {
                         $error_msg = "Minimum payout amount is " . formatCurrency($min_payout);
@@ -129,24 +139,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     } elseif ((int)($user['is_kyc_verified'] ?? 0) !== 1) {
                         $error_msg = "Approved KYC compliance is required before requesting payouts.";
                     } elseif (!password_verify($currentPassword, (string)$user['password_hash'])) {
-                        security_rate_limit_record('merchant_payout_auth', (string)$user['email']);
+                        security_rate_limit_record('merchant_payout_auth', (string)($masterUser['email'] ?? $user['email']));
                         $error_msg = "Incorrect account password. Payout request was rejected.";
                     } elseif (!preg_match('/^\d{6}$/', $otpOrTotp)) {
                         $error_msg = "Enter a valid 6-digit verification code.";
                     } else {
                         $codeValid = $merchantHas2fa
-                            ? TOTP::verifyCode((string)$user['two_factor_secret'], $otpOrTotp)
-                            : verify_otp((string)$user['email'], $otpOrTotp, 'merchant_payout_request');
+                            ? TOTP::verifyCode((string)$masterUser['two_factor_secret'], $otpOrTotp)
+                            : verify_otp((string)($masterUser['email'] ?? $user['email']), $otpOrTotp, 'merchant_payout_request');
 
                         if (!$codeValid) {
-                            security_rate_limit_record('merchant_payout_auth', (string)$user['email']);
+                            security_rate_limit_record('merchant_payout_auth', (string)($masterUser['email'] ?? $user['email']));
                             $error_msg = $merchantHas2fa
                                 ? "Invalid Google Authenticator code."
                                 : "Invalid or expired 6-digit Email OTP code. Click 'Send OTP' to request a fresh code.";
                         } elseif (empty($user['settlement_bank']) || empty($user['settlement_account_number'])) {
                             $error_msg = "Please set up your settlement bank details in settings first.";
                         } else {
-                            security_rate_limit_clear('merchant_payout_auth', (string)$user['email']);
+                            security_rate_limit_clear('merchant_payout_auth', (string)($masterUser['email'] ?? $user['email']));
                             $fee = round((float)calculate_payout_fee($amount), 2);
                             $total_deduction = round($amount + $fee, 2);
 
@@ -169,6 +179,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                                 }
                                 if ((float)$lockedMerchant['wallet_balance'] < $total_deduction) {
                                     throw new RuntimeException("Insufficient balance. You need " . formatCurrency($total_deduction) . " (Amount + Fees) but your balance is " . formatCurrency((float)$lockedMerchant['wallet_balance']));
+                                }
+                                // T+1 enforcement for manual merchants
+                                if (($lockedMerchant['payout_method'] ?? 'manual') === 'manual' && function_exists('payhub_get_manual_available_balance')) {
+                                    $availableNow = payhub_get_manual_available_balance((int)$user['id'], (bool)$lockedMerchant['is_test_mode']);
+                                    if ($availableNow < $total_deduction) {
+                                        $unsettledNow = max(0.0, (float)$lockedMerchant['wallet_balance'] - $availableNow);
+                                        throw new RuntimeException("Insufficient settled balance. Available for withdrawal is " . formatCurrency($availableNow) . " (T+1 settlement at 10:00 Africa/Lagos). Today's collections of " . formatCurrency($unsettledNow) . " will be available tomorrow. Total wallet: " . formatCurrency((float)$lockedMerchant['wallet_balance']));
+                                    }
                                 }
 
                                 $reference = 'PO_' . bin2hex(random_bytes(8));
@@ -305,8 +323,13 @@ include '../includes/dashboard-head.php';
                     <div class="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm <?php echo (!$payoutServiceEnabled) || (!$manualPayoutGlobalEnabled && !$user['has_payout_consent']) || $user['is_test_mode'] ? 'opacity-50 pointer-events-none grayscale' : ''; ?>">
                         <h3 class="text-xl font-bold text-slate-900 mb-6">Withdraw Funds</h3>
                         <div class="mb-8 p-6 bg-indigo-50 rounded-3xl border border-indigo-100">
-                            <p class="text-xs text-indigo-600 uppercase font-bold mb-1 tracking-widest">Available Balance</p>
-                            <p class="text-3xl font-bold text-indigo-700 tracking-tight"><?php echo formatCurrency($user['wallet_balance']); ?></p>
+                            <p class="text-xs text-indigo-600 uppercase font-bold mb-1 tracking-widest"><?php echo ($user['payout_method'] ?? 'manual') === 'manual' ? 'Available for Withdrawal (T+1)' : 'Available Balance'; ?></p>
+                            <p class="text-3xl font-bold text-indigo-700 tracking-tight"><?php echo formatCurrency($user['payout_method'] === 'manual' ? $manualAvailable : $user['wallet_balance']); ?></p>
+                            <?php if (($user['payout_method'] ?? 'manual') === 'manual' && $manualUnsettled > 0.01): ?>
+                                <p class="text-[11px] text-indigo-600 mt-2 leading-relaxed">Includes T+1 settlement: <strong><?php echo formatCurrency($manualUnsettled); ?></strong> received since <?php echo htmlspecialchars($settlementCutoffStr, ENT_QUOTES, 'UTF-8'); ?> will be available tomorrow 10:00 WAT. Total wallet: <?php echo formatCurrency($user['wallet_balance']); ?></p>
+                            <?php elseif (($user['payout_method'] ?? 'manual') === 'manual'): ?>
+                                <p class="text-[11px] text-slate-500 mt-2">Settlement at 10:00 Africa/Lagos — today's sales available tomorrow.</p>
+                            <?php endif; ?>
                         </div>
 
                         <div class="mb-8 p-6 bg-slate-50 rounded-3xl border border-slate-100">
@@ -323,7 +346,7 @@ include '../includes/dashboard-head.php';
                                 <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Used</span>
                             </div>
                             <div class="mt-4 w-full h-1 bg-slate-200 rounded-full overflow-hidden">
-                                <div class="h-full transition-all duration-500 <?php echo $daily_count >= $max_daily ? 'bg-rose-500' : 'bg-amber-500'; ?>" style="width: <?php echo min(100, ($daily_count / $max_daily) * 100); ?>%"></div>
+                                <div class="h-full transition-all duration-500 <?php echo $daily_count >= $max_daily ? 'bg-rose-500' : 'bg-amber-500'; ?>" style="width: <?php echo $max_daily > 0 ? min(100, ($daily_count / $max_daily) * 100) : 0; ?>%"></div>
                             </div>
                             <?php if ($daily_count >= $max_daily): ?>
                                 <p class="text-[10px] text-rose-500 font-bold uppercase mt-2 flex items-center gap-1">

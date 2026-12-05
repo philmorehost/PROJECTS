@@ -322,6 +322,8 @@ HTML
                         'title' => 'Step 4 — choose the folders and files',
                         'html' => <<<'HTML'
 <p>Press <strong>↻ Load files</strong>. The LM reads the branch tree and shows it as an expandable list.</p>
+<p>The file list is cached per commit for ten minutes, and the preview for 30 seconds, so clicking through folders does not spend the GitHub
+allowance. Both are dropped as soon as a pull publishes, because the branch has moved by then. A pull always reads GitHub fresh.</p>
 <ul>
   <li><strong>▶ / folder name</strong> — open or close a folder.</li>
   <li><strong>Folder checkbox</strong> — ticks everything inside. A half-selected folder shows a dash and its file count.</li>
@@ -331,6 +333,15 @@ HTML
   <li><strong>💾 Save selection</strong> — stores the choice on the project so the cron auto-pull repeats it.</li>
 </ul>
 <p>The status line tells you exactly what will be packaged: <code>📦 148 files · 3.2 MB · root LM/</code>.</p>
+<h4>What a folder count means</h4>
+<p>Each folder shows how many files it contributes to the package. A folder with nothing in it says
+<strong>empty</strong>, so it cannot be mistaken for one that failed to load.</p>
+<p>A very large folder is listed up to a per-folder limit (8,000 files) so one enormous project cannot
+use up the whole listing. If a folder hits that limit its row says
+<em>“1 000 of 8 200 files · some hidden”</em>, and the warning under the tree names the affected
+projects. Those files cannot be ticked, so do not publish from that folder — set
+<strong>Default folder</strong> to the project this release is for and press <strong>Load files</strong>
+again. The limit is per top-level folder, so one project is never starved by another one's files.</p>
 <h4>Where the files land</h4>
 <p>The package root is the deepest folder shared by everything you ticked, and that prefix is removed:</p>
 <table class="lm-guide-table">
@@ -414,6 +425,7 @@ HTML
   <tbody>
     <tr><td><code>401</code></td><td>Token expired or revoked. Save a new one.</td></tr>
     <tr><td><code>403</code></td><td>Token lacks <em>Contents: Read</em>, organisation SSO is not authorised, or the API rate limit is exhausted (the message says which).</td></tr>
+    <tr><td><code>403</code> · <em>API rate limit exceeded</em></td><td>Your server's IP has used its hourly GitHub allowance. Without a token that is <strong>60 requests an hour, shared by everyone on the server</strong>; a token gives 5,000. The message says when it resets, and the console shows the remaining budget above the panels once it drops below 25. The picker caches its reads for a few seconds so clicking around does not spend the hour, but the pull itself is never cached — it must see the branch as it is now. Fix: paste a token in <strong>Settings → GitHub</strong> (a classic token with <code>repo</code>, or a fine-grained one with <em>Contents: Read</em>).</td></tr>
     <tr><td><code>404</code></td><td>Wrong <code>owner/repo</code>, wrong branch, or a private repo the token cannot see.</td></tr>
     <tr><td><code>422</code> · <em>No commit found for SHA: …</em></td><td>The saved branch was deleted. A temporary <code>arena/…</code> branch disappears when its pull request merges; the commit is still there on another branch. 9.5.1 lists the branches that exist and offers them as buttons — pick one, then <strong>Save</strong>. Saving a branch that does not exist is now refused up front.</td></tr>
     <tr><td>“None of the selected folders exist”</td><td>The branch moved. Press <em>Load files</em> and tick again.</td></tr>

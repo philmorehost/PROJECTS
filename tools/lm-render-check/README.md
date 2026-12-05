@@ -42,7 +42,8 @@ npm install
 | `npm run arity` | A call passing fewer arguments than the function declares — the `?>`-in-a-string trap | `0 call(s) with too few arguments` |
 | `npm run leaks` | PHP syntax sitting in a file's HTML regions (the 9.7.0 console leak) | `0 leaked line(s)` |
 | `npm run unit` | Regressions in `health.php`'s own scanner, 7 cases incl. the real leak | `0 of 7 case(s) failed` |
-| `npm run tests` | The release-retention rule and its failure path, 18 checks | `0 of N check(s) failed` |
+| `npm run tests` | The PHP test files: retention rule (18), repository listing (19), package move (15) | `0 of 3 test file(s) failed` |
+| `npm run fixture` | Renders `github-updates.php` against a real SQLite fixture and checks the file picker | `0 of 10 check(s) failed` |
 | `npm run settings` | Saves the Storage & cron form for real and reloads: values stick, clamps apply, no other setting is lost | `0 of 17 check(s) failed` |
 | `npm run render` | Renders every page under PHP 8.3 and scans the output for source | `0 leaked, 0 died` |
 | `npm run manifest` | `build.json` matches the tree: nothing stale, missing, or unlisted | `stale: none` |
@@ -71,6 +72,14 @@ npm install
   `$pdo = null` for a meaningful run.
 
 - **`run-tests.mjs`** runs `LM/tests/*_test.php` under the same PHP 8.3 runtime.
+  A test passes when it exits 0, prints its ledger (`0 of N check(s) failed`
+  or `<name>: all N checks passed`) and prints no `FAIL` line. Two formats are
+  in use; requiring one wording once reported a passing suite as a failure.
+
+- **`fixture-render.mjs`** covers what `render-check.mjs` cannot: that page
+  stops at the 503 "database is not answering" screen under a null `$pdo`, so
+  its controls never render. This builds an in-memory SQLite database with the
+  tables the console reads and asserts on the "What goes into the update" card.
 
 - **`settings-save.mjs`** is the one that would have caught a silent retention
   bug: the whole rule is a setting, so if the form does not save, every release is

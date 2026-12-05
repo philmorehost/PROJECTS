@@ -480,6 +480,8 @@ foreach ($rawMerchants as $row) {
 
     $feePct = ($row['fee_percentage'] ?? null) !== null && $row['fee_percentage'] !== '' ? (string)$row['fee_percentage'] : null;
     $feeFlat = ($row['fee_flat'] ?? null) !== null && $row['fee_flat'] !== '' ? (string)$row['fee_flat'] : null;
+    $walletRaw = (float)($row['wallet_balance'] ?? 0);
+    $walletFormatted = formatCurrency($walletRaw);
 
     $bizName = (string)($row['business_name'] ?? '');
     $emailStr = (string)($row['email'] ?? '');
@@ -531,10 +533,23 @@ foreach ($rawMerchants as $row) {
         'public_domains'        => array_values($mBan['public_domains']),
         'ip_count'              => count($mBan['ips']),
         'ips_preview'           => array_slice($mBan['ips'], 0, 5),
+        'wallet_balance'        => $walletRaw,
+        'wallet_balance_formatted' => $walletFormatted,
         'device_count'          => count($mBan['devices']),
         'search_blob'           => $searchBlob,
     ];
 }
+
+$totalWalletActive = 0.0;
+$totalWalletAll = 0.0;
+foreach ($merchantDirectoryPayload as $mp) {
+    $totalWalletAll += (float)$mp['wallet_balance'];
+    if ((int)($mp['is_deleted'] ?? 0) === 0) {
+        $totalWalletActive += (float)$mp['wallet_balance'];
+    }
+}
+$totalWalletActiveFormatted = formatCurrency($totalWalletActive);
+$totalWalletAllFormatted = formatCurrency($totalWalletAll);
 
 $csrfVal = csrf_token();
 
@@ -589,6 +604,18 @@ include '../includes/dashboard-head.php';
                         </div>
                     </div>
                     <div class="flex flex-wrap items-center gap-2.5 self-start md:self-auto">
+                        <button type="button"
+                                x-show="filteredMerchants.length > 0"
+                                @click="toggleSelectPage(!areAllPageSelected)"
+                                :class="selectedIds.length > 0 ? 'bg-indigo-600 text-white hover:bg-indigo-700 ring-2 ring-indigo-500/25' : 'bg-white text-slate-800 border border-slate-300 hover:border-indigo-500 hover:text-indigo-700'"
+                                class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-sm">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="4"/><path d="m9 12 2 2 4-4"/></svg>
+                            <span x-text="areAllPageSelected ? 'Unselect Page' : 'Select Multiple'"></span>
+                            <span x-show="selectedIds.length > 0"
+                                  x-cloak
+                                  class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-white/20 text-white"
+                                  x-text="selectedIds.length"></span>
+                        </button>
                         <button type="button"
                                 @click="showDomainModal = true"
                                 class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-all shadow-sm">
@@ -648,42 +675,110 @@ include '../includes/dashboard-head.php';
                             <option :value="100">100 / page</option>
                         </select>
                     </div>
+                    <!-- Admin Wallet Portfolio Totals (accurate live wallet_balance, admin-only) -->
+                    <div class="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div class="rounded-2xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 flex items-center justify-between">
+                            <div>
+                                <p class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Active Merchants Wallet Total</p>
+                                <p class="text-sm font-extrabold text-emerald-900 mt-1" x-text="formatNaira(tabWalletTotal)"></p>
+                                <p class="text-[11px] text-emerald-700/70 mt-1" x-text="tabCounts.active + ' active merchant(s)'"></p>
+                            </div>
+                            <div class="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg>
+                            </div>
+                        </div>
+                        <div class="rounded-2xl border border-indigo-200 bg-indigo-50/60 px-4 py-3 flex items-center justify-between">
+                            <div>
+                                <p class="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700">Filtered Wallet Total (search & tab)</p>
+                                <p class="text-sm font-extrabold text-indigo-900 mt-1" x-text="formatNaira(filteredWalletTotal)"></p>
+                                <p class="text-[11px] text-indigo-700/70 mt-1" x-text="filteredMerchants.length + ' matching · page ' + safePage + '/' + totalPages"></p>
+                            </div>
+                            <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+                            </div>
+                        </div>
+                        <div class="rounded-2xl border border-slate-200 bg-white px-4 py-3 flex items-center justify-between">
+                            <div>
+                                <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">All Merchants Portfolio (incl. deleted)</p>
+                                <p class="text-sm font-extrabold text-slate-900 mt-1"><?php echo htmlspecialchars($totalWalletAllFormatted, ENT_QUOTES, 'UTF-8'); ?></p>
+                                <p class="text-[11px] text-slate-500 mt-1"><?php echo count($merchantDirectoryPayload); ?> total record(s) · live DB wallet_balance</p>
+                            </div>
+                            <div class="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                            </div>
+                        </div>
+                    </div>
+                    <p class="mt-2 text-[11px] text-slate-400">Wallet balances are read live from <code class="font-mono bg-slate-100 px-1 rounded">users.wallet_balance</code> (source of truth updated atomically with <code class="font-mono bg-slate-100 px-1 rounded">ledger</code> entries) — visible only to verified admins on this page.</p>
                 </div>
 
-                <!-- Multi-Select Bulk Action Command Bar -->
-                <div x-show="selectedIds.length > 0"
-                     x-cloak
-                     x-transition
-                     class="mb-5 p-4 rounded-2xl bg-slate-900 text-white shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div class="flex flex-wrap items-center gap-3">
-                        <span class="px-3 py-1 rounded-full bg-indigo-500/25 border border-indigo-400/30 text-indigo-200 text-xs font-extrabold"
-                              x-text="selectedIds.length + ' merchant(s) selected'"></span>
+                <!-- Always-Visible Multi-Select & Bulk Delete Command Bar -->
+                <div x-show="filteredMerchants.length > 0"
+                     x-ref="bulkToolbar"
+                     :class="selectedIds.length > 0 ? 'bg-slate-900 text-white border-slate-800 shadow-lg' : 'bg-white text-slate-800 border-slate-200 shadow-sm'"
+                     class="mb-5 p-3.5 sm:p-4 rounded-2xl border transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
                         <button type="button"
-                                x-show="filteredMerchants.length > selectedIds.length"
-                                @click="selectAllFiltered()"
-                                class="text-xs font-bold text-indigo-300 hover:text-white underline"
-                                x-text="'Select all ' + filteredMerchants.length + ' matching'"></button>
-                        <button type="button"
-                                @click="clearSelection()"
-                                class="text-xs font-bold text-slate-400 hover:text-white">
-                            Clear selection
+                                role="checkbox"
+                                :aria-checked="areAllPageSelected ? 'true' : 'false'"
+                                @click="toggleSelectPage(!areAllPageSelected)"
+                                :class="selectedIds.length > 0 ? 'bg-white/10 hover:bg-white/15 text-white border-white/20' : 'bg-slate-50 hover:bg-indigo-50 text-slate-800 border-slate-300'"
+                                class="inline-flex items-center gap-2.5 px-3 py-2 rounded-xl border text-xs font-extrabold transition-colors cursor-pointer">
+                            <span class="w-4 h-4 rounded flex items-center justify-center border-2 transition-colors shrink-0"
+                                  :class="areAllPageSelected ? 'bg-indigo-600 border-indigo-600 text-white' : (selectedIds.length > 0 ? 'border-slate-300 bg-slate-800' : 'border-slate-400 bg-white')">
+                                <svg x-show="areAllPageSelected" xmlns="http://www.w3.org/2000/svg" class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                            </span>
+                            <span x-text="areAllPageSelected ? ('Unselect Page (' + paginatedMerchants.length + ')') : ('Select Page (' + paginatedMerchants.length + ')')"></span>
                         </button>
+
+                        <button type="button"
+                                x-show="filteredMerchants.length > paginatedMerchants.length && selectedIds.length < filteredMerchants.length"
+                                @click="selectAllFiltered()"
+                                :class="selectedIds.length > 0 ? 'bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border-indigo-400/30' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border-indigo-200'"
+                                class="px-3 py-2 rounded-xl border text-xs font-extrabold transition-colors"
+                                x-text="'Select All (' + filteredMerchants.length + ')'"></button>
+
+                        <button type="button"
+                                x-show="selectedIds.length > 0"
+                                x-cloak
+                                @click="clearSelection()"
+                                class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 text-xs font-bold transition-colors">
+                            Clear Selection
+                        </button>
+
+                        <span class="text-xs font-bold px-2.5 py-1 rounded-full"
+                              :class="selectedIds.length > 0 ? 'bg-indigo-500/25 border border-indigo-400/30 text-indigo-200' : 'bg-slate-100 text-slate-500'"
+                              x-text="selectedIds.length > 0 ? (selectedIds.length + ' merchant(s) selected — ready for bulk action') : 'Tick checkboxes below (Shift+Click for range) to delete multiple merchants'"></span>
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2">
                         <template x-if="currentTab !== 'deleted'">
                             <div class="flex flex-wrap items-center gap-2">
                                 <button type="button"
+                                        :disabled="selectedIds.length === 0"
+                                        :title="selectedIds.length === 0 ? 'Tick one or more merchants below first' : 'Soft-delete selected merchants'"
                                         @click="openDeleteModal('soft', selectedIds)"
-                                        class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold transition-colors inline-flex items-center gap-1.5">
+                                        :class="selectedIds.length > 0 ? 'bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-sm cursor-pointer' : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'"
+                                        class="px-4 py-2 rounded-xl text-xs font-extrabold transition-all inline-flex items-center gap-1.5">
                                     <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-                                    <span x-text="'Delete Selected (' + selectedIds.length + ')'"></span>
+                                    <span x-text="selectedIds.length > 0 ? ('Delete Selected (' + selectedIds.length + ')') : 'Delete Selected'"></span>
                                 </button>
                                 <button type="button"
+                                        :disabled="selectedIds.length === 0"
+                                        :title="selectedIds.length === 0 ? 'Tick one or more merchants below first' : 'Permanently delete selected merchants'"
                                         @click="openDeleteModal('permanent', selectedIds)"
-                                        class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold transition-colors inline-flex items-center gap-1.5">
+                                        :class="selectedIds.length > 0 ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-sm cursor-pointer' : 'bg-rose-50/70 text-rose-300 border border-rose-200/70 cursor-not-allowed'"
+                                        class="px-4 py-2 rounded-xl text-xs font-extrabold transition-all inline-flex items-center gap-1.5">
                                     <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                                    <span x-text="'Delete Permanently (' + selectedIds.length + ')'"></span>
+                                    <span x-text="selectedIds.length > 0 ? ('Delete Permanently (' + selectedIds.length + ')') : 'Delete Permanently'"></span>
+                                </button>
+                                <button type="button"
+                                        :disabled="selectedIds.length === 0"
+                                        :title="selectedIds.length === 0 ? 'Tick merchants first, then permanently delete AND block their domain, device and IP so PayHub never loads for them again' : 'Permanently delete AND block domain, device & IP — PayHub will no longer load for them (403 Forbidden)'"
+                                        @click="openDeleteModal('permanent', selectedIds, true)"
+                                        :class="selectedIds.length > 0 ? 'bg-slate-950 hover:bg-black text-white border border-rose-500/50 shadow-md shadow-rose-500/10 cursor-pointer' : 'bg-slate-800/40 text-slate-300 border border-slate-600 cursor-not-allowed'"
+                                        class="px-4 py-2 rounded-xl text-xs font-extrabold transition-all inline-flex items-center gap-1.5 border">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+                                    <span x-text="selectedIds.length > 0 ? ('Delete Permanently & Block Domain/Device/IP (' + selectedIds.length + ')') : 'Delete Permanently & Block Domain/Device/IP'"></span>
                                 </button>
                             </div>
                         </template>
@@ -695,15 +790,19 @@ include '../includes/dashboard-head.php';
                                     <input type="hidden" name="action" value="bulk_restore_merchants">
                                     <input type="hidden" name="merchant_ids" :value="selectedIds.join(',')">
                                     <button type="submit"
-                                            class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors">
-                                        <span x-text="'Restore Selected (' + selectedIds.length + ')'"></span>
+                                            :disabled="selectedIds.length === 0"
+                                            :class="selectedIds.length > 0 ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm cursor-pointer' : 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'"
+                                            class="px-4 py-2 rounded-xl text-xs font-extrabold transition-all">
+                                        <span x-text="selectedIds.length > 0 ? ('Restore Selected (' + selectedIds.length + ')') : 'Restore Selected'"></span>
                                     </button>
                                 </form>
                                 <button type="button"
+                                        :disabled="selectedIds.length === 0"
                                         @click="openDeleteModal('permanent', selectedIds)"
-                                        class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold transition-colors inline-flex items-center gap-1.5">
+                                        :class="selectedIds.length > 0 ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-sm cursor-pointer' : 'bg-rose-50/70 text-rose-300 border border-rose-200/70 cursor-not-allowed'"
+                                        class="px-4 py-2 rounded-xl text-xs font-extrabold transition-all inline-flex items-center gap-1.5">
                                     <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                                    <span x-text="'Permanently Delete Selected (' + selectedIds.length + ')'"></span>
+                                    <span x-text="selectedIds.length > 0 ? ('Permanently Delete Selected (' + selectedIds.length + ')') : 'Permanently Delete Selected'"></span>
                                 </button>
                             </div>
                         </template>
@@ -735,12 +834,19 @@ include '../includes/dashboard-head.php';
                         <table class="w-full text-left">
                             <thead>
                                 <tr class="bg-slate-50/70 border-b border-slate-100">
-                                    <th class="pl-5 pr-2 py-4 w-10">
-                                        <input type="checkbox"
-                                               aria-label="Select all merchants on this page"
-                                               :checked="areAllPageSelected"
-                                               @change="toggleSelectPage($event.target.checked)"
-                                               class="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer">
+                                    <th class="pl-5 pr-3 py-4 w-24">
+                                        <button type="button"
+                                                role="checkbox"
+                                                :aria-checked="areAllPageSelected ? 'true' : 'false'"
+                                                aria-label="Select all merchants on this page"
+                                                @click="toggleSelectPage(!areAllPageSelected)"
+                                                class="inline-flex items-center gap-2 text-xs font-bold text-slate-600 hover:text-indigo-700 uppercase cursor-pointer select-none">
+                                            <span class="w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all shadow-sm shrink-0"
+                                                  :class="areAllPageSelected ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-400 hover:border-indigo-500'">
+                                                <svg x-show="areAllPageSelected" xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                                            </span>
+                                            <span>Select</span>
+                                        </button>
                                     </th>
                                     <th class="px-4 py-4 text-xs font-bold text-slate-500 uppercase">Business Name</th>
                                     <th class="hidden lg:table-cell px-5 py-4 text-xs font-bold text-slate-500 uppercase">Type</th>
@@ -749,6 +855,7 @@ include '../includes/dashboard-head.php';
                                     <th class="px-5 py-4 text-xs font-bold text-slate-500 uppercase">Account Status</th>
                                     <th class="hidden lg:table-cell px-5 py-4 text-xs font-bold text-slate-500 uppercase">Payout &amp; API</th>
                                     <th class="hidden xl:table-cell px-5 py-4 text-xs font-bold text-slate-500 uppercase">Custom Fees</th>
+                                    <th class="px-5 py-4 text-xs font-bold text-slate-500 uppercase">Wallet Balance</th>
                                     <th x-show="currentTab === 'pending_switches'" class="px-5 py-4 text-xs font-bold text-slate-500 uppercase">Switch Request</th>
                                     <th class="px-6 py-4 text-xs font-bold text-slate-500 uppercase text-right">Actions</th>
                                 </tr>
@@ -756,13 +863,22 @@ include '../includes/dashboard-head.php';
                             <tbody class="divide-y divide-slate-100">
                                 <template x-for="m in paginatedMerchants" :key="'row-' + m.id">
                                     <tr class="hover:bg-slate-50/50 transition-colors"
-                                        :class="isSelected(m.id) ? 'bg-indigo-50/50' : ''">
-                                        <td class="pl-5 pr-2 py-4 align-middle">
-                                            <input type="checkbox"
-                                                   :aria-label="'Select ' + m.business_name"
-                                                   :checked="isSelected(m.id)"
-                                                   @change="toggleSelectOne(m.id, $event.target.checked)"
-                                                   class="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer">
+                                        :class="isSelected(m.id) ? 'bg-indigo-50/60' : ''">
+                                        <td class="pl-5 pr-3 py-4 align-middle">
+                                            <button type="button"
+                                                    role="checkbox"
+                                                    :aria-checked="isSelected(m.id) ? 'true' : 'false'"
+                                                    :aria-label="'Select ' + m.business_name"
+                                                    @click="toggleMerchantSelection(m.id, $event)"
+                                                    class="inline-flex items-center gap-2 py-1 pr-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500/30 cursor-pointer select-none group">
+                                                <span class="w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all shadow-sm shrink-0"
+                                                      :class="isSelected(m.id) ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-400 group-hover:border-indigo-500'">
+                                                    <svg x-show="isSelected(m.id)" xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                                                </span>
+                                                <span class="text-[11px] font-bold"
+                                                      :class="isSelected(m.id) ? 'text-indigo-700' : 'text-slate-400 group-hover:text-slate-700'"
+                                                      x-text="'#' + m.id"></span>
+                                            </button>
                                         </td>
                                         <td class="px-4 py-4">
                                             <div class="font-bold text-slate-900" x-text="m.business_name"></div>
@@ -836,6 +952,11 @@ include '../includes/dashboard-head.php';
                                             <button type="button" @click="openFeesModal(m)" class="ml-2 text-slate-400 hover:text-indigo-600 align-middle" title="Edit Custom Fees">
                                                 <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" x2="5" y1="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>
                                             </button>
+                                        </td>
+                                        <td class="px-5 py-4 whitespace-nowrap">
+                                            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold border"
+                                                  :class="m.wallet_balance > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : (m.wallet_balance < 0 ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-50 text-slate-500 border-slate-200')"
+                                                  x-text="m.wallet_balance_formatted"></span>
                                         </td>
                                         <td x-show="currentTab === 'pending_switches'" class="px-5 py-4">
                                             <span class="text-[10px] font-bold text-amber-600 uppercase" x-text="'Switching to ' + m.pending_payout_method"></span>
@@ -921,25 +1042,35 @@ include '../includes/dashboard-head.php';
 
                     <!-- Mobile Responsive Card List (< md) -->
                     <div class="md:hidden divide-y divide-slate-100" x-show="filteredMerchants.length > 0">
-                        <div class="px-4 py-2.5 bg-slate-50/80 flex items-center justify-between text-xs">
-                            <label class="inline-flex items-center gap-2 font-bold text-slate-600 cursor-pointer">
-                                <input type="checkbox"
-                                       :checked="areAllPageSelected"
-                                       @change="toggleSelectPage($event.target.checked)"
-                                       class="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
-                                <span>Select page</span>
-                            </label>
-                            <span class="text-slate-400 font-semibold" x-show="selectedIds.length > 0" x-text="selectedIds.length + ' selected'"></span>
+                        <div class="px-4 py-3 bg-slate-50/90 flex items-center justify-between text-xs">
+                            <button type="button"
+                                    role="checkbox"
+                                    :aria-checked="areAllPageSelected ? 'true' : 'false'"
+                                    @click="toggleSelectPage(!areAllPageSelected)"
+                                    class="inline-flex items-center gap-2.5 font-extrabold text-slate-700 cursor-pointer select-none">
+                                <span class="w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all shadow-sm shrink-0"
+                                      :class="areAllPageSelected ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-400'">
+                                    <svg x-show="areAllPageSelected" xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                                </span>
+                                <span x-text="areAllPageSelected ? 'Unselect page' : 'Select all on page'"></span>
+                            </button>
+                            <span class="px-2.5 py-0.5 rounded-full font-extrabold"
+                                  :class="selectedIds.length > 0 ? 'bg-indigo-100 text-indigo-700' : 'text-slate-400'"
+                                  x-text="selectedIds.length + ' selected'"></span>
                         </div>
                         <template x-for="m in paginatedMerchants" :key="'card-' + m.id">
-                            <div class="p-4 space-y-3.5" :class="isSelected(m.id) ? 'bg-indigo-50/40' : ''">
+                            <div class="p-4 space-y-3.5 transition-colors" :class="isSelected(m.id) ? 'bg-indigo-50/50' : ''">
                                 <div class="flex items-start justify-between gap-3">
                                     <div class="flex items-start gap-3 min-w-0">
-                                        <input type="checkbox"
-                                               :aria-label="'Select ' + m.business_name"
-                                               :checked="isSelected(m.id)"
-                                               @change="toggleSelectOne(m.id, $event.target.checked)"
-                                               class="mt-1 w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 shrink-0">
+                                        <button type="button"
+                                                role="checkbox"
+                                                :aria-checked="isSelected(m.id) ? 'true' : 'false'"
+                                                :aria-label="'Select ' + m.business_name"
+                                                @click="toggleMerchantSelection(m.id, $event)"
+                                                class="mt-0.5 w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all shadow-sm shrink-0 cursor-pointer"
+                                                :class="isSelected(m.id) ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-400 hover:border-indigo-500'">
+                                            <svg x-show="isSelected(m.id)" xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                                        </button>
                                         <div class="min-w-0">
                                             <p class="font-bold text-slate-900 truncate" x-text="m.business_name"></p>
                                             <p class="text-xs text-slate-500 truncate" x-text="m.email"></p>
@@ -968,6 +1099,9 @@ include '../includes/dashboard-head.php';
                                     <button type="button" @click="openFeesModal(m)" class="font-bold text-indigo-600 hover:underline">
                                         <span x-text="m.fee_percentage !== null ? ('Fees: ' + m.fee_percentage + '% + ' + (m.fee_flat || 0)) : 'Fees: Global Default'"></span>
                                     </button>
+                                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold border"
+                                          :class="m.wallet_balance > 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : (m.wallet_balance < 0 ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-slate-50 text-slate-500 border-slate-200')"
+                                          x-text="'Wallet: ' + m.wallet_balance_formatted"></span>
                                 </div>
 
                                 <!-- Quick API & Payout Toggles on Mobile -->
@@ -1131,6 +1265,68 @@ include '../includes/dashboard-head.php';
             </div>
         </div>
 
+        <!-- Sticky Floating Bottom Multi-Select Action Dock (visible while scrolling with selections) -->
+        <div x-show="selectedIds.length > 0"
+             x-cloak
+             x-transition
+             class="fixed bottom-4 left-4 right-4 md:left-auto md:right-8 md:max-w-2xl z-[85] bg-slate-900/95 backdrop-blur-md text-white border border-slate-700/80 rounded-2xl shadow-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+                <span class="px-2.5 py-1 rounded-full bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 text-xs font-extrabold"
+                      x-text="selectedIds.length + ' selected'"></span>
+                <button type="button"
+                        x-show="filteredMerchants.length > selectedIds.length"
+                        @click="selectAllFiltered()"
+                        class="text-xs font-bold text-indigo-300 hover:text-white underline"
+                        x-text="'All ' + filteredMerchants.length"></button>
+                <button type="button"
+                        @click="clearSelection()"
+                        class="text-xs font-bold text-slate-400 hover:text-white">
+                    Clear
+                </button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <template x-if="currentTab !== 'deleted'">
+                    <div class="flex items-center gap-2">
+                        <button type="button"
+                                @click="openDeleteModal('soft', selectedIds)"
+                                class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold transition-colors">
+                            <span x-text="'Delete (' + selectedIds.length + ')'"></span>
+                        </button>
+                        <button type="button"
+                                @click="openDeleteModal('permanent', selectedIds)"
+                                class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold transition-colors">
+                            <span x-text="'Delete Permanently (' + selectedIds.length + ')'"></span>
+                        </button>
+                        <button type="button"
+                                @click="openDeleteModal('permanent', selectedIds, true)"
+                                title="Permanently delete AND block domain, device & IP — PayHub will no longer load (403 Forbidden)"
+                                class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-black text-white border border-rose-500/40 text-xs font-extrabold transition-colors inline-flex items-center gap-1.5">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-3 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>
+                            <span x-text="'Block & Purge (' + selectedIds.length + ')'"></span>
+                        </button>
+                    </div>
+                </template>
+                <template x-if="currentTab === 'deleted'">
+                    <div class="flex items-center gap-2">
+                        <form method="POST" class="inline">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfVal, ENT_QUOTES, 'UTF-8'); ?>">
+                            <input type="hidden" name="action" value="bulk_restore_merchants">
+                            <input type="hidden" name="merchant_ids" :value="selectedIds.join(',')">
+                            <button type="submit"
+                                    class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition-colors">
+                                <span x-text="'Restore (' + selectedIds.length + ')'"></span>
+                            </button>
+                        </form>
+                        <button type="button"
+                                @click="openDeleteModal('permanent', selectedIds)"
+                                class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold transition-colors">
+                            <span x-text="'Purge (' + selectedIds.length + ')'"></span>
+                        </button>
+                    </div>
+                </template>
+            </div>
+        </div>
+
         <!-- Unified Single & Bulk Merchant Delete + Domain / Device / IP Block Modal -->
         <div x-show="showDeleteModal" x-cloak class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[105] p-4 overflow-y-auto" @click.self="showDeleteModal = false">
             <div class="bg-white rounded-3xl w-full max-w-xl overflow-hidden shadow-2xl border border-slate-200 my-auto">
@@ -1182,9 +1378,23 @@ include '../includes/dashboard-head.php';
                         </div>
                     </div>
 
-                    <!-- Optional Anti-Abuse / Anti-Fraud Block Controls -->
+                    <!-- Anti-Fraud Enforcement: Delete & Block — System Will No Longer Access Website -->
                     <div class="space-y-3">
-                        <p class="text-xs font-extrabold uppercase tracking-wider text-slate-500">Optional Anti-Fraud Enforcement on Delete</p>
+                        <div class="p-4 rounded-2xl bg-slate-900 text-white border border-slate-800 space-y-2">
+                            <div class="flex items-start gap-3">
+                                <div class="w-8 h-8 rounded-xl bg-rose-500/20 border border-rose-400/30 text-rose-300 flex items-center justify-center shrink-0 mt-0.5">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>
+                                </div>
+                                <div class="flex-1 space-y-1">
+                                    <p class="text-xs font-extrabold uppercase tracking-wider text-rose-300">Delete & Block Options — System Will No Longer Access Website</p>
+                                    <p class="text-[11px] leading-relaxed text-slate-300">When blocked, PayHub shows <span class="font-bold text-white">403 Forbidden</span> and <span class="font-bold text-white">refuses to load the website</span> on that merchant's device, IP address, and email domain — even in Incognito or on VPN rotation.</p>
+                                </div>
+                            </div>
+                            <label class="flex items-center gap-2.5 p-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 cursor-pointer transition-colors mt-2">
+                                <input type="checkbox" :checked="banBlockDomain && banBlockDevice && banBlockIp" @change="toggleBlockAll($event.target.checked)" class="w-4 h-4 rounded border-slate-400 text-indigo-600 focus:ring-indigo-500">
+                                <span class="text-xs font-extrabold text-white">Block Domain + Device + IP together (recommended for permanent delete)</span>
+                            </label>
+                        </div>
 
                         <!-- 1. Block Domain Registrations -->
                         <label class="flex items-start gap-3 p-3.5 rounded-2xl border cursor-pointer transition-all"
@@ -1192,8 +1402,8 @@ include '../includes/dashboard-head.php';
                             <input type="checkbox" name="block_domain" value="1" x-model="banBlockDomain"
                                    class="mt-0.5 w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
                             <div class="flex-1 text-xs space-y-1">
-                                <div class="font-bold text-slate-900">Block new registrations from merchant domain(s)</div>
-                                <p class="text-slate-500">Prevents future merchant or sub-account signups using the merchant's domain (and subdomains).</p>
+                                <div class="font-bold text-slate-900">Block new registrations from merchant domain(s) — <span class="text-rose-700">system will no longer access website from this domain</span></div>
+                                <p class="text-slate-500">Prevents future merchant or sub-account signups using the merchant's domain (and subdomains). Blocked domains show <strong>registration denied</strong> instantly.</p>
                                 <template x-if="deleteTargetSummary.customDomains.length > 0">
                                     <div class="pt-1 flex flex-wrap gap-1">
                                         <template x-for="d in deleteTargetSummary.customDomains" :key="'cdom-' + d">
@@ -1230,11 +1440,11 @@ include '../includes/dashboard-head.php';
                                    class="mt-0.5 w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500">
                             <div class="flex-1 text-xs space-y-1">
                                 <div class="flex items-center justify-between gap-2">
-                                    <span class="font-bold text-slate-900">Block merchant device(s) — Do Not Load Website</span>
+                                    <span class="font-bold text-slate-900">Block merchant device(s) — Do Not Load Website <span class="text-rose-700 font-extrabold">(system will no longer access website)</span></span>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700"
                                           x-text="deleteTargetSummary.deviceCount + ' device vector(s)'"></span>
                                 </div>
-                                <p class="text-slate-500">Automatically detects the merchant's computer/phone hardware signature, storage token, and signed cookie across sessions &amp; Incognito and refuses to load PayHub.</p>
+                                <p class="text-slate-500">Automatically detects hardware signature, storage token & signed cookie across Incognito/VPN and <strong class="text-slate-900">refuses to load PayHub — 403 Forbidden on every page</strong>.</p>
                             </div>
                         </label>
 
@@ -1245,11 +1455,11 @@ include '../includes/dashboard-head.php';
                                    class="mt-0.5 w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500">
                             <div class="flex-1 text-xs space-y-1">
                                 <div class="flex items-center justify-between gap-2">
-                                    <span class="font-bold text-slate-900">Block merchant IP address(es)</span>
+                                    <span class="font-bold text-slate-900">Block merchant IP address(es) <span class="text-rose-700 font-extrabold">(system will no longer access website)</span></span>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700"
                                           x-text="deleteTargetSummary.ipCount + ' recorded IP(s)'"></span>
                                 </div>
-                                <p class="text-slate-500">Blocks known signup, login, and portal IPs for these merchant(s). Admin &amp; whitelisted IPs are automatically protected.</p>
+                                <p class="text-slate-500">Blocks all recorded signup/login IPs for these merchant(s). Blocked IPs see <strong class="text-slate-900">403 Forbidden — PayHub will not load</strong>. Admin & whitelisted IPs are protected.</p>
                                 <template x-if="deleteTargetSummary.ipsPreview.length > 0">
                                     <div class="pt-1 flex flex-wrap gap-1">
                                         <template x-for="ipItem in deleteTargetSummary.ipsPreview" :key="'mip-' + ipItem">
@@ -1485,6 +1695,7 @@ include '../includes/dashboard-head.php';
                 perPage: 10,
 
                 selectedIds: [],
+                lastToggledId: null,
                 showDeleteModal: false,
                 showDomainModal: false,
                 deleteMode: 'soft',
@@ -1506,6 +1717,11 @@ include '../includes/dashboard-head.php';
                 feePercentage: '',
                 feeFlat: '',
 
+                formatNaira(amount) {
+                    const n = Number(amount) || 0;
+                    return '\u20A6' + n.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                },
+
                 get tabCounts() {
                     let active = 0, pending = 0, deleted = 0;
                     for (let i = 0; i < this.allMerchants.length; i++) {
@@ -1520,6 +1736,24 @@ include '../includes/dashboard-head.php';
                         }
                     }
                     return { active: active, pending_switches: pending, deleted: deleted };
+                },
+
+                get tabWalletTotal() {
+                    let sum = 0;
+                    for (let i = 0; i < this.tabMerchants.length; i++) sum += Number(this.tabMerchants[i].wallet_balance || 0);
+                    return sum;
+                },
+
+                get filteredWalletTotal() {
+                    let sum = 0;
+                    for (let i = 0; i < this.filteredMerchants.length; i++) sum += Number(this.filteredMerchants[i].wallet_balance || 0);
+                    return sum;
+                },
+
+                get paginatedWalletTotal() {
+                    let sum = 0;
+                    for (let i = 0; i < this.paginatedMerchants.length; i++) sum += Number(this.paginatedMerchants[i].wallet_balance || 0);
+                    return sum;
                 },
 
                 get tabMerchants() {
@@ -1651,11 +1885,38 @@ include '../includes/dashboard-head.php';
                     const numId = Number(id);
                     if (checked) {
                         if (!this.selectedIds.includes(numId)) {
-                            this.selectedIds.push(numId);
+                            this.selectedIds = [...this.selectedIds, numId];
                         }
                     } else {
                         this.selectedIds = this.selectedIds.filter((x) => x !== numId);
                     }
+                    this.lastToggledId = numId;
+                },
+
+                toggleMerchantSelection(id, ev) {
+                    const numId = Number(id);
+                    const willSelect = !this.selectedIds.includes(numId);
+
+                    if (ev && ev.shiftKey && this.lastToggledId !== null && this.lastToggledId !== numId) {
+                        const list = this.paginatedMerchants.map((m) => Number(m.id));
+                        const idxA = list.indexOf(this.lastToggledId);
+                        const idxB = list.indexOf(numId);
+                        if (idxA !== -1 && idxB !== -1) {
+                            const start = Math.min(idxA, idxB);
+                            const end = Math.max(idxA, idxB);
+                            const rangeIds = list.slice(start, end + 1);
+                            if (willSelect) {
+                                this.selectedIds = Array.from(new Set([...this.selectedIds, ...rangeIds]));
+                            } else {
+                                const removeSet = new Set(rangeIds);
+                                this.selectedIds = this.selectedIds.filter((x) => !removeSet.has(x));
+                            }
+                            this.lastToggledId = numId;
+                            return;
+                        }
+                    }
+
+                    this.toggleSelectOne(numId, willSelect);
                 },
 
                 toggleSelectPage(checked) {
@@ -1675,18 +1936,26 @@ include '../includes/dashboard-head.php';
 
                 clearSelection() {
                     this.selectedIds = [];
+                    this.lastToggledId = null;
                 },
 
-                openDeleteModal(mode, ids) {
+                toggleBlockAll(checked) {
+                    this.banBlockDomain = checked;
+                    this.banBlockDevice = checked;
+                    this.banBlockIp = checked;
+                },
+
+                openDeleteModal(mode, ids, blockAll = null) {
                     const cleanIds = Array.from(new Set((ids || []).map((x) => Number(x)).filter((x) => x > 0)));
                     if (cleanIds.length === 0) return;
                     this.deleteMode = mode === 'permanent' ? 'permanent' : 'soft';
                     this.deleteTargetIds = cleanIds;
-                    this.banBlockDomain = false;
+                    const shouldBlockAll = blockAll !== null ? !!blockAll : (this.deleteMode === 'permanent');
+                    this.banBlockDomain = shouldBlockAll;
                     this.banAllowPublicDomains = false;
                     this.banExtraDomains = '';
-                    this.banBlockDevice = false;
-                    this.banBlockIp = false;
+                    this.banBlockDevice = shouldBlockAll;
+                    this.banBlockIp = shouldBlockAll;
                     this.banReason = '';
                     this.confirmIrreversible = false;
                     this.showDeleteModal = true;

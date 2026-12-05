@@ -17,6 +17,9 @@ if ($logs_dir_ready && !file_exists($logs_dir . '/.htaccess')) {
     @file_put_contents($logs_dir . '/.htaccess', "Order deny,allow\nDeny from all\n");
 }
 $logs_dir_writable = $logs_dir_ready && is_writable($logs_dir);
+$requery_cron_secret = (function_exists('bc_get_or_create_cron_secret') && isset($connection_server)) ? bc_get_or_create_cron_secret($connection_server) : '';
+$sp_cron_host = function_exists('bc_safe_host') ? bc_safe_host() : (string)($_SERVER['HTTP_HOST'] ?? 'localhost');
+$sp_cron_proto = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://';
 ?>
 <?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
 bc_adm_head("Platform Cron Jobs | Super Admin", array("area" => "spadmin"));
@@ -73,6 +76,12 @@ bc_adm_head("Platform Cron Jobs | Super Admin", array("area" => "spadmin"));
                         <div class="code-block"><button class="copy-btn" onclick="copyCode(this)">COPY</button>
                             <code>* * * * * /bin/sh <?php echo htmlspecialchars(escapeshellarg($root . '/cron/run_requery_queue.sh'), ENT_QUOTES, 'UTF-8'); ?></code>
                         </div>
+                        <?php if ($requery_cron_secret !== ''): ?>
+                        <p class="text-muted small mt-2 mb-1">If your hosting panel only supports URL/HTTP cron (or an older <code>automated-cron-requery.php</code> job is failing with <code>403 Forbidden</code> due to security hardening), use this authenticated URL instead and keep the secret key private:</p>
+                        <div class="code-block"><button class="copy-btn" onclick="copyCode(this)">COPY</button>
+                            <code>* * * * * wget -qO- "<?php echo htmlspecialchars($sp_cron_proto . $sp_cron_host . '/automated-cron-requery.php?key=' . urlencode($requery_cron_secret), ENT_QUOTES, 'UTF-8'); ?>"</code>
+                        </div>
+                        <?php endif; ?>
                     </div>
 
                     <!-- Mail queue -->

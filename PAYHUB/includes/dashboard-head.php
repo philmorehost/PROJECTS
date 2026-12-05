@@ -19,9 +19,11 @@ require_once __DIR__ . '/functions.php';
         <link rel="icon" type="image/png" href="<?php echo BASE_URL; ?>uploads/<?php echo $logo; ?>">
     <?php endif; ?>
     <style>
-        body { font-family: 'Inter', sans-serif; }
+        html { color-scheme: light; }
+        body { font-family: 'Inter', sans-serif; color-scheme: light; }
         .font-mono { font-family: 'JetBrains Mono', monospace; }
         [x-cloak] { display: none !important; }
+        input[type="checkbox"] { accent-color: #4f46e5; color-scheme: light; }
         /* Custom scrollbar */
         ::-webkit-scrollbar { width: 6px; }
         ::-webkit-scrollbar-track { background: transparent; }
@@ -60,6 +62,6 @@ require_once __DIR__ . '/functions.php';
         });
     </script>
     <?php echo payhub_render_head_device_guard(); ?>
-    <script defer src="<?php echo BASE_URL; ?>assets/js/upload-shield.js"></script>
-    <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js"></script>
+    <script defer src="<?php echo BASE_URL; ?>assets/js/upload-shield.js?v=1.3.5"></script>
+    <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js?v=1.3.5"></script>
 </head>

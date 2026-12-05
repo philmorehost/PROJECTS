@@ -8,6 +8,11 @@ require_once __DIR__ . '/../../bc-vtu-runtime.php';
         curl_setopt($curl_request, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($curl_request, CURLOPT_SSL_VERIFYHOST, 2);
         curl_setopt($curl_request, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($curl_request, CURLOPT_USERAGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36");
+        curl_setopt($curl_request, CURLOPT_HTTPHEADER, array('Accept: application/json'));
+        if (defined('CURLOPT_IPRESOLVE') && defined('CURL_IPRESOLVE_V4')) {
+            curl_setopt($curl_request, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
+        }
         $curl_result = trim(bc_vtu_curl_exec($curl_request));
 	if (strtoupper((string)($purchase_method ?? "")) === "CRON_JOB" && function_exists("bc_requery_queue_log")) {
 		$curl_errno = curl_errno($curl_request);
@@ -49,11 +54,11 @@ require_once __DIR__ . '/../../bc-vtu-runtime.php';
                 $api_response_status = 3;
             } else {
                 $api_response = "pending";
-                $api_response_text = "";
+                $api_response_text = is_scalar($os) && trim((string)$os) !== '' ? strtoupper(trim((string)$os)) : "";
                 $api_response_description = "Transaction Pending | awaiting confirmation from the provider (unreadable requery reply)";
                 $api_response_status = 2;
             }
         }
+        curl_close($curl_request);
     }
-curl_close($curl_request);
 ?>

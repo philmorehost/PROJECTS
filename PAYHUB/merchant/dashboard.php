@@ -22,10 +22,15 @@ $stats = get_stats($user['id'], $is_test);
 $db = Database::connect();
 
 // Fetch 24h Payout Limit stats
-$max_payout_limit = (int)getConfig('max_manual_payouts_limit', '1');
+$max_payout_limit = max(1, (int)getConfig('max_manual_payouts_limit', '1'));
 $stmt = $db->prepare("SELECT COUNT(*) as daily_count FROM payouts WHERE user_id = ? AND request_date >= DATE_SUB(NOW(), INTERVAL 24 HOUR)");
 $stmt->execute([$user['id']]);
 $payout_count = $stmt->fetch()['daily_count'];
+
+// T+1 settlement info for dashboard display
+$dashboardAvailable = function_exists('payhub_get_manual_available_balance') ? payhub_get_manual_available_balance((int)$user['id'], (bool)$is_test) : (float)($stats['balance'] ?? $user['wallet_balance']);
+$dashboardUnsettled = max(0.0, (float)($stats['balance'] ?? $user['wallet_balance']) - $dashboardAvailable);
+$dashboardCutoffStr = function_exists('payhub_settlement_cutoff_timestamp') ? date('Y-m-d H:i:s', payhub_settlement_cutoff_timestamp()) : '';
 
 // Fetch transactions
 $stmt = $db->prepare("SELECT * FROM transactions WHERE user_id = ? AND is_test = ? ORDER BY created_at DESC LIMIT 10");
@@ -175,10 +180,14 @@ include '../includes/dashboard-head.php';
                         <div class="w-10 h-10 bg-indigo-50 rounded-xl flex items-center justify-center text-indigo-600">
                             <i data-lucide="wallet" class="w-5 h-5"></i>
                         </div>
-                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Balance</span>
+                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider"><?php echo ($user['payout_method'] ?? 'manual') === 'manual' ? 'Available (T+1)' : 'Balance'; ?></span>
                     </div>
-                    <p class="text-2xl font-bold text-slate-900"><?php echo formatCurrency($stats['balance']); ?></p>
-                    <p class="text-xs text-slate-500 mt-1">Available for payout</p>
+                    <p class="text-2xl font-bold text-slate-900"><?php echo formatCurrency(($user['payout_method'] ?? 'manual') === 'manual' ? $dashboardAvailable : $stats['balance']); ?></p>
+                    <?php if (($user['payout_method'] ?? 'manual') === 'manual' && $dashboardUnsettled > 0.01): ?>
+                        <p class="text-[11px] text-slate-500 mt-1">+ <?php echo formatCurrency($dashboardUnsettled); ?> unsettled since <?php echo htmlspecialchars($dashboardCutoffStr, ENT_QUOTES, 'UTF-8'); ?> (T+1 10:00 WAT) — total <?php echo formatCurrency($stats['balance']); ?></p>
+                    <?php else: ?>
+                        <p class="text-xs text-slate-500 mt-1"><?php echo ($user['payout_method'] ?? 'manual') === 'manual' ? 'T+1 settlement at 10:00 WAT' : 'Available for payout'; ?></p>
+                    <?php endif; ?>
                 </div>
                 <div class="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
                     <div class="flex items-center justify-between mb-4">
@@ -224,7 +233,7 @@ include '../includes/dashboard-head.php';
                         <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Used</span>
                     </div>
                     <div class="mt-4 w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                        <div class="h-full transition-all duration-500 <?php echo $payout_count >= $max_payout_limit ? 'bg-rose-500' : 'bg-amber-500'; ?>" style="width: <?php echo min(100, ($payout_count / $max_payout_limit) * 100); ?>%"></div>
+                        <div class="h-full transition-all duration-500 <?php echo $payout_count >= $max_payout_limit ? 'bg-rose-500' : 'bg-amber-500'; ?>" style="width: <?php echo $max_payout_limit > 0 ? min(100, ($payout_count / $max_payout_limit) * 100) : 0; ?>%"></div>
                     </div>
                     <?php if ($payout_count >= $max_payout_limit): ?>
                         <p class="text-[10px] text-rose-500 font-bold uppercase mt-2 flex items-center gap-1">

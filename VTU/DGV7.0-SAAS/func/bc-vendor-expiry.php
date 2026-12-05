@@ -37,7 +37,7 @@ function bc_vendor_expiry_response($json = false) {
 }
 
 function bc_enforce_vendor_expiry($db) {
-    if (PHP_SAPI === 'cli' || !$db) return;
+    if (PHP_SAPI === 'cli' || !$db || defined('BC_CRON_WORKER')) return;
     $script = (string)($_SERVER['SCRIPT_NAME'] ?? '');
     $route = bc_vendor_expiry_route($script);
     if ($route === 'platform' || $route === 'settlement') return;

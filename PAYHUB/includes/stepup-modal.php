@@ -10,8 +10,14 @@ $stepupFlashError = $GLOBALS['__payhub_stepup_flash_error'] ?? '';
 $stepupSetupNotice = $_SESSION['security_setup_notice'] ?? '';
 unset($_SESSION['security_setup_notice']);
 
-$stepupHasPin = !empty($user['security_pin']);
-$stepupHasTotp = !empty($user['two_factor_enabled']) && !empty($user['two_factor_secret']);
+// Unified security: sub-accounts inherit master's PIN/TOTP — use effective user for modal state
+$stepupEffectiveUser = $user;
+if (function_exists('payhub_effective_security_user') && is_array($user) && !empty($user['parent_id'])) {
+    try { $stepupEffectiveUser = payhub_effective_security_user($user); } catch (\Throwable $e) {}
+}
+$stepupHasPin = !empty($stepupEffectiveUser['security_pin']);
+$stepupHasTotp = !empty($stepupEffectiveUser['two_factor_enabled']) && !empty($stepupEffectiveUser['two_factor_secret']);
+$stepupEffectiveEmail = (string)($stepupEffectiveUser['email'] ?? $user['email'] ?? '');
 $stepupSetupUrl = (($user['role'] ?? '') === 'admin')
     ? (BASE_URL . 'admin/security.php')
     : (BASE_URL . 'merchant/security.php');
@@ -88,7 +94,7 @@ $stepupSetupUrl = (($user['role'] ?? '') === 'admin')
                     <?php if ($stepupHasTotp): ?>
                         Enter the 6-digit code from your <strong>Google Authenticator</strong> app, or click <strong>Send Email OTP</strong>.
                     <?php else: ?>
-                        Click <strong>Send Email OTP</strong> to receive a 6-digit verification code at <strong><?php echo htmlspecialchars(mask_email_address((string)($user['email'] ?? '')), ENT_QUOTES, 'UTF-8'); ?></strong>.
+                        Click <strong>Send Email OTP</strong> to receive a 6-digit verification code at <strong><?php echo htmlspecialchars(mask_email_address($stepupEffectiveEmail), ENT_QUOTES, 'UTF-8'); ?></strong>.
                     <?php endif; ?>
                 </p>
             </div>
@@ -125,7 +131,11 @@ $stepupSetupUrl = (($user['role'] ?? '') === 'admin')
     var otpEndpoint = <?php echo json_encode(BASE_URL . 'ajax-stepup-otp.php'); ?>;
     var currentPageIsBootstrapSecurity = <?php
         $curBase = basename($_SERVER['PHP_SELF'] ?? '');
-        echo json_encode($curBase === 'security.php' && !has_completed_security_setup($user ?? []));
+        $effectiveForCheck = $user ?? [];
+        if (function_exists('payhub_effective_security_user') && is_array($effectiveForCheck) && !empty($effectiveForCheck['parent_id'])) {
+            try { $effectiveForCheck = payhub_effective_security_user($effectiveForCheck); } catch (\Throwable $e) {}
+        }
+        echo json_encode($curBase === 'security.php' && !has_completed_security_setup($effectiveForCheck));
     ?>;
 
     var pendingForm = null;

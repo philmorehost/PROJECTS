@@ -13,6 +13,22 @@ $error_msg = '';
 $compliance_notice = $_SESSION['compliance_notice'] ?? null;
 unset($_SESSION['compliance_notice']);
 
+// Sub-account KYC context
+$isSubCompliance = !empty($user['parent_id']);
+$subMasterEmail = '';
+if ($isSubCompliance) {
+    try {
+        $dbTmp = $db ?? Database::connect();
+        $mQ = $dbTmp->prepare("SELECT email, business_name FROM users WHERE id = ? LIMIT 1");
+        $mQ->execute([(int)$user['parent_id']]);
+        $mRow = $mQ->fetch(PDO::FETCH_ASSOC);
+        if ($mRow) {
+            $subMasterEmail = (string)($mRow['email'] ?? '');
+            $subMasterName = (string)($mRow['business_name'] ?? '');
+        }
+    } catch (\Throwable $e) {}
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'update_compliance') {
     // CSRF Validation
     if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
@@ -174,6 +190,16 @@ include '../includes/dashboard-head.php';
                         <p class="text-slate-500">Provide required legal documents to verify your business identity and unlock full portal access</p>
                     </div>
                 </div>
+
+                <?php if ($isSubCompliance): ?>
+                    <div class="mb-6 p-5 bg-indigo-900 text-white rounded-2xl border border-indigo-800 shadow-lg flex gap-4 items-start">
+                        <i data-lucide="building-2" class="w-6 h-6 text-indigo-200 shrink-0 mt-0.5"></i>
+                        <div>
+                            <p class="font-bold text-sm">Completing KYC/KYB for sub-company: <?php echo htmlspecialchars($user['business_name'] ?? $user['email'], ENT_QUOTES, 'UTF-8'); ?></p>
+                            <p class="text-xs text-indigo-100 mt-1 leading-relaxed">This company is managed under your master account<?php echo $subMasterEmail !== '' ? ' (<strong>' . htmlspecialchars($subMasterEmail, ENT_QUOTES, 'UTF-8') . '</strong>)' : ''; ?>. No separate password — access remains via your main login and master PIN/2FA. Complete verification below to activate this business; you can switch back to your master from Accounts &amp; Branches at any time.</p>
+                        </div>
+                    </div>
+                <?php endif; ?>
 
                 <?php if ($compliance_notice): ?>
                     <div class="mb-6 p-4 bg-amber-50 text-amber-800 rounded-2xl border border-amber-200 font-medium flex items-center gap-3">

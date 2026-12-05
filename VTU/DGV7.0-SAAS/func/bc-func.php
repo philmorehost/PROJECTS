@@ -219,6 +219,13 @@ function resolveVendorID($force_recompute = false) {
         }
     }
 
+    // Cron worker context explicitly pins $GLOBALS['vendor_id'] per tenant; never let HTTP_HOST
+    // or a stale session cache override it during HTTP-triggered multi-tenant cron runs.
+    if (defined('BC_CRON_WORKER') && isset($GLOBALS['vendor_id']) && (int)$GLOBALS['vendor_id'] > 0) {
+        $static_vendor_id = (int)$GLOBALS['vendor_id'];
+        return $static_vendor_id;
+    }
+
     // Session Cache
     $host = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '';
     $host_key = 'cached_vid_' . str_replace(['.', ':'], '_', $host);

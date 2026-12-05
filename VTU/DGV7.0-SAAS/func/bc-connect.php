@@ -255,7 +255,7 @@
     }
 	
 	$get_requested_website_domain_url = $_SERVER["HTTP_HOST"] ?? 'localhost';
-    if (substr($get_requested_website_domain_url, 0, 4) === "www.") {
+    if (PHP_SAPI !== 'cli' && !defined('BC_CRON_WORKER') && substr($get_requested_website_domain_url, 0, 4) === "www.") {
         $non_www = substr($get_requested_website_domain_url, 4);
 		// Keep the scheme the visitor already arrived with ($protocol above) instead of re-testing HTTPS,
 		// which could bounce an https visitor to http.

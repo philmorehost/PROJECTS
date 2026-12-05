@@ -51,8 +51,8 @@ require_once __DIR__ . '/functions.php';
         });
     </script>
     <?php echo payhub_render_head_device_guard(); ?>
-    <script defer src="<?php echo BASE_URL; ?>assets/js/upload-shield.js"></script>
-    <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js"></script>
+    <script defer src="<?php echo BASE_URL; ?>assets/js/upload-shield.js?v=1.3.5"></script>
+    <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js?v=1.3.5"></script>
 </head>
 <body class="bg-white text-slate-900" x-data>
     <nav class="fixed top-0 w-full bg-white/80 backdrop-blur-md z-50 border-b border-slate-100">
