@@ -574,13 +574,33 @@
 
   const updatePayhubCalc = function (effectiveRate) {
     const usdInput = document.getElementById('bp-payhub-usd-input');
+    const baseEl = document.getElementById('bp-payhub-calc-base');
+    const feeEl = document.getElementById('bp-payhub-calc-fee');
     const payEl = document.getElementById('bp-payhub-calc-pay');
     const getEl = document.getElementById('bp-payhub-calc-get');
     if (!usdInput || !payEl || !getEl) return;
     const usd = parseFloat(usdInput.value) || 0;
-    const rate = effectiveRate || window.BP_GLOBAL_USD_NGN || 1600.0;
-    const ngn = usd * rate;
-    payEl.innerHTML = '&#8358;' + ngn.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' NGN';
+    const rate = effectiveRate || window.BP_GLOBAL_USD_NGN || (window.BP_SPA_STATE && parseFloat(window.BP_SPA_STATE.usd_ngn_rate)) || 1600.0;
+    const baseNgn = usd * rate;
+
+    // Calculate PayHub fee: 1.5% + ₦100 (flat waived below ₦2,500), cap ₦2,000
+    let feeNgn = 0;
+    const feeBearer = (window.BP_SPA_STATE && window.BP_SPA_STATE.payhub_fee_bearer) || 'merchant';
+    if (baseNgn > 0 && feeBearer === 'merchant') {
+      feeNgn = (baseNgn < 2500) ? (baseNgn * 0.015) : (baseNgn * 0.015 + 100);
+      if (feeNgn > 2000) feeNgn = 2000;
+    }
+    const totalNgn = baseNgn + feeNgn;
+
+    if (baseEl) {
+      baseEl.innerHTML = '&#8358;' + baseNgn.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' NGN';
+    }
+    if (feeEl) {
+      feeEl.innerHTML = feeNgn > 0
+        ? ('+ &#8358;' + feeNgn.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' NGN')
+        : '&#8358;0.00 NGN';
+    }
+    payEl.innerHTML = '&#8358;' + totalNgn.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' NGN';
     getEl.textContent = '$' + usd.toFixed(2) + ' USD';
   };
 
@@ -1476,6 +1496,32 @@
       document.querySelectorAll('[data-bind="prefund_balance"]').forEach(function (el) {
         el.textContent = '$' + state.prefund_balance;
       });
+
+      if (state.min_prefund_deposit) {
+        const minVal = Number(state.min_prefund_deposit);
+        const maxVal = Number(state.max_prefund_deposit || 10000);
+        const minEl = document.getElementById('bp-prefund-min-label');
+        if (minEl) minEl.textContent = '$' + minVal.toFixed(2);
+        const maxEl = document.getElementById('bp-prefund-max-label');
+        if (maxEl) maxEl.textContent = '$' + maxVal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        const payhubInput = document.getElementById('bp-payhub-usd-input');
+        if (payhubInput) {
+          payhubInput.min = String(minVal);
+          payhubInput.max = String(maxVal);
+        }
+        const cryptoInput = document.getElementById('bp-crypto-usd-input');
+        if (cryptoInput) {
+          cryptoInput.min = String(minVal);
+          cryptoInput.max = String(maxVal);
+        }
+      }
+      if (state.payhub_fee_bearer) {
+        const bearerBadge = document.getElementById('bp-payhub-fee-bearer-badge');
+        if (bearerBadge) {
+          bearerBadge.textContent = state.payhub_fee_bearer === 'merchant' ? 'Standard' : 'Absorbed';
+        }
+      }
       document.querySelectorAll('[data-bind="confirmed_volume"]').forEach(function (el) {
         el.textContent = '$' + (state.kpis ? state.kpis.confirmed_volume_usd : '0.00');
       });
@@ -2165,8 +2211,79 @@
     });
 
     bindSpaForm('bp-form-payhub-topup', 'prefund.payhub_init', function (res) {
-      if (res.authorization_url) {
-        window.location.href = res.authorization_url;
+      if (!res) return;
+      const ref = res.reference;
+      const amountKobo = res.amount_kobo;
+      const email = res.email;
+      const pubKey = res.public_key || '';
+
+      const launchPayhubPop = function () {
+        if (typeof window.PayhubPop === 'object' && typeof window.PayhubPop.setup === 'function') {
+          try {
+            const handler = window.PayhubPop.setup({
+              key: pubKey,
+              email: email,
+              amount: amountKobo,
+              ref: ref,
+              onClose: function () {
+                toast('PayHub checkout closed. You can resume payment anytime.', 'info');
+              },
+              callback: async function (response) {
+                toast('Payment submitted! Verifying deposit...', 'info');
+                const verifyRes = await runAction('prefund.payhub_verify', {
+                  reference: (response && response.reference) ? response.reference : ref
+                });
+                if (verifyRes && verifyRes.ok) {
+                  toast(verifyRes.message || 'Prefund wallet credited successfully!', 'success');
+                  await runAction('refresh', {});
+                } else {
+                  toast((verifyRes && verifyRes.error) || 'Payment verification in progress. Our webhook will update your balance shortly.', 'info');
+                }
+              }
+            });
+            handler.openIframe();
+            return true;
+          } catch (e) {
+            console.warn('PayhubPop setup failed', e);
+          }
+        }
+        return false;
+      };
+
+      // Try opening inline iframe directly if already loaded
+      if (launchPayhubPop()) {
+        return;
+      }
+
+      // If inline script is not ready, load it dynamically then launch
+      const scriptUrl = res.inline_script || 'https://merchant.payhub.com.ng/inline.js';
+      const script = document.createElement('script');
+      script.src = scriptUrl;
+      script.onload = function () {
+        if (!launchPayhubPop() && res.authorization_url) {
+          window.location.href = res.authorization_url;
+        }
+      };
+      script.onerror = function () {
+        if (res.authorization_url) {
+          window.location.href = res.authorization_url;
+        }
+      };
+      document.head.appendChild(script);
+    });
+
+    // Listen for direct PayHub checkout iframe messages
+    window.addEventListener('message', async function (ev) {
+      if (ev.data && ev.data.type === 'payhub_success') {
+        const ref = ev.data.data && (ev.data.data.reference || ev.data.data.ref);
+        if (ref) {
+          toast('Payment confirmed! Crediting wallet...', 'info');
+          const verifyRes = await runAction('prefund.payhub_verify', { reference: ref });
+          if (verifyRes && verifyRes.ok) {
+            toast(verifyRes.message || 'Prefund wallet credited successfully!', 'success');
+            await runAction('refresh', {});
+          }
+        }
       }
     });
 

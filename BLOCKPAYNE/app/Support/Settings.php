@@ -44,11 +44,16 @@ final class Settings
             'admin_usdt_trc20_address'    => '',
             'admin_eth_address'           => '',
 
+            // Prefund Deposit Limits & Fee Configuration
+            'min_prefund_deposit_usd'     => '1.00',
+            'max_prefund_deposit_usd'     => '10000.00',
+
             // Payhub Fiat Gateway Integration (for Merchant Prefund Top-Ups)
             'payhub_enabled'              => '1',
             'payhub_base_url'             => 'https://merchant.payhub.com.ng',
             'payhub_public_key'           => '',
             'payhub_secret_key'           => '',
+            'payhub_fee_bearer'           => 'merchant', // merchant (fee added to billing) | platform (platform absorbs)
 
             // cPHulk / Imunify360-Grade Brute-Force & Firewall Parameters
             'firewall_enabled'            => '1',

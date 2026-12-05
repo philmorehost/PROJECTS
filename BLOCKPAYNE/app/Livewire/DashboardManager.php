@@ -133,6 +133,9 @@ final class DashboardManager
         $state = [
             'user'                => AuthController::sanitizeUser($freshUser),
             'prefund_balance'     => number_format($balance, 2, '.', ''),
+            'min_prefund_deposit' => (float) Settings::get('min_prefund_deposit_usd', '1.00'),
+            'max_prefund_deposit' => (float) Settings::get('max_prefund_deposit_usd', '10000.00'),
+            'payhub_fee_bearer'   => Settings::get('payhub_fee_bearer', 'merchant'),
             'fee_percent'         => Settings::get('gateway_fee_percent', '1.00'),
             'custody_fee_percent' => Settings::get('custody_fee_percent', '0.50'),
             'custody_fee_mode'    => Settings::get('custody_fee_mode', 'prefund'),
@@ -240,6 +243,7 @@ final class DashboardManager
             'provider.disconnect'   => self::disconnectProvider((int) $user['id']),
             'link.create'           => $gw->createPaymentLink($user, $payload),
             'link.delete'           => $gw->deletePaymentLink($user, (int) ($payload['link_id'] ?? 0)),
+            'prefund.payhub_quote'  => (new \App\Services\PayhubService())->quoteNgnDetails((float) ($payload['usd_amount'] ?? 1.0)),
             'prefund.payhub_init'   => $pf->initializePayhub($user, $payload),
             'prefund.payhub_verify' => $pf->confirmPayhubReference((string) ($payload['reference'] ?? ''), (int) $user['id']),
             'prefund.crypto_create' => $pf->createCryptoTopUp($user, $payload),

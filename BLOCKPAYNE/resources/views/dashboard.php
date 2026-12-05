@@ -416,15 +416,18 @@ ob_start();
       <div class="bp-grid-2 bp-mb-4">
         <!-- Option A: Payhub Top-Up (requires live operator configuration) -->
         <div class="bp-card">
-          <div class="bp-badge bp-badge-info bp-mb-2">NGN checkout · if configured</div>
+          <div class="bp-badge bp-badge-info bp-mb-2">NGN checkout · PayHub Inline</div>
           <h3 style="margin:4px 0 6px;font-size:16.5px;">Top Up with Payhub</h3>
-          <p class="bp-muted" style="margin:0 0 14px;font-size:13px;">
-            When configured by the operator, fund USD fee credit via a quoted NGN checkout (rate: <strong id="bp-prefund-fx-rate">&#8358;<?= number_format((float)($initialState['usd_ngn_rate'] ?? 1600), 2) ?></strong>/$1). Credit posts only after a matching payment is verified.
+          <p class="bp-muted" style="margin:0 0 10px;font-size:13px;">
+            Fund USD fee credit via instant PayHub checkout (rate: <strong id="bp-prefund-fx-rate">&#8358;<?= number_format((float)($initialState['usd_ngn_rate'] ?? 1600), 2) ?></strong>/$1). PayHub fee is automatically calculated and applied.
           </p>
+          <div class="bp-subtle" style="font-size:11.5px;margin-bottom:12px;">
+            Deposit limits: Min <strong id="bp-prefund-min-label">$<?= number_format((float)($initialState['min_prefund_deposit'] ?? 1.00), 2) ?></strong> &middot; Max <strong id="bp-prefund-max-label">$<?= number_format((float)($initialState['max_prefund_deposit'] ?? 10000.00), 2) ?></strong> USD
+          </div>
           <form id="bp-form-payhub-topup">
             <div class="bp-field">
               <label class="bp-label">Credit Amount (USD)</label>
-              <input type="number" step="1" min="1" max="50000" id="bp-payhub-usd-input" name="usd_amount" class="bp-input" value="10" required>
+              <input type="number" step="0.5" min="<?= bp_e($initialState['min_prefund_deposit'] ?? 1) ?>" max="<?= bp_e($initialState['max_prefund_deposit'] ?? 10000) ?>" id="bp-payhub-usd-input" name="usd_amount" class="bp-input" value="<?= bp_e(max(1, (int)($initialState['min_prefund_deposit'] ?? 1))) ?>" required>
             </div>
             <!-- Live Real-Time Rate & Wallet Credit Display -->
             <div id="bp-payhub-quote-card" class="bp-card-compact bp-mb-3" style="background:#090d16;border:1px solid #1e293b;border-radius:10px;padding:10px 12px;">
@@ -436,19 +439,30 @@ ob_start();
                 <strong class="bp-mono" id="bp-payhub-live-rate" style="color:#f8fafc;">$1.00 = &#8358;<?= number_format((float)($initialState['usd_ngn_rate'] ?? 1600), 2) ?></strong>
               </div>
               <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
-                <span class="bp-subtle">Amount You Will Pay:</span>
-                <strong class="bp-mono" id="bp-payhub-calc-pay" style="color:#38bdf8;">&#8358;<?= number_format(10 * (float)($initialState['usd_ngn_rate'] ?? 1600), 2) ?> NGN</strong>
+                <span class="bp-subtle">Deposit Subtotal:</span>
+                <strong class="bp-mono" id="bp-payhub-calc-base" style="color:#cbd5e1;">&#8358;<?= number_format((float)($initialState['min_prefund_deposit'] ?? 1) * (float)($initialState['usd_ngn_rate'] ?? 1600), 2) ?> NGN</strong>
+              </div>
+              <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
+                <span class="bp-subtle" style="display:inline-flex;align-items:center;gap:4px;">
+                  <span>PayHub Gateway Fee:</span>
+                  <span class="bp-badge bp-badge-neutral" style="font-size:9.5px;padding:0 4px;" id="bp-payhub-fee-bearer-badge"><?= ($initialState['payhub_fee_bearer'] ?? 'merchant') === 'merchant' ? 'Standard' : 'Absorbed' ?></span>
+                </span>
+                <strong class="bp-mono" id="bp-payhub-calc-fee" style="color:#f59e0b;">+ &#8358;0.00 NGN</strong>
+              </div>
+              <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;border-top:1px solid #1e293b;padding-top:4px;">
+                <span class="bp-subtle" style="font-weight:600;">Total Billed via PayHub:</span>
+                <strong class="bp-mono" id="bp-payhub-calc-pay" style="color:#38bdf8;font-size:13px;">&#8358;<?= number_format((float)($initialState['min_prefund_deposit'] ?? 1) * (float)($initialState['usd_ngn_rate'] ?? 1600), 2) ?> NGN</strong>
               </div>
               <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
                 <span class="bp-subtle">You Get in Prefund Wallet:</span>
-                <strong class="bp-mono" id="bp-payhub-calc-get" style="color:#10b981;font-size:13px;">$10.00 USD</strong>
+                <strong class="bp-mono" id="bp-payhub-calc-get" style="color:#10b981;font-size:13px;">$<?= number_format((float)($initialState['min_prefund_deposit'] ?? 1), 2) ?> USD</strong>
               </div>
               <div style="font-size:11px;color:#94a3b8;border-top:1px dashed #1e293b;padding-top:4px;margin-top:4px;">
-                Rate locks instantly upon payment. Processed into wallet balance upon verification.
+                Seamless inline checkout pops up directly. Credited into your USD balance immediately upon payment.
               </div>
             </div>
             <button type="submit" class="bp-btn bp-btn-primary bp-btn-block">
-              <span>Pay via Payhub</span>
+              <span>Pay via Payhub (Inline Popup)</span>
               <?= Icons::svg('arrow-right', 15) ?>
             </button>
           </form>
@@ -465,7 +479,7 @@ ob_start();
             <div class="bp-grid-2">
               <div class="bp-field">
                 <label class="bp-label">USD Value</label>
-                <input type="number" step="1" min="2" max="50000" id="bp-crypto-usd-input" name="usd_amount" class="bp-input" value="15" required>
+                <input type="number" step="1" min="<?= bp_e($initialState['min_prefund_deposit'] ?? 1) ?>" max="<?= bp_e($initialState['max_prefund_deposit'] ?? 10000) ?>" id="bp-crypto-usd-input" name="usd_amount" class="bp-input" value="<?= bp_e(max(2, (int)($initialState['min_prefund_deposit'] ?? 1))) ?>" required>
               </div>
               <div class="bp-field">
                 <label class="bp-label">Coin</label>
@@ -1784,6 +1798,32 @@ print(res["checkout_url"])</code></pre>
           </div>
 
           <hr style="border:none;border-top:1px solid var(--bp-border);margin:16px 0;">
+          <h3 style="margin:0 0 6px;font-size:15.5px;">Prefund Deposit Limits &amp; Fee Handling</h3>
+          <p class="bp-subtle" style="font-size:12px;margin:0 0 12px;">
+            Set global minimum and maximum allowed deposit thresholds for merchant prefund wallet top-ups, and configure how PayHub payment gateway fees are processed.
+          </p>
+          <div class="bp-grid-3 bp-mb-3">
+            <div class="bp-field">
+              <label class="bp-label">Minimum Deposit (USD)</label>
+              <input type="number" step="0.50" min="0.10" name="min_prefund_deposit_usd" class="bp-input" value="<?= bp_e($admSettings['min_prefund_deposit_usd'] ?? '1.00') ?>" required>
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Smallest allowed deposit (e.g. $1.00). Applies to PayHub and Crypto top-ups.</div>
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">Maximum Deposit (USD)</label>
+              <input type="number" step="10.00" min="1.00" name="max_prefund_deposit_usd" class="bp-input" value="<?= bp_e($admSettings['max_prefund_deposit_usd'] ?? '10000.00') ?>" required>
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Largest single deposit cap (e.g. $10,000.00). Protects against out-of-band exposure.</div>
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">PayHub Gateway Fee Handling</label>
+              <select name="payhub_fee_bearer" class="bp-select">
+                <option value="merchant" <?= ($admSettings['payhub_fee_bearer'] ?? 'merchant') === 'merchant' ? 'selected' : '' ?>>Merchant pays PayHub fee (added to deposit checkout; credits full USD)</option>
+                <option value="platform" <?= ($admSettings['payhub_fee_bearer'] ?? 'merchant') === 'platform' ? 'selected' : '' ?>>Platform absorbs PayHub fee (bills only base NGN)</option>
+              </select>
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Automatically calculated from PayHub's fee API / published rates.</div>
+            </div>
+          </div>
+
+          <hr style="border:none;border-top:1px solid var(--bp-border);margin:16px 0;">
           <h3 style="margin:0 0 12px;font-size:15.5px;">Live Payhub Fiat Top-Up Integration</h3>
           <p class="bp-subtle" style="font-size:12px;margin:-6px 0 12px;">
             Default endpoint: <code class="bp-mono">https://merchant.payhub.com.ng</code>. Enter your live Payhub API credentials below.
@@ -2362,6 +2402,7 @@ print(res["checkout_url"])</code></pre>
   </div>
 </div>
 
+<script src="<?= bp_e(rtrim(\App\Support\Settings::get('payhub_base_url', 'https://merchant.payhub.com.ng'), '/') . '/inline.js') ?>" async></script>
 <script>
   window.BP_SPA_STATE = <?= json_encode($initialState, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 </script>
