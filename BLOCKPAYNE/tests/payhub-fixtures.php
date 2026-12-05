@@ -187,6 +187,35 @@ payhub_assert('Gateway-assigned reference confirms and credits merchant wallet s
     $gatewayCredit['ok'] && abs($balAfterGateway - 35.00) < 0.0001);
 unset($GLOBALS['PAYHUB_INIT_REF']);
 
+// --- Test PayHub Webhook With Gateway Fee Surcharge (requested_amount vs amount) ---
+$surchargeRef = 'PH_d498cca4bf154a59';
+$pdo->prepare(
+    'INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, gateway_amount_minor, gateway_currency, description, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+)->execute([$userId, 'prefund_deposit', '1.00000000', 'USD', $surchargeRef, 'payhub', 152471, 'NGN', 'Payhub Top-Up ($1.00)', 'pending', bp_now()]);
+
+$feeWebhookPayload = json_encode([
+    'event' => 'charge.success',
+    'data'  => [
+        'reference'        => $surchargeRef,
+        'requested_amount' => 152471,
+        'amount'           => 154793,
+        'gateway_amount'   => 154793,
+        'fee_amount'       => 2322,
+        'status'           => 'success',
+        'currency'         => 'NGN',
+    ],
+]);
+$hookSig = hash_hmac('sha256', (string) $feeWebhookPayload, 'sk_fixture_only');
+$whRes1 = $prefund->handlePayhubWebhook((string) $feeWebhookPayload, $hookSig);
+$whRes2 = $prefund->handlePayhubWebhook((string) $feeWebhookPayload, $hookSig);
+$balAfterSurcharge = (float) $pdo->query("SELECT balance FROM merchant_balances WHERE user_id = {$userId} AND currency = 'USD'")->fetchColumn();
+
+payhub_assert('PayHub webhook with gateway fee surcharge (154793 vs 152471) returns HTTP 200 and credits wallet idempotently',
+    $whRes1['ok'] === true && $whRes1['status_code'] === 200
+    && $whRes2['ok'] === true && $whRes2['status_code'] === 200
+    && abs($balAfterSurcharge - 36.00) < 0.0001);
+
 // Tests use a mocked HTTPS client plus PGlite; they do not validate Payhub's
 // real responses, a live MySQL connection, or cPanel TLS configuration.
 echo sprintf("\nPayhub Fixture Summary: %d passed, %d failed\n", $passed, $failed);
