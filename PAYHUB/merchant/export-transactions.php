@@ -15,6 +15,18 @@ $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 $format = strtolower((string)($_GET['format'] ?? 'csv'));
 $stamp = gmdate('Ymd-His');
 $mode = (int)$user['is_test_mode'] ? 'test' : 'live';
-$filename = 'payhub-merchant-' . $mode . '-transactions-' . $stamp;
-if ($format === 'pdf') transaction_report_pdf($rows, $filename, 'Merchant ' . strtoupper($mode) . ' transaction report', true, $filters);
-else transaction_report_csv($rows, $filename, true);
+$filename = 'payhub-merchant-' . $mode . '-statement-' . $stamp;
+
+$accountInfo = [
+    'business_name' => $user['business_name'] ?? 'Merchant Account',
+    'email' => $user['email'] ?? '',
+    'account_number' => 'PH-ACC-' . str_pad((string)$user['id'], 8, '0', STR_PAD_LEFT),
+    'mode' => strtoupper($mode),
+    'wallet_balance' => (float)($user['wallet_balance'] ?? 0),
+];
+
+if ($format === 'pdf') {
+    transaction_report_pdf($rows, $filename, 'Merchant ' . strtoupper($mode) . ' Transaction Statement', true, $filters, $accountInfo);
+} else {
+    transaction_report_csv($rows, $filename, true);
+}

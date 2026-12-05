@@ -44,11 +44,27 @@ try {
         SUM(CASE WHEN t.status = 'pending' THEN 1 ELSE 0 END) AS pending,
         SUM(CASE WHEN t.status = 'failed' THEN 1 ELSE 0 END) AS failed,
         SUM(CASE WHEN t.status = 'refunded' THEN 1 ELSE 0 END) AS refunded,
-        COALESCE(SUM(CASE WHEN t.status = 'success' THEN t.amount ELSE 0 END), 0) AS volume
+        COALESCE(SUM(CASE WHEN t.status = 'success' THEN t.amount ELSE 0 END), 0) AS volume,
+        COALESCE(SUM(CASE WHEN t.status = 'success' THEN t.fee_amount ELSE 0 END), 0) AS fees,
+        COALESCE(SUM(CASE WHEN t.status = 'success' THEN t.settled_amount ELSE 0 END), 0) AS settled
         FROM transactions t LEFT JOIN users u ON u.id = t.user_id$summaryWhere");
     $summaryStmt->execute($summaryParams);
     $summary = $summaryStmt->fetch(PDO::FETCH_ASSOC) ?: [];
     $pages = max(1, (int)ceil($total / $limit));
+
+    $merchants = [];
+    if (!empty($_GET['include_merchants']) || empty($offset)) {
+        $mStmt = $db->query("SELECT id, business_name, email, is_kyc_verified, is_suspended, wallet_balance FROM users WHERE role = 'merchant' AND deleted_at IS NULL ORDER BY business_name ASC");
+        $merchants = $mStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
+
+    $selectedMerchant = null;
+    if (!empty($filters['merchant_id'])) {
+        $smStmt = $db->prepare("SELECT id, business_name, email, is_kyc_verified, is_suspended, wallet_balance, is_test_mode, created_at FROM users WHERE id = ?");
+        $smStmt->execute([(int)$filters['merchant_id']]);
+        $selectedMerchant = $smStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    }
+
     echo json_encode([
         'status' => true,
         'data' => $rows,
@@ -59,6 +75,8 @@ try {
             'failed' => (int)($summary['failed'] ?? 0),
             'refunded' => (int)($summary['refunded'] ?? 0),
             'volume' => (float)($summary['volume'] ?? 0),
+            'fees' => (float)($summary['fees'] ?? 0),
+            'settled' => (float)($summary['settled'] ?? 0),
         ],
         'pagination' => [
             'total' => $total,
@@ -69,6 +87,8 @@ try {
             'to' => min($offset + count($rows), $total),
         ],
         'mode' => admin_reporting_mode(),
+        'merchant' => $selectedMerchant,
+        'merchants' => $merchants,
     ], JSON_INVALID_UTF8_SUBSTITUTE);
 } catch (Throwable $e) {
     error_log('[PayHub] Admin transaction report error: ' . $e->getMessage());

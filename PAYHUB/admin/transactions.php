@@ -18,6 +18,7 @@ include '../includes/dashboard-head.php';
                         <p class="mt-2 text-sm text-slate-500">A complete, searchable ledger of platform payments and their processing history.</p>
                     </div>
                     <div class="flex flex-wrap gap-2">
+                        <a href="transaction-history.php" class="inline-flex items-center gap-2 rounded-xl bg-indigo-50 border border-indigo-200 px-4 py-2.5 text-sm font-bold text-indigo-700 shadow-sm hover:bg-indigo-100 transition"><i data-lucide="history" class="h-4 w-4"></i>Merchant Reports</a>
                         <a :href="exportUrl('csv')" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm hover:bg-slate-50"><i data-lucide="file-spreadsheet" class="h-4 w-4 text-emerald-600"></i>Download CSV</a>
                         <a :href="exportUrl('pdf')" class="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-slate-800"><i data-lucide="file-down" class="h-4 w-4"></i>Download PDF</a>
                     </div>
