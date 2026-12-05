@@ -62,17 +62,28 @@ bc_app_head("Invoice History | " . ($get_all_site_details["site_title"]));
                                     <td><?php echo (float)$row['amount']; ?></td>
                                     <td>
                                         <?php
+                                            $meta = !empty($row['metadata']) ? json_decode((string)$row['metadata'], true) : [];
+                                            if (!is_array($meta)) $meta = [];
+                                            $isBp = (($meta['gateway'] ?? '') === 'blockpayne');
                                             $s = (int)$row['status'];
                                             $c = ($s == 1) ? 'success' : (($s == 2) ? 'warning' : 'danger');
                                             $txt = ($s == 1) ? 'Paid' : (($s == 2) ? 'Unpaid' : 'Expired');
                                             echo "<span class='badge bg-$c bg-opacity-10 text-$c'>$txt</span>";
+                                            if ($isBp) {
+                                                echo " <span class='badge bg-primary bg-opacity-10 text-primary'>BlockPayne</span>";
+                                            }
                                         ?>
                                     </td>
                                     <td><?php echo date('M d, Y | H:i', strtotime($row['created_at'])); ?></td>
                                     <td class="pe-4">
-                                        <a href="ViewCryptoInvoice.php?ref=<?php echo $row['reference']; ?>" class="btn btn-sm btn-primary rounded-pill px-3">
+                                        <a href="ViewCryptoInvoice.php?ref=<?php echo urlencode((string)$row['reference']); ?>" class="btn btn-sm btn-primary rounded-pill px-3">
                                             <i class="bi bi-eye me-1"></i> View / Share
                                         </a>
+                                        <?php if ($isBp && $s === 2): ?>
+                                        <a href="ViewCryptoInvoice.php?ref=<?php echo urlencode((string)$row['reference']); ?>&open=1" class="btn btn-sm btn-outline-primary rounded-pill px-3 ms-1">
+                                            <i class="bi bi-lightning-charge me-1"></i> Pay
+                                        </a>
+                                        <?php endif; ?>
                                     </td>
                                 </tr>
                                 <?php endwhile; ?>

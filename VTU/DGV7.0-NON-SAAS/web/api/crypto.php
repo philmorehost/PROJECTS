@@ -5,6 +5,7 @@ header("Content-Type: application/json");
 include_once("../../func/bc-connect.php");
 include_once("../../func/bc-crypto-func.php");
 include_once("../../func/bc-crypto-a2p.php");
+require_once __DIR__ . '/../../func/bc-blockpayne.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
@@ -176,6 +177,7 @@ if ($action === 'get_wallets' || $action === 'a2p_desk') {
 
     $kycRequired = function_exists('isKYCEnforced') ? isKYCEnforced($vendor_id) : false;
     $kycVerified = ((int)($user['kyc_status'] ?? 0) === 2);
+    $bpCfg = bc_bp_get_config($vendor_id);
 
     echo json_encode([
         "status" => "success",
@@ -193,6 +195,14 @@ if ($action === 'get_wallets' || $action === 'a2p_desk') {
             "updated_at" => $rates['updated_at'],
             "kyc_required" => $kycRequired,
             "kyc_verified" => $kycVerified,
+            "blockpayne" => [
+                "enabled" => !empty($bpCfg['enabled']),
+                "rail" => (string)$bpCfg['rail'],
+                "display_mode" => (string)$bpCfg['display_mode'],
+                "base_url" => (string)$bpCfg['base_url'],
+                "inline_script_url" => (string)$bpCfg['inline_script_url'],
+                "supported_assets" => array_values((array)$bpCfg['supported_assets']),
+            ],
             "withdraw_channels" => [
                 "local" => "SendFund.php",
                 "international" => "IntlTransfer.php",
@@ -259,11 +269,84 @@ elseif ($action === 'a2p_buy') {
 elseif ($action === 'p2a_sell') {
     $requireCryptoKyc();
     $requireCryptoPin();
-    $res = bc_crypto_a2p_submit_sell($connection_server, $vendor_id, $user, $input);
+    $bpCfg = bc_bp_get_config($vendor_id);
+    $sellSource = (string)($input['sell_source'] ?? 'external');
+    $sellAsset = strtoupper(trim((string)($input['asset'] ?? '')));
+    if ($sellSource === 'external' && bc_bp_supports_asset($bpCfg, $sellAsset)) {
+        $bpHost = (string)($_SERVER['HTTP_HOST'] ?? '');
+        $cbUrl = ($bpHost !== '') ? ('https://' . $bpHost . '/users-blockpayne.php') : '';
+        $res = bc_bp_start_sell_checkout($connection_server, $vendor_id, $user, $input, $cbUrl, '');
+        echo json_encode([
+            "status" => !empty($res['ok']) ? "success" : "error",
+            "blockpayne" => true,
+            "reference" => $res['reference'] ?? '',
+            "invoice_id" => $res['invoice_id'] ?? '',
+            "rail" => $res['rail'] ?? $bpCfg['rail'],
+            "checkout_url" => $res['checkout_url'] ?? '',
+            "inline_checkout_url" => $res['inline_checkout_url'] ?? '',
+            "inline_script_url" => $res['inline_script_url'] ?? '',
+            "deposit_address" => $res['deposit_address'] ?? '',
+            "crypto_amount" => $res['crypto_amount'] ?? '',
+            "payment_uri" => $res['payment_uri'] ?? '',
+            "message" => $res['message'] ?? 'Unable to initialize BlockPayne sell checkout.',
+        ]);
+    } else {
+        $res = bc_crypto_a2p_submit_sell($connection_server, $vendor_id, $user, $input);
+        echo json_encode([
+            "status" => !empty($res['ok']) ? "success" : "error",
+            "reference" => $res['reference'] ?? '',
+            "message" => $res['message'] ?? 'Unable to process Sell order.',
+        ]);
+    }
+}
+
+elseif ($action === 'bp_deposit') {
+    $requireCryptoKyc();
+    $requireCryptoPin();
+    $bpHost = (string)($_SERVER['HTTP_HOST'] ?? '');
+    $cbUrl = ($bpHost !== '') ? ('https://' . $bpHost . '/users-blockpayne.php') : '';
+    $res = bc_bp_start_deposit_checkout($connection_server, $vendor_id, $user, $input, $cbUrl, '');
     echo json_encode([
         "status" => !empty($res['ok']) ? "success" : "error",
+        "blockpayne" => true,
         "reference" => $res['reference'] ?? '',
-        "message" => $res['message'] ?? 'Unable to process Sell order.',
+        "invoice_id" => $res['invoice_id'] ?? '',
+        "rail" => $res['rail'] ?? '',
+        "checkout_url" => $res['checkout_url'] ?? '',
+        "inline_checkout_url" => $res['inline_checkout_url'] ?? '',
+        "inline_script_url" => $res['inline_script_url'] ?? '',
+        "deposit_address" => $res['deposit_address'] ?? '',
+        "crypto_amount" => $res['crypto_amount'] ?? '',
+        "payment_uri" => $res['payment_uri'] ?? '',
+        "message" => $res['message'] ?? 'Unable to initialize BlockPayne deposit.',
+    ]);
+}
+
+elseif ($action === 'bp_verify') {
+    $ref = trim((string)($input['reference'] ?? ''));
+    if ($ref === '') {
+        echo json_encode(["status" => "error", "message" => "Invoice reference is required"]);
+        exit;
+    }
+    $chk = $connection_server->prepare('SELECT id FROM sas_crypto_transactions WHERE vendor_id=? AND username=? AND (reference=? OR plisio_tx_id=?) LIMIT 1');
+    $owned = false;
+    if ($chk) {
+        $chk->bind_param('isss', $vendor_id, $username, $ref, $ref);
+        $chk->execute();
+        $owned = (bool)$chk->get_result()->fetch_assoc();
+        $chk->close();
+    }
+    if (!$owned) {
+        echo json_encode(["status" => "error", "message" => "Invoice not found"]);
+        exit;
+    }
+    $sync = bc_bp_sync_and_settle_transaction($connection_server, $vendor_id, $ref);
+    echo json_encode([
+        "status" => !empty($sync['ok']) ? "success" : "error",
+        "invoice_status" => $sync['status'] ?? '',
+        "settled" => !empty($sync['settled']),
+        "manual_review" => !empty($sync['manual_review']),
+        "message" => $sync['message'] ?? '',
     ]);
 }
 
