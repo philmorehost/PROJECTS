@@ -687,6 +687,21 @@ e2e_assert('API docs comprehensively documents Inline Checkout SDK, patterns, po
     && str_contains($docsHtml, '/api/v1/inline-checkout')
 );
 
+e2e_assert('API docs comprehensively documents Custody Payouts, PayHub webhooks, Endpoints table, and Error Handling',
+    str_contains($docsHtml, 'id="payouts"')
+    && str_contains($docsHtml, 'href="#payouts"')
+    && str_contains($docsHtml, '/api/v1/payouts')
+    && str_contains($docsHtml, 'X-Payhub-Signature')
+    && str_contains($docsHtml, '/api/webhooks/payhub')
+    && str_contains($docsHtml, '/api/lookup')
+    && str_contains($docsHtml, '/api/invoice-status')
+    && str_contains($docsHtml, '/api/switch-coin')
+    && str_contains($docsHtml, '/docs/how-to-get-xpub-zpub')
+    && str_contains($docsHtml, 'id="error-handling"')
+    && str_contains($docsHtml, 'href="#error-handling"')
+    && str_contains($docsHtml, 'HTTP Status Codes')
+);
+
 Settings::set('gateway_fee_percent', '1.00');
 Settings::set('welcome_credit_usd', '2.00');
 
