@@ -91,7 +91,13 @@ final class PrefundController
             return $res;
         }
 
+        $effectiveRef = !empty($res['reference']) ? (string) $res['reference'] : $ref;
+        if ($effectiveRef !== $ref) {
+            $pdo->prepare("UPDATE transactions SET tx_hash = ? WHERE tx_hash = ? AND gateway = 'payhub'")->execute([$effectiveRef, $ref]);
+        }
+
         return array_merge($res, [
+            'reference'         => $effectiveRef,
             'usd_amount'        => number_format($usdAmount, 2, '.', ''),
             'base_ngn'          => number_format($baseNgn, 2, '.', ''),
             'fee_ngn'           => number_format($feeNgn, 2, '.', ''),

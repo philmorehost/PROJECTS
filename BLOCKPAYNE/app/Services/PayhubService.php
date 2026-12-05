@@ -226,10 +226,14 @@ final class PayhubService
         }
 
         $decoded = json_decode($raw, true);
-        if (!is_array($decoded) || empty($decoded['status']) || empty($decoded['data']['authorization_url'])
-            || (isset($decoded['data']['reference']) && (string) $decoded['data']['reference'] !== $reference)) {
+        if (!is_array($decoded) || empty($decoded['status']) || empty($decoded['data']['authorization_url'])) {
             return ['ok' => false, 'error' => (string) ($decoded['message'] ?? 'Unexpected response from Payhub.')];
         }
+
+        $effectiveRef = !empty($decoded['data']['reference']) && is_string($decoded['data']['reference'])
+            ? trim($decoded['data']['reference'])
+            : $reference;
+
         $authorizationUrl = (string) $decoded['data']['authorization_url'];
         $parts = parse_url($authorizationUrl);
         if (!filter_var($authorizationUrl, FILTER_VALIDATE_URL) || !is_array($parts)
@@ -242,7 +246,8 @@ final class PayhubService
         return [
             'ok'                => true,
             'authorization_url' => $authorizationUrl,
-            'reference'         => (string) ($decoded['data']['reference'] ?? $reference),
+            'reference'         => $effectiveRef,
+            'access_code'       => (string) ($decoded['data']['access_code'] ?? ''),
             'amount_ngn'        => $amountNgn,
             'amount_kobo'       => $amountKobo,
             'public_key'        => $publicKey,
