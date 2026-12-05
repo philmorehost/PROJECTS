@@ -1358,6 +1358,12 @@
       if (tab === 'admin_security' && BP.renderPolicyControls) {
         BP.renderPolicyControls();
       }
+      if (tab === 'transactions') {
+        renderTransactions();
+      }
+      if (tab === 'admin_transactions') {
+        renderAdminTransactions();
+      }
     }
 
     async function loadCountries() {
@@ -1491,6 +1497,14 @@
       if (st === 'detected') return '<span class="bp-badge bp-badge-info">detected (0-conf)</span>';
       if (st === 'pending') return '<span class="bp-badge bp-badge-warn">pending</span>';
       return '<span class="bp-badge bp-badge-danger">' + esc(st) + '</span>';
+    }
+
+    function typeBadge(type) {
+      const t = String(type || '').toLowerCase();
+      if (t === 'fee_debit' || t === 'parent_cut_debit') return '<span class="bp-badge bp-badge-warn">' + esc(type.replace(/_/g, ' ')) + '</span>';
+      if (t === 'withdrawal') return '<span class="bp-badge bp-badge-danger">payout</span>';
+      if (t.includes('credit') || t.includes('deposit') || t.includes('referral') || t === 'topup' || t === 'subaccount_cut_credit') return '<span class="bp-badge bp-badge-success">' + esc(type.replace(/_/g, ' ')) + '</span>';
+      return '<span class="bp-badge bp-badge-neutral">' + esc(type.replace(/_/g, ' ')) + '</span>';
     }
 
     function kingCrownSvg() {
@@ -1724,6 +1738,8 @@
         }
       }
 
+      renderTransactions();
+
       if (state.admin) {
         scheduleSensitiveExpiry();
         renderAdmin();
@@ -1748,6 +1764,7 @@
             '<td>' + esc(m.paid_invoices) + '</td>' +
             '<td>' + statusBadge(m.status) + '</td>' +
             '<td style="text-align:right;" class="bp-flex-gap">' +
+            '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-adm-tx-history="' + m.id + '" title="View Transaction History">History</button>' +
             '<button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-adm-credit="' + m.id + '" data-adm-name="' + esc(m.name) + '">+ Credit</button>' +
             (m.role !== 'admin' ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-adm-status="' + m.status + '" data-adm-next="' + nextSt + '" data-adm-uid="' + m.id + '">' + btnLabel + '</button>' : '') +
             '</td></tr>';
@@ -1925,6 +1942,8 @@
       if (typeof BP.renderPolicyControls === 'function') {
         BP.renderPolicyControls();
       }
+
+      renderAdminTransactions();
     }
 
     function renderCountries() {
@@ -1956,6 +1975,252 @@
           '</div></td></tr>';
       }).join('');
     }
+
+    /* ─────────────── Transaction History (Merchant & Admin) ─────────────── */
+    let txSearchQuery = '';
+    let txTypeFilter = '';
+    let txStatusFilter = '';
+
+    function renderTransactions() {
+      const allTx = state.transactions || [];
+      const tbody = document.getElementById('bp-tx-history-tbody');
+      if (!tbody) return;
+
+      const q = txSearchQuery.toLowerCase().trim();
+      const filtered = allTx.filter(function (t) {
+        if (txTypeFilter) {
+          const tType = String(t.type || '').toLowerCase();
+          if (txTypeFilter === 'fee_debit' && tType !== 'fee_debit') return false;
+          if (txTypeFilter === 'prefund' && !tType.includes('prefund') && !tType.includes('deposit')) return false;
+          if (txTypeFilter === 'referral' && !tType.includes('referral')) return false;
+          if (txTypeFilter === 'withdrawal' && !tType.includes('withdrawal')) return false;
+          if (txTypeFilter === 'subaccount' && !tType.includes('cut')) return false;
+        }
+        if (txStatusFilter && String(t.status || '').toLowerCase() !== txStatusFilter) {
+          return false;
+        }
+        if (q) {
+          const matchDesc = (t.description || '').toLowerCase().includes(q);
+          const matchHash = (t.tx_hash || '').toLowerCase().includes(q);
+          const matchGw = (t.gateway || '').toLowerCase().includes(q);
+          const matchType = (t.type || '').toLowerCase().includes(q);
+          const matchAmt = String(t.amount || '').toLowerCase().includes(q);
+          if (!matchDesc && !matchHash && !matchGw && !matchType && !matchAmt) return false;
+        }
+        return true;
+      });
+
+      // Update counters & KPIs
+      let totalCredits = 0;
+      let totalDebits = 0;
+      allTx.forEach(function (t) {
+        const amt = parseFloat(t.amount) || 0;
+        const isDebit = t.type === 'fee_debit' || t.type === 'withdrawal' || t.type === 'parent_cut_debit';
+        if (isDebit) totalDebits += amt;
+        else totalCredits += amt;
+      });
+
+      const countEl = document.getElementById('bp-kpi-tx-count');
+      if (countEl) countEl.textContent = String(allTx.length);
+      const credEl = document.getElementById('bp-kpi-tx-credits');
+      if (credEl) credEl.textContent = '+$' + totalCredits.toFixed(2);
+      const debEl = document.getElementById('bp-kpi-tx-debits');
+      if (debEl) debEl.textContent = '-$' + totalDebits.toFixed(2);
+
+      const visCount = document.getElementById('bp-tx-visible-count');
+      if (visCount) visCount.textContent = String(filtered.length);
+      const totCount = document.getElementById('bp-tx-total-count');
+      if (totCount) totCount.textContent = String(allTx.length);
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="bp-muted" style="text-align:center;padding:24px;">No transactions match your search or filter criteria.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(function (t) {
+        const isDebit = t.type === 'fee_debit' || t.type === 'withdrawal' || t.type === 'parent_cut_debit';
+        const sign = isDebit ? '-' : '+';
+        const color = isDebit ? '#fca5a5' : '#34d399';
+        const rail = t.gateway || (t.type === 'withdrawal' ? 'payout' : 'internal');
+        return '<tr>' +
+          '<td><strong>' + esc(t.description || t.type) + '</strong>' +
+          (t.tx_hash ? '<div class="bp-mono bp-subtle" style="font-size:11px;">Ref: ' + esc(t.tx_hash.slice(0, 16)) + '…</div>' : '') +
+          '</td>' +
+          '<td>' + typeBadge(t.type) + '</td>' +
+          '<td><span class="bp-badge bp-badge-neutral">' + esc(rail) + '</span></td>' +
+          '<td class="bp-mono" style="color:' + color + ';font-weight:700;">' + sign + '$' + esc(t.amount) + '</td>' +
+          '<td>' + statusBadge(t.status) + '</td>' +
+          '<td class="bp-subtle" style="font-size:12px;">' + esc(t.created_at) + '</td>' +
+          '<td style="text-align:right;">' +
+          '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-tx-view="' + t.id + '" title="View Details">View</button>' +
+          '</td>' +
+          '</tr>';
+      }).join('');
+    }
+
+    let adminTxSearchQuery = '';
+    let adminTxMerchantFilter = '';
+    let adminTxTypeFilter = '';
+    let adminTxStatusFilter = '';
+
+    function renderAdminTransactions() {
+      if (!state.admin) return;
+      const allTx = state.admin.transactions || [];
+      const tbody = document.getElementById('bp-admin-tx-history-tbody');
+      if (!tbody) return;
+
+      // Populate merchant selector dropdown if needed
+      const mSel = document.getElementById('bp-admin-tx-merchant-filter');
+      if (mSel && mSel.options.length <= 1 && Array.isArray(state.admin.merchants)) {
+        state.admin.merchants.forEach(function (m) {
+          const opt = document.createElement('option');
+          opt.value = String(m.id);
+          opt.textContent = m.name + ' (' + m.email + ')';
+          mSel.appendChild(opt);
+        });
+        if (adminTxMerchantFilter) {
+          mSel.value = adminTxMerchantFilter;
+        }
+      }
+
+      const q = adminTxSearchQuery.toLowerCase().trim();
+      const filtered = allTx.filter(function (t) {
+        if (adminTxMerchantFilter && String(t.user_id) !== adminTxMerchantFilter) {
+          return false;
+        }
+        if (adminTxTypeFilter) {
+          const tType = String(t.type || '').toLowerCase();
+          if (adminTxTypeFilter === 'fee_debit' && tType !== 'fee_debit') return false;
+          if (adminTxTypeFilter === 'prefund' && !tType.includes('prefund') && !tType.includes('deposit')) return false;
+          if (adminTxTypeFilter === 'referral' && !tType.includes('referral')) return false;
+          if (adminTxTypeFilter === 'withdrawal' && !tType.includes('withdrawal')) return false;
+          if (adminTxTypeFilter === 'subaccount' && !tType.includes('cut')) return false;
+        }
+        if (adminTxStatusFilter && String(t.status || '').toLowerCase() !== adminTxStatusFilter) {
+          return false;
+        }
+        if (q) {
+          const matchMName = (t.merchant_name || '').toLowerCase().includes(q);
+          const matchMEmail = (t.merchant_email || '').toLowerCase().includes(q);
+          const matchDesc = (t.description || '').toLowerCase().includes(q);
+          const matchHash = (t.tx_hash || '').toLowerCase().includes(q);
+          const matchGw = (t.gateway || '').toLowerCase().includes(q);
+          const matchType = (t.type || '').toLowerCase().includes(q);
+          const matchAmt = String(t.amount || '').toLowerCase().includes(q);
+          if (!matchMName && !matchMEmail && !matchDesc && !matchHash && !matchGw && !matchType && !matchAmt) return false;
+        }
+        return true;
+      });
+
+      // Update counters & KPIs
+      const countEl = document.getElementById('bp-adm-kpi-count');
+      if (countEl) countEl.textContent = String(allTx.length);
+
+      const visCount = document.getElementById('bp-admin-tx-visible-count');
+      if (visCount) visCount.textContent = String(filtered.length);
+      const totCount = document.getElementById('bp-admin-tx-total-count');
+      if (totCount) totCount.textContent = String(allTx.length);
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="bp-muted" style="text-align:center;padding:24px;">No platform transactions match your search or filter criteria.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(function (t) {
+        const isDebit = t.type === 'fee_debit' || t.type === 'withdrawal' || t.type === 'parent_cut_debit';
+        const sign = isDebit ? '-' : '+';
+        const color = isDebit ? '#fca5a5' : '#34d399';
+        const rail = t.gateway || (t.type === 'withdrawal' ? 'payout' : 'internal');
+        return '<tr>' +
+          '<td>' +
+          '<strong>' + esc(t.merchant_name || 'Merchant #' + t.user_id) + '</strong>' +
+          '<div class="bp-subtle" style="font-size:11.5px;">' + esc(t.merchant_email || '') + '</div>' +
+          '</td>' +
+          '<td><strong>' + esc(t.description || t.type) + '</strong>' +
+          (t.tx_hash ? '<div class="bp-mono bp-subtle" style="font-size:11px;">Ref: ' + esc(t.tx_hash.slice(0, 16)) + '…</div>' : '') +
+          '</td>' +
+          '<td>' + typeBadge(t.type) + '</td>' +
+          '<td><span class="bp-badge bp-badge-neutral">' + esc(rail) + '</span></td>' +
+          '<td class="bp-mono" style="color:' + color + ';font-weight:700;">' + sign + '$' + esc(t.amount) + '</td>' +
+          '<td>' + statusBadge(t.status) + '</td>' +
+          '<td class="bp-subtle" style="font-size:12px;">' + esc(t.created_at) + '</td>' +
+          '<td style="text-align:right;">' +
+          '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-adm-tx-view="' + t.id + '" title="View Details">View</button>' +
+          '</td>' +
+          '</tr>';
+      }).join('');
+    }
+
+    function showTxDetailModal(tx, merchantInfo) {
+      if (!tx) return;
+      const modal = document.getElementById('bp-modal-tx-detail');
+      if (!modal) return;
+
+      const refEl = document.getElementById('bp-tx-detail-ref');
+      if (refEl) refEl.textContent = tx.tx_hash ? tx.tx_hash.slice(0, 16) + '…' : ('TX #' + tx.id);
+
+      const typeEl = document.getElementById('bp-tx-detail-type');
+      if (typeEl) {
+        typeEl.textContent = (tx.type || '').replace(/_/g, ' ');
+      }
+
+      const gwEl = document.getElementById('bp-tx-detail-gateway');
+      if (gwEl) gwEl.textContent = tx.gateway || (tx.type === 'withdrawal' ? 'payout' : 'internal');
+
+      const amtEl = document.getElementById('bp-tx-detail-amount');
+      if (amtEl) {
+        const isDebit = tx.type === 'fee_debit' || tx.type === 'withdrawal' || tx.type === 'parent_cut_debit';
+        const sign = isDebit ? '-' : '+';
+        const color = isDebit ? '#fca5a5' : '#34d399';
+        amtEl.textContent = sign + '$' + tx.amount + ' ' + (tx.currency || 'USD');
+        amtEl.style.color = color;
+      }
+
+      const statusEl = document.getElementById('bp-tx-detail-status');
+      if (statusEl) statusEl.innerHTML = statusBadge(tx.status);
+
+      const timeEl = document.getElementById('bp-tx-detail-time');
+      if (timeEl) timeEl.textContent = tx.created_at || '';
+
+      const mRow = document.getElementById('bp-tx-detail-merchant-row');
+      const mEl = document.getElementById('bp-tx-detail-merchant');
+      if (mRow && mEl) {
+        if (merchantInfo || tx.merchant_name) {
+          mEl.textContent = (merchantInfo || (tx.merchant_name + (tx.merchant_email ? ' (' + tx.merchant_email + ')' : '')));
+          mRow.classList.remove('bp-hidden');
+        } else {
+          mRow.classList.add('bp-hidden');
+        }
+      }
+
+      const descEl = document.getElementById('bp-tx-detail-desc');
+      if (descEl) descEl.textContent = tx.description || tx.type || '--';
+
+      const hashRow = document.getElementById('bp-tx-detail-hash-row');
+      const hashEl = document.getElementById('bp-tx-detail-hash');
+      const copyBtn = document.getElementById('bp-btn-copy-tx-hash');
+      if (hashRow && hashEl) {
+        if (tx.tx_hash) {
+          hashEl.textContent = tx.tx_hash;
+          if (copyBtn) copyBtn.setAttribute('data-copy', tx.tx_hash);
+          hashRow.classList.remove('bp-hidden');
+        } else {
+          hashRow.classList.add('bp-hidden');
+        }
+      }
+
+      modal.classList.remove('bp-hidden');
+    }
+
+    BP.renderTransactions = renderTransactions;
+    BP.renderAdminTransactions = renderAdminTransactions;
+    BP.viewMerchantHistory = function (merchantId) {
+      adminTxMerchantFilter = String(merchantId);
+      const mSel = document.getElementById('bp-admin-tx-merchant-filter');
+      if (mSel) mSel.value = String(merchantId);
+      setTab('admin_transactions');
+      renderAdminTransactions();
+    };
 
     document.querySelectorAll('[data-spa-tab]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -2148,6 +2413,29 @@
         return;
       }
 
+      const txViewBtn = e.target.closest('[data-tx-view]');
+      if (txViewBtn) {
+        const txId = Number(txViewBtn.getAttribute('data-tx-view'));
+        const tx = (state.transactions || []).find(function (item) { return item.id === txId; });
+        if (tx) showTxDetailModal(tx);
+        return;
+      }
+
+      const admTxViewBtn = e.target.closest('[data-adm-tx-view]');
+      if (admTxViewBtn) {
+        const txId = Number(admTxViewBtn.getAttribute('data-adm-tx-view'));
+        const tx = (state.admin && state.admin.transactions || []).find(function (item) { return item.id === txId; });
+        if (tx) showTxDetailModal(tx, tx.merchant_name + (tx.merchant_email ? ' (' + tx.merchant_email + ')' : ''));
+        return;
+      }
+
+      const admTxHistBtn = e.target.closest('[data-adm-tx-history]');
+      if (admTxHistBtn) {
+        const uid = admTxHistBtn.getAttribute('data-adm-tx-history');
+        BP.viewMerchantHistory(uid);
+        return;
+      }
+
       const openModal = e.target.closest('[data-open-modal]');
       if (openModal) {
         const id = openModal.getAttribute('data-open-modal');
@@ -2174,6 +2462,97 @@
       countryStatusFilter.addEventListener('change', function () {
         countryFilterAction = countryStatusFilter.value || 'ALL';
         renderCountries();
+      });
+    }
+
+    /* Merchant Transaction History Filters & Actions */
+    const txSearchInp = document.getElementById('bp-tx-search-input');
+    if (txSearchInp) {
+      txSearchInp.addEventListener('input', function () {
+        txSearchQuery = txSearchInp.value || '';
+        renderTransactions();
+      });
+    }
+    const txTypeSel = document.getElementById('bp-tx-type-filter');
+    if (txTypeSel) {
+      txTypeSel.addEventListener('change', function () {
+        txTypeFilter = txTypeSel.value || '';
+        renderTransactions();
+      });
+    }
+    const txStatusSel = document.getElementById('bp-tx-status-filter');
+    if (txStatusSel) {
+      txStatusSel.addEventListener('change', function () {
+        txStatusFilter = txStatusSel.value || '';
+        renderTransactions();
+      });
+    }
+    const btnTxReset = document.getElementById('bp-btn-tx-reset-filters');
+    if (btnTxReset) {
+      btnTxReset.addEventListener('click', function () {
+        txSearchQuery = '';
+        txTypeFilter = '';
+        txStatusFilter = '';
+        if (txSearchInp) txSearchInp.value = '';
+        if (txTypeSel) txTypeSel.value = '';
+        if (txStatusSel) txStatusSel.value = '';
+        renderTransactions();
+      });
+    }
+    const btnPrintTx = document.getElementById('bp-btn-print-tx-statement');
+    if (btnPrintTx) {
+      btnPrintTx.addEventListener('click', function () {
+        window.print();
+      });
+    }
+
+    /* Admin Transaction History Filters & Actions */
+    const adminTxSearchInp = document.getElementById('bp-admin-tx-search-input');
+    if (adminTxSearchInp) {
+      adminTxSearchInp.addEventListener('input', function () {
+        adminTxSearchQuery = adminTxSearchInp.value || '';
+        renderAdminTransactions();
+      });
+    }
+    const adminTxMerchantSel = document.getElementById('bp-admin-tx-merchant-filter');
+    if (adminTxMerchantSel) {
+      adminTxMerchantSel.addEventListener('change', function () {
+        adminTxMerchantFilter = adminTxMerchantSel.value || '';
+        renderAdminTransactions();
+      });
+    }
+    const adminTxTypeSel = document.getElementById('bp-admin-tx-type-filter');
+    if (adminTxTypeSel) {
+      adminTxTypeSel.addEventListener('change', function () {
+        adminTxTypeFilter = adminTxTypeSel.value || '';
+        renderAdminTransactions();
+      });
+    }
+    const adminTxStatusSel = document.getElementById('bp-admin-tx-status-filter');
+    if (adminTxStatusSel) {
+      adminTxStatusSel.addEventListener('change', function () {
+        adminTxStatusFilter = adminTxStatusSel.value || '';
+        renderAdminTransactions();
+      });
+    }
+    const btnAdminTxReset = document.getElementById('bp-btn-admin-tx-reset');
+    if (btnAdminTxReset) {
+      btnAdminTxReset.addEventListener('click', function () {
+        adminTxSearchQuery = '';
+        adminTxMerchantFilter = '';
+        adminTxTypeFilter = '';
+        adminTxStatusFilter = '';
+        if (adminTxSearchInp) adminTxSearchInp.value = '';
+        if (adminTxMerchantSel) adminTxMerchantSel.value = '';
+        if (adminTxTypeSel) adminTxTypeSel.value = '';
+        if (adminTxStatusSel) adminTxStatusSel.value = '';
+        renderAdminTransactions();
+      });
+    }
+    const btnAdminPrintTx = document.getElementById('bp-btn-admin-print-statement');
+    if (btnAdminPrintTx) {
+      btnAdminPrintTx.addEventListener('click', function () {
+        window.print();
       });
     }
 
@@ -2969,6 +3348,7 @@
         { label: 'Go to Wallets (xPub)', hint: 'Tab', run: function () { setTab('wallets'); } },
         { label: 'Go to Payment Links', hint: 'Tab', run: function () { setTab('links'); } },
         { label: 'Top Up Prefund Credit (Payhub / Crypto)', hint: 'Tab', run: function () { setTab('prefund'); } },
+        { label: 'View Transaction History & Ledger', hint: 'Tab', run: function () { setTab('transactions'); } },
         { label: 'API Keys & Webhooks', hint: 'Tab', run: function () { setTab('api'); } },
         { label: 'Go to Companies & Branches', hint: 'Tab', run: function () { setTab('companies'); } },
         { label: 'Reveal Live Merchant API Key', hint: 'Secure', run: function () { setTab('api'); runAction('profile.credentials', {}, showCredentials); } },
@@ -2977,6 +3357,7 @@
       if (state.admin) {
         baseCmds.push(
           { label: 'Admin: Merchants & Balances', hint: 'Admin', run: function () { setTab('admin_merchants'); } },
+          { label: 'Admin: Platform Transaction History & Ledger', hint: 'Admin', run: function () { setTab('admin_transactions'); } },
           { label: 'Admin: Security Logs & Brute-Force (cPHulk)', hint: 'Admin', run: function () { setTab('admin_security'); } },
           { label: 'Admin: Country Firewall (Live Search)', hint: 'Admin', run: function () { setTab('admin_countries'); } },
           { label: 'Admin: Gateway, Payhub & Live Node Settings', hint: 'Admin', run: function () { setTab('admin_platform'); } },

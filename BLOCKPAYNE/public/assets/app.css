@@ -1949,5 +1949,42 @@ body.bp-theme-light [style*="#020617"] {
   74% { filter: drop-shadow(0 10px 25px rgba(194, 120, 72, 0.45)); }
 }
 
+@media print {
+  .bp-topbar,
+  .bp-sidebar,
+  .bp-mobile-nav,
+  .bp-backdrop,
+  .bp-mobile-menu-btn,
+  .bp-btn,
+  input,
+  select,
+  .bp-drawer-overlay,
+  [data-spa-panel].bp-hidden {
+    display: none !important;
+  }
+  body, .bp-app-shell, .bp-main {
+    background: #fff !important;
+    color: #0f172a !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .bp-card {
+    background: #fff !important;
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: none !important;
+    color: #0f172a !important;
+  }
+  .bp-table th, .bp-table td {
+    color: #0f172a !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+  }
+  .bp-badge {
+    border: 1px solid #cbd5e1 !important;
+    color: #0f172a !important;
+    background: #f8fafc !important;
+  }
+}
+
+
 
 

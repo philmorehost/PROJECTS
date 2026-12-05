@@ -912,6 +912,48 @@ $check('Onboarding view includes thumbnail preview containers for ID and selfie'
     str_contains($onboardingHtml, 'id="bp-antimalware-alert"')
 );
 
+// Transaction History Navigation & Panels (Admin & Merchant)
+$check('Icons helper renders history SVG icon',
+    str_contains(\App\Support\Icons::svg('history', 18), '<path') &&
+    str_contains(\App\Support\Icons::svg('history', 18), 'M3 12a9 9 0 1 0 9-9')
+);
+
+$dashHtmlWithTx = file_get_contents(dirname(__DIR__) . '/resources/views/dashboard.php');
+$check('Dashboard includes Merchant Transaction History navigation item',
+    str_contains($dashHtmlWithTx, 'data-spa-tab="transactions"') &&
+    str_contains($dashHtmlWithTx, '<span>Transaction History</span>')
+);
+
+$check('Dashboard includes Admin Transaction History navigation item',
+    str_contains($dashHtmlWithTx, 'data-spa-tab="admin_transactions"') &&
+    str_contains($dashHtmlWithTx, '<span>Transaction History</span>')
+);
+
+$check('Dashboard includes Merchant and Admin Transaction History SPA panels',
+    str_contains($dashHtmlWithTx, 'data-spa-panel="transactions"') &&
+    str_contains($dashHtmlWithTx, 'data-spa-panel="admin_transactions"') &&
+    str_contains($dashHtmlWithTx, 'id="bp-tx-history-tbody"') &&
+    str_contains($dashHtmlWithTx, 'id="bp-admin-tx-history-tbody"')
+);
+
+$check('Dashboard includes Transaction Details modal and export links',
+    str_contains($dashHtmlWithTx, 'id="bp-modal-tx-detail"') &&
+    str_contains($dashHtmlWithTx, 'id="bp-tx-detail-ref"') &&
+    str_contains($dashHtmlWithTx, 'api/transactions/export?format=csv') &&
+    str_contains($dashHtmlWithTx, 'api/admin/transactions/export?format=csv')
+);
+
+$mgr = new \App\Livewire\DashboardManager();
+$merchantState = $mgr->buildState($ownerUser, false);
+$check('Merchant state includes transactions ledger array',
+    isset($merchantState['transactions']) && is_array($merchantState['transactions'])
+);
+
+$adminState = $mgr->buildState($adminUserFull, false);
+$check('Admin state includes platform transactions ledger array',
+    isset($adminState['admin']['transactions']) && is_array($adminState['admin']['transactions'])
+);
+
 $failures = 0;
 foreach ($checks as [$label, $ok]) {
     if (!$ok) $failures++;
