@@ -117,9 +117,12 @@ ob_start();
   <a href="#invoice-lifecycle" class="bp-btn bp-btn-ghost bp-btn-sm">Lifecycle</a>
   <a href="#create-invoice" class="bp-btn bp-btn-ghost bp-btn-sm">Examples</a>
   <a href="#checkout-rails" class="bp-btn bp-btn-ghost bp-btn-sm">Rails</a>
+  <a href="#payouts" class="bp-btn bp-btn-ghost bp-btn-sm">Payouts</a>
   <a href="#inline-checkout" class="bp-btn bp-btn-ghost bp-btn-sm">Inline</a>
   <a href="#hosted-form" class="bp-btn bp-btn-ghost bp-btn-sm">Hosted form</a>
   <a href="#webhooks" class="bp-btn bp-btn-ghost bp-btn-sm">Webhooks</a>
+  <a href="#endpoints" class="bp-btn bp-btn-ghost bp-btn-sm">Endpoints</a>
+  <a href="#error-handling" class="bp-btn bp-btn-ghost bp-btn-sm">Errors</a>
   <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">Pricing</a>
 </nav>
 <main class="bp-container bp-docs-shell">
@@ -133,10 +136,12 @@ ob_start();
     <a href="#php-frameworks" class="bp-docs-nav-link"><?= Icons::svg('server', 16) ?><span>PHP examples</span></a>
     <a href="#create-invoice" class="bp-docs-nav-link"><?= Icons::svg('code', 16) ?><span>REST examples</span></a>
     <a href="#checkout-rails" class="bp-docs-nav-link"><?= Icons::svg('shield', 16) ?><span>Checkout rails</span></a>
+    <a href="#payouts" class="bp-docs-nav-link"><?= Icons::svg('arrow-right', 16) ?><span>Custody payouts</span></a>
     <a href="#inline-checkout" class="bp-docs-nav-link"><?= Icons::svg('maximize', 16) ?><span>Inline checkout</span></a>
     <a href="#hosted-form" class="bp-docs-nav-link"><?= Icons::svg('link', 16) ?><span>Hosted form</span></a>
     <a href="#webhooks" class="bp-docs-nav-link"><?= Icons::svg('shield', 16) ?><span>Signed webhooks</span></a>
     <a href="#endpoints" class="bp-docs-nav-link"><?= Icons::svg('code', 16) ?><span>Endpoint reference</span></a>
+    <a href="#error-handling" class="bp-docs-nav-link"><?= Icons::svg('alert-triangle', 16) ?><span>Error handling</span></a>
     <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-docs-nav-link"><?= Icons::svg('zap', 16) ?><span>Pricing</span></a>
   </aside>
 
@@ -216,6 +221,25 @@ ob_start();
       <p class="bp-muted" style="font-size:13.5px;margin:0;">
         <strong>Wallet recovery:</strong> the gateway does not recycle addresses when invoices expire. Many HD wallets stop discovering after 20 consecutive unused addresses (<a href="https://github.com/bitcoin/bips/blob/master/bip-0044.mediawiki#address-gap-limit" target="_blank" rel="noopener noreferrer" style="color:#34d399;text-decoration:underline;">BIP44 gap-limit guidance</a>). Monitor unused address runs and verify your wallet’s discovery settings before issuing many unpaid invoices. An <a href="https://github.com/bitcoin/bips/blob/master/bip-0032.mediawiki" target="_blank" rel="noopener noreferrer" style="color:#34d399;text-decoration:underline;">extended public key</a> cannot sign outgoing payments. DOGE, Buy/Swap, and automatic payout are <strong>not</strong> implemented.
       </p>
+
+      <div class="bp-card-compact bp-mt-3" style="background:#090d16;border:1px solid #1e293b;border-radius:10px;padding:12px 14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+          <div>
+            <strong style="color:#f8fafc;font-size:13.5px;display:flex;align-items:center;gap:6px;">
+              <?= Icons::svg('book', 15) ?>
+              <span>Step-by-Step xPub &amp; zPub Wallet Export Reference</span>
+            </strong>
+            <p class="bp-muted" style="margin:4px 0 0;font-size:12.5px;">
+              Need help obtaining your read-only extended public key? Read our comprehensive documentation for Exodus, Sparrow, BlueWallet, Ledger Live, and Electrum.
+            </p>
+          </div>
+          <div class="bp-flex-gap">
+            <a href="<?= bp_e(bp_url('docs/how-to-get-xpub-zpub')) ?>" class="bp-btn bp-btn-primary bp-btn-sm" download>
+              <?= Icons::svg('download', 14) ?><span>Download Guide (.MD)</span>
+            </a>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- Live invoice contract and reconciliation are more important than an optimistic callback. -->
@@ -790,6 +814,153 @@ System.out.println(res.body());</code></pre>
         payment server-to-server before any settlement. Check your own rail availability with
         <code class="bp-mono">GET /api/v1/provider</code>.
       </p>
+    </section>
+
+    <!-- 4c. CUSTODY PAYOUTS & OUTGOING WITHDRAWALS -->
+    <section id="payouts" class="bp-card bp-mb-4">
+      <div class="bp-row-between bp-mb-2">
+        <div>
+          <span class="bp-badge bp-badge-info">Custody Rail Feature</span>
+          <span class="bp-badge bp-badge-neutral" style="margin-left:4px;">Server-to-Server REST</span>
+          <h2 style="margin:8px 0 4px;font-size:20px;">Custody Payouts &amp; Outgoing Withdrawals API</h2>
+        </div>
+      </div>
+      <p class="bp-muted" style="margin:0 0 14px;font-size:13.5px;">
+        Merchants utilizing the custody rail can report, log, and query outgoing cryptocurrency withdrawals to supplier, partner, or cold storage wallets. Outgoing payouts are permanently recorded in your ledger with automatic transaction verification links to public blockchain explorers (<code class="bp-mono">tronscan.org</code>, <code class="bp-mono">mempool.space</code>, <code class="bp-mono">etherscan.io</code>).
+      </p>
+
+      <div class="bp-code-tabs" data-code-group="payouts">
+        <div class="bp-code-tabbar" role="tablist">
+          <button type="button" class="bp-code-tab active" data-lang="payout-curl">cURL</button>
+          <button type="button" class="bp-code-tab" data-lang="payout-php">PHP</button>
+          <button type="button" class="bp-code-tab" data-lang="payout-node">Node.js</button>
+        </div>
+
+        <div class="bp-code-pane" data-pane="payout-curl">
+          <div class="bp-code-header">
+            <span>Log Custody Payout (cURL)</span>
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+          </div>
+          <pre class="bp-code-pre"><code class="bp-doc-code">curl -X POST <?= bp_e($baseUrl) ?>/api/v1/payouts \
+  -H "Authorization: Bearer <?= bp_e($placeholderKey) ?>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "amount": 250.00,
+    "currency": "USDT-TRC20",
+    "payout_address": "TYDzsYUE2223TXYZabcdef1234567890T",
+    "tx_hash": "a4f89d98e72b4c10a12e34567890abcdef1234567890abcdef1234567890abcd",
+    "description": "Weekly Vendor Settlement #401"
+  }'
+
+# 201 Created →
+# {
+#   "ok": true,
+#   "payout_id": 142,
+#   "type": "outgoing_payout",
+#   "amount": "250.00",
+#   "currency": "USDT-TRC20",
+#   "payout_address": "TYDzsYUE2223TXYZabcdef1234567890T",
+#   "tx_hash": "a4f89d98e72b4c10a12e34567890abcdef...",
+#   "explorer_url": "https://tronscan.org/#/transaction/a4f89d...",
+#   "status": "confirmed",
+#   "message": "Outgoing custody payout successfully reported and logged.",
+#   "created_at": "2026-12-05 02:44:00"
+# }</code></pre>
+        </div>
+
+        <div class="bp-code-pane bp-hidden" data-pane="payout-php">
+          <div class="bp-code-header">
+            <span>PHP 8+ Payout Reporting</span>
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+          </div>
+          <pre class="bp-code-pre"><code class="bp-doc-code">&lt;?php
+$apiKey = '<?= bp_e($placeholderKey) ?>';
+
+$payload = [
+    'amount'         =&gt; 250.00,
+    'currency'       =&gt; 'USDT-TRC20',
+    'payout_address' =&gt; 'TYDzsYUE2223TXYZabcdef1234567890T',
+    'tx_hash'        =&gt; 'a4f89d98e72b4c10a12e34567890abcdef...',
+    'description'    =&gt; 'Supplier Settlement #401',
+];
+
+$ch = curl_init('<?= bp_e($apiBase) ?>/payouts');
+curl_setopt_array($ch, [
+    CURLOPT_RETURNTRANSFER =&gt; true,
+    CURLOPT_POST           =&gt; true,
+    CURLOPT_POSTFIELDS     =&gt; json_encode($payload),
+    CURLOPT_HTTPHEADER     =&gt; [
+        'Authorization: Bearer ' . $apiKey,
+        'Content-Type: application/json',
+    ],
+]);
+
+$response = json_decode((string) curl_exec($ch), true);
+curl_close($ch);
+
+if (!empty($response['ok'])) {
+    echo "Logged Payout ID #{$response['payout_id']} on explorer: {$response['explorer_url']}";
+}</code></pre>
+        </div>
+
+        <div class="bp-code-pane bp-hidden" data-pane="payout-node">
+          <div class="bp-code-header">
+            <span>Node.js / TypeScript Payout Client</span>
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+          </div>
+          <pre class="bp-code-pre"><code class="bp-doc-code">import fetch from 'node-fetch';
+
+async function logPayout() {
+  const res = await fetch('<?= bp_e($apiBase) ?>/payouts', {
+    method: 'POST',
+    headers: {
+      'Authorization': 'Bearer <?= bp_e($placeholderKey) ?>',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      amount: 250.00,
+      currency: 'USDT-TRC20',
+      payout_address: 'TYDzsYUE2223TXYZabcdef1234567890T',
+      tx_hash: 'a4f89d98e72b4c10a12e34567890abcdef...',
+      description: 'Supplier Settlement #401',
+    }),
+  });
+
+  const data = await res.json();
+  console.log('Payout logged:', data);
+}
+
+logPayout();</code></pre>
+        </div>
+      </div>
+
+      <div class="bp-card-compact bp-mt-4">
+        <strong style="font-size:13px;">List Historical Custody Payouts (<code class="bp-mono">GET /api/v1/payouts</code>)</strong>
+        <p class="bp-muted" style="margin:4px 0 8px;font-size:12.5px;">
+          Retrieve up to 50 recent outgoing payout records with confirmation status, explorer URLs, and destination addresses:
+        </p>
+        <pre class="bp-code-pre"><code class="bp-doc-code">curl -H "Authorization: Bearer <?= bp_e($placeholderKey) ?>" <?= bp_e($baseUrl) ?>/api/v1/payouts
+
+# 200 OK →
+# {
+#   "ok": true,
+#   "count": 1,
+#   "payouts": [
+#     {
+#       "id": 142,
+#       "type": "outgoing_payout",
+#       "amount": "250.00000000",
+#       "currency": "USDT-TRC20",
+#       "tx_hash": "a4f89d98e72b4c10...",
+#       "explorer_url": "https://tronscan.org/#/transaction/a4f89d98...",
+#       "gateway": "nowpayments",
+#       "description": "Supplier Settlement #401 to TYDzsYUE...",
+#       "status": "confirmed",
+#       "created_at": "2026-12-05 02:44:00"
+#     }
+#   ]
+# }</code></pre>
+      </div>
     </section>
 
     <!-- 5. INLINE CHECKOUT API & MODAL WIDGET (`inline.js`) -->
@@ -1525,6 +1696,28 @@ end</code></pre>
         <strong style="font-size:13px;color:#fbbf24;">Delivery is best-effort.</strong>
         <p class="bp-muted" style="font-size:13px;margin:5px 0 0;">There is no durable webhook retry queue or delivery receipt. Store the invoice ID with your order, process confirmed events idempotently, and periodically reconcile using <code class="bp-mono">GET /api/v1/invoices/{invoice_id}</code> (or the filtered invoice list) if a callback is missed. Do not use a buyer’s return URL or an unsigned provider callback as payment proof.</p>
       </div>
+
+      <!-- PayHub Fiat Deposit Webhooks Integration -->
+      <div class="bp-card-compact bp-mt-4" style="background:#090d16;border:1px solid #1e293b;border-radius:10px;padding:14px 16px;">
+        <div class="bp-badge bp-badge-info bp-mb-2">Fiat On-Ramp Integration</div>
+        <h3 style="margin:0 0 6px;font-size:16px;">PayHub Prefund Top-Up Webhook (<code class="bp-mono">POST /api/webhooks/payhub</code>)</h3>
+        <p class="bp-muted" style="font-size:13px;margin:0 0 10px;">
+          For automated fiat NGN prefund balance credits, PayHub dispatches signed <code class="bp-mono">charge.success</code> webhooks to <code class="bp-mono"><?= bp_e($baseUrl) ?>/api/webhooks/payhub</code> authenticated with <code class="bp-mono">X-Payhub-Signature</code> (HMAC-SHA256 hex digest of the raw request payload using your PayHub secret key).
+        </p>
+        <div class="bp-grid-2" style="gap:10px;font-size:12.5px;">
+          <div>
+            <strong style="color:#e2e8f0;">Header Authentication:</strong>
+            <div class="bp-subtle bp-mt-1"><code class="bp-mono">X-Payhub-Signature: &lt;hmac-sha256-hex&gt;</code></div>
+          </div>
+          <div>
+            <strong style="color:#e2e8f0;">Idempotent Acknowledgment:</strong>
+            <div class="bp-subtle bp-mt-1">Returns <code class="bp-mono">HTTP 200 OK</code> immediately on verified credit or duplicate delivery.</div>
+          </div>
+        </div>
+        <p class="bp-muted" style="font-size:12.5px;margin:10px 0 0;">
+          <strong>Automatic Surcharge Reconciliation:</strong> BlockPayne seamlessly reconciles PayHub payloads where <code class="bp-mono">requested_amount</code> holds the merchant's exact quoted credit while <code class="bp-mono">amount</code> or <code class="bp-mono">gateway_amount</code> includes the payment processing fee surcharge.
+        </p>
+      </div>
     </section>
 
     <!-- 7. ENDPOINTS REFERENCE TABLE -->
@@ -1585,9 +1778,27 @@ end</code></pre>
             </tr>
             <tr>
               <td><span class="bp-badge bp-badge-success">POST</span></td>
+              <td class="bp-mono">/api/v1/payouts</td>
+              <td>Bearer / X-API-Key</td>
+              <td>Report and log outgoing custody payouts / withdrawals (<code class="bp-mono">amount</code>, <code class="bp-mono">currency</code>, <code class="bp-mono">payout_address</code>, <code class="bp-mono">tx_hash</code>, <code class="bp-mono">description</code>).</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-info">GET</span></td>
+              <td class="bp-mono">/api/v1/payouts</td>
+              <td>Bearer / X-API-Key</td>
+              <td>List historical outgoing custody payouts / withdrawals with automatic block explorer links.</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-success">POST</span></td>
               <td class="bp-mono">/api/webhooks/nowpayments</td>
               <td>Provider HMAC</td>
               <td>Server-to-server NOWPayments IPN. Verified with <code class="bp-mono">x-nowpayments-sig</code>, deduplicated, then reconciled against the provider status.</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-success">POST</span></td>
+              <td class="bp-mono">/api/webhooks/payhub</td>
+              <td>X-Payhub-Signature</td>
+              <td>Signed webhook for PayHub fiat NGN prefund top-ups. Verified with HMAC-SHA256 and acknowledged idempotently with HTTP 200.</td>
             </tr>
             <tr>
               <td><span class="bp-badge bp-badge-info">GET</span></td>
@@ -1615,9 +1826,99 @@ end</code></pre>
             </tr>
             <tr>
               <td><span class="bp-badge bp-badge-info">GET</span></td>
+              <td class="bp-mono">/api/lookup</td>
+              <td>Public</td>
+              <td>Validate or inspect any on-chain crypto address or BIP32/BIP84 extended public key (<code class="bp-mono">?q=bc1q...</code>).</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-info">GET</span></td>
+              <td class="bp-mono">/api/invoice-status</td>
+              <td>Public</td>
+              <td>Lightweight public invoice polling endpoint for client checkout updates (<code class="bp-mono">?invoice_id=BP-XXX</code>).</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-success">POST</span></td>
+              <td class="bp-mono">/api/switch-coin</td>
+              <td>Public</td>
+              <td>Switch cryptocurrency on a pending invoice without recreating the session (<code class="bp-mono">invoice_id</code>, <code class="bp-mono">currency</code>).</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-info">GET</span></td>
+              <td class="bp-mono">/docs/how-to-get-xpub-zpub</td>
+              <td>Public</td>
+              <td>Download official step-by-step xPub/zPub wallet derivation reference guide (.MD).</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-info">GET</span></td>
               <td class="bp-mono">/integrations/download/{slug}</td>
               <td>Public</td>
               <td>Download <code class="bp-mono">.zip</code> integration kits (<code class="bp-mono">whmcs</code>, <code class="bp-mono">woocommerce</code>, <code class="bp-mono">fossbilling</code>, <code class="bp-mono">prestashop</code>, <code class="bp-mono">joomla</code>, <code class="bp-mono">shopify</code>, <code class="bp-mono">wix</code>, <code class="bp-mono">invoiceninja</code>, <code class="bp-mono">telegram-bot</code>, <code class="bp-mono">php-sdk</code>).</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 8. HTTP STATUS CODES & ERROR HANDLING -->
+    <section id="error-handling" class="bp-card bp-mt-4">
+      <h2 style="margin:0 0 10px;font-size:18.5px;">HTTP Status Codes &amp; Error Handling</h2>
+      <p class="bp-muted" style="margin:0 0 14px;font-size:13.5px;">
+        All API endpoints return standard HTTP response codes and a consistent JSON envelope with <code class="bp-mono">"ok": boolean</code>. On error, the payload provides an <code class="bp-mono">"error"</code> explanation string.
+      </p>
+      <div class="bp-table-wrap">
+        <table class="bp-table">
+          <thead>
+            <tr>
+              <th style="width:110px;">Status</th>
+              <th style="width:180px;">Meaning</th>
+              <th>Description &amp; Suggested Client Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="bp-badge bp-badge-success">200 OK</span></td>
+              <td>Success</td>
+              <td>Request succeeded. Returns requested data (e.g. invoice status, rates, balances, or payout records).</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-success">201 Created</span></td>
+              <td>Resource Created</td>
+              <td>New invoice or payout record was successfully created and locked.</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-warn">400 Bad Request</span></td>
+              <td>Invalid Request</td>
+              <td>Malformed JSON payload, invalid query parameters, or unsupported rate values. Check parameter types and encoding.</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-danger">401 Unauthorized</span></td>
+              <td>Authentication Failed</td>
+              <td>Missing or invalid API key, or invalid webhook signature. Pass <code class="bp-mono">Authorization: Bearer bp_live_...</code> or <code class="bp-mono">X-API-Key: bp_live_...</code>.</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-danger">403 Forbidden</span></td>
+              <td>Compliance or Security Hold</td>
+              <td>Account pending deletion, missing PIN/OTP security enrollment, or required KYC review not yet approved.</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-neutral">404 Not Found</span></td>
+              <td>Resource Not Found</td>
+              <td>The requested invoice ID, payout, or endpoint does not exist, or belongs to another merchant account.</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-danger">422 Unprocessable</span></td>
+              <td>Business Rule Violation</td>
+              <td>Zero fee balance in prefund wallet, no active wallet for requested coin, amount below minimum, or invalid payout address.</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-warn">429 Rate Limited</span></td>
+              <td>Too Many Requests</td>
+              <td>Security challenge or API velocity throttled. Back off and retry with exponential backoff.</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-danger">503 Service Unavailable</span></td>
+              <td>Gateway Unavailable</td>
+              <td>Temporary node unavailability or database schema upgrade in progress. Safely retry idempotent requests.</td>
             </tr>
           </tbody>
         </table>
