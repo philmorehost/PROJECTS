@@ -27,6 +27,11 @@ $stmt = $db->prepare("SELECT COUNT(*) as daily_count FROM payouts WHERE user_id 
 $stmt->execute([$user['id']]);
 $payout_count = $stmt->fetch()['daily_count'];
 
+// T+1 settlement info for dashboard display
+$dashboardAvailable = function_exists('payhub_get_manual_available_balance') ? payhub_get_manual_available_balance((int)$user['id'], (bool)$is_test) : (float)($stats['balance'] ?? $user['wallet_balance']);
+$dashboardUnsettled = max(0.0, (float)($stats['balance'] ?? $user['wallet_balance']) - $dashboardAvailable);
+$dashboardCutoffStr = function_exists('payhub_settlement_cutoff_timestamp') ? date('Y-m-d H:i:s', payhub_settlement_cutoff_timestamp()) : '';
+
 // Fetch transactions
 $stmt = $db->prepare("SELECT * FROM transactions WHERE user_id = ? AND is_test = ? ORDER BY created_at DESC LIMIT 10");
 $stmt->execute([$user['id'], $is_test]);
@@ -175,10 +180,14 @@ include '../includes/dashboard-head.php';
                         <div class="w-10 h-10 bg-indigo-50 rounded-xl flex items-center justify-center text-indigo-600">
                             <i data-lucide="wallet" class="w-5 h-5"></i>
                         </div>
-                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Balance</span>
+                        <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider"><?php echo ($user['payout_method'] ?? 'manual') === 'manual' ? 'Available (T+1)' : 'Balance'; ?></span>
                     </div>
-                    <p class="text-2xl font-bold text-slate-900"><?php echo formatCurrency($stats['balance']); ?></p>
-                    <p class="text-xs text-slate-500 mt-1">Available for payout</p>
+                    <p class="text-2xl font-bold text-slate-900"><?php echo formatCurrency(($user['payout_method'] ?? 'manual') === 'manual' ? $dashboardAvailable : $stats['balance']); ?></p>
+                    <?php if (($user['payout_method'] ?? 'manual') === 'manual' && $dashboardUnsettled > 0.01): ?>
+                        <p class="text-[11px] text-slate-500 mt-1">+ <?php echo formatCurrency($dashboardUnsettled); ?> unsettled since <?php echo htmlspecialchars($dashboardCutoffStr, ENT_QUOTES, 'UTF-8'); ?> (T+1 10:00 WAT) — total <?php echo formatCurrency($stats['balance']); ?></p>
+                    <?php else: ?>
+                        <p class="text-xs text-slate-500 mt-1"><?php echo ($user['payout_method'] ?? 'manual') === 'manual' ? 'T+1 settlement at 10:00 WAT' : 'Available for payout'; ?></p>
+                    <?php endif; ?>
                 </div>
                 <div class="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
                     <div class="flex items-center justify-between mb-4">
