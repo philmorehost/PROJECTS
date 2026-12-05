@@ -44,11 +44,16 @@ final class Settings
             'admin_usdt_trc20_address'    => '',
             'admin_eth_address'           => '',
 
+            // Prefund Deposit Limits & Fee Configuration
+            'min_prefund_deposit_usd'     => '1.00',
+            'max_prefund_deposit_usd'     => '10000.00',
+
             // Payhub Fiat Gateway Integration (for Merchant Prefund Top-Ups)
             'payhub_enabled'              => '1',
             'payhub_base_url'             => 'https://merchant.payhub.com.ng',
             'payhub_public_key'           => '',
             'payhub_secret_key'           => '',
+            'payhub_fee_bearer'           => 'merchant', // merchant (fee added to billing) | platform (platform absorbs)
 
             // cPHulk / Imunify360-Grade Brute-Force & Firewall Parameters
             'firewall_enabled'            => '1',
@@ -70,13 +75,20 @@ final class Settings
             // for an approved account, and only ever in a pilot allowlist.
             'direct_new_invoices'         => '1',
             'nowpayments_new_invoices'    => '0',
-            'custody_fee_percent'         => '1.00',
-            'custody_fee_mode'            => 'prefund', // prefund | markup
+            'custody_fee_percent'         => '0.50',
+            'custody_fee_mode'            => 'prefund', // prefund (bills merchant USD prefund wallet)
             'usd_ngn_auto'                => '1',
             'usd_ngn_mode'                => 'auto', // auto | manual
             'provider_account_model'      => 'merchant_owned', // merchant_owned | operator_owned
             'provider_pilot_allowlist'    => '',
             'nowpayments_new_invoice_asset' => 'BTC,USDT-TRC20',
+
+            // Antivirus & Anti-Malware Deep Inspection & Defense
+            'antimalware_enabled'         => '1',
+            'antimalware_scan_interval_hours' => '6', // 1, 6, 12, 24, 0 (disabled)
+            'antimalware_auto_quarantine' => '1',
+            'antimalware_max_strikes'     => '3', // 3 strikes before merchant account lockout
+            'last_antimalware_scan_at'    => '',
         ];
     }
 

@@ -217,6 +217,15 @@ if (preg_match('#^integrations/download/([a-z0-9\-]+)$#', $route, $dm)) {
     bp_download_binary($pkg['filename'], $pkg['binary'], 'application/zip');
 }
 
+// Downloadable Reference Guide for xpub / zpub (`/docs/xpub-reference` or `/docs/how-to-get-xpub-zpub`)
+if ($route === 'docs/xpub-reference' || $route === 'docs/how-to-get-xpub-zpub' || $route === 'docs/HOW_TO_GET_XPUB_ZPUB.md') {
+    $filePath = __DIR__ . '/docs/HOW_TO_GET_XPUB_ZPUB.md';
+    if (file_exists($filePath)) {
+        bp_download_binary('HOW_TO_GET_XPUB_ZPUB.md', (string) file_get_contents($filePath), 'text/markdown; charset=UTF-8');
+    }
+    bp_halt('Document not found.', 404);
+}
+
 // Signed Hosted Checkout Form Endpoint (`POST /pay/hosted`) — used by WHMCS, FOSSBilling, CMS & HTML/PHP forms
 if ($route === 'pay/hosted' && $method === 'POST') {
     $apiKey        = trim((string) ($_POST['api_key'] ?? ''));
@@ -415,23 +424,50 @@ if ($route === 'onboarding' || $route === 'security/setup') {
     bp_halt();
 }
 
-// Identity documents are never publicly served; even admins need a recent PIN + OTP unlock.
+// Identity documents are never publicly served; requires unlocked admin or the document owner.
 if (preg_match('#^kyc/file/([0-9]+)/((?:id|selfie|business))$#', $route, $fileMatch) && $method === 'GET') {
-    if ($user === null || ($user['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($user)) {
+    $targetUid = (int) $fileMatch[1];
+    $isOwner = $user !== null && ((int) ($user['id'] ?? 0)) === $targetUid;
+    $isAdmin = $user !== null && ($user['role'] ?? '') === 'admin' && \App\Services\AccountSecurity::isUnlocked($user);
+
+    if (!$isOwner && !$isAdmin) {
         bp_halt('Administrator security verification required.', 403);
     }
-    $doc = KycService::documentForAdmin($user, (int) $fileMatch[1], $fileMatch[2]);
+    $doc = KycService::documentForUser($user, $targetUid, $fileMatch[2]);
     if ($doc === null) {
         bp_halt('Document not found.', 404);
     }
+    $inline = isset($_GET['preview']) || isset($_GET['thumb']) || isset($_GET['inline']);
     if (!headers_sent()) {
-        header('Content-Type: application/octet-stream');
-        header('Content-Disposition: attachment; filename="identity-' . $fileMatch[1] . '-' . $fileMatch[2] . '.' . $doc['extension'] . '"');
+        if ($inline && ($doc['mime'] === 'image/jpeg' || $doc['mime'] === 'image/png' || $doc['mime'] === 'application/pdf')) {
+            header('Content-Type: ' . $doc['mime']);
+            header('Content-Disposition: inline; filename="identity-' . $targetUid . '-' . $fileMatch[2] . '.' . $doc['extension'] . '"');
+        } else {
+            header('Content-Type: application/octet-stream');
+            header('Content-Disposition: attachment; filename="identity-' . $targetUid . '-' . $fileMatch[2] . '.' . $doc['extension'] . '"');
+        }
         header('Cache-Control: no-store, max-age=0');
         header('X-Content-Type-Options: nosniff');
         header('Content-Security-Policy: sandbox');
     }
     bp_halt($doc['bytes'], 200);
+}
+
+// Antivirus / Anti-Malware Forensic Report Export (CSV or JSON)
+if (($route === 'api/admin/antimalware/export' || $route === 'admin/antimalware-report') && $method === 'GET') {
+    if ($user === null || ($user['role'] ?? '') !== 'admin' || !\App\Services\AccountSecurity::isUnlocked($user)) {
+        bp_halt('Administrator security verification required.', 403);
+    }
+    $format = strtolower((string) ($_GET['format'] ?? 'csv'));
+    $format = in_array($format, ['json', 'csv'], true) ? $format : 'csv';
+    $export = \App\Services\AntimalwareService::exportReport($format);
+    if (!headers_sent()) {
+        $filename = 'antimalware-forensic-report-' . date('Ymd-His') . '.' . $format;
+        header('Content-Type: ' . ($format === 'json' ? 'application/json' : 'text/csv; charset=UTF-8'));
+        header('Content-Disposition: attachment; filename="' . $filename . '"');
+        header('Cache-Control: no-store, max-age=0');
+    }
+    bp_halt($export, 200);
 }
 
 // Security Policy Toggle Confirmation Link (`/security/confirm-toggle?token=...`)

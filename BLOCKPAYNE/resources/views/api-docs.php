@@ -748,11 +748,11 @@ System.out.println(res.body());</code></pre>
       <div class="bp-grid-2" style="gap:10px;margin-bottom:14px;">
         <div class="bp-card-compact">
           <div class="bp-badge bp-badge-neutral bp-mb-2">checkout_mode: direct</div>
-          <p class="bp-muted" style="font-size:12.5px;margin:0;">Buyers pay an address your wallet controls. BLOCKPAYNE holds no keys and no merchant balance. BLOCKPAYNE's fee credit applies as documented.</p>
+          <p class="bp-muted" style="font-size:12.5px;margin:0;">Buyers pay an address your wallet controls. BLOCKPAYNE holds no keys and no merchant balance. Platform fee is <strong><?= bp_e(number_format(Settings::float('gateway_fee_percent', 1.0), 2)) ?>%</strong>, debited from USD prefund balance.</p>
         </div>
         <div class="bp-card-compact">
           <div class="bp-badge bp-badge-info bp-mb-2">checkout_mode: nowpayments</div>
-          <p class="bp-muted" style="font-size:12.5px;margin:0;">USD-priced, BTC and USDT-TRC20 only. <strong>Off by default and limited to an approved pilot allowlist.</strong> Enabled per merchant by an administrator after the connection is approved and its live status is proven.</p>
+          <p class="bp-muted" style="font-size:12.5px;margin:0;">USD-priced, BTC and USDT-TRC20 only. Token fee is <strong><?= bp_e(number_format(Settings::float('custody_fee_percent', 0.50), 2)) ?>%</strong> from prefund. <strong>Off by default and limited to an approved pilot allowlist.</strong> Enabled per merchant by an administrator after the connection is approved and its live status is proven.</p>
         </div>
       </div>
       <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:none;border-radius:10px 10px 0 0;">

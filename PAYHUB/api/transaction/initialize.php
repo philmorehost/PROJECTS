@@ -44,7 +44,18 @@ if (!$email || ($amount <= 0 && empty($phone))) {
     exit;
 }
 
-$ref = 'PH_' . bin2hex(random_bytes(8));
+$inputRef = !empty($input['reference']) && is_string($input['reference']) ? trim($input['reference']) : '';
+if ($inputRef !== '' && preg_match('/^[A-Za-z0-9_\-\.]{6,64}$/', $inputRef)) {
+    $chkStmt = $db->prepare("SELECT id FROM transactions WHERE reference = ? LIMIT 1");
+    $chkStmt->execute([$inputRef]);
+    if (!$chkStmt->fetch()) {
+        $ref = $inputRef;
+    } else {
+        $ref = 'PH_' . bin2hex(random_bytes(8));
+    }
+} else {
+    $ref = 'PH_' . bin2hex(random_bytes(8));
+}
 
 // Prime schema before querying/creating transactions or virtual accounts (MySQL commits on DDL).
 ensure_payment_schema();

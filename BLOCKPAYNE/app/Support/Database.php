@@ -312,6 +312,32 @@ final class Database
                     confirmed_at TIMESTAMP NULL,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )");
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS malware_strikes INT DEFAULT 0');
+                $conn->exec("CREATE TABLE IF NOT EXISTS antimalware_scans (
+                    id BIGSERIAL PRIMARY KEY,
+                    scan_type VARCHAR(30) NOT NULL DEFAULT 'scheduled',
+                    files_scanned INT NOT NULL DEFAULT 0,
+                    threats_found INT NOT NULL DEFAULT 0,
+                    quarantined_files INT NOT NULL DEFAULT 0,
+                    started_at TIMESTAMP NULL,
+                    completed_at TIMESTAMP NULL,
+                    status VARCHAR(20) NOT NULL DEFAULT 'completed',
+                    report_summary TEXT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )");
+                $conn->exec("CREATE TABLE IF NOT EXISTS antimalware_findings (
+                    id BIGSERIAL PRIMARY KEY,
+                    scan_id BIGINT NULL,
+                    user_id BIGINT NULL,
+                    filename VARCHAR(255) NOT NULL,
+                    filepath VARCHAR(500) NULL,
+                    signature VARCHAR(100) NOT NULL,
+                    threat_level VARCHAR(20) NOT NULL DEFAULT 'critical',
+                    sha256 VARCHAR(64) NOT NULL,
+                    status VARCHAR(20) NOT NULL DEFAULT 'quarantined',
+                    quarantine_path VARCHAR(500) NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )");
             } else {
                 if (!$conn->query("SHOW COLUMNS FROM `invoices` LIKE 'metadata'")->fetch()) {
                     $conn->exec('ALTER TABLE `invoices` ADD COLUMN `metadata` TEXT NULL AFTER `redirect_url`');
@@ -389,6 +415,36 @@ final class Database
                   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                   INDEX `idx_sec_toggle_token` (`token`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'malware_strikes'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `malware_strikes` INT DEFAULT 0 AFTER `deletion_requested_at`');
+                }
+                $conn->exec("CREATE TABLE IF NOT EXISTS `antimalware_scans` (
+                  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+                  `scan_type` VARCHAR(30) NOT NULL DEFAULT 'scheduled',
+                  `files_scanned` INT NOT NULL DEFAULT 0,
+                  `threats_found` INT NOT NULL DEFAULT 0,
+                  `quarantined_files` INT NOT NULL DEFAULT 0,
+                  `started_at` TIMESTAMP NULL,
+                  `completed_at` TIMESTAMP NULL,
+                  `status` VARCHAR(20) NOT NULL DEFAULT 'completed',
+                  `report_summary` TEXT NULL,
+                  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                $conn->exec("CREATE TABLE IF NOT EXISTS `antimalware_findings` (
+                  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+                  `scan_id` BIGINT NULL,
+                  `user_id` BIGINT NULL,
+                  `filename` VARCHAR(255) NOT NULL,
+                  `filepath` VARCHAR(500) NULL,
+                  `signature` VARCHAR(100) NOT NULL,
+                  `threat_level` VARCHAR(20) NOT NULL DEFAULT 'critical',
+                  `sha256` VARCHAR(64) NOT NULL,
+                  `status` VARCHAR(20) NOT NULL DEFAULT 'quarantined',
+                  `quarantine_path` VARCHAR(500) NULL,
+                  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  INDEX `idx_am_user` (`user_id`),
+                  INDEX `idx_am_sha` (`sha256`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             }
             self::upsert('settings', [
                 'key_name' => 'security_schema_version',
@@ -396,7 +452,81 @@ final class Database
                 'updated_at' => bp_now(),
             ], ['key_name'], ['key_value', 'updated_at'], $conn);
         }
+
+        // Self-heal: ensure antimalware tables exist even on legacy/partially migrated systems
+        self::ensureAntimalwareTables($conn);
         self::$securitySchemaChecked = true;
+    }
+
+    /**
+     * Self-healing table creation for antimalware scans and findings.
+     */
+    public static function ensureAntimalwareTables(PDO $conn): void
+    {
+        if (self::isPostgres($conn)) {
+            $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS malware_strikes INT DEFAULT 0');
+            $conn->exec("CREATE TABLE IF NOT EXISTS antimalware_scans (
+                id BIGSERIAL PRIMARY KEY,
+                scan_type VARCHAR(30) NOT NULL DEFAULT 'scheduled',
+                files_scanned INT NOT NULL DEFAULT 0,
+                threats_found INT NOT NULL DEFAULT 0,
+                quarantined_files INT NOT NULL DEFAULT 0,
+                started_at TIMESTAMP NULL,
+                completed_at TIMESTAMP NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'completed',
+                report_summary TEXT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )");
+            $conn->exec("CREATE TABLE IF NOT EXISTS antimalware_findings (
+                id BIGSERIAL PRIMARY KEY,
+                scan_id BIGINT NULL,
+                user_id BIGINT NULL,
+                filename VARCHAR(255) NOT NULL,
+                filepath VARCHAR(500) NULL,
+                signature VARCHAR(100) NOT NULL,
+                threat_level VARCHAR(20) NOT NULL DEFAULT 'critical',
+                sha256 VARCHAR(64) NOT NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'quarantined',
+                quarantine_path VARCHAR(500) NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )");
+        } else {
+            try {
+                $hasAm = (bool) $conn->query("SHOW TABLES LIKE 'antimalware_scans'")->fetch();
+                if (!$hasAm) {
+                    if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'malware_strikes'")->fetch()) {
+                        $conn->exec('ALTER TABLE `users` ADD COLUMN `malware_strikes` INT DEFAULT 0 AFTER `deletion_requested_at`');
+                    }
+                    $conn->exec("CREATE TABLE IF NOT EXISTS `antimalware_scans` (
+                      `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+                      `scan_type` VARCHAR(30) NOT NULL DEFAULT 'scheduled',
+                      `files_scanned` INT NOT NULL DEFAULT 0,
+                      `threats_found` INT NOT NULL DEFAULT 0,
+                      `quarantined_files` INT NOT NULL DEFAULT 0,
+                      `started_at` TIMESTAMP NULL,
+                      `completed_at` TIMESTAMP NULL,
+                      `status` VARCHAR(20) NOT NULL DEFAULT 'completed',
+                      `report_summary` TEXT NULL,
+                      `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                    $conn->exec("CREATE TABLE IF NOT EXISTS `antimalware_findings` (
+                      `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+                      `scan_id` BIGINT NULL,
+                      `user_id` BIGINT NULL,
+                      `filename` VARCHAR(255) NOT NULL,
+                      `filepath` VARCHAR(500) NULL,
+                      `signature` VARCHAR(100) NOT NULL,
+                      `threat_level` VARCHAR(20) NOT NULL DEFAULT 'critical',
+                      `sha256` VARCHAR(64) NOT NULL,
+                      `status` VARCHAR(20) NOT NULL DEFAULT 'quarantined',
+                      `quarantine_path` VARCHAR(500) NULL,
+                      `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                      INDEX `idx_am_user` (`user_id`),
+                      INDEX `idx_am_sha` (`sha256`)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                }
+            } catch (\Throwable) {}
+        }
     }
 
     /**
@@ -575,6 +705,31 @@ final class Database
                 status VARCHAR(20) DEFAULT 'pending',
                 expires_at TIMESTAMP NOT NULL,
                 confirmed_at TIMESTAMP NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )",
+            "CREATE TABLE IF NOT EXISTS antimalware_scans (
+                id BIGSERIAL PRIMARY KEY,
+                scan_type VARCHAR(30) NOT NULL DEFAULT 'scheduled',
+                files_scanned INT NOT NULL DEFAULT 0,
+                threats_found INT NOT NULL DEFAULT 0,
+                quarantined_files INT NOT NULL DEFAULT 0,
+                started_at TIMESTAMP NULL,
+                completed_at TIMESTAMP NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'completed',
+                report_summary TEXT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )",
+            "CREATE TABLE IF NOT EXISTS antimalware_findings (
+                id BIGSERIAL PRIMARY KEY,
+                scan_id BIGINT NULL,
+                user_id BIGINT NULL,
+                filename VARCHAR(255) NOT NULL,
+                filepath VARCHAR(500) NULL,
+                signature VARCHAR(100) NOT NULL,
+                threat_level VARCHAR(20) NOT NULL DEFAULT 'critical',
+                sha256 VARCHAR(64) NOT NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'quarantined',
+                quarantine_path VARCHAR(500) NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )",
         ];

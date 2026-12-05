@@ -18,9 +18,11 @@ function curl_exec(object $handle): string
     $GLOBALS['PAYHUB_REQUEST'] = ['url' => $handle->url, 'options' => $handle->options];
     if (str_ends_with($handle->url, '/api/transaction/initialize')) {
         parse_str((string) ($handle->options[CURLOPT_POSTFIELDS] ?? ''), $form);
-        return (string) json_encode(['status' => true, 'data' => [
+        $retRef = isset($GLOBALS['PAYHUB_INIT_REF']) ? (string) $GLOBALS['PAYHUB_INIT_REF'] : ($form['reference'] ?? '');
+        return (string) json_encode(['status' => true, 'message' => 'Transaction initialized', 'data' => [
             'authorization_url' => $GLOBALS['PAYHUB_CHECKOUT_URL'],
-            'reference' => $form['reference'] ?? '',
+            'reference' => $retRef,
+            'access_code' => $retRef,
         ]]);
     }
     return (string) json_encode($GLOBALS['PAYHUB_RESPONSE']);
@@ -57,6 +59,7 @@ Settings::setMany([
     'payhub_base_url' => 'https://gateway.payhub.example',
     'payhub_secret_key' => 'sk_fixture_only',
     'usd_ngn_rate' => '1600',
+    'payhub_fee_bearer' => 'platform',
 ]);
 $pdo->exec("INSERT INTO users (name, email, password, role, status)
     VALUES ('Payhub Fixture', 'payhub@example.test', 'hash', 'merchant', 'active')");
@@ -117,6 +120,72 @@ $txStatus = (string) $pdo->query("SELECT status FROM transactions WHERE tx_hash 
 payhub_assert('A valid server-to-server verification credits $10 once and remains idempotent',
     $firstCredit['ok'] && $secondCredit['ok'] && !empty($secondCredit['already_confirmed'])
     && abs($balance - 10.00) < 0.0001 && $txStatus === 'confirmed');
+
+// --- Test Admin Min / Max Prefund Deposit Limits ---
+Settings::set('min_prefund_deposit_usd', '5.00');
+Settings::set('max_prefund_deposit_usd', '500.00');
+
+$belowMin = $prefund->initializePayhub($merchant, ['usd_amount' => 4.99]);
+payhub_assert('Top-up below admin min_prefund_deposit is rejected',
+    !$belowMin['ok'] && str_contains($belowMin['error'] ?? '', 'between $5.00 and $500.00 USD'));
+
+$aboveMax = $prefund->initializePayhub($merchant, ['usd_amount' => 501.00]);
+payhub_assert('Top-up above admin max_prefund_deposit is rejected',
+    !$aboveMax['ok'] && str_contains($aboveMax['error'] ?? '', 'between $5.00 and $500.00 USD'));
+
+// Reset limits
+Settings::set('min_prefund_deposit_usd', '1.00');
+Settings::set('max_prefund_deposit_usd', '10000.00');
+
+// --- Test PayHub Fee Quote and Merchant Surcharge ---
+Settings::set('payhub_fee_bearer', 'merchant');
+$feeQuote = (new PayhubService())->fetchFeeQuote(16000.00);
+// 1.5% of 16,000 = 240 + 100 = 340 NGN
+payhub_assert('PayHub fee calculation accurately applies 1.5% + 100 flat fee',
+    abs($feeQuote['fee'] - 340.00) < 0.01 && $feeQuote['fee_kobo'] === 34000);
+
+$feeInit = $prefund->initializePayhub($merchant, ['usd_amount' => 10]);
+payhub_assert('Merchant top-up includes PayHub fee and inline checkout script metadata',
+    $feeInit['ok'] && (int)$feeInit['amount_kobo'] === 1634000
+    && $feeInit['fee_ngn'] === '340.00' && $feeInit['amount_ngn'] === '16340.00'
+    && str_contains($feeInit['inline_script'] ?? '', '/inline.js'));
+
+parse_str((string) ($GLOBALS['PAYHUB_REQUEST']['options'][CURLOPT_POSTFIELDS] ?? ''), $initPayload);
+payhub_assert('PayHub initialize receives explicit Naira amount and amount_unit to prevent 100x overbilling',
+    isset($initPayload['amount_unit']) && $initPayload['amount_unit'] === 'naira'
+    && (float)$initPayload['amount'] === 16340.00);
+
+// Confirm payment for the fee-inclusive top-up
+$feeRef = (string) $feeInit['reference'];
+$GLOBALS['PAYHUB_RESPONSE'] = [
+    'status' => true,
+    'data'   => ['reference' => $feeRef, 'status' => 'success', 'amount' => 1634000, 'currency' => 'NGN'],
+];
+$feeCredit = $prefund->confirmPayhubReference($feeRef, $userId);
+$balAfterFee = (float) $pdo->query("SELECT balance FROM merchant_balances WHERE user_id = {$userId} AND currency = 'USD'")->fetchColumn();
+payhub_assert('Fee-inclusive PayHub deposit confirms and credits full $10.00 USD to merchant prefund wallet',
+    $feeCredit['ok'] && abs($balAfterFee - 20.00) < 0.0001);
+
+// --- Test PayHub Gateway-Generated Reference Alignment ---
+$gatewayRef = 'PH_c6b41e557eb2c6fd';
+$GLOBALS['PAYHUB_INIT_REF'] = $gatewayRef;
+$gatewayInit = $prefund->initializePayhub($merchant, ['usd_amount' => 15]);
+$pendingRow = $pdo->query("SELECT tx_hash, status, amount, gateway_amount_minor FROM transactions WHERE tx_hash = '{$gatewayRef}' AND gateway = 'payhub'")->fetch();
+
+payhub_assert('Initialization adopts gateway-assigned reference and preserves pending status without failing',
+    $gatewayInit['ok'] === true && $gatewayInit['reference'] === $gatewayRef
+    && !empty($pendingRow) && $pendingRow['status'] === 'pending'
+    && (float) $pendingRow['amount'] === 15.00);
+
+$GLOBALS['PAYHUB_RESPONSE'] = [
+    'status' => true,
+    'data'   => ['reference' => $gatewayRef, 'status' => 'success', 'amount' => (int) $pendingRow['gateway_amount_minor'], 'currency' => 'NGN'],
+];
+$gatewayCredit = $prefund->confirmPayhubReference($gatewayRef, $userId);
+$balAfterGateway = (float) $pdo->query("SELECT balance FROM merchant_balances WHERE user_id = {$userId} AND currency = 'USD'")->fetchColumn();
+payhub_assert('Gateway-assigned reference confirms and credits merchant wallet successfully',
+    $gatewayCredit['ok'] && abs($balAfterGateway - 35.00) < 0.0001);
+unset($GLOBALS['PAYHUB_INIT_REF']);
 
 // Tests use a mocked HTTPS client plus PGlite; they do not validate Payhub's
 // real responses, a live MySQL connection, or cPanel TLS configuration.

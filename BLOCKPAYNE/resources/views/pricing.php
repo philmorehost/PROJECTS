@@ -12,7 +12,7 @@ $siteTitle = Settings::get('site_title', 'BlockPayne');
 $user = AuthController::user();
 $feePercent = max(0.0, Settings::float('gateway_fee_percent', 1.0));
 $feeLabel = number_format($feePercent, 2, '.', '');
-$custodyFeePercent = max(0.0, Settings::float('custody_fee_percent', $feePercent));
+$custodyFeePercent = max(0.0, Settings::float('custody_fee_percent', 0.50));
 $custodyFeeLabel = number_format($custodyFeePercent, 2, '.', '');
 $custodyMode = Settings::get('custody_fee_mode', 'prefund');
 $welcomeCredit = max(0.0, Settings::float('welcome_credit_usd', 2.0));
@@ -123,9 +123,9 @@ ob_start();
       </div>
       <h3 style="margin:4px 0 8px;font-size:16.5px;">Managed Multi-Asset Liquidity</h3>
       <p class="bp-muted" style="font-size:13.5px;line-height:1.55;margin:0 0 12px;">
-        Processed rail with automated tag/memo matching and settlement. Configured by operator at <?= bp_e($custodyFeeLabel) ?>% fee (<?= $custodyMode === 'markup' ? 'Charged via exchange quote markup &middot; Zero prefund debit' : 'Debited from prefund balance' ?>).
+        Processed multi-asset rail with automated settlement. Billed at <?= bp_e($custodyFeeLabel) ?>% token fee debited directly from merchant USD prefund balance (NOWPayments processes liquidity, BLOCKPAYNE charges a low <?= bp_e($custodyFeeLabel) ?>% platform token fee).
       </p>
-      <div class="bp-pricing-line" style="font-size:12.5px;"><span>Fee collection</span><strong><?= $custodyMode === 'markup' ? 'Exchange Markup Quote (Zero Prefund Debit)' : 'USD Prefund Wallet Debit' ?></strong></div>
+      <div class="bp-pricing-line" style="font-size:12.5px;"><span>Fee collection</span><strong>USD Prefund Wallet Debit</strong></div>
       <div class="bp-pricing-line" style="font-size:12.5px;"><span>$100 example fee</span><strong>$<?= bp_e(number_format($custodyExampleFee, 2, '.', '')) ?> USD</strong></div>
       <div class="bp-pricing-line" style="font-size:12.5px;"><span>Double standard pricing</span><strong>None &middot; Fully transparent</strong></div>
     </div>

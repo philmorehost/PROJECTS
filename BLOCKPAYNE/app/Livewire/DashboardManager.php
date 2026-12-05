@@ -131,15 +131,21 @@ final class DashboardManager
         $node = new BlockchainNodeService();
         $ngnDetails = $node->getUsdNgnRateDetails(true);
         $state = [
-            'user'            => AuthController::sanitizeUser($freshUser),
-            'prefund_balance' => number_format($balance, 2, '.', ''),
-            'fee_percent'     => Settings::get('gateway_fee_percent', '1.00'),
-            'usd_ngn_rate'    => (string) $ngnDetails['effective_rate'],
+            'user'                => AuthController::sanitizeUser($freshUser),
+            'prefund_balance'     => number_format($balance, 2, '.', ''),
+            'min_prefund_deposit' => (float) Settings::get('min_prefund_deposit_usd', '1.00'),
+            'max_prefund_deposit' => (float) Settings::get('max_prefund_deposit_usd', '10000.00'),
+            'payhub_fee_bearer'   => Settings::get('payhub_fee_bearer', 'merchant'),
+            'fee_percent'         => Settings::get('gateway_fee_percent', '1.00'),
+            'custody_fee_percent' => Settings::get('custody_fee_percent', '0.50'),
+            'custody_fee_mode'    => Settings::get('custody_fee_mode', 'prefund'),
+            'usd_ngn_rate'        => (string) $ngnDetails['effective_rate'],
             'usd_ngn_base'    => (string) $ngnDetails['base_rate'],
             'usd_ngn_is_auto' => !$ngnDetails['is_manual'],
-            'usd_ngn_markup'  => (string) $ngnDetails['markup_percent'],
-            'supported_coins' => array_values(BitcoinHDWalletService::supportedCoins()),
-            'rates'           => $node->getUsdRates(true),
+            'usd_ngn_markup'       => (string) $ngnDetails['markup_percent'],
+            'supported_coins'      => array_values(BitcoinHDWalletService::supportedCoins()),
+            'prefund_crypto_coins' => PrefundController::getConfiguredCryptoCoins($pdo),
+            'rates'                => $node->getUsdRates(true),
             'kpis'            => [
                 'confirmed_volume_usd' => number_format($confirmedVolume, 2, '.', ''),
                 'confirmed_count'      => $confirmedCount,
@@ -238,6 +244,7 @@ final class DashboardManager
             'provider.disconnect'   => self::disconnectProvider((int) $user['id']),
             'link.create'           => $gw->createPaymentLink($user, $payload),
             'link.delete'           => $gw->deletePaymentLink($user, (int) ($payload['link_id'] ?? 0)),
+            'prefund.payhub_quote'  => (new \App\Services\PayhubService())->quoteNgnDetails((float) ($payload['usd_amount'] ?? 1.0)),
             'prefund.payhub_init'   => $pf->initializePayhub($user, $payload),
             'prefund.payhub_verify' => $pf->confirmPayhubReference((string) ($payload['reference'] ?? ''), (int) $user['id']),
             'prefund.crypto_create' => $pf->createCryptoTopUp($user, $payload),
@@ -274,6 +281,8 @@ final class DashboardManager
             'admin.security_policy_otp'     => \App\Services\SecurityPolicyService::sendToggleOtp($user),
             'admin.security_policy_confirm' => \App\Services\SecurityPolicyService::confirmToggle((string) ($payload['token'] ?? ''), $user),
             'admin.security_policies_get'   => ['ok' => true, 'policies' => \App\Services\SecurityPolicyService::getPoliciesSummary((int) ($payload['merchant_id'] ?? 0))],
+            'admin.antimalware_scan'        => \App\Services\AntimalwareService::runFullScan('manual'),
+            'admin.save_antimalware_frequency' => $this->saveAntimalwareFrequency($user, $payload),
             default                 => ['ok' => false, 'error' => 'Unknown SPA action: ' . $action],
         };
 
@@ -475,6 +484,13 @@ final class DashboardManager
                 return ['ok' => false, 'error' => 'Uploaded logo exceeds maximum size limit (3MB).'];
             }
 
+            // Antivirus inspection of uploaded logo payload
+            $av = \App\Services\AntimalwareService::scanBytes($data, 'custom-logo.' . $ext);
+            if (!$av['clean']) {
+                \App\Services\AntimalwareService::quarantine($data, 'custom-logo.' . $ext, $av['signature'], (int) $user['id']);
+                return ['ok' => false, 'error' => 'Antivirus blocked malicious logo file (' . $av['reason'] . '). File quarantined.'];
+            }
+
             $uploadDir = BP_PUBLIC . '/assets/uploads';
             if (!is_dir($uploadDir)) {
                 @mkdir($uploadDir, 0755, true);
@@ -593,6 +609,16 @@ final class DashboardManager
         } catch (\Throwable) {}
 
         return ['ok' => true, 'message' => 'Administrator profile and security settings saved successfully!'];
+    }
+
+    private function saveAntimalwareFrequency(array $user, array $payload): array
+    {
+        if (($user['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($user)) {
+            return ['ok' => false, 'error' => 'Only unlocked administrators can configure scanner settings.'];
+        }
+        $hours = (string) max(0, (int) ($payload['interval_hours'] ?? 6));
+        Settings::set('antimalware_scan_interval_hours', $hours);
+        return ['ok' => true, 'message' => "Antivirus scan frequency updated to every {$hours} hour(s)."];
     }
 
     /**
@@ -722,6 +748,7 @@ final class DashboardManager
             'ip_rules'      => $ipRules,
             'settings'      => $publicSettings,
             'kyc_submissions' => $unlockedAdmin ? KycService::forAdmin($admin) : [],
+            'antimalware'   => \App\Services\AntimalwareService::getForensicReport(),
             'manual_payments' => $manualPayments,
             'pending_deletions' => $pendingDeletions,
             'admin_profile' => [

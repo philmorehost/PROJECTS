@@ -302,6 +302,39 @@ $check('Step-by-step guide renders for invoices section', str_contains($guideInv
 $guideProfile = \App\Support\Guide::render('admin_profile');
 $check('Step-by-step guide renders for admin profile section', str_contains($guideProfile, 'Quick Guide') && str_contains($guideProfile, 'Administrator Credentials'));
 
+$guideWallets = \App\Support\Guide::render('wallets');
+$check('Non-custodial wallets guide renders step cards and video tutorial link',
+    str_contains($guideWallets, 'Non-Custodial HD Extended Keys') &&
+    str_contains($guideWallets, 'Watch Video Tutorial') &&
+    str_contains($guideWallets, 'how+to+export+xpub+zpub+wallet'));
+$check('Non-custodial wallets guide includes Exodus, Sparrow, BlueWallet, Ledger, and Electrum export instructions',
+    str_contains($guideWallets, 'Exodus (Desktop Only)') &&
+    str_contains($guideWallets, 'Sparrow Wallet') &&
+    str_contains($guideWallets, 'BlueWallet') &&
+    str_contains($guideWallets, 'Ledger (Hardware Wallet)') &&
+    str_contains($guideWallets, 'Electrum (Desktop)'));
+$check('Non-custodial wallets guide displays dynamic gateway fee percent',
+    str_contains($guideWallets, 'Non-Custodial Fee:'));
+
+$guideProvider = \App\Support\Guide::render('provider');
+$check('Custody rail guide renders 5 setup steps and video tutorial link',
+    str_contains($guideProvider, 'Custody Rail Setup') &&
+    str_contains($guideProvider, 'Watch Video Tutorial') &&
+    str_contains($guideProvider, 'nowpayments+api+key+ipn+setup'));
+$check('Custody rail guide displays dynamic custody token fee',
+    str_contains($guideProvider, 'Custody Token Fee:'));
+
+$refDocFile = dirname(__DIR__) . '/docs/HOW_TO_GET_XPUB_ZPUB.md';
+$check('xPub / zPub reference documentation file exists in docs directory', file_exists($refDocFile));
+$refDocContent = (string) file_get_contents($refDocFile);
+$check('xPub / zPub reference note covers Exodus, Sparrow, BlueWallet, Ledger and Electrum',
+    str_contains($refDocContent, 'Reference Note: How to Get Your xpub / zpub') &&
+    str_contains($refDocContent, 'Exodus (Desktop Only)') &&
+    str_contains($refDocContent, 'Sparrow Wallet') &&
+    str_contains($refDocContent, 'BlueWallet') &&
+    str_contains($refDocContent, 'Ledger (Hardware Wallet)') &&
+    str_contains($refDocContent, 'Electrum'));
+
 // ─── Test 11: 4 Referral Ad Designs, Generator & Embed Endpoints ───
 $ads = ReferralService::adBanners('BPTEST99');
 $check('ReferralService generates 4 distinct ad designs', count($ads) === 4);
@@ -363,14 +396,10 @@ $node = new \App\Services\BlockchainNodeService();
 $autoNgnRate = $node->getLiveUsdNgnRate(false);
 $check('Automated USD/NGN rate returns valid positive rate', $autoNgnRate > 0);
 
-\App\Support\Settings::set('custody_fee_percent', '0.75');
-\App\Support\Settings::set('custody_fee_mode', 'markup');
-$check('Custody fee percent configured separately', \App\Support\Settings::float('custody_fee_percent', 1.0) === 0.75);
-$check('Custody fee mode configured as markup', \App\Support\Settings::get('custody_fee_mode') === 'markup');
-
-// Reset to default for isolation
-\App\Support\Settings::set('custody_fee_percent', '1.00');
+\App\Support\Settings::set('custody_fee_percent', '0.50');
 \App\Support\Settings::set('custody_fee_mode', 'prefund');
+$check('Custody fee percent defaults to 0.50%', \App\Support\Settings::float('custody_fee_percent', 0.5) === 0.50);
+$check('Custody fee mode bills merchant prefund wallet directly', \App\Support\Settings::get('custody_fee_mode') === 'prefund');
 
 // ─── Test 17: Outgoing Custody Payouts / Withdrawals API ───
 $pdo->prepare("INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
@@ -430,6 +459,31 @@ $check('Dashboard Prefund panel includes real-time rate and wallet credit cards'
     str_contains($dashHtml, 'bp-payhub-quote-card') &&
     str_contains($dashHtml, 'bp-crypto-quote-card') &&
     str_contains($dashHtml, 'bp-payhub-live-rate')
+);
+
+// ─── Test: Configured crypto prefund coins filtering ───
+\App\Support\Settings::set('admin_btc_address', 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
+\App\Support\Settings::set('admin_usdt_trc20_address', 'TCMgrALZwWyW5FM3DkeqnxSoc2kDCSZiW3');
+\App\Support\Settings::set('admin_ltc_address', '');
+\App\Support\Settings::set('admin_bch_address', '');
+\App\Support\Settings::set('admin_eth_address', '');
+
+$configuredCoins = \App\Http\Controllers\PrefundController::getConfiguredCryptoCoins();
+$configuredSymbols = array_column($configuredCoins, 'symbol');
+
+$check('Only configured coins (BTC, USDT-TRC20) are returned for crypto prefund top up',
+    in_array('BTC', $configuredSymbols, true) &&
+    in_array('USDT-TRC20', $configuredSymbols, true) &&
+    !in_array('LTC', $configuredSymbols, true) &&
+    !in_array('BCH', $configuredSymbols, true) &&
+    !in_array('ETH', $configuredSymbols, true) &&
+    !in_array('USDT-ERC20', $configuredSymbols, true)
+);
+
+$stateWithConfigured = $dash->buildState(['id' => $m2Id, 'role' => 'merchant', 'status' => 'active']);
+$check('Dashboard state prefund_crypto_coins reflects only configured coins',
+    count($stateWithConfigured['prefund_crypto_coins']) === 2 &&
+    array_column($stateWithConfigured['prefund_crypto_coins'], 'symbol') === ['BTC', 'USDT-TRC20']
 );
 
 $checkoutViewHtml = file_get_contents(dirname(__DIR__) . '/resources/views/checkout.php');
@@ -730,6 +784,132 @@ $check('Dashboard includes Turn ON and Turn OFF security modals',
     str_contains($dashHtmlLatest, 'id="bp-modal-sec-turn-on"') &&
     str_contains($dashHtmlLatest, 'id="bp-modal-sec-turn-off"') &&
     str_contains($dashHtmlLatest, 'bp-btn-send-toggle-otp')
+);
+
+// ─── Test 23: Antivirus & Anti-Malware Deep Inspection, Quarantine, 3-Strike Lockout & KYC Previews ───
+// 1. Scanner engine signatures
+$cleanPngBytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+$cleanRes = \App\Services\AntimalwareService::scanBytes($cleanPngBytes, 'passport.png');
+$check('Antimalware passes clean image buffer', $cleanRes['clean'] === true && $cleanRes['signature'] === 'CLEAN');
+
+$eicarBytes = 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
+$eicarRes = \App\Services\AntimalwareService::scanBytes($eicarBytes, 'test.com');
+$check('Antimalware detects EICAR standard antivirus test signature', $eicarRes['clean'] === false && $eicarRes['signature'] === 'EICAR_TEST_VIRUS');
+
+$exeBytes = "\x4D\x5A\x90\x00\x03\x00\x00\x00" . str_repeat('A', 50);
+$exeRes = \App\Services\AntimalwareService::scanBytes($exeBytes, 'invoice.jpg');
+$check('Antimalware detects PE executable header hidden in image', $exeRes['clean'] === false && $exeRes['signature'] === 'WIN32_PE_EXECUTABLE');
+
+$elfBytes = "\x7F\x45\x4C\x46\x02\x01\x01\x00" . str_repeat('B', 50);
+$elfRes = \App\Services\AntimalwareService::scanBytes($elfBytes, 'document.png');
+$check('Antimalware detects Linux ELF binary executable', $elfRes['clean'] === false && $elfRes['signature'] === 'LINUX_ELF_BINARY');
+
+$webshellBytes = $cleanPngBytes . "<?php eval(\$_POST['cmd']); ?>";
+$webshellRes = \App\Services\AntimalwareService::scanBytes($webshellBytes, 'avatar.png');
+$check('Antimalware detects embedded PHP webshell payload in image', $webshellRes['clean'] === false && $webshellRes['signature'] === 'PHP_WEBSHELL_TAG');
+
+$doubleExtRes = \App\Services\AntimalwareService::scanBytes($cleanPngBytes, 'malicious.php.jpg');
+$check('Antimalware detects executable double-extension attack', $doubleExtRes['clean'] === false && $doubleExtRes['signature'] === 'EXECUTABLE_DOUBLE_EXTENSION');
+
+$pdfExploitBytes = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /Launch /F (calc.exe) >> >>\nendobj\n";
+$pdfExploitRes = \App\Services\AntimalwareService::scanBytes($pdfExploitBytes, 'statement.pdf');
+$check('Antimalware detects weaponized PDF /Launch and /OpenAction exploits', $pdfExploitRes['clean'] === false && str_contains($pdfExploitRes['signature'], 'PDF_'));
+
+// 2. Quarantine verification
+$quarPath = \App\Services\AntimalwareService::quarantine($webshellBytes, 'shell.png', 'PHP_WEBSHELL_TAG', $m2Id);
+$check('Quarantine isolates infected file to storage/quarantine with .quarantine extension',
+    str_ends_with($quarPath, '.quarantine') && file_exists($quarPath) && is_readable($quarPath));
+
+// 3. 3-Strike Merchant Account Lockout & Notification
+$pdo->prepare('INSERT INTO users (name, email, password, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    ->execute(['Test Malware Merchant', 'malware-merchant@test.com', 'x', 'merchant', 'active', bp_now(), bp_now()]);
+$malUid = (int) $pdo->lastInsertId();
+
+// Strike 1
+$strike1 = \App\Services\AntimalwareService::handleInfectedUpload($malUid, 'virus1.exe.jpg', 'EXECUTABLE_DOUBLE_EXTENSION', $cleanPngBytes);
+$check('First infected upload triggers warning and records strike 1 of 3 without locking',
+    $strike1['locked'] === false && $strike1['strikes'] === 1);
+
+// Strike 2
+$strike2 = \App\Services\AntimalwareService::handleInfectedUpload($malUid, 'trojan.jpg', 'WIN32_PE_EXECUTABLE', $exeBytes);
+$check('Second infected upload records strike 2 of 3 without locking',
+    $strike2['locked'] === false && $strike2['strikes'] === 2);
+
+// Strike 3 (Lockout)
+$strike3 = \App\Services\AntimalwareService::handleInfectedUpload($malUid, 'webshell.png', 'PHP_WEBSHELL_TAG', $webshellBytes);
+$check('Third infected upload triggers automatic account lockout (status = locked)',
+    $strike3['locked'] === true && $strike3['strikes'] === 3);
+
+$malUser = $pdo->query("SELECT status, malware_strikes FROM users WHERE id = {$malUid}")->fetch();
+$check('Merchant status in database updated to locked after 3 strikes',
+    $malUser['status'] === 'locked' && (int) $malUser['malware_strikes'] === 3);
+
+$secLockLog = $pdo->query("SELECT * FROM security_logs WHERE username_attempted = 'malware-merchant@test.com' AND event_type = 'account_lock' LIMIT 1")->fetch();
+$check('Security audit log records account_lock event', !empty($secLockLog));
+
+$queuedLockMail = $pdo->query("SELECT * FROM notification_logs WHERE user_id = {$malUid} ORDER BY id DESC LIMIT 1")->fetch();
+$check('Critical security notification queued to merchant explaining 3-strike lockout',
+    !empty($queuedLockMail) && str_contains($queuedLockMail['subject'], 'CRITICAL: Merchant Account Locked'));
+
+// 4. Automated & On-Demand Full System Scan
+$fullScan = \App\Services\AntimalwareService::runFullScan('manual');
+$check('Full system scan executes and returns scan summary',
+    $fullScan['ok'] === true && $fullScan['scan_type'] === 'manual' && $fullScan['scan_id'] > 0);
+
+$report = \App\Services\AntimalwareService::getForensicReport();
+$check('Forensic report includes metrics, recent scans and quarantine findings',
+    !empty($report['metrics']) && count($report['recent_scans']) >= 1 && count($report['findings']) >= 1);
+
+$csvReport = \App\Services\AntimalwareService::exportReport('csv');
+$check('Forensic report exports valid CSV data with header and findings',
+    str_contains($csvReport, 'BlockPayne Antimalware Forensic Audit Report') && str_contains($csvReport, 'FINDING_ID'));
+
+$jsonReport = \App\Services\AntimalwareService::exportReport('json');
+$check('Forensic report exports valid JSON structure',
+    json_decode($jsonReport, true) !== null && str_contains($jsonReport, '"metrics"'));
+
+// 5. Configurable Scan Frequency
+\App\Support\Settings::set('antimalware_scan_interval_hours', '12');
+$check('Admin can set scan frequency (e.g. 12 hours)',
+    \App\Support\Settings::int('antimalware_scan_interval_hours', 6) === 12);
+
+// 6. KYC Thumbnail Preview & Decrypted Document Retrieval
+$validIdPng = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAGAAAABACAIAAABqVuVZAAAAaUlEQVR42u3QMQ0AAAgDsElBAhKRjgNujiZV0Ew1hygQJEiQIEGCBAlCkCBBggQJEiQIQYIECRIkSJAgBAkSJEiQIEGCBCFIkCBBggQJEoQgQYIECRIkSBCCBAkSJEiQIEGCECRIkKB/FhGvgR7pf3SaAAAAAElFTkSuQmCC', true);
+$validSelfiePng = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAMgAAADICAIAAAAiOjnJAAABeElEQVR42u3SMQ0AAAgEsdeDGpShGRMMDE2q4HKpaTgXCTAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAtjqYCxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbH4ZgGvUytwgw3lswAAAABJRU5ErkJggg==', true);
+
+$storeDoc = new \ReflectionMethod(\App\Services\KycService::class, 'store');
+$testIdName = $storeDoc->invoke(null, $malUid, 'id', $validIdPng);
+$testSelfieName = $storeDoc->invoke(null, $malUid, 'selfie', $validSelfiePng);
+$pdo->prepare('INSERT INTO merchant_kyc (user_id, entity_type, legal_name, document_type, document_file, selfie_file, status, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    ->execute([$malUid, 'individual', 'Preview Merchant', 'passport', $testIdName, $testSelfieName, 'pending', bp_now()]);
+
+$_SESSION['bp_user_id'] = (int) $adminUserFull['id'];
+\App\Services\AccountSecurity::markUnlocked((int) $adminUserFull['id']);
+$kycIdDoc = \App\Services\KycService::documentForUser($adminUserFull, $malUid, 'id');
+$check('Unlocked admin can retrieve decrypted ID document for thumbnail preview',
+    is_array($kycIdDoc) && !empty($kycIdDoc['bytes']) && $kycIdDoc['bytes'] === $validIdPng && $kycIdDoc['mime'] === 'image/png');
+
+$kycSelfieDoc = \App\Services\KycService::documentForUser($adminUserFull, $malUid, 'selfie');
+$check('Unlocked admin can retrieve decrypted selfie for thumbnail preview',
+    is_array($kycSelfieDoc) && !empty($kycSelfieDoc['bytes']) && $kycSelfieDoc['bytes'] === $validSelfiePng && $kycSelfieDoc['mime'] === 'image/png');
+
+$ownerUser = $pdo->query("SELECT * FROM users WHERE id = {$malUid}")->fetch();
+$kycOwnerDoc = \App\Services\KycService::documentForUser($ownerUser, $malUid, 'id');
+$check('Merchant owner can retrieve decrypted preview of their own submitted document',
+    is_array($kycOwnerDoc) && !empty($kycOwnerDoc['bytes']) && $kycOwnerDoc['bytes'] === $validIdPng);
+
+$check('Dashboard includes Anti-Malware panel, full report tables, and scan controls',
+    str_contains($dashHtmlLatest, 'data-spa-panel="admin_antimalware"') &&
+    str_contains($dashHtmlLatest, 'bp-btn-run-scan') &&
+    str_contains($dashHtmlLatest, 'bp-am-findings-tbody') &&
+    str_contains($dashHtmlLatest, 'bp-modal-kyc-lightbox')
+);
+
+$onboardingHtml = file_get_contents(dirname(__DIR__) . '/resources/views/onboarding.php');
+$check('Onboarding view includes thumbnail preview containers for ID and selfie',
+    str_contains($onboardingHtml, 'id="bp-id-preview-wrap"') &&
+    str_contains($onboardingHtml, 'id="bp-selfie-preview-wrap"') &&
+    str_contains($onboardingHtml, 'id="bp-antimalware-alert"')
 );
 
 $failures = 0;

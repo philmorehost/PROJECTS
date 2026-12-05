@@ -48,12 +48,17 @@ $clr->execute([bp_now(), bp_now()]);
 // 3. Process queued email notifications
 $mailed = NotificationService::processQueue(30);
 
+// 4. Run automated antimalware background inspection if due based on admin frequency setting
+$amScan = \App\Services\AntimalwareService::runScheduledScanDue();
+$amInfo = $amScan !== null ? sprintf(', antimalware scan #%d ran (%d files inspected, %d quarantined)', $amScan['scan_id'], $amScan['files_scanned'], $amScan['quarantined_files']) : '';
+
 echo sprintf(
-    "[BlockPayne %s] Polled %d direct invoice(s), %d provider attempt(s), delivered %d merchant notification(s) (%d pending retry), dispatched %d email(s).\n",
+    "[BlockPayne %s] Polled %d direct invoice(s), %d provider attempt(s), delivered %d merchant notification(s) (%d pending retry), dispatched %d email(s)%s.\n",
     bp_now(),
     $polled,
     $providerPolled,
     $outbox['delivered'],
     $outbox['failed'],
-    $mailed
+    $mailed,
+    $amInfo
 );

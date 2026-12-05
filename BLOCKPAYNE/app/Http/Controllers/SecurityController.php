@@ -187,6 +187,10 @@ final class SecurityController
             // Processed provider rail: global new-invoice switch, account model and pilot list.
             'direct_new_invoices', 'nowpayments_new_invoices', 'provider_account_model',
             'provider_pilot_allowlist', 'custody_fee_percent', 'custody_fee_mode', 'usd_ngn_auto', 'usd_ngn_mode',
+            // Prefund Deposit Limits & Fee Handling
+            'min_prefund_deposit_usd', 'max_prefund_deposit_usd', 'payhub_fee_bearer',
+            // Antivirus & Anti-Malware
+            'antimalware_enabled', 'antimalware_scan_interval_hours', 'antimalware_auto_quarantine',
         ];
 
         $toSave = [];
@@ -205,6 +209,24 @@ final class SecurityController
                         || preg_match('/[\x00-\x20\x7f]/', $value)) {
                         return ['ok' => false, 'error' => 'Provider endpoints must be valid HTTPS URLs without userinfo or fragments.'];
                     }
+                }
+                if ($key === 'min_prefund_deposit_usd') {
+                    $val = (float) $value;
+                    if ($val < 0.10) {
+                        return ['ok' => false, 'error' => 'Minimum prefund deposit must be at least $0.10 USD.'];
+                    }
+                    $value = number_format($val, 2, '.', '');
+                }
+                if ($key === 'max_prefund_deposit_usd') {
+                    $val = (float) $value;
+                    $minVal = (float) ($input['min_prefund_deposit_usd'] ?? Settings::get('min_prefund_deposit_usd', '1.00'));
+                    if ($val < $minVal) {
+                        return ['ok' => false, 'error' => 'Maximum prefund deposit cannot be less than minimum deposit.'];
+                    }
+                    $value = number_format($val, 2, '.', '');
+                }
+                if ($key === 'payhub_fee_bearer' && !in_array($value, ['merchant', 'platform'], true)) {
+                    $value = 'merchant';
                 }
                 $toSave[$key] = $value;
             }

@@ -175,6 +175,9 @@ ob_start();
       <button type="button" class="bp-nav-item" data-spa-tab="admin_security">
         <?= Icons::svg('shield', 18) ?><span>Security &amp; cPHulk</span>
       </button>
+      <button type="button" class="bp-nav-item" data-spa-tab="admin_antimalware">
+        <?= Icons::svg('shield', 18) ?><span>Anti-Malware &amp; Scans</span>
+      </button>
       <button type="button" class="bp-nav-item" data-spa-tab="admin_countries">
         <?= Icons::svg('globe', 18) ?><span>Country Firewall</span>
       </button>
@@ -251,6 +254,30 @@ ob_start();
           </button>
         </div>
       </div>
+
+      <?php if ((int)($initialState['kpis']['wallets_count'] ?? 0) === 0): ?>
+        <div class="bp-card bp-mb-4" style="background:linear-gradient(135deg, rgba(16,185,129,0.08) 0%, rgba(56,189,248,0.08) 100%);border:1.5px solid rgba(16,185,129,0.35);padding:14px 18px;">
+          <div class="bp-row-between" style="gap:12px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:12px;">
+              <div style="width:38px;height:38px;border-radius:10px;background:var(--bp-accent);color:#022c22;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                <?= Icons::svg('wallet', 20) ?>
+              </div>
+              <div>
+                <strong style="font-size:14.5px;color:var(--bp-text);">Connect Non-Custodial Wallet to Receive Crypto</strong>
+                <div class="bp-muted" style="font-size:12.5px;margin-top:2px;">Add your BIP84 watch-only key (zPub/xPub). Payments route directly into your private wallet with zero platform custody.</div>
+              </div>
+            </div>
+            <div class="bp-flex-gap">
+              <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-open-modal="bp-modal-wallets-guide" style="border:1px solid var(--bp-border);">
+                <?= Icons::svg('book', 14) ?><span>Follow Full Guide</span>
+              </button>
+              <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-add-wallet">
+                <?= Icons::svg('plus', 14) ?><span>Connect Wallet</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      <?php endif; ?>
 
       <!-- Live Real-Time Market Ticker with Coin Logos (Zero Markup Spot Rates) -->
       <div class="bp-card-compact bp-mb-4" style="background:var(--bp-card-bg);border:1px solid var(--bp-border);">
@@ -350,20 +377,62 @@ ob_start();
 
     <!-- 3. WALLETS (xPub / Address) PANEL -->
     <section data-spa-panel="wallets" class="bp-hidden">
-      <?= Guide::render('wallets') ?>
-      <div class="bp-row-between bp-mb-4">
+      <!-- TOP ACTION & HEADER BAR (Positioned at top for merchants to immediately see) -->
+      <div class="bp-row-between bp-mb-4" style="align-items:flex-start;">
         <div>
-          <h1 style="margin:0;font-size:21px;">Non-Custodial Wallets</h1>
-          <div class="bp-muted" style="font-size:13.5px;">Receive through a derived address, direct wallet address, or configured forwarding provider. Private keys never touch this server.</div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <h1 style="margin:0;font-size:22px;">Non-Custodial Wallets</h1>
+            <span class="bp-badge bp-badge-success" style="font-size:11px;padding:2px 7px;">Direct-to-Wallet</span>
+          </div>
+          <div class="bp-muted" style="font-size:13.5px;margin-top:3px;">
+            Connect your BIP84 watch-only Extended Public Key (<code class="bp-mono">zPub</code>/<code class="bp-mono">xPub</code>) or receiving address. Direct payments settle straight to your custody.
+          </div>
         </div>
-        <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-add-wallet">
-          <?= Icons::svg('plus', 15) ?><span>Connect Wallet</span>
-        </button>
+        <div class="bp-flex-gap" style="flex-wrap:wrap;justify-content:flex-end;">
+          <button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-open-modal="bp-modal-wallets-guide" title="Open complete interactive tutorial and wallet export guide">
+            <?= Icons::svg('book', 14) ?><span>Follow Full Guide</span>
+          </button>
+          <a href="/docs/how-to-get-xpub-zpub" download="HOW_TO_GET_XPUB_ZPUB.md" class="bp-btn bp-btn-ghost bp-btn-sm" style="border:1px solid var(--bp-border);" title="Download the reference guide for obtaining your xPub or zPub keys">
+            <?= Icons::svg('download', 14) ?><span>Reference Note (.md)</span>
+          </a>
+          <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-add-wallet">
+            <?= Icons::svg('plus', 15) ?><span>Connect Wallet</span>
+          </button>
+        </div>
       </div>
+
+      <!-- Prominent Quick Connect Card directly at the top -->
+      <div class="bp-card bp-mb-4" style="background:linear-gradient(135deg, rgba(16,185,129,0.06) 0%, rgba(56,189,248,0.06) 100%);border:1.5px solid rgba(16,185,129,0.3);padding:18px 20px;">
+        <div class="bp-row-between" style="gap:14px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:14px;">
+            <div style="width:44px;height:44px;border-radius:12px;background:var(--bp-accent);color:#022c22;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+              <?= Icons::svg('wallet', 22) ?>
+            </div>
+            <div>
+              <div style="font-size:15.5px;font-weight:700;color:var(--bp-text);margin-bottom:2px;">
+                Connect Your External Non-Custodial Wallet
+              </div>
+              <div class="bp-muted" style="font-size:13px;line-height:1.45;">
+                Zero platform custody. BlockPayne generates fresh child addresses directly from your master watch-only key (<code class="bp-mono">zPub</code>/<code class="bp-mono">xPub</code>). Funds settle instantly to your private wallet.
+              </div>
+            </div>
+          </div>
+          <div class="bp-flex-gap">
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-open-modal="bp-modal-wallets-guide" style="border:1px solid var(--bp-border);">
+              <?= Icons::svg('video', 14) ?><span>Follow Full Guide</span>
+            </button>
+            <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-add-wallet">
+              <?= Icons::svg('plus', 14) ?><span>+ Connect Wallet</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
       <div class="bp-card-compact bp-mb-4" role="note" style="border-color:rgba(56,189,248,0.35);">
         <strong style="font-size:13.5px;">Verify the destination before sharing an invoice.</strong>
         <p class="bp-muted" style="font-size:13px;margin:6px 0 0;">Use a public, coin-specific account key and match the first three derived addresses with your wallet. Static/direct addresses require manual admin review; never rely on a shared address or micro-amount alone. Unpaid invoices still consume new HD indexes: check your wallet’s address gap limit instead of recycling addresses. This receiving service cannot sign outgoing payouts. <a href="<?= bp_e(bp_url('api-docs#wallet-setup')) ?>" style="color:#34d399;text-decoration:underline;">Wallet integration guidance</a></p>
       </div>
+
       <div id="bp-wallets-list" style="display:flex;flex-direction:column;gap:10px;"></div>
     </section>
 
@@ -413,15 +482,18 @@ ob_start();
       <div class="bp-grid-2 bp-mb-4">
         <!-- Option A: Payhub Top-Up (requires live operator configuration) -->
         <div class="bp-card">
-          <div class="bp-badge bp-badge-info bp-mb-2">NGN checkout · if configured</div>
+          <div class="bp-badge bp-badge-info bp-mb-2">NGN checkout · PayHub Inline</div>
           <h3 style="margin:4px 0 6px;font-size:16.5px;">Top Up with Payhub</h3>
-          <p class="bp-muted" style="margin:0 0 14px;font-size:13px;">
-            When configured by the operator, fund USD fee credit via a quoted NGN checkout (rate: <strong id="bp-prefund-fx-rate">&#8358;<?= number_format((float)($initialState['usd_ngn_rate'] ?? 1600), 2) ?></strong>/$1). Credit posts only after a matching payment is verified.
+          <p class="bp-muted" style="margin:0 0 10px;font-size:13px;">
+            Fund USD fee credit via instant PayHub checkout (rate: <strong id="bp-prefund-fx-rate">&#8358;<?= number_format((float)($initialState['usd_ngn_rate'] ?? 1600), 2) ?></strong>/$1). PayHub fee is automatically calculated and applied.
           </p>
+          <div class="bp-subtle" style="font-size:11.5px;margin-bottom:12px;">
+            Deposit limits: Min <strong id="bp-prefund-min-label">$<?= number_format((float)($initialState['min_prefund_deposit'] ?? 1.00), 2) ?></strong> &middot; Max <strong id="bp-prefund-max-label">$<?= number_format((float)($initialState['max_prefund_deposit'] ?? 10000.00), 2) ?></strong> USD
+          </div>
           <form id="bp-form-payhub-topup">
             <div class="bp-field">
               <label class="bp-label">Credit Amount (USD)</label>
-              <input type="number" step="1" min="1" max="50000" id="bp-payhub-usd-input" name="usd_amount" class="bp-input" value="10" required>
+              <input type="number" step="0.5" min="<?= bp_e($initialState['min_prefund_deposit'] ?? 1) ?>" max="<?= bp_e($initialState['max_prefund_deposit'] ?? 10000) ?>" id="bp-payhub-usd-input" name="usd_amount" class="bp-input" value="<?= bp_e(max(1, (int)($initialState['min_prefund_deposit'] ?? 1))) ?>" required>
             </div>
             <!-- Live Real-Time Rate & Wallet Credit Display -->
             <div id="bp-payhub-quote-card" class="bp-card-compact bp-mb-3" style="background:#090d16;border:1px solid #1e293b;border-radius:10px;padding:10px 12px;">
@@ -433,19 +505,30 @@ ob_start();
                 <strong class="bp-mono" id="bp-payhub-live-rate" style="color:#f8fafc;">$1.00 = &#8358;<?= number_format((float)($initialState['usd_ngn_rate'] ?? 1600), 2) ?></strong>
               </div>
               <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
-                <span class="bp-subtle">Amount You Will Pay:</span>
-                <strong class="bp-mono" id="bp-payhub-calc-pay" style="color:#38bdf8;">&#8358;<?= number_format(10 * (float)($initialState['usd_ngn_rate'] ?? 1600), 2) ?> NGN</strong>
+                <span class="bp-subtle">Deposit Subtotal:</span>
+                <strong class="bp-mono" id="bp-payhub-calc-base" style="color:#cbd5e1;">&#8358;<?= number_format((float)($initialState['min_prefund_deposit'] ?? 1) * (float)($initialState['usd_ngn_rate'] ?? 1600), 2) ?> NGN</strong>
+              </div>
+              <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
+                <span class="bp-subtle" style="display:inline-flex;align-items:center;gap:4px;">
+                  <span>PayHub Gateway Fee:</span>
+                  <span class="bp-badge bp-badge-neutral" style="font-size:9.5px;padding:0 4px;" id="bp-payhub-fee-bearer-badge"><?= ($initialState['payhub_fee_bearer'] ?? 'merchant') === 'merchant' ? 'Standard' : 'Absorbed' ?></span>
+                </span>
+                <strong class="bp-mono" id="bp-payhub-calc-fee" style="color:#f59e0b;">+ &#8358;0.00 NGN</strong>
+              </div>
+              <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;border-top:1px solid #1e293b;padding-top:4px;">
+                <span class="bp-subtle" style="font-weight:600;">Total Billed via PayHub:</span>
+                <strong class="bp-mono" id="bp-payhub-calc-pay" style="color:#38bdf8;font-size:13px;">&#8358;<?= number_format((float)($initialState['min_prefund_deposit'] ?? 1) * (float)($initialState['usd_ngn_rate'] ?? 1600), 2) ?> NGN</strong>
               </div>
               <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
                 <span class="bp-subtle">You Get in Prefund Wallet:</span>
-                <strong class="bp-mono" id="bp-payhub-calc-get" style="color:#10b981;font-size:13px;">$10.00 USD</strong>
+                <strong class="bp-mono" id="bp-payhub-calc-get" style="color:#10b981;font-size:13px;">$<?= number_format((float)($initialState['min_prefund_deposit'] ?? 1), 2) ?> USD</strong>
               </div>
               <div style="font-size:11px;color:#94a3b8;border-top:1px dashed #1e293b;padding-top:4px;margin-top:4px;">
-                Rate locks instantly upon payment. Processed into wallet balance upon verification.
+                Seamless inline checkout pops up directly. Credited into your USD balance immediately upon payment.
               </div>
             </div>
             <button type="submit" class="bp-btn bp-btn-primary bp-btn-block">
-              <span>Pay via Payhub</span>
+              <span>Pay via Payhub (Inline Popup)</span>
               <?= Icons::svg('arrow-right', 15) ?>
             </button>
           </form>
@@ -455,24 +538,33 @@ ob_start();
         <div class="bp-card">
           <div class="bp-badge bp-badge-success bp-mb-2">On-Chain Crypto</div>
           <h3 style="margin:4px 0 6px;font-size:16.5px;">Top Up with Crypto</h3>
-          <p class="bp-muted" style="margin:0 0 14px;font-size:13px;">
-            Send BTC, LTC, BCH, ETH, or USDT to a configured treasury destination. Automatic credit requires unique address and matching on-chain evidence; static/shared addresses and some networks need admin verification with a transaction hash.
+          <?php
+            $prefundCryptoCoins = $initialState['prefund_crypto_coins'] ?? \App\Http\Controllers\PrefundController::getConfiguredCryptoCoins();
+            $hasConfiguredCoins = !empty($prefundCryptoCoins);
+          ?>
+          <p class="bp-muted" style="margin:0 0 14px;font-size:13px;" id="bp-crypto-topup-desc">
+            <?php if ($hasConfiguredCoins): ?>
+              Send <?= bp_e(implode(', ', array_column($prefundCryptoCoins, 'symbol'))) ?> to a configured treasury destination. Automatic credit requires unique address and matching on-chain evidence; static/shared addresses and some networks need admin verification with a transaction hash.
+            <?php else: ?>
+              Live on-chain crypto treasury destinations are currently being configured by the administrator. Use Payhub or contact support.
+            <?php endif; ?>
           </p>
           <form id="bp-form-crypto-topup">
             <div class="bp-grid-2">
               <div class="bp-field">
                 <label class="bp-label">USD Value</label>
-                <input type="number" step="1" min="2" max="50000" id="bp-crypto-usd-input" name="usd_amount" class="bp-input" value="15" required>
+                <input type="number" step="1" min="<?= bp_e($initialState['min_prefund_deposit'] ?? 1) ?>" max="<?= bp_e($initialState['max_prefund_deposit'] ?? 10000) ?>" id="bp-crypto-usd-input" name="usd_amount" class="bp-input" value="<?= bp_e(max(2, (int)($initialState['min_prefund_deposit'] ?? 1))) ?>" required>
               </div>
               <div class="bp-field">
                 <label class="bp-label">Coin</label>
-                <select id="bp-crypto-coin-select" name="coin_symbol" class="bp-select">
-                  <option value="USDT-TRC20">USDT (TRC-20)</option>
-                  <option value="BTC">Bitcoin (BTC)</option>
-                  <option value="LTC">Litecoin (LTC)</option>
-                  <option value="BCH">Bitcoin Cash (BCH)</option>
-                  <option value="ETH">Ethereum (ETH)</option>
-                  <option value="USDT-ERC20">USDT (ERC-20)</option>
+                <select id="bp-crypto-coin-select" name="coin_symbol" class="bp-select" <?= !$hasConfiguredCoins ? 'disabled' : '' ?>>
+                  <?php if ($hasConfiguredCoins): ?>
+                    <?php foreach ($prefundCryptoCoins as $c): ?>
+                      <option value="<?= bp_e($c['symbol']) ?>"><?= bp_e(($c['name'] ?? $c['symbol']) . ' (' . $c['symbol'] . ')') ?></option>
+                    <?php endforeach; ?>
+                  <?php else: ?>
+                    <option value="" disabled selected>No crypto rails configured</option>
+                  <?php endif; ?>
                 </select>
               </div>
             </div>
@@ -483,25 +575,29 @@ ob_start();
                   <span class="bp-pulse-dot" style="width:6px;height:6px;"></span>
                   <span>Live Spot Rate:</span>
                 </span>
-                <strong class="bp-mono" id="bp-crypto-live-rate" style="color:#f8fafc;">1 USDT = $1.00 USD</strong>
+                <strong class="bp-mono" id="bp-crypto-live-rate" style="color:#f8fafc;">1 <?= bp_e($hasConfiguredCoins ? $prefundCryptoCoins[0]['symbol'] : 'USDT') ?> = $1.00 USD</strong>
               </div>
               <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
                 <span class="bp-subtle">Exact Crypto to Send:</span>
-                <strong class="bp-mono" id="bp-crypto-calc-pay" style="color:#38bdf8;">15.00 USDT-TRC20</strong>
+                <strong class="bp-mono" id="bp-crypto-calc-pay" style="color:#38bdf8;"><?= $hasConfiguredCoins ? '--' : 'N/A' ?></strong>
               </div>
               <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
                 <span class="bp-subtle">You Get in Prefund Wallet:</span>
-                <strong class="bp-mono" id="bp-crypto-calc-get" style="color:#10b981;font-size:13px;">$15.00 USD</strong>
+                <strong class="bp-mono" id="bp-crypto-calc-get" style="color:#10b981;font-size:13px;">$<?= number_format(max(2, (int)($initialState['min_prefund_deposit'] ?? 1)), 2) ?> USD</strong>
               </div>
               <div style="font-size:11px;color:#94a3b8;border-top:1px dashed #1e293b;padding-top:4px;margin-top:4px;">
                 Rate is locked for 30 minutes once invoice is generated. Processed into wallet upon verification.
               </div>
             </div>
-            <button type="submit" class="bp-btn bp-btn-secondary bp-btn-block">
+            <button type="submit" class="bp-btn bp-btn-secondary bp-btn-block" id="bp-btn-crypto-topup" <?= !$hasConfiguredCoins ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : '' ?>>
               <span>Create Deposit Invoice</span>
               <?= Icons::svg('arrow-right', 15) ?>
             </button>
           </form>
+          <div id="bp-crypto-topup-empty" class="bp-card-compact bp-mt-3 <?= $hasConfiguredCoins ? 'bp-hidden' : '' ?>" style="background:#0f172a;border:1px dashed #334155;border-radius:10px;padding:12px 14px;text-align:center;">
+            <div class="bp-muted" style="font-size:12.5px;">No on-chain crypto treasury addresses are currently configured by the administrator.</div>
+            <div class="bp-subtle bp-mt-1" style="font-size:11.5px;">Top up instantly using PayHub on the left, or configure treasury addresses in Admin Settings.</div>
+          </div>
         </div>
       </div>
 
@@ -778,7 +874,7 @@ print(res["checkout_url"])</code></pre>
           <div class="bp-subtle" style="font-size:12px;">
             IPN callback URL: <code class="bp-mono"><?= bp_e(bp_abs_url('api/webhooks/nowpayments')) ?></code><br>
             Pilot eligibility: <strong><?= !empty($prov['pilot_eligible']) ? 'approved by the administrator (enrolled in allowlist)' : 'not yet approved' ?></strong><br>
-            Custody rail fee: <strong><?= bp_e(number_format((float)($initialState['custody_fee_percent'] ?? $initialState['fee_percent']), 2)) ?>%</strong> (<?= ($initialState['custody_fee_mode'] ?? 'prefund') === 'markup' ? 'Charged via quote markup &middot; Zero prefund debit' : 'Debited from prefund balance' ?>)
+            Custody rail fee: <strong><?= bp_e(number_format((float)($initialState['custody_fee_percent'] ?? '0.50'), 2)) ?>%</strong> (Billed from your USD Prefund balance upon confirmation)
           </div>
           <?php if (!empty($pAcct['last_error'])): ?>
             <div class="bp-muted bp-mt-2" style="font-size:12px;color:#fca5a5;">Last provider error: <?= bp_e((string) $pAcct['last_error']) ?></div>
@@ -1505,6 +1601,100 @@ print(res["checkout_url"])</code></pre>
         </div>
       </section>
 
+      <!-- 9b. ADMIN: ANTIVIRUS & ANTI-MALWARE FORENSIC DEFENSE -->
+      <section data-spa-panel="admin_antimalware" class="bp-hidden">
+        <?= Guide::render('admin_antimalware') ?>
+        <div class="bp-row-between bp-mb-4">
+          <div>
+            <h1 style="margin:0 0 4px;font-size:21px;">Antivirus, Anti-Malware &amp; Threat Defense</h1>
+            <div class="bp-muted" style="font-size:13.5px;">Real-time pre-upload scanning, automatic quarantine, 3-strike merchant account lockouts, and scheduled background file inspection.</div>
+          </div>
+          <div class="bp-flex-gap">
+            <button id="bp-btn-run-scan" type="button" class="bp-btn bp-btn-primary bp-btn-sm">
+              <?= Icons::svg('shield', 14) ?> <span>Run Full System Scan Now</span>
+            </button>
+            <a href="<?= bp_e(bp_url('api/admin/antimalware/export?format=csv')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm" download>CSV Report</a>
+            <a href="<?= bp_e(bp_url('api/admin/antimalware/export?format=json')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm" download>JSON Report</a>
+          </div>
+        </div>
+
+        <!-- Metrics Overview Grid -->
+        <div class="bp-grid-4 bp-mb-4">
+          <div class="bp-card" style="padding:16px;">
+            <div class="bp-subtle" style="font-size:11.5px;font-weight:700;text-transform:uppercase;">Shield Status</div>
+            <div style="font-size:20px;font-weight:800;color:#10b981;margin-top:4px;">Active &amp; Defending</div>
+            <div class="bp-subtle" style="font-size:11px;margin-top:2px;">Real-time pre-upload hooks</div>
+          </div>
+          <div class="bp-card" style="padding:16px;">
+            <div class="bp-subtle" style="font-size:11.5px;font-weight:700;text-transform:uppercase;">Files Inspected</div>
+            <div id="bp-am-files-count" style="font-size:22px;font-weight:800;color:var(--bp-text);margin-top:4px;"><?= (int)($initialState['admin']['antimalware']['metrics']['files_scanned'] ?? 0) ?></div>
+            <div class="bp-subtle" style="font-size:11px;margin-top:2px;">Across <?= (int)($initialState['admin']['antimalware']['metrics']['total_scans'] ?? 0) ?> scan runs</div>
+          </div>
+          <div class="bp-card" style="padding:16px;">
+            <div class="bp-subtle" style="font-size:11.5px;font-weight:700;text-transform:uppercase;">Threats Quarantined</div>
+            <div id="bp-am-quarantine-count" style="font-size:22px;font-weight:800;color:#ef4444;margin-top:4px;"><?= (int)($initialState['admin']['antimalware']['metrics']['quarantined_files'] ?? 0) ?></div>
+            <div class="bp-subtle" style="font-size:11px;margin-top:2px;">Isolated in non-executable storage</div>
+          </div>
+          <div class="bp-card" style="padding:16px;">
+            <div class="bp-subtle" style="font-size:11.5px;font-weight:700;text-transform:uppercase;">Locked Accounts</div>
+            <div id="bp-am-locked-count" style="font-size:22px;font-weight:800;color:#f59e0b;margin-top:4px;"><?= (int)($initialState['admin']['antimalware']['metrics']['locked_merchants'] ?? 0) ?></div>
+            <div class="bp-subtle" style="font-size:11px;margin-top:2px;">3-strike lockout threshold</div>
+          </div>
+        </div>
+
+        <!-- Automated Full Scanning Schedule Policy -->
+        <div class="bp-card bp-mb-4">
+          <div class="bp-row-between">
+            <div>
+              <h3 style="margin:0 0 4px;font-size:15.5px;">Automated Background Full Scanning Frequency</h3>
+              <p class="bp-muted" style="margin:0;font-size:13px;">Set how frequently the system automatically scans all server uploads and KYC storage in background cron.</p>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <select id="bp-am-frequency-select" class="bp-select bp-select-sm" style="width:200px;">
+                <option value="1" <?= ($initialState['admin']['antimalware']['metrics']['scan_frequency'] ?? '6') === '1' ? 'selected' : '' ?>>Every 1 Hour</option>
+                <option value="6" <?= ($initialState['admin']['antimalware']['metrics']['scan_frequency'] ?? '6') === '6' ? 'selected' : '' ?>>Every 6 Hours (Default)</option>
+                <option value="12" <?= ($initialState['admin']['antimalware']['metrics']['scan_frequency'] ?? '6') === '12' ? 'selected' : '' ?>>Every 12 Hours</option>
+                <option value="24" <?= ($initialState['admin']['antimalware']['metrics']['scan_frequency'] ?? '6') === '24' ? 'selected' : '' ?>>Every 24 Hours (Daily)</option>
+                <option value="0" <?= ($initialState['admin']['antimalware']['metrics']['scan_frequency'] ?? '6') === '0' ? 'selected' : '' ?>>Disabled (Manual Only)</option>
+              </select>
+              <button id="bp-am-save-freq-btn" type="button" class="bp-btn bp-btn-primary bp-btn-sm">Save Schedule</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quarantined Threat Findings Table -->
+        <div class="bp-card bp-mb-4">
+          <div class="bp-row-between bp-mb-3">
+            <div>
+              <h3 style="margin:0;font-size:15.5px;">Forensic Threat Findings &amp; Quarantined Files</h3>
+              <div class="bp-subtle" style="font-size:12px;">Files flagged by deep byte signatures and isolated immediately</div>
+            </div>
+          </div>
+          <div class="bp-table-wrap">
+            <table class="bp-table">
+              <thead><tr><th>Threat ID</th><th>File Name &amp; Signature</th><th>Merchant Account</th><th>Threat Level</th><th>Status</th><th>Quarantine Path</th><th>Date</th></tr></thead>
+              <tbody id="bp-am-findings-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Scan History Table -->
+        <div class="bp-card">
+          <div class="bp-row-between bp-mb-3">
+            <div>
+              <h3 style="margin:0;font-size:15.5px;">Automated &amp; Manual Scan History</h3>
+              <div class="bp-subtle" style="font-size:12px;">Audit trail of executed system scans</div>
+            </div>
+          </div>
+          <div class="bp-table-wrap">
+            <table class="bp-table">
+              <thead><tr><th>Scan ID</th><th>Type</th><th>Started</th><th>Completed</th><th>Files</th><th>Threats</th><th>Status</th><th>Summary</th></tr></thead>
+              <tbody id="bp-am-scans-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <!-- 10. ADMIN: COUNTRY FIREWALL -->
       <section data-spa-panel="admin_countries" class="bp-hidden">
         <?= Guide::render('admin_countries') ?>
@@ -1610,16 +1800,15 @@ print(res["checkout_url"])</code></pre>
           <div class="bp-grid-2 bp-mb-3">
             <div class="bp-field">
               <label class="bp-label">Custody Rail Fee (%)</label>
-              <input type="number" step="0.01" min="0" max="15" name="custody_fee_percent" class="bp-input" value="<?= bp_e($admSettings['custody_fee_percent'] ?? '1.00') ?>" placeholder="e.g. 1.00">
-              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Separate fee for processed custody checkouts (default 1.00%).</div>
+              <input type="number" step="0.01" min="0" max="15" name="custody_fee_percent" class="bp-input" value="<?= bp_e($admSettings['custody_fee_percent'] ?? '0.50') ?>" placeholder="e.g. 0.50">
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Separate fee for processed custody checkouts. Since NOWPayments charges its own transaction fee, BLOCKPAYNE charges a low <?= bp_e($admSettings['custody_fee_percent'] ?? '0.50') ?>% token fee.</div>
             </div>
             <div class="bp-field">
               <label class="bp-label">Custody Fee Collection Mode</label>
               <select name="custody_fee_mode" class="bp-select">
                 <option value="prefund" <?= ($admSettings['custody_fee_mode'] ?? 'prefund') === 'prefund' ? 'selected' : '' ?>>Debit from Merchant Prefund Wallet (Standard)</option>
-                <option value="markup" <?= ($admSettings['custody_fee_mode'] ?? 'prefund') === 'markup' ? 'selected' : '' ?>>Charge Separately as Markup (Zero Prefund Debit)</option>
               </select>
-              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Markup mode avoids debiting merchant prefund credits, embedding custody costs in quote.</div>
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Billed directly from the merchant's USD prefund wallet balance upon confirmation to guarantee platform revenue. Currency conversion rate markup applies separately to prefund deposits and top-ups.</div>
             </div>
           </div>
           <div class="bp-grid-2">
@@ -1688,6 +1877,32 @@ print(res["checkout_url"])</code></pre>
           </div>
 
           <hr style="border:none;border-top:1px solid var(--bp-border);margin:16px 0;">
+          <h3 style="margin:0 0 6px;font-size:15.5px;">Prefund Deposit Limits &amp; Fee Handling</h3>
+          <p class="bp-subtle" style="font-size:12px;margin:0 0 12px;">
+            Set global minimum and maximum allowed deposit thresholds for merchant prefund wallet top-ups, and configure how PayHub payment gateway fees are processed.
+          </p>
+          <div class="bp-grid-3 bp-mb-3">
+            <div class="bp-field">
+              <label class="bp-label">Minimum Deposit (USD)</label>
+              <input type="number" step="0.50" min="0.10" name="min_prefund_deposit_usd" class="bp-input" value="<?= bp_e($admSettings['min_prefund_deposit_usd'] ?? '1.00') ?>" required>
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Smallest allowed deposit (e.g. $1.00). Applies to PayHub and Crypto top-ups.</div>
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">Maximum Deposit (USD)</label>
+              <input type="number" step="10.00" min="1.00" name="max_prefund_deposit_usd" class="bp-input" value="<?= bp_e($admSettings['max_prefund_deposit_usd'] ?? '10000.00') ?>" required>
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Largest single deposit cap (e.g. $10,000.00). Protects against out-of-band exposure.</div>
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">PayHub Gateway Fee Handling</label>
+              <select name="payhub_fee_bearer" class="bp-select">
+                <option value="merchant" <?= ($admSettings['payhub_fee_bearer'] ?? 'merchant') === 'merchant' ? 'selected' : '' ?>>Merchant pays PayHub fee (added to deposit checkout; credits full USD)</option>
+                <option value="platform" <?= ($admSettings['payhub_fee_bearer'] ?? 'merchant') === 'platform' ? 'selected' : '' ?>>Platform absorbs PayHub fee (bills only base NGN)</option>
+              </select>
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Automatically calculated from PayHub's fee API / published rates.</div>
+            </div>
+          </div>
+
+          <hr style="border:none;border-top:1px solid var(--bp-border);margin:16px 0;">
           <h3 style="margin:0 0 12px;font-size:15.5px;">Live Payhub Fiat Top-Up Integration</h3>
           <p class="bp-subtle" style="font-size:12px;margin:-6px 0 12px;">
             Default endpoint: <code class="bp-mono">https://merchant.payhub.com.ng</code>. Enter your live Payhub API credentials below.
@@ -1736,15 +1951,20 @@ print(res["checkout_url"])</code></pre>
           </div>
 
           <hr style="border:none;border-top:1px solid var(--bp-border);margin:16px 0;">
-          <h3 style="margin:0 0 12px;font-size:15.5px;">Live Blockchain RPC / Explorer Endpoints &amp; Alerts</h3>
+          <h3 style="margin:0 0 6px;font-size:15.5px;">Live Blockchain RPC / Explorer Endpoints &amp; Alerts</h3>
+          <p class="bp-subtle" style="font-size:12px;margin:0 0 12px;">
+            Pre-configured and active by default out of the box. You do not need to paste or configure anything manually unless you prefer to connect your own private node.
+          </p>
           <div class="bp-grid-2">
             <div class="bp-field">
               <label class="bp-label">BTC Esplora / Mempool API</label>
-              <input type="url" name="btc_rpc_or_api_url" class="bp-input bp-mono" value="" placeholder="Saved privately · default: https://mempool.space/api">
+              <input type="url" name="btc_rpc_or_api_url" class="bp-input bp-mono" value="" placeholder="Default active: https://mempool.space/api">
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Active default: <code class="bp-mono">https://mempool.space/api</code> (with automatic Blockstream Esplora failover). Leave blank to keep default.</div>
             </div>
             <div class="bp-field">
               <label class="bp-label">Ethereum JSON-RPC URL</label>
-              <input type="url" name="eth_rpc_url" class="bp-input bp-mono" value="" placeholder="Saved privately · default: https://cloudflare-eth.com">
+              <input type="url" name="eth_rpc_url" class="bp-input bp-mono" value="" placeholder="Default active: https://cloudflare-eth.com">
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Active default: <code class="bp-mono">https://cloudflare-eth.com</code>. Leave blank to keep default, or enter custom RPC (Infura, Alchemy, etc.).</div>
             </div>
             <div class="bp-field">
               <label class="bp-label">Sender Email (Mail From)</label>
@@ -2010,7 +2230,13 @@ print(res["checkout_url"])</code></pre>
       </div>
 
       <div class="bp-field">
-        <label class="bp-label">Account Extended Public Key (<code class="bp-mono">zpub</code>/<code class="bp-mono">xpub</code>) or Receiving Address</label>
+        <div class="bp-row-between bp-mb-1">
+          <label class="bp-label" style="margin:0;">Account Extended Public Key (<code class="bp-mono">zpub</code>/<code class="bp-mono">xpub</code>) or Receiving Address</label>
+          <div class="bp-flex-gap">
+            <button type="button" class="bp-btn bp-btn-ghost bp-btn-xs" data-open-modal="bp-modal-wallets-guide" style="font-size:11px;padding:2px 6px;color:var(--bp-accent);text-decoration:underline;">Follow Full Guide</button>
+            <a href="/docs/how-to-get-xpub-zpub" download="HOW_TO_GET_XPUB_ZPUB.md" style="font-size:11.5px;color:#c27848;text-decoration:underline;" title="Download step-by-step export guide for Exodus, Sparrow, BlueWallet, Ledger, Electrum">Where do I get my xPub/zPub?</a>
+          </div>
+        </div>
         <textarea id="bp-wallet-xpub-input" name="xpub_key" rows="3" class="bp-textarea bp-mono" style="font-size:12.5px;" placeholder="Paste a coin-specific public account key OR matching receiving address (bc1q..., ltc1q..., 0x..., T...)" required></textarea>
         <p class="bp-subtle" style="font-size:12px;margin:6px 0 0;">Public keys derive m/0/index. Preview and compare them in your wallet before saving. A direct/static address needs manual invoice review unless a provider creates a verified unique forwarding address. Never paste a seed or private key.</p>
       </div>
@@ -2022,6 +2248,40 @@ print(res["checkout_url"])</code></pre>
         <button type="submit" class="bp-btn bp-btn-primary">Save Live Wallet</button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- MODAL: Follow Full Guide (Non-Custodial xPub / zPub Tutorial Popup) -->
+<div id="bp-modal-wallets-guide" class="bp-backdrop bp-hidden">
+  <div class="bp-modal" style="max-width:880px;max-height:90vh;overflow-y:auto;padding:22px;">
+    <div class="bp-row-between bp-mb-3" style="border-bottom:1px solid var(--bp-border);padding-bottom:12px;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div style="width:38px;height:38px;border-radius:10px;background:rgba(16,185,129,0.12);color:var(--bp-accent);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+          <?= Icons::svg('wallet', 20) ?>
+        </div>
+        <div>
+          <h3 style="margin:0;font-size:18px;">Non-Custodial Wallet Setup &middot; Full Guide</h3>
+          <div class="bp-muted" style="font-size:12.5px;">Step-by-step instructions for exporting and connecting your watch-only master keys</div>
+        </div>
+      </div>
+      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal aria-label="Close">
+        <?= Icons::svg('close', 17) ?>
+      </button>
+    </div>
+
+    <?= Guide::render('wallets') ?>
+
+    <div class="bp-row-between bp-mt-4" style="border-top:1px solid var(--bp-border);padding-top:14px;">
+      <a href="/docs/how-to-get-xpub-zpub" download="HOW_TO_GET_XPUB_ZPUB.md" class="bp-btn bp-btn-ghost bp-btn-sm" style="border:1px solid var(--bp-border);">
+        <?= Icons::svg('download', 14) ?><span>Download Reference Guide (.md)</span>
+      </a>
+      <div class="bp-flex-gap">
+        <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal>Close</button>
+        <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-close-modal data-open-modal="bp-modal-add-wallet">
+          <?= Icons::svg('plus', 14) ?><span>+ Connect Wallet Now</span>
+        </button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -2226,6 +2486,30 @@ print(res["checkout_url"])</code></pre>
   </div>
 </div>
 
+<!-- MODAL: KYC Document & Selfie Lightbox Preview -->
+<div id="bp-modal-kyc-lightbox" class="bp-backdrop bp-hidden">
+  <div class="bp-modal" style="padding:22px;max-width:820px;width:95%;">
+    <div class="bp-row-between bp-mb-3">
+      <div>
+        <h3 id="bp-kyc-lightbox-title" style="margin:0;font-size:17.5px;">Document Inspection Preview</h3>
+        <div id="bp-kyc-lightbox-sub" class="bp-subtle" style="font-size:12px;">Authenticated Decrypted KYC Preview</div>
+      </div>
+      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal>&times;</button>
+    </div>
+    <div id="bp-kyc-lightbox-body" style="background:#020617;border:1px solid var(--bp-border);border-radius:12px;min-height:360px;max-height:70vh;display:flex;align-items:center;justify-content:center;overflow:hidden;margin-bottom:16px;">
+      <img id="bp-kyc-lightbox-img" src="" alt="KYC Document Preview" style="max-width:100%;max-height:68vh;object-fit:contain;border-radius:8px;">
+      <iframe id="bp-kyc-lightbox-frame" src="" class="bp-hidden" style="width:100%;height:68vh;border:none;border-radius:8px;background:#fff;"></iframe>
+    </div>
+    <div class="bp-row-between">
+      <span class="bp-badge bp-badge-success" style="font-size:11px;">Encrypted At Rest · Verified Admin Access</span>
+      <div class="bp-flex-gap">
+        <a id="bp-kyc-lightbox-download" href="#" class="bp-btn bp-btn-secondary bp-btn-sm" download>Download Original File</a>
+        <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-close-modal>Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- MODAL: Command Palette (Ctrl+K) -->
 <div id="bp-cmd-palette" class="bp-backdrop bp-hidden">
   <div class="bp-modal">
@@ -2237,6 +2521,7 @@ print(res["checkout_url"])</code></pre>
   </div>
 </div>
 
+<script src="<?= bp_e(rtrim(\App\Support\Settings::get('payhub_base_url', 'https://merchant.payhub.com.ng'), '/') . '/inline.js') ?>" async></script>
 <script>
   window.BP_SPA_STATE = <?= json_encode($initialState, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 </script>

@@ -1687,12 +1687,100 @@ body.bp-theme-light [style*="#020617"] {
   line-height: 1.45;
 }
 
-.bp-section-guide.collapsed .bp-guide-steps-grid {
-  display: none;
+.bp-section-guide.collapsed .bp-guide-steps-grid,
+.bp-section-guide.collapsed .bp-guide-extra {
+  display: none !important;
 }
 
 .bp-section-guide.collapsed .bp-guide-chevron {
   transform: rotate(180deg);
+}
+
+.bp-guide-extra {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--bp-border);
+}
+
+.bp-guide-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.bp-guide-btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bp-guide-video-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  padding: 5px 11px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.15s ease;
+}
+
+.bp-guide-video-btn:hover {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #f87171;
+}
+
+.bp-guide-doc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bp-bg);
+  color: var(--bp-text);
+  border: 1px solid var(--bp-border);
+  padding: 5px 11px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.15s ease;
+}
+
+.bp-guide-doc-btn:hover {
+  border-color: var(--bp-accent);
+  color: var(--bp-accent);
+}
+
+.bp-wallet-instructions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.bp-wallet-instr-card {
+  background: var(--bp-bg);
+  border: 1px solid var(--bp-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+}
+
+.bp-wallet-instr-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-weight: 700;
+  color: var(--bp-text);
 }
 
 /* ─────────────────────────── Cinematic Thunder & Lightning Preloader ─────────────────────────── */

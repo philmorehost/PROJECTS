@@ -57,6 +57,11 @@ $stmt = $db->prepare("SELECT COUNT(*) as daily_count FROM payouts WHERE user_id 
 $stmt->execute([$user['id'], $cutoff24h]);
 $daily_count = (int)$stmt->fetch()['daily_count'];
 
+// T+1 settlement for manual merchants: today's collections only available tomorrow 10:00 WAT (same as automated)
+$manualAvailable = function_exists('payhub_get_manual_available_balance') ? payhub_get_manual_available_balance((int)$user['id'], (bool)$user['is_test_mode']) : (float)$user['wallet_balance'];
+$manualUnsettled = max(0.0, (float)$user['wallet_balance'] - $manualAvailable);
+$settlementCutoffStr = function_exists('payhub_settlement_cutoff_timestamp') ? date('Y-m-d H:i:s', payhub_settlement_cutoff_timestamp()) : '';
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     if (!verify_csrf_token($_POST['csrf_token'] ?? '')) {
         $error_msg = "Invalid security token.";
@@ -174,6 +179,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                                 }
                                 if ((float)$lockedMerchant['wallet_balance'] < $total_deduction) {
                                     throw new RuntimeException("Insufficient balance. You need " . formatCurrency($total_deduction) . " (Amount + Fees) but your balance is " . formatCurrency((float)$lockedMerchant['wallet_balance']));
+                                }
+                                // T+1 enforcement for manual merchants
+                                if (($lockedMerchant['payout_method'] ?? 'manual') === 'manual' && function_exists('payhub_get_manual_available_balance')) {
+                                    $availableNow = payhub_get_manual_available_balance((int)$user['id'], (bool)$lockedMerchant['is_test_mode']);
+                                    if ($availableNow < $total_deduction) {
+                                        $unsettledNow = max(0.0, (float)$lockedMerchant['wallet_balance'] - $availableNow);
+                                        throw new RuntimeException("Insufficient settled balance. Available for withdrawal is " . formatCurrency($availableNow) . " (T+1 settlement at 10:00 Africa/Lagos). Today's collections of " . formatCurrency($unsettledNow) . " will be available tomorrow. Total wallet: " . formatCurrency((float)$lockedMerchant['wallet_balance']));
+                                    }
                                 }
 
                                 $reference = 'PO_' . bin2hex(random_bytes(8));
@@ -310,8 +323,13 @@ include '../includes/dashboard-head.php';
                     <div class="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm <?php echo (!$payoutServiceEnabled) || (!$manualPayoutGlobalEnabled && !$user['has_payout_consent']) || $user['is_test_mode'] ? 'opacity-50 pointer-events-none grayscale' : ''; ?>">
                         <h3 class="text-xl font-bold text-slate-900 mb-6">Withdraw Funds</h3>
                         <div class="mb-8 p-6 bg-indigo-50 rounded-3xl border border-indigo-100">
-                            <p class="text-xs text-indigo-600 uppercase font-bold mb-1 tracking-widest">Available Balance</p>
-                            <p class="text-3xl font-bold text-indigo-700 tracking-tight"><?php echo formatCurrency($user['wallet_balance']); ?></p>
+                            <p class="text-xs text-indigo-600 uppercase font-bold mb-1 tracking-widest"><?php echo ($user['payout_method'] ?? 'manual') === 'manual' ? 'Available for Withdrawal (T+1)' : 'Available Balance'; ?></p>
+                            <p class="text-3xl font-bold text-indigo-700 tracking-tight"><?php echo formatCurrency($user['payout_method'] === 'manual' ? $manualAvailable : $user['wallet_balance']); ?></p>
+                            <?php if (($user['payout_method'] ?? 'manual') === 'manual' && $manualUnsettled > 0.01): ?>
+                                <p class="text-[11px] text-indigo-600 mt-2 leading-relaxed">Includes T+1 settlement: <strong><?php echo formatCurrency($manualUnsettled); ?></strong> received since <?php echo htmlspecialchars($settlementCutoffStr, ENT_QUOTES, 'UTF-8'); ?> will be available tomorrow 10:00 WAT. Total wallet: <?php echo formatCurrency($user['wallet_balance']); ?></p>
+                            <?php elseif (($user['payout_method'] ?? 'manual') === 'manual'): ?>
+                                <p class="text-[11px] text-slate-500 mt-2">Settlement at 10:00 Africa/Lagos — today's sales available tomorrow.</p>
+                            <?php endif; ?>
                         </div>
 
                         <div class="mb-8 p-6 bg-slate-50 rounded-3xl border border-slate-100">

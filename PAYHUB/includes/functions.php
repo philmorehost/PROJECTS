@@ -1631,6 +1631,46 @@ function calculate_payout_fees($amount): array {
     return ['total' => $total];
 }
 
+/**
+ * T+1 Settlement: manual merchants can only withdraw funds settled before the last 10:00 Africa/Lagos run.
+ * Payments received today are only available next day at 10:00 WAT, same time automated payouts run.
+ */
+function payhub_settlement_cutoff_timestamp(?int $nowTs = null): int {
+    $tz = new DateTimeZone('Africa/Lagos');
+    $now = $nowTs !== null ? (new DateTime('@' . $nowTs))->setTimezone($tz) : new DateTime('now', $tz);
+    $today10 = new DateTime($now->format('Y-m-d') . ' 10:00:00', $tz);
+    if ($now >= $today10) {
+        return $today10->getTimestamp();
+    }
+    $yesterday10 = clone $today10;
+    $yesterday10->modify('-1 day');
+    return $yesterday10->getTimestamp();
+}
+function payhub_get_manual_available_balance(int $userId, bool $is_test = false, ?int $nowTs = null): float {
+    $db = Database::connect();
+    $stmt = $db->prepare("SELECT wallet_balance, payout_method FROM users WHERE id = ? LIMIT 1");
+    $stmt->execute([$userId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row) return 0.0;
+    $wallet = (float)($row['wallet_balance'] ?? 0);
+    if (($row['payout_method'] ?? 'manual') === 'automated') {
+        return $wallet;
+    }
+    $cutoffTs = payhub_settlement_cutoff_timestamp($nowTs);
+    $cutoffStr = date('Y-m-d H:i:s', $cutoffTs);
+    $stmt = $db->prepare("SELECT COALESCE(SUM(settled_amount),0) FROM transactions WHERE user_id = ? AND status = 'success' AND is_test = ? AND created_at >= ?");
+    $stmt->execute([$userId, $is_test ? 1 : 0, $cutoffStr]);
+    $unsettled = (float)$stmt->fetchColumn();
+    $available = $wallet - $unsettled;
+    return max(0.0, round($available, 2));
+}
+function payhub_get_available_balance_for_merchant(array $merchant): float {
+    $uid = (int)($merchant['id'] ?? 0);
+    if ($uid <= 0) return 0.0;
+    $isTest = !empty($merchant['is_test_mode']);
+    return payhub_get_manual_available_balance($uid, $isTest);
+}
+
 /* =============================================================================
  * PAYMENT AMOUNT INTEGRITY
  * =============================================================================

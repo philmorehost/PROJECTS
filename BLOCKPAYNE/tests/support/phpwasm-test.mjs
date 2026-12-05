@@ -19,7 +19,7 @@ async function walk(dir, out = []) {
     if (SKIP.has(entry.name)) continue;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) await walk(full, out);
-    else if (/\.(php|sql|css|js|svg|json|webmanifest|png|jpg|jpeg|webp)$/.test(entry.name) || entry.name === 'artisan') out.push(full);
+    else if (/\.(php|sql|css|js|svg|json|webmanifest|png|jpg|jpeg|webp|md)$/.test(entry.name) || entry.name === 'artisan') out.push(full);
   }
   return out;
 }
