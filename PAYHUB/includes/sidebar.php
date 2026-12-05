@@ -59,6 +59,13 @@ $role = $_SESSION['role'] ?? 'merchant';
                     <span class="ml-auto text-[8px] font-bold bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-md">TEST</span>
                 <?php endif; ?>
             </a>
+            <a href="<?php echo BASE_URL; ?>admin/transaction-history.php" class="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'transaction-history.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
+                <i data-lucide="history" class="w-5 h-5"></i>
+                Transaction History
+                <?php if (admin_reporting_is_test()): ?>
+                    <span class="ml-auto text-[8px] font-bold bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-md">TEST</span>
+                <?php endif; ?>
+            </a>
             <a href="<?php echo BASE_URL; ?>admin/merchants.php" class="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'merchants.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
                 <i data-lucide="users" class="w-5 h-5"></i>
                 Merchants
@@ -165,6 +172,13 @@ $role = $_SESSION['role'] ?? 'merchant';
                 <div class="flex items-center gap-3">
                     <i data-lucide="arrow-up-right" class="w-5 h-5"></i>
                     Transactions
+                </div>
+                <?php if (!$is_verified): ?><i data-lucide="lock" class="w-4 h-4 text-slate-400"></i><?php endif; ?>
+            </a>
+            <a href="<?php echo BASE_URL; ?>merchant/transaction-history.php" class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'transaction-history.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
+                <div class="flex items-center gap-3">
+                    <i data-lucide="history" class="w-5 h-5"></i>
+                    Transaction History
                 </div>
                 <?php if (!$is_verified): ?><i data-lucide="lock" class="w-4 h-4 text-slate-400"></i><?php endif; ?>
             </a>

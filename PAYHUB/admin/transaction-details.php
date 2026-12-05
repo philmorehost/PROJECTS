@@ -11,7 +11,7 @@ try {
     $stmt = $db->prepare("SELECT t.*, COALESCE(NULLIF(u.business_name, ''), CONCAT('Merchant #', t.user_id), 'Unknown merchant') AS business_name,
         u.email AS merchant_email
         FROM transactions t LEFT JOIN users u ON u.id = t.user_id WHERE t.id = ? AND t.is_test = ? LIMIT 1");
-    $stmt->execute([$id, admin_reporting_is_test()]);
+    $stmt->execute([$id, (int)admin_reporting_is_test()]);
     $transaction = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$transaction) { http_response_code(404); echo json_encode(['error' => 'Transaction not found in the selected report mode']); exit; }
     unset($transaction['checkout_token']);

@@ -10,7 +10,7 @@ $user = getAuthUser();
 requireCompliance();
 $db = Database::connect();
 try {
-    $stmt = $db->prepare('SELECT * FROM transactions WHERE id = ? AND user_id = ? AND is_test = ? LIMIT 1');
+    $stmt = $db->prepare('SELECT t.*, u.business_name FROM transactions t LEFT JOIN users u ON u.id = t.user_id WHERE t.id = ? AND t.user_id = ? AND t.is_test = ? LIMIT 1');
     $stmt->execute([$id, $user['id'], (int)$user['is_test_mode']]);
     $transaction = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$transaction) { http_response_code(404); echo json_encode(['error' => 'Transaction not found']); exit; }

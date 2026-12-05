@@ -32,15 +32,27 @@ try {
         SUM(CASE WHEN t.status = 'pending' THEN 1 ELSE 0 END) AS pending,
         SUM(CASE WHEN t.status = 'failed' THEN 1 ELSE 0 END) AS failed,
         SUM(CASE WHEN t.status = 'refunded' THEN 1 ELSE 0 END) AS refunded,
-        COALESCE(SUM(CASE WHEN t.status = 'success' THEN t.amount ELSE 0 END), 0) AS volume
+        COALESCE(SUM(CASE WHEN t.status = 'success' THEN t.amount ELSE 0 END), 0) AS volume,
+        COALESCE(SUM(CASE WHEN t.status = 'success' THEN t.fee_amount ELSE 0 END), 0) AS fees,
+        COALESCE(SUM(CASE WHEN t.status = 'success' THEN t.settled_amount ELSE 0 END), 0) AS settled
         FROM transactions t LEFT JOIN users u ON u.id = t.user_id$summaryWhere");
     $summaryStmt->execute($summaryParams);
     $summary = $summaryStmt->fetch(PDO::FETCH_ASSOC) ?: [];
     echo json_encode([
         'status' => true, 'data' => $rows,
-        'summary' => ['total' => (int)($summary['total'] ?? 0), 'successful' => (int)($summary['successful'] ?? 0), 'pending' => (int)($summary['pending'] ?? 0), 'failed' => (int)($summary['failed'] ?? 0), 'refunded' => (int)($summary['refunded'] ?? 0), 'volume' => (float)($summary['volume'] ?? 0)],
+        'summary' => [
+            'total' => (int)($summary['total'] ?? 0),
+            'successful' => (int)($summary['successful'] ?? 0),
+            'pending' => (int)($summary['pending'] ?? 0),
+            'failed' => (int)($summary['failed'] ?? 0),
+            'refunded' => (int)($summary['refunded'] ?? 0),
+            'volume' => (float)($summary['volume'] ?? 0),
+            'fees' => (float)($summary['fees'] ?? 0),
+            'settled' => (float)($summary['settled'] ?? 0),
+        ],
         'pagination' => ['total' => $total, 'per_page' => $limit, 'current_page' => (int)floor($offset / $limit) + 1, 'total_pages' => max(1, (int)ceil($total / $limit)), 'from' => $total ? $offset + 1 : 0, 'to' => min($offset + count($rows), $total)],
-        'mode' => (int)$user['is_test_mode'] ? 'test' : 'live'
+        'mode' => (int)$user['is_test_mode'] ? 'test' : 'live',
+        'wallet_balance' => (float)($user['wallet_balance'] ?? 0),
     ], JSON_INVALID_UTF8_SUBSTITUTE);
 } catch (Throwable $e) {
     error_log('[PayHub] Merchant transaction report error: ' . $e->getMessage());
