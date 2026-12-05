@@ -268,6 +268,7 @@ ob_start();
               <li>Direct on-chain confirmation &amp; blockchain explorer proof</li>
               <li>Supports BTC SegWit, LTC, BCH, ETH, USDT (TRC20 &amp; ERC20)</li>
               <li>Zero payout delays &mdash; funds settle straight into your wallet</li>
+              <li><?= bp_e($feePct) ?>% transparent platform fee (debited from USD prefund balance)</li>
             </ul>
           </div>
           <a href="<?= bp_e(bp_url('api-docs#wallet-setup')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm" style="color:#b45309;border-color:rgba(194,120,72,0.3);">

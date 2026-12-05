@@ -359,9 +359,14 @@ ob_start();
           <h1 style="margin:0;font-size:21px;">Non-Custodial Wallets</h1>
           <div class="bp-muted" style="font-size:13.5px;">Receive through a derived address, direct wallet address, or configured forwarding provider. Private keys never touch this server.</div>
         </div>
-        <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-add-wallet">
-          <?= Icons::svg('plus', 15) ?><span>Connect Wallet</span>
-        </button>
+        <div class="bp-flex-gap">
+          <a href="/docs/how-to-get-xpub-zpub" download="HOW_TO_GET_XPUB_ZPUB.md" class="bp-btn bp-btn-ghost bp-btn-sm" style="border:1px solid var(--bp-border);" title="Download the reference guide for obtaining your xPub or zPub keys">
+            <?= Icons::svg('download', 14) ?><span>xPub / zPub Guide (.md)</span>
+          </a>
+          <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-add-wallet">
+            <?= Icons::svg('plus', 15) ?><span>Connect Wallet</span>
+          </button>
+        </div>
       </div>
       <div class="bp-card-compact bp-mb-4" role="note" style="border-color:rgba(56,189,248,0.35);">
         <strong style="font-size:13.5px;">Verify the destination before sharing an invoice.</strong>
@@ -1722,7 +1727,7 @@ print(res["checkout_url"])</code></pre>
             <div class="bp-field">
               <label class="bp-label">Custody Rail Fee (%)</label>
               <input type="number" step="0.01" min="0" max="15" name="custody_fee_percent" class="bp-input" value="<?= bp_e($admSettings['custody_fee_percent'] ?? '0.50') ?>" placeholder="e.g. 0.50">
-              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Separate fee for processed custody checkouts (default 0.50%). Since NOWPayments charges its own transaction fee, BLOCKPAYNE charges a low 0.50% token fee.</div>
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Separate fee for processed custody checkouts. Since NOWPayments charges its own transaction fee, BLOCKPAYNE charges a low <?= bp_e($admSettings['custody_fee_percent'] ?? '0.50') ?>% token fee.</div>
             </div>
             <div class="bp-field">
               <label class="bp-label">Custody Fee Collection Mode</label>
@@ -2151,7 +2156,10 @@ print(res["checkout_url"])</code></pre>
       </div>
 
       <div class="bp-field">
-        <label class="bp-label">Account Extended Public Key (<code class="bp-mono">zpub</code>/<code class="bp-mono">xpub</code>) or Receiving Address</label>
+        <div class="bp-row-between bp-mb-1">
+          <label class="bp-label" style="margin:0;">Account Extended Public Key (<code class="bp-mono">zpub</code>/<code class="bp-mono">xpub</code>) or Receiving Address</label>
+          <a href="/docs/how-to-get-xpub-zpub" download="HOW_TO_GET_XPUB_ZPUB.md" style="font-size:11.5px;color:#c27848;text-decoration:underline;" title="Download step-by-step export guide for Exodus, Sparrow, BlueWallet, Ledger, Electrum">Where do I get my xPub/zPub?</a>
+        </div>
         <textarea id="bp-wallet-xpub-input" name="xpub_key" rows="3" class="bp-textarea bp-mono" style="font-size:12.5px;" placeholder="Paste a coin-specific public account key OR matching receiving address (bc1q..., ltc1q..., 0x..., T...)" required></textarea>
         <p class="bp-subtle" style="font-size:12px;margin:6px 0 0;">Public keys derive m/0/index. Preview and compare them in your wallet before saving. A direct/static address needs manual invoice review unless a provider creates a verified unique forwarding address. Never paste a seed or private key.</p>
       </div>
