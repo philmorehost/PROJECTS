@@ -8,6 +8,10 @@ RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteRule ^initialize$ initialize.php [L,QSA]
 
+# Redirect /api/transaction/fee to /api/transaction/fee.php
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^fee$ fee.php [L,QSA]
+
 # Redirect /api/transaction/verify/:ref to /api/transaction/verify.php?reference=:ref
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteRule ^verify/([^/]+)$ verify.php?reference=$1 [L,QSA]
