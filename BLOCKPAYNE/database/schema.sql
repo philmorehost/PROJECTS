@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS `users` (
   `parent_cut_percent` DECIMAL(5,2) DEFAULT 0.00,
   `parent_cut_mode` VARCHAR(30) DEFAULT 'balance_credit',
   `deletion_requested_at` TIMESTAMP NULL,
+  `malware_strikes` INT DEFAULT 0,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -355,4 +356,36 @@ CREATE TABLE IF NOT EXISTS `security_toggle_requests` (
   INDEX `idx_sec_toggle_token` (`token`),
   FOREIGN KEY (`admin_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Antivirus & Anti-Malware Forensic Scan Runs
+CREATE TABLE IF NOT EXISTS `antimalware_scans` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `scan_type` VARCHAR(30) NOT NULL DEFAULT 'scheduled',
+  `files_scanned` INT NOT NULL DEFAULT 0,
+  `threats_found` INT NOT NULL DEFAULT 0,
+  `quarantined_files` INT NOT NULL DEFAULT 0,
+  `started_at` TIMESTAMP NULL,
+  `completed_at` TIMESTAMP NULL,
+  `status` VARCHAR(20) NOT NULL DEFAULT 'completed',
+  `report_summary` TEXT NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Antivirus & Anti-Malware Forensic Threat Findings & Quarantines
+CREATE TABLE IF NOT EXISTS `antimalware_findings` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `scan_id` BIGINT NULL,
+  `user_id` BIGINT NULL,
+  `filename` VARCHAR(255) NOT NULL,
+  `filepath` VARCHAR(500) NULL,
+  `signature` VARCHAR(100) NOT NULL,
+  `threat_level` VARCHAR(20) NOT NULL DEFAULT 'critical',
+  `sha256` VARCHAR(64) NOT NULL,
+  `status` VARCHAR(20) NOT NULL DEFAULT 'quarantined',
+  `quarantine_path` VARCHAR(500) NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_am_user` (`user_id`),
+  INDEX `idx_am_sha` (`sha256`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 

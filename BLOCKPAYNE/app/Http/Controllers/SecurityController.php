@@ -187,6 +187,8 @@ final class SecurityController
             // Processed provider rail: global new-invoice switch, account model and pilot list.
             'direct_new_invoices', 'nowpayments_new_invoices', 'provider_account_model',
             'provider_pilot_allowlist', 'custody_fee_percent', 'custody_fee_mode', 'usd_ngn_auto', 'usd_ngn_mode',
+            // Antivirus & Anti-Malware
+            'antimalware_enabled', 'antimalware_scan_interval_hours', 'antimalware_auto_quarantine',
         ];
 
         $toSave = [];

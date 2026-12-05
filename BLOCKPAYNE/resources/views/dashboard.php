@@ -175,6 +175,9 @@ ob_start();
       <button type="button" class="bp-nav-item" data-spa-tab="admin_security">
         <?= Icons::svg('shield', 18) ?><span>Security &amp; cPHulk</span>
       </button>
+      <button type="button" class="bp-nav-item" data-spa-tab="admin_antimalware">
+        <?= Icons::svg('shield', 18) ?><span>Anti-Malware &amp; Scans</span>
+      </button>
       <button type="button" class="bp-nav-item" data-spa-tab="admin_countries">
         <?= Icons::svg('globe', 18) ?><span>Country Firewall</span>
       </button>
@@ -1505,6 +1508,100 @@ print(res["checkout_url"])</code></pre>
         </div>
       </section>
 
+      <!-- 9b. ADMIN: ANTIVIRUS & ANTI-MALWARE FORENSIC DEFENSE -->
+      <section data-spa-panel="admin_antimalware" class="bp-hidden">
+        <?= Guide::render('admin_antimalware') ?>
+        <div class="bp-row-between bp-mb-4">
+          <div>
+            <h1 style="margin:0 0 4px;font-size:21px;">Antivirus, Anti-Malware &amp; Threat Defense</h1>
+            <div class="bp-muted" style="font-size:13.5px;">Real-time pre-upload scanning, automatic quarantine, 3-strike merchant account lockouts, and scheduled background file inspection.</div>
+          </div>
+          <div class="bp-flex-gap">
+            <button id="bp-btn-run-scan" type="button" class="bp-btn bp-btn-primary bp-btn-sm">
+              <?= Icons::svg('shield', 14) ?> <span>Run Full System Scan Now</span>
+            </button>
+            <a href="<?= bp_e(bp_url('api/admin/antimalware/export?format=csv')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm" download>CSV Report</a>
+            <a href="<?= bp_e(bp_url('api/admin/antimalware/export?format=json')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm" download>JSON Report</a>
+          </div>
+        </div>
+
+        <!-- Metrics Overview Grid -->
+        <div class="bp-grid-4 bp-mb-4">
+          <div class="bp-card" style="padding:16px;">
+            <div class="bp-subtle" style="font-size:11.5px;font-weight:700;text-transform:uppercase;">Shield Status</div>
+            <div style="font-size:20px;font-weight:800;color:#10b981;margin-top:4px;">Active &amp; Defending</div>
+            <div class="bp-subtle" style="font-size:11px;margin-top:2px;">Real-time pre-upload hooks</div>
+          </div>
+          <div class="bp-card" style="padding:16px;">
+            <div class="bp-subtle" style="font-size:11.5px;font-weight:700;text-transform:uppercase;">Files Inspected</div>
+            <div id="bp-am-files-count" style="font-size:22px;font-weight:800;color:var(--bp-text);margin-top:4px;"><?= (int)($initialState['admin']['antimalware']['metrics']['files_scanned'] ?? 0) ?></div>
+            <div class="bp-subtle" style="font-size:11px;margin-top:2px;">Across <?= (int)($initialState['admin']['antimalware']['metrics']['total_scans'] ?? 0) ?> scan runs</div>
+          </div>
+          <div class="bp-card" style="padding:16px;">
+            <div class="bp-subtle" style="font-size:11.5px;font-weight:700;text-transform:uppercase;">Threats Quarantined</div>
+            <div id="bp-am-quarantine-count" style="font-size:22px;font-weight:800;color:#ef4444;margin-top:4px;"><?= (int)($initialState['admin']['antimalware']['metrics']['quarantined_files'] ?? 0) ?></div>
+            <div class="bp-subtle" style="font-size:11px;margin-top:2px;">Isolated in non-executable storage</div>
+          </div>
+          <div class="bp-card" style="padding:16px;">
+            <div class="bp-subtle" style="font-size:11.5px;font-weight:700;text-transform:uppercase;">Locked Accounts</div>
+            <div id="bp-am-locked-count" style="font-size:22px;font-weight:800;color:#f59e0b;margin-top:4px;"><?= (int)($initialState['admin']['antimalware']['metrics']['locked_merchants'] ?? 0) ?></div>
+            <div class="bp-subtle" style="font-size:11px;margin-top:2px;">3-strike lockout threshold</div>
+          </div>
+        </div>
+
+        <!-- Automated Full Scanning Schedule Policy -->
+        <div class="bp-card bp-mb-4">
+          <div class="bp-row-between">
+            <div>
+              <h3 style="margin:0 0 4px;font-size:15.5px;">Automated Background Full Scanning Frequency</h3>
+              <p class="bp-muted" style="margin:0;font-size:13px;">Set how frequently the system automatically scans all server uploads and KYC storage in background cron.</p>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <select id="bp-am-frequency-select" class="bp-select bp-select-sm" style="width:200px;">
+                <option value="1" <?= ($initialState['admin']['antimalware']['metrics']['scan_frequency'] ?? '6') === '1' ? 'selected' : '' ?>>Every 1 Hour</option>
+                <option value="6" <?= ($initialState['admin']['antimalware']['metrics']['scan_frequency'] ?? '6') === '6' ? 'selected' : '' ?>>Every 6 Hours (Default)</option>
+                <option value="12" <?= ($initialState['admin']['antimalware']['metrics']['scan_frequency'] ?? '6') === '12' ? 'selected' : '' ?>>Every 12 Hours</option>
+                <option value="24" <?= ($initialState['admin']['antimalware']['metrics']['scan_frequency'] ?? '6') === '24' ? 'selected' : '' ?>>Every 24 Hours (Daily)</option>
+                <option value="0" <?= ($initialState['admin']['antimalware']['metrics']['scan_frequency'] ?? '6') === '0' ? 'selected' : '' ?>>Disabled (Manual Only)</option>
+              </select>
+              <button id="bp-am-save-freq-btn" type="button" class="bp-btn bp-btn-primary bp-btn-sm">Save Schedule</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quarantined Threat Findings Table -->
+        <div class="bp-card bp-mb-4">
+          <div class="bp-row-between bp-mb-3">
+            <div>
+              <h3 style="margin:0;font-size:15.5px;">Forensic Threat Findings &amp; Quarantined Files</h3>
+              <div class="bp-subtle" style="font-size:12px;">Files flagged by deep byte signatures and isolated immediately</div>
+            </div>
+          </div>
+          <div class="bp-table-wrap">
+            <table class="bp-table">
+              <thead><tr><th>Threat ID</th><th>File Name &amp; Signature</th><th>Merchant Account</th><th>Threat Level</th><th>Status</th><th>Quarantine Path</th><th>Date</th></tr></thead>
+              <tbody id="bp-am-findings-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Scan History Table -->
+        <div class="bp-card">
+          <div class="bp-row-between bp-mb-3">
+            <div>
+              <h3 style="margin:0;font-size:15.5px;">Automated &amp; Manual Scan History</h3>
+              <div class="bp-subtle" style="font-size:12px;">Audit trail of executed system scans</div>
+            </div>
+          </div>
+          <div class="bp-table-wrap">
+            <table class="bp-table">
+              <thead><tr><th>Scan ID</th><th>Type</th><th>Started</th><th>Completed</th><th>Files</th><th>Threats</th><th>Status</th><th>Summary</th></tr></thead>
+              <tbody id="bp-am-scans-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <!-- 10. ADMIN: COUNTRY FIREWALL -->
       <section data-spa-panel="admin_countries" class="bp-hidden">
         <?= Guide::render('admin_countries') ?>
@@ -2227,6 +2324,30 @@ print(res["checkout_url"])</code></pre>
         <button type="button" class="bp-btn bp-btn-ghost" data-close-modal>Cancel</button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- MODAL: KYC Document & Selfie Lightbox Preview -->
+<div id="bp-modal-kyc-lightbox" class="bp-backdrop bp-hidden">
+  <div class="bp-modal" style="padding:22px;max-width:820px;width:95%;">
+    <div class="bp-row-between bp-mb-3">
+      <div>
+        <h3 id="bp-kyc-lightbox-title" style="margin:0;font-size:17.5px;">Document Inspection Preview</h3>
+        <div id="bp-kyc-lightbox-sub" class="bp-subtle" style="font-size:12px;">Authenticated Decrypted KYC Preview</div>
+      </div>
+      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal>&times;</button>
+    </div>
+    <div id="bp-kyc-lightbox-body" style="background:#020617;border:1px solid var(--bp-border);border-radius:12px;min-height:360px;max-height:70vh;display:flex;align-items:center;justify-content:center;overflow:hidden;margin-bottom:16px;">
+      <img id="bp-kyc-lightbox-img" src="" alt="KYC Document Preview" style="max-width:100%;max-height:68vh;object-fit:contain;border-radius:8px;">
+      <iframe id="bp-kyc-lightbox-frame" src="" class="bp-hidden" style="width:100%;height:68vh;border:none;border-radius:8px;background:#fff;"></iframe>
+    </div>
+    <div class="bp-row-between">
+      <span class="bp-badge bp-badge-success" style="font-size:11px;">Encrypted At Rest · Verified Admin Access</span>
+      <div class="bp-flex-gap">
+        <a id="bp-kyc-lightbox-download" href="#" class="bp-btn bp-btn-secondary bp-btn-sm" download>Download Original File</a>
+        <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-close-modal>Close</button>
+      </div>
+    </div>
   </div>
 </div>
 

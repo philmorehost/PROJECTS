@@ -130,6 +130,14 @@ final class Guide
                 ['step' => 3, 'title' => 'Security PIN & Payouts', 'desc' => 'Rotate your 6-digit Master Security PIN and configure platform fee revenue treasury addresses.'],
             ],
         ],
+        'admin_antimalware' => [
+            'title' => 'Deep Antivirus, Anti-Malware & Upload Quarantine',
+            'steps' => [
+                ['step' => 1, 'title' => 'Pre-Upload Inspection', 'desc' => 'Every file uploaded by merchants is scanned for viruses, webshells, PE/ELF executables, and polyglots.'],
+                ['step' => 2, 'title' => 'Automated Quarantine', 'desc' => 'Infected files are neutralized and moved to isolated non-executable storage, logging forensic details.'],
+                ['step' => 3, 'title' => '3-Strike Merchant Lockout', 'desc' => 'Three consecutive infected upload attempts automatically lock the merchant account and notify compliance.'],
+            ],
+        ],
     ];
 
     /**

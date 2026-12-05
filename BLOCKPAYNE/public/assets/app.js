@@ -885,10 +885,145 @@
         previewUrl = URL.createObjectURL(blob);
         preview.src = previewUrl;
         preview.classList.remove('bp-hidden');
+        const selfieWrap = document.getElementById('bp-selfie-preview-wrap');
+        if (selfieWrap) selfieWrap.classList.remove('bp-hidden');
         cameraStatus.textContent = 'Fresh selfie captured from your camera. You can retake it before submitting.';
         stopCamera();
       }, 'image/jpeg', 0.88);
     });
+
+    // Client-side Antivirus & Pre-Upload File Inspection
+    async function clientScanFile(file) {
+      if (!file) return { clean: true };
+      const slice = file.slice(0, Math.min(file.size, 65536));
+      const buf = await slice.arrayBuffer();
+      const u8 = new Uint8Array(buf);
+      let text = '';
+      for (let i = 0; i < Math.min(u8.length, 4096); i++) {
+        text += String.fromCharCode(u8[i]);
+      }
+      const lower = text.toLowerCase();
+
+      // Check EICAR
+      if (text.includes('EICAR-STANDARD-ANTIVIRUS-TEST-FILE')) {
+        return { clean: false, signature: 'EICAR_TEST_VIRUS', reason: 'EICAR test virus signature detected.' };
+      }
+      // Check MZ or ELF headers
+      if (u8.length >= 2 && u8[0] === 0x4D && u8[1] === 0x5A) {
+        return { clean: false, signature: 'WIN32_PE_EXECUTABLE', reason: 'Windows executable binary (PE/EXE) blocked.' };
+      }
+      if (u8.length >= 4 && u8[0] === 0x7F && u8[1] === 0x45 && u8[2] === 0x4C && u8[3] === 0x46) {
+        return { clean: false, signature: 'LINUX_ELF_BINARY', reason: 'Linux ELF binary executable blocked.' };
+      }
+      // Check webshell tags
+      if (lower.includes('<?php') || lower.includes('<?=') || lower.includes('<script') || lower.includes('eval(')) {
+        return { clean: false, signature: 'SCRIPT_PAYLOAD', reason: 'Embedded script or webshell tag blocked.' };
+      }
+      return { clean: true };
+    }
+
+    const alertBanner = document.getElementById('bp-antimalware-alert');
+    function showAvAlert(msg) {
+      if (alertBanner) {
+        alertBanner.innerHTML = '<strong>🛡️ Antivirus Threat Blocked:</strong> ' + esc(msg);
+        alertBanner.classList.remove('bp-hidden');
+      }
+      toast(msg, 'error');
+    }
+    function hideAvAlert() {
+      if (alertBanner) alertBanner.classList.add('bp-hidden');
+    }
+
+    function formatBytes(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / 1048576).toFixed(2) + ' MB';
+    }
+
+    // ID document preview & pre-scan
+    const idInput = kycForm.querySelector('[name=identity_document]');
+    const idPreviewWrap = document.getElementById('bp-id-preview-wrap');
+    const idThumb = document.getElementById('bp-id-thumb');
+    const idPdfBadge = document.getElementById('bp-id-pdf-badge');
+    const idFilename = document.getElementById('bp-id-filename');
+    const idFilesize = document.getElementById('bp-id-filesize');
+
+    if (idInput) {
+      idInput.addEventListener('change', async function () {
+        const file = idInput.files && idInput.files[0];
+        if (!file) {
+          if (idPreviewWrap) idPreviewWrap.classList.add('bp-hidden');
+          return;
+        }
+        hideAvAlert();
+        const scan = await clientScanFile(file);
+        if (!scan.clean) {
+          showAvAlert(scan.reason + ' (File: ' + file.name + ')');
+          idInput.value = '';
+          if (idPreviewWrap) idPreviewWrap.classList.add('bp-hidden');
+          return;
+        }
+        if (idPreviewWrap) {
+          if (idFilename) idFilename.textContent = file.name;
+          if (idFilesize) idFilesize.textContent = formatBytes(file.size);
+          const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+          if (isPdf) {
+            if (idThumb) idThumb.classList.add('bp-hidden');
+            if (idPdfBadge) idPdfBadge.classList.remove('bp-hidden');
+          } else {
+            if (idThumb) {
+              idThumb.src = URL.createObjectURL(file);
+              idThumb.classList.remove('bp-hidden');
+            }
+            if (idPdfBadge) idPdfBadge.classList.add('bp-hidden');
+          }
+          idPreviewWrap.classList.remove('bp-hidden');
+        }
+      });
+    }
+
+    // Business document preview & pre-scan
+    const bizInput = kycForm.querySelector('[name=business_document]');
+    const bizPreviewWrap = document.getElementById('bp-biz-preview-wrap');
+    const bizThumb = document.getElementById('bp-biz-thumb');
+    const bizPdfBadge = document.getElementById('bp-biz-pdf-badge');
+    const bizFilename = document.getElementById('bp-biz-filename');
+    const bizFilesize = document.getElementById('bp-biz-filesize');
+
+    if (bizInput) {
+      bizInput.addEventListener('change', async function () {
+        const file = bizInput.files && bizInput.files[0];
+        if (!file) {
+          if (bizPreviewWrap) bizPreviewWrap.classList.add('bp-hidden');
+          return;
+        }
+        hideAvAlert();
+        const scan = await clientScanFile(file);
+        if (!scan.clean) {
+          showAvAlert(scan.reason + ' (File: ' + file.name + ')');
+          bizInput.value = '';
+          if (bizPreviewWrap) bizPreviewWrap.classList.add('bp-hidden');
+          return;
+        }
+        if (bizPreviewWrap) {
+          if (bizFilename) bizFilename.textContent = file.name;
+          if (bizFilesize) bizFilesize.textContent = formatBytes(file.size);
+          const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+          if (isPdf) {
+            if (bizThumb) bizThumb.classList.add('bp-hidden');
+            if (bizPdfBadge) bizPdfBadge.classList.remove('bp-hidden');
+          } else {
+            if (bizThumb) {
+              bizThumb.src = URL.createObjectURL(file);
+              bizThumb.classList.remove('bp-hidden');
+            }
+            if (bizPdfBadge) bizPdfBadge.classList.add('bp-hidden');
+          }
+          bizPreviewWrap.classList.remove('bp-hidden');
+        }
+      });
+    }
+
     kycForm.addEventListener('submit', async function (e) {
       e.preventDefault();
       if (!selfieBlob) { toast('Turn on the camera and take a live selfie snapshot first.', 'error'); return; }
@@ -1563,12 +1698,40 @@
           : rows.map(function (r) {
             const uid = Number(r.user_id);
             const pending = r.status === 'pending';
+            const idThumb = r.has_id
+              ? '<div style="text-align:center;">' +
+                  '<div class="bp-kyc-thumb-wrap" style="width:58px;height:58px;border-radius:8px;overflow:hidden;border:1px solid var(--bp-border);background:#0f172a;cursor:pointer;position:relative;display:inline-block;" title="Click to enlarge Government ID" data-kyc-preview="' + uid + ':id:' + esc(r.name) + ' - Government ID">' +
+                    '<img src="kyc/file/' + uid + '/id?preview=1" style="width:100%;height:100%;object-fit:cover;" onerror="this.outerHTML=\'<div style=\\\'height:100%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#94a3b8;\\\'>ID DOC</div>\'" alt="ID">' +
+                  '</div>' +
+                  '<div style="font-size:10px;font-weight:600;color:var(--bp-muted);margin-top:2px;">Govt ID</div>' +
+                '</div>'
+              : '';
+            const selfieThumb = r.has_selfie
+              ? '<div style="text-align:center;">' +
+                  '<div class="bp-kyc-thumb-wrap" style="width:58px;height:58px;border-radius:8px;overflow:hidden;border:1px solid var(--bp-border);background:#0f172a;cursor:pointer;position:relative;display:inline-block;" title="Click to enlarge Live Selfie" data-kyc-preview="' + uid + ':selfie:' + esc(r.name) + ' - Camera Selfie">' +
+                    '<img src="kyc/file/' + uid + '/selfie?preview=1" style="width:100%;height:100%;object-fit:cover;" onerror="this.outerHTML=\'<div style=\\\'height:100%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#94a3b8;\\\'>SELFIE</div>\'" alt="Selfie">' +
+                  '</div>' +
+                  '<div style="font-size:10px;font-weight:600;color:var(--bp-muted);margin-top:2px;">Selfie</div>' +
+                '</div>'
+              : '';
+            const bizThumb = (r.entity_type === 'business' && r.has_business)
+              ? '<div style="text-align:center;">' +
+                  '<div class="bp-kyc-thumb-wrap" style="width:58px;height:58px;border-radius:8px;overflow:hidden;border:1px solid var(--bp-border);background:#0f172a;cursor:pointer;position:relative;display:inline-block;" title="Click to view Registration" data-kyc-preview="' + uid + ':business:' + esc(r.name) + ' - Registration Certificate">' +
+                    '<img src="kyc/file/' + uid + '/business?preview=1" style="width:100%;height:100%;object-fit:cover;" onerror="this.outerHTML=\'<div style=\\\'height:100%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#94a3b8;\\\'>CERT</div>\'" alt="Biz">' +
+                  '</div>' +
+                  '<div style="font-size:10px;font-weight:600;color:var(--bp-muted);margin-top:2px;">Business</div>' +
+                '</div>'
+              : '';
+            const dlButtons = '<div style="display:flex;flex-direction:column;gap:3px;margin-left:4px;">' +
+              (r.has_id ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10px;padding:2px 6px;" data-kyc-file="' + uid + ':id" title="Download ID">ID 📥</button>' : '') +
+              (r.has_selfie ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10px;padding:2px 6px;" data-kyc-file="' + uid + ':selfie" title="Download Selfie">Selfie 📥</button>' : '') +
+              (r.entity_type === 'business' && r.has_business ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10px;padding:2px 6px;" data-kyc-file="' + uid + ':business" title="Download Cert">Cert 📥</button>' : '') +
+            '</div>';
+
             return '<tr><td><strong>' + esc(r.name) + '</strong><div class="bp-subtle">' + esc(r.email) + '</div></td>' +
               '<td>' + esc(r.entity_type) + ' · ' + esc(r.document_type) + '<div class="bp-subtle">' + esc(r.legal_name) +
               (r.registration_number ? ' · Reg. ' + esc(r.registration_number) : '') + '</div></td>' +
-              '<td><button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-kyc-file="' + uid + ':id">ID</button>' +
-              '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-kyc-file="' + uid + ':selfie">Selfie</button>' +
-              (r.entity_type === 'business' ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-kyc-file="' + uid + ':business">Registration</button>' : '') + '</td>' +
+              '<td><div style="display:flex;align-items:center;gap:8px;">' + idThumb + selfieThumb + bizThumb + dlButtons + '</div></td>' +
               '<td>' + statusBadge(r.status) + '</td>' +
               '<td>' + (pending ? '<button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-kyc-uid="' + uid + '" data-kyc-decision="approved">Approve</button> ' +
               '<button type="button" class="bp-btn bp-btn-danger bp-btn-sm" data-kyc-uid="' + uid + '" data-kyc-decision="rejected">Reject</button>' : esc(r.review_note || '—')) + '</td></tr>';
@@ -1589,6 +1752,56 @@
               '<td><span class="bp-badge ' + evClass + '">' + esc(log.event_type) + '</span></td>' +
               '<td class="bp-muted" style="font-size:12.5px;">' + esc(log.details) + '</td>' +
               '<td class="bp-subtle" style="font-size:12px;">' + esc(log.created_at) + '</td></tr>';
+          }).join('');
+      }
+
+      // Anti-Malware Dashboard rendering
+      const am = adm.antimalware || {};
+      const amMetrics = am.metrics || {};
+      const amFilesEl = document.getElementById('bp-am-files-count');
+      if (amFilesEl) amFilesEl.textContent = Number(amMetrics.files_scanned || 0);
+      const amQuarEl = document.getElementById('bp-am-quarantine-count');
+      if (amQuarEl) amQuarEl.textContent = Number(amMetrics.quarantined_files || 0);
+      const amLockEl = document.getElementById('bp-am-locked-count');
+      if (amLockEl) amLockEl.textContent = Number(amMetrics.locked_merchants || 0);
+
+      const amFindingsTbody = document.getElementById('bp-am-findings-tbody');
+      if (amFindingsTbody) {
+        const findings = am.findings || [];
+        amFindingsTbody.innerHTML = findings.length === 0
+          ? '<tr><td colspan="7" class="bp-muted">No malware threats detected. All files are clean and secure.</td></tr>'
+          : findings.map(function (f) {
+            const badgeClass = f.threat_level === 'critical' ? 'bp-badge-danger' : 'bp-badge-warn';
+            const mLabel = f.merchant_email ? (esc(f.merchant_name) + '<div class="bp-subtle">' + esc(f.merchant_email) + '</div>') : '<span class="bp-subtle">System / Unattributed</span>';
+            return '<tr>' +
+              '<td class="bp-mono">#' + esc(f.id) + '</td>' +
+              '<td><strong>' + esc(f.filename) + '</strong><div class="bp-mono bp-subtle" style="font-size:11px;">' + esc(f.signature) + '</div></td>' +
+              '<td>' + mLabel + '</td>' +
+              '<td><span class="bp-badge ' + badgeClass + '">' + esc(f.threat_level) + '</span></td>' +
+              '<td><span class="bp-badge bp-badge-danger">' + esc(f.status) + '</span></td>' +
+              '<td class="bp-mono bp-subtle" style="font-size:11px;max-width:180px;overflow:hidden;text-overflow:ellipsis;" title="' + esc(f.quarantine_path || '') + '">' + esc(f.quarantine_path ? f.quarantine_path.split('/').pop() : '—') + '</td>' +
+              '<td class="bp-subtle" style="font-size:12px;">' + esc(f.created_at) + '</td>' +
+            '</tr>';
+          }).join('');
+      }
+
+      const amScansTbody = document.getElementById('bp-am-scans-tbody');
+      if (amScansTbody) {
+        const scans = am.recent_scans || [];
+        amScansTbody.innerHTML = scans.length === 0
+          ? '<tr><td colspan="8" class="bp-muted">No scan history recorded yet. Click "Run Full System Scan Now" to begin.</td></tr>'
+          : scans.map(function (s) {
+            const sBadge = s.status === 'completed' ? 'bp-badge-success' : 'bp-badge-warn';
+            return '<tr>' +
+              '<td class="bp-mono">#' + esc(s.id) + '</td>' +
+              '<td><span class="bp-badge bp-badge-neutral">' + esc(s.scan_type) + '</span></td>' +
+              '<td class="bp-subtle" style="font-size:12px;">' + esc(s.started_at) + '</td>' +
+              '<td class="bp-subtle" style="font-size:12px;">' + esc(s.completed_at || '—') + '</td>' +
+              '<td class="bp-mono">' + Number(s.files_scanned || 0) + '</td>' +
+              '<td>' + (Number(s.threats_found || 0) > 0 ? '<span class="bp-badge bp-badge-danger">' + Number(s.threats_found) + '</span>' : '<span class="bp-subtle">0</span>') + '</td>' +
+              '<td><span class="bp-badge ' + sBadge + '">' + esc(s.status) + '</span></td>' +
+              '<td class="bp-muted" style="font-size:12px;max-width:240px;">' + esc(s.report_summary || '—') + '</td>' +
+            '</tr>';
           }).join('');
       }
 
@@ -1688,6 +1901,49 @@
         if (!window.confirm(confirmation)) return;
         await runAction(row.is_prefund ? 'admin.manual_topup_confirm' : 'admin.manual_invoice_confirm',
           { invoice_id: invoiceId, tx_hash: txHash, confirmed_review: 1 });
+        return;
+      }
+      const kycPreview = e.target.closest('[data-kyc-preview]');
+      if (kycPreview) {
+        const raw = kycPreview.getAttribute('data-kyc-preview') || '';
+        const parts = raw.split(':');
+        if (!/^[0-9]+$/.test(parts[0]) || !['id', 'selfie', 'business'].includes(parts[1])) return;
+        if (!state.security || Number(state.security.unlocked_until || 0) <= Date.now() / 1000) {
+          if (!await promptSecurity(state.security && state.security.method)) return;
+          await runAction('refresh', {});
+        }
+        const uid = parts[0];
+        const kind = parts[1];
+        const titleText = parts[2] || (kind === 'id' ? 'Government ID Document' : (kind === 'selfie' ? 'Live Camera Selfie' : 'Business Certificate'));
+        const modal = document.getElementById('bp-modal-kyc-lightbox');
+        const titleEl = document.getElementById('bp-kyc-lightbox-title');
+        const subEl = document.getElementById('bp-kyc-lightbox-sub');
+        const imgEl = document.getElementById('bp-kyc-lightbox-img');
+        const dlEl = document.getElementById('bp-kyc-lightbox-download');
+        if (modal && titleEl && imgEl && dlEl) {
+          titleEl.textContent = titleText;
+          subEl.textContent = 'Decrypted KYC Evidence · Merchant #' + uid;
+          imgEl.src = url('kyc/file/' + uid + '/' + kind + '?preview=1');
+          dlEl.href = url('kyc/file/' + uid + '/' + kind);
+          dlEl.setAttribute('download', 'identity-' + uid + '-' + kind);
+          modal.classList.remove('bp-hidden');
+        }
+        return;
+      }
+      const scanBtn = e.target.closest('#bp-btn-run-scan');
+      if (scanBtn) {
+        scanBtn.disabled = true;
+        toast('Running deep system antivirus & malware scan...', 'info');
+        const res = await runAction('admin.antimalware_scan', {});
+        scanBtn.disabled = false;
+        if (res && res.summary) toast(res.summary);
+        return;
+      }
+      const saveFreqBtn = e.target.closest('#bp-am-save-freq-btn');
+      if (saveFreqBtn) {
+        const sel = document.getElementById('bp-am-frequency-select');
+        const freq = sel ? sel.value : '6';
+        await runAction('admin.save_antimalware_frequency', { interval_hours: freq });
         return;
       }
       const kycFile = e.target.closest('[data-kyc-file]');

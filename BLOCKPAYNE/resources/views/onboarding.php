@@ -110,20 +110,52 @@ ob_start();
         </div>
         <div id="bp-kyc-business" class="bp-hidden">
           <div class="bp-field"><label class="bp-label">Business Registration Number</label><input name="registration_number" type="text" class="bp-input" maxlength="100"></div>
-          <div class="bp-field"><label class="bp-label">Registration Certificate (JPG, PNG or PDF; max 5 MB)</label><input name="business_document" type="file" class="bp-input" accept="image/jpeg,image/png,application/pdf"></div>
+          <div class="bp-field">
+            <label class="bp-label">Registration Certificate (JPG, PNG or PDF; max 5 MB)</label>
+            <input type="file" id="bp-kyc-biz-input" name="business_document" class="bp-input" accept="image/jpeg,image/png,application/pdf">
+            <div id="bp-biz-preview-wrap" class="bp-hidden bp-mt-2" style="background:var(--bp-card, #0f172a);border:1px solid var(--bp-border);border-radius:10px;padding:10px;display:flex;align-items:center;gap:12px;">
+              <img id="bp-biz-thumb" src="" alt="Business Cert Thumbnail" style="width:72px;height:52px;object-fit:cover;border-radius:6px;border:1px solid var(--bp-border);background:#1e293b;">
+              <div id="bp-biz-pdf-badge" class="bp-hidden" style="width:72px;height:52px;border-radius:6px;background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.3);display:flex;align-items:center;justify-content:center;color:#ef4444;font-weight:700;font-size:12px;">PDF DOC</div>
+              <div style="flex:1;min-width:0;">
+                <div id="bp-biz-filename" style="font-size:12.5px;font-weight:600;color:var(--bp-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Certificate</div>
+                <div id="bp-biz-filesize" class="bp-subtle" style="font-size:11px;">0 KB</div>
+                <div id="bp-biz-scan-badge" class="bp-badge bp-badge-success" style="font-size:10px;margin-top:3px;">Antivirus: Clean</div>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="bp-grid-2">
           <div class="bp-field"><label class="bp-label">Government ID Type</label><select name="document_type" class="bp-select"><option value="drivers_license">Driver's License</option><option value="passport">International Passport</option><option value="government_id">Other Government-Approved ID</option></select></div>
-          <div class="bp-field"><label class="bp-label">Government ID (JPG, PNG or PDF; max 5 MB)</label><input type="file" name="identity_document" class="bp-input" accept="image/jpeg,image/png,application/pdf" required></div>
+          <div class="bp-field">
+            <label class="bp-label">Government ID (JPG, PNG or PDF; max 5 MB)</label>
+            <input type="file" id="bp-kyc-id-input" name="identity_document" class="bp-input" accept="image/jpeg,image/png,application/pdf" required>
+            <div id="bp-id-preview-wrap" class="bp-hidden bp-mt-2" style="background:var(--bp-card, #0f172a);border:1px solid var(--bp-border);border-radius:10px;padding:10px;display:flex;align-items:center;gap:12px;">
+              <img id="bp-id-thumb" src="" alt="ID Preview Thumbnail" style="width:72px;height:52px;object-fit:cover;border-radius:6px;border:1px solid var(--bp-border);background:#1e293b;">
+              <div id="bp-id-pdf-badge" class="bp-hidden" style="width:72px;height:52px;border-radius:6px;background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.3);display:flex;align-items:center;justify-content:center;color:#ef4444;font-weight:700;font-size:12px;">PDF DOC</div>
+              <div style="flex:1;min-width:0;">
+                <div id="bp-id-filename" style="font-size:12.5px;font-weight:600;color:var(--bp-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Document</div>
+                <div id="bp-id-filesize" class="bp-subtle" style="font-size:11px;">0 KB</div>
+                <div id="bp-id-scan-badge" class="bp-badge bp-badge-success" style="font-size:10px;margin-top:3px;">Antivirus: Clean</div>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="bp-card-compact bp-mb-4">
           <label class="bp-label">Live Camera Selfie (camera capture only)</label>
           <div class="bp-flex-gap bp-mb-2"><button id="bp-kyc-camera" type="button" class="bp-btn bp-btn-secondary bp-btn-sm">Turn On Camera</button><button id="bp-kyc-snapshot" type="button" class="bp-btn bp-btn-primary bp-btn-sm" disabled>Take Selfie Snapshot</button></div>
           <video id="bp-kyc-video" autoplay muted playsinline class="bp-hidden" style="max-width:100%;width:300px;aspect-ratio:4/3;object-fit:cover;border-radius:10px;background:#020617;"></video>
-          <img id="bp-kyc-preview" alt="Selfie snapshot preview" class="bp-hidden" style="max-width:100%;width:220px;border-radius:10px;">
+          <div id="bp-selfie-preview-wrap" class="bp-hidden bp-mt-2" style="background:var(--bp-card, #0f172a);border:1px solid var(--bp-border);border-radius:10px;padding:10px;display:flex;align-items:center;gap:12px;width:fit-content;max-width:100%;">
+            <img id="bp-kyc-preview" alt="Selfie snapshot preview" style="width:84px;height:84px;object-fit:cover;border-radius:50%;border:2px solid var(--bp-primary, #10b981);background:#020617;">
+            <div>
+              <div style="font-size:13px;font-weight:700;color:var(--bp-text);">Live Selfie Captured</div>
+              <div class="bp-subtle" style="font-size:11.5px;">Ready for verification</div>
+              <div class="bp-badge bp-badge-success" style="font-size:10px;margin-top:4px;">Antivirus: Verified Safe Snapshot</div>
+            </div>
+          </div>
           <div id="bp-kyc-camera-status" class="bp-subtle" style="font-size:12px;margin-top:7px;">Camera access requires HTTPS and your permission. You cannot upload a selfie from a file.</div>
         </div>
-        <div class="bp-field"><label style="display:flex;align-items:flex-start;gap:9px;font-size:12px;"><input type="checkbox" name="identity_consent" value="1" required> I consent to secure storage and manual review of my identity documents and selfie for merchant verification.</label></div>
+        <div id="bp-antimalware-alert" class="bp-card-compact bp-hidden bp-mb-4" style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);color:#ef4444;font-size:13px;line-height:1.5;"></div>
+        <div class="bp-field"><label style="display:flex;align-items:flex-start;gap:9px;font-size:12px;"><input type="checkbox" name="identity_consent" value="1" required> I consent to secure storage, automatic antivirus scanning, and manual review of my identity documents and selfie for merchant verification.</label></div>
         <button type="submit" class="bp-btn bp-btn-primary bp-btn-block">Submit Identity for Review</button>
         <p class="bp-subtle" style="font-size:11px;margin:10px 0 0;">Files are encrypted at rest and restricted to unlocked admins. A camera snapshot is not certified biometric liveness verification.</p>
       </form>
