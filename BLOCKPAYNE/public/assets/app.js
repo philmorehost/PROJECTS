@@ -2216,6 +2216,20 @@
       const amountKobo = res.amount_kobo;
       const email = res.email;
       const pubKey = res.public_key || '';
+      const authUrl = res.authorization_url || '';
+
+      const onPaymentSuccess = async function (response) {
+        toast('Payment submitted! Verifying deposit...', 'info');
+        const verifyRes = await runAction('prefund.payhub_verify', {
+          reference: (response && (response.reference || response.ref)) ? (response.reference || response.ref) : ref
+        });
+        if (verifyRes && verifyRes.ok) {
+          toast(verifyRes.message || 'Prefund wallet credited successfully!', 'success');
+          await runAction('refresh', {});
+        } else {
+          toast((verifyRes && verifyRes.error) || 'Payment verification in progress. Our webhook will update your balance shortly.', 'info');
+        }
+      };
 
       const launchPayhubPop = function () {
         if (typeof window.PayhubPop === 'object' && typeof window.PayhubPop.setup === 'function') {
@@ -2225,21 +2239,12 @@
               email: email,
               amount: amountKobo,
               ref: ref,
+              authorization_url: authUrl,
+              url: authUrl,
               onClose: function () {
                 toast('PayHub checkout closed. You can resume payment anytime.', 'info');
               },
-              callback: async function (response) {
-                toast('Payment submitted! Verifying deposit...', 'info');
-                const verifyRes = await runAction('prefund.payhub_verify', {
-                  reference: (response && response.reference) ? response.reference : ref
-                });
-                if (verifyRes && verifyRes.ok) {
-                  toast(verifyRes.message || 'Prefund wallet credited successfully!', 'success');
-                  await runAction('refresh', {});
-                } else {
-                  toast((verifyRes && verifyRes.error) || 'Payment verification in progress. Our webhook will update your balance shortly.', 'info');
-                }
-              }
+              callback: onPaymentSuccess
             });
             handler.openIframe();
             return true;
@@ -2248,6 +2253,43 @@
           }
         }
         return false;
+      };
+
+      // Modal fallback if PayhubPop object is not available
+      const openDirectModal = function (url) {
+        if (!url) return false;
+        let overlay = document.getElementById('bp-payhub-direct-overlay');
+        if (overlay) overlay.remove();
+
+        overlay = document.createElement('div');
+        overlay.id = 'bp-payhub-direct-overlay';
+        overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(15,23,42,0.65);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);z-index:999999;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;';
+
+        const container = document.createElement('div');
+        container.style.cssText = 'width:100%;max-width:480px;height:640px;max-height:92vh;background:#fff;border-radius:24px;overflow:hidden;box-shadow:0 25px 50px -12px rgba(0,0,0,0.35);position:relative;display:flex;flex-direction:column;';
+
+        const closeBtn = document.createElement('button');
+        closeBtn.innerHTML = '&times;';
+        closeBtn.setAttribute('aria-label', 'Close PayHub Checkout');
+        closeBtn.style.cssText = 'position:absolute;top:16px;right:16px;width:36px;height:36px;border-radius:50%;border:none;background:#f1f5f9;color:#475569;font-size:24px;line-height:1;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;transition:background 0.2s;';
+        closeBtn.onmouseenter = function () { closeBtn.style.background = '#e2e8f0'; };
+        closeBtn.onmouseleave = function () { closeBtn.style.background = '#f1f5f9'; };
+        closeBtn.onclick = function () {
+          overlay.remove();
+          toast('PayHub checkout closed. You can resume payment anytime.', 'info');
+        };
+
+        const targetUrl = url + (url.indexOf('?') === -1 ? '?' : '&') + 'embed=1&origin=' + encodeURIComponent(window.location.origin);
+        const iframe = document.createElement('iframe');
+        iframe.src = targetUrl;
+        iframe.style.cssText = 'width:100%;height:100%;border:none;flex:1;';
+        iframe.setAttribute('allow', 'clipboard-read; clipboard-write; payment');
+
+        container.appendChild(closeBtn);
+        container.appendChild(iframe);
+        overlay.appendChild(container);
+        document.body.appendChild(overlay);
+        return true;
       };
 
       // Try opening inline iframe directly if already loaded
@@ -2260,13 +2302,15 @@
       const script = document.createElement('script');
       script.src = scriptUrl;
       script.onload = function () {
-        if (!launchPayhubPop() && res.authorization_url) {
-          window.location.href = res.authorization_url;
+        if (!launchPayhubPop()) {
+          if (!openDirectModal(authUrl) && authUrl) {
+            window.location.href = authUrl;
+          }
         }
       };
       script.onerror = function () {
-        if (res.authorization_url) {
-          window.location.href = res.authorization_url;
+        if (!openDirectModal(authUrl) && authUrl) {
+          window.location.href = authUrl;
         }
       };
       document.head.appendChild(script);
@@ -2275,6 +2319,11 @@
     // Listen for direct PayHub checkout iframe messages
     window.addEventListener('message', async function (ev) {
       if (ev.data && ev.data.type === 'payhub_success') {
+        const directOverlay = document.getElementById('bp-payhub-direct-overlay');
+        if (directOverlay) directOverlay.remove();
+        const payhubOverlay = document.getElementById('payhub-checkout-overlay');
+        if (payhubOverlay) payhubOverlay.remove();
+
         const ref = ev.data.data && (ev.data.data.reference || ev.data.data.ref);
         if (ref) {
           toast('Payment confirmed! Crediting wallet...', 'info');
@@ -2282,6 +2331,8 @@
           if (verifyRes && verifyRes.ok) {
             toast(verifyRes.message || 'Prefund wallet credited successfully!', 'success');
             await runAction('refresh', {});
+          } else {
+            toast((verifyRes && verifyRes.error) || 'Payment verification in progress. Our webhook will update your balance shortly.', 'info');
           }
         }
       }
