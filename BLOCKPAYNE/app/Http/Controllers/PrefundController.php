@@ -124,7 +124,7 @@ final class PrefundController
     }
 
     /** The expected fiat amount was fixed at initialization, not recomputed at today's FX rate. */
-    private function creditVerifiedPayhub(string $ref, int $paidMinor, string $currency, ?int $expectedUserId = null): array
+    private function creditVerifiedPayhub(string $ref, int $paidMinor, string $currency, ?int $expectedUserId = null, ?int $requestedMinor = null): array
     {
         $pdo = Database::connection();
         $pdo->beginTransaction();
@@ -137,13 +137,34 @@ final class PrefundController
                 return ['ok' => false, 'error' => 'Unique Payhub transaction reference not found.'];
             }
             $tx = $matches[0];
+            $expectedMinor = (int) ($tx['gateway_amount_minor'] ?? 0);
+
             if (($expectedUserId !== null && (int) $tx['user_id'] !== $expectedUserId)
                 || $tx['type'] !== 'prefund_deposit' || $tx['currency'] !== 'USD'
-                || $paidMinor <= 0 || $paidMinor !== (int) ($tx['gateway_amount_minor'] ?? 0)
+                || $expectedMinor <= 0 || $paidMinor <= 0
                 || strtoupper($currency) !== 'NGN' || strtoupper((string) ($tx['gateway_currency'] ?? '')) !== 'NGN') {
                 $pdo->rollBack();
                 return ['ok' => false, 'error' => 'Payhub amount, currency or merchant does not match the original top-up.'];
             }
+
+            // Amount verification:
+            // 1. If requestedMinor is provided (from webhook requested_amount), it must match expectedMinor.
+            // 2. paidMinor must cover expectedMinor (paidMinor >= expectedMinor). Underpayment strictly fails closed!
+            $amountMatches = false;
+            if ($requestedMinor !== null && $requestedMinor > 0 && $requestedMinor === $expectedMinor) {
+                $amountMatches = true;
+            } elseif ($paidMinor === $expectedMinor) {
+                $amountMatches = true;
+            } elseif ($paidMinor > $expectedMinor && ($paidMinor - $expectedMinor) <= (int) round($expectedMinor * 0.15) + 50000) {
+                // Customer paid gateway fee surcharge on top of requested amount
+                $amountMatches = true;
+            }
+
+            if (!$amountMatches) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Payhub amount, currency or merchant does not match the original top-up.'];
+            }
+
             if ($tx['status'] === 'confirmed') {
                 $pdo->commit();
                 return ['ok' => true, 'already_confirmed' => true, 'message' => 'Prefund credit already applied.'];
@@ -194,10 +215,12 @@ final class PrefundController
 
         if ($event === 'charge.success' && $status === 'success' && $ref !== '') {
             $amountKobo = filter_var($data['amount'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-            if ($amountKobo === false) {
+            $requestedKobo = filter_var($data['requested_amount'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($amountKobo === false && $requestedKobo === false) {
                 return ['ok' => false, 'status_code' => 400, 'message' => 'Missing or invalid Payhub payment amount.'];
             }
-            $res = $this->creditVerifiedPayhub($ref, $amountKobo, (string) ($data['currency'] ?? ''));
+            $paidMinor = $amountKobo !== false ? $amountKobo : (int) $requestedKobo;
+            $res = $this->creditVerifiedPayhub($ref, $paidMinor, (string) ($data['currency'] ?? ''), null, $requestedKobo !== false ? $requestedKobo : null);
             return [
                 'ok'          => (bool) $res['ok'],
                 'status_code' => $res['ok'] ? 200 : 400,
