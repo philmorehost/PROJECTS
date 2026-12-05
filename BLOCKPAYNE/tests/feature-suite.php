@@ -461,6 +461,31 @@ $check('Dashboard Prefund panel includes real-time rate and wallet credit cards'
     str_contains($dashHtml, 'bp-payhub-live-rate')
 );
 
+// ─── Test: Configured crypto prefund coins filtering ───
+\App\Support\Settings::set('admin_btc_address', 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
+\App\Support\Settings::set('admin_usdt_trc20_address', 'TCMgrALZwWyW5FM3DkeqnxSoc2kDCSZiW3');
+\App\Support\Settings::set('admin_ltc_address', '');
+\App\Support\Settings::set('admin_bch_address', '');
+\App\Support\Settings::set('admin_eth_address', '');
+
+$configuredCoins = \App\Http\Controllers\PrefundController::getConfiguredCryptoCoins();
+$configuredSymbols = array_column($configuredCoins, 'symbol');
+
+$check('Only configured coins (BTC, USDT-TRC20) are returned for crypto prefund top up',
+    in_array('BTC', $configuredSymbols, true) &&
+    in_array('USDT-TRC20', $configuredSymbols, true) &&
+    !in_array('LTC', $configuredSymbols, true) &&
+    !in_array('BCH', $configuredSymbols, true) &&
+    !in_array('ETH', $configuredSymbols, true) &&
+    !in_array('USDT-ERC20', $configuredSymbols, true)
+);
+
+$stateWithConfigured = $dash->buildState(['id' => $m2Id, 'role' => 'merchant', 'status' => 'active']);
+$check('Dashboard state prefund_crypto_coins reflects only configured coins',
+    count($stateWithConfigured['prefund_crypto_coins']) === 2 &&
+    array_column($stateWithConfigured['prefund_crypto_coins'], 'symbol') === ['BTC', 'USDT-TRC20']
+);
+
 $checkoutViewHtml = file_get_contents(dirname(__DIR__) . '/resources/views/checkout.php');
 $check('Checkout view includes real-time conversion rate and wallet credit lock card',
     str_contains($checkoutViewHtml, 'bp-checkout-rate-card') &&
