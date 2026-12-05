@@ -66,13 +66,14 @@ function bc_sanitize_from_name($name)
  * address is echoed into the raw From: header. Validate here so every path sends a compliant
  * address.
  */
-function bc_resolve_safe_from_address($connection_server, $preferred = null)
+function bc_resolve_safe_from_address($connection_server, $preferred = null, $platform_only = false)
 {
     $candidates = [];
     if (is_string($preferred) && $preferred !== '') $candidates[] = $preferred;
 
-    $vid = function_exists('resolveVendorID') ? resolveVendorID() : 0;
+    $vid = (!$platform_only && function_exists('resolveVendorID')) ? resolveVendorID() : 0;
     $vendor_host = '';
+    $super_admin_email = '';
     if ($connection_server instanceof mysqli) {
         if ($vid > 0) {
             try {
@@ -87,8 +88,11 @@ function bc_resolve_safe_from_address($connection_server, $preferred = null)
             } catch (\Throwable $e) {}
         }
         try {
-            $q = @mysqli_query($connection_server, "SELECT smtp_user FROM sas_super_admin LIMIT 1");
-            if ($q && ($r = mysqli_fetch_assoc($q)) && !empty($r['smtp_user'])) $candidates[] = $r['smtp_user'];
+            $q = @mysqli_query($connection_server, "SELECT smtp_user, email FROM sas_super_admin LIMIT 1");
+            if ($q && ($r = mysqli_fetch_assoc($q))) {
+                if (!empty($r['smtp_user'])) $candidates[] = $r['smtp_user'];
+                if (!empty($r['email'])) $super_admin_email = (string)$r['email'];
+            }
         } catch (\Throwable $e) {}
     }
 
@@ -96,8 +100,11 @@ function bc_resolve_safe_from_address($connection_server, $preferred = null)
     if ($host !== '' && $host !== 'localhost' && strpos($host, '.') !== false && !filter_var($host, FILTER_VALIDATE_IP)) {
         $candidates[] = 'notification@' . $host;
     }
-    if ($vendor_host !== '' && $vendor_host !== 'localhost' && strpos($vendor_host, '.') !== false && !filter_var($vendor_host, FILTER_VALIDATE_IP)) {
+    if (!$platform_only && $vendor_host !== '' && $vendor_host !== 'localhost' && strpos($vendor_host, '.') !== false && !filter_var($vendor_host, FILTER_VALIDATE_IP)) {
         $candidates[] = 'notification@' . $vendor_host;
+    }
+    if ($platform_only && $super_admin_email !== '') {
+        $candidates[] = $super_admin_email;
     }
     $candidates[] = 'notification@cheaperdata.com.ng';
     foreach ($candidates as $addr) {
@@ -223,7 +230,6 @@ function bc_deliver_prepared_mail($from, $to, $subject, $message, $headers, $pla
 	try {
         $smtp_config = is_array($preloaded_smtp) ? $preloaded_smtp : bc_resolve_smtp_config($platform_only);
 
-        if ($platform_only && (!$smtp_config || !filter_var($smtp_config['smtp_user']??'',FILTER_VALIDATE_EMAIL))) return false;
         if (!$smtp_config) {
             throw new RuntimeException('SMTP is not configured; falling back to PHP mail()');
         }
@@ -236,33 +242,42 @@ function bc_deliver_prepared_mail($from, $to, $subject, $message, $headers, $pla
 		$smtpMAIL = new PHPMailer(true);
 
 		 //Server settings
-		$smtp_host = $smtp_config['smtp_host'] ?? '';
-        $smtp_user = $smtp_config['smtp_user'] ?? '';
-        $smtp_pass = $smtp_config['smtp_pass'] ?? '';
-        $smtp_port = (int)($smtp_config['smtp_port'] ?? 25);
-        $smtp_sec = $smtp_config['smtp_sec'] ?? 'tls';
-        if ($platform_only && !in_array($smtp_sec,['tls','ssl'],true)) return false;
+		$smtp_host = trim((string)($smtp_config['smtp_host'] ?? ''));
+        $smtp_auth_user = trim((string)($smtp_config['smtp_user'] ?? ''));
+        $smtp_pass = (string)($smtp_config['smtp_pass'] ?? '');
+        $smtp_sec = strtolower(trim((string)($smtp_config['smtp_sec'] ?? '')));
+        $smtp_port = (int)($smtp_config['smtp_port'] ?? 0);
+        if ($smtp_port <= 0) {
+            $smtp_port = ($smtp_sec === 'ssl') ? 465 : (in_array($smtp_sec, array('tls', 'starttls'), true) ? 587 : 25);
+        }
 
-        // GUARANTEE a valid From address (see bc_resolve_safe_from_address). Using the raw
-        // DB value here let a bad smtp_user poison both the SMTP path AND the mail() fallback.
+        // GUARANTEE a valid From address (see bc_resolve_safe_from_address). Keep the raw
+        // SMTP login separate in $smtp_auth_user so providers with non-email usernames
+        // (e.g. "apikey" or "resend") still authenticate while From stays RFC-5322-valid.
         if (is_string($preloaded_safe_from) && filter_var($preloaded_safe_from, FILTER_VALIDATE_EMAIL)) {
             $smtp_user = $preloaded_safe_from;
         } else {
-            $smtp_user = bc_resolve_safe_from_address($connection_server, $smtp_user);
+            $smtp_user = bc_resolve_safe_from_address($connection_server, $smtp_auth_user, $platform_only);
         }
 
 		$smtpMAIL->isSMTP();
 		$smtpMAIL->Host = $smtp_host;
-		$smtpMAIL->SMTPAuth = true;
-		if ($smtp_sec == 'ssl') $smtpMAIL->SMTPSecure = PHPMailer::ENCRYPTION_SMTPS;
-        elseif ($smtp_sec == 'tls') $smtpMAIL->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
+		$smtpMAIL->SMTPAuth = ($smtp_auth_user !== '' || $smtp_pass !== '');
+		if ($smtp_sec === 'ssl') {
+            $smtpMAIL->SMTPSecure = PHPMailer::ENCRYPTION_SMTPS;
+        } elseif ($smtp_sec === 'tls' || $smtp_sec === 'starttls') {
+            $smtpMAIL->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
+        } else {
+            $smtpMAIL->SMTPSecure = '';
+            $smtpMAIL->SMTPAutoTLS = false;
+        }
 
 		$smtpMAIL->Port = $smtp_port;
         $smtpMAIL->CharSet = 'UTF-8';
         $smtpMAIL->Timeout = 5;
         $smtpMAIL->getSMTPInstance()->Timelimit = 8;
 		
-		$smtpMAIL->Username = $smtp_user;
+		$smtpMAIL->Username = $smtp_auth_user;
 		$smtpMAIL->Password = $smtp_pass;
 		
 		 //Sender and recipient settings
@@ -304,13 +319,11 @@ function bc_deliver_prepared_mail($from, $to, $subject, $message, $headers, $pla
 		$smtpMAIL->AltBody = strip_tags($message);
 		$sent = $smtpMAIL->send();
 	} catch (\Throwable $e) {
-        if ($platform_only) { bc_mail_log_error('Platform verification SMTP delivery failed.'); return false; }
-
         // Log the real failure so server-side SMTP problems are visible (previously the
         // exception was swallowed silently and mail() was used with no way to see why).
         // \Throwable, not the PHPMailer\PHPMailer\Exception alias alone: with the library missing
         // the failure is an Error and there is no $smtpMAIL object to read properties from.
-        bc_mail_log_error("customBCMailSender SMTP failed (host=" . ($smtpMAIL->Host ?? 'unset') . ", info=" . (($smtpMAIL->ErrorInfo ?? '') ?: $e->getMessage()) . "); falling back to mail() for {$to}");
+        bc_mail_log_error("customBCMailSender SMTP failed" . ($platform_only ? " [platform_only]" : "") . " (host=" . ($smtpMAIL->Host ?? 'unset') . ", info=" . (($smtpMAIL->ErrorInfo ?? '') ?: $e->getMessage()) . "); falling back to mail() for {$to}");
 
         // Fallback to inbuilt mail(). Build a complete, RFC-5322-compliant header block from
         // scratch (never trust the caller's raw $headers) so the From: header is ALWAYS present
@@ -321,7 +334,7 @@ function bc_deliver_prepared_mail($from, $to, $subject, $message, $headers, $pla
         // Also guard catch fallback against closed $connection_server during shutdown.
         $safe_from = (is_string($preloaded_safe_from) && filter_var($preloaded_safe_from, FILTER_VALIDATE_EMAIL))
             ? $preloaded_safe_from
-            : (($connection_server instanceof mysqli) ? bc_resolve_safe_from_address($connection_server, $smtp_user ?? null) : ($smtp_user ?? 'notification@cheaperdata.com.ng'));
+            : (($connection_server instanceof mysqli) ? bc_resolve_safe_from_address($connection_server, $smtp_user ?? null, $platform_only) : ($smtp_user ?? 'notification@cheaperdata.com.ng'));
         $fallback_headers = "MIME-Version: 1.0\r\n";
         $fallback_headers .= "Content-type: text/html; charset=UTF-8\r\n";
         $fallback_headers .= "From: " . bc_resolve_from_name($from, $headers) . " <" . $safe_from . ">\r\n";
