@@ -413,25 +413,11 @@ final class ProviderPayments
             $pdo->prepare("UPDATE invoices SET status = 'confirmed', received_amount = ?, fee_deducted = ?, manual_review = ?, confirmed_at = ? WHERE id = ?")
                 ->execute([$received, Database::boolVal(false, $pdo), Database::boolVal(false, $pdo), bp_now(), (int) $current['id']]);
 
-            $feePercent = max(0.0, Settings::float('custody_fee_percent', Settings::float('gateway_fee_percent', 1.0)));
-            $feeMode = Settings::get('custody_fee_mode', 'prefund');
+            $feePercent = max(0.0, Settings::float('custody_fee_percent', 0.50));
             $feeUsd = round(((float) $current['fiat_amount']) * $feePercent / 100, 2);
 
-            if ($feeMode === 'markup') {
-                // Custody fee is charged separately as markup without debiting merchant's prefund wallet
-                $pdo->prepare(
-                    "INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
-                     VALUES (?, 'fee_debit', ?, 'USD', ?, 'nowpayments', ?, 'confirmed', ?)"
-                )->execute([
-                    (int) $current['user_id'],
-                    number_format($feeUsd, 8, '.', ''),
-                    'provider:' . (string) $attempt['provider_payment_id'],
-                    'Custody processed settlement ' . $current['invoice_id'] . ' — ' . $feePercent . '% fee collected via markup (zero prefund debit)',
-                    bp_now(),
-                ]);
-                $pdo->prepare('UPDATE invoices SET fee_deducted = ? WHERE id = ?')
-                    ->execute([Database::boolVal(true, $pdo), (int) $current['id']]);
-            } elseif ($feePercent > 0 && $feeUsd > 0) {
+            if ($feePercent > 0 && $feeUsd > 0) {
+                // Custody fee is billed directly from merchant's USD prefund wallet balance
                 $pdo->prepare("UPDATE merchant_balances SET balance = balance - ?, updated_at = ? WHERE user_id = ? AND currency = 'USD'")
                     ->execute([number_format($feeUsd, 8, '.', ''), bp_now(), (int) $current['user_id']]);
                 $pdo->prepare(
@@ -441,12 +427,12 @@ final class ProviderPayments
                     (int) $current['user_id'],
                     number_format($feeUsd, 8, '.', ''),
                     'provider:' . (string) $attempt['provider_payment_id'],
-                    'Provider processed settlement ' . $current['invoice_id'] . ' — ' . $feePercent . '% gateway fee',
+                    'Custody processed settlement ' . $current['invoice_id'] . ' — ' . number_format($feePercent, 2) . '% custody fee debited from prefund balance',
                     bp_now(),
                 ]);
-                $pdo->prepare('UPDATE invoices SET fee_deducted = ? WHERE id = ?')
-                    ->execute([Database::boolVal(true, $pdo), (int) $current['id']]);
             }
+            $pdo->prepare('UPDATE invoices SET fee_deducted = ? WHERE id = ?')
+                ->execute([Database::boolVal(true, $pdo), (int) $current['id']]);
 
             // Sub-account revenue cut to main account
             $mStmt = $pdo->prepare('SELECT id, name, parent_user_id, parent_cut_percent, parent_cut_mode FROM users WHERE id = ? LIMIT 1');

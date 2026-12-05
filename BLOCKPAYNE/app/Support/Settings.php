@@ -70,8 +70,8 @@ final class Settings
             // for an approved account, and only ever in a pilot allowlist.
             'direct_new_invoices'         => '1',
             'nowpayments_new_invoices'    => '0',
-            'custody_fee_percent'         => '1.00',
-            'custody_fee_mode'            => 'prefund', // prefund | markup
+            'custody_fee_percent'         => '0.50',
+            'custody_fee_mode'            => 'prefund', // prefund (bills merchant USD prefund wallet)
             'usd_ngn_auto'                => '1',
             'usd_ngn_mode'                => 'auto', // auto | manual
             'provider_account_model'      => 'merchant_owned', // merchant_owned | operator_owned

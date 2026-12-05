@@ -363,14 +363,10 @@ $node = new \App\Services\BlockchainNodeService();
 $autoNgnRate = $node->getLiveUsdNgnRate(false);
 $check('Automated USD/NGN rate returns valid positive rate', $autoNgnRate > 0);
 
-\App\Support\Settings::set('custody_fee_percent', '0.75');
-\App\Support\Settings::set('custody_fee_mode', 'markup');
-$check('Custody fee percent configured separately', \App\Support\Settings::float('custody_fee_percent', 1.0) === 0.75);
-$check('Custody fee mode configured as markup', \App\Support\Settings::get('custody_fee_mode') === 'markup');
-
-// Reset to default for isolation
-\App\Support\Settings::set('custody_fee_percent', '1.00');
+\App\Support\Settings::set('custody_fee_percent', '0.50');
 \App\Support\Settings::set('custody_fee_mode', 'prefund');
+$check('Custody fee percent defaults to 0.50%', \App\Support\Settings::float('custody_fee_percent', 0.5) === 0.50);
+$check('Custody fee mode bills merchant prefund wallet directly', \App\Support\Settings::get('custody_fee_mode') === 'prefund');
 
 // ─── Test 17: Outgoing Custody Payouts / Withdrawals API ───
 $pdo->prepare("INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
