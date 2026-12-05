@@ -3,6 +3,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
 include("../func/bc-config.php");
 include("../func/bc-crypto-func.php");
+require_once __DIR__ . '/../func/bc-blockpayne.php';
 
 $ref = mysqli_real_escape_string($connection_server, $_GET['ref'] ?? '');
 if (empty($ref)) {
@@ -34,8 +35,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') == 'regene
 // Security: If not logged in, ensure we don't leak session-specific error logs
 $current_username = $get_logged_user_details['username'] ?? 'Guest';
 
-// Auto-expire invoice if 30 minutes have passed since creation (status 2 = pending)
-if ($tx['status'] == 2) {
+$txMeta = !empty($tx['metadata']) ? json_decode((string)$tx['metadata'], true) : [];
+if (!is_array($txMeta)) $txMeta = [];
+$isBpInvoice = (($txMeta['gateway'] ?? '') === 'blockpayne');
+$bpInvoiceId = (string)($txMeta['bp_invoice_id'] ?? $tx['plisio_tx_id'] ?? '');
+$bpCfg = $isBpInvoice ? bc_bp_get_config($vid) : ['enabled' => false, 'base_url' => '', 'inline_script_url' => '', 'rail' => 'direct'];
+
+// Auto-expire legacy invoice if 30 minutes have passed since creation (status 2 = pending)
+if ($tx['status'] == 2 && !$isBpInvoice) {
     $created_time = (!empty($tx['created_at']) && $tx['created_at'] != '0000-00-00 00:00:00') ? strtotime($tx['created_at']) : time();
     if ($created_time > 0 && (time() - $created_time > (30 * 60))) {
         mysqli_query($connection_server, "UPDATE sas_crypto_transactions SET status='3' WHERE reference='".$tx['reference']."'");
@@ -43,16 +50,30 @@ if ($tx['status'] == 2) {
     }
 }
 
-// §28: status checks read the LOCAL record only — the legacy provider is gone,
-// so nothing is polled and no balance is credited from an external response here.
-// (Payment confirmation for legacy invoices stays with admin reconciliation.)
+// Legacy invoices read LOCAL record only (§28); BlockPayne invoices reconcile server-to-server.
 if (isset($_GET['check_status'])) {
+    header('Content-Type: application/json');
+    if ($isBpInvoice && $tx['status'] == '2') {
+        $sync = bc_bp_sync_and_settle_transaction($connection_server, $vid, (string)$tx['reference']);
+        $qFresh = mysqli_query($connection_server, "SELECT status FROM `sas_crypto_transactions` WHERE `reference`='$ref' LIMIT 1");
+        if ($qFresh && ($fr = mysqli_fetch_assoc($qFresh))) {
+            $tx['status'] = $fr['status'];
+        }
+        echo json_encode([
+            'status' => $tx['status'],
+            'bp_status' => $sync['status'] ?? '',
+            'settled' => !empty($sync['settled']),
+            'manual_review' => !empty($sync['manual_review']),
+            'message' => $sync['message'] ?? '',
+        ]);
+        exit();
+    }
     echo json_encode(['status' => $tx['status']]);
     exit();
 }
 
 // Static network labels for the locally supported set (no provider lookup).
-$crypto_network_names = ['BTC' => 'Bitcoin', 'ETH' => 'Ethereum', 'LTC' => 'Litecoin', 'TRX' => 'TRON', 'USDT_TRX' => 'Tether (TRC-20)', 'USDC' => 'USD Coin', 'BCH' => 'Bitcoin Cash', 'DOGE' => 'Dogecoin'];
+$crypto_network_names = ['BTC' => 'Bitcoin', 'ETH' => 'Ethereum', 'LTC' => 'Litecoin', 'TRX' => 'TRON', 'USDT_TRX' => 'Tether (TRC-20)', 'USDT_TRC20' => 'Tether (TRC-20)', 'USDT_ERC20' => 'Tether (ERC-20)', 'USDC' => 'USD Coin', 'BCH' => 'Bitcoin Cash', 'DOGE' => 'Dogecoin'];
 $cur_info = isset($crypto_network_names[$tx['currency_code']]) ? ['cid' => $tx['currency_code'], 'name' => $crypto_network_names[$tx['currency_code']]] : null;
 
 // Stored invoice data only; the QR below is generated from the stored address.
@@ -161,10 +182,15 @@ bc_app_head("Crypto Invoice | " . ($get_all_site_details["site_title"]));
 
                         <div class="mt-4">
                             <?php if($tx['status'] == 2): ?>
+                                <?php if($isBpInvoice && $bpInvoiceId !== ''): ?>
+                                    <button id="btnBpOpen" type="button" class="btn btn-primary rounded-pill px-4 me-2" onclick="openBpCheckoutModal()">
+                                        <i class="bi bi-lightning-charge-fill me-1"></i> Open BlockPayne Checkout
+                                    </button>
+                                <?php endif; ?>
                                 <button id="btnSync" class="btn btn-info rounded-pill px-4 me-2" onclick="syncStatus()">
                                     <i class="bi bi-arrow-repeat me-1"></i> Update Status
                                 </button>
-                            <?php elseif($tx['status'] == 3): ?>
+                            <?php elseif($tx['status'] == 3 && !$isBpInvoice): ?>
                                 <button class="btn btn-warning rounded-pill px-4 me-2" onclick="regenerateInvoice()">
                                     <i class="bi bi-arrow-clockwise me-1"></i> Restart Timer & Invoice
                                 </button>
@@ -258,23 +284,67 @@ bc_app_head("Crypto Invoice | " . ($get_all_site_details["site_title"]));
             }
         }
 
-        function syncStatus() {
+        function openBpCheckoutModal() {
+            const invoiceId = <?php echo json_encode($bpInvoiceId); ?>;
+            const baseUrl = <?php echo json_encode((string)($bpCfg['base_url'] ?? '')); ?>;
+            const scriptUrl = <?php echo json_encode((string)($bpCfg['inline_script_url'] ?? '')); ?>;
+            const hostedUrl = <?php echo json_encode((string)($tx['invoice_url'] ?? '')); ?>;
+            if (!invoiceId || !scriptUrl) {
+                if (hostedUrl) window.open(hostedUrl, '_blank', 'noopener');
+                return;
+            }
+            const run = () => {
+                if (!window.BlockPayne || typeof window.BlockPayne.setup !== 'function') {
+                    if (hostedUrl) window.open(hostedUrl, '_blank', 'noopener');
+                    return;
+                }
+                window.BlockPayne.setup({
+                    baseUrl: baseUrl,
+                    invoice_id: invoiceId,
+                    mode: 'modal',
+                    onSuccess: () => syncStatus(true),
+                    onClose: () => syncStatus(true)
+                }).open();
+            };
+            if (window.BlockPayne && typeof window.BlockPayne.setup === 'function') {
+                run();
+                return;
+            }
+            const s = document.createElement('script');
+            s.src = scriptUrl;
+            s.async = true;
+            s.onload = run;
+            s.onerror = () => { if (hostedUrl) window.open(hostedUrl, '_blank', 'noopener'); };
+            document.head.appendChild(s);
+        }
+
+        function syncStatus(silent = false) {
             const btn = document.getElementById('btnSync');
-            btn.disabled = true;
-            btn.innerHTML = '<i class="bi bi-arrow-repeat spin me-1"></i> Checking...';
+            if (btn && !silent) {
+                btn.disabled = true;
+                btn.innerHTML = '<i class="bi bi-arrow-repeat spin me-1"></i> Checking...';
+            }
 
             fetch(window.location.href + '&check_status=1&sync=1')
             .then(r => r.json())
             .then(res => {
                 if(res.status != '<?php echo $tx['status']; ?>') {
                     location.reload();
-                } else {
-                    btn.disabled = false;
-                    btn.innerHTML = '<i class="bi bi-arrow-repeat me-1"></i> Update Status';
-                    alert('No payment detected yet. Please ensure you have sent the funds.');
+                } else if (!silent) {
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = '<i class="bi bi-arrow-repeat me-1"></i> Update Status';
+                    }
+                    alert(res.message || 'No payment confirmation yet. Please ensure you have sent the funds.');
                 }
             });
         }
+
+        <?php if ($isBpInvoice && $tx['status'] == 2 && !empty($_GET['open'])): ?>
+        document.addEventListener('DOMContentLoaded', () => {
+            openBpCheckoutModal();
+        });
+        <?php endif; ?>
 
         function regenerateInvoice() {
             if(!confirm('Create a new invoice with the same details?')) return;

@@ -7,7 +7,46 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     require_once __DIR__.'/../func/bc-paid-security.php';
     require_once __DIR__.'/../func/bc-gateway-api-settings.php';
     require_once __DIR__.'/../func/bc-payment-gateway-settlement.php';
+    require_once __DIR__.'/../func/bc-blockpayne.php';
     bc_paid_otp_dispatch($get_logged_spadmin_details,'spadmin',['paid_gateway_prices']);
+    if (isset($_POST['save-sp-blockpayne']) || isset($_POST['test-sp-blockpayne']) || isset($_POST['activate-sp-blockpayne'])) {
+        if (function_exists('bc_validate_csrf')) {
+            bc_validate_csrf();
+        }
+        if (isset($_POST['save-sp-blockpayne'])) {
+            $res = bc_bp_save_super_admin_config($connection_server, $_POST);
+            $_SESSION['product_purchase_response'] = (string)($res['message'] ?? 'Updated Platform BlockPayne config.');
+        } elseif (isset($_POST['test-sp-blockpayne'])) {
+            $spBp = bc_bp_get_super_admin_config();
+            if (empty($spBp['api_key'])) {
+                $_SESSION['product_purchase_response'] = 'Save a Platform BlockPayne API Key first before running connection test.';
+            } else {
+                $rProbe = bc_bp_fetch_rates($spBp);
+                $bProbe = bc_bp_fetch_balance($spBp);
+                $pProbe = bc_bp_fetch_provider_status($spBp);
+                $parts = [];
+                $parts[] = 'Rates: ' . (!empty($rProbe['ok']) ? count($rProbe['rates']) . ' coins' : ('ERR (' . ($rProbe['error'] ?? 'failed') . ')'));
+                $parts[] = 'Balance: ' . (!empty($bProbe['ok']) ? 'OK' : ('ERR (' . ($bProbe['error'] ?? 'failed') . ')'));
+                if (!empty($pProbe['ok'])) {
+                    $provSt = (string)($pProbe['provider']['status'] ?? $pProbe['status'] ?? 'connected');
+                    $parts[] = 'Custodial Rail: ' . strtoupper($provSt);
+                }
+                $_SESSION['product_purchase_response'] = 'Platform BlockPayne Probe -> ' . implode(' | ', $parts);
+            }
+        } elseif (isset($_POST['activate-sp-blockpayne'])) {
+            $spBp = bc_bp_get_super_admin_config();
+            if (empty($spBp['api_key'])) {
+                $_SESSION['product_purchase_response'] = 'Save a Platform BlockPayne API Key first before activating the custodial rail.';
+            } else {
+                $act = bc_bp_activate_provider($spBp);
+                $_SESSION['product_purchase_response'] = !empty($act['ok'])
+                    ? ('Platform BlockPayne Custodial Rail (NOWPayments): ' . (string)($act['message'] ?? $act['status'] ?? 'Activated / Pending Pilot Review'))
+                    : ('Activation failed: ' . (string)($act['error'] ?? 'Unable to contact BlockPayne.'));
+            }
+        }
+        header('Location: PaymentGateway.php');
+        exit;
+    }
     if(isset($_POST['save-default-gateway-pricing'])){
         $in_pricing = is_array($_POST['pg_pricing'] ?? null) ? $_POST['pg_pricing'] : [];
         if (bc_pg_save_gateway_pricing_overrides($connection_server, $in_pricing)) {
@@ -675,6 +714,86 @@ bc_adm_head('', array("area" => "spadmin"));
                         <button name="save-default-gateway-pricing" type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">
                             <i class="bi bi-save2 me-1"></i>Save Default Gateway Pricing
                         </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Platform BlockPayne Crypto Gateway (Vendor Fallback) -->
+            <?php
+                $spBpCfg = bc_bp_get_super_admin_config();
+                $spBpWebhookUrl = $web_http_host . "/users-blockpayne.php";
+            ?>
+            <div class="card shadow-sm border-0 rounded-4 mb-4" id="sp-blockpayne-card">
+                <div class="card-header bg-white py-3 border-0 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>
+                        <h5 class="fw-bold mb-0 text-primary"><i class="bi bi-currency-bitcoin me-1"></i> Platform BlockPayne Gateway (CryptoHub Fallback)</h5>
+                        <div class="small text-muted">Vendors inherit these BlockPayne credentials when they do not configure their own merchant API key in Admin CryptoHub.</div>
+                    </div>
+                    <span class="badge <?php echo !empty($spBpCfg['enabled']) ? 'bg-success' : 'bg-secondary'; ?> rounded-pill px-3">
+                        <?php echo !empty($spBpCfg['enabled']) ? ('ACTIVE · ' . strtoupper((string)$spBpCfg['rail'])) : 'DISABLED'; ?>
+                    </span>
+                </div>
+                <div class="card-body p-4">
+                    <form method="post">
+                        <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-muted">BLOCKPAYNE BASE URL</label>
+                                <input name="sp_bp_base_url" type="url" class="form-control rounded-3" value="<?php echo htmlspecialchars((string)$spBpCfg['base_url'], ENT_QUOTES, 'UTF-8'); ?>" placeholder="https://blockpayne.payhub.com.ng" required />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold text-muted">CHECKOUT RAIL</label>
+                                <select name="sp_bp_rail" class="form-select rounded-3">
+                                    <option value="direct" <?php echo ($spBpCfg['rail'] === 'direct') ? 'selected' : ''; ?>>Non-Custodial (Direct)</option>
+                                    <option value="nowpayments" <?php echo ($spBpCfg['rail'] === 'nowpayments') ? 'selected' : ''; ?>>Custodial (NOWPayments · USD)</option>
+                                    <option value="auto" <?php echo ($spBpCfg['rail'] === 'auto') ? 'selected' : ''; ?>>Auto (Custodial + Direct Fallback)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold text-muted">INLINE DISPLAY MODE</label>
+                                <select name="sp_bp_display_mode" class="form-select rounded-3">
+                                    <option value="modal" <?php echo ($spBpCfg['display_mode'] === 'modal') ? 'selected' : ''; ?>>Modal Popup (inline.js)</option>
+                                    <option value="inline" <?php echo ($spBpCfg['display_mode'] === 'inline') ? 'selected' : ''; ?>>Embedded Container</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-muted">MERCHANT API KEY <?php if (!empty($spBpCfg['has_api_key'])): ?><span class="text-success">(Saved)</span><?php endif; ?></label>
+                                <input name="sp_bp_api_key" type="password" class="form-control rounded-3" value="" placeholder="<?php echo !empty($spBpCfg['has_api_key']) ? 'Leave blank to keep existing key' : 'bp_live_...'; ?>" autocomplete="new-password" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-muted">WEBHOOK SIGNING SECRET <?php if (!empty($spBpCfg['has_webhook_secret'])): ?><span class="text-success">(Saved)</span><?php endif; ?></label>
+                                <input name="sp_bp_webhook_secret" type="password" class="form-control rounded-3" value="" placeholder="<?php echo !empty($spBpCfg['has_webhook_secret']) ? 'Leave blank to keep existing secret' : 'Optional HMAC-SHA256 webhook secret'; ?>" autocomplete="new-password" />
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label small fw-bold text-muted">DEFAULT FIAT CURRENCY</label>
+                                <select name="sp_bp_fiat_currency" class="form-select rounded-3">
+                                    <option value="USD" <?php echo ($spBpCfg['fiat_currency'] === 'USD') ? 'selected' : ''; ?>>USD (Required for Custodial)</option>
+                                    <option value="NGN" <?php echo ($spBpCfg['fiat_currency'] === 'NGN') ? 'selected' : ''; ?>>NGN (Direct Rail Only)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-5">
+                                <label class="form-label small fw-bold text-muted">WEBHOOK URL (SET IN BLOCKPAYNE)</label>
+                                <div class="input-group input-group-sm">
+                                    <input type="text" value="<?php echo htmlspecialchars($spBpWebhookUrl, ENT_QUOTES, 'UTF-8'); ?>" class="form-control bg-light" readonly />
+                                    <button class="btn btn-outline-secondary" type="button" onclick="navigator.clipboard.writeText('<?php echo htmlspecialchars($spBpWebhookUrl, ENT_QUOTES, 'UTF-8'); ?>')"><i class="bi bi-clipboard"></i></button>
+                                </div>
+                            </div>
+                            <div class="col-md-4 d-flex flex-column justify-content-center gap-2 pt-2">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="spBpEnabled" name="sp_bp_enabled" value="1" <?php echo !empty($spBpCfg['status_flag']) ? 'checked' : ''; ?>>
+                                    <label class="form-check-label small fw-bold" for="spBpEnabled">Enable Platform BlockPayne Fallback</label>
+                                </div>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="spBpAutoCredit" name="sp_bp_auto_credit_sell" value="1" <?php echo !empty($spBpCfg['auto_credit_sell']) ? 'checked' : ''; ?>>
+                                    <label class="form-check-label small fw-bold" for="spBpAutoCredit">Auto-credit Naira on confirmed P2A Sell</label>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2 mt-4">
+                            <button name="save-sp-blockpayne" type="submit" class="btn btn-primary rounded-pill px-4 fw-bold"><i class="bi bi-save2 me-1"></i> Save Platform BlockPayne</button>
+                            <button name="test-sp-blockpayne" type="submit" class="btn btn-outline-primary rounded-pill px-4 fw-bold"><i class="bi bi-activity me-1"></i> Test Connection</button>
+                            <button name="activate-sp-blockpayne" type="submit" class="btn btn-outline-dark rounded-pill px-4 fw-bold"><i class="bi bi-lightning-charge me-1"></i> Activate Custodial Rail</button>
+                        </div>
                     </form>
                 </div>
             </div>

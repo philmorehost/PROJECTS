@@ -316,6 +316,7 @@ struct MobilePortalBrowser: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy)->Void) {
             guard let url=navigationAction.request.url, let base=URL(string:AppNetworkService.shared.mobileOrigin) else { decisionHandler(.cancel); return }
             if url.scheme=="https" && url.host==base.host && url.port==base.port { decisionHandler(.allow); return }
+            if url.scheme=="https" && (!(navigationAction.targetFrame?.isMainFrame ?? true) || url.path.hasPrefix("/pay/")) { decisionHandler(.allow); return }
             if url.scheme=="https" || url.scheme=="mailto" { UIApplication.shared.open(url) }
             decisionHandler(.cancel)
         }

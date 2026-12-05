@@ -506,6 +506,20 @@ if (!function_exists('bc_crypto_a2p_get_rates')) {
                 }
             }
         }
+        if ($vid > 0 && function_exists('bc_bp_get_config') && function_exists('bc_bp_fetch_rates')) {
+            $bpCfg = bc_bp_get_config($vid);
+            if (!empty($bpCfg['enabled'])) {
+                $bpRatesRes = bc_bp_fetch_rates($bpCfg);
+                if (!empty($bpRatesRes['ok']) && is_array($bpRatesRes['rates'] ?? null)) {
+                    foreach ($bpRatesRes['rates'] as $bpCode => $bpUsd) {
+                        if (isset($catalogue[$bpCode]) && (float)$bpUsd > 0) {
+                            $livePrices[$bpCode] = (float)$bpUsd;
+                            $gotLiveCoin = true;
+                        }
+                    }
+                }
+            }
+        }
         $liveUsdNgn = 0.0;
         if (is_array($fxData) && isset($fxData['usd']['ngn']) && is_numeric($fxData['usd']['ngn']) && (float)$fxData['usd']['ngn'] > 100) {
             $liveUsdNgn = (float)$fxData['usd']['ngn'];

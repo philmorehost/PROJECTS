@@ -4,6 +4,7 @@ bc_secure_session_start();
 include("../func/bc-admin-config.php");
 include("../func/bc-crypto-func.php");
 require_once __DIR__ . '/../func/bc-crypto-a2p.php';
+require_once __DIR__ . '/../func/bc-blockpayne.php';
 
 $vid = (int)$get_logged_admin_details['id'];
 $adminEmail = (string)($get_logged_admin_details['email'] ?? '');
@@ -89,6 +90,89 @@ if (isset($_POST['save_a2p_config'])) {
     exit();
 }
 
+// Save BlockPayne Gateway settings (Direct Non-Custodial & Custodial NOWPayments rails)
+if (isset($_POST['save_blockpayne_config'])) {
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    $bpSave = bc_bp_save_config($connection_server, $vid, $_POST);
+    if (!empty($bpSave['ok']) && function_exists('bc_sec_audit')) {
+        bc_sec_audit($vid, 'admin', $adminEmail, 'blockpayne_config_save', 'blockpayne', $bpSave['message']);
+    }
+    $_SESSION['product_purchase_response'] = (!empty($bpSave['ok']) ? '' : 'Error: ') . ($bpSave['message'] ?? 'Unable to save BlockPayne settings.');
+    header("Location: CryptoHub.php?tab=rates#blockpayneSettings");
+    exit();
+}
+
+// Test BlockPayne connection, prefund balance, and NOWPayments custodial rail status
+if (isset($_POST['test_blockpayne_connection'])) {
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    $bpCfgProbe = bc_bp_get_config($vid);
+    if (empty($bpCfgProbe['api_key'])) {
+        $_SESSION['product_purchase_response'] = "Error: Save a BlockPayne Merchant API Key (bp_live_...) first.";
+    } else {
+        $balRes = bc_bp_fetch_balance($bpCfgProbe);
+        $provRes = bc_bp_fetch_provider_status($bpCfgProbe);
+        $ratesRes = bc_bp_fetch_rates($bpCfgProbe);
+        $_SESSION['bp_admin_probe'] = [
+            'checked_at' => gmdate('Y-m-d H:i:s') . ' UTC',
+            'balance'    => $balRes,
+            'provider'   => $provRes,
+            'rates_ok'   => !empty($ratesRes['ok']),
+            'rates_count'=> count($ratesRes['rates'] ?? []),
+        ];
+        if (!empty($balRes['ok']) || !empty($provRes['ok'])) {
+            $usdBal = isset($balRes['balance_usd']) ? '$' . number_format((float)$balRes['balance_usd'], 2) : 'N/A';
+            $npOk = !empty($provRes['provider']['connected']) ? 'Connected' : 'Not Connected';
+            $pilotOk = !empty($provRes['provider']['pilot_approved']) ? 'Approved' : 'Not Approved';
+            $_SESSION['product_purchase_response'] = "BlockPayne API reachable! Prefund USD: $usdBal | Custodial (NOWPayments): $npOk (Pilot: $pilotOk).";
+        } else {
+            $_SESSION['product_purchase_response'] = "Error: " . ($balRes['error'] ?? $provRes['error'] ?? 'Could not reach BlockPayne API.');
+        }
+    }
+    header("Location: CryptoHub.php?tab=rates#blockpayneSettings");
+    exit();
+}
+
+// Activate NOWPayments custodial rail via BlockPayne API
+if (isset($_POST['activate_blockpayne_provider'])) {
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    $bpCfgProbe = bc_bp_get_config($vid);
+    if (empty($bpCfgProbe['api_key'])) {
+        $_SESSION['product_purchase_response'] = "Error: Save a BlockPayne Merchant API Key (bp_live_...) first.";
+    } else {
+        $actRes = bc_bp_activate_provider($bpCfgProbe);
+        $_SESSION['bp_admin_probe'] = [
+            'checked_at' => gmdate('Y-m-d H:i:s') . ' UTC',
+            'balance'    => bc_bp_fetch_balance($bpCfgProbe),
+            'provider'   => bc_bp_fetch_provider_status($bpCfgProbe),
+            'rates_ok'   => true,
+            'rates_count'=> 0,
+        ];
+        if (!empty($actRes['ok'])) {
+            if (function_exists('bc_sec_audit')) {
+                bc_sec_audit($vid, 'admin', $adminEmail, 'blockpayne_provider_activate', 'nowpayments', 'Activated custodial rail via BlockPayne API');
+            }
+            $_SESSION['product_purchase_response'] = (string)($actRes['message'] ?? 'Custodial rail (NOWPayments) activated on BlockPayne.');
+        } else {
+            $_SESSION['product_purchase_response'] = "Error: " . (string)($actRes['error'] ?? 'Could not activate custodial rail on BlockPayne.');
+        }
+    }
+    header("Location: CryptoHub.php?tab=rates#blockpayneSettings");
+    exit();
+}
+
+// Sync a pending BlockPayne invoice status server-to-server
+if (isset($_POST['sync_bp_order'])) {
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    $syncRef = trim((string)($_POST['reference'] ?? ''));
+    $syncRes = bc_bp_sync_and_settle_transaction($connection_server, $vid, $syncRef);
+    if (!empty($syncRes['settled']) && function_exists('bc_sec_audit')) {
+        bc_sec_audit($vid, 'admin', $adminEmail, 'blockpayne_admin_sync_settle', $syncRef, (string)($syncRes['message'] ?? 'Settled via BlockPayne sync'));
+    }
+    $_SESSION['product_purchase_response'] = (!empty($syncRes['ok']) ? '' : 'Error: ') . (string)($syncRes['message'] ?? 'Sync completed.');
+    header("Location: CryptoHub.php?tab=desk");
+    exit();
+}
+
 // Handle order / withdrawal approval or rejection
 if (isset($_POST['action'])) {
     if (function_exists('bc_validate_csrf')) bc_validate_csrf();
@@ -107,13 +191,35 @@ if (isset($_POST['action'])) {
     $ref = mysqli_real_escape_string($connection_server, (string)($_POST['reference'] ?? ''));
 
     if (in_array($act, ['approve_a2p_buy', 'reject_a2p_buy', 'approve_p2a_sell', 'reject_p2a_sell', 'cancel_refund_p2a_sell'], true)) {
-        $res = bc_crypto_a2p_admin_resolve($connection_server, $vid, $adminEmail, $act, (string)($_POST['reference'] ?? ''), [
+        $postRef = (string)($_POST['reference'] ?? '');
+        $res = bc_crypto_a2p_admin_resolve($connection_server, $vid, $adminEmail, $act, $postRef, [
             'tx_hash' => $_POST['tx_hash'] ?? '',
             'reason' => $_POST['reason'] ?? '',
             'note' => $_POST['note'] ?? '',
         ]);
+        if ($res['ok'] && $act === 'approve_a2p_buy') {
+            $bpCfgOut = bc_bp_get_config($vid);
+            if (!empty($bpCfgOut['enabled'])) {
+                $pq = $connection_server->prepare('SELECT currency_code, amount, address FROM sas_crypto_transactions WHERE vendor_id=? AND reference=? LIMIT 1');
+                if ($pq) {
+                    $pq->bind_param('is', $vid, $postRef);
+                    $pq->execute();
+                    $pRow = $pq->get_result()->fetch_assoc();
+                    $pq->close();
+                    if ($pRow) {
+                        bc_bp_report_payout($bpCfgOut, [
+                            'asset'               => $pRow['currency_code'],
+                            'amount'              => (float)$pRow['amount'],
+                            'destination_address' => $pRow['address'],
+                            'tx_hash'             => $_POST['tx_hash'] ?? '',
+                            'description'         => 'CryptoHub A2P Buy ' . $postRef,
+                        ]);
+                    }
+                }
+            }
+        }
         if ($res['ok'] && function_exists('bc_sec_audit')) {
-            bc_sec_audit($vid, 'admin', $adminEmail, $act, (string)($_POST['reference'] ?? ''), $res['message']);
+            bc_sec_audit($vid, 'admin', $adminEmail, $act, $postRef, $res['message']);
         }
         $_SESSION['product_purchase_response'] = ($res['ok'] ? '' : 'Error: ') . $res['message'];
         header("Location: CryptoHub.php?tab=" . urlencode($returnTab !== '' ? $returnTab : 'desk'));
@@ -187,6 +293,13 @@ $a2pCfg = $a2pBundle['config'];
 $a2pRates = $a2pBundle['rates'];
 $a2pQuotes = $a2pBundle['quotes'];
 $catalogue = bc_crypto_a2p_catalogue();
+$bpCfg = bc_bp_get_config($vid);
+$bpProbe = $_SESSION['bp_admin_probe'] ?? null;
+unset($_SESSION['bp_admin_probe']);
+$bpHostBase = isset($web_http_host) && trim((string)$web_http_host) !== ''
+    ? rtrim((string)$web_http_host, '/')
+    : (((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https://' : 'http://') . ($_SERVER['HTTP_HOST'] ?? 'localhost'));
+$bpWebhookUrl = $bpHostBase . '/users-blockpayne.php';
 
 $pendingBuys = [];
 $pendingSells = [];
@@ -267,9 +380,14 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
     </div>
     <div class="col-6 col-lg-3">
         <div class="card border-0 shadow-sm rounded-4 p-3 h-100">
-            <div class="small text-muted fw-bold">Legacy Withdrawals</div>
-            <div class="h3 fw-bold mb-0 text-warning"><?php echo $pendingWithdrawCount; ?></div>
-            <div class="text-muted" style="font-size:.72rem;">Pending review</div>
+            <div class="small text-muted fw-bold">BlockPayne Gateway</div>
+            <?php if (!empty($bpCfg['enabled'])): ?>
+                <div class="h5 fw-bold mb-0 text-success">ACTIVE · <?php echo htmlspecialchars(strtoupper((string)$bpCfg['rail']), ENT_QUOTES, 'UTF-8'); ?></div>
+                <div class="text-muted" style="font-size:.72rem;">Inline <?php echo htmlspecialchars($bpCfg['display_mode'], ENT_QUOTES, 'UTF-8'); ?> · <a href="?tab=rates#blockpayneSettings">Configure</a></div>
+            <?php else: ?>
+                <div class="h5 fw-bold mb-0 text-secondary">NOT ACTIVE</div>
+                <div class="text-muted" style="font-size:.72rem;"><a href="?tab=rates#blockpayneSettings">Connect BlockPayne API</a></div>
+            <?php endif; ?>
         </div>
     </div>
 </div>
@@ -397,7 +515,16 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
                                     <div class="text-success fw-bold" style="font-size:.76rem;">Credit: ₦<?php echo number_format($ngnDue, 2); ?></div>
                                 </td>
                                 <td>
-                                    <span class="badge bg-light text-dark mb-1"><?php echo htmlspecialchars($sellSrc, ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <?php $isBpOrder = (($meta['gateway'] ?? '') === 'blockpayne'); ?>
+                                    <?php if ($isBpOrder): ?>
+                                        <span class="badge bg-primary bg-opacity-10 text-primary mb-1">BlockPayne · <?php echo htmlspecialchars(strtoupper((string)($meta['bp_rail'] ?? 'direct')), ENT_QUOTES, 'UTF-8'); ?></span>
+                                        <div class="font-monospace text-muted" style="font-size:.7rem;">Inv: <?php echo htmlspecialchars((string)($meta['bp_invoice_id'] ?? $row['plisio_tx_id'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
+                                        <?php if (!empty($meta['bp_status'])): ?>
+                                            <div class="small text-info fw-bold" style="font-size:.7rem;">Gateway Status: <?php echo htmlspecialchars((string)$meta['bp_status'], ENT_QUOTES, 'UTF-8'); ?></div>
+                                        <?php endif; ?>
+                                    <?php else: ?>
+                                        <span class="badge bg-light text-dark mb-1"><?php echo htmlspecialchars($sellSrc, ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <?php endif; ?>
                                     <?php if (!empty($row['blockchain_txid'])): ?>
                                     <div class="font-monospace text-primary text-break" style="max-width:220px; font-size:.72rem;">TX: <?php echo htmlspecialchars((string)$row['blockchain_txid'], ENT_QUOTES, 'UTF-8'); ?></div>
                                     <?php endif; ?>
@@ -406,6 +533,15 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
                                     <?php endif; ?>
                                 </td>
                                 <td class="pe-4">
+                                    <?php if ($isBpOrder): ?>
+                                    <form method="post" class="mb-2">
+                                        <?php echo $csrfHtml; ?>
+                                        <input type="hidden" name="reference" value="<?php echo htmlspecialchars((string)$row['reference'], ENT_QUOTES, 'UTF-8'); ?>">
+                                        <button type="submit" name="sync_bp_order" value="1" class="btn btn-outline-primary btn-sm rounded-pill px-3 w-100">
+                                            <i class="bi bi-arrow-repeat me-1"></i> Sync BlockPayne Status
+                                        </button>
+                                    </form>
+                                    <?php endif; ?>
                                     <form method="post" class="d-flex flex-column gap-1" style="min-width: 230px;">
                                         <?php echo $csrfHtml; ?>
                                         <input type="hidden" name="reference" value="<?php echo htmlspecialchars((string)$row['reference'], ENT_QUOTES, 'UTF-8'); ?>">
@@ -440,6 +576,113 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
 </div>
 
 <?php elseif ($activeAdminTab === 'rates'): ?>
+<!-- BlockPayne Automated Gateway Configuration -->
+<div class="card shadow-sm border-0 rounded-4 p-3 p-md-4 mb-4" id="blockpayneSettings">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <h6 class="fw-bold mb-0"><i class="bi bi-cpu text-primary me-1"></i> BlockPayne Gateway &amp; Inline Checkout API</h6>
+            <small class="text-muted">Automate CryptoHub P2A Sell &amp; Crypto Deposits via BlockPayne Inline Checkout (<code>inline.js</code>). Supports both <strong>Non-Custodial (Direct)</strong> and <strong>Custodial (NOWPayments)</strong> rails.</small>
+        </div>
+        <span class="badge bg-<?php echo !empty($bpCfg['enabled']) ? 'success' : 'secondary'; ?> bg-opacity-10 text-<?php echo !empty($bpCfg['enabled']) ? 'success' : 'secondary'; ?> rounded-pill px-3 py-2">
+            <?php echo !empty($bpCfg['enabled']) ? ('Enabled · ' . strtoupper((string)$bpCfg['rail'])) : 'Disabled'; ?>
+        </span>
+    </div>
+
+    <?php if (is_array($bpProbe)): ?>
+    <div class="alert alert-light border rounded-3 small mb-3">
+        <div class="fw-bold mb-1">Live BlockPayne Diagnostics (<?php echo htmlspecialchars((string)$bpProbe['checked_at'], ENT_QUOTES, 'UTF-8'); ?>)</div>
+        <div>
+            <strong>Prefund Balance:</strong>
+            <?php echo !empty($bpProbe['balance']['ok']) ? ('$' . number_format((float)($bpProbe['balance']['balance_usd'] ?? 0), 2) . ' USD') : htmlspecialchars((string)($bpProbe['balance']['error'] ?? 'Unavailable'), ENT_QUOTES, 'UTF-8'); ?>
+            &nbsp;|&nbsp;
+            <strong>NOWPayments Rail:</strong>
+            <?php
+                $npInfo = is_array($bpProbe['provider']['provider'] ?? null) ? $bpProbe['provider']['provider'] : null;
+                if ($npInfo) {
+                    echo (!empty($npInfo['connected']) ? 'Connected' : 'Not Connected')
+                        . ' · Pilot: ' . (!empty($npInfo['pilot_approved']) ? 'Approved' : 'Not Approved')
+                        . ' · Health: ' . htmlspecialchars((string)($npInfo['health'] ?? 'unknown'), ENT_QUOTES, 'UTF-8')
+                        . (!empty($npInfo['allowed_assets']) ? (' · Assets: ' . htmlspecialchars(implode(', ', (array)$npInfo['allowed_assets']), ENT_QUOTES, 'UTF-8')) : '');
+                } else {
+                    echo htmlspecialchars((string)($bpProbe['provider']['error'] ?? 'Unavailable'), ENT_QUOTES, 'UTF-8');
+                }
+            ?>
+            &nbsp;|&nbsp;
+            <strong>Rates Feed:</strong> <?php echo !empty($bpProbe['rates_ok']) ? ((int)$bpProbe['rates_count'] . ' coins loaded') : 'Unavailable'; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+
+    <form method="post">
+        <?php echo $csrfHtml; ?>
+        <input type="hidden" name="save_blockpayne_config" value="1">
+        <div class="row g-3 mb-3">
+            <div class="col-md-4">
+                <label class="form-label small fw-bold">Automation Status</label>
+                <div class="form-check form-switch mt-1">
+                    <input class="form-check-input" type="checkbox" role="switch" id="bpEnabledSwitch" name="bp_enabled" value="1" <?php echo !empty($bpCfg['status_flag']) ? 'checked' : ''; ?>>
+                    <label class="form-check-label small fw-semibold" for="bpEnabledSwitch">Route CryptoHub P2A / Deposits via BlockPayne</label>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-bold">Settlement Rail (`checkout_mode`)</label>
+                <select name="bp_rail" class="form-select">
+                    <option value="direct" <?php echo ($bpCfg['rail'] ?? 'direct') === 'direct' ? 'selected' : ''; ?>>Non-Custodial (direct — BTC, USDT-TRC20, ETH, LTC, BCH)</option>
+                    <option value="nowpayments" <?php echo ($bpCfg['rail'] ?? '') === 'nowpayments' ? 'selected' : ''; ?>>Custodial (nowpayments — BTC &amp; USDT-TRC20 in USD)</option>
+                    <option value="auto" <?php echo ($bpCfg['rail'] ?? '') === 'auto' ? 'selected' : ''; ?>>Smart Hybrid (Auto: NOWPayments when eligible, else Direct)</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-bold">Inline Checkout Display (`inline.js`)</label>
+                <select name="bp_display_mode" class="form-select">
+                    <option value="modal" <?php echo ($bpCfg['display_mode'] ?? 'modal') === 'modal' ? 'selected' : ''; ?>>Popup Modal Overlay (Recommended)</option>
+                    <option value="inline" <?php echo ($bpCfg['display_mode'] ?? '') === 'inline' ? 'selected' : ''; ?>>Embedded Card Inside CryptoHub</option>
+                </select>
+            </div>
+
+            <div class="col-md-4">
+                <label class="form-label small fw-bold">Gateway Base URL</label>
+                <input type="url" name="bp_base_url" class="form-control" value="<?php echo htmlspecialchars((string)$bpCfg['base_url'], ENT_QUOTES, 'UTF-8'); ?>" placeholder="https://blockpayne.payhub.com.ng" required>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-bold">Merchant API Key (`bp_live_...`)</label>
+                <input type="password" name="bp_api_key" class="form-control font-monospace" autocomplete="new-password" placeholder="<?php echo !empty($bpCfg['has_api_key']) ? 'Saved (leave blank to keep existing key)' : 'Paste bp_live_... API key'; ?>">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-bold">Webhook Signing Secret</label>
+                <input type="password" name="bp_webhook_secret" class="form-control font-monospace" autocomplete="new-password" placeholder="<?php echo !empty($bpCfg['has_webhook_secret']) ? 'Saved (leave blank to keep existing secret)' : 'Paste BlockPayne Webhook Secret'; ?>">
+            </div>
+
+            <div class="col-md-4">
+                <label class="form-label small fw-bold">Invoice Quote Currency</label>
+                <select name="bp_fiat_currency" class="form-select">
+                    <option value="USD" <?php echo ($bpCfg['fiat_currency'] ?? 'USD') === 'USD' ? 'selected' : ''; ?>>USD (Required for Custodial; Supported on Direct)</option>
+                    <option value="NGN" <?php echo ($bpCfg['fiat_currency'] ?? '') === 'NGN' ? 'selected' : ''; ?>>NGN (Direct Rail Only; Custodial forces USD)</option>
+                </select>
+            </div>
+            <div class="col-md-8">
+                <label class="form-label small fw-bold">Webhook Callback URL (Register in BlockPayne Dashboard)</label>
+                <div class="input-group">
+                    <input type="text" id="bpWebhookUrlInput" class="form-control font-monospace bg-light" readonly value="<?php echo htmlspecialchars($bpWebhookUrl, ENT_QUOTES, 'UTF-8'); ?>">
+                    <button type="button" class="btn btn-outline-secondary" onclick="navigator.clipboard?.writeText(document.getElementById('bpWebhookUrlInput').value)">Copy</button>
+                </div>
+            </div>
+        </div>
+        <input type="hidden" name="bp_auto_credit_sell" value="1">
+        <div class="d-flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">
+                <i class="bi bi-save me-1"></i> Save BlockPayne Settings
+            </button>
+            <button type="submit" name="test_blockpayne_connection" value="1" class="btn btn-outline-primary rounded-pill px-3 fw-bold">
+                <i class="bi bi-activity me-1"></i> Test Connection &amp; Check Rails
+            </button>
+            <button type="submit" name="activate_blockpayne_provider" value="1" class="btn btn-outline-success rounded-pill px-3 fw-bold">
+                <i class="bi bi-shield-check me-1"></i> Activate Custodial Rail (NOWPayments)
+            </button>
+        </div>
+    </form>
+</div>
+
 <div class="card shadow-sm border-0 rounded-4 p-3 p-md-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>

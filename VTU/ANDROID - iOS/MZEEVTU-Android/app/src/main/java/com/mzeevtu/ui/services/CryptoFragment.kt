@@ -4,13 +4,20 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.View
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.ArrayAdapter
+import android.widget.AutoCompleteTextView
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -54,6 +61,10 @@ class CryptoFragment : Fragment(R.layout.fragment_crypto) {
     private var swapToOptions: List<String> = emptyList()
     private var currentAdminAddress: String = ""
 
+    private var bpEnabled: Boolean = false
+    private var bpRail: String = "direct"
+    private var bpSupportedAssets: Set<String> = emptySet()
+
     private val buyUnits = listOf("Pay in NGN", "Enter Crypto Quantity")
     private val buyDeliveries = listOf("External Wallet Address", "My CryptoHub Wallet")
     private val sellSources = listOf("Send from External Wallet", "Sell from My CryptoHub Wallet")
@@ -82,6 +93,7 @@ class CryptoFragment : Fragment(R.layout.fragment_crypto) {
                 snack("Admin wallet address is not configured for this coin yet")
             }
         }
+        binding.btnBpDeposit.setOnClickListener { openBpDepositDialog() }
         binding.btnViewAllHistory.setOnClickListener { showAllHistoryDialog() }
 
         wireInputWatchers()
@@ -179,6 +191,14 @@ class CryptoFragment : Fragment(R.layout.fragment_crypto) {
             wallets = (body["wallets"] as? List<Map<String, Any>>) ?: emptyList()
             @Suppress("UNCHECKED_CAST")
             desk = (body["desk"] as? Map<String, Any>) ?: emptyMap()
+            @Suppress("UNCHECKED_CAST")
+            val bpMap = (desk["blockpayne"] as? Map<String, Any>) ?: emptyMap()
+            bpEnabled = (bpMap["enabled"] as? Boolean) ?: false
+            bpRail = (bpMap["rail"] as? String) ?: "direct"
+            @Suppress("UNCHECKED_CAST")
+            val bpList = (bpMap["supported_assets"] as? List<String>) ?: emptyList()
+            bpSupportedAssets = bpList.map { it.uppercase() }.toSet()
+
             swapFeePercent = (body["swap_fee_percent"] as? Number)?.toDouble() ?: 0.0
             ngnBalance = (body["ngn_balance"] as? Number)?.toDouble() ?: 0.0
             portfolioNgn = (body["portfolio_ngn"] as? Number)?.toDouble() ?: 0.0
@@ -189,7 +209,11 @@ class CryptoFragment : Fragment(R.layout.fragment_crypto) {
                 binding.tvPortfolioNgn.text = "Crypto Portfolio: ${portfolioNgn.toNaira()}"
 
                 val rateMode = (desk["rate_mode"] as? String) ?: "live"
-                binding.tvDeskRateChip.text = if (rateMode == "live") "Live Desk Rates • Buy / Sell / Swap" else "Fixed Desk Rates • Buy / Sell / Swap"
+                binding.tvDeskRateChip.text = buildString {
+                    append(if (rateMode == "live") "Live Desk Rates • Buy / Sell / Swap" else "Fixed Desk Rates • Buy / Sell / Swap")
+                    if (bpEnabled) append(" • BlockPayne (${bpRail.uppercase()})")
+                }
+                binding.btnBpDeposit.visibility = if (bpEnabled) View.VISIBLE else View.GONE
 
                 val kycReq = (desk["kyc_required"] as? Boolean) ?: false
                 val kycOk = (desk["kyc_verified"] as? Boolean) ?: true
@@ -313,25 +337,36 @@ class CryptoFragment : Fragment(R.layout.fragment_crypto) {
         binding.tvBuyPreview.text = "Pay ${ngnTotal.toNaira()} → Receive ${formatCryptoAmount(cryptoOut, symbol)}"
     }
 
+    private fun isBlockPayneSellSupported(assetCode: String, isExternal: Boolean): Boolean {
+        return bpEnabled && isExternal && bpSupportedAssets.contains(assetCode.uppercase())
+    }
+
     private fun updateSellPreview() {
         val asset = selectedSellAsset()
         val external = binding.spinnerSellSource.text.toString().contains("External")
-        binding.cardAdminDeposit.visibility = if (external) View.VISIBLE else View.GONE
-        binding.tilSellTxHash.visibility = if (external) View.VISIBLE else View.GONE
-        binding.tilSellNote.visibility = if (external) View.VISIBLE else View.GONE
 
         if (asset == null) {
+            binding.cardAdminDeposit.visibility = if (external) View.VISIBLE else View.GONE
+            binding.tilSellTxHash.visibility = if (external) View.VISIBLE else View.GONE
+            binding.tilSellNote.visibility = if (external) View.VISIBLE else View.GONE
             binding.tvSellRateInfo.text = "No cryptocurrency is currently enabled for Sell orders."
             binding.layoutSellPreview.visibility = View.GONE
             currentAdminAddress = ""
             return
         }
 
-        val symbol = (asset["symbol"] as? String) ?: (asset["currency"] as? String) ?: ""
+        val code = (asset["currency"] as? String) ?: ""
+        val symbol = (asset["symbol"] as? String) ?: code
         val rate = (asset["sell_rate_ngn"] as? Number)?.toDouble() ?: 0.0
         val adminAddr = (asset["deposit_address"] as? String)?.trim() ?: ""
         val netNote = (asset["network_note"] as? String)?.trim() ?: ""
         val bal = (asset["balance"] as? Number)?.toDouble() ?: 0.0
+        val useBp = isBlockPayneSellSupported(code, external)
+
+        binding.cardAdminDeposit.visibility = if (external) View.VISIBLE else View.GONE
+        binding.tilSellTxHash.visibility = if (external && !useBp) View.VISIBLE else View.GONE
+        binding.tilSellNote.visibility = if (external && !useBp) View.VISIBLE else View.GONE
+        binding.btnCopyAdminAddress.visibility = if (external && !useBp) View.VISIBLE else View.GONE
 
         currentAdminAddress = adminAddr
         binding.tvSellRateInfo.text = if (external) {
@@ -340,12 +375,19 @@ class CryptoFragment : Fragment(R.layout.fragment_crypto) {
             "Sell Rate: ${rate.toNaira()} / $symbol • Available Wallet: ${formatCryptoAmount(bal, symbol)}"
         }
 
-        binding.tvAdminDepositAddress.text = if (adminAddr.isNotBlank()) adminAddr else "Admin receiving address not configured for this asset yet."
-        if (netNote.isNotBlank()) {
-            binding.tvAdminNetworkNote.text = netNote
-            binding.tvAdminNetworkNote.visibility = View.VISIBLE
-        } else {
+        if (useBp) {
+            binding.tvAdminDepositAddress.text = "Automated BlockPayne Checkout (${bpRail.uppercase()} Rail)\nSubmit below to open BlockPayne Checkout—no manual address or TX hash needed. Your Naira wallet credits automatically once confirmed."
             binding.tvAdminNetworkNote.visibility = View.GONE
+            binding.btnSubmitSell.text = "Sell via BlockPayne Checkout"
+        } else {
+            binding.btnSubmitSell.text = "Submit Sell Order"
+            binding.tvAdminDepositAddress.text = if (adminAddr.isNotBlank()) adminAddr else "Admin receiving address not configured for this asset yet."
+            if (netNote.isNotBlank()) {
+                binding.tvAdminNetworkNote.text = netNote
+                binding.tvAdminNetworkNote.visibility = View.VISIBLE
+            } else {
+                binding.tvAdminNetworkNote.visibility = View.GONE
+            }
         }
 
         val amt = binding.etSellAmount.text?.toString()?.toDoubleOrNull() ?: 0.0
@@ -427,32 +469,36 @@ class CryptoFragment : Fragment(R.layout.fragment_crypto) {
         val code = asset["currency"] as? String ?: ""
         val amt = binding.etSellAmount.text?.toString()?.toDoubleOrNull() ?: 0.0
         val source = if (binding.spinnerSellSource.text.toString().contains("External")) "external" else "internal"
+        val useBp = isBlockPayneSellSupported(code, source == "external")
         val txHash = binding.etSellTxHash.text?.toString()?.trim() ?: ""
         val note = binding.etSellNote.text?.toString()?.trim() ?: ""
 
         if (amt <= 0) { snack("Enter a valid crypto quantity to sell"); return }
-        if (source == "external" && currentAdminAddress.isBlank()) {
+        if (!useBp && source == "external" && currentAdminAddress.isBlank()) {
             snack("Admin deposit address is not configured for this asset yet")
             return
         }
-        if (source == "external" && txHash.length < 8) {
+        if (!useBp && source == "external" && txHash.length < 8) {
             snack("Enter the Blockchain TX Hash (minimum 8 characters) after sending to admin")
             return
         }
 
         promptPinAndExecute("Authorize Crypto Sell") { pin ->
+            val payload = mutableMapOf<String, Any>(
+                "action" to "p2a_sell",
+                "asset" to code,
+                "amount" to amt,
+                "sell_source" to source,
+                "pin" to pin
+            )
+            if (!useBp) {
+                payload["tx_hash"] = txHash
+                payload["sender_note"] = note
+            }
             postOrder(
                 title = "Sell Order Submitted",
-                loadingText = "Submitting P2A Sell order...",
-                payload = mapOf(
-                    "action" to "p2a_sell",
-                    "asset" to code,
-                    "amount" to amt,
-                    "sell_source" to source,
-                    "tx_hash" to txHash,
-                    "sender_note" to note,
-                    "pin" to pin
-                )
+                loadingText = if (useBp) "Initializing BlockPayne checkout..." else "Submitting P2A Sell order...",
+                payload = payload
             )
         }
     }
@@ -549,7 +595,22 @@ class CryptoFragment : Fragment(R.layout.fragment_crypto) {
                         binding.etSellTxHash.setText("")
                         binding.etSellNote.setText("")
                         binding.etSwapAmount.setText("")
-                        showSuccessDialog(title, msg)
+                        val isBp = (body?.get("blockpayne") as? Boolean) ?: false
+                        val bpInlineUrl = (body?.get("inline_checkout_url") as? String)?.trim()
+                            ?: (body?.get("checkout_url") as? String)?.trim()
+                            ?: ""
+                        val bpRef = (body?.get("reference") as? String)?.trim() ?: ""
+                        if (isBp && bpInlineUrl.isNotEmpty() && bpRef.isNotEmpty()) {
+                            openBlockPayneCheckoutDialog(
+                                reference = bpRef,
+                                checkoutUrl = bpInlineUrl,
+                                fallbackUrl = (body?.get("checkout_url") as? String) ?: bpInlineUrl,
+                                depositAddr = (body?.get("deposit_address") as? String) ?: "",
+                                cryptoAmt = (body?.get("crypto_amount") as? String) ?: ""
+                            )
+                        } else {
+                            showSuccessDialog(title, msg)
+                        }
                         loadData(forceRefresh = false)
                     } else if (code == "KYC_REQUIRED") {
                         val dlg = MaterialAlertDialogBuilder(requireContext())
@@ -781,6 +842,185 @@ class CryptoFragment : Fragment(R.layout.fragment_crypto) {
     private fun baseNgnFor(code: String): Double {
         val w = wallets.firstOrNull { (it["currency"] as? String) == code } ?: return 0.0
         return (w["base_ngn"] as? Number)?.toDouble() ?: 0.0
+    }
+
+    private fun openBpDepositDialog() {
+        val supported = wallets.filter {
+            val c = (it["currency"] as? String)?.uppercase() ?: ""
+            bpSupportedAssets.contains(c)
+        }
+        if (!bpEnabled || supported.isEmpty()) {
+            snack("BlockPayne crypto deposit is not active right now")
+            return
+        }
+        val ctx = requireContext()
+        val pad = dpToPx(16)
+        val root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        val labels = supported.map { assetLabel(it) }
+        val assetInput = AutoCompleteTextView(ctx).apply {
+            setAdapter(ArrayAdapter(ctx, android.R.layout.simple_dropdown_item_1line, labels))
+            setText(labels.first(), false)
+            inputType = InputType.TYPE_NULL
+            setOnClickListener { showDropDown() }
+        }
+        val amtInput = EditText(ctx).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            hint = "Crypto amount to deposit (e.g. 25)"
+        }
+        root.addView(TextView(ctx).apply { text = "Select Asset"; textSize = 12f })
+        root.addView(assetInput)
+        root.addView(TextView(ctx).apply {
+            text = "Deposit Amount"
+            textSize = 12f
+            setPadding(0, dpToPx(10), 0, 0)
+        })
+        root.addView(amtInput)
+
+        val dlg = MaterialAlertDialogBuilder(ctx)
+            .setTitle("Deposit to CryptoHub Wallet")
+            .setMessage("Powered by BlockPayne (${bpRail.uppercase()} Rail)")
+            .setView(root)
+            .setPositiveButton("Continue") { _, _ ->
+                val chosenLbl = assetInput.text?.toString() ?: ""
+                val chosen = supported.firstOrNull { assetLabel(it) == chosenLbl } ?: supported.first()
+                val code = chosen["currency"] as? String ?: ""
+                val amt = amtInput.text?.toString()?.toDoubleOrNull() ?: 0.0
+                if (amt <= 0) {
+                    snack("Enter a valid positive crypto amount")
+                } else {
+                    promptPinAndExecute("Authorize Crypto Deposit") { pin ->
+                        postOrder(
+                            title = "Deposit Checkout Ready",
+                            loadingText = "Creating BlockPayne deposit invoice...",
+                            payload = mapOf(
+                                "action" to "bp_deposit",
+                                "asset" to code,
+                                "amount" to amt,
+                                "pin" to pin
+                            )
+                        )
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+        dlg.window?.decorView?.let { BrandTheme.applyView(it) }
+    }
+
+    private fun openBlockPayneCheckoutDialog(
+        reference: String,
+        checkoutUrl: String,
+        fallbackUrl: String,
+        depositAddr: String,
+        cryptoAmt: String
+    ) {
+        val ctx = requireContext()
+        val container = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val statusTv = TextView(ctx).apply {
+            text = buildString {
+                append("Ref: $reference")
+                if (cryptoAmt.isNotBlank()) append(" • Send: $cryptoAmt")
+            }
+            textSize = 12f
+            setPadding(dpToPx(14), dpToPx(10), dpToPx(14), dpToPx(6))
+        }
+        val webView = WebView(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dpToPx(430)
+            )
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val url = request?.url ?: return false
+                    return if (url.scheme == "https" || url.scheme == "http") false else {
+                        try { startActivity(Intent(Intent.ACTION_VIEW, url)) } catch (_: Exception) {}
+                        true
+                    }
+                }
+            }
+            loadUrl(checkoutUrl)
+        }
+        container.addView(statusTv)
+        container.addView(webView)
+
+        val handler = Handler(Looper.getMainLooper())
+        var dialogRef: androidx.appcompat.app.AlertDialog? = null
+        var stopped = false
+
+        fun verifyNow(showFeedback: Boolean) {
+            if (_binding == null || stopped) return
+            lifecycleScope.launch {
+                try {
+                    val prefs = PreferenceManager(requireContext())
+                    val body = RetrofitClient.getService().cryptoAction(
+                        mapOf("api_key" to prefs.getApiKey(), "action" to "bp_verify", "reference" to reference)
+                    ).body()
+                    val settled = (body?.get("settled") as? Boolean) ?: false
+                    val invStatus = (body?.get("invoice_status") as? String) ?: ""
+                    val msg = (body?.get("message") as? String) ?: ""
+                    activity?.runOnUiThread {
+                        if (_binding == null || stopped) return@runOnUiThread
+                        if (settled || invStatus == "confirmed") {
+                            stopped = true
+                            handler.removeCallbacksAndMessages(null)
+                            dialogRef?.dismiss()
+                            showSuccessDialog("Payment Confirmed", msg.ifBlank { "Your CryptoHub wallet has been credited." })
+                            loadData(forceRefresh = true)
+                        } else if (showFeedback) {
+                            statusTv.text = msg.ifBlank { "Status: ${invStatus.ifBlank { "pending" }}. Waiting for confirmation..." }
+                        }
+                    }
+                } catch (_: Exception) {
+                    if (showFeedback) activity?.runOnUiThread { statusTv.text = "Unable to check status right now." }
+                }
+            }
+        }
+
+        val poller = object : Runnable {
+            override fun run() {
+                if (stopped || _binding == null) return
+                verifyNow(false)
+                handler.postDelayed(this, 8000L)
+            }
+        }
+        handler.postDelayed(poller, 8000L)
+
+        val builder = MaterialAlertDialogBuilder(ctx)
+            .setTitle("BlockPayne Checkout")
+            .setView(container)
+            .setPositiveButton("Verify Payment", null)
+            .setNeutralButton(if (depositAddr.isNotBlank()) "Copy Address" else "Browser") { _, _ ->
+                if (depositAddr.isNotBlank()) {
+                    ctx.copyToClipboard("BlockPayne Deposit Address", depositAddr)
+                } else {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl))) } catch (_: Exception) {}
+                }
+            }
+            .setNegativeButton("Close") { _, _ -> loadData(forceRefresh = false) }
+            .setOnDismissListener {
+                stopped = true
+                handler.removeCallbacksAndMessages(null)
+                webView.destroy()
+            }
+
+        val dlg = builder.show()
+        dialogRef = dlg
+        dlg.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setOnClickListener {
+            statusTv.text = "Checking confirmation with server..."
+            verifyNow(true)
+        }
+        dlg.window?.decorView?.let { BrandTheme.applyView(it) }
     }
 
     private fun showSuccessDialog(title: String, message: String) {

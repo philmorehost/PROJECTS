@@ -5,6 +5,7 @@ include("../func/bc-config.php");
 include("../func/bc-crypto-func.php");
 include_once(__DIR__ . "/../func/bc-fintech-services.php");
 require_once __DIR__ . "/../func/bc-crypto-a2p.php";
+require_once __DIR__ . "/../func/bc-blockpayne.php";
 
 if (!isset($_SESSION["user_session"]) || !isset($get_logged_user_details)) {
     header("Location: Login.php");
@@ -30,11 +31,77 @@ if ($crypto_provider_mode && (isset($_POST['action']) || isset($_GET['get_rate']
 
 $kycBlocked = (function_exists('isKYCEnforced') && isKYCEnforced() && (int)($get_logged_user_details['kyc_status'] ?? 0) !== 2);
 $activeTab = in_array(($_GET['tab'] ?? 'buy'), ['buy', 'sell', 'swap'], true) ? $_GET['tab'] : 'buy';
+$bpCfg = bc_bp_get_config($vid);
 
-// Handle A2P / P2A Desk actions (no external exchange API required)
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['a2p_action'])) {
+$bpScheme = ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https')) ? 'https' : 'http';
+$bpHost = (string)($_SERVER['HTTP_HOST'] ?? '');
+$bpCallbackUrl = ($bpHost !== '') ? ('https://' . $bpHost . '/users-blockpayne.php') : '';
+$bpReturnBase = ($bpHost !== '') ? ($bpScheme . '://' . $bpHost . '/web/CryptoHub.php') : '';
+
+// AJAX status verification & settlement for BlockPayne Inline Checkout
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['bp_action'] ?? '') === 'verify_invoice') {
     if (function_exists('bc_validate_csrf')) {
-        bc_validate_csrf();
+        bc_validate_csrf(true);
+    }
+    header('Content-Type: application/json');
+    $ref = trim((string)($_POST['reference'] ?? ''));
+    if ($ref === '') {
+        echo json_encode(['ok' => false, 'message' => 'Missing reference.']);
+        exit();
+    }
+    $chk = $connection_server->prepare('SELECT id FROM sas_crypto_transactions WHERE vendor_id=? AND username=? AND (reference=? OR plisio_tx_id=?) LIMIT 1');
+    $owned = false;
+    if ($chk) {
+        $chk->bind_param('isss', $vid, $username, $ref, $ref);
+        $chk->execute();
+        $owned = (bool)$chk->get_result()->fetch_assoc();
+        $chk->close();
+    }
+    if (!$owned) {
+        echo json_encode(['ok' => false, 'message' => 'Invoice not found for your account.']);
+        exit();
+    }
+    $sync = bc_bp_sync_and_settle_transaction($connection_server, $vid, $ref);
+    $u_bal_q = mysqli_query($connection_server, "SELECT balance FROM sas_users WHERE id='" . (int)$get_logged_user_details['id'] . "' AND vendor_id='$vid' LIMIT 1");
+    $newNgn = ($u_bal_q && ($ur = mysqli_fetch_assoc($u_bal_q))) ? (float)$ur['balance'] : (float)($get_logged_user_details['balance'] ?? 0);
+    $sync['ngn_balance'] = $newNgn;
+    echo json_encode($sync);
+    exit();
+}
+
+// BlockPayne direct CryptoHub wallet deposit checkout
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['bp_action'] ?? '') === 'bp_deposit') {
+    $isAjax = !empty($_POST['bp_ajax']);
+    if (function_exists('bc_validate_csrf')) {
+        bc_validate_csrf($isAjax);
+    }
+    $pin = (string)($_POST['pin'] ?? '');
+    if ($kycBlocked) {
+        $res = ['ok' => false, 'message' => 'Complete KYC verification before depositing on CryptoHub.'];
+    } elseif (!bc_verify_pin_secure($pin, $get_logged_user_details, 'crypto_a2p')) {
+        $res = ['ok' => false, 'message' => 'Invalid Transaction PIN. Please verify and try again.'];
+    } else {
+        $res = bc_bp_start_deposit_checkout($connection_server, $vid, $get_logged_user_details, $_POST, $bpCallbackUrl, $bpReturnBase ? ($bpReturnBase . '?tab=buy') : '');
+    }
+    if ($isAjax) {
+        header('Content-Type: application/json');
+        echo json_encode($res);
+        exit();
+    }
+    if (!empty($res['ok']) && !empty($res['reference'])) {
+        header("Location: ViewCryptoInvoice.php?ref=" . urlencode((string)$res['reference']) . "&open=1");
+        exit();
+    }
+    $_SESSION['crypto_a2p_flash'] = ['ok' => false, 'tab' => 'buy', 'message' => (string)($res['message'] ?? 'Unable to initialize deposit checkout.')];
+    header("Location: CryptoHub.php?tab=buy");
+    exit();
+}
+
+// Handle A2P / P2A Desk actions (with automatic BlockPayne routing for supported P2A Sell orders)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['a2p_action'])) {
+    $isAjax = !empty($_POST['bp_ajax']);
+    if (function_exists('bc_validate_csrf')) {
+        bc_validate_csrf($isAjax);
     }
     $a2pAction = (string)$_POST['a2p_action'];
     $pin = (string)($_POST['pin'] ?? '');
@@ -43,23 +110,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['a2p_action'])) {
     elseif ($a2pAction === 'a2p_swap') $redirectTab = 'swap';
 
     if ($kycBlocked) {
-        $_SESSION['crypto_a2p_flash'] = ['ok' => false, 'tab' => $redirectTab, 'message' => 'Complete KYC verification before trading on CryptoHub.'];
+        $flashRes = ['ok' => false, 'tab' => $redirectTab, 'message' => 'Complete KYC verification before trading on CryptoHub.'];
     } elseif (!bc_verify_pin_secure($pin, $get_logged_user_details, 'crypto_a2p')) {
-        $_SESSION['crypto_a2p_flash'] = ['ok' => false, 'tab' => $redirectTab, 'message' => 'Invalid Transaction PIN. Please verify and try again.'];
+        $flashRes = ['ok' => false, 'tab' => $redirectTab, 'message' => 'Invalid Transaction PIN. Please verify and try again.'];
     } else {
         if ($a2pAction === 'a2p_buy') {
             $res = bc_crypto_a2p_submit_buy($connection_server, $vid, $get_logged_user_details, $_POST);
-            $_SESSION['crypto_a2p_flash'] = ['ok' => $res['ok'], 'tab' => 'buy', 'message' => $res['message']];
+            $flashRes = ['ok' => $res['ok'], 'tab' => 'buy', 'message' => $res['message']];
         } elseif ($a2pAction === 'p2a_sell') {
-            $res = bc_crypto_a2p_submit_sell($connection_server, $vid, $get_logged_user_details, $_POST);
-            $_SESSION['crypto_a2p_flash'] = ['ok' => $res['ok'], 'tab' => 'sell', 'message' => $res['message']];
+            $sellSource = (string)($_POST['sell_source'] ?? 'external');
+            $sellAsset = strtoupper(trim((string)($_POST['asset'] ?? '')));
+            if ($sellSource === 'external' && bc_bp_supports_asset($bpCfg, $sellAsset)) {
+                $bpSell = bc_bp_start_sell_checkout($connection_server, $vid, $get_logged_user_details, $_POST, $bpCallbackUrl, $bpReturnBase ? ($bpReturnBase . '?tab=sell') : '');
+                if ($isAjax) {
+                    header('Content-Type: application/json');
+                    echo json_encode(array_merge(['blockpayne' => true], $bpSell));
+                    exit();
+                }
+                if (!empty($bpSell['ok']) && !empty($bpSell['reference'])) {
+                    header("Location: ViewCryptoInvoice.php?ref=" . urlencode((string)$bpSell['reference']) . "&open=1");
+                    exit();
+                }
+                $flashRes = ['ok' => false, 'tab' => 'sell', 'message' => (string)($bpSell['message'] ?? 'Unable to initialize BlockPayne checkout.')];
+            } else {
+                $res = bc_crypto_a2p_submit_sell($connection_server, $vid, $get_logged_user_details, $_POST);
+                $flashRes = ['ok' => $res['ok'], 'tab' => 'sell', 'message' => $res['message']];
+            }
         } elseif ($a2pAction === 'a2p_swap') {
             $res = bc_crypto_a2p_execute_swap($connection_server, $vid, $get_logged_user_details, $_POST);
-            $_SESSION['crypto_a2p_flash'] = ['ok' => $res['ok'], 'tab' => 'swap', 'to_is_ngn' => !empty($res['to_is_ngn']), 'message' => $res['message']];
+            $flashRes = ['ok' => $res['ok'], 'tab' => 'swap', 'to_is_ngn' => !empty($res['to_is_ngn']), 'message' => $res['message']];
         } else {
-            $_SESSION['crypto_a2p_flash'] = ['ok' => false, 'tab' => 'buy', 'message' => 'Unknown CryptoHub action.'];
+            $flashRes = ['ok' => false, 'tab' => 'buy', 'message' => 'Unknown CryptoHub action.'];
         }
     }
+    if ($isAjax) {
+        header('Content-Type: application/json');
+        echo json_encode(['ok' => !empty($flashRes['ok']), 'message' => (string)($flashRes['message'] ?? 'Unable to process request.')]);
+        exit();
+    }
+    $_SESSION['crypto_a2p_flash'] = $flashRes;
     header("Location: CryptoHub.php?tab=" . urlencode($redirectTab));
     exit();
 }
@@ -440,6 +529,9 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                     <span class="ch-hero__pill"><i class="bi bi-shield-check"></i> Admin ↔ User Desk (A2P / P2A)</span>
                     <span class="ch-hero__pill"><i class="bi bi-graph-up-arrow"></i> <?php echo htmlspecialchars($rateSourceBadge, ENT_QUOTES, 'UTF-8'); ?></span>
+                    <?php if (!empty($bpCfg['enabled'])): ?>
+                    <span class="ch-hero__pill"><i class="bi bi-lightning-charge-fill"></i> BlockPayne Inline (<?php echo htmlspecialchars(strtoupper((string)$bpCfg['rail']), ENT_QUOTES, 'UTF-8'); ?>)</span>
+                    <?php endif; ?>
                 </div>
                 <div class="small opacity-75 fw-semibold">NAIRA WALLET BALANCE (FOR BUY, SWAP &amp; WITHDRAWAL)</div>
                 <div class="ch-hero__bal mb-2">₦<?php echo number_format($ngnBalance, 2); ?></div>
@@ -504,9 +596,16 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
     <?php endif; ?>
 
     <!-- My Crypto Wallets -->
-    <div class="d-flex align-items-center justify-content-between mb-2">
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
         <h6 class="fw-bold mb-0">My Crypto Wallets</h6>
-        <span class="text-muted small">Click any asset to trade</span>
+        <div class="d-flex align-items-center gap-2">
+            <?php if (!empty($bpCfg['enabled'])): ?>
+            <button type="button" class="btn btn-sm btn-primary rounded-pill px-3 fw-bold" onclick="openBpDepositModal()" <?php echo $kycBlocked ? 'disabled' : ''; ?>>
+                <i class="bi bi-plus-circle me-1"></i> Deposit Crypto
+            </button>
+            <?php endif; ?>
+            <span class="text-muted small">Click any asset to trade</span>
+        </div>
     </div>
     <div class="ch-wallet-strip mb-4">
         <?php foreach ($walletCards as $wc): ?>
@@ -730,6 +829,22 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
                                 </div>
                             </div>
 
+                            <div class="col-12" id="sellBlockPayneBox" style="display:none;">
+                                <div class="ch-addr-box">
+                                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+                                        <span class="ch-addr-box__title d-inline-flex align-items-center flex-wrap gap-2">
+                                            <i class="bi bi-lightning-charge-fill text-primary"></i>
+                                            <span>Automated BlockPayne Inline Checkout</span>
+                                            <span class="badge bg-primary rounded-pill px-2 py-1" id="sellBpNetBadge">—</span>
+                                        </span>
+                                        <span class="badge bg-success bg-opacity-10 text-success rounded-pill px-2 py-1" id="sellBpRailBadge"><?php echo htmlspecialchars(strtoupper((string)$bpCfg['rail']), ENT_QUOTES, 'UTF-8'); ?> RAIL</span>
+                                    </div>
+                                    <div class="small" style="color: var(--ink);">
+                                        No manual address copying or TX hash needed. Submit below to open <strong>BlockPayne Inline Checkout</strong>—your Naira wallet is credited automatically once confirmed on-chain.
+                                    </div>
+                                </div>
+                            </div>
+
                             <div class="col-12" id="sellExternalWrap">
                                 <div class="ch-addr-box" id="sellAddrBox">
                                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
@@ -791,12 +906,28 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
                                 <input type="password" name="pin" class="form-control" maxlength="8" inputmode="numeric" placeholder="Enter PIN" required <?php echo $kycBlocked ? 'disabled' : ''; ?>>
                             </div>
                             <div class="col-md-6 d-flex align-items-end">
-                                <button type="submit" class="btn btn-success w-100 py-2 rounded-3 fw-bold" <?php echo ($kycBlocked || empty($enabledQuotes)) ? 'disabled' : ''; ?>>
-                                    <i class="bi bi-send-check me-1"></i> Submit Sell Order
+                                <button type="submit" id="sellSubmitBtn" class="btn btn-success w-100 py-2 rounded-3 fw-bold" <?php echo ($kycBlocked || empty($enabledQuotes)) ? 'disabled' : ''; ?>>
+                                    <i class="bi bi-send-check me-1"></i> <span id="sellSubmitBtnLabel">Submit Sell Order</span>
                                 </button>
                             </div>
                         </div>
                     </form>
+
+                    <!-- Active BlockPayne Checkout Status & Embedded Inline Host -->
+                    <div id="bpActiveCheckoutBanner" class="alert alert-info border-0 rounded-4 mt-3" style="display:none;">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <div>
+                                <div class="fw-bold small" id="bpStatusTitle"><i class="bi bi-hourglass-split me-1"></i> BlockPayne Checkout Active</div>
+                                <div class="small" id="bpStatusDetail">Awaiting payment confirmation...</div>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2">
+                                <button type="button" class="btn btn-sm btn-primary rounded-pill px-3 fw-bold" id="bpReopenBtn" onclick="reopenActiveBpCheckout()">Open Checkout</button>
+                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold" id="bpCheckNowBtn" onclick="verifyActiveBpCheckout()">Verify Payment</button>
+                                <a href="#" target="_blank" class="btn btn-sm btn-outline-secondary rounded-pill px-3" id="bpInvoiceLink">Invoice Page</a>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="bpInlineCheckoutHost" class="mt-3" style="display:none;"></div>
                 </div>
 
                 <!-- TAB 3: SWAP (INSTANT BOOK-ENTRY) -->
@@ -933,7 +1064,23 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
                                         <?php if ($ngnVal > 0): ?><div class="text-muted" style="font-size:.72rem;">₦<?php echo number_format($ngnVal, 2); ?></div><?php endif; ?>
                                     </td>
                                     <td class="pe-4">
+                                        <?php $isBpRow = (($meta['gateway'] ?? '') === 'blockpayne'); ?>
                                         <span class="badge bg-<?php echo $c; ?> bg-opacity-10 text-<?php echo $c; ?> rounded-pill"><?php echo $txt; ?></span>
+                                        <?php if ($isBpRow && $s === '2' && !empty($meta['bp_invoice_id'])): ?>
+                                            <div class="d-flex flex-wrap gap-1 mt-1">
+                                                <button type="button" class="btn btn-xs btn-primary rounded-pill px-2 py-0" style="font-size:.68rem;" onclick="launchBlockPayneInline(<?php echo htmlspecialchars(json_encode([
+                                                    'reference' => (string)$row['reference'],
+                                                    'invoice_id' => (string)$meta['bp_invoice_id'],
+                                                    'base_url' => (string)$bpCfg['base_url'],
+                                                    'inline_script_url' => (string)$bpCfg['inline_script_url'],
+                                                    'display_mode' => 'modal',
+                                                    'checkout_url' => (string)($row['invoice_url'] ?? ''),
+                                                    'rail' => (string)($meta['bp_rail'] ?? 'direct'),
+                                                ], JSON_UNESCAPED_SLASHES), ENT_QUOTES, 'UTF-8'); ?>)">Pay Now</button>
+                                                <button type="button" class="btn btn-xs btn-outline-primary rounded-pill px-2 py-0" style="font-size:.68rem;" onclick="bpVerifyInvoice('<?php echo htmlspecialchars((string)$row['reference'], ENT_QUOTES, 'UTF-8'); ?>', this)">Verify</button>
+                                                <a href="ViewCryptoInvoice.php?ref=<?php echo urlencode((string)$row['reference']); ?>" class="btn btn-xs btn-outline-secondary rounded-pill px-2 py-0" style="font-size:.68rem;">Details</a>
+                                            </div>
+                                        <?php endif; ?>
                                         <?php if (!empty($meta['reject_reason'])): ?>
                                         <div class="text-danger mt-1" style="font-size:.68rem;"><?php echo htmlspecialchars((string)$meta['reject_reason'], ENT_QUOTES, 'UTF-8'); ?></div>
                                         <?php endif; ?>
@@ -1044,6 +1191,50 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
     </div>
 </section>
 
+<!-- BlockPayne Crypto Wallet Deposit Modal -->
+<div class="modal fade" id="bpDepositModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 rounded-4">
+            <div class="modal-header border-0 pb-0">
+                <div>
+                    <h5 class="fw-bold mb-0"><i class="bi bi-plus-circle text-primary me-1"></i> Deposit to CryptoHub Wallet</h5>
+                    <small class="text-muted">Powered by BlockPayne Inline Checkout (<?php echo htmlspecialchars(strtoupper((string)$bpCfg['rail']), ENT_QUOTES, 'UTF-8'); ?>)</small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <form method="post" id="bpDepositForm">
+                    <?php echo $csrfFieldHtml; ?>
+                    <input type="hidden" name="bp_action" value="bp_deposit">
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">Cryptocurrency</label>
+                        <select name="asset" id="bpDepositAsset" class="form-select" required>
+                            <?php foreach ($enabledQuotes as $code => $q):
+                                if (!in_array($code, $bpCfg['supported_assets'], true)) continue;
+                            ?>
+                            <option value="<?php echo htmlspecialchars($code, ENT_QUOTES, 'UTF-8'); ?>">
+                                <?php echo htmlspecialchars($q['name'], ENT_QUOTES, 'UTF-8'); ?> ($<?php echo number_format((float)$q['usd_price'], $q['usd_price'] >= 10 ? 2 : 4); ?>)
+                            </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">Crypto Amount to Deposit</label>
+                        <input type="number" step="any" min="0" name="amount" id="bpDepositAmount" class="form-control" placeholder="e.g. 25" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">Transaction PIN</label>
+                        <input type="password" name="pin" id="bpDepositPin" class="form-control" maxlength="8" inputmode="numeric" placeholder="Enter PIN" required <?php echo $kycBlocked ? 'disabled' : ''; ?>>
+                    </div>
+                    <button type="submit" id="bpDepositSubmitBtn" class="btn btn-primary w-100 py-2 rounded-3 fw-bold" <?php echo $kycBlocked ? 'disabled' : ''; ?>>
+                        <i class="bi bi-lightning-charge me-1"></i> Open BlockPayne Checkout
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Legacy Self-Help & Compatibility Modals (retained for legacy invoice sync / regression guards) -->
 <div class="modal fade" id="selfHelpModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
@@ -1084,6 +1275,22 @@ echo json_encode($publicQuotes, JSON_UNESCAPED_SLASHES);
 const CH_WALLETS = <?php echo json_encode(array_map(function($w) { return (float)($w['balance'] ?? 0); }, $userWallets), JSON_UNESCAPED_SLASHES); ?>;
 const CH_SWAP_FEE_PCT = <?php echo json_encode((float)$a2pCfg['swap_fee_pct']); ?>;
 const CH_NGN_BAL = <?php echo json_encode((float)$ngnBalance); ?>;
+const CH_CSRF_TOKEN = <?php echo json_encode((string)($_SESSION['_csrf_token'] ?? '')); ?>;
+const CH_BLOCKPAYNE = <?php echo json_encode([
+    'enabled' => !empty($bpCfg['enabled']),
+    'rail' => (string)$bpCfg['rail'],
+    'display_mode' => (string)$bpCfg['display_mode'],
+    'base_url' => (string)$bpCfg['base_url'],
+    'inline_script_url' => (string)$bpCfg['inline_script_url'],
+    'supported_assets' => array_values((array)$bpCfg['supported_assets']),
+], JSON_UNESCAPED_SLASHES); ?>;
+let activeBpSession = null;
+let activeBpTimer = null;
+
+function isBpSellAutomated(assetCode) {
+    const src = document.getElementById('sellSource')?.value || 'external';
+    return Boolean(CH_BLOCKPAYNE.enabled && src === 'external' && CH_BLOCKPAYNE.supported_assets.includes(assetCode));
+}
 
 function switchDeskTab(tab) {
     ['buy', 'sell', 'swap'].forEach(t => {
@@ -1195,10 +1402,19 @@ function recalcBuy() {
 
 function toggleSellSource() {
     const src = document.getElementById('sellSource')?.value || 'external';
-    document.getElementById('sellExternalWrap').style.display = (src === 'external') ? 'block' : 'none';
-    document.getElementById('sellTxWrap').style.display = (src === 'external') ? 'block' : 'none';
+    const code = document.getElementById('sellAsset')?.value || '';
+    const useBp = isBpSellAutomated(code);
+    const bpBox = document.getElementById('sellBlockPayneBox');
+    const extWrap = document.getElementById('sellExternalWrap');
+    const txWrap = document.getElementById('sellTxWrap');
     const txInp = document.getElementById('sellTxHash');
-    if (txInp) txInp.required = (src === 'external');
+    const btnLbl = document.getElementById('sellSubmitBtnLabel');
+
+    if (bpBox) bpBox.style.display = useBp ? 'block' : 'none';
+    if (extWrap) extWrap.style.display = (!useBp && src === 'external') ? 'block' : 'none';
+    if (txWrap) txWrap.style.display = (!useBp && src === 'external') ? 'block' : 'none';
+    if (txInp) txInp.required = (!useBp && src === 'external');
+    if (btnLbl) btnLbl.textContent = useBp ? 'Sell via BlockPayne Checkout' : 'Submit Sell Order';
     recalcSell();
 }
 
@@ -1206,6 +1422,22 @@ function recalcSell() {
     const code = document.getElementById('sellAsset')?.value;
     const q = CH_QUOTES[code];
     if (!q) return;
+    const useBp = isBpSellAutomated(code);
+    const bpBox = document.getElementById('sellBlockPayneBox');
+    const extWrap = document.getElementById('sellExternalWrap');
+    const txWrap = document.getElementById('sellTxWrap');
+    const txInp = document.getElementById('sellTxHash');
+    const btnLbl = document.getElementById('sellSubmitBtnLabel');
+    const src = document.getElementById('sellSource')?.value || 'external';
+    if (bpBox) bpBox.style.display = useBp ? 'block' : 'none';
+    if (extWrap) extWrap.style.display = (!useBp && src === 'external') ? 'block' : 'none';
+    if (txWrap) txWrap.style.display = (!useBp && src === 'external') ? 'block' : 'none';
+    if (txInp) txInp.required = (!useBp && src === 'external');
+    if (btnLbl) btnLbl.textContent = useBp ? 'Sell via BlockPayne Checkout' : 'Submit Sell Order';
+
+    const bpNetBadge = document.getElementById('sellBpNetBadge');
+    if (bpNetBadge) bpNetBadge.textContent = q.network_label;
+
     const hasAddr = Boolean((q.deposit_address || '').trim());
     document.getElementById('sellNetBadge').textContent = q.network_label;
     document.getElementById('sellAdminAddr').value = hasAddr ? q.deposit_address : 'Not configured by admin yet';
@@ -1215,10 +1447,9 @@ function recalcSell() {
     if (copyBtn) copyBtn.disabled = !hasAddr;
     document.getElementById('sellAdminNote').textContent = q.network_note || ('Send only ' + q.name + ' on ' + q.network_label + '.');
     const wBal = parseFloat(CH_WALLETS[code] || '0') || 0;
-    const src = document.getElementById('sellSource')?.value || 'external';
     document.getElementById('sellWalletAvail').textContent = (src === 'internal')
         ? ('Available CryptoHub balance: ' + formatCrypto(wBal, q.symbol))
-        : ('Send ' + q.symbol + ' on ' + q.network_label);
+        : (useBp ? ('Pay automatically via BlockPayne (' + q.network_label + ')') : ('Send ' + q.symbol + ' on ' + q.network_label));
 
     const amt = parseFloat(document.getElementById('sellAmount')?.value || '0') || 0;
     const rate = parseFloat(q.sell_rate_ngn || '0') || 0;
@@ -1283,12 +1514,225 @@ function triggerManualSync() {
     window.location.href = 'ViewCryptoInvoice.php?ref=' + encodeURIComponent(ref);
 }
 
+function openBpDepositModal() {
+    const el = document.getElementById('bpDepositModal');
+    if (el) new bootstrap.Modal(el).show();
+}
+
+function loadBlockPayneScript(scriptUrl) {
+    return new Promise((resolve, reject) => {
+        if (window.BlockPayne && typeof window.BlockPayne.setup === 'function') {
+            return resolve(window.BlockPayne);
+        }
+        const url = scriptUrl || CH_BLOCKPAYNE.inline_script_url || (CH_BLOCKPAYNE.base_url.replace(/\/+$/, '') + '/assets/inline.js');
+        const existing = document.querySelector('script[data-bp-inline="1"]');
+        if (existing) {
+            existing.addEventListener('load', () => resolve(window.BlockPayne));
+            existing.addEventListener('error', reject);
+            return;
+        }
+        const s = document.createElement('script');
+        s.src = url;
+        s.async = true;
+        s.dataset.bpInline = '1';
+        s.onload = () => resolve(window.BlockPayne);
+        s.onerror = () => reject(new Error('Unable to load BlockPayne Inline SDK.'));
+        document.head.appendChild(s);
+    });
+}
+
+function updateBpStatusBanner(title, detail, tone = 'info') {
+    const banner = document.getElementById('bpActiveCheckoutBanner');
+    const titleEl = document.getElementById('bpStatusTitle');
+    const detailEl = document.getElementById('bpStatusDetail');
+    const invLink = document.getElementById('bpInvoiceLink');
+    if (!banner) return;
+    banner.className = 'alert alert-' + tone + ' border-0 rounded-4 mt-3';
+    banner.style.display = 'block';
+    if (titleEl) titleEl.textContent = title;
+    if (detailEl) detailEl.textContent = detail;
+    if (invLink && activeBpSession?.reference) {
+        invLink.href = 'ViewCryptoInvoice.php?ref=' + encodeURIComponent(activeBpSession.reference);
+    }
+}
+
+function stopBpPolling() {
+    if (activeBpTimer) {
+        clearInterval(activeBpTimer);
+        activeBpTimer = null;
+    }
+}
+
+async function bpVerifyInvoice(reference, btnEl = null) {
+    if (!reference) return { ok: false };
+    const origHtml = btnEl ? btnEl.innerHTML : '';
+    if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.innerHTML = 'Checking...';
+    }
+    try {
+        const fd = new FormData();
+        fd.append('bp_action', 'verify_invoice');
+        fd.append('reference', reference);
+        if (CH_CSRF_TOKEN) fd.append('_csrf_token', CH_CSRF_TOKEN);
+        const res = await fetch('CryptoHub.php', { method: 'POST', body: fd, credentials: 'same-origin' });
+        const data = await res.json();
+        if (data.settled || data.status === 'confirmed') {
+            stopBpPolling();
+            updateBpStatusBanner('Payment Confirmed & Credited', data.message || 'Your CryptoHub balance has been credited.', 'success');
+            if (window.Swal) {
+                await Swal.fire({
+                    title: 'Payment Confirmed',
+                    text: data.message || 'Your wallet has been credited.',
+                    icon: 'success',
+                });
+                window.location.reload();
+            } else {
+                window.location.reload();
+            }
+        } else if (data.manual_review) {
+            updateBpStatusBanner('Under Verification', data.message || 'Payment received and queued for review.', 'warning');
+        } else if (data.status === 'detected') {
+            updateBpStatusBanner('Deposit Detected on Chain', data.message || 'Waiting for blockchain confirmations...', 'warning');
+        } else if (data.ok === false && btnEl) {
+            updateBpStatusBanner('Verification Check', data.message || 'Could not verify status right now.', 'danger');
+        }
+        return data;
+    } catch (err) {
+        if (btnEl) updateBpStatusBanner('Network Error', 'Unable to verify payment status right now.', 'danger');
+        return { ok: false };
+    } finally {
+        if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.innerHTML = origHtml;
+        }
+    }
+}
+
+function verifyActiveBpCheckout() {
+    if (activeBpSession?.reference) {
+        bpVerifyInvoice(activeBpSession.reference, document.getElementById('bpCheckNowBtn'));
+    }
+}
+
+function reopenActiveBpCheckout() {
+    if (activeBpSession) launchBlockPayneInline(activeBpSession);
+}
+
+async function launchBlockPayneInline(session) {
+    if (!session || !session.invoice_id) return;
+    activeBpSession = session;
+    const mode = (session.display_mode === 'inline' && document.getElementById('bpInlineCheckoutHost')) ? 'inline' : 'modal';
+    const hostEl = document.getElementById('bpInlineCheckoutHost');
+    if (mode === 'inline' && hostEl) {
+        hostEl.innerHTML = '';
+        hostEl.style.display = 'block';
+    }
+    updateBpStatusBanner(
+        'BlockPayne Checkout Ready (' + String(session.reference || session.invoice_id) + ')',
+        'Send the exact crypto amount shown in the checkout window. Settlement happens automatically upon blockchain confirmation.',
+        'info'
+    );
+
+    stopBpPolling();
+    activeBpTimer = setInterval(() => {
+        if (activeBpSession?.reference) bpVerifyInvoice(activeBpSession.reference);
+    }, 8000);
+
+    try {
+        const bp = await loadBlockPayneScript(session.inline_script_url);
+        if (!bp || typeof bp.setup !== 'function') throw new Error('BlockPayne SDK unavailable.');
+        const cfg = {
+            baseUrl: session.base_url || CH_BLOCKPAYNE.base_url,
+            invoice_id: session.invoice_id,
+            mode: mode,
+            onDetected: function () {
+                updateBpStatusBanner('Deposit Detected!', 'Transaction detected on the blockchain. Waiting for confirmations...', 'warning');
+            },
+            onSuccess: function () {
+                updateBpStatusBanner('Confirming Settlement...', 'Verifying confirmation securely with CryptoHub server...', 'info');
+                bpVerifyInvoice(session.reference);
+            },
+            onClose: function () {
+                if (activeBpSession?.reference) bpVerifyInvoice(activeBpSession.reference);
+            },
+            onError: function (err) {
+                updateBpStatusBanner('Checkout Notice', (err && err.message) ? err.message : 'Checkout encountered an issue. You can use the Invoice Page button.', 'warning');
+            }
+        };
+        if (mode === 'inline') cfg.container = '#bpInlineCheckoutHost';
+        bp.setup(cfg).open();
+    } catch (e) {
+        if (session.checkout_url) {
+            window.open(session.checkout_url, '_blank', 'noopener');
+        } else if (session.reference) {
+            window.location.href = 'ViewCryptoInvoice.php?ref=' + encodeURIComponent(session.reference);
+        }
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     toggleBuyAddress();
     recalcBuy();
     toggleSellSource();
     recalcSell();
     recalcSwap();
+
+    const sellForm = document.getElementById('p2aSellForm');
+    if (sellForm) {
+        sellForm.addEventListener('submit', async (ev) => {
+            const code = document.getElementById('sellAsset')?.value || '';
+            if (!isBpSellAutomated(code)) return;
+            ev.preventDefault();
+            const btn = document.getElementById('sellSubmitBtn');
+            if (btn) btn.disabled = true;
+            try {
+                const fd = new FormData(sellForm);
+                fd.append('bp_ajax', '1');
+                const res = await fetch('CryptoHub.php', { method: 'POST', body: fd, credentials: 'same-origin' });
+                const data = await res.json();
+                if (!data.ok) {
+                    if (window.Swal) Swal.fire({ title: 'Unable to Start Checkout', text: data.message || 'Check your inputs and PIN.', icon: 'error' });
+                    else alert(data.message || 'Unable to start checkout.');
+                    return;
+                }
+                launchBlockPayneInline(data);
+            } catch (err) {
+                if (window.Swal) Swal.fire({ title: 'Error', text: 'Network error starting BlockPayne checkout.', icon: 'error' });
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        });
+    }
+
+    const depForm = document.getElementById('bpDepositForm');
+    if (depForm) {
+        depForm.addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            const btn = document.getElementById('bpDepositSubmitBtn');
+            if (btn) btn.disabled = true;
+            try {
+                const fd = new FormData(depForm);
+                fd.append('bp_ajax', '1');
+                const res = await fetch('CryptoHub.php', { method: 'POST', body: fd, credentials: 'same-origin' });
+                const data = await res.json();
+                if (!data.ok) {
+                    if (window.Swal) Swal.fire({ title: 'Unable to Start Deposit', text: data.message || 'Check amount and PIN.', icon: 'error' });
+                    else alert(data.message || 'Unable to start deposit.');
+                    return;
+                }
+                const modalEl = document.getElementById('bpDepositModal');
+                const modalInst = modalEl ? bootstrap.Modal.getInstance(modalEl) : null;
+                if (modalInst) modalInst.hide();
+                switchDeskTab('sell');
+                launchBlockPayneInline(Object.assign({}, data, { display_mode: 'modal' }));
+            } catch (err) {
+                if (window.Swal) Swal.fire({ title: 'Error', text: 'Network error starting BlockPayne deposit.', icon: 'error' });
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        });
+    }
 });
 </script>
 
