@@ -79,62 +79,6 @@ if (!function_exists('bc_bp_write_setting')) {
     }
 }
 
-if (!function_exists('bc_bp_read_super_admin_option')) {
-    function bc_bp_read_super_admin_option($name, $default = '') {
-        $key = (string)$name;
-        $db = $GLOBALS['connection_server'] ?? null;
-        if ($db instanceof mysqli) {
-            $stmt = $db->prepare('SELECT option_value FROM sas_super_admin_options WHERE option_name=? LIMIT 1');
-            if ($stmt) {
-                $stmt->bind_param('s', $key);
-                $stmt->execute();
-                $row = $stmt->get_result()->fetch_assoc();
-                $stmt->close();
-                if ($row && isset($row['option_value'])) {
-                    return (string)$row['option_value'];
-                }
-                return $default;
-            }
-        }
-        return function_exists('getSuperAdminOption') ? (string)getSuperAdminOption($key, $default) : $default;
-    }
-}
-
-if (!function_exists('bc_bp_write_super_admin_option')) {
-    function bc_bp_write_super_admin_option($name, $value) {
-        $key = substr((string)$name, 0, 220);
-        $val = substr((string)$value, 0, 225);
-        $db = $GLOBALS['connection_server'] ?? null;
-        if ($db instanceof mysqli) {
-            $chk = $db->prepare('SELECT option_name FROM sas_super_admin_options WHERE option_name=? LIMIT 1');
-            if (!$chk) return false;
-            $chk->bind_param('s', $key);
-            $chk->execute();
-            $row = $chk->get_result()->fetch_assoc();
-            $chk->close();
-            if ($row) {
-                $upd = $db->prepare('UPDATE sas_super_admin_options SET option_value=? WHERE option_name=?');
-                if (!$upd) return false;
-                $upd->bind_param('ss', $val, $key);
-                $ok = $upd->execute();
-                $upd->close();
-                return (bool)$ok;
-            }
-            $ins = $db->prepare('INSERT INTO sas_super_admin_options (option_name, option_value) VALUES (?,?)');
-            if (!$ins) return false;
-            $ins->bind_param('ss', $key, $val);
-            $ok = $ins->execute();
-            $ins->close();
-            return (bool)$ok;
-        }
-        if (function_exists('setSuperAdminOption')) {
-            setSuperAdminOption($key, $val);
-            return true;
-        }
-        return false;
-    }
-}
-
 if (!function_exists('bc_bp_normalize_base_url')) {
     function bc_bp_normalize_base_url($url) {
         $u = trim((string)$url);
@@ -204,7 +148,6 @@ if (!function_exists('bc_bp_get_config')) {
         $db = $GLOBALS['connection_server'] ?? null;
 
         $row = null;
-        $source = 'none';
         if ($db instanceof mysqli && $vid > 0) {
             $st = $db->prepare("SELECT * FROM sas_payment_gateways WHERE vendor_id=? AND gateway_name='blockpayne' LIMIT 1");
             if ($st) {
@@ -214,28 +157,12 @@ if (!function_exists('bc_bp_get_config')) {
                 $st->close();
                 if ($r) {
                     $row = $r;
-                    $source = 'vendor';
-                }
-            }
-            if (!$row || trim((string)($row['secret_key'] ?? '')) === '') {
-                $st2 = $db->prepare("SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='blockpayne' AND status=1 LIMIT 1");
-                if ($st2) {
-                    $st2->execute();
-                    $r2 = $st2->get_result()->fetch_assoc();
-                    $st2->close();
-                    if ($r2 && trim((string)($r2['secret_key'] ?? '')) !== '' && (!$row || (int)($row['status'] ?? 2) === 1)) {
-                        $row = $r2;
-                        $source = 'super_admin';
-                    }
                 }
             }
         }
 
         $apiKey = trim((string)($row['secret_key'] ?? ''));
         $webhookSecret = trim((string)($row['webhook_secret'] ?? ''));
-        if ($webhookSecret === '' && $source === 'super_admin') {
-            $webhookSecret = trim(bc_bp_read_super_admin_option('bp_webhook_secret', ''));
-        }
         $baseUrl = bc_bp_normalize_base_url((string)($row['public_key'] ?? ''));
         $rail = strtolower(trim((string)($row['encrypt_key'] ?? 'direct')));
         if (!in_array($rail, ['direct', 'nowpayments', 'auto'], true)) {
@@ -243,26 +170,21 @@ if (!function_exists('bc_bp_get_config')) {
         }
         $statusEnabled = $row ? ((int)($row['status'] ?? 2) === 1) : false;
 
-        $defDisplay = ($source === 'super_admin') ? bc_bp_read_super_admin_option('bp_display_mode', 'modal') : 'modal';
-        $defFiat = ($source === 'super_admin') ? bc_bp_read_super_admin_option('bp_fiat_currency', 'USD') : 'USD';
-        $defAutoCredit = ($source === 'super_admin') ? bc_bp_read_super_admin_option('bp_auto_credit_sell', '1') : '1';
-
-        $displayMode = strtolower(trim(bc_bp_read_setting($vid, 'bp_display_mode', $defDisplay)));
+        $displayMode = strtolower(trim(bc_bp_read_setting($vid, 'bp_display_mode', 'modal')));
         if (!in_array($displayMode, ['modal', 'inline'], true)) {
             $displayMode = 'modal';
         }
-        $fiatCurrency = strtoupper(trim(bc_bp_read_setting($vid, 'bp_fiat_currency', $defFiat)));
+        $fiatCurrency = strtoupper(trim(bc_bp_read_setting($vid, 'bp_fiat_currency', 'USD')));
         if (!in_array($fiatCurrency, ['USD', 'NGN'], true)) {
             $fiatCurrency = 'USD';
         }
         if ($rail === 'nowpayments') {
             $fiatCurrency = 'USD';
         }
-        $autoCreditSell = bc_bp_read_setting($vid, 'bp_auto_credit_sell', $defAutoCredit) !== '0';
+        $autoCreditSell = bc_bp_read_setting($vid, 'bp_auto_credit_sell', '1') !== '0';
 
         return [
             'vendor_id'        => $vid,
-            'source'           => $source,
             'enabled'          => ($statusEnabled && $apiKey !== ''),
             'status_flag'      => $statusEnabled,
             'api_key'          => $apiKey,
@@ -276,137 +198,6 @@ if (!function_exists('bc_bp_get_config')) {
             'fiat_currency'    => $fiatCurrency,
             'auto_credit_sell' => $autoCreditSell,
             'supported_assets' => bc_bp_rail_assets($rail),
-        ];
-    }
-}
-
-if (!function_exists('bc_bp_get_super_admin_config')) {
-    function bc_bp_get_super_admin_config() {
-        $db = $GLOBALS['connection_server'] ?? null;
-        $row = null;
-        if ($db instanceof mysqli) {
-            $st = $db->prepare("SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='blockpayne' LIMIT 1");
-            if ($st) {
-                $st->execute();
-                $row = $st->get_result()->fetch_assoc();
-                $st->close();
-            }
-        }
-        $apiKey = trim((string)($row['secret_key'] ?? ''));
-        $webhookSecret = trim(bc_bp_read_super_admin_option('bp_webhook_secret', ''));
-        $baseUrl = bc_bp_normalize_base_url((string)($row['public_key'] ?? ''));
-        $rail = strtolower(trim((string)($row['encrypt_key'] ?? 'direct')));
-        if (!in_array($rail, ['direct', 'nowpayments', 'auto'], true)) {
-            $rail = 'direct';
-        }
-        $statusEnabled = $row ? ((int)($row['status'] ?? 2) === 1) : false;
-        $displayMode = strtolower(trim(bc_bp_read_super_admin_option('bp_display_mode', 'modal')));
-        if (!in_array($displayMode, ['modal', 'inline'], true)) {
-            $displayMode = 'modal';
-        }
-        $fiatCurrency = strtoupper(trim(bc_bp_read_super_admin_option('bp_fiat_currency', 'USD')));
-        if (!in_array($fiatCurrency, ['USD', 'NGN'], true)) {
-            $fiatCurrency = 'USD';
-        }
-        if ($rail === 'nowpayments') {
-            $fiatCurrency = 'USD';
-        }
-        $autoCreditSell = bc_bp_read_super_admin_option('bp_auto_credit_sell', '1') !== '0';
-
-        return [
-            'vendor_id'          => 0,
-            'source'             => 'super_admin',
-            'enabled'            => ($statusEnabled && $apiKey !== ''),
-            'status_flag'        => $statusEnabled,
-            'api_key'            => $apiKey,
-            'has_api_key'        => ($apiKey !== ''),
-            'webhook_secret'     => $webhookSecret,
-            'has_webhook_secret' => ($webhookSecret !== ''),
-            'base_url'           => $baseUrl,
-            'inline_script_url'  => $baseUrl . '/inline.js',
-            'rail'               => $rail,
-            'display_mode'       => $displayMode,
-            'fiat_currency'      => $fiatCurrency,
-            'auto_credit_sell'   => $autoCreditSell,
-            'supported_assets'   => bc_bp_rail_assets($rail),
-        ];
-    }
-}
-
-if (!function_exists('bc_bp_save_super_admin_config')) {
-    function bc_bp_save_super_admin_config(mysqli $db, array $input) {
-        $cur = null;
-        $chk = $db->prepare("SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='blockpayne' LIMIT 1");
-        if ($chk) {
-            $chk->execute();
-            $cur = $chk->get_result()->fetch_assoc();
-            $chk->close();
-        }
-        $apiKeyIn = trim((string)($input['sp_bp_api_key'] ?? ''));
-        $whSecretIn = trim((string)($input['sp_bp_webhook_secret'] ?? ''));
-        $apiKey = $apiKeyIn !== '' ? $apiKeyIn : trim((string)($cur['secret_key'] ?? ''));
-        $whSecret = $whSecretIn !== '' ? $whSecretIn : trim(bc_bp_read_super_admin_option('bp_webhook_secret', ''));
-
-        $baseUrl = bc_bp_normalize_base_url((string)($input['sp_bp_base_url'] ?? ($cur['public_key'] ?? BC_BP_DEFAULT_BASE_URL)));
-        $rail = strtolower(trim((string)($input['sp_bp_rail'] ?? ($cur['encrypt_key'] ?? 'direct'))));
-        if (!in_array($rail, ['direct', 'nowpayments', 'auto'], true)) {
-            $rail = 'direct';
-        }
-        $wantEnabled = !empty($input['sp_bp_enabled']);
-        if ($wantEnabled && $apiKey === '') {
-            return ['ok' => false, 'message' => 'Enter a Platform BlockPayne Merchant API Key (bp_live_...) before enabling.'];
-        }
-        $statusInt = $wantEnabled ? 1 : 2;
-        $gwName = 'blockpayne';
-        $pct = '0';
-
-        if ($cur) {
-            $upd = $db->prepare("UPDATE sas_super_admin_payment_gateways SET public_key=?, secret_key=?, encrypt_key=?, status=? WHERE gateway_name='blockpayne'");
-            if (!$upd) {
-                return ['ok' => false, 'message' => 'Failed to prepare super-admin BlockPayne update.'];
-            }
-            $upd->bind_param('sssi', $baseUrl, $apiKey, $rail, $statusInt);
-            $ok = $upd->execute();
-            $upd->close();
-        } else {
-            $ins = $db->prepare('INSERT INTO sas_super_admin_payment_gateways (gateway_name, public_key, secret_key, encrypt_key, percentage, status) VALUES (?,?,?,?,?,?)');
-            if (!$ins) {
-                return ['ok' => false, 'message' => 'Failed to prepare super-admin BlockPayne insert.'];
-            }
-            $ins->bind_param('sssssi', $gwName, $baseUrl, $apiKey, $rail, $pct, $statusInt);
-            $ok = $ins->execute();
-            $ins->close();
-        }
-
-        if (!$ok) {
-            return ['ok' => false, 'message' => 'Database error while saving Platform BlockPayne settings.'];
-        }
-
-        $displayMode = strtolower(trim((string)($input['sp_bp_display_mode'] ?? 'modal')));
-        if (!in_array($displayMode, ['modal', 'inline'], true)) {
-            $displayMode = 'modal';
-        }
-        $fiatCur = strtoupper(trim((string)($input['sp_bp_fiat_currency'] ?? 'USD')));
-        if (!in_array($fiatCur, ['USD', 'NGN'], true)) {
-            $fiatCur = 'USD';
-        }
-        if ($rail === 'nowpayments') {
-            $fiatCur = 'USD';
-        }
-
-        if ($whSecret !== '') {
-            bc_bp_write_super_admin_option('bp_webhook_secret', $whSecret);
-        }
-        bc_bp_write_super_admin_option('bp_display_mode', $displayMode);
-        bc_bp_write_super_admin_option('bp_fiat_currency', $fiatCur);
-        bc_bp_write_super_admin_option('bp_auto_credit_sell', !empty($input['sp_bp_auto_credit_sell']) ? '1' : '0');
-        if (isset($_SESSION['super_admin_options_cache'])) unset($_SESSION['super_admin_options_cache']);
-
-        return [
-            'ok' => true,
-            'message' => $wantEnabled
-                ? 'Platform BlockPayne fallback saved & enabled (' . strtoupper($rail) . ' rail, ' . strtoupper($displayMode) . ' checkout).'
-                : 'Platform BlockPayne fallback settings saved (currently disabled).',
         ];
     }
 }

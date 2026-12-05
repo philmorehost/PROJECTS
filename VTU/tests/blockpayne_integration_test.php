@@ -50,7 +50,9 @@ bp_chk(strpos($admSrc, 'save_blockpayne_config') !== false && strpos($admSrc, 'a
 bp_chk(strpos($admSrc, 'bc_bp_report_payout') !== false && strpos($admSrc, 'sync_bp_order') !== false, 'bc-admin/CryptoHub.php supports payout reporting and P2A sync');
 
 $spPgSrc = file_get_contents($root . '/DGV7.0-SAAS/bc-spadmin/PaymentGateway.php');
-bp_chk(strpos($spPgSrc, 'save-sp-blockpayne') !== false && strpos($spPgSrc, 'bc_bp_save_super_admin_config') !== false, 'bc-spadmin/PaymentGateway.php exposes Platform BlockPayne fallback config');
+bp_chk(strpos($spPgSrc, 'save-sp-blockpayne') === false && strpos($spPgSrc, 'bc-blockpayne.php') === false, 'bc-spadmin/PaymentGateway.php keeps BlockPayne vendor-only (not exposed in Super Admin)');
+$bpFuncSrc = file_get_contents($root . '/DGV7.0-SAAS/func/bc-blockpayne.php');
+bp_chk(strpos($bpFuncSrc, 'sas_super_admin_payment_gateways') === false && strpos($bpFuncSrc, 'bc_bp_get_super_admin_config') === false, 'func/bc-blockpayne.php uses vendor-only configuration without super-admin fallback');
 
 // 3. Functional unit checks with mocked vendor options & BlockPayne HTTP transport
 $GLOBALS['__bp_mock_opts'] = [];
