@@ -59,6 +59,7 @@ function provider_db(): PDO
 
 $pdo = provider_db();
 Settings::flush();
+Settings::set('custody_fee_percent', '1.00');
 
 // ---- fixtures -------------------------------------------------------------
 $password = password_hash('Provider-Fixture-Passphrase!', PASSWORD_DEFAULT);

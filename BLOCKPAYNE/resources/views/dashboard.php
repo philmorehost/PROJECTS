@@ -778,7 +778,7 @@ print(res["checkout_url"])</code></pre>
           <div class="bp-subtle" style="font-size:12px;">
             IPN callback URL: <code class="bp-mono"><?= bp_e(bp_abs_url('api/webhooks/nowpayments')) ?></code><br>
             Pilot eligibility: <strong><?= !empty($prov['pilot_eligible']) ? 'approved by the administrator (enrolled in allowlist)' : 'not yet approved' ?></strong><br>
-            Custody rail fee: <strong><?= bp_e(number_format((float)($initialState['custody_fee_percent'] ?? $initialState['fee_percent']), 2)) ?>%</strong> (<?= ($initialState['custody_fee_mode'] ?? 'prefund') === 'markup' ? 'Charged via quote markup &middot; Zero prefund debit' : 'Debited from prefund balance' ?>)
+            Custody rail fee: <strong><?= bp_e(number_format((float)($initialState['custody_fee_percent'] ?? '0.50'), 2)) ?>%</strong> (Billed from your USD Prefund balance upon confirmation)
           </div>
           <?php if (!empty($pAcct['last_error'])): ?>
             <div class="bp-muted bp-mt-2" style="font-size:12px;color:#fca5a5;">Last provider error: <?= bp_e((string) $pAcct['last_error']) ?></div>
@@ -1610,16 +1610,15 @@ print(res["checkout_url"])</code></pre>
           <div class="bp-grid-2 bp-mb-3">
             <div class="bp-field">
               <label class="bp-label">Custody Rail Fee (%)</label>
-              <input type="number" step="0.01" min="0" max="15" name="custody_fee_percent" class="bp-input" value="<?= bp_e($admSettings['custody_fee_percent'] ?? '1.00') ?>" placeholder="e.g. 1.00">
-              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Separate fee for processed custody checkouts (default 1.00%).</div>
+              <input type="number" step="0.01" min="0" max="15" name="custody_fee_percent" class="bp-input" value="<?= bp_e($admSettings['custody_fee_percent'] ?? '0.50') ?>" placeholder="e.g. 0.50">
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Separate fee for processed custody checkouts (default 0.50%). Since NOWPayments charges its own transaction fee, BLOCKPAYNE charges a low 0.50% token fee.</div>
             </div>
             <div class="bp-field">
               <label class="bp-label">Custody Fee Collection Mode</label>
               <select name="custody_fee_mode" class="bp-select">
                 <option value="prefund" <?= ($admSettings['custody_fee_mode'] ?? 'prefund') === 'prefund' ? 'selected' : '' ?>>Debit from Merchant Prefund Wallet (Standard)</option>
-                <option value="markup" <?= ($admSettings['custody_fee_mode'] ?? 'prefund') === 'markup' ? 'selected' : '' ?>>Charge Separately as Markup (Zero Prefund Debit)</option>
               </select>
-              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Markup mode avoids debiting merchant prefund credits, embedding custody costs in quote.</div>
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Billed directly from the merchant's USD prefund wallet balance upon confirmation to guarantee platform revenue. Currency conversion rate markup applies separately to prefund deposits and top-ups.</div>
             </div>
           </div>
           <div class="bp-grid-2">
