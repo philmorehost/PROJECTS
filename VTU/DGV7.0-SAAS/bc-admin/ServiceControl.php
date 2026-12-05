@@ -77,6 +77,7 @@ $gateways = [
     'payvessel' => 'PayVessel',
     'beewave' => 'BeeWave',
     'payhub' => 'PayHub',
+    'blockpayne' => 'BlockPayne (Crypto)',
     // 'plisio' => 'Plisio (Crypto)', // DGV7: retired, provider defunct
     'manual_funding' => 'Manual Bank Funding'
 ];
@@ -106,6 +107,8 @@ if (isset($_POST['save-active-provider'])) {
     // §28: Plisio is retired. Only APIs the vendor may use (included on
     // NON-SAAS, purchased on SAAS) can become the active provider.
     $allowed = function_exists('bc_fintech_api_accessible_providers') ? bc_fintech_api_accessible_providers($vid) : ['flutterwave'];
+    $svc_cat = function_exists('bc_svc_provider_catalogue') ? bc_svc_provider_catalogue() : ['flutterwave' => true, 'klasha' => true, 'platnova' => true];
+    $allowed = array_values(array_filter($allowed, function ($slug) use ($svc_cat) { return isset($svc_cat[$slug]); }));
     if (!in_array($provider, $allowed, true)) $provider = $allowed[0] ?? 'flutterwave';
     if (function_exists('setVendorOption')) setVendorOption($vid, 'fintech_active_provider', $provider);
     $_SESSION["product_purchase_response"] = "Active provider switched. Legacy default saved. Explicit independent service routes are unchanged.";
@@ -312,7 +315,7 @@ bc_adm_head("Service Control Center | " . ($get_all_super_admin_site_details["si
                         <p class="small text-muted">Legacy default for pages without an independent route. Saved per-service request routes above take precedence. BTC swap is not offered by the new payment APIs, so BTC pairs hide automatically while one of them is active.</p>
                         <form method="post" action="" class="d-flex flex-wrap gap-2 align-items-center">
                             <select name="fintech_active_provider" class="form-select" style="max-width:280px;">
-                                <?php $active_provider = function_exists('bc_svc_active_provider') ? bc_svc_active_provider((int)$get_logged_admin_details['id']) : (function_exists('getVendorOption') ? getVendorOption((int)$get_logged_admin_details['id'], 'fintech_active_provider', 'flutterwave') : 'flutterwave'); $provider_options = []; foreach (bc_fintech_api_accessible_providers((int)$get_logged_admin_details['id']) as $pv) { $provider_options[$pv] = bc_fintech_api_providers()[$pv]['label']; } if (!$provider_options) $provider_options = ['flutterwave' => 'Flutterwave']; foreach ($provider_options as $pv => $pl): ?>
+                                <?php $active_provider = function_exists('bc_svc_active_provider') ? bc_svc_active_provider((int)$get_logged_admin_details['id']) : (function_exists('getVendorOption') ? getVendorOption((int)$get_logged_admin_details['id'], 'fintech_active_provider', 'flutterwave') : 'flutterwave'); $svc_cat = function_exists('bc_svc_provider_catalogue') ? bc_svc_provider_catalogue() : []; $provider_options = []; foreach (bc_fintech_api_accessible_providers((int)$get_logged_admin_details['id']) as $pv) { if (empty($svc_cat) || isset($svc_cat[$pv])) { $provider_options[$pv] = bc_fintech_api_providers()[$pv]['label']; } } if (!$provider_options) $provider_options = ['flutterwave' => 'Flutterwave']; foreach ($provider_options as $pv => $pl): ?>
                                 <option value="<?php echo $pv; ?>" <?php echo $active_provider === $pv ? 'selected' : ''; ?>><?php echo $pl; ?></option>
                                 <?php endforeach; ?>
                             </select>
@@ -367,6 +370,7 @@ bc_adm_head("Service Control Center | " . ($get_all_super_admin_site_details["si
                                 <div>
                                     <h6 class="mb-0 fw-bold"><?php echo $label; ?> 
                                         <?php if(!$globally_enabled): ?><span class="badge bg-secondary bg-opacity-10 text-secondary ms-2" style="font-size: 0.65rem; border: 1px solid rgba(108,117,125,0.2);">Default: OFF</span><?php endif; ?>
+                                        <?php if($key === 'blockpayne' && function_exists('bc_fintech_api_access') && !bc_fintech_api_access((int)$vid, 'blockpayne')): ?><a href="PaymentGateway.php#fintech-api-access" class="badge bg-warning text-dark text-decoration-none ms-2" style="font-size: 0.65rem;">API License Required</a><?php endif; ?>
                                     </h6>
                                     <span class="small text-muted">ID: <?php echo $key; ?></span>
                                 </div>

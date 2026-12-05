@@ -106,7 +106,9 @@ if (isset($_POST['save_blockpayne_config'])) {
 if (isset($_POST['test_blockpayne_connection'])) {
     if (function_exists('bc_validate_csrf')) bc_validate_csrf();
     $bpCfgProbe = bc_bp_get_config($vid);
-    if (empty($bpCfgProbe['api_key'])) {
+    if (empty($bpCfgProbe['api_access'])) {
+        $_SESSION['product_purchase_response'] = "Error: Purchase BlockPayne API access under Payment Gateways -> Fintech API Access first.";
+    } elseif (empty($bpCfgProbe['api_key'])) {
         $_SESSION['product_purchase_response'] = "Error: Save a BlockPayne Merchant API Key (bp_live_...) first.";
     } else {
         $balRes = bc_bp_fetch_balance($bpCfgProbe);
@@ -136,7 +138,9 @@ if (isset($_POST['test_blockpayne_connection'])) {
 if (isset($_POST['activate_blockpayne_provider'])) {
     if (function_exists('bc_validate_csrf')) bc_validate_csrf();
     $bpCfgProbe = bc_bp_get_config($vid);
-    if (empty($bpCfgProbe['api_key'])) {
+    if (empty($bpCfgProbe['api_access'])) {
+        $_SESSION['product_purchase_response'] = "Error: Purchase BlockPayne API access under Payment Gateways -> Fintech API Access first.";
+    } elseif (empty($bpCfgProbe['api_key'])) {
         $_SESSION['product_purchase_response'] = "Error: Save a BlockPayne Merchant API Key (bp_live_...) first.";
     } else {
         $actRes = bc_bp_activate_provider($bpCfgProbe);
@@ -583,10 +587,26 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
             <h6 class="fw-bold mb-0"><i class="bi bi-cpu text-primary me-1"></i> BlockPayne Gateway &amp; Inline Checkout API</h6>
             <small class="text-muted">Automate CryptoHub P2A Sell &amp; Crypto Deposits via BlockPayne Inline Checkout (<code>inline.js</code>). Supports both <strong>Non-Custodial (Direct)</strong> and <strong>Custodial (NOWPayments)</strong> rails.</small>
         </div>
-        <span class="badge bg-<?php echo !empty($bpCfg['enabled']) ? 'success' : 'secondary'; ?> bg-opacity-10 text-<?php echo !empty($bpCfg['enabled']) ? 'success' : 'secondary'; ?> rounded-pill px-3 py-2">
-            <?php echo !empty($bpCfg['enabled']) ? ('Enabled · ' . strtoupper((string)$bpCfg['rail'])) : 'Disabled'; ?>
+        <span class="badge bg-<?php echo !empty($bpCfg['enabled']) ? 'success' : (!empty($bpCfg['api_access']) ? 'secondary' : 'warning text-dark'); ?> bg-opacity-10 text-<?php echo !empty($bpCfg['enabled']) ? 'success' : (!empty($bpCfg['api_access']) ? 'secondary' : 'dark'); ?> rounded-pill px-3 py-2">
+            <?php echo empty($bpCfg['api_access']) ? ('Locked · ₦' . number_format((float)($bpCfg['api_price'] ?? 100000), 0)) : (!empty($bpCfg['enabled']) ? ('Enabled · ' . strtoupper((string)$bpCfg['rail'])) : 'Disabled'); ?>
         </span>
     </div>
+
+    <?php if (empty($bpCfg['api_access'])): ?>
+    <div class="text-center py-4 px-3 bg-light rounded-4 border">
+        <i class="bi bi-lock-fill text-warning display-6 mb-2 d-block"></i>
+        <h6 class="fw-bold mb-1">BlockPayne API Access Required (SAAS Add-on)</h6>
+        <p class="small text-muted mb-3">Unlock the BlockPayne automated crypto payment gateway for <strong>₦<?php echo number_format((float)($bpCfg['api_price'] ?? 100000), 2); ?></strong> (one-time) under Payment Gateways &rarr; Fintech API Access before configuring keys here.</p>
+        <a href="PaymentGateway.php#fintech-api-access" class="btn btn-primary rounded-pill px-4 fw-bold">
+            <i class="bi bi-unlock me-1"></i> Buy BlockPayne API Access
+        </a>
+    </div>
+    <?php else: ?>
+    <?php if (empty($bpCfg['service_enabled'])): ?>
+    <div class="alert alert-warning border rounded-3 small mb-3">
+        <i class="bi bi-exclamation-triangle me-1"></i><strong>Blocked in Service Control:</strong> <code>BlockPayne (Crypto)</code> is turned OFF in <a href="ServiceControl.php" class="fw-bold">Service Control Center</a> and will not appear to customers until enabled there.
+    </div>
+    <?php endif; ?>
 
     <?php if (is_array($bpProbe)): ?>
     <div class="alert alert-light border rounded-3 small mb-3">
@@ -681,6 +701,7 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
             </button>
         </div>
     </form>
+    <?php endif; ?>
 </div>
 
 <div class="card shadow-sm border-0 rounded-4 p-3 p-md-4">

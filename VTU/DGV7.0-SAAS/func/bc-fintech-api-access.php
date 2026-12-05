@@ -27,6 +27,7 @@ if (!function_exists('bc_fintech_api_providers')) {
             'flutterwave' => ['default_price'=>50000, 'label' => 'Flutterwave', 'powers' => 'Global payments, transfers, bills, virtual accounts & POS requests'],
             'klasha'      => ['default_price'=>50000, 'label' => 'Klasha',      'powers' => 'Payout to China, wire transfers, multi-currency & stablecoin wallets'],
             'platnova'    => ['default_price'=>50000, 'label' => 'Platnova',    'powers' => 'Tuition worldwide, cards, payments & partner eSIM'],
+            'blockpayne'  => ['default_price'=>100000, 'label' => 'BlockPayne', 'powers' => 'CryptoHub inline checkout, automated BTC/ETH/LTC/BCH/USDT deposits & sell settlement'],
         ];
     }
 }

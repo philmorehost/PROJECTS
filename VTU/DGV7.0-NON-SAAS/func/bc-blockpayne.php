@@ -15,6 +15,8 @@ if (!defined('BC_BP_DEFAULT_BASE_URL')) {
     define('BC_BP_DEFAULT_BASE_URL', 'https://blockpayne.payhub.com.ng');
 }
 
+require_once __DIR__ . '/bc-fintech-api-access.php';
+
 if (!function_exists('bc_bp_read_setting')) {
     function bc_bp_read_setting($vendorId, $name, $default = '') {
         if (function_exists('bc_crypto_a2p_read_setting')) {
@@ -182,11 +184,17 @@ if (!function_exists('bc_bp_get_config')) {
             $fiatCurrency = 'USD';
         }
         $autoCreditSell = bc_bp_read_setting($vid, 'bp_auto_credit_sell', '1') !== '0';
+        $serviceEnabled = function_exists('isServiceEnabled') ? isServiceEnabled('blockpayne', $vid > 0 ? $vid : null) : true;
+        $hasApiAccess = function_exists('bc_fintech_api_access') ? bc_fintech_api_access($vid, 'blockpayne') : true;
+        $apiPrice = function_exists('bc_fintech_api_price') ? bc_fintech_api_price('blockpayne') : 100000.0;
 
         return [
             'vendor_id'        => $vid,
-            'enabled'          => ($statusEnabled && $apiKey !== ''),
+            'enabled'          => ($statusEnabled && $apiKey !== '' && $serviceEnabled && $hasApiAccess),
             'status_flag'      => $statusEnabled,
+            'service_enabled'  => $serviceEnabled,
+            'api_access'       => $hasApiAccess,
+            'api_price'        => $apiPrice,
             'api_key'          => $apiKey,
             'has_api_key'      => ($apiKey !== ''),
             'webhook_secret'   => $webhookSecret,
@@ -207,6 +215,9 @@ if (!function_exists('bc_bp_save_config')) {
         $vid = (int)$vendorId;
         if ($vid < 1) {
             return ['ok' => false, 'message' => 'Invalid vendor account.'];
+        }
+        if (function_exists('bc_fintech_api_access') && !bc_fintech_api_access($vid, 'blockpayne')) {
+            return ['ok' => false, 'message' => 'BlockPayne API access has not been purchased. Purchase it under Payment Gateways -> Fintech API Access first.'];
         }
 
         $cur = null;

@@ -19,10 +19,12 @@ function bp_chk($ok, $msg) {
 // 1. Edition parity & security invariants
 $sharedFiles = [
     'func/bc-blockpayne.php',
+    'func/bc-fintech-api-access.php',
     'func/bc-crypto-a2p.php',
     'users-blockpayne.php',
     'bc-admin/CryptoHub.php',
     'bc-admin/CryptoInvoices.php',
+    'bc-admin/ServiceControl.php',
     'web/CryptoHub.php',
     'web/CryptoInvoices.php',
     'web/ViewCryptoInvoice.php',
@@ -50,9 +52,20 @@ bp_chk(strpos($admSrc, 'save_blockpayne_config') !== false && strpos($admSrc, 'a
 bp_chk(strpos($admSrc, 'bc_bp_report_payout') !== false && strpos($admSrc, 'sync_bp_order') !== false, 'bc-admin/CryptoHub.php supports payout reporting and P2A sync');
 
 $spPgSrc = file_get_contents($root . '/DGV7.0-SAAS/bc-spadmin/PaymentGateway.php');
-bp_chk(strpos($spPgSrc, 'save-sp-blockpayne') === false && strpos($spPgSrc, 'bc-blockpayne.php') === false, 'bc-spadmin/PaymentGateway.php keeps BlockPayne vendor-only (not exposed in Super Admin)');
+bp_chk(strpos($spPgSrc, 'save-sp-blockpayne') === false && strpos($spPgSrc, 'bc-blockpayne.php') === false, 'bc-spadmin/PaymentGateway.php keeps BlockPayne credentials vendor-only');
+bp_chk(strpos($spPgSrc, 'bc_fintech_api_providers() as $fintech_slug') !== false && strpos($spPgSrc, 'fintech_api_price_') !== false, 'bc-spadmin/PaymentGateway.php allows Super Admin to set BlockPayne SAAS API price');
+
+$spScSrc = file_get_contents($root . '/DGV7.0-SAAS/bc-spadmin/ServiceControl.php');
+$adScSrc = file_get_contents($root . '/DGV7.0-SAAS/bc-admin/ServiceControl.php');
+bp_chk(strpos($spScSrc, "'blockpayne' => 'BlockPayne (Crypto)'") !== false, 'bc-spadmin/ServiceControl.php lists BlockPayne in Global Payment Gateways');
+bp_chk(strpos($adScSrc, "'blockpayne' => 'BlockPayne (Crypto)'") !== false, 'bc-admin/ServiceControl.php lists BlockPayne in Payment Gateways');
+
+$adPgSrc = file_get_contents($root . '/DGV7.0-SAAS/bc-admin/PaymentGateway.php');
+bp_chk(strpos($adPgSrc, 'buy-fintech-api') !== false && strpos($adPgSrc, "api_slug === 'blockpayne'") !== false, 'bc-admin/PaymentGateway.php monetizes BlockPayne API access for SAAS vendors');
+
 $bpFuncSrc = file_get_contents($root . '/DGV7.0-SAAS/func/bc-blockpayne.php');
 bp_chk(strpos($bpFuncSrc, 'sas_super_admin_payment_gateways') === false && strpos($bpFuncSrc, 'bc_bp_get_super_admin_config') === false, 'func/bc-blockpayne.php uses vendor-only configuration without super-admin fallback');
+bp_chk(strpos($bpFuncSrc, "isServiceEnabled('blockpayne'") !== false && strpos($bpFuncSrc, "bc_fintech_api_access(\$vid, 'blockpayne')") !== false, 'func/bc-blockpayne.php enforces both Service Control and SAAS monetization access');
 
 // 3. Functional unit checks with mocked vendor options & BlockPayne HTTP transport
 $GLOBALS['__bp_mock_opts'] = [];
@@ -69,6 +82,18 @@ function setVendorOption($vid, $name, $value) {
 
 require_once $root . '/DGV7.0-SAAS/func/bc-crypto-a2p.php';
 require_once $root . '/DGV7.0-SAAS/func/bc-blockpayne.php';
+
+// Test SAAS monetization defaults & Service Control gate
+$providers = bc_fintech_api_providers();
+bp_chk(isset($providers['blockpayne']) && (int)$providers['blockpayne']['default_price'] === 100000, 'bc_fintech_api_providers includes blockpayne with N100,000 default price');
+bp_chk(bc_fintech_api_price('blockpayne') === 100000.0, 'bc_fintech_api_price(blockpayne) defaults to 100000.0');
+bp_chk(!bc_fintech_api_access(9, 'blockpayne'), 'unpurchased SAAS vendor does not have BlockPayne API access');
+$lockedCfg = bc_bp_get_config(9);
+bp_chk($lockedCfg['api_access'] === false && $lockedCfg['enabled'] === false && $lockedCfg['api_price'] === 100000.0, 'bc_bp_get_config disables BlockPayne when SAAS API license is unpurchased');
+$GLOBALS['__bp_mock_opts']['9:fintech_api_access_blockpayne'] = date('c') . '|ENT_TEST_1';
+bp_chk(bc_fintech_api_access(9, 'blockpayne'), 'purchased SAAS vendor has BlockPayne API access');
+$unlockedCfg = bc_bp_get_config(9);
+bp_chk($unlockedCfg['api_access'] === true && $unlockedCfg['service_enabled'] === true, 'bc_bp_get_config marks BlockPayne licensed after SAAS purchase');
 
 // Test rail asset restrictions & coin mapping
 bp_chk(bc_bp_rail_assets('nowpayments') === ['BTC', 'USDT_TRC20'], 'nowpayments rail restricts supported assets to BTC & USDT_TRC20');
