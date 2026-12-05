@@ -538,8 +538,16 @@ ob_start();
         <div class="bp-card">
           <div class="bp-badge bp-badge-success bp-mb-2">On-Chain Crypto</div>
           <h3 style="margin:4px 0 6px;font-size:16.5px;">Top Up with Crypto</h3>
-          <p class="bp-muted" style="margin:0 0 14px;font-size:13px;">
-            Send BTC, LTC, BCH, ETH, or USDT to a configured treasury destination. Automatic credit requires unique address and matching on-chain evidence; static/shared addresses and some networks need admin verification with a transaction hash.
+          <?php
+            $prefundCryptoCoins = $initialState['prefund_crypto_coins'] ?? \App\Http\Controllers\PrefundController::getConfiguredCryptoCoins();
+            $hasConfiguredCoins = !empty($prefundCryptoCoins);
+          ?>
+          <p class="bp-muted" style="margin:0 0 14px;font-size:13px;" id="bp-crypto-topup-desc">
+            <?php if ($hasConfiguredCoins): ?>
+              Send <?= bp_e(implode(', ', array_column($prefundCryptoCoins, 'symbol'))) ?> to a configured treasury destination. Automatic credit requires unique address and matching on-chain evidence; static/shared addresses and some networks need admin verification with a transaction hash.
+            <?php else: ?>
+              Live on-chain crypto treasury destinations are currently being configured by the administrator. Use Payhub or contact support.
+            <?php endif; ?>
           </p>
           <form id="bp-form-crypto-topup">
             <div class="bp-grid-2">
@@ -549,13 +557,14 @@ ob_start();
               </div>
               <div class="bp-field">
                 <label class="bp-label">Coin</label>
-                <select id="bp-crypto-coin-select" name="coin_symbol" class="bp-select">
-                  <option value="USDT-TRC20">USDT (TRC-20)</option>
-                  <option value="BTC">Bitcoin (BTC)</option>
-                  <option value="LTC">Litecoin (LTC)</option>
-                  <option value="BCH">Bitcoin Cash (BCH)</option>
-                  <option value="ETH">Ethereum (ETH)</option>
-                  <option value="USDT-ERC20">USDT (ERC-20)</option>
+                <select id="bp-crypto-coin-select" name="coin_symbol" class="bp-select" <?= !$hasConfiguredCoins ? 'disabled' : '' ?>>
+                  <?php if ($hasConfiguredCoins): ?>
+                    <?php foreach ($prefundCryptoCoins as $c): ?>
+                      <option value="<?= bp_e($c['symbol']) ?>"><?= bp_e(($c['name'] ?? $c['symbol']) . ' (' . $c['symbol'] . ')') ?></option>
+                    <?php endforeach; ?>
+                  <?php else: ?>
+                    <option value="" disabled selected>No crypto rails configured</option>
+                  <?php endif; ?>
                 </select>
               </div>
             </div>
@@ -566,25 +575,29 @@ ob_start();
                   <span class="bp-pulse-dot" style="width:6px;height:6px;"></span>
                   <span>Live Spot Rate:</span>
                 </span>
-                <strong class="bp-mono" id="bp-crypto-live-rate" style="color:#f8fafc;">1 USDT = $1.00 USD</strong>
+                <strong class="bp-mono" id="bp-crypto-live-rate" style="color:#f8fafc;">1 <?= bp_e($hasConfiguredCoins ? $prefundCryptoCoins[0]['symbol'] : 'USDT') ?> = $1.00 USD</strong>
               </div>
               <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
                 <span class="bp-subtle">Exact Crypto to Send:</span>
-                <strong class="bp-mono" id="bp-crypto-calc-pay" style="color:#38bdf8;">15.00 USDT-TRC20</strong>
+                <strong class="bp-mono" id="bp-crypto-calc-pay" style="color:#38bdf8;"><?= $hasConfiguredCoins ? '--' : 'N/A' ?></strong>
               </div>
               <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
                 <span class="bp-subtle">You Get in Prefund Wallet:</span>
-                <strong class="bp-mono" id="bp-crypto-calc-get" style="color:#10b981;font-size:13px;">$15.00 USD</strong>
+                <strong class="bp-mono" id="bp-crypto-calc-get" style="color:#10b981;font-size:13px;">$<?= number_format(max(2, (int)($initialState['min_prefund_deposit'] ?? 1)), 2) ?> USD</strong>
               </div>
               <div style="font-size:11px;color:#94a3b8;border-top:1px dashed #1e293b;padding-top:4px;margin-top:4px;">
                 Rate is locked for 30 minutes once invoice is generated. Processed into wallet upon verification.
               </div>
             </div>
-            <button type="submit" class="bp-btn bp-btn-secondary bp-btn-block">
+            <button type="submit" class="bp-btn bp-btn-secondary bp-btn-block" id="bp-btn-crypto-topup" <?= !$hasConfiguredCoins ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : '' ?>>
               <span>Create Deposit Invoice</span>
               <?= Icons::svg('arrow-right', 15) ?>
             </button>
           </form>
+          <div id="bp-crypto-topup-empty" class="bp-card-compact bp-mt-3 <?= $hasConfiguredCoins ? 'bp-hidden' : '' ?>" style="background:#0f172a;border:1px dashed #334155;border-radius:10px;padding:12px 14px;text-align:center;">
+            <div class="bp-muted" style="font-size:12.5px;">No on-chain crypto treasury addresses are currently configured by the administrator.</div>
+            <div class="bp-subtle bp-mt-1" style="font-size:11.5px;">Top up instantly using PayHub on the left, or configure treasury addresses in Admin Settings.</div>
+          </div>
         </div>
       </div>
 

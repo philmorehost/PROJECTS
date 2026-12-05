@@ -209,6 +209,76 @@ final class PrefundController
     }
 
     /**
+     * Get list of coins configured for Crypto Top Up by Admin.
+     *
+     * @return array<int, array{symbol:string,name:string,network:string}>
+     */
+    public static function getConfiguredCryptoCoins(?\PDO $pdo = null): array
+    {
+        $pdo = $pdo ?: Database::connection();
+        $allCoins = BitcoinHDWalletService::supportedCoins();
+        $configured = [];
+
+        $adminAddressMap = [
+            'BTC'        => trim(Settings::get('admin_btc_address', '')),
+            'LTC'        => trim(Settings::get('admin_ltc_address', '')),
+            'BCH'        => trim(Settings::get('admin_bch_address', '')),
+            'USDT-TRC20' => trim(Settings::get('admin_usdt_trc20_address', '')),
+            'ETH'        => trim(Settings::get('admin_eth_address', '')),
+            'USDT-ERC20' => trim(Settings::get('admin_eth_address', '')),
+        ];
+
+        $adminWalletsByCoin = [];
+        try {
+            $admWalletStmt = $pdo->query(
+                "SELECT mw.coin_symbol, mw.derivation_mode, mw.xpub_key FROM merchant_wallets mw
+                 JOIN users u ON u.id = mw.user_id
+                 WHERE u.role = 'admin' AND mw.status = 'active'"
+            );
+            if ($admWalletStmt) {
+                foreach ($admWalletStmt->fetchAll() as $w) {
+                    $c = strtoupper((string) $w['coin_symbol']);
+                    $adminWalletsByCoin[$c][] = $w;
+                }
+            }
+        } catch (\Throwable) {}
+
+        foreach ($allCoins as $symbol => $info) {
+            $addr = $adminAddressMap[$symbol] ?? '';
+            $isConfigured = false;
+
+            if ($addr !== '' && BitcoinHDWalletService::isValidAddress($symbol, $addr)) {
+                $isConfigured = true;
+            } elseif (!empty($adminWalletsByCoin[$symbol])) {
+                foreach ($adminWalletsByCoin[$symbol] as $w) {
+                    $key = trim((string) $w['xpub_key']);
+                    if ($w['derivation_mode'] === 'xpub') {
+                        if (BitcoinHDWalletService::isExtendedPubKey($key)) {
+                            $isConfigured = true;
+                            break;
+                        }
+                    } else {
+                        if (BitcoinHDWalletService::isValidAddress($symbol, $key)) {
+                            $isConfigured = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if ($isConfigured) {
+                $configured[] = [
+                    'symbol'  => $symbol,
+                    'name'    => (string) ($info['name'] ?? $symbol),
+                    'network' => (string) ($info['network'] ?? ''),
+                ];
+            }
+        }
+
+        return $configured;
+    }
+
+    /**
      * Create a Crypto Prefund Deposit Invoice using Admin's configured crypto addresses (or BlockBee forwarding).
      *
      * @param array<string, mixed> $user

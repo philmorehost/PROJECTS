@@ -613,7 +613,14 @@
     if (!usdInput || !coinSelect || !payEl || !getEl) return;
 
     const usd = parseFloat(usdInput.value) || 0;
-    const coin = coinSelect.value || 'USDT-TRC20';
+    const coin = coinSelect.value;
+    if (!coin) {
+      if (liveRateEl) liveRateEl.textContent = 'No coin configured';
+      payEl.textContent = '--';
+      getEl.textContent = '$' + usd.toFixed(2) + ' USD';
+      return;
+    }
+
     const rate = (currentRates && currentRates[coin]) ? currentRates[coin] : 1.0;
 
     if (liveRateEl) {
@@ -674,6 +681,7 @@
     if (cryptoCoinSelect) {
       cryptoCoinSelect.addEventListener('change', updateCryptoCalc);
     }
+    updateCryptoCalc();
   };
   setTimeout(setupRealTimeCalculators, 100);
 
@@ -1520,6 +1528,51 @@
         const bearerBadge = document.getElementById('bp-payhub-fee-bearer-badge');
         if (bearerBadge) {
           bearerBadge.textContent = state.payhub_fee_bearer === 'merchant' ? 'Standard' : 'Absorbed';
+        }
+      }
+      if (state.prefund_crypto_coins && Array.isArray(state.prefund_crypto_coins)) {
+        const coinSelect = document.getElementById('bp-crypto-coin-select');
+        const emptyEl = document.getElementById('bp-crypto-topup-empty');
+        const descEl = document.getElementById('bp-crypto-topup-desc');
+        const submitBtn = document.getElementById('bp-btn-crypto-topup');
+
+        if (coinSelect) {
+          const currentVal = coinSelect.value;
+          const coins = state.prefund_crypto_coins;
+          if (coins.length === 0) {
+            coinSelect.disabled = true;
+            coinSelect.innerHTML = '<option value="" disabled selected>No crypto rails configured</option>';
+            if (emptyEl) emptyEl.classList.remove('bp-hidden');
+            if (descEl) descEl.textContent = 'Live on-chain crypto treasury destinations are currently being configured by the administrator. Use Payhub or contact support.';
+            if (submitBtn) {
+              submitBtn.disabled = true;
+              submitBtn.style.opacity = '0.5';
+              submitBtn.style.cursor = 'not-allowed';
+            }
+          } else {
+            coinSelect.disabled = false;
+            if (emptyEl) emptyEl.classList.add('bp-hidden');
+            if (descEl) descEl.textContent = 'Send ' + coins.map(function (c) { return c.symbol; }).join(', ') + ' to a configured treasury destination. Automatic credit requires unique address and matching on-chain evidence; static/shared addresses and some networks need admin verification with a transaction hash.';
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.style.opacity = '1';
+              submitBtn.style.cursor = 'pointer';
+            }
+
+            let hasCurrent = false;
+            coinSelect.innerHTML = coins.map(function (c) {
+              if (c.symbol === currentVal) hasCurrent = true;
+              const label = (c.name || c.symbol) + ' (' + c.symbol + ')';
+              return '<option value="' + esc(c.symbol) + '">' + esc(label) + '</option>';
+            }).join('');
+
+            if (hasCurrent) {
+              coinSelect.value = currentVal;
+            } else if (coins.length > 0) {
+              coinSelect.value = coins[0].symbol;
+            }
+          }
+          updateCryptoCalc();
         }
       }
       document.querySelectorAll('[data-bind="confirmed_volume"]').forEach(function (el) {

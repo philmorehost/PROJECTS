@@ -142,9 +142,10 @@ final class DashboardManager
             'usd_ngn_rate'        => (string) $ngnDetails['effective_rate'],
             'usd_ngn_base'    => (string) $ngnDetails['base_rate'],
             'usd_ngn_is_auto' => !$ngnDetails['is_manual'],
-            'usd_ngn_markup'  => (string) $ngnDetails['markup_percent'],
-            'supported_coins' => array_values(BitcoinHDWalletService::supportedCoins()),
-            'rates'           => $node->getUsdRates(true),
+            'usd_ngn_markup'       => (string) $ngnDetails['markup_percent'],
+            'supported_coins'      => array_values(BitcoinHDWalletService::supportedCoins()),
+            'prefund_crypto_coins' => PrefundController::getConfiguredCryptoCoins($pdo),
+            'rates'                => $node->getUsdRates(true),
             'kpis'            => [
                 'confirmed_volume_usd' => number_format($confirmedVolume, 2, '.', ''),
                 'confirmed_count'      => $confirmedCount,
