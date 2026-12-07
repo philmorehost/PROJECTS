@@ -59,6 +59,9 @@ if ($inputRef !== '' && preg_match('/^[A-Za-z0-9_\-\.]{6,64}$/', $inputRef)) {
 
 // Prime schema before querying/creating transactions or virtual accounts (MySQL commits on DDL).
 ensure_payment_schema();
+require_once __DIR__ . '/../../includes/risk-engine.php';
+$risk = assessRisk($email ?? '', $_SERVER['REMOTE_ADDR'] ?? '', (float)$amount, substr(preg_replace('/\D/','', (string)($metaArray['card_bin']??'')) ,0,6), (int)($user['id']??0));
+if(($risk['action']??'allow')==='block'){ http_response_code(429); echo json_encode(['status'=>false,'message'=>'Transaction blocked by risk policy: '.($risk['trigger']??'velocity'),'risk'=>$risk]); exit; }
 
 // Determine if it's test mode based on the Secret Key used
 $is_test = (strpos($sk, 'sk_test_') === 0);

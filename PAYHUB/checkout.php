@@ -134,7 +134,38 @@ if (!$isEmbedded) {
             <?php if (!$isTest): ?>
             <script src="https://js.paystack.co/v2/inline.js"></script>
             <?php endif; ?>
-            <button onclick="<?php echo $isTest ? 'simulateSuccess()' : 'payWithPaystack()'; ?>" id="pay-btn" class="<?php echo $isTest ? 'ph-test' : 'ph-live'; ?> w-full <?php echo $isTest ? 'bg-amber-500 hover:bg-amber-600 shadow-amber-100' : 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-200'; ?> text-white py-4 rounded-2xl font-bold shadow-lg transition-all flex items-center justify-center gap-2">
+            
+            <!-- A6 Apple Pay / Google Pay + BNPL -->
+            <div id="payhub-alt-methods" class="mb-6 space-y-3">
+                <div id="apple-pay-container" class="hidden">
+                    <button type="button" id="apple-pay-btn" class="w-full bg-black text-white py-3.5 rounded-2xl font-bold flex items-center justify-center gap-2 hover:bg-zinc-900"><span> Pay</span> Apple Pay</button>
+                    <p class="text-[10px] text-center text-slate-400 mt-1">Available on Safari • via <?=htmlspecialchars($tx['gateway_provider']??'paystack')?></p>
+                </div>
+                <div id="google-pay-container" class="hidden">
+                    <button type="button" id="google-pay-btn" class="w-full bg-white border border-slate-200 text-slate-900 py-3.5 rounded-2xl font-bold flex items-center justify-center gap-2 hover:bg-slate-50"><span class="text-indigo-600 font-extrabold">G</span> Pay with Google</button>
+                </div>
+                <div id="bnpl-container" class="hidden bg-amber-50 border border-amber-200 rounded-2xl p-4">
+                    <p class="text-xs font-bold text-amber-900">Pay small small (BNPL)</p>
+                    <p class="text-xs text-amber-700 mt-1">Eligible from ₦50,000 — CredPal / EasyBuy (fee 2% affiliate). <label class="flex items-center gap-2 mt-2 text-xs font-bold"><input type="checkbox" id="bnpl-optin"> Enable BNPL for this checkout</label></p>
+                </div>
+            </div>
+            <script>
+            (function(){
+              const amount = <?= $amount ?>;
+              const isIntl = <?= json_encode(!empty($tx['amount']) ? is_international_payment($tx['gateway_provider']??'NGN', [], '') : false) ?>;
+              // Show wallets for intl or all NGN card payments — provider Sheet via Paystack/Flutterwave
+              const showWallets = <?= json_encode(true) ?>; // always offer; provider decides
+              if(showWallets && window.ApplePaySession && ApplePaySession.canMakePayments()) document.getElementById('apple-pay-container')?.classList.remove('hidden');
+              // Google Pay check — load gpay lib lazily
+              const gpayScript=document.createElement('script'); gpayScript.src='https://pay.google.com/gp/p/js/pay.js'; gpayScript.onload=()=>{
+                try{ const paymentsClient=new google.payments.api.PaymentsClient({environment:'PRODUCTION'}); paymentsClient.isReadyToPay({apiVersion:2,apiVersionMinor:0,allowedPaymentMethods:[{type:'CARD',parameters:{allowedAuthMethods:['PAN_ONLY','CRYPTOGRAM_3DS'],allowedCardNetworks:['MASTERCARD','VISA']}}]}).then(r=>{ if(r.result) document.getElementById('google-pay-container')?.classList.remove('hidden'); }); }catch(e){}
+              }; document.head.appendChild(gpayScript);
+              if(amount>=50000) document.getElementById('bnpl-container')?.classList.remove('hidden');
+              document.getElementById('apple-pay-btn')?.addEventListener('click', ()=> payWithPaystack());
+              document.getElementById('google-pay-btn')?.addEventListener('click', ()=> payWithPaystack());
+            })();
+            </script>
+<button onclick="<?php echo $isTest ? 'simulateSuccess()' : 'payWithPaystack()'; ?>" id="pay-btn" class="<?php echo $isTest ? 'ph-test' : 'ph-live'; ?> w-full <?php echo $isTest ? 'bg-amber-500 hover:bg-amber-600 shadow-amber-100' : 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-200'; ?> text-white py-4 rounded-2xl font-bold shadow-lg transition-all flex items-center justify-center gap-2">
                 <i class="lucide-<?php echo $isTest ? 'beaker' : 'shield-check'; ?> w-5 h-5"></i>
                 <?php echo $isTest ? 'Simulate Success' : 'Pay Now'; ?>
             </button>
