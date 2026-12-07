@@ -447,7 +447,10 @@ if ($stage === 2 && $_SERVER['REQUEST_METHOD'] === 'POST') {
             ('smtp_from', 'noreply@payhub.com'),
             ('admin_email', ''),
             ('site_name', 'Payhub'),
-            ('site_logo', '');
+            ('site_logo', ''),
+            ('company_registered_name', 'PayHub Technologies Limited'),
+            ('company_rc_number', ''), ('company_tin', ''), ('company_hotline', ''),
+            ('company_physical_address', ''), ('company_support_email', 'support@payhub.com.ng');
         ";
             $pdo->exec($sql);
 
