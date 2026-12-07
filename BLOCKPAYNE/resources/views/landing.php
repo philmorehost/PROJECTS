@@ -250,8 +250,11 @@ ob_start();
           Coinbase, Binance &amp; CoinGecko aggregated &bull; 15-Minute Locked Checkout Window &bull; 0.0% Slippage Protected
         </div>
       </div>
-      <p style="font-size:11.5px;text-align:center;margin:0 0 12px;color:#64748b;">
-        Indicative USD rates may be cached or offline fallbacks. Live checkout locks real-time multi-oracle rates for 15 minutes.
+      <p id="bp-rates-disclaimer" style="font-size:11.5px;text-align:center;margin:0 0 12px;color:#64748b;display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;">
+        <span id="bp-rates-live-badge" class="bp-badge bp-badge-success bp-hidden" style="font-size:10px;padding:1px 6px;">
+          <span class="bp-pulse-dot" style="width:5px;height:5px;background:#10b981;border-radius:50%;display:inline-block;margin-right:3px;"></span>LIVE FEED ACTIVE
+        </span>
+        <span id="bp-rates-disclaimer-text">Indicative USD rates may be cached or offline fallbacks. Live checkout locks real-time multi-oracle rates for 15 minutes.</span>
       </p>
       <div id="bp-rates-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;">
         <?php foreach ([
