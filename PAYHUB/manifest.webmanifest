@@ -1,0 +1,14 @@
+{
+  "name": "PayHub Merchant",
+  "short_name": "PayHub",
+  "description": "Naira & Crypto Payments — Built to Scale. Instant settlement, USD FX, QR POS.",
+  "start_url": "/merchant/dashboard.php",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#4f46e5",
+  "theme_color": "#4f46e5",
+  "icons": [
+    { "src": "/assets/logo-icon.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/assets/logo-icon.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

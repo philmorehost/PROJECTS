@@ -513,7 +513,59 @@ include '../includes/dashboard-head.php';
                 </div>
             </div>
         </div>
-    <?php include "../includes/merchant-quick-actions.php"; ?>
+    <!-- Bulk Payouts — A9 CSV + VTU -->
+<div id="bulkPayouts" class="mt-8 bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
+<h3 class="font-bold text-slate-900">Bulk Payouts — A9 <span class="text-xs bg-indigo-100 text-indigo-700 px-2 py-1 rounded-full">CSV up to 500</span></h3>
+<p class="text-xs text-slate-500 mt-1">Upload CSV (bank_code,account_number,amount,narration) — charged from wallet, queued per active provider. API POST /api/payout/bulk</p>
+<div class="mt-4 flex flex-wrap gap-2">
+<label class="bg-slate-900 text-white px-4 py-2.5 rounded-xl text-sm font-bold cursor-pointer">Choose CSV <input type="file" id="bulkCsv" accept=".csv" class="hidden"></label>
+<button id="bulkSubmit" class="bg-indigo-600 text-white px-5 py-2.5 rounded-xl text-sm font-bold">Queue Bulk Payout</button>
+<a href="data:text/csv,bank_code,account_number,amount,narration%0A057,0123456789,5000,Vendor%20A" download="payhub_bulk_template.csv" class="text-xs font-bold text-slate-600 px-3 py-2.5">Download template CSV</a>
+</div>
+<div id="bulkPreview" class="mt-4 hidden"><p class="text-xs font-bold">Preview (<span id="bulkCount">0</span> rows)</p><div class="overflow-x-auto max-h-64 mt-2 border rounded-xl"><table class="w-full text-xs" id="bulkTable"><thead><tr class="bg-slate-50 text-slate-400"><th class="text-left p-2">Bank</th><th>Account</th><th>Amount</th><th>Narration</th></tr></thead><tbody></tbody></table></div></div>
+<div id="bulkMsg" class="mt-3 text-xs font-semibold"></div>
+</div>
+<script>
+let bulkRows=[];
+document.getElementById('bulkCsv')?.addEventListener('change', e=>{
+  const f=e.target.files[0]; if(!f) return;
+  const reader=new FileReader();
+  reader.onload=()=>{
+    const lines=reader.result.split(/\r?\n/).filter(l=>l.trim());
+    const header=lines[0].toLowerCase();
+    const start = header.includes('bank_code') ? 1 : 0;
+    bulkRows=[];
+    for(let i=start;i<lines.length;i++){
+      const cols=lines[i].split(',').map(s=>s.trim().replace(/^"|"$/g,''));
+      if(cols.length<3) continue;
+      bulkRows.push({bank_code:cols[0], account_number:cols[1].replace(/\D/g,''), amount:cols[2], narration:cols[3]||'Bulk payout'});
+    }
+    const tb=document.querySelector('#bulkTable tbody'); tb.innerHTML='';
+    bulkRows.slice(0,50).forEach(r=>{
+      const tr=document.createElement('tr'); tr.className='border-b';
+      tr.innerHTML=`<td class="p-2 font-mono">${r.bank_code}</td><td class="p-2 font-mono">${r.account_number}</td><td class="p-2">${r.amount}</td><td class="p-2">${r.narration}</td>`;
+      tb.appendChild(tr);
+    });
+    document.getElementById('bulkCount').textContent=bulkRows.length;
+    document.getElementById('bulkPreview').classList.remove('hidden');
+  };
+  reader.readAsText(f);
+});
+document.getElementById('bulkSubmit')?.addEventListener('click', async ()=>{
+  const msg=document.getElementById('bulkMsg'); msg.textContent='';
+  if(bulkRows.length===0){ msg.textContent='Choose a CSV first.'; msg.className='mt-3 text-xs font-semibold text-amber-700'; return; }
+  msg.textContent='Queuing...';
+  try{
+    const sk=localStorage.getItem('payhub_sk')||'';
+    const r=await fetch('../api/payout/bulk.php',{method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer '+sk}, body: JSON.stringify({payouts: bulkRows})});
+    const j=await r.json();
+    if(j.status){ msg.textContent='Queued '+j.data.queued+' payouts — batch '+j.data.batch_id; msg.className='mt-3 text-xs font-semibold text-emerald-700'; }
+    else { msg.textContent=j.message||'Failed'; msg.className='mt-3 text-xs font-semibold text-rose-600'; }
+  }catch(e){ msg.textContent='Error: '+e.message; msg.className='mt-3 text-xs font-semibold text-rose-600'; }
+});
+</script>
+
+<?php include "../includes/merchant-quick-actions.php"; ?>
 </main>
 <script>
         document.addEventListener('DOMContentLoaded', () => {
