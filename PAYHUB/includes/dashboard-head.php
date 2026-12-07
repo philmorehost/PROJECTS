@@ -8,6 +8,9 @@ require_once __DIR__ . '/functions.php';
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?php echo $pageTitle ?? 'Dashboard - Payhub'; ?></title>
+    <link rel="manifest" href="<?php echo BASE_URL; ?>manifest.webmanifest">
+    <meta name="theme-color" content="#4f46e5">
+    <meta name="apple-mobile-web-app-capable" content="yes">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
@@ -64,4 +67,5 @@ require_once __DIR__ . '/functions.php';
     <?php echo payhub_render_head_device_guard(); ?>
     <script defer src="<?php echo BASE_URL; ?>assets/js/upload-shield.js?v=1.3.5"></script>
     <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js?v=1.3.5"></script>
+    <script>if("serviceWorker" in navigator){navigator.serviceWorker.register(BASE_URL+"sw.js").catch(()=>{});}</script>
 </head>

@@ -5,6 +5,8 @@ require_once __DIR__ . '/functions.php';
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <link rel="manifest" href="<?php echo BASE_URL; ?>manifest.webmanifest">
+    <meta name="theme-color" content="#4f46e5">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?php echo $pageTitle ?? 'Payhub - Modern Payments'; ?></title>

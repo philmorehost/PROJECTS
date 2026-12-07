@@ -128,6 +128,26 @@ if ($amount > 0) {
     $stmt->execute([$user['id'], $ref, $amount, $email, $name, $is_test ? 1 : 0, $activeProvider, $txMetaJson, $callback_url !== '' ? $callback_url : null]);
     $txId = $db->lastInsertId();
 
+    // A5 Escrow splits — if splits[] provided, validate sum 100 and create held rows
+    if (!empty($input['splits']) && is_array($input['splits'])) {
+        $splitsIn = $input['splits']; $totalPct=0; $hasRetain=false;
+        foreach($splitsIn as $sp){ if(!empty($sp['retain'])) $hasRetain=true; else $totalPct+=(float)($sp['share_percent']??0); }
+        if (abs($totalPct - 100) > 0.01 && !$hasRetain) error_log("[PayHub] initialize splits sum !=100: {$totalPct}");
+        else {
+            $releaseCond = in_array($input['release_condition']??'auto_24h', ['manual','auto_24h','buyer_confirm'], true) ? $input['release_condition'] : 'auto_24h';
+            foreach($splitsIn as $sp){
+                if(!empty($sp['retain'])) continue; // merchant retain — no row
+                $pct=(float)($sp['share_percent']??0); if($pct<=0) continue;
+                $flat=(float)($sp['share_flat']??0);
+                $splitAmt=round($amount * $pct/100 + $flat, 2);
+                $vendorId = null; $bankCode=null; $acct=null;
+                if(!empty($sp['email'])){ $vs=$db->prepare("SELECT id FROM users WHERE email=? LIMIT 1"); $vs->execute([trim($sp['email'])]); $vr=$vs->fetch(); if($vr) $vendorId=(int)$vr['id']; }
+                if(!$vendorId){ $bankCode=preg_replace('/[^0-9A-Za-z]/','', (string)($sp['bank_code']??'')); $acct=preg_replace('/\D/','', (string)($sp['account_number']??'')); }
+                try{ $db->prepare("INSERT IGNORE INTO marketplace_splits (parent_transaction_id, vendor_user_id, external_bank_code, external_account_number, share_percent, share_flat, amount, status, release_condition) VALUES (?,?,?,?,?,?,?, 'held', ?)")->execute([$txId, $vendorId, $bankCode, $acct, $pct, $flat, $splitAmt, $releaseCond]); }catch(Throwable $e){ error_log("[PayHub] split insert failed: ".$e->getMessage()); }
+            }
+        }
+    }
+
     log_transaction_event($txId, 'initiated', "Transaction initiated via API");
 }
 

@@ -195,6 +195,18 @@ $role = $_SESSION['role'] ?? 'merchant';
                 </div>
                 <?php if (!$is_verified): ?><i data-lucide="lock" class="w-4 h-4 text-slate-400"></i><?php endif; ?>
             </a>
+            <a href="<?php echo BASE_URL; ?>merchant/settlement.php" class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'settlement.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
+                <div class="flex items-center gap-3">
+                    <i data-lucide="zap" class="w-5 h-5"></i>
+                    Settlement <span class="text-[8px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full">NEW</span>
+                </div>
+            </a>
+            <a href="<?php echo BASE_URL; ?>merchant/analytics.php" class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'analytics.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
+                <div class="flex items-center gap-3">
+                    <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+                    Analytics
+                </div>
+            </a>
             <a href="<?php echo BASE_URL; ?>merchant/disputes.php" class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'disputes.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
                 <div class="flex items-center gap-3">
                     <i data-lucide="shield-check" class="w-5 h-5"></i>
@@ -210,6 +222,17 @@ $role = $_SESSION['role'] ?? 'merchant';
                     Customers
                 </div>
                 <?php if (!$is_verified): ?><i data-lucide="lock" class="w-4 h-4 text-slate-400"></i><?php endif; ?>
+            </a>
+            <a href="<?php echo BASE_URL; ?>merchant/fx.php" class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'fx.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
+                <div class="flex items-center gap-3">
+                    <i data-lucide="globe" class="w-5 h-5"></i>
+                    FX & USD
+                </div>
+            </a>
+            <!-- QR POS — A7 -->
+            <a href="<?= $mBase ?>/qr-pos.php" class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl <?= str_contains($currentPage, 'qr-pos') ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100' ?>">
+                <i data-lucide="qr-code" class="w-4 h-4 shrink-0"></i>
+                <span x-show="!$store.nav.desktopCollapsed">QR POS</span>
             </a>
             <a href="<?php echo BASE_URL; ?>merchant/tickets.php" class="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'tickets.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
                 <i data-lucide="ticket" class="w-5 h-5"></i>
