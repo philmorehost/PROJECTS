@@ -114,6 +114,7 @@ ob_start();
 <nav class="bp-container bp-docs-jumpbar" aria-label="Jump to developer documentation">
   <a href="#overview" class="bp-btn bp-btn-ghost bp-btn-sm">Start</a>
   <a href="#wallet-setup" class="bp-btn bp-btn-ghost bp-btn-sm">Wallets</a>
+  <a href="#accepted-currencies" class="bp-btn bp-btn-ghost bp-btn-sm">Currencies</a>
   <a href="#invoice-lifecycle" class="bp-btn bp-btn-ghost bp-btn-sm">Lifecycle</a>
   <a href="#create-invoice" class="bp-btn bp-btn-ghost bp-btn-sm">Examples</a>
   <a href="#checkout-rails" class="bp-btn bp-btn-ghost bp-btn-sm">Rails</a>
@@ -131,6 +132,7 @@ ob_start();
     <div class="bp-nav-section-label">Developer reference</div>
     <a href="#overview" class="bp-docs-nav-link active"><?= Icons::svg('zap', 16) ?><span>Quick start &amp; auth</span></a>
     <a href="#wallet-setup" class="bp-docs-nav-link"><?= Icons::svg('wallet', 16) ?><span>Wallets &amp; networks</span></a>
+    <a href="#accepted-currencies" class="bp-docs-nav-link"><?= Icons::svg('refresh', 16) ?><span>Accepted currencies</span></a>
     <a href="#invoice-lifecycle" class="bp-docs-nav-link"><?= Icons::svg('receipt', 16) ?><span>Invoice lifecycle</span></a>
     <a href="#plugins" class="bp-docs-nav-link"><?= Icons::svg('package', 16) ?><span>Integration kits</span></a>
     <a href="#php-frameworks" class="bp-docs-nav-link"><?= Icons::svg('server', 16) ?><span>PHP examples</span></a>
@@ -240,6 +242,44 @@ ob_start();
           </div>
         </div>
       </div>
+    </section>
+
+    <!-- DYNAMIC ACCEPTED CRYPTOCURRENCIES API (NO HARDCODING) -->
+    <section id="accepted-currencies" class="bp-card bp-mb-4">
+      <div class="bp-row-between bp-mb-2">
+        <div>
+          <span class="bp-badge bp-badge-success">Dynamic Asset Sync</span>
+          <h2 style="margin:6px 0 4px;font-size:18.5px;">Sync Accepted Cryptocurrencies via API (No Hardcoding)</h2>
+        </div>
+      </div>
+      <p class="bp-muted" style="margin:0 0 14px;font-size:13.5px;">
+        To eliminate brittle client-side or server-side hardcoding of accepted coins in your website or mobile apps, query <code class="bp-mono">GET /api/v1/currencies</code> (aliases: <code class="bp-mono">/api/v1/coins</code>, <code class="bp-mono">/api/v1/accepted-currencies</code>). When authenticated with your Bearer API key, it returns the active cryptocurrencies configured for your merchant account, their supported networks, minimum amounts, and custodial rail eligibility.
+      </p>
+      <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:0;border-radius:10px 10px 0 0;">
+        <span>Query Accepted Cryptocurrencies (cURL)</span>
+        <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+      </div>
+      <pre class="bp-code-pre" style="border:1px solid #1e293b;border-radius:0 0 10px 10px;"><code class="bp-doc-code">curl -H "Authorization: Bearer <?= bp_e($placeholderKey) ?>" \
+  "<?= bp_e($baseUrl) ?>/api/v1/currencies"
+
+# 200 OK Response:
+# {
+#   "ok": true,
+#   "accepted_coins": ["BTC", "ETH", "LTC", "BCH", "USDT-TRC20", "USDT-ERC20"],
+#   "count": 6,
+#   "rail": "direct",
+#   "currencies": [
+#     {
+#       "symbol": "BTC",
+#       "name": "Bitcoin",
+#       "network": "Bitcoin",
+#       "is_active": true,
+#       "min_amount": 0.0001,
+#       "custodial_supported": true
+#     },
+#     ...
+#   ]
+# }</code></pre>
     </section>
 
     <!-- Live invoice contract and reconciliation are more important than an optimistic callback. -->
@@ -1751,6 +1791,12 @@ end</code></pre>
               <td class="bp-mono">/api/v1/invoices</td>
               <td>Bearer / X-API-Key</td>
               <td>List merchant invoices (<code class="bp-mono">?status=confirmed&amp;order_id=ORD-1&amp;limit=25</code>).</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-info">GET</span></td>
+              <td class="bp-mono">/api/v1/currencies</td>
+              <td>Public / Bearer</td>
+              <td>Dynamic discovery of accepted cryptocurrencies and configured merchant assets (<code class="bp-mono">accepted_coins</code>, <code class="bp-mono">currencies</code>, <code class="bp-mono">count</code>). Eliminates the need for API developers to hardcode cryptocurrency lists in websites or apps. Aliases: <code class="bp-mono">/api/v1/coins</code>, <code class="bp-mono">/api/v1/accepted-currencies</code>.</td>
             </tr>
             <tr>
               <td><span class="bp-badge bp-badge-info">GET</span></td>

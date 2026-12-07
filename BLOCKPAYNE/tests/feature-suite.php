@@ -993,6 +993,37 @@ $check('Admin state includes platform transactions ledger array',
     isset($adminState['admin']['transactions']) && is_array($adminState['admin']['transactions'])
 );
 
+// Dynamic accepted cryptocurrency sync tests
+$gatewayCtrl = new \App\Http\Controllers\GatewayController();
+$acceptedCurrenciesData = $gatewayCtrl->getAcceptedCurrencies((int)$ownerUser['id']);
+$check('getAcceptedCurrencies returns ok status and accepted_coins list',
+    !empty($acceptedCurrenciesData['ok']) &&
+    is_array($acceptedCurrenciesData['accepted_coins']) &&
+    count($acceptedCurrenciesData['accepted_coins']) > 0
+);
+
+$btcCurrency = null;
+foreach ($acceptedCurrenciesData['currencies'] as $c) {
+    if (($c['symbol'] ?? '') === 'BTC') {
+        $btcCurrency = $c;
+        break;
+    }
+}
+
+$check('getAcceptedCurrencies contains supported cryptocurrency symbols and metadata',
+    in_array('BTC', $acceptedCurrenciesData['accepted_coins'], true) &&
+    in_array('USDT-TRC20', $acceptedCurrenciesData['accepted_coins'], true) &&
+    $btcCurrency !== null &&
+    $btcCurrency['name'] === 'Bitcoin'
+);
+
+$apiDocsContent = file_get_contents(BP_ROOT . '/resources/views/api-docs.php');
+$check('API Documentation includes dynamic accepted currencies sync section',
+    str_contains($apiDocsContent, 'id="accepted-currencies"') &&
+    str_contains($apiDocsContent, '/api/v1/currencies') &&
+    str_contains($apiDocsContent, 'Sync Accepted Cryptocurrencies via API')
+);
+
 $failures = 0;
 foreach ($checks as [$label, $ok]) {
     if (!$ok) $failures++;

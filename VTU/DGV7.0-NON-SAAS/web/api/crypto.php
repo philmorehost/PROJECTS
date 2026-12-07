@@ -202,6 +202,8 @@ if ($action === 'get_wallets' || $action === 'a2p_desk') {
                 "base_url" => (string)$bpCfg['base_url'],
                 "inline_script_url" => (string)$bpCfg['inline_script_url'],
                 "supported_assets" => array_values((array)$bpCfg['supported_assets']),
+                "synced_coins" => array_values((array)($bpCfg['synced_coins'] ?? [])),
+                "synced_at" => (string)($bpCfg['synced_at'] ?? ''),
             ],
             "withdraw_channels" => [
                 "local" => "SendFund.php",
@@ -209,6 +211,26 @@ if ($action === 'get_wallets' || $action === 'a2p_desk') {
             ],
         ],
     ]);
+}
+
+elseif ($action === 'get_currencies' || $action === 'accepted_currencies' || $action === 'coins' || $action === 'sync_currencies') {
+    $bpCfg = bc_bp_get_config($vendor_id);
+    if ($action === 'sync_currencies' || !empty($input['sync'])) {
+        $syncRes = bc_bp_sync_accepted_currencies($vendor_id);
+        if (!empty($syncRes['ok'])) {
+            $bpCfg = bc_bp_get_config($vendor_id);
+        }
+    }
+    $synced = !empty($bpCfg['synced_coins']) ? $bpCfg['synced_coins'] : $bpCfg['supported_assets'];
+    echo json_encode([
+        "status" => "success",
+        "vendor_id" => $vendor_id,
+        "rail" => (string)($bpCfg['rail'] ?? 'direct'),
+        "accepted_coins" => array_values(array_unique((array)$synced)),
+        "currencies" => array_values((array)($bpCfg['synced_currencies'] ?? [])),
+        "last_synced_at" => $bpCfg['synced_at'] ?? null,
+    ]);
+    exit;
 }
 
 elseif ($action === 'get_rate') {
