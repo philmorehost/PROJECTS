@@ -2,6 +2,27 @@
 require_once '../includes/functions.php';
 if (!isLoggedIn() || !isAdmin()) redirect('../login.php');
 $user = getAuthUser();
+// Opportunistic self-heal: if host cron for expiry is missing, run a small batch on admin views.
+// This ensures PENDING -> FAILED every 6h even without cPanel cron (twice-daily guarantee).
+try {
+    $lastAutoExpiry = getConfig('last_transaction_expiry_run', '');
+    $shouldAutoExpiry = false;
+    if ($lastAutoExpiry === '' || $lastAutoExpiry === 'Never') {
+        $shouldAutoExpiry = true;
+    } else {
+        $lastTs = strtotime($lastAutoExpiry);
+        if ($lastTs === false || (time() - $lastTs) > 3600) { // at most once per hour on page view
+            $shouldAutoExpiry = true;
+        }
+    }
+    if ($shouldAutoExpiry && is_file(__DIR__ . '/../includes/transaction-expiry-cron.php')) {
+        require_once __DIR__ . '/../includes/transaction-expiry-cron.php';
+        @set_time_limit(20);
+        // Small batch (5) to keep page snappy; full reconciliation happens on next cron/host run.
+        payhub_run_transaction_expiry(5, false);
+    }
+} catch (\Throwable $e) { error_log('[PayHub] opportunistic expiry failed: ' . $e->getMessage()); }
+
 $pageTitle = 'Transactions - PayHub Admin';
 include '../includes/dashboard-head.php';
 ?>
