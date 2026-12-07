@@ -216,7 +216,7 @@ final class GatewayController
             return ['ok' => false, 'error' => 'Merchant security enrollment or identity approval is required before creating invoices.'];
         }
 
-        if (($merchantRow['role'] ?? 'merchant') !== 'admin' && $currentBalance <= $minBalance && Settings::float('gateway_fee_percent', 1.0) > 0) {
+        if (($merchantRow['role'] ?? 'merchant') !== 'admin' && $currentBalance <= $minBalance && Settings::float('gateway_fee_percent', 0.50) > 0) {
             return [
                 'ok'    => false,
                 'error' => 'Insufficient Prefund Credit balance ($' . number_format($currentBalance, 2) . '). Top up your fee credit via Payhub or Crypto first.',
@@ -854,7 +854,7 @@ final class GatewayController
                 ]);
             } else {
                 // Deduct gateway operational fee (e.g. 1%) from merchant's prefund balance
-                $feePct = max(0.0, Settings::float('gateway_fee_percent', 1.00));
+                $feePct = max(0.0, Settings::float('gateway_fee_percent', 0.50));
                 $feeUsd = round($usdValue * ($feePct / 100.0), 8);
 
                 if ($feeUsd > 0) {

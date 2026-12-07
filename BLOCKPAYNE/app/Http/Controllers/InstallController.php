@@ -398,7 +398,7 @@ final class InstallController
 
             $siteTitle  = trim((string) ($input['site_title'] ?? 'BlockPayne'));
             $brandColor = DynamicBrand::accentColor((string) ($input['brand_color'] ?? '#10b981'));
-            $feePercent = (float) ($input['gateway_fee_percent'] ?? 1.0);
+            $feePercent = (float) ($input['gateway_fee_percent'] ?? 0.5);
             $adminName  = trim((string) ($input['admin_name'] ?? ''));
             $adminEmail = strtolower(trim((string) ($input['admin_email'] ?? '')));
             $adminPass  = (string) ($input['admin_password'] ?? '');

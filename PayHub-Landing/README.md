@@ -42,7 +42,7 @@ DirectoryIndex index.php index.html
 ## Customising the hub
 
 - **Branding:** Edit title, logo SVG in header, favicon, footer corporate line.
-- **Pricing numbers:** Cards show `1.5% + ₦100 cap ₦2,000` etc. — keep in sync with `PAYHUB/pricing.php` config & `BLOCKPAYNE/resources/views/pricing.php` settings.
+- **Pricing numbers:** Cards show `1.5% + ₦100 cap ₦2,000` (Naira) and `0.50% direct (non-custodial xPub)` / `0.60% custody via NowPayments merchant account` (crypto) — BlockPayne 100% zero custody both rails, profit = prefund token only. Keep in sync with `PAYHUB/pricing.php` config & `BLOCKPAYNE/resources/views/pricing.php` (`gateway_fee_percent=0.50 custody_fee_percent=0.60`) settings.
 - **Colors:** Indigo ` #4f46e5` = PayHub fiat; Slate+Amber ` #0f172a / amber-500` = BlockPayne crypto.
 - **No build step:** Tailwind via CDN; lucide via unpkg; Inter + JetBrains Mono via Google Fonts. Works on any shared host.
 

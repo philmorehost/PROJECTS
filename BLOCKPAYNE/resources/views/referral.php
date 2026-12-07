@@ -9,7 +9,7 @@ use App\Support\Settings;
 
 $user = AuthController::user();
 $siteTitle = Settings::get('site_title', 'BlockPayne');
-$feePct = number_format(max(0.0, Settings::float('gateway_fee_percent', 1.0)), 2, '.', '');
+$feePct = number_format(max(0.0, Settings::float('gateway_fee_percent', 0.50)), 2, '.', '');
 $sampleCode = $user ? ReferralService::ensureCode($user) : 'BPPARTNER';
 $adBanners = ReferralService::adBanners($sampleCode);
 

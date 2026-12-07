@@ -213,7 +213,7 @@ HTML;
         $shieldIcon = Icons::svg('shield', 14);
         $externalIcon = Icons::svg('external', 12);
 
-        $gatewayFee = number_format(Settings::float('gateway_fee_percent', 1.0), 2);
+        $gatewayFee = number_format(Settings::float('gateway_fee_percent', 0.50), 2);
 
         return <<<HTML
           <div class="bp-guide-extra">
@@ -354,7 +354,7 @@ HTML;
         $shieldIcon = Icons::svg('shield', 14);
         $externalIcon = Icons::svg('external', 12);
 
-        $custodyFee = number_format(Settings::float('custody_fee_percent', 0.50), 2);
+        $custodyFee = number_format(Settings::float('custody_fee_percent', 0.60), 2);
 
         return <<<HTML
           <div class="bp-guide-extra">

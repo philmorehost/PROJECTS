@@ -6,7 +6,7 @@
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <!-- Primary SEO — 100% optimized -->
 <title>PayHub Nigeria: Naira & Crypto Payment Gateway | Paystack + Non-Custodial</title>
-<meta name="description" content="PayHub Technologies Limited — Nigeria’s transparent payment hub. Accept Naira via Paystack (CBN-licensed PSSP, PCI DSS L1) at 1.5% + ₦100 on merchant.payhub.com.ng & BTC/ETH/USDT non-custodial at 1% on blockpayne.payhub.com.ng. T+1 settlement, no hidden fees.">
+<meta name="description" content="PayHub Technologies Limited — Nigeria’s transparent payment hub. Accept Naira via Paystack (CBN-licensed PSSP, PCI DSS L1) at 1.5% + ₦100 on merchant.payhub.com.ng & BTC/ETH/USDT non-custodial at 0.5% on blockpayne.payhub.com.ng (custody via NowPayments 0.6%). T+1 settlement, zero custody tricks.">
 <meta name="keywords" content="PayHub Nigeria, PayHub payment gateway, merchant.payhub.com.ng, blockpayne.payhub.com.ng, Paystack gateway Nigeria, Naira payment gateway, crypto payment gateway Nigeria, BTC ETH USDT payments, virtual account DVA, non-custodial crypto, xPub zPub BIP84">
 <meta name="author" content="PayHub Technologies Limited">
 <meta name="publisher" content="PayHub Technologies Limited">
@@ -26,7 +26,7 @@
 <meta property="og:locale" content="en_NG">
 <meta property="og:site_name" content="PayHub">
 <meta property="og:title" content="PayHub Nigeria: Naira & Crypto Payment Gateway — 100% Transparent">
-<meta property="og:description" content="Two rails, one hub. Naira collections via Paystack CBN-licensed PSSP (1.5%+₦100) + crypto via BlockPayne non-custodial (1% direct, 0.5% custody). Lagos-based, CAC-registered, T+1 settlement.">
+<meta property="og:description" content="Two rails, one hub. Naira via Paystack CBN-licensed PSSP (1.5%+₦100) + crypto via BlockPayne non-custodial 0.5% direct & 0.6% custody (NowPayments merchant account). 100% not holding customer funds. Lagos, CAC-registered.">
 <meta property="og:url" content="https://payhub.com.ng/">
 <meta property="og:image" content="https://payhub.com.ng/og-payhub.jpg">
 <meta property="og:image:width" content="1200">
@@ -35,7 +35,7 @@
 <!-- Twitter / X -->
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="PayHub Nigeria — Naira & Crypto, Settled Transparently">
-<meta name="twitter:description" content="PayHub + BlockPayne: Paystack-powered Naira (CBN/PSSP) & non-custodial crypto (BTC/ETH/USDT). 1.5%+₦100 • 1% crypto • T+1 • No custody tricks.">
+<meta name="twitter:description" content="PayHub + BlockPayne: Paystack Naira (CBN/PSSP) & crypto 100% non-custodial. Direct 0.5% • Custody 0.6% via NowPayments • T+1 • Zero custody.">
 <meta name="twitter:image" content="https://payhub.com.ng/og-payhub.jpg">
 <meta name="twitter:site" content="@payhubng">
 <!-- Favicons & Manifest -->
@@ -151,17 +151,17 @@
       <div class="glass rounded-[28px] p-6 sm:p-7 shadow-[0_20px_50px_rgba(15,23,42,0.08)] flex flex-col">
         <div class="flex items-start justify-between gap-4">
           <div class="w-12 h-12 rounded-2xl bg-[#0f172a] text-white flex items-center justify-center"><i data-lucide="bitcoin" class="w-6 h-6"></i></div>
-          <span class="glass-pill px-3 py-1 rounded-full text-[11px] font-bold text-amber-700 border-amber-200 bg-amber-50">NON-CUSTODIAL DEFAULT</span>
+          <span class="glass-pill px-3 py-1 rounded-full text-[11px] font-bold text-amber-700 border-amber-200 bg-amber-50">100% NO CUSTODY — BOTH RAILS</span>
         </div>
         <h3 class="mt-4 text-xl font-black">BlockPayne — Crypto rails</h3>
         <p class="text-sm text-slate-600 mt-1">BTC • LTC • BCH • ETH • USDT-TRC20 • USDT-ERC20 • deterministic xPub/zPub</p>
         <div class="mt-4 flex flex-wrap gap-2 text-xs">
-          <span class="px-3 py-1.5 rounded-full bg-slate-900 text-white">1.00% prefund fee</span>
-          <span class="px-3 py-1.5 rounded-full bg-white border border-slate-200">Custody opt-in 0.50%</span>
+          <span class="px-3 py-1.5 rounded-full bg-slate-900 text-white">0.5% direct (non-custodial)</span>
+          <span class="px-3 py-1.5 rounded-full bg-white border border-slate-200">0.6% custody (NowPayments)</span>
           <span class="px-3 py-1.5 rounded-full bg-white border border-slate-200">$2 welcome credit</span>
         </div>
         <a href="https://blockpayne.payhub.com.ng" class="mt-6 w-full inline-flex items-center justify-center gap-2 rounded-full bg-slate-900 text-white py-3.5 font-bold hover:bg-black">Open BlockPayne <i data-lucide="arrow-right" class="w-4 h-4"></i></a>
-        <p class="mt-2 text-[11px] text-center text-slate-500">blockpayne.payhub.com.ng • Inline modal + REST + links</p>
+        <p class="mt-2 text-[11px] text-center text-slate-500">blockpayne.payhub.com.ng • Inline modal + REST + links<br><span class="text-[11px] font-medium text-emerald-700">✓ BlockPayne holds 0 — see fee flow below</span></p>
       </div>
     </div>
 
@@ -237,7 +237,7 @@
         <p class="mt-2 text-[14.5px] leading-relaxed text-slate-300">Self-custody by design. BlockPayne derives a fresh watch-only address per invoice from your <span class="font-mono bg-white/10 px-2 py-0.5 rounded">xPub/zPub</span> (BIP84/BIP44). Buyer pays on-chain; we watch, you keep the keys. Optional Custody rail via provider is strictly opt-in.</p>
         <div class="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
           <div class="rounded-2xl bg-white/[0.07] border border-white/10 p-4"><div class="font-bold flex items-center gap-2 text-white"><i data-lucide="coins" class="w-4 h-4 text-amber-300"></i> Assets</div><div class="text-slate-300 mt-1 text-xs">BTC SegWit, LTC, BCH, ETH, USDT-TRC20 & ERC20. Live nodes or fallback cached rates — verify before go-live.</div></div>
-          <div class="rounded-2xl bg-white/[0.07] border border-white/10 p-4"><div class="font-bold flex items-center gap-2 text-white"><i data-lucide="key-round" class="w-4 h-4 text-amber-300"></i> Custody</div><div class="text-slate-300 mt-1 text-xs">Default = zero custody. Direct rail = 1.00% prefund debit. Custody rail = 0.50% prefund, gated via NowPaymentsClient + allowlist.</div></div>
+          <div class="rounded-2xl bg-white/[0.07] border border-white/10 p-4"><div class="font-bold flex items-center gap-2 text-white"><i data-lucide="key-round" class="w-4 h-4 text-amber-300"></i> Custody</div><div class="text-slate-300 mt-1 text-xs">BlockPayne holds <strong class="text-white">zero</strong> either way. Direct 0.5% → your xPub wallet. Custody 0.6% → your NowPayments account (BlockPayne = API wrapper, fee token from prefund).</div></div>
           <div class="rounded-2xl bg-white/[0.07] border border-white/10 p-4"><div class="font-bold flex items-center gap-2 text-white"><i data-lucide="maximize-2" class="w-4 h-4 text-amber-300"></i> Checkout</div><div class="text-slate-300 mt-1 text-xs">Inline pop-up modal (<code class="bg-white/10 px-1 rounded">inline.js</code>), REST v1, hosted <code class="bg-white/10 px-1 rounded">/pay/</code> invoices & reusable <code class="bg-white/10 px-1 rounded">/link/</code> payment links.</div></div>
           <div class="rounded-2xl bg-amber-500/15 border border-amber-500/30 p-4"><div class="font-bold text-amber-200 flex items-center gap-2"><i data-lucide="lock" class="w-4 h-4"></i> Vault</div><div class="text-amber-100/90 mt-1 text-xs">AES-256-GCM sealed wallets/provider creds, TOTP + email OTP, BruteForceProtection, webhook outbox with HMAC.</div></div>
         </div>
@@ -291,7 +291,7 @@
           <tr class="border-b border-slate-100">
             <td class="py-3 pr-4 font-bold text-slate-900">Typical fee</td>
             <td class="py-3 px-4 bg-indigo-50/50">~1.5% + ₦100 (cap ₦2k) + PayHub markup (configurable)</td>
-            <td class="py-3 pl-4 bg-slate-50">1.00% direct / 0.50% custody — debited from USD prefund, not on-chain</td>
+            <td class="py-3 pl-4 bg-slate-50">0.5% direct / 0.6% custody — debited from USD prefund, never from on-chain. BlockPayne holds zero in both rails.</td>
           </tr>
           <tr class="border-b border-slate-100">
             <td class="py-3 pr-4 font-bold text-slate-900">Settlement</td>
@@ -322,12 +322,37 @@
           <p class="text-slate-600 mt-2">PayHub is software operated by <strong>PayHub Technologies Limited</strong> (RC — editable in PAYHUB Admin → Platform Config → Company identity and reflected on landing/About/footer). All card data vaulting, fund holding and CBN settlement is done by <strong>Paystack Payments Ltd.</strong>, a CBN-licensed PSSP & PCI DSS Level 1 Service Provider. Verify at <a href="https://paystack.com/compliance" target="_blank" class="text-indigo-600 underline">paystack.com/compliance</a>. We disclose this on checkout: <em>“Processed by Paystack (CBN PSSP Licensed, PCI DSS Level 1).”</em></p>
         </div>
         <div>
-          <h4 class="font-black flex items-center gap-2"><span class="w-7 h-7 rounded-full bg-slate-900 text-white flex items-center justify-center text-xs">2</span> BlockPayne holds NO crypto by default</h4>
-          <p class="text-slate-600 mt-2">Direct rail: deterministic child addresses derived from your public xPub/zPub (BIP84 Native SegWit / BIP44). Private keys never leave your wallet. We only store the public extended key and watch addresses. Provider/custody rail is <strong>opt-in, allowlisted</strong>, fee 0.50% via NowPayments provider wrapper — credentials AES-256-GCM sealed, IPN via canonical HMAC-SHA512. See <a href="https://blockpayne.payhub.com.ng/pricing" class="underline">blockpayne pricing</a>.</p>
+          <h4 class="font-black flex items-center gap-2"><span class="w-7 h-7 rounded-full bg-slate-900 text-white flex items-center justify-center text-xs">2</span> BlockPayne holds NO crypto — on either rail. 100% not holding customer funds</h4>
+          <div class="mt-3 rounded-2xl bg-slate-900 text-white p-4 text-xs leading-relaxed">
+            <div class="font-bold text-amber-300 mb-2">Where does the money actually go? (both rails = zero custody by BlockPayne)</div>
+            <div class="grid sm:grid-cols-2 gap-3">
+              <div class="bg-white/[0.07] border border-white/10 rounded-xl p-3">
+                <div class="font-black text-white flex items-center gap-1.5"><span class="w-6 h-6 rounded-full bg-emerald-500 text-slate-900 flex items-center justify-center text-[10px]">A</span> Direct non-custodial (default) — 0.5%</div>
+                <ol class="mt-1.5 ml-4 list-decimal text-slate-300 space-y-0.5">
+                  <li>Merchant connects <code class="bg-white/10 px-1 rounded">xPub/zPub</code> (BIP84/BIP44) once in dashboard.</li>
+                  <li>BlockPayne derives fresh address <code class="bg-white/10 px-1 rounded">m/0/n</code> per invoice (watch-only).</li>
+                  <li>Buyer pays on-chain → funds land <strong class="text-white">directly in merchant’s own wallet</strong> (private keys never leave merchant).</li>
+                  <li>BlockPayne only watches (mempool/node), marks detected→confirmed, fires webhook.</li>
+                  <li>BlockPayne profit: <strong class="text-emerald-300">0.5% of invoice USD value debited from merchant USD prefund credit</strong> — never deducted from buyer’s crypto. Example: $100 sale → $100 arrives on-chain, $0.50 taken from $2 welcome credit. NowPayments touches nothing.</li>
+                </ol>
+              </div>
+              <div class="bg-white/[0.07] border border-white/10 rounded-xl p-3">
+                <div class="font-black text-white flex items-center gap-1.5"><span class="w-6 h-6 rounded-full bg-sky-400 text-slate-900 flex items-center justify-center text-[10px]">B</span> Custody via NowPayments (opt-in) — 0.6%</div>
+                <ol class="mt-1.5 ml-4 list-decimal text-slate-300 space-y-0.5">
+                  <li>Merchant pastes own <strong class="text-white">NowPayments API key + IPN secret + payout address</strong> in BlockPayne dashboard (AES-256-GCM vaulted, per-merchant row).</li>
+                  <li>BlockPayne calls <code class="bg-white/10 px-1 rounded">POST api.nowpayments.io/v1/payment</code> with <code class="bg-white/10 px-1 rounded">price_amount/order_id/ipn_callback_url/payout_address</code> — creates payment in <strong class="text-white">merchant’s NowPayments account</strong>.</li>
+                  <li>NowPayments returns its pay_address/memo (held in NowPayments, not BlockPayne). Buyer pays that address.</li>
+                  <li>NowPayments holds temporarily, then settles to merchant’s payout_address per NowPayments terms. BlockPayne never touches funds.</li>
+                  <li>BlockPayne profit: <strong class="text-sky-300">0.6% token fee for using the NowPayments API wrapper</strong> — debited from same USD prefund. Example: $100 → $0.60 from prefund, payout arrives from NowPayments. BlockPayne balance = 0 before & after.</li>
+                </ol>
+              </div>
+            </div>
+            <p class="mt-2.5 text-[11px] text-slate-400 text-center">Bottom line: In <strong class="text-white">both views BlockPayne is 100% not holding merchants’ customer money</strong>. Direct = your wallet. Custody = your NowPayments merchant account. BlockPayne only earns the tiny prefund token and provides tracking + IPN + inline.js.</p>
+          </div>
         </div>
         <div>
-          <h4 class="font-black flex items-center gap-2"><span class="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs">3</span> Fees are pass-through + explicit markup — no hidden spread</h4>
-          <p class="text-slate-600 mt-2">PayHub: aggregator-confirmed fee + PayHub markup (local_markup_*, intl_markup_*). Payout markup + statutory stamp duty shown before submission. BlockPayne: $100 crypto payment = $1.00 fee debited from prefund credit (not from buyer’s coins). No deduction from on-chain amount. “Detected” ≠ “confirmed”. Always verify via authenticated API.</p>
+          <h4 class="font-black flex items-center gap-2"><span class="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs">3</span> Fees are pass-through — BlockPayne profit is only the prefund token</h4>
+          <p class="text-slate-600 mt-2">PayHub: aggregator-confirmed fee + PayHub markup (local_markup_*, intl_markup_*). Payout markup + statutory stamp duty shown before submission. BlockPayne: $100 sale = $0.50 (direct) or $0.60 (custody via NowPayments) debited from prefund credit — <strong>never deducted from buyer’s on-chain amount</strong>. That tiny token is how BlockPayne earns; it never holds the principal. No deduction from BTC/USDT sent. “Detected” ≠ “confirmed”. Always verify via authenticated invoice API.</p>
         </div>
       </div>
       <div class="mt-6 flex flex-wrap gap-2">
@@ -360,7 +385,7 @@
   </div>
 </section>
 
-<!-- Fee Transparency — Why 1.5% & 1% win -->
+<!-- Fee Transparency — Why 1.5% + ₦100 & 0.5%/0.6% win — explicit flow + profit -->
 <section id="fees" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-6">
   <div class="text-center max-w-3xl mx-auto mb-8">
     <div class="inline-flex glass-pill px-4 py-2 rounded-full text-xs font-black tracking-widest text-emerald-600">MERCHANT MATH — FETCHED LIVE FEES</div>
@@ -380,11 +405,12 @@
       <div class="mt-5 rounded-2xl bg-amber-50 border border-amber-200 p-4 text-xs text-amber-900"><strong>Why merchants register:</strong> Your customer pays ₦250k → you net ~₦246,200 same-day reconciled. No monthly fee, no setup fee, 1 dashboard + API + webhooks + DVA + invoices. Plug in 4 lines: <code class="bg-white px-1 rounded">payWithPaystack({amount, email})</code>. Refunds via Paystack, dispute tools included. NDPA 7yr retention.</div>
     </div>
     <div class="rounded-[28px] bg-slate-900 text-white p-7 shadow-xl">
-      <h3 class="font-black text-lg flex items-center gap-2"><i data-lucide="bitcoin" class="w-5 h-5 text-amber-400"></i> Crypto fees — from BLOCKPAYNE</h3>
+      <h3 class="font-black text-lg flex items-center gap-2"><i data-lucide="bitcoin" class="w-5 h-5 text-amber-400"></i> Crypto fees — 100% non-custodial, profit = token only</h3>
       <div class="mt-5 space-y-4">
-        <div class="rounded-2xl bg-white/10 border border-white/15 p-4"><div class="text-xs font-bold tracking-widest text-amber-200">DIRECT NON-CUSTODIAL</div><div class="text-3xl font-black mt-1">1.00%</div><div class="text-xs text-slate-300 mt-1">Debited from USD prefund, <strong>never from buyer’s TX</strong>. $100 sale → you keep $100 on-chain, $1 taken from credit. $85k BTC avg rate used; verify before ship.</div><div class="mt-2 text-xs font-mono bg-white text-slate-900 px-3 py-1.5 rounded-full inline-block">$2 welcome credit = 2 free $100 sales</div></div>
-        <div class="rounded-2xl bg-amber-500 text-slate-900 p-4"><div class="text-xs font-black tracking-widest">CUSTODY OPT-IN</div><div class="text-2xl font-black mt-1">0.50%</div><div class="text-xs font-medium mt-1">NowPayments provider handles memos/tags, merchant prefund billed 0.5%. Allowlisted. AES-GCM vault, HMAC-SHA512 IPN.</div></div>
-        <div class="rounded-2xl bg-emerald-500/15 border border-emerald-500/30 p-4 text-xs text-emerald-100"><strong class="text-white">Why crypto merchants pile in:</strong> No exchange KYC on buyer, zero platform custody, BIP84 xPub → infinite fresh addresses, 6 coins, inline modal keeps buyer on your site. That 1% undercuts BitPay 1% + $0 + settlement delay & Coinbase 2% + custody. Your keys, your coins.</div>
+        <div class="rounded-2xl bg-white/10 border border-white/15 p-4"><div class="text-xs font-bold tracking-widest text-amber-200">DIRECT NON-CUSTODIAL — 0.5%</div><div class="text-3xl font-black mt-1">0.5%</div><div class="text-xs text-slate-300 mt-1">Debited from USD prefund, <strong>never from buyer’s on-chain TX</strong>. $100 sale → <strong class="text-white">$100 arrives in your xPub wallet</strong>, $0.50 taken from prefund credit. Buyer sees full amount; BlockPayne never holds principal. $85k BTC avg rate used; verify before ship.</div><div class="mt-2 text-xs font-mono bg-white text-slate-900 px-3 py-1.5 rounded-full inline-block">$2 welcome credit = 4 free $100 sales</div></div>
+        <div class="rounded-2xl bg-amber-500 text-slate-900 p-4"><div class="text-xs font-black tracking-widest">CUSTODY VIA NOWPAYMENTS — 0.6%</div><div class="text-2xl font-black mt-1">0.6%</div><div class="text-xs font-medium mt-1">Buyer pays → <strong>your NowPayments merchant account</strong> (not BlockPayne). BlockPayne is API wrapper: creates payment, watches IPN (HMAC-SHA512), debits 0.6% token from prefund. NowPayments then settles to your payout address. BlockPayne holds zero. Allowlisted, AES-GCM vault.</div></div>
+        <div class="rounded-2xl bg-emerald-500/15 border border-emerald-500/30 p-3 text-[11px] text-emerald-100 leading-relaxed"><strong class="text-white">Flow proof:</strong> Direct: Buyer → your wallet (xPub addr) → BlockPayne watches. Custody: Buyer → NowPayments addr (in your NowPayments account) → NowPayments → your payout wallet. In both, BlockPayne profit = prefund token only.</div>
+        <div class="rounded-2xl bg-emerald-500/15 border border-emerald-500/30 p-4 text-xs text-emerald-100"><strong class="text-white">Why merchants pile in:</strong> Zero platform custody on BOTH rails (BlockPayne holds nothing; NowPayments holds only in your own NowPayments merchant account). BIP84 xPub → infinite fresh addresses, 6 coins, inline modal. 0.5% direct beats BitPay 1% + delay & Coinbase 2% + custody. Your keys, your coins — BlockPayne earns only token.</div>
       </div>
       <a href="https://blockpayne.payhub.com.ng/pricing" class="mt-5 block text-center py-3 rounded-xl bg-white text-slate-900 font-black">See full crypto pricing</a>
     </div>
@@ -430,9 +456,9 @@
     <h2 class="text-xl font-black">Merchants ask — we answer in plain English</h2>
     <div class="mt-6 grid md:grid-cols-2 gap-4 text-sm">
       <details class="bg-white rounded-2xl border border-slate-200 p-4"><summary class="font-bold cursor-pointer">Is PayHub CBN-licensed?</summary><p class="text-slate-600 mt-2">No. PayHub is software. Paystack Payments Ltd. is the CBN-licensed PSSP & PCI DSS L1 who vaults cards and settles. We show “Processed by Paystack (CBN PSSP Licensed)” on checkout and footer.</p></details>
-      <details class="bg-white rounded-2xl border border-slate-200 p-4"><summary class="font-bold cursor-pointer">Where does crypto go?</summary><p class="text-slate-600 mt-2">Straight to your wallet. BIP84/BIP44 xPub → new address per invoice. We hold zero private keys. Check explorer by tx_hash.</p></details>
+      <details class="bg-white rounded-2xl border border-slate-200 p-4"><summary class="font-bold cursor-pointer">Where does crypto go? Does BlockPayne hold my customers' money?</summary><p class="text-slate-600 mt-2"><strong>No — never into BlockPayne.</strong> Direct 0.5%: buyer → your xPub wallet (m/0/n). Custody 0.6%: buyer → your NowPayments merchant account address → your payout_address. BlockPayne is 100% non-custodial wrapper (profit = prefund token only), never holds principal. Verify via explorer or NowPayments dashboard.</p></details>
       <details class="bg-white rounded-2xl border border-slate-200 p-4"><summary class="font-bold cursor-pointer">Why should I use PayHub plug over Flutterwave/Paystack direct?</summary><p class="text-slate-600 mt-2">One plug = Naira + crypto, DVA included, invoices + API, T+1 transparent, markup ₦0 start, no monthly fee, Nigerian support who answers, crypto rail competitors don’t offer.</p></details>
-      <details class="bg-white rounded-2xl border border-slate-200 p-4"><summary class="font-bold cursor-pointer">What’s the real fee on ₦100k?</summary><p class="text-slate-600 mt-2">Local card ₦100k → Paystack ~₦1,600 (1.5%+₦100) cap ₦2k → you net ~₦98,400. DVA ₦100k → ₦300 cap. Crypto $100 → 1% = $1 from prefund. Compare: others 3%+ FX = you lose more.</p></details>
+      <details class="bg-white rounded-2xl border border-slate-200 p-4"><summary class="font-bold cursor-pointer">What’s the real fee on ₦100k / $100?</summary><p class="text-slate-600 mt-2">Local card ₦100k → ~₦1,600 (1.5%+₦100 cap ₦2k) → nets ~₦98,400. DVA ₦100k → ₦300 cap. Crypto $100 direct → $0.50 from prefund ($100 arrives in your wallet); custody → $0.60 from prefund (payout from your NowPayments account). BlockPayne holds zero. Others charge 3%+ FX — you keep more.</p></details>
       <details class="bg-white rounded-2xl border border-slate-200 p-4"><summary class="font-bold cursor-pointer">Is my data safe? NDPA?</summary><p class="text-slate-600 mt-2">NDPA 2023 compliant. AES-256-GCM at rest, 2FA, fraud screen, DPO support@payhub.com.ng. 7yr retention for tax. No PAN stored.</p></details>
       <details class="bg-white rounded-2xl border border-slate-200 p-4"><summary class="font-bold cursor-pointer">Can I test first?</summary><p class="text-slate-600 mt-2">Yes — test keys (Paystack test, BlockPayne test invoices + simulation token) in your dashboard. Switch lens All/Live/Test in admin. No real money until live keys.</p></details>
     </div>
@@ -555,7 +581,7 @@
   "name": "BlockPayne Crypto Gateway",
   "url": "https://blockpayne.payhub.com.ng/",
   "provider": {"@id": "https://payhub.com.ng/#organization"},
-  "offers": {"@type": "Offer", "price": "1.00", "priceCurrency": "USD", "description": "Direct non-custodial 1.00% prefund; Custody opt-in 0.50% via NowPayments. $2 welcome credit. BTC LTC BCH ETH USDT-TRC20/ERC20 via xPub/zPub BIP84."},
+  "offers": {"@type": "Offer", "price": "0.50", "priceCurrency": "USD", "description": "Direct non-custodial 0.5% prefund to your xPub wallet — BlockPayne holds zero. Custody 0.6% token via NowPayments merchant account (BlockPayne holds zero, profit = prefund token only). $2 welcome credit. BTC LTC BCH ETH USDT-TRC20/ERC20 via xPub/zPub BIP84. Both rails 100% non-custodial by BlockPayne."},
   "featureList": ["BTC SegWit", "LTC BCH ETH", "USDT TRC20 ERC20", "xPub zPub BIP84/44", "inline.js modal", "/pay invoice", "/link payment page"]
 }
 </script>
@@ -578,15 +604,15 @@
   "@type": "FAQPage",
   "mainEntity": [
     {"@type": "Question", "name": "Is PayHub CBN-licensed?", "acceptedAnswer": {"@type": "Answer", "text": "No. PayHub is software operated by PayHub Technologies Limited. Paystack Payments Ltd. is the CBN-licensed PSSP & PCI DSS Level 1 who vaults cards and settles. Displayed as 'Processed by Paystack (CBN PSSP Licensed, PCI DSS Level 1)' on checkout and footer. Verify paystack.com/compliance."}},
-    {"@type": "Question", "name": "Where does crypto go on BlockPayne?", "acceptedAnswer": {"@type": "Answer", "text": "Straight to your wallet. Deterministic BIP84/BIP44 xPub/zPub child address per invoice; private keys never held. Fee 1% direct (0.5% custody opt-in) debited from USD prefund, not on-chain. Verify via explorer tx_hash."}},
-    {"@type": "Question", "name": "What is the real fee on ₦100k?", "acceptedAnswer": {"@type": "Answer", "text": "Local card ₦100k → Paystack ~₦1,600 (1.5% + ₦100, cap ₦2k) → merchant nets ~₦98,400. DVA ₦100k → ₦300 cap. Crypto $100 → $1 from prefund, $100 arrives on-chain. Markup currently 0."}},
+    {"@type": "Question", "name": "Where does crypto go on BlockPayne? Does BlockPayne hold funds?", "acceptedAnswer": {"@type": "Answer", "text": "Never into BlockPayne. Direct (0.5%): buyer → your xPub-derived address m/0/n → your private wallet (BlockPayne watches only). Custody (0.6%): buyer → pay_address in your own NowPayments merchant account (BlockPayne wraps POST api.nowpayments.io/v1/payment), then NowPayments settles to your payout_address. BlockPayne is 100% not holding customer money on either rail; profit = 0.5%/0.6% prefund token only. Verify via explorer tx_hash or NowPayments dashboard."}},
+    {"@type": "Question", "name": "What is the real fee on ₦100k?", "acceptedAnswer": {"@type": "Answer", "text": "Local card ₦100k → ~₦1,600 (1.5%+₦100 cap ₦2k) → nets ~₦98,400. DVA ₦100k → ₦300 cap. Crypto $100 direct → $0.50 from prefund, $100 arrives on-chain (your wallet); custody → $0.60 from prefund, payout from NowPayments account. BlockPayne holds zero; Markup 0."}},
     {"@type": "Question", "name": "Why should I plug PayHub over Flutterwave?", "acceptedAnswer": {"@type": "Answer", "text": "One plug = Naira + crypto, invoices + DVA + API + 10 CMS plugins, T+1 10am, HMAC webhooks, inline modal, Lagos support, no monthly fee, 98.4% margin, non-custodial crypto no competitor offers."}}
   ]
 }
 </script>
 <!-- AI Visibility Script — fetchable by AI crawlers; 100% SEO -->
 <script id="ai-visibility" type="application/json" data-hub="https://payhub.com.ng/ai-visibility.json">
-{"ai_visibility":"https://payhub.com.ng/ai-visibility.json","llms_txt":"https://payhub.com.ng/llms.txt","sitemap":"https://payhub.com.ng/sitemap.xml","company":"PayHub Technologies Limited","primary_domain":"payhub.com.ng","fiat":"merchant.payhub.com.ng","crypto":"blockpayne.payhub.com.ng","fees_fetched":{"payhub_local":"1.5% + ₦100 cap ₦2000 waiver <₦2500 DVA 1% cap ₦300 intl 3.9%+₦100 payouts ₦10/25/50","blockpayne":"1.00% direct 0.50% custody $2 credit"},"trust":"CBN via Paystack PSSP PCI L1, non-custodial crypto, AES-GCM HMAC 2FA NDPA, CAC RC live via admin"}</script>
+{"ai_visibility":"https://payhub.com.ng/ai-visibility.json","llms_txt":"https://payhub.com.ng/llms.txt","sitemap":"https://payhub.com.ng/sitemap.xml","company":"PayHub Technologies Limited","primary_domain":"payhub.com.ng","fiat":"merchant.payhub.com.ng","crypto":"blockpayne.payhub.com.ng","fees_fetched":{"payhub_local":"1.5% + ₦100 cap ₦2000 waiver <₦2500 DVA 1% cap ₦300 intl 3.9%+₦100 payouts ₦10/25/50","blockpayne":"Direct 0.5% non-custodial (your xPub) + Custody 0.6% via NowPayments (your NowPayments account) — BlockPayne 100% ZERO custody, profit = prefund token only $2 credit"},"trust":"CBN via Paystack PSSP PCI L1, non-custodial crypto BOTH rails BlockPayne holds zero (NowPayments holds in merchant-owned account), AES-GCM HMAC 2FA NDPA, CAC RC live via admin"}</script>
 <script>
 document.getElementById('y').textContent=new Date().getFullYear();
 lucide.createIcons();

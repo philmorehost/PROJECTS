@@ -207,7 +207,7 @@ ob_start();
 
         <div class="bp-field">
           <label class="bp-label">Gateway Operational Fee (%)</label>
-          <input type="number" step="0.01" min="0" max="15" name="gateway_fee_percent" class="bp-input" value="<?= bp_e((string) ($old['gateway_fee_percent'] ?? '1.00')) ?>" required>
+          <input type="number" step="0.01" min="0" max="15" name="gateway_fee_percent" class="bp-input" value="<?= bp_e((string) ($old['gateway_fee_percent'] ?? '0.50')) ?>" required>
         </div>
 
         <hr style="border:none;border-top:1px solid #1e293b;margin:16px 0;">

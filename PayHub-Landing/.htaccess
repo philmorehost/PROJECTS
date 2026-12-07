@@ -1,6 +1,6 @@
-# PayHub-Landing - static hub for payhub.com.ng
-# No PHP required. Just serve index.html + cache assets.
-DirectoryIndex index.html
+# PayHub-Landing - hub for payhub.com.ng (supports DYNAMIC index.php + static index.html fallback)
+# index.php reads LIVE PAYHUB DB (same cPanel ../PAYHUB/includes/functions.php) so Admin edit → primary updates instantly
+DirectoryIndex index.php index.html
 Options -Indexes
 <IfModule mod_headers.c>
   <FilesMatch "\.(html|css|js|svg|png|webp|jpg|jpeg)$">

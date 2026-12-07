@@ -224,7 +224,7 @@ if (str_starts_with($subRoute, 'v1/')) {
         bp_json([
             'ok'                  => true,
             'prefund_balance_usd' => number_format($bal, 2, '.', ''),
-            'fee_percent'         => Settings::get('gateway_fee_percent', '1.00'),
+            'fee_percent'         => Settings::get('gateway_fee_percent', '0.50'),
             'active_wallets'      => $wallets,
         ]);
     }
