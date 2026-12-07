@@ -44,6 +44,10 @@ final class CompanyController
         $totalVolume = 0.0;
         $totalCuts = 0.0;
 
+        $masterKycStatus = KycService::status($masterId);
+        $masterKycSummary = KycService::summary($masterId);
+        $masterKycApproved = ($masterKycStatus === 'approved');
+
         foreach ($subAccounts as $sub) {
             $subId = (int) $sub['id'];
             $kycStatus = KycService::status($subId);
@@ -75,6 +79,12 @@ final class CompanyController
                 'total_cuts_paid_usd'     => number_format($cutPaid, 2, '.', ''),
                 'is_current'              => ($userId === $subId),
                 'created_at'              => (string) ($sub['created_at'] ?? ''),
+                'master_kyc'              => [
+                    'id'                  => $masterId,
+                    'status'              => $masterKycStatus,
+                    'approved'            => $masterKycApproved,
+                    'summary'             => $masterKycSummary,
+                ],
             ];
         }
 
@@ -86,6 +96,9 @@ final class CompanyController
                 'name'         => (string) ($masterRow['name'] ?? ''),
                 'email'        => (string) ($masterRow['email'] ?? ''),
                 'is_current'   => ($userId === $masterId),
+                'kyc_status'   => $masterKycStatus,
+                'kyc_approved' => $masterKycApproved,
+                'kyc_summary'  => $masterKycSummary,
             ],
             'current_company_id' => $userId,
             'companies'        => $companies,
@@ -268,11 +281,12 @@ final class CompanyController
         if ($targetCompanyId <= 0 || $targetCompanyId === $masterId) {
             // Switch back to master primary account
             unset($_SESSION['bp_active_sub_id']);
+            $redirectUrl = (isset($_GET['goto']) && $_GET['goto'] === 'onboarding') ? bp_url('onboarding') : bp_url('dashboard');
             return [
                 'ok'          => true,
                 'switched_to' => 'master',
                 'message'     => 'Switched to primary master account context.',
-                'redirect'    => bp_url('dashboard'),
+                'redirect'    => $redirectUrl,
             ];
         }
 
@@ -304,5 +318,183 @@ final class CompanyController
             'message'     => "Switched context to {$sub['name']}.",
             'redirect'    => bp_url('dashboard'),
         ];
+    }
+
+    /**
+     * Complete sub-account company verification using the Primary Master Account's approved KYC/KYB documents.
+     *
+     * @param array<string, mixed> $user
+     * @param int $subId
+     * @return array{ok:bool,error?:string,message?:string}
+     */
+    public function verifyWithPrimaryKyc(array $user, int $subId): array
+    {
+        $masterId = !empty($user['parent_user_id']) ? (int) $user['parent_user_id'] : (int) ($user['id'] ?? 0);
+        $pdo = Database::connection();
+
+        // Verify company belongs to this master account
+        $stmt = $pdo->prepare('SELECT id, name, company_name, email FROM users WHERE id = ? AND parent_user_id = ? LIMIT 1');
+        $stmt->execute([$subId, $masterId]);
+        $sub = $stmt->fetch();
+        if (!is_array($sub)) {
+            return ['ok' => false, 'error' => 'Sub-account company not found under your master account.'];
+        }
+
+        // Verify master account has approved KYC
+        if (KycService::status($masterId) !== 'approved') {
+            return ['ok' => false, 'error' => 'Your Primary Master Account must have approved KYC/KYB before you can use it to verify sub-accounts.'];
+        }
+
+        // Copy and re-encrypt KYC documents from master to sub-account
+        $copyRes = KycService::copyKyc($masterId, $subId, $user);
+        if (!$copyRes['ok']) {
+            return ['ok' => false, 'error' => $copyRes['error'] ?? 'Could not copy identity records.'];
+        }
+
+        // Activate live API credentials for the now-verified sub-account
+        $subUserStmt = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+        $subUserStmt->execute([$subId]);
+        $subUser = $subUserStmt->fetch();
+        if (is_array($subUser)) {
+            AccountSecurity::activateCredentials($subUser);
+        }
+
+        // Security audit log
+        try {
+            $pdo->prepare(
+                'INSERT INTO security_logs (ip_address, username_attempted, event_type, details, created_at)
+                 VALUES (?, ?, ?, ?, ?)'
+            )->execute([
+                Security::ipAddress(),
+                $sub['email'],
+                'admin_alert',
+                "Sub-account '{$sub['name']}' (ID: {$subId}) verified and approved using Primary Master Account KYC/KYB records",
+                bp_now(),
+            ]);
+        } catch (\Throwable) {}
+
+        return [
+            'ok'      => true,
+            'message' => "Sub-account '{$sub['name']}' has been successfully verified and approved using your Primary Master Account KYC/KYB documents! It is now ready for live checkouts.",
+        ];
+    }
+
+    /**
+     * Permanently and irreversibly terminate a company sub-account and all associated data.
+     *
+     * @param array<string, mixed> $user
+     * @param array<string, mixed> $input
+     * @return array{ok:bool,error?:string,message?:string}
+     */
+    public function terminateCompany(array $user, array $input): array
+    {
+        // Only primary master accounts can terminate sub-accounts
+        if (!empty($user['parent_user_id'])) {
+            return ['ok' => false, 'error' => 'Sub-accounts cannot terminate other companies. Use your primary master account.'];
+        }
+
+        $masterId = (int) $user['id'];
+        $subId = (int) ($input['company_id'] ?? 0);
+        $confirmation = strtoupper(trim((string) ($input['confirmation_text'] ?? '')));
+        $pin = trim((string) ($input['security_pin'] ?? ''));
+
+        if ($subId <= 0 || $subId === $masterId) {
+            return ['ok' => false, 'error' => 'Invalid company selection.'];
+        }
+
+        if ($confirmation !== 'TERMINATE') {
+            return ['ok' => false, 'error' => 'Please type TERMINATE in capital letters to confirm permanent deletion.'];
+        }
+
+        // Validate master account's Security PIN
+        $pdo = Database::connection();
+        $secStmt = $pdo->prepare('SELECT pin_hash FROM user_security WHERE user_id = ? LIMIT 1');
+        $secStmt->execute([$masterId]);
+        $sec = $secStmt->fetch();
+        if (!is_array($sec) || empty($sec['pin_hash']) || !password_verify($pin, (string) $sec['pin_hash'])) {
+            return ['ok' => false, 'error' => 'Incorrect Master Security PIN.'];
+        }
+
+        // Verify sub-account belongs to this master account
+        $stmt = $pdo->prepare('SELECT id, name, email FROM users WHERE id = ? AND parent_user_id = ? LIMIT 1');
+        $stmt->execute([$subId, $masterId]);
+        $sub = $stmt->fetch();
+        if (!is_array($sub)) {
+            return ['ok' => false, 'error' => 'Sub-account not found or does not belong to your master account.'];
+        }
+
+        $pdo->beginTransaction();
+        try {
+            // 1. Delete encrypted KYC documents from disk
+            $kStmt = $pdo->prepare('SELECT document_file, selfie_file, business_file FROM merchant_kyc WHERE user_id = ?');
+            $kStmt->execute([$subId]);
+            $kycRow = $kStmt->fetch();
+            if (is_array($kycRow)) {
+                KycService::remove($kycRow['document_file'] ?? null);
+                KycService::remove($kycRow['selfie_file'] ?? null);
+                KycService::remove($kycRow['business_file'] ?? null);
+            }
+            $pdo->prepare('DELETE FROM merchant_kyc WHERE user_id = ?')->execute([$subId]);
+
+            // 2. Delete all financial transactions and ledger reports
+            $pdo->prepare('DELETE FROM transactions WHERE user_id = ?')->execute([$subId]);
+
+            // 3. Delete invoices and chain claims
+            $pdo->prepare('DELETE FROM invoices WHERE user_id = ?')->execute([$subId]);
+
+            // 4. Delete payment links
+            $pdo->prepare('DELETE FROM payment_links WHERE user_id = ?')->execute([$subId]);
+
+            // 5. Delete merchant wallets
+            $pdo->prepare('DELETE FROM merchant_wallets WHERE user_id = ?')->execute([$subId]);
+
+            // 6. Delete balances
+            $pdo->prepare('DELETE FROM merchant_balances WHERE user_id = ?')->execute([$subId]);
+
+            // 7. Delete provider accounts, attempts & outbox
+            $pdo->prepare('DELETE FROM provider_payment_attempts WHERE user_id = ?')->execute([$subId]);
+            $pdo->prepare('DELETE FROM provider_accounts WHERE user_id = ?')->execute([$subId]);
+            $pdo->prepare('DELETE FROM merchant_outbox WHERE user_id = ?')->execute([$subId]);
+
+            // 8. Delete security entries & challenges
+            $pdo->prepare('DELETE FROM security_challenges WHERE user_id = ?')->execute([$subId]);
+            $pdo->prepare('DELETE FROM user_security WHERE user_id = ?')->execute([$subId]);
+            $pdo->prepare('DELETE FROM notification_logs WHERE user_id = ?')->execute([$subId]);
+
+            // 9. Delete the sub-account user record
+            $pdo->prepare('DELETE FROM users WHERE id = ? AND parent_user_id = ?')->execute([$subId, $masterId]);
+
+            // 10. Audit log
+            try {
+                $pdo->prepare(
+                    'INSERT INTO security_logs (ip_address, username_attempted, event_type, details, created_at)
+                     VALUES (?, ?, ?, ?, ?)'
+                )->execute([
+                    Security::ipAddress(),
+                    $sub['email'],
+                    'admin_alert',
+                    "Permanently terminated sub-account company '{$sub['name']}' (ID: {$subId}). All information and transaction reports were completely wiped.",
+                    bp_now(),
+                ]);
+            } catch (\Throwable) {}
+
+            // Reset active sub-account in session if currently viewing it
+            Security::startSession();
+            if ((int) ($_SESSION['bp_active_sub_id'] ?? 0) === $subId) {
+                unset($_SESSION['bp_active_sub_id']);
+            }
+
+            $pdo->commit();
+
+            return [
+                'ok'      => true,
+                'message' => "Sub-account '{$sub['name']}' has been permanently terminated. All information and transaction reports have been totally removed.",
+            ];
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return ['ok' => false, 'error' => 'Failed to terminate sub-account: ' . $e->getMessage()];
+        }
     }
 }

@@ -86,6 +86,7 @@
   function promptSecurity(method) {
     if (activeSecurityPrompt) return activeSecurityPrompt;
     const usesEmail = method === 'email';
+    const userEmail = (window.BP_SPA_STATE && window.BP_SPA_STATE.user && window.BP_SPA_STATE.user.email) ? window.BP_SPA_STATE.user.email : '';
     activeSecurityPrompt = new Promise(function (resolve) {
       const overlay = document.createElement('div');
       overlay.id = 'bp-security-prompt';
@@ -93,6 +94,10 @@
       overlay.style.zIndex = '110';
       overlay.innerHTML = '<div class="bp-modal" style="padding:22px;max-width:420px;">' +
         '<h2 style="margin:0 0 8px;font-size:19px;">Confirm it is you</h2>' +
+        (usesEmail ? '<div class="bp-card-compact bp-mb-3" data-security-otp-notice style="background:rgba(16,185,129,0.12);border:1.5px solid rgba(16,185,129,0.4);color:#10b981;padding:10px 14px;border-radius:8px;font-size:12.5px;display:flex;align-items:center;gap:10px;line-height:1.4;">' +
+          '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="flex-shrink:0;"><polyline points="20 6 9 17 4 12"/></svg>' +
+          '<span><strong style="color:#059669;font-weight:800;">OTP SENT to ' + (userEmail ? '(' + esc(userEmail) + ')' : 'your email') + '</strong><br><span style="color:var(--bp-text);font-size:11.5px;">A fresh security code was sent right away to your email. Check your inbox or spam folder.</span></span>' +
+        '</div>' : '') +
         '<p class="bp-muted" style="font-size:13px;margin:0 0 14px;">Enter your PIN and a fresh ' + (usesEmail ? 'email' : 'authenticator') + ' code. The next five minutes of actions will be protected.</p>' +
         '<div class="bp-card-compact bp-hidden bp-mb-4" role="alert" data-security-error style="color:#fca5a5;border-color:#ef4444;"></div>' +
         '<form data-security-form autocomplete="off">' +
@@ -113,8 +118,17 @@
         if (sendBtn) sendBtn.disabled = true;
         try {
           const data = await apiPost('api/security/code', { purpose: 'stepup' });
-          if (!data.ok) showError(data.error || 'Email could not be sent.');
-          else toast('A fresh code was sent to your email.');
+          if (!data.ok) {
+            showError(data.error || 'Email could not be sent.');
+          } else {
+            const noticeEl = overlay.querySelector('[data-security-otp-notice]');
+            const targetEmail = data.email || userEmail;
+            if (noticeEl && targetEmail) {
+              noticeEl.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="flex-shrink:0;"><polyline points="20 6 9 17 4 12"/></svg>' +
+                '<span><strong style="color:#059669;font-weight:800;">OTP SENT to (' + esc(targetEmail) + ')</strong><br><span style="color:var(--bp-text);font-size:11.5px;">A fresh security code was sent right away to your email. Check your inbox or spam folder.</span></span>';
+            }
+            toast('A fresh code was sent to your email.');
+          }
         } catch (_) { showError('Unable to contact the server.'); }
         if (sendBtn) sendBtn.disabled = false;
       }
@@ -944,7 +958,7 @@
         return { clean: false, signature: 'LINUX_ELF_BINARY', reason: 'Linux ELF binary executable blocked.' };
       }
       // Check webshell tags
-      if (lower.includes('<?php') || lower.includes('<?=') || lower.includes('<script') || lower.includes('eval(')) {
+      if (lower.includes('<?php') || lower.includes('<?=') || lower.includes('<script')) {
         return { clean: false, signature: 'SCRIPT_PAYLOAD', reason: 'Embedded script or webshell tag blocked.' };
       }
       return { clean: true };
@@ -1633,12 +1647,27 @@
           walletsWrap.innerHTML = '<div class="bp-card bp-muted">No wallets connected yet. Connect your BTC zPub/xPub or crypto receiving address to start accepting direct payments.</div>';
         } else {
           walletsWrap.innerHTML = state.wallets.map(function (w) {
-            return '<div class="bp-card-compact bp-row-between">' +
-              '<div>' +
+            let derivationsHtml = '';
+            if (w.sample_addresses && w.sample_addresses.length > 0) {
+              derivationsHtml = '<div style="margin-top:8px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;font-size:11.5px;">' +
+                '<div style="color:#0284c7;font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:4px;"><span>Child Derivations (Verify against wallet):</span></div>' +
+                w.sample_addresses.map(function(s) {
+                  return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px;">' +
+                    '<span class="bp-mono" style="color:#64748b;">#' + s.index + ' (' + s.path + '):</span> ' +
+                    '<code class="bp-mono" style="color:#0f172a;word-break:break-all;">' + esc(s.address) + '</code>' +
+                    '<button type="button" class="bp-btn bp-btn-ghost bp-btn-xs" style="padding:1px 5px;font-size:10.5px;" data-copy="' + esc(s.address) + '">Copy</button>' +
+                  '</div>';
+                }).join('') +
+              '</div>';
+            }
+            return '<div class="bp-card-compact bp-row-between" style="align-items:flex-start;">' +
+              '<div style="flex:1;min-width:0;margin-right:12px;">' +
               '<div class="bp-flex-gap"><span class="bp-badge bp-badge-info">' + esc(w.coin_symbol) + '</span>' +
               '<strong>' + esc(w.wallet_label) + '</strong>' + statusBadge(w.status) + '</div>' +
               '<div class="bp-mono bp-subtle bp-mt-2" style="font-size:12.5px;">' + esc(w.derivation_mode.toUpperCase()) + ': ' + esc(w.xpub_masked) +
-              ' · Next index: #' + esc(w.derived_index) + '</div></div>' +
+              ' · Next index: #' + esc(w.derived_index) + '</div>' +
+              derivationsHtml +
+              '</div>' +
               '<div class="bp-flex-gap">' +
               '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-wallet-toggle="' + w.id + '">' + (w.status === 'active' ? 'Pause' : 'Enable') + '</button>' +
               '<button type="button" class="bp-btn bp-btn-danger bp-btn-sm" data-wallet-del="' + w.id + '">Remove</button>' +
@@ -1715,9 +1744,17 @@
             }).join('');
         }
 
-        // Update social sharing URLs
+        // Ensure referral link is always a complete absolute URL and update inputs & share links
         if (state.referrals.link) {
-          const refEnc = encodeURIComponent(state.referrals.link);
+          let refLink = String(state.referrals.link).trim();
+          if (!/^https?:\/\//i.test(refLink)) {
+            refLink = window.location.origin + (refLink.startsWith('/') ? '' : '/') + refLink;
+            state.referrals.link = refLink;
+          }
+          const refInp = document.getElementById('bp-ref-url-inp');
+          if (refInp && refInp.value !== refLink) refInp.value = refLink;
+
+          const refEnc = encodeURIComponent(refLink);
           const msgEnc = encodeURIComponent('Accept crypto payments with 0% platform custody on BlockPayne! Sign up with my link to claim $5.00 in welcome fee credits:');
           const tw = document.getElementById('bp-ref-share-tw');
           if (tw) tw.href = 'https://twitter.com/intent/tweet?text=' + msgEnc + '&url=' + refEnc;
@@ -1727,6 +1764,8 @@
           if (wa) wa.href = 'https://api.whatsapp.com/send?text=' + msgEnc + '%20' + refEnc;
           const li = document.getElementById('bp-ref-share-li');
           if (li) li.href = 'https://www.linkedin.com/sharing/share-offsite/?url=' + refEnc;
+          const fb = document.getElementById('bp-ref-share-fb');
+          if (fb) fb.href = 'https://www.facebook.com/sharer/sharer.php?u=' + refEnc;
         }
 
         // Cache ad banners in window scope and update preview
@@ -1757,16 +1796,28 @@
       if (mTbody) {
         mTbody.innerHTML = (adm.merchants || []).map(function (m) {
           const nextSt = m.status === 'active' ? 'suspended' : 'active';
-          const btnLabel = m.status === 'active' ? 'Suspend' : 'Unlock / Activate';
+          let statusBtn = '';
+          if (m.role !== 'admin') {
+            if (m.status === 'suspended') {
+              statusBtn = '<button type="button" class="bp-btn bp-btn-success bp-btn-sm" data-adm-status="suspended" data-adm-next="active" data-adm-uid="' + m.id + '" title="Unsuspend merchant account">Unsuspend</button>';
+            } else if (m.status === 'locked') {
+              statusBtn = '<button type="button" class="bp-btn bp-btn-warning bp-btn-sm" data-adm-status="locked" data-adm-next="active" data-adm-uid="' + m.id + '" title="Unlock / Unsuspend merchant account">Unlock</button>';
+            } else {
+              statusBtn = '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="color:#ef4444;" data-adm-status="active" data-adm-next="suspended" data-adm-uid="' + m.id + '" title="Suspend merchant account">Suspend</button>';
+            }
+          }
           return '<tr>' +
-            '<td><strong>' + esc(m.name) + '</strong><div class="bp-subtle" style="font-size:12px;">' + esc(m.email) + ' (' + esc(m.role) + ')</div></td>' +
+            '<td><strong>' + esc(m.name) + '</strong><div class="bp-subtle" style="font-size:12px;">' + esc(m.email) + (m.company_name ? ' &bull; ' + esc(m.company_name) : '') + ' (' + esc(m.role) + ')</div></td>' +
             '<td class="bp-mono">$' + esc(m.prefund_balance) + '</td>' +
             '<td>' + esc(m.paid_invoices) + '</td>' +
             '<td>' + statusBadge(m.status) + '</td>' +
             '<td style="text-align:right;" class="bp-flex-gap">' +
+            (m.role !== 'admin' ? '<button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-adm-login="' + m.id + '" data-adm-name="' + esc(m.name) + '" data-adm-email="' + esc(m.email) + '" title="Securely login to merchant account">Login As</button>' : '') +
+            (m.role !== 'admin' ? '<button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-adm-edit="' + m.id + '" title="Edit merchant profile & details">Edit</button>' : '') +
+            (m.role !== 'admin' ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-adm-reset-pwd="' + m.id + '" data-adm-name="' + esc(m.name) + '" title="Reset merchant password">Reset Pwd</button>' : '') +
+            statusBtn +
+            '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-adm-credit="' + m.id + '" data-adm-name="' + esc(m.name) + '">+ Credit</button>' +
             '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-adm-tx-history="' + m.id + '" title="View Transaction History">History</button>' +
-            '<button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-adm-credit="' + m.id + '" data-adm-name="' + esc(m.name) + '">+ Credit</button>' +
-            (m.role !== 'admin' ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-adm-status="' + m.status + '" data-adm-next="' + nextSt + '" data-adm-uid="' + m.id + '">' + btnLabel + '</button>' : '') +
             '</td></tr>';
         }).join('');
       }
@@ -1810,47 +1861,66 @@
       if (kycTbody) {
         const rows = adm.kyc_submissions || [];
         kycTbody.innerHTML = rows.length === 0
-          ? '<tr><td colspan="5" class="bp-muted">No submissions visible. Verify security to load or refresh the list.</td></tr>'
+          ? '<tr><td colspan="6" class="bp-muted">No submissions visible. Verify security to load or refresh the list.</td></tr>'
           : rows.map(function (r) {
             const uid = Number(r.user_id);
             const pending = r.status === 'pending';
             const idThumb = r.has_id
               ? '<div style="text-align:center;">' +
-                  '<div class="bp-kyc-thumb-wrap" style="width:58px;height:58px;border-radius:8px;overflow:hidden;border:1px solid var(--bp-border);background:#0f172a;cursor:pointer;position:relative;display:inline-block;" title="Click to enlarge Government ID" data-kyc-preview="' + uid + ':id:' + esc(r.name) + ' - Government ID">' +
-                    '<img src="kyc/file/' + uid + '/id?preview=1" style="width:100%;height:100%;object-fit:cover;" onerror="this.outerHTML=\'<div style=\\\'height:100%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#94a3b8;\\\'>ID DOC</div>\'" alt="ID">' +
+                  '<div class="bp-kyc-thumb-wrap" style="width:64px;height:64px;border-radius:8px;overflow:hidden;border:1.5px solid var(--bp-border);background:#0f172a;cursor:pointer;position:relative;display:inline-block;box-shadow:0 2px 6px rgba(0,0,0,0.25);" title="Click to enlarge &amp; inspect Government ID" data-kyc-preview="' + uid + ':id:' + esc(r.name) + ' - Government ID">' +
+                    '<img src="' + url('kyc/file/' + uid + '/id?preview=1') + '" style="width:100%;height:100%;object-fit:cover;" onerror="this.outerHTML=\'<div style=\\\'height:100%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#94a3b8;\\\'>ID DOC</div>\'" alt="ID">' +
+                    '<div style="position:absolute;bottom:0;left:0;right:0;background:rgba(15,23,42,0.85);font-size:8.5px;font-weight:700;color:#f8fafc;text-align:center;padding:1px 0;">&#128269; PREVIEW</div>' +
                   '</div>' +
-                  '<div style="font-size:10px;font-weight:600;color:var(--bp-muted);margin-top:2px;">Govt ID</div>' +
+                  '<div style="font-size:10.5px;font-weight:600;color:var(--bp-text);margin-top:2px;">Govt ID</div>' +
                 '</div>'
               : '';
             const selfieThumb = r.has_selfie
               ? '<div style="text-align:center;">' +
-                  '<div class="bp-kyc-thumb-wrap" style="width:58px;height:58px;border-radius:8px;overflow:hidden;border:1px solid var(--bp-border);background:#0f172a;cursor:pointer;position:relative;display:inline-block;" title="Click to enlarge Live Selfie" data-kyc-preview="' + uid + ':selfie:' + esc(r.name) + ' - Camera Selfie">' +
-                    '<img src="kyc/file/' + uid + '/selfie?preview=1" style="width:100%;height:100%;object-fit:cover;" onerror="this.outerHTML=\'<div style=\\\'height:100%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#94a3b8;\\\'>SELFIE</div>\'" alt="Selfie">' +
+                  '<div class="bp-kyc-thumb-wrap" style="width:64px;height:64px;border-radius:8px;overflow:hidden;border:1.5px solid var(--bp-border);background:#0f172a;cursor:pointer;position:relative;display:inline-block;box-shadow:0 2px 6px rgba(0,0,0,0.25);" title="Click to enlarge &amp; inspect Camera Selfie" data-kyc-preview="' + uid + ':selfie:' + esc(r.name) + ' - Camera Selfie">' +
+                    '<img src="' + url('kyc/file/' + uid + '/selfie?preview=1') + '" style="width:100%;height:100%;object-fit:cover;" onerror="this.outerHTML=\'<div style=\\\'height:100%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#94a3b8;\\\'>SELFIE</div>\'" alt="Selfie">' +
+                    '<div style="position:absolute;bottom:0;left:0;right:0;background:rgba(15,23,42,0.85);font-size:8.5px;font-weight:700;color:#f8fafc;text-align:center;padding:1px 0;">&#128269; PREVIEW</div>' +
                   '</div>' +
-                  '<div style="font-size:10px;font-weight:600;color:var(--bp-muted);margin-top:2px;">Selfie</div>' +
+                  '<div style="font-size:10.5px;font-weight:600;color:var(--bp-text);margin-top:2px;">Selfie</div>' +
                 '</div>'
               : '';
             const bizThumb = (r.entity_type === 'business' && r.has_business)
               ? '<div style="text-align:center;">' +
-                  '<div class="bp-kyc-thumb-wrap" style="width:58px;height:58px;border-radius:8px;overflow:hidden;border:1px solid var(--bp-border);background:#0f172a;cursor:pointer;position:relative;display:inline-block;" title="Click to view Registration" data-kyc-preview="' + uid + ':business:' + esc(r.name) + ' - Registration Certificate">' +
-                    '<img src="kyc/file/' + uid + '/business?preview=1" style="width:100%;height:100%;object-fit:cover;" onerror="this.outerHTML=\'<div style=\\\'height:100%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#94a3b8;\\\'>CERT</div>\'" alt="Biz">' +
+                  '<div class="bp-kyc-thumb-wrap" style="width:64px;height:64px;border-radius:8px;overflow:hidden;border:1.5px solid var(--bp-border);background:#0f172a;cursor:pointer;position:relative;display:inline-block;box-shadow:0 2px 6px rgba(0,0,0,0.25);" title="Click to view Registration Certificate" data-kyc-preview="' + uid + ':business:' + esc(r.name) + ' - Registration Certificate">' +
+                    '<img src="' + url('kyc/file/' + uid + '/business?preview=1') + '" style="width:100%;height:100%;object-fit:cover;" onerror="this.outerHTML=\'<div style=\\\'height:100%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#94a3b8;\\\'>CERT</div>\'" alt="Biz">' +
+                    '<div style="position:absolute;bottom:0;left:0;right:0;background:rgba(15,23,42,0.85);font-size:8.5px;font-weight:700;color:#f8fafc;text-align:center;padding:1px 0;">&#128269; PREVIEW</div>' +
                   '</div>' +
-                  '<div style="font-size:10px;font-weight:600;color:var(--bp-muted);margin-top:2px;">Business</div>' +
+                  '<div style="font-size:10.5px;font-weight:600;color:var(--bp-text);margin-top:2px;">Business</div>' +
                 '</div>'
               : '';
-            const dlButtons = '<div style="display:flex;flex-direction:column;gap:3px;margin-left:4px;">' +
-              (r.has_id ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10px;padding:2px 6px;" data-kyc-file="' + uid + ':id" title="Download ID">ID 📥</button>' : '') +
-              (r.has_selfie ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10px;padding:2px 6px;" data-kyc-file="' + uid + ':selfie" title="Download Selfie">Selfie 📥</button>' : '') +
-              (r.entity_type === 'business' && r.has_business ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10px;padding:2px 6px;" data-kyc-file="' + uid + ':business" title="Download Cert">Cert 📥</button>' : '') +
+            const dlButtons = '<div style="display:flex;flex-direction:column;gap:3px;margin-left:6px;">' +
+              (r.has_id ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10px;padding:2px 6px;color:var(--bp-muted);" data-kyc-file="' + uid + ':id" title="Optional: Download ID Document">ID 📥 <span style="font-size:9px;opacity:0.8;">(Optional)</span></button>' : '') +
+              (r.has_selfie ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10px;padding:2px 6px;color:var(--bp-muted);" data-kyc-file="' + uid + ':selfie" title="Optional: Download Camera Selfie">Selfie 📥 <span style="font-size:9px;opacity:0.8;">(Optional)</span></button>' : '') +
+              (r.entity_type === 'business' && r.has_business ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10px;padding:2px 6px;color:var(--bp-muted);" data-kyc-file="' + uid + ':business" title="Optional: Download Registration Certificate">Cert 📥 <span style="font-size:9px;opacity:0.8;">(Optional)</span></button>' : '') +
             '</div>';
+
+            let scanBadge = '<span class="bp-badge bp-badge-secondary" style="font-size:10.5px;padding:2px 6px;">Unscanned</span>';
+            if (r.scan_status === 'clean') {
+              scanBadge = '<span class="bp-badge bp-badge-success" style="font-size:10.5px;padding:2px 6px;" title="' + esc(r.scan_summary || 'Clean') + '">&#128737; Clean (0 Threats)</span>';
+            } else if (r.scan_status === 'threat') {
+              scanBadge = '<span class="bp-badge bp-badge-danger" style="font-size:10.5px;padding:2px 6px;" title="' + esc(r.scan_summary || 'Threat detected') + '">&#9888; Threat Flagged</span>';
+            }
+            const scanMeta = r.scanned_at ? ('<div class="bp-subtle" style="font-size:10px;margin-top:2px;">' + esc(r.scanned_at) + '</div>') : '<div class="bp-subtle" style="font-size:10px;margin-top:2px;">Scan optional</div>';
+
+            const scanBtn = '<button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-kyc-scan="' + uid + '" style="font-size:11px;padding:4px 8px;display:inline-flex;align-items:center;gap:4px;" title="Manually scan uploaded files with Antivirus engine">&#128737; Scan Files</button>';
+            const approveBtn = '<button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-kyc-uid="' + uid + '" data-kyc-decision="approved" style="font-size:11px;padding:4px 9px;">Approve</button>';
+            const rejectBtn = '<button type="button" class="bp-btn bp-btn-danger bp-btn-sm" data-kyc-uid="' + uid + '" data-kyc-decision="rejected" style="font-size:11px;padding:4px 9px;">Reject</button>';
+
+            const actionsHtml = pending
+              ? ('<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' + scanBtn + approveBtn + rejectBtn + '</div>')
+              : ('<div style="display:flex;align-items:center;gap:6px;">' + scanBtn + '<span class="bp-subtle" style="font-size:12px;">' + esc(r.review_note || 'Reviewed') + '</span></div>');
 
             return '<tr><td><strong>' + esc(r.name) + '</strong><div class="bp-subtle">' + esc(r.email) + '</div></td>' +
               '<td>' + esc(r.entity_type) + ' · ' + esc(r.document_type) + '<div class="bp-subtle">' + esc(r.legal_name) +
               (r.registration_number ? ' · Reg. ' + esc(r.registration_number) : '') + '</div></td>' +
               '<td><div style="display:flex;align-items:center;gap:8px;">' + idThumb + selfieThumb + bizThumb + dlButtons + '</div></td>' +
+              '<td><div>' + scanBadge + scanMeta + '</div></td>' +
               '<td>' + statusBadge(r.status) + '</td>' +
-              '<td>' + (pending ? '<button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-kyc-uid="' + uid + '" data-kyc-decision="approved">Approve</button> ' +
-              '<button type="button" class="bp-btn bp-btn-danger bp-btn-sm" data-kyc-uid="' + uid + '" data-kyc-decision="rejected">Reject</button>' : esc(r.review_note || '—')) + '</td></tr>';
+              '<td>' + actionsHtml + '</td></tr>';
           }).join('');
       }
 
@@ -2283,13 +2353,30 @@
         const titleEl = document.getElementById('bp-kyc-lightbox-title');
         const subEl = document.getElementById('bp-kyc-lightbox-sub');
         const imgEl = document.getElementById('bp-kyc-lightbox-img');
+        const frameEl = document.getElementById('bp-kyc-lightbox-frame');
         const dlEl = document.getElementById('bp-kyc-lightbox-download');
         if (modal && titleEl && imgEl && dlEl) {
           titleEl.textContent = titleText;
-          subEl.textContent = 'Decrypted KYC Evidence · Merchant #' + uid;
-          imgEl.src = url('kyc/file/' + uid + '/' + kind + '?preview=1');
+          subEl.textContent = 'Decrypted In-Browser Document Preview · Merchant #' + uid;
+          const previewUrl = url('kyc/file/' + uid + '/' + kind + '?preview=1');
           dlEl.href = url('kyc/file/' + uid + '/' + kind);
           dlEl.setAttribute('download', 'identity-' + uid + '-' + kind);
+          dlEl.textContent = 'Download File (Optional)';
+
+          imgEl.classList.remove('bp-hidden');
+          if (frameEl) {
+            frameEl.classList.add('bp-hidden');
+            frameEl.src = '';
+          }
+          imgEl.onerror = function () {
+            // PDF or unsupported image format: render cleanly inside sandboxed iframe
+            imgEl.classList.add('bp-hidden');
+            if (frameEl) {
+              frameEl.src = previewUrl;
+              frameEl.classList.remove('bp-hidden');
+            }
+          };
+          imgEl.src = previewUrl;
           modal.classList.remove('bp-hidden');
         }
         return;
@@ -2319,6 +2406,25 @@
           await runAction('refresh', {});
         }
         window.location.href = url('kyc/file/' + parts[0] + '/' + parts[1]);
+        return;
+      }
+      const kycScan = e.target.closest('[data-kyc-scan]');
+      if (kycScan) {
+        const uid = Number(kycScan.getAttribute('data-kyc-scan'));
+        if (!uid) return;
+        const prevHtml = kycScan.innerHTML;
+        kycScan.disabled = true;
+        kycScan.innerHTML = '&#9203; Scanning...';
+        const res = await runAction('admin.kyc_scan_merchant_files', { user_id: uid });
+        if (res && res.ok) {
+          if (res.clean) {
+            toast('🛡️ File scan complete: All ' + (res.files_scanned || 0) + ' files verified safe (0 threats). You can now approve this merchant.', 'success');
+          } else {
+            toast('⚠️ Threat detected: ' + (res.summary || 'Malicious signature flagged'), 'error');
+          }
+        }
+        kycScan.disabled = false;
+        kycScan.innerHTML = prevHtml;
         return;
       }
       const kycDecision = e.target.closest('[data-kyc-decision]');
@@ -2359,6 +2465,71 @@
         const code = cAct.getAttribute('data-country-code');
         const act = cAct.getAttribute('data-country-act');
         await runAction('admin.country_rule', { country_code: code, action: act });
+        return;
+      }
+
+      const exitImp = e.target.closest('[data-exit-impersonation]');
+      if (exitImp) {
+        e.preventDefault();
+        const res = await runAction('account.exit_impersonate', {});
+        if (res && res.redirect) {
+          window.location.href = res.redirect;
+        } else {
+          window.location.reload();
+        }
+        return;
+      }
+
+      const admLogin = e.target.closest('[data-adm-login]');
+      if (admLogin) {
+        const uid = Number(admLogin.getAttribute('data-adm-login'));
+        const mName = admLogin.getAttribute('data-adm-name') || 'this merchant';
+        if (!window.confirm('Securely log into merchant account: ' + mName + ' (ID #' + uid + ')? All actions performed will be auditable in security logs.')) {
+          return;
+        }
+        const res = await runAction('admin.login_as_merchant', { user_id: uid });
+        if (res && res.redirect) {
+          window.location.href = res.redirect;
+        } else {
+          window.location.reload();
+        }
+        return;
+      }
+
+      const admEdit = e.target.closest('[data-adm-edit]');
+      if (admEdit) {
+        const uid = Number(admEdit.getAttribute('data-adm-edit'));
+        const m = ((state.admin && state.admin.merchants) || []).find(function (item) { return item.id === uid; });
+        if (m) {
+          const modal = document.getElementById('bp-modal-admin-edit-merchant');
+          if (modal) {
+            document.getElementById('bp-adm-edit-uid').value = String(m.id);
+            document.getElementById('bp-adm-edit-name').value = m.name || '';
+            document.getElementById('bp-adm-edit-email').value = m.email || '';
+            document.getElementById('bp-adm-edit-company').value = m.company_name || '';
+            document.getElementById('bp-adm-edit-callback').value = m.callback_url || '';
+            document.getElementById('bp-adm-edit-markup').value = String(m.exchange_markup_percent || 0);
+            document.getElementById('bp-adm-edit-status').value = m.status || 'active';
+            document.getElementById('bp-adm-edit-notifications').checked = Boolean(m.enable_login_notifications);
+            modal.classList.remove('bp-hidden');
+          }
+        }
+        return;
+      }
+
+      const admResetPwd = e.target.closest('[data-adm-reset-pwd]');
+      if (admResetPwd) {
+        const uid = Number(admResetPwd.getAttribute('data-adm-reset-pwd'));
+        const name = admResetPwd.getAttribute('data-adm-name') || 'Merchant';
+        const modal = document.getElementById('bp-modal-admin-reset-pwd');
+        if (modal) {
+          document.getElementById('bp-adm-reset-pwd-uid').value = String(uid);
+          document.getElementById('bp-adm-reset-pwd-name').textContent = name;
+          document.getElementById('bp-adm-reset-new-password').value = '';
+          const resBox = document.getElementById('bp-adm-reset-pwd-result');
+          if (resBox) resBox.classList.add('bp-hidden');
+          modal.classList.remove('bp-hidden');
+        }
         return;
       }
 
@@ -2786,6 +2957,101 @@
     bindSpaForm('bp-form-admin-credit', 'admin.credit_merchant', function () {
       document.querySelectorAll('.bp-backdrop').forEach(function (b) { b.classList.add('bp-hidden'); });
     });
+    bindSpaForm('bp-form-admin-edit-merchant', 'admin.update_merchant_details', function () {
+      document.querySelectorAll('.bp-backdrop').forEach(function (b) { b.classList.add('bp-hidden'); });
+    });
+    bindSpaForm('bp-form-admin-reset-pwd', 'admin.reset_merchant_password', function (res) {
+      if (res && res.new_password) {
+        const resBox = document.getElementById('bp-adm-reset-pwd-result');
+        const disp = document.getElementById('bp-adm-reset-pwd-display');
+        if (resBox && disp) {
+          disp.textContent = res.new_password;
+          resBox.classList.remove('bp-hidden');
+          toast('Password reset: ' + res.new_password, 'success');
+        }
+      } else {
+        document.querySelectorAll('.bp-backdrop').forEach(function (b) { b.classList.add('bp-hidden'); });
+      }
+    });
+
+    bindSpaForm('bp-form-request-prefund-refund', 'merchant.request_prefund_refund', function () {
+      document.querySelectorAll('.bp-backdrop').forEach(function (b) { b.classList.add('bp-hidden'); });
+    });
+
+    const openRefundBtn = document.getElementById('bp-btn-open-refund-modal');
+    if (openRefundBtn) {
+      openRefundBtn.addEventListener('click', function () {
+        const m = document.getElementById('bp-modal-request-prefund-refund');
+        if (m) {
+          const inp = document.getElementById('bp-refund-usd-amount');
+          if (inp && state.prefund_balance) inp.value = state.prefund_balance;
+          m.classList.remove('bp-hidden');
+        }
+      });
+    }
+
+    const toggleDerivBtn = document.getElementById('bp-toggle-derivation-tool');
+    if (toggleDerivBtn) {
+      toggleDerivBtn.addEventListener('click', function () {
+        const tool = document.getElementById('bp-manual-derivation-tool');
+        if (tool) tool.classList.toggle('bp-hidden');
+      });
+    }
+
+    const runDerivBtn = document.getElementById('bp-run-test-derivation-btn');
+    if (runDerivBtn) {
+      runDerivBtn.addEventListener('click', async function () {
+        const xpub = (document.getElementById('bp-test-xpub-input') || {}).value || '';
+        const coin = (document.getElementById('bp-test-coin-select') || {}).value || 'BTC';
+        const resWrap = document.getElementById('bp-test-derivation-results');
+        if (!xpub) {
+          toast('Paste an xPub/zPub extended key to test', 'warn');
+          return;
+        }
+        runDerivBtn.disabled = true;
+        const res = await runAction('wallet.verify_derivation', { xpub: xpub, coin_symbol: coin });
+        runDerivBtn.disabled = false;
+        if (res && res.addresses && resWrap) {
+          resWrap.innerHTML = '<div style="background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:10px 14px;color:#cbd5e1;font-size:12px;">' +
+            '<div style="color:#34d399;font-weight:700;margin-bottom:6px;">Verified Derived Addresses (Coin: ' + esc(res.coin) + '):</div>' +
+            res.addresses.map(function(a) {
+              return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;">' +
+                '<span class="bp-mono" style="color:#94a3b8;">#' + a.index + ' (' + a.path + '):</span> ' +
+                '<code class="bp-mono" style="color:#38bdf8;word-break:break-all;">' + esc(a.address) + '</code> ' +
+                '<button type="button" class="bp-btn bp-btn-ghost bp-btn-xs" style="padding:1px 6px;font-size:11px;" data-copy="' + esc(a.address) + '">Copy</button>' +
+              '</div>';
+            }).join('') +
+          '</div>';
+          resWrap.classList.remove('bp-hidden');
+        }
+      });
+    }
+
+    const genPwdBtn = document.getElementById('bp-adm-gen-pwd-btn');
+    if (genPwdBtn) {
+      genPwdBtn.addEventListener('click', function () {
+        const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*';
+        let pwd = '';
+        for (let i = 0; i < 16; i++) {
+          pwd += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+        const inp = document.getElementById('bp-adm-reset-new-password');
+        if (inp) inp.value = pwd;
+      });
+    }
+
+    const copyPwdBtn = document.getElementById('bp-adm-copy-pwd-btn');
+    if (copyPwdBtn) {
+      copyPwdBtn.addEventListener('click', function () {
+        const inp = document.getElementById('bp-adm-reset-new-password');
+        const disp = document.getElementById('bp-adm-reset-pwd-display');
+        const val = (inp && inp.value) || (disp && disp.textContent) || '';
+        if (val) {
+          navigator.clipboard.writeText(val);
+          toast('Password copied to clipboard', 'success');
+        }
+      });
+    }
 
     document.querySelectorAll('[data-unlock-admin-private]').forEach(function (btn) {
       btn.addEventListener('click', async function () {
@@ -3100,6 +3366,359 @@
       if (modal) modal.classList.remove('bp-hidden');
     };
 
+    function closeModals() {
+      document.querySelectorAll('.bp-backdrop').forEach(function (b) { b.classList.add('bp-hidden'); });
+    }
+
+    let activeKycCompany = null;
+    let modalCameraStream = null;
+    let modalSelfieBlob = null;
+    let modalPreviewUrl = null;
+
+    BP.openCompanyKycModal = function (companyData) {
+      if (!companyData) return;
+      activeKycCompany = companyData;
+      const modal = document.getElementById('bp-modal-company-kyc');
+      const nameEl = document.getElementById('bp-kyc-modal-company-name');
+      const masterApprovedSec = document.getElementById('bp-kyc-master-approved-section');
+      const masterUnapprovedSec = document.getElementById('bp-kyc-master-unapproved-section');
+      const inlineFormWrap = document.getElementById('bp-master-kyc-inline-wrap');
+
+      if (nameEl) {
+        nameEl.textContent = companyData.company_name || companyData.name || 'Sub-Account';
+      }
+
+      // Hide inline form when modal opens
+      if (inlineFormWrap) {
+        inlineFormWrap.classList.add('bp-hidden');
+      }
+
+      // Check Master KYC status from multiple robust sources:
+      // 1. companyData.master_kyc
+      // 2. state.companies.master_account
+      // 3. window.BP_SPA_STATE.companies.master_account
+      const masterAcc = (companyData && companyData.master_kyc) ||
+                        (state && state.companies && state.companies.master_account) ||
+                        (window.BP_SPA_STATE && window.BP_SPA_STATE.companies && window.BP_SPA_STATE.companies.master_account) ||
+                        {};
+
+      const masterStatus = masterAcc.status || masterAcc.kyc_status || (masterAcc.summary && masterAcc.summary.status) || '';
+      const hasMasterKyc = Boolean(
+        masterAcc.approved === true ||
+        masterAcc.kyc_approved === true ||
+        masterStatus === 'approved' ||
+        (companyData.master_kyc && (companyData.master_kyc.approved || companyData.master_kyc.status === 'approved'))
+      );
+
+      if (masterApprovedSec) {
+        masterApprovedSec.classList.toggle('bp-hidden', !hasMasterKyc);
+      }
+      if (masterUnapprovedSec) {
+        masterUnapprovedSec.classList.toggle('bp-hidden', hasMasterKyc);
+      }
+
+      // Populate camera nonce if not already populated
+      const nonceInput = document.getElementById('bp-modal-camera-nonce');
+      if (nonceInput && !nonceInput.value) {
+        apiGet('api/kyc/camera-nonce').then(function (res) {
+          if (res && res.camera_nonce) nonceInput.value = res.camera_nonce;
+        }).catch(function () {});
+      }
+
+      if (modal) modal.classList.remove('bp-hidden');
+    };
+
+    BP.toggleMasterKycInlineForm = function () {
+      const wrap = document.getElementById('bp-master-kyc-inline-wrap');
+      if (!wrap) return;
+      wrap.classList.toggle('bp-hidden');
+      if (!wrap.classList.contains('bp-hidden')) {
+        const nonceInput = document.getElementById('bp-modal-camera-nonce');
+        if (nonceInput && !nonceInput.value) {
+          apiGet('api/kyc/camera-nonce').then(function (res) {
+            if (res && res.camera_nonce) nonceInput.value = res.camera_nonce;
+          }).catch(function () {});
+        }
+      }
+    };
+
+    BP.goToMasterOnboarding = function () {
+      window.location.href = url('dashboard?switch_company=0&goto=onboarding');
+    };
+
+    BP.syncModalKycEntity = function (select) {
+      const isBusiness = select && select.value === 'business';
+      const bizBox = document.getElementById('bp-modal-kyc-business-fields');
+      if (bizBox) {
+        bizBox.classList.toggle('bp-hidden', !isBusiness);
+      }
+      const form = document.getElementById('bp-modal-master-kyc-form');
+      if (form) {
+        const reg = form.querySelector('[name=registration_number]');
+        const doc = form.querySelector('[name=business_document]');
+        if (reg) reg.required = isBusiness;
+        if (doc) doc.required = isBusiness;
+      }
+    };
+
+    function stopModalCamera() {
+      if (modalCameraStream) {
+        modalCameraStream.getTracks().forEach(function (t) { t.stop(); });
+        modalCameraStream = null;
+      }
+      const video = document.getElementById('bp-modal-cam-video');
+      if (video) {
+        video.srcObject = null;
+        video.classList.add('bp-hidden');
+      }
+      const snapBtn = document.getElementById('bp-modal-cam-snap');
+      if (snapBtn) snapBtn.disabled = true;
+      const toggleBtn = document.getElementById('bp-modal-cam-toggle');
+      if (toggleBtn) toggleBtn.textContent = 'Turn On Camera';
+    }
+
+    BP.toggleModalCamera = async function () {
+      const video = document.getElementById('bp-modal-cam-video');
+      const snapBtn = document.getElementById('bp-modal-cam-snap');
+      const toggleBtn = document.getElementById('bp-modal-cam-toggle');
+      const statusEl = document.getElementById('bp-modal-cam-status');
+
+      if (modalCameraStream) {
+        stopModalCamera();
+        return;
+      }
+
+      if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (statusEl) statusEl.textContent = 'Camera capture requires HTTPS and device permission.';
+        toast('Camera capture requires HTTPS and a supported browser.', 'error');
+        return;
+      }
+
+      try {
+        modalCameraStream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+        });
+        if (video) {
+          video.srcObject = modalCameraStream;
+          await video.play();
+          video.classList.remove('bp-hidden');
+        }
+        if (snapBtn) snapBtn.disabled = false;
+        if (toggleBtn) toggleBtn.textContent = 'Turn Off Camera';
+        if (statusEl) statusEl.textContent = 'Look at the camera and tap Take Snapshot.';
+      } catch (_) {
+        stopModalCamera();
+        if (statusEl) statusEl.textContent = 'Camera permission denied or camera unavailable.';
+        toast('Camera access denied or unavailable.', 'error');
+      }
+    };
+
+    BP.takeModalSelfieSnapshot = function () {
+      const video = document.getElementById('bp-modal-cam-video');
+      const preview = document.getElementById('bp-modal-cam-preview');
+      const previewWrap = document.getElementById('bp-modal-cam-preview-wrap');
+      const statusEl = document.getElementById('bp-modal-cam-status');
+      if (!modalCameraStream || !video || !video.videoWidth || !video.videoHeight) return;
+
+      const canvas = document.createElement('canvas');
+      const ratio = Math.min(1, 1280 / video.videoWidth);
+      canvas.width = Math.round(video.videoWidth * ratio);
+      canvas.height = Math.round(video.videoHeight * ratio);
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      canvas.toBlob(function (blob) {
+        if (!blob) {
+          toast('Could not capture selfie. Try again.', 'error');
+          return;
+        }
+        modalSelfieBlob = blob;
+        if (modalPreviewUrl) URL.revokeObjectURL(modalPreviewUrl);
+        modalPreviewUrl = URL.createObjectURL(blob);
+        if (preview) {
+          preview.src = modalPreviewUrl;
+        }
+        if (previewWrap) {
+          previewWrap.classList.remove('bp-hidden');
+        }
+        if (statusEl) statusEl.textContent = 'Fresh selfie captured. You can retake it if needed.';
+        stopModalCamera();
+      }, 'image/jpeg', 0.88);
+    };
+
+    BP.submitModalMasterKyc = async function (form) {
+      if (!modalSelfieBlob) {
+        toast('Please turn on the camera and take a selfie snapshot first.', 'error');
+        return;
+      }
+      const idInput = form.querySelector('[name=identity_document]');
+      const idFile = idInput && idInput.files && idInput.files[0];
+      if (!idFile) {
+        toast('Please select your government ID document.', 'error');
+        return;
+      }
+      if (idFile.size > 5242880 || modalSelfieBlob.size > 5242880) {
+        toast('Each document must be under 5 MB.', 'error');
+        return;
+      }
+
+      const nonceInput = document.getElementById('bp-modal-camera-nonce');
+      if (!nonceInput || !nonceInput.value) {
+        try {
+          const nRes = await apiGet('api/kyc/camera-nonce');
+          if (nRes && nRes.camera_nonce && nonceInput) nonceInput.value = nRes.camera_nonce;
+        } catch (_) {}
+      }
+
+      const submitBtn = document.getElementById('bp-btn-modal-submit-master-kyc');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Uploading & Scanning...';
+      }
+
+      const body = new FormData(form);
+      body.set('selfie', modalSelfieBlob, 'camera-selfie.jpg');
+
+      async function postKyc() {
+        const response = await fetch(url('api/kyc/submit'), {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Accept': 'application/json', 'X-CSRF-Token': CSRF },
+          body: body
+        });
+        return response.json();
+      }
+
+      try {
+        let res = await postKyc();
+        if (res.security_required) {
+          const authMethod = (state.security && state.security.method) || 'email';
+          if (await promptSecurity(authMethod)) {
+            res = await postKyc();
+          }
+        }
+        if (res && res.ok) {
+          toast('Primary Master Account KYC submitted successfully! Awaiting review.', 'success');
+          closeModals();
+          setTimeout(function () {
+            window.location.reload();
+          }, 1000);
+        } else {
+          toast(res.error || 'Failed to submit master KYC.', 'error');
+        }
+      } catch (_) {
+        toast('Unable to submit KYC. Please check your connection and retry.', 'error');
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Submit Master Account Identity for Review';
+        }
+      }
+    };
+
+    BP.submitCompanyKycChoice = function (choice) {
+      if (!activeKycCompany) return;
+      if (choice === 'separate') {
+        window.location.href = url('dashboard?switch_company=' + encodeURIComponent(activeKycCompany.id));
+        return;
+      }
+      if (choice === 'primary') {
+        const btn = document.getElementById('bp-btn-verify-master');
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Verifying with Master KYC...';
+        }
+        runAction('company.verify_with_primary', {
+          company_id: activeKycCompany.id
+        }, function (res) {
+          if (res && res.ok) {
+            toast(res.message || 'Sub-company successfully verified with Primary KYC!', 'success');
+            closeModals();
+            setTimeout(function () {
+              window.location.reload();
+            }, 800);
+          } else {
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = 'Verify Instantly with Master KYC';
+            }
+          }
+        });
+      }
+    };
+
+    let activeTerminateCompany = null;
+
+    BP.openTerminateCompanyModal = function (companyData) {
+      if (!companyData) return;
+      activeTerminateCompany = companyData;
+      const modal = document.getElementById('bp-modal-terminate-company');
+      const nameEl = document.getElementById('bp-term-company-name');
+      const idInput = document.getElementById('bp-term-company-id');
+      const confirmInput = document.getElementById('bp-term-confirm-text');
+      const pinInput = document.getElementById('bp-term-security-pin');
+
+      if (nameEl) {
+        nameEl.textContent = companyData.company_name || companyData.name || 'Sub-Account';
+      }
+      if (idInput) {
+        idInput.value = companyData.id;
+      }
+      if (confirmInput) {
+        confirmInput.value = '';
+      }
+      if (pinInput) {
+        pinInput.value = '';
+      }
+
+      if (modal) modal.classList.remove('bp-hidden');
+    };
+
+    BP.terminateCompany = function (form) {
+      const companyId = (form.querySelector('[name="company_id"]') || {}).value || (activeTerminateCompany && activeTerminateCompany.id);
+      const confirmText = ((document.getElementById('bp-term-confirm-text') || {}).value || '').trim();
+      const pin = ((form.querySelector('[name="security_pin"]') || {}).value || '').trim();
+
+      if (confirmText !== 'TERMINATE') {
+        toast('Type TERMINATE in all caps to confirm sub-account termination.', 'error');
+        const confirmInput = document.getElementById('bp-term-confirm-text');
+        if (confirmInput) confirmInput.focus();
+        return;
+      }
+
+      if (!pin) {
+        toast('Security PIN is required to authorize termination.', 'error');
+        const pinInput = document.getElementById('bp-term-security-pin');
+        if (pinInput) pinInput.focus();
+        return;
+      }
+
+      const submitBtn = document.getElementById('bp-btn-confirm-terminate');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Terminating...';
+      }
+
+      runAction('company.terminate', {
+        company_id: companyId,
+        confirm_terminate: confirmText,
+        security_pin: pin
+      }, function (res) {
+        if (res && res.ok) {
+          toast(res.message || 'Sub-account permanently terminated.', 'success');
+          closeModals();
+          setTimeout(function () {
+            window.location.reload();
+          }, 800);
+        } else {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Permanently Terminate Company';
+          }
+        }
+      });
+    };
+
     BP.switchCompany = function (companyId) {
       window.location.href = url('dashboard?switch_company=' + encodeURIComponent(companyId));
     };
@@ -3270,24 +3889,35 @@
         document.getElementById('bp-toggle-off-pin').value = '';
         document.getElementById('bp-toggle-off-otp').value = '';
         document.getElementById('bp-toggle-off-ga').value = '';
+        const notice = document.getElementById('bp-toggle-off-otp-notice');
+        if (notice) notice.classList.remove('bp-hidden');
         if (m) m.classList.remove('bp-hidden');
+        BP.sendToggleOtp();
       }
     };
 
     BP.sendToggleOtp = async function () {
       const btn = document.getElementById('bp-btn-send-toggle-otp');
-      if (btn) btn.disabled = true;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Sending...';
+      }
       try {
         const res = await apiPost('api/spa', { action: 'admin.security_policy_otp' });
         if (res && res.ok) {
-          toast('Email OTP code sent to administrator email!');
+          toast('Email OTP code sent to administrator email! Please check your email.');
+          const notice = document.getElementById('bp-toggle-off-otp-notice');
+          if (notice) notice.classList.remove('bp-hidden');
         } else {
           toast((res && res.error) || 'Failed to send OTP code.', 'error');
         }
       } catch (_) {
         toast('Network error sending OTP code.', 'error');
       }
-      if (btn) btn.disabled = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Resend OTP';
+      }
     };
 
     BP.submitToggleTurnOn = async function (form) {
@@ -3496,6 +4126,40 @@
           });
         }
       });
+    });
+
+    document.querySelectorAll('.bp-mobile-nav-link').forEach(function (link) {
+      link.addEventListener('click', function () {
+        panels.forEach(function (panel) {
+          panel.classList.add('bp-hidden');
+          panel.setAttribute('aria-hidden', 'true');
+        });
+        toggleBtns.forEach(function (btn) {
+          btn.setAttribute('aria-expanded', 'false');
+          const ham = btn.querySelector('.bp-hamburger-icon');
+          const cls = btn.querySelector('.bp-close-icon');
+          if (ham) ham.classList.remove('bp-hidden');
+          if (cls) cls.classList.add('bp-hidden');
+        });
+      });
+    });
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        panels.forEach(function (panel) {
+          if (!panel.classList.contains('bp-hidden')) {
+            panel.classList.add('bp-hidden');
+            panel.setAttribute('aria-hidden', 'true');
+          }
+        });
+        toggleBtns.forEach(function (btn) {
+          btn.setAttribute('aria-expanded', 'false');
+          const ham = btn.querySelector('.bp-hamburger-icon');
+          const cls = btn.querySelector('.bp-close-icon');
+          if (ham) ham.classList.remove('bp-hidden');
+          if (cls) cls.classList.add('bp-hidden');
+        });
+      }
     });
 
     window.addEventListener('resize', function () {

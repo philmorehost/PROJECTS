@@ -7,6 +7,7 @@ use App\Http\Middleware\BruteForceProtection;
 use App\Services\AccountSecurity;
 use App\Support\Database;
 use App\Support\DynamicBrand;
+use App\Support\Security;
 use App\Support\Settings;
 
 /**
@@ -155,12 +156,236 @@ final class SecurityController
         }
 
         $pdo = Database::connection();
-        $stmt = $pdo->prepare("UPDATE users SET status = ?, failed_login_attempts = 0, updated_at = ? WHERE id = ? AND role = 'merchant'");
-        $stmt->execute([$status, bp_now(), $targetId]);
-        if ($stmt->rowCount() !== 1) {
+        $targetStmt = $pdo->prepare("SELECT * FROM users WHERE id = ? AND role != 'admin' LIMIT 1");
+        $targetStmt->execute([$targetId]);
+        $target = $targetStmt->fetch();
+        if (!is_array($target)) {
             return ['ok' => false, 'error' => 'Merchant account not found.'];
         }
-        return ['ok' => true, 'message' => "Merchant status updated to {$status}."];
+
+        $stmt = $pdo->prepare("UPDATE users SET status = ?, failed_login_attempts = 0, last_failed_login = NULL, updated_at = ? WHERE id = ? AND role != 'admin'");
+        $stmt->execute([$status, bp_now(), $targetId]);
+
+        $ip = Security::clientIp();
+        $actionWord = match ($status) {
+            'suspended' => 'suspended',
+            'locked'    => 'locked',
+            default     => 'unsuspended / activated',
+        };
+        $adminEmail = (string) ($admin['email'] ?? 'admin@blockpayne.com');
+        BruteForceProtection::logEvent(
+            $ip,
+            $adminEmail,
+            'admin_alert',
+            "admin_merchant_status: Super Admin {$adminEmail} {$actionWord} merchant account {$target['email']} (ID: {$targetId})",
+            null,
+            true,
+            0
+        );
+
+        $message = match ($status) {
+            'suspended' => "Merchant account for {$target['name']} has been suspended.",
+            'locked'    => "Merchant account for {$target['name']} has been locked.",
+            default     => "Merchant account for {$target['name']} has been unsuspended and activated.",
+        };
+
+        return ['ok' => true, 'message' => $message, 'status' => $status];
+    }
+
+    /**
+     * Edit merchant profile details (name, email, company, callback URL, exchange markup, status, notifications).
+     *
+     * @param array<string, mixed> $admin
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function updateMerchantDetails(array $admin, array $input): array
+    {
+        $this->assertAdmin($admin);
+
+        $targetId = (int) ($input['user_id'] ?? 0);
+        if ($targetId <= 0 || $targetId === (int) $admin['id']) {
+            return ['ok' => false, 'error' => 'Invalid merchant account selected.'];
+        }
+
+        $pdo = Database::connection();
+        $targetStmt = $pdo->prepare("SELECT * FROM users WHERE id = ? AND role != 'admin' LIMIT 1");
+        $targetStmt->execute([$targetId]);
+        $target = $targetStmt->fetch();
+        if (!is_array($target)) {
+            return ['ok' => false, 'error' => 'Merchant account not found.'];
+        }
+
+        $name = trim((string) ($input['name'] ?? ''));
+        $email = strtolower(trim((string) ($input['email'] ?? '')));
+        $companyName = trim((string) ($input['company_name'] ?? ''));
+        $callbackUrl = trim((string) ($input['callback_url'] ?? ''));
+        $markup = max(0.00, min(1.00, round((float) ($input['exchange_markup_percent'] ?? 0.0), 2)));
+        $status = strtolower(trim((string) ($input['status'] ?? $target['status'])));
+        $notifications = !empty($input['enable_login_notifications']);
+
+        if ($name === '') {
+            return ['ok' => false, 'error' => 'Merchant name cannot be empty.'];
+        }
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return ['ok' => false, 'error' => 'Enter a valid merchant email address.'];
+        }
+        if (!in_array($status, ['active', 'suspended', 'locked'], true)) {
+            $status = (string) $target['status'];
+        }
+
+        // Email uniqueness check excluding self
+        $emailCheck = $pdo->prepare("SELECT id FROM users WHERE email = ? AND id != ? LIMIT 1");
+        $emailCheck->execute([$email, $targetId]);
+        if ($emailCheck->fetchColumn()) {
+            return ['ok' => false, 'error' => 'That email address is already in use by another account.'];
+        }
+
+        if ($callbackUrl !== '' && !filter_var($callbackUrl, FILTER_VALIDATE_URL)) {
+            return ['ok' => false, 'error' => 'Invalid webhook callback URL format.'];
+        }
+
+        $upd = $pdo->prepare(
+            "UPDATE users
+             SET name = ?, email = ?, company_name = ?, callback_url = ?, exchange_markup_percent = ?,
+                 status = ?, enable_login_notifications = ?, updated_at = ?
+             WHERE id = ? AND role != 'admin'"
+        );
+        $upd->execute([
+            $name,
+            $email,
+            $companyName !== '' ? $companyName : null,
+            $callbackUrl !== '' ? $callbackUrl : null,
+            $markup,
+            $status,
+            Database::boolVal($notifications, $pdo),
+            bp_now(),
+            $targetId,
+        ]);
+
+        $ip = Security::clientIp();
+        $adminEmail = (string) ($admin['email'] ?? 'admin@blockpayne.com');
+        BruteForceProtection::logEvent(
+            $ip,
+            $adminEmail,
+            'admin_alert',
+            "admin_merchant_update: Super Admin {$adminEmail} edited details for merchant {$email} (ID: {$targetId})",
+            null,
+            true,
+            0
+        );
+
+        return ['ok' => true, 'message' => "Merchant details for {$name} updated successfully."];
+    }
+
+    /**
+     * Admin reset of merchant account password.
+     * Generates a strong random password if none provided, or sets custom password.
+     *
+     * @param array<string, mixed> $admin
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function resetMerchantPassword(array $admin, array $input): array
+    {
+        $this->assertAdmin($admin);
+
+        $targetId = (int) ($input['user_id'] ?? 0);
+        if ($targetId <= 0 || $targetId === (int) $admin['id']) {
+            return ['ok' => false, 'error' => 'Invalid merchant account selected.'];
+        }
+
+        $pdo = Database::connection();
+        $targetStmt = $pdo->prepare("SELECT * FROM users WHERE id = ? AND role != 'admin' LIMIT 1");
+        $targetStmt->execute([$targetId]);
+        $target = $targetStmt->fetch();
+        if (!is_array($target)) {
+            return ['ok' => false, 'error' => 'Merchant account not found.'];
+        }
+
+        $newPassword = trim((string) ($input['new_password'] ?? ''));
+        if ($newPassword === '') {
+            $chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*';
+            $gen = '';
+            for ($i = 0; $i < 16; $i++) {
+                $gen .= $chars[random_int(0, strlen($chars) - 1)];
+            }
+            $newPassword = $gen;
+        } elseif (strlen($newPassword) < 8) {
+            return ['ok' => false, 'error' => 'Password must be at least 8 characters long.'];
+        }
+
+        $hashed = Security::hashPassword($newPassword);
+        $upd = $pdo->prepare(
+            "UPDATE users
+             SET password = ?, failed_login_attempts = 0, last_failed_login = NULL, remember_token = NULL, updated_at = ?
+             WHERE id = ? AND role != 'admin'"
+        );
+        $upd->execute([$hashed, bp_now(), $targetId]);
+
+        $ip = Security::clientIp();
+        $adminEmail = (string) ($admin['email'] ?? 'admin@blockpayne.com');
+        BruteForceProtection::logEvent(
+            $ip,
+            $adminEmail,
+            'admin_alert',
+            "admin_merchant_password_reset: Super Admin {$adminEmail} reset password for merchant {$target['email']} (ID: {$targetId})",
+            null,
+            true,
+            0
+        );
+
+        return [
+            'ok'           => true,
+            'message'      => "Password for merchant {$target['name']} ({$target['email']}) has been reset.",
+            'new_password' => $newPassword,
+        ];
+    }
+
+    /**
+     * Super Admin securely logs into a merchant account with an audit trail and safe return pathway.
+     *
+     * @param array<string, mixed> $admin
+     * @return array<string, mixed>
+     */
+    public function loginAsMerchant(array $admin, int $merchantId): array
+    {
+        $this->assertAdmin($admin);
+
+        if ($merchantId <= 0 || $merchantId === (int) $admin['id']) {
+            return ['ok' => false, 'error' => 'Invalid merchant account selected.'];
+        }
+
+        $pdo = Database::connection();
+        $targetStmt = $pdo->prepare("SELECT * FROM users WHERE id = ? AND role != 'admin' LIMIT 1");
+        $targetStmt->execute([$merchantId]);
+        $target = $targetStmt->fetch();
+        if (!is_array($target)) {
+            return ['ok' => false, 'error' => 'Merchant account not found.'];
+        }
+
+        Security::startSession();
+        $_SESSION['bp_impersonator_admin_id'] = (int) $admin['id'];
+        $_SESSION['bp_user_id'] = (int) $target['id'];
+        unset($_SESSION['bp_active_sub_id']);
+
+        $ip = Security::clientIp();
+        $adminEmail = (string) ($admin['email'] ?? 'admin@blockpayne.com');
+        BruteForceProtection::logEvent(
+            $ip,
+            $adminEmail,
+            'admin_alert',
+            "admin_login_as_merchant: Super Admin {$adminEmail} securely logged into merchant account {$target['email']} (ID: {$merchantId})",
+            null,
+            true,
+            0
+        );
+
+        return [
+            'ok'       => true,
+            'message'  => "Securely logged into merchant account for {$target['name']}.",
+            'redirect' => bp_url('dashboard'),
+        ];
     }
 
     /**
@@ -175,7 +400,11 @@ final class SecurityController
         $this->assertAdmin($admin);
 
         $allowedKeys = [
-            'site_title', 'site_tagline', 'brand_color', 'custom_logo_url',
+            'site_title', 'site_tagline', 'brand_color', 'custom_logo_url', 'custom_domain', 'primary_domain',
+            // Corporate Identity & Regulatory Transparency
+            'company_name', 'company_rc_number', 'company_address', 'company_hotline',
+            'company_support_email', 'company_compliance_email', 'company_vasp_statement',
+            'status_page_enabled',
             'gateway_fee_percent', 'welcome_credit_usd', 'invoice_expiry_minutes',
             'exchange_rate_markup_percent',
             'usd_ngn_rate',
@@ -208,6 +437,17 @@ final class SecurityController
                         || ($key === 'payhub_base_url' && isset($parts['query']))
                         || preg_match('/[\x00-\x20\x7f]/', $value)) {
                         return ['ok' => false, 'error' => 'Provider endpoints must be valid HTTPS URLs without userinfo or fragments.'];
+                    }
+                }
+                if ($key === 'primary_domain') {
+                    $val = trim($value);
+                    if ($val !== '') {
+                        $clean = preg_replace('#^https?://#i', '', $val);
+                        $clean = strtolower(rtrim($clean, '/'));
+                        if (!preg_match('/^[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?)+(:[0-9]{1,5})?$/i', $clean)) {
+                            return ['ok' => false, 'error' => 'Primary domain must be a valid domain name (e.g. payhub.com.ng).'];
+                        }
+                        $value = $clean;
                     }
                 }
                 if ($key === 'min_prefund_deposit_usd') {
@@ -268,6 +508,12 @@ final class SecurityController
         }
         if (isset($toSave['mail_from_address']) && !filter_var($toSave['mail_from_address'], FILTER_VALIDATE_EMAIL)) {
             return ['ok' => false, 'error' => 'Enter a valid sender email for security codes.'];
+        }
+        if (!empty($toSave['company_support_email']) && !filter_var($toSave['company_support_email'], FILTER_VALIDATE_EMAIL)) {
+            return ['ok' => false, 'error' => 'Enter a valid company support email address.'];
+        }
+        if (!empty($toSave['company_compliance_email']) && !filter_var($toSave['company_compliance_email'], FILTER_VALIDATE_EMAIL)) {
+            return ['ok' => false, 'error' => 'Enter a valid company compliance email address.'];
         }
 
         if (isset($toSave['site_title']) && $toSave['site_title'] === '') {

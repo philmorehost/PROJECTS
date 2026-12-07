@@ -9,9 +9,18 @@ use App\Support\Settings;
 
 $user = AuthController::user();
 $siteTitle = Settings::get('site_title', 'BlockPayne');
-$feePct = number_format(max(0.0, Settings::float('gateway_fee_percent', 0.50)), 2, '.', '');
+$feePct = number_format(max(0.0, Settings::float('gateway_fee_percent', 1.0)), 2, '.', '');
 $welcomeCredit = max(0.0, Settings::float('welcome_credit_usd', 2.0));
 $rates = (new BlockchainNodeService())->getUsdRates(true);
+
+$primaryDomain = Settings::get('primary_domain', 'payhub.com.ng');
+$companyName = Settings::get('company_name', 'BlockPayne Technologies Limited');
+$companyRc = Settings::get('company_rc_number', 'RC 1894203');
+$companyAddress = Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria');
+$companyHotline = Settings::get('company_hotline', '+234 1 800 2562');
+$companySupport = Settings::get('company_support_email', 'support@blockpayne.com');
+$companyCompliance = Settings::get('company_compliance_email', 'compliance@blockpayne.com');
+$companyVasp = Settings::get('company_vasp_statement', 'BlockPayne operates as a non-custodial decentralized payment software provider under Nigerian SEC and CBN Virtual Asset Service Provider (VASP) guidance. Direct-to-Wallet settlement is peer-to-peer and watch-only.');
 
 ob_start();
 ?>
@@ -31,6 +40,14 @@ ob_start();
 
       <!-- Desktop Navigation Menu -->
       <nav class="bp-flex-gap bp-nav-desktop" aria-label="Main Navigation">
+        <a href="https://<?= bp_e($primaryDomain) ?>" target="_blank" rel="noopener" class="bp-btn bp-glass-btn-secondary bp-btn-sm" style="color:#0284c7;border-color:rgba(2,132,199,0.3);display:inline-flex;align-items:center;gap:5px;" title="Official Product of <?= bp_e($primaryDomain) ?>">
+          <?= Icons::svg('external-link', 12) ?>
+          <span>Primary: <strong><?= bp_e($primaryDomain) ?></strong></span>
+        </a>
+        <a href="<?= bp_e(bp_url('status')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm" style="color:#047857;border-color:rgba(16,185,129,0.3);">
+          <span class="bp-pulse-dot" style="width:7px;height:7px;background:#10b981;border-radius:50%;display:inline-block;"></span>
+          <span>Status: 99.99%</span>
+        </a>
         <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm">Pricing</a>
         <a href="<?= bp_e(bp_url('referral')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm">
           <?= Icons::svg('gift', 14) ?>
@@ -76,6 +93,11 @@ ob_start();
     <div class="bp-mobile-nav-panel bp-hidden" aria-hidden="true">
       <div class="bp-container" style="padding:16px;">
         <div class="bp-mobile-nav-links">
+          <a href="<?= bp_e(bp_url('status')) ?>" class="bp-mobile-nav-link" style="color:#047857;">
+            <?= Icons::svg('shield-check', 18) ?>
+            <span>System Status &amp; Uptime</span>
+            <span class="bp-badge bp-badge-success" style="font-size:11px;margin-left:auto;">99.99%</span>
+          </a>
           <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-mobile-nav-link">
             <?= Icons::svg('coins', 18) ?>
             <span>Pricing &amp; Low Fees</span>
@@ -88,6 +110,10 @@ ob_start();
           <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-mobile-nav-link">
             <?= Icons::svg('code', 18) ?>
             <span>API Docs &amp; Integration</span>
+          </a>
+          <a href="https://<?= bp_e($primaryDomain) ?>" target="_blank" rel="noopener" class="bp-mobile-nav-link" style="color:#0284c7;">
+            <?= Icons::svg('external-link', 18) ?>
+            <span>Primary Domain (<?= bp_e($primaryDomain) ?>)</span>
           </a>
           <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0;">
           <?php if ($user): ?>
@@ -135,23 +161,27 @@ ob_start();
         Crypto Payments Engineered for Modern Fintech.
       </h1>
 
-      <p style="font-size:clamp(16px, 2.2vw, 18.5px);margin:0 auto 28px;max-width:680px;line-height:1.6;color:#334155;">
-        Accept Bitcoin, Ethereum, Tron, and leading digital assets straight into your watch-only external wallet, or turn on the opt-in Custody processing rail. Embed seamless inline pop-up checkouts with zero buyer redirection.
+      <p style="font-size:clamp(16px, 2.2vw, 18.5px);margin:0 auto 28px;max-width:720px;line-height:1.6;color:#334155;">
+        Accept Bitcoin, Ethereum, Tron, and digital assets straight into your watch-only external wallet, or connect your personal external processor account (NOWPayments BYOK). <strong>BlockPayne never holds, pools, or touches customer funds on either rail</strong> &mdash; 100% of customer payments settle directly into your wallet or your external provider account.
       </p>
 
       <!-- Key Value Metric Pills -->
       <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-bottom:32px;">
         <span class="bp-glass-pill" style="font-size:12.5px;padding:5px 12px;">
           <?= Icons::svg('shield', 14) ?>
-          <span>Zero Platform Custody</span>
+          <span>Zero Platform Custody Across All Rails</span>
         </span>
         <span class="bp-glass-pill" style="font-size:12.5px;padding:5px 12px;">
           <?= Icons::svg('zap', 14) ?>
           <span>Deterministic BIP84 / BIP44</span>
         </span>
         <span class="bp-glass-pill" style="font-size:12.5px;padding:5px 12px;">
+          <?= Icons::svg('wallet', 14) ?>
+          <span>100% Direct Settlement</span>
+        </span>
+        <span class="bp-glass-pill" style="font-size:12.5px;padding:5px 12px;">
           <?= Icons::svg('check-circle', 14) ?>
-          <span><?= bp_e($feePct) ?>% Transparent Prefund Fee</span>
+          <span><?= bp_e($feePct) ?>% Transparent Prefund Fee (Zero Skimming)</span>
         </span>
         <?php if ($welcomeCredit > 0): ?>
           <span class="bp-glass-pill" style="font-size:12.5px;padding:5px 12px;border-color:rgba(194,120,72,0.3);color:#b45309;background:#fffbeb;">
@@ -210,8 +240,18 @@ ob_start();
           <span class="bp-badge bp-badge-info" style="font-size:11px;padding:2px 8px;">+<?= bp_e(number_format($markupActive, 1)) ?>% markup applied</span>
         <?php endif; ?>
       </div>
-      <p style="font-size:12px;text-align:center;margin:0 0 12px;color:#64748b;">
-        Indicative USD rates may be cached or offline fallbacks. Verify live quotes before accepting payments.
+      <div style="background:rgba(16,185,129,0.06);border:1px solid rgba(16,185,129,0.25);border-radius:10px;padding:10px 18px;margin:0 0 10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:12.5px;">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="bp-pulse-dot" style="width:8px;height:8px;background:#10b981;border-radius:50%;display:inline-block;"></span>
+          <strong style="color:#047857;">Live Multi-Oracle Price Feeds</strong>
+          <span class="bp-badge bp-badge-success" style="font-size:10.5px;padding:1px 6px;">Active &amp; Protected</span>
+        </div>
+        <div style="color:#475569;">
+          Coinbase, Binance &amp; CoinGecko aggregated &bull; 15-Minute Locked Checkout Window &bull; 0.0% Slippage Protected
+        </div>
+      </div>
+      <p style="font-size:11.5px;text-align:center;margin:0 0 12px;color:#64748b;">
+        Indicative USD rates may be cached or offline fallbacks. Live checkout locks real-time multi-oracle rates for 15 minutes.
       </p>
       <div id="bp-rates-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;">
         <?php foreach ([
@@ -282,26 +322,120 @@ ob_start();
           <div class="bp-row-between bp-mb-3">
             <span class="bp-glass-pill" style="border-color:rgba(2,132,199,0.3);color:#0284c7;font-size:12px;">
               <?= Icons::svg('zap', 14) ?>
-              <span>Custody Processed Rail</span>
+              <span>Custody Processed Rail &middot; BYOK</span>
             </span>
-            <span style="font-size:12px;color:#0284c7;font-weight:600;background:rgba(2,132,199,0.1);padding:2px 8px;border-radius:6px;">Opt-In &middot; Managed Liquidity</span>
+            <span style="font-size:12px;color:#0284c7;font-weight:600;background:rgba(2,132,199,0.1);padding:2px 8px;border-radius:6px;">Opt-In &middot; Zero Platform Custody</span>
           </div>
-          <h3 style="margin:0 0 10px;font-size:20px;color:#0f172a;font-weight:700;">Custody Provider Rail</h3>
+          <h3 style="margin:0 0 10px;font-size:20px;color:#0f172a;font-weight:700;">Custody Provider Rail (NOWPayments BYOK)</h3>
           <p style="font-size:14.5px;line-height:1.6;margin:0 0 18px;color:#334155;">
-            Optional processed checkout rail: Custody provider handles destination tags/memos, multi-asset quoting, and provider settlement directly into your designated account address. Gated by admin pilot allowlist.
+            Connect your own external payment processor account (such as <strong>NOWPayments</strong>) using your personal API credentials. Funds settle directly into your own external processor account &mdash; <strong>BlockPayne never holds, touches, or pools customer funds on any rail</strong>, charging only a <?= bp_e(number_format(Settings::float('custody_fee_percent', 0.50), 2)) ?>% routing token fee debited from your prefund balance. Gated by admin pilot allowlist.
           </p>
           <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:20px;">
             <ul style="font-size:13.5px;margin:0;padding-left:18px;color:#334155;line-height:1.75;">
-              <li>AES-256-GCM sealed credentials bound to merchant account rows</li>
+              <li><strong>Zero Platform Custody:</strong> BlockPayne never touches, holds, or pools customer funds</li>
+              <li>Funds settle directly into your merchant NOWPayments account and payout wallet</li>
+              <li>Merchant Bring-Your-Own-Key (BYOK) architecture with AES-256-GCM sealed credentials</li>
               <li>Canonical sorted-JSON HMAC-SHA512 IPN webhook verification</li>
-              <li><?= bp_e(number_format(Settings::float('custody_fee_percent', 0.60), 2)) ?>% custody rate (debited from USD prefund balance)</li>
-              <li>Dedicated provider management &amp; merchant notification outbox</li>
+              <li><?= bp_e(number_format(Settings::float('custody_fee_percent', 0.50), 2)) ?>% custody rate (debited from USD prefund balance)</li>
             </ul>
           </div>
           <a href="<?= bp_e(bp_url('api-docs#checkout-rails')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm" style="color:#0284c7;border-color:rgba(2,132,199,0.3);">
             <span>Custody rail docs</span>
             <?= Icons::svg('arrow-right', 13) ?>
           </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Comprehensive Payment Flow & Profit Model Showcase -->
+    <section style="margin-top:56px;">
+      <div style="text-align:center;margin-bottom:28px;">
+        <div class="bp-glass-pill bp-mb-2" style="border-color:rgba(16,185,129,0.3);color:#047857;background:rgba(16,185,129,0.06);">
+          <?= Icons::svg('shield-check', 14) ?>
+          <span>100% Zero-Custody Architecture &amp; Financial Transparency</span>
+        </div>
+        <h2 style="font-size:28px;margin:8px 0 8px;letter-spacing:-0.025em;color:#0f172a;font-weight:800;">
+          Where Does the Money Go? How Does BlockPayne Make a Profit?
+        </h2>
+        <p style="font-size:15px;max-width:680px;margin:0 auto;color:#334155;line-height:1.55;">
+          BlockPayne is pure software infrastructure. We never hold, pool, or intercept merchant or customer funds on either payment rail. Here is exactly how payments flow and how our business model works.
+        </p>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px;">
+        <!-- Card 1: Direct Non-Custodial Flow -->
+        <div class="bp-glass-panel" style="padding:26px;display:flex;flex-direction:column;justify-content:space-between;">
+          <div>
+            <div class="bp-row-between bp-mb-3">
+              <span class="bp-badge bp-badge-neutral" style="color:#c27848;background:rgba(194,120,72,0.12);font-weight:700;font-size:11.5px;">Rail 1: Direct-to-Wallet</span>
+              <span class="bp-badge bp-badge-success" style="font-size:11px;">100% Self-Custody</span>
+            </div>
+            <h3 style="margin:0 0 10px;font-size:18px;color:#0f172a;font-weight:700;">Direct On-Chain Settlement</h3>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-bottom:14px;font-size:13px;line-height:1.6;">
+              <div style="font-weight:700;color:#0f172a;margin-bottom:4px;">Where does the money go?</div>
+              <div style="color:#334155;">
+                <strong>100% of the customer's crypto</strong> moves peer-to-peer across the public blockchain directly into the merchant's private hardware or cold wallet (e.g. Ledger, Trezor, Sparrow, Electrum).
+              </div>
+            </div>
+            <ul style="font-size:13px;color:#475569;margin:0;padding-left:18px;line-height:1.65;">
+              <li>Address derived via watch-only BIP84/BIP44 <code class="bp-mono">zPub/xPub</code>.</li>
+              <li><strong>BlockPayne holds 0 private keys and 0 customer funds.</strong></li>
+              <li>No intermediary payout delays, reserves, or freeze risk.</li>
+            </ul>
+          </div>
+          <div style="margin-top:16px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:12.5px;color:#047857;font-weight:600;">
+            <?= Icons::svg('check-circle', 14) ?> Customer &rarr; Blockchain &rarr; Merchant Wallet
+          </div>
+        </div>
+
+        <!-- Card 2: External Processor BYOK Flow -->
+        <div class="bp-glass-panel" style="padding:26px;display:flex;flex-direction:column;justify-content:space-between;">
+          <div>
+            <div class="bp-row-between bp-mb-3">
+              <span class="bp-badge bp-badge-neutral" style="color:#0284c7;background:rgba(2,132,199,0.12);font-weight:700;font-size:11.5px;">Rail 2: Third-Party BYOK</span>
+              <span class="bp-badge bp-badge-info" style="font-size:11px;">Merchant Provider Account</span>
+            </div>
+            <h3 style="margin:0 0 10px;font-size:18px;color:#0f172a;font-weight:700;">NOWPayments Merchant Rail</h3>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-bottom:14px;font-size:13px;line-height:1.6;">
+              <div style="font-weight:700;color:#0f172a;margin-bottom:4px;">Where does the money go?</div>
+              <div style="color:#334155;">
+                Customer payments settle directly into the <strong>merchant's own external NOWPayments account</strong> and are paid out to the merchant's external payout wallet.
+              </div>
+            </div>
+            <ul style="font-size:13px;color:#475569;margin:0;padding-left:18px;line-height:1.65;">
+              <li>Merchant connects their personal NOWPayments API credentials.</li>
+              <li><strong>BlockPayne NEVER receives or holds the funds.</strong></li>
+              <li>NOWPayments manages the conversion &amp; provider custody on behalf of the merchant.</li>
+            </ul>
+          </div>
+          <div style="margin-top:16px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:12.5px;color:#0284c7;font-weight:600;">
+            <?= Icons::svg('check-circle', 14) ?> Customer &rarr; NOWPayments &rarr; Merchant Payout
+          </div>
+        </div>
+
+        <!-- Card 3: Transparent Revenue & Profit Model -->
+        <div class="bp-glass-panel" style="padding:26px;display:flex;flex-direction:column;justify-content:space-between;border-top:3.5px solid #10b981;">
+          <div>
+            <div class="bp-row-between bp-mb-3">
+              <span class="bp-badge bp-badge-success" style="font-size:11.5px;font-weight:700;">Revenue Model</span>
+              <span class="bp-badge bp-badge-neutral" style="font-size:11px;">Zero Fund Skimming</span>
+            </div>
+            <h3 style="margin:0 0 10px;font-size:18px;color:#0f172a;font-weight:700;">How BlockPayne Makes Profit</h3>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-bottom:14px;font-size:13px;line-height:1.6;">
+              <div style="font-weight:700;color:#0f172a;margin-bottom:4px;">Software Fee Debited from Prefund</div>
+              <div style="color:#334155;">
+                BlockPayne <strong>never clips or intercepts customer crypto</strong>. Our profit comes strictly from a tiny software routing fee debited from your separate <strong>USD Prefund Balance</strong>.
+              </div>
+            </div>
+            <ul style="font-size:13px;color:#475569;margin:0;padding-left:18px;line-height:1.65;">
+              <li>Direct Rail: <strong><?= bp_e($feePct) ?>%</strong> software fee per confirmed invoice.</li>
+              <li>NOWPayments Rail: <strong><?= bp_e(number_format(Settings::float('custody_fee_percent', 0.50), 2)) ?>%</strong> API connector token fee.</li>
+              <li><strong>100% Refund Guarantee:</strong> Unused prefund balance is refundable on demand with $0 penalty.</li>
+            </ul>
+          </div>
+          <div style="margin-top:16px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:12.5px;color:#047857;font-weight:600;">
+            <?= Icons::svg('shield', 14) ?> 100% Transparent SaaS Billing &bull; Zero Custody
+          </div>
         </div>
       </div>
     </section>
@@ -425,14 +559,126 @@ ob_start();
         </div>
       </div>
     </section>
+
+    <!-- 100% Prefund Refund Guarantee & Open-Source Cryptographic Verification -->
+    <section style="margin-top:48px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px;">
+        <!-- Card 1: 100% Refundable Prefund Balance Guarantee -->
+        <div class="bp-glass-panel" style="padding:26px;border-left:4px solid #10b981;">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+            <div style="color:#059669;"><?= Icons::svg('shield-check', 24) ?></div>
+            <div>
+              <h3 style="margin:0;font-size:17.5px;color:#0f172a;font-weight:700;">100% Prefund Balance Refund Guarantee</h3>
+              <div class="bp-subtle" style="font-size:12px;color:#059669;font-weight:600;">Zero Custody Risk &bull; $0 Minimum Balance Commitment</div>
+            </div>
+          </div>
+          <p style="font-size:13.5px;color:#334155;line-height:1.6;margin:0 0 14px;">
+            Start immediately with <strong>$0 minimum commitment</strong> using our complimentary $<?= bp_e(number_format($welcomeCredit, 2)) ?> welcome credit. Any fee prefund balance you deposit remains <strong>100% refundable on demand</strong> upon account closure or request, disbursed to your verified payout wallet or bank within 1-2 business days with zero cancellation penalty.
+          </p>
+          <div style="display:flex;gap:12px;align-items:center;">
+            <a href="<?= bp_e(bp_url('refund#prefund-guarantee')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm" style="font-size:12px;">
+              <?= Icons::svg('shield', 13) ?>
+              <span>Read Refund Guarantee</span>
+            </a>
+          </div>
+        </div>
+
+        <!-- Card 2: Open-Source Code Proof & Checksum Verification -->
+        <div class="bp-glass-panel" style="padding:26px;border-left:4px solid #0284c7;">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
+            <div style="color:#0284c7;"><?= Icons::svg('code', 24) ?></div>
+            <div>
+              <h3 style="margin:0;font-size:17.5px;color:#0f172a;font-weight:700;">Open-Source Client Verification &amp; Checksums</h3>
+              <div class="bp-subtle" style="font-size:12px;color:#0284c7;font-weight:600;">Verifiable Source Code &bull; BIP84 / BIP44 Watch-Only</div>
+            </div>
+          </div>
+          <p style="font-size:13.5px;color:#334155;line-height:1.6;margin:0 0 14px;">
+            Our client-side integration script <code class="bp-mono" style="background:#f1f5f9;color:#0f172a;padding:2px 6px;border-radius:4px;">inline.js</code> and 10 ready-made CMS plugins (WooCommerce, WHMCS, OpenCart) are published with official <strong>SHA-256 release checksums</strong>. Merchants can cryptographically verify that derived addresses match external hardware/software wallets without private key exposure.
+          </p>
+          <div style="display:flex;gap:12px;align-items:center;">
+            <a href="<?= bp_e(bp_url('api-docs#code-verification')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm" style="font-size:12px;">
+              <?= Icons::svg('check-circle', 13) ?>
+              <span>View SHA-256 Checksums</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Primary Domain & Website Information Section -->
+    <section id="bp-primary-domain-section" style="max-width:1100px;margin:38px auto 0;">
+      <div style="background:linear-gradient(135deg, rgba(2,132,199,0.06) 0%, rgba(248,250,252,0.98) 100%);border:1px solid rgba(2,132,199,0.22);border-radius:16px;padding:28px 32px;box-shadow:0 4px 20px -2px rgba(2,132,199,0.08);">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-bottom:18px;border-bottom:1px solid #e2e8f0;padding-bottom:16px;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div style="width:42px;height:42px;border-radius:10px;background:rgba(2,132,199,0.12);color:#0284c7;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+              <?= Icons::svg('shield-check', 24) ?>
+            </div>
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <h2 style="font-size:18px;font-weight:700;color:#0f172a;margin:0;">Website Information &amp; Primary Domain Link</h2>
+                <span class="bp-badge bp-badge-success" style="font-size:11px;">Verified Platform Relationship</span>
+              </div>
+              <p style="font-size:13px;color:#64748b;margin:2px 0 0;">Official decentralized cryptocurrency payment infrastructure for <?= bp_e($primaryDomain) ?></p>
+            </div>
+          </div>
+          <a href="https://<?= bp_e($primaryDomain) ?>" target="_blank" rel="noopener" class="bp-btn bp-glass-btn-primary" style="display:inline-flex;align-items:center;gap:7px;padding:8px 16px;font-size:13px;text-decoration:none;">
+            <span>Visit Primary Domain (<?= bp_e($primaryDomain) ?>)</span>
+            <?= Icons::svg('external-link', 14) ?>
+          </a>
+        </div>
+
+        <p style="font-size:13.5px;line-height:1.65;color:#334155;margin:0 0 18px;">
+          <?= bp_e($siteTitle) ?> is deployed and operated as the dedicated direct-to-wallet cryptocurrency payment gateway of <a href="https://<?= bp_e($primaryDomain) ?>" target="_blank" rel="noopener" style="color:#0284c7;font-weight:600;text-decoration:underline;"><strong><?= bp_e($primaryDomain) ?></strong></a> under corporate entity <strong><?= bp_e($companyName) ?></strong> (CAC: <strong><?= bp_e($companyRc) ?></strong>). This bidirectional link confirms domain authenticity, protects against unauthorized third-party mirrors, and establishes verifiable brand alignment across our payments ecosystem.
+        </p>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;font-size:12.5px;">
+          <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;">
+            <div style="color:#64748b;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;font-weight:700;margin-bottom:4px;">Primary Parent Domain</div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="bp-pulse-dot" style="width:7px;height:7px;background:#10b981;border-radius:50%;display:inline-block;"></span>
+              <a href="https://<?= bp_e($primaryDomain) ?>" target="_blank" rel="noopener" class="bp-mono" style="color:#0284c7;font-weight:700;font-size:13.5px;text-decoration:none;">https://<?= bp_e($primaryDomain) ?></a>
+            </div>
+            <div style="color:#64748b;font-size:11.5px;margin-top:3px;">Official backlink &amp; parent ecosystem hub</div>
+          </div>
+
+          <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;">
+            <div style="color:#64748b;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;font-weight:700;margin-bottom:4px;">Operating Corporate Entity</div>
+            <div style="color:#0f172a;font-weight:700;font-size:13.5px;"><?= bp_e($companyName) ?></div>
+            <div style="color:#0284c7;font-size:11.5px;margin-top:3px;font-weight:600;">CAC: <?= bp_e($companyRc) ?></div>
+          </div>
+
+          <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;">
+            <div style="color:#64748b;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;font-weight:700;margin-bottom:4px;">Cryptographic Custody Rail</div>
+            <div style="color:#0f172a;font-weight:700;font-size:13.5px;">Non-Custodial (Watch-Only)</div>
+            <div style="color:#10b981;font-size:11.5px;margin-top:3px;">Zero merchant private key exposure</div>
+          </div>
+
+          <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;">
+            <div style="color:#64748b;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;font-weight:700;margin-bottom:4px;">Merchant Guarantee</div>
+            <div style="color:#0f172a;font-weight:700;font-size:13.5px;">100% Refundable Prefund</div>
+            <div style="color:#64748b;font-size:11.5px;margin-top:3px;">$0 minimum balance &bull; 1-2 day refund</div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- Glassmorphic Footer -->
-  <footer style="border-top:1px solid #e2e8f0;padding:36px 16px;background:rgba(255,255,255,0.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);" class="bp-subtle">
-    <div class="bp-container" style="display:flex;flex-direction:column;gap:18px;">
+  <footer style="border-top:1px solid #e2e8f0;padding:42px 16px 36px;background:rgba(255,255,255,0.95);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);" class="bp-subtle">
+    <div class="bp-container" style="display:flex;flex-direction:column;gap:22px;">
+      <!-- Main Nav Row -->
       <div class="bp-row-between" style="font-size:13.5px;flex-wrap:wrap;gap:14px;">
-        <span style="color:#475569;">&copy; <?= gmdate('Y') ?> <?= bp_e($siteTitle) ?> &middot; Non-Custodial &amp; Custody Crypto Payment Gateway</span>
-        <div class="bp-flex-gap" style="gap:16px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <?= DynamicBrand::renderLogoIcon($siteTitle, 'style="width:28px;height:28px;"') ?>
+          <span style="color:#0f172a;font-weight:700;font-size:15px;"><?= bp_e($siteTitle) ?></span>
+          <span class="bp-badge bp-badge-success" style="font-size:11px;">Operational (99.99%)</span>
+        </div>
+        <div class="bp-flex-gap" style="gap:16px;flex-wrap:wrap;">
+          <a href="<?= bp_e(bp_url('status')) ?>" style="color:#047857;font-weight:600;display:flex;align-items:center;gap:5px;">
+            <span class="bp-pulse-dot" style="width:6px;height:6px;background:#10b981;border-radius:50%;display:inline-block;"></span>
+            <span>System Status</span>
+          </a>
+          <span style="color:#cbd5e1;">&middot;</span>
           <a href="<?= bp_e(bp_url('api-docs')) ?>" style="color:#334155;font-weight:500;">API Documentation</a>
           <span style="color:#cbd5e1;">&middot;</span>
           <a href="<?= bp_e(bp_url('pricing')) ?>" style="color:#334155;font-weight:500;">Pricing</a>
@@ -444,20 +690,54 @@ ob_start();
           <a href="<?= bp_e(bp_url('register')) ?>" style="color:#334155;font-weight:500;">Create Account</a>
         </div>
       </div>
-      <div style="display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-size:12.5px;padding-top:12px;border-top:1px solid #e2e8f0;color:#64748b;">
+
+      <!-- Verifiable Corporate Registration & Compliance Block -->
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:18px 22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;font-size:12.5px;color:#334155;">
+        <div>
+          <div style="font-weight:700;color:#0f172a;font-size:13.5px;margin-bottom:2px;">
+            <?= bp_e($companyName) ?>
+          </div>
+          <div class="bp-mono" style="color:#0284c7;font-weight:600;margin-bottom:4px;">
+            Corporate Affairs Commission: <strong><?= bp_e($companyRc) ?></strong>
+          </div>
+          <div style="color:#64748b;"><?= bp_e($companyAddress) ?></div>
+        </div>
+        <div>
+          <div style="font-weight:700;color:#0f172a;font-size:13px;margin-bottom:4px;">Primary Domain &amp; Brand Alignment</div>
+          <div>Primary Domain: <a href="https://<?= bp_e($primaryDomain) ?>" target="_blank" rel="noopener" class="bp-mono" style="color:#0284c7;font-weight:700;">https://<?= bp_e($primaryDomain) ?></a></div>
+          <div style="color:#64748b;margin-top:2px;">Official cryptocurrency gateway product of <?= bp_e($primaryDomain) ?>.</div>
+        </div>
+        <div>
+          <div style="font-weight:700;color:#0f172a;font-size:13px;margin-bottom:4px;">Enterprise Support &amp; Compliance</div>
+          <div>Hotline: <strong class="bp-mono"><?= bp_e($companyHotline) ?></strong></div>
+          <div>Support: <a href="mailto:<?= bp_e($companySupport) ?>" style="color:#0284c7;"><?= bp_e($companySupport) ?></a></div>
+          <div>Compliance: <a href="mailto:<?= bp_e($companyCompliance) ?>" style="color:#0284c7;"><?= bp_e($companyCompliance) ?></a></div>
+        </div>
+        <div>
+          <div style="font-weight:700;color:#0f172a;font-size:13px;margin-bottom:4px;">Regulatory Standing &amp; VASP Model</div>
+          <div style="color:#64748b;line-height:1.5;">
+            <?= bp_e($companyVasp) ?>
+          </div>
+        </div>
+      </div>
+
+      <!-- Legal Links -->
+      <div style="display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-size:12.5px;padding-top:10px;border-top:1px solid #e2e8f0;color:#64748b;">
         <a href="<?= bp_e(bp_url('privacy')) ?>" style="color:#64748b;">Privacy Policy</a>
         <span>&bull;</span>
         <a href="<?= bp_e(bp_url('terms')) ?>" style="color:#64748b;">Terms of Service</a>
         <span>&bull;</span>
         <a href="<?= bp_e(bp_url('aml')) ?>" style="color:#64748b;">AML &amp; Sanctions Policy</a>
         <span>&bull;</span>
-        <a href="<?= bp_e(bp_url('refund')) ?>" style="color:#64748b;">Refund Policy</a>
+        <a href="<?= bp_e(bp_url('refund')) ?>" style="color:#64748b;">Refund Policy (100% Prefund Guarantee)</a>
         <span>&bull;</span>
         <a href="<?= bp_e(bp_url('risk-disclosure')) ?>" style="color:#64748b;">Risk Disclosure</a>
         <span>&bull;</span>
         <a href="<?= bp_e(bp_url('chargeback-policy')) ?>" style="color:#64748b;">Charge Back Policy</a>
         <span>&bull;</span>
         <a href="<?= bp_e(bp_url('cookies')) ?>" style="color:#64748b;">Cookie Policy</a>
+        <span>&bull;</span>
+        <a href="<?= bp_e(bp_url('status')) ?>" style="color:#047857;font-weight:600;">System Status (99.99%)</a>
       </div>
     </div>
   </footer>

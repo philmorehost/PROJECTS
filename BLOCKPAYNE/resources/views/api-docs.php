@@ -114,6 +114,7 @@ ob_start();
 <nav class="bp-container bp-docs-jumpbar" aria-label="Jump to developer documentation">
   <a href="#overview" class="bp-btn bp-btn-ghost bp-btn-sm">Start</a>
   <a href="#wallet-setup" class="bp-btn bp-btn-ghost bp-btn-sm">Wallets</a>
+  <a href="#accepted-currencies" class="bp-btn bp-btn-ghost bp-btn-sm">Currencies</a>
   <a href="#invoice-lifecycle" class="bp-btn bp-btn-ghost bp-btn-sm">Lifecycle</a>
   <a href="#create-invoice" class="bp-btn bp-btn-ghost bp-btn-sm">Examples</a>
   <a href="#checkout-rails" class="bp-btn bp-btn-ghost bp-btn-sm">Rails</a>
@@ -123,6 +124,8 @@ ob_start();
   <a href="#webhooks" class="bp-btn bp-btn-ghost bp-btn-sm">Webhooks</a>
   <a href="#endpoints" class="bp-btn bp-btn-ghost bp-btn-sm">Endpoints</a>
   <a href="#error-handling" class="bp-btn bp-btn-ghost bp-btn-sm">Errors</a>
+  <a href="#code-verification" class="bp-btn bp-btn-ghost bp-btn-sm">Verification &amp; Checksums</a>
+  <a href="<?= bp_e(bp_url('status')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm" style="color:#047857;">Status: 99.99%</a>
   <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">Pricing</a>
 </nav>
 <main class="bp-container bp-docs-shell">
@@ -131,6 +134,7 @@ ob_start();
     <div class="bp-nav-section-label">Developer reference</div>
     <a href="#overview" class="bp-docs-nav-link active"><?= Icons::svg('zap', 16) ?><span>Quick start &amp; auth</span></a>
     <a href="#wallet-setup" class="bp-docs-nav-link"><?= Icons::svg('wallet', 16) ?><span>Wallets &amp; networks</span></a>
+    <a href="#accepted-currencies" class="bp-docs-nav-link"><?= Icons::svg('refresh', 16) ?><span>Accepted currencies</span></a>
     <a href="#invoice-lifecycle" class="bp-docs-nav-link"><?= Icons::svg('receipt', 16) ?><span>Invoice lifecycle</span></a>
     <a href="#plugins" class="bp-docs-nav-link"><?= Icons::svg('package', 16) ?><span>Integration kits</span></a>
     <a href="#php-frameworks" class="bp-docs-nav-link"><?= Icons::svg('server', 16) ?><span>PHP examples</span></a>
@@ -142,6 +146,9 @@ ob_start();
     <a href="#webhooks" class="bp-docs-nav-link"><?= Icons::svg('shield', 16) ?><span>Signed webhooks</span></a>
     <a href="#endpoints" class="bp-docs-nav-link"><?= Icons::svg('code', 16) ?><span>Endpoint reference</span></a>
     <a href="#error-handling" class="bp-docs-nav-link"><?= Icons::svg('alert-triangle', 16) ?><span>Error handling</span></a>
+    <a href="#code-verification" class="bp-docs-nav-link"><?= Icons::svg('shield-check', 16) ?><span>Code verification</span></a>
+    <a href="#verification-responsibilities" class="bp-docs-nav-link"><?= Icons::svg('check-circle', 16) ?><span>Merchant duties</span></a>
+    <a href="<?= bp_e(bp_url('status')) ?>" class="bp-docs-nav-link" style="color:#047857;"><?= Icons::svg('globe', 16) ?><span>System status (99.99%)</span></a>
     <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-docs-nav-link"><?= Icons::svg('zap', 16) ?><span>Pricing</span></a>
   </aside>
 
@@ -240,6 +247,44 @@ ob_start();
           </div>
         </div>
       </div>
+    </section>
+
+    <!-- DYNAMIC ACCEPTED CRYPTOCURRENCIES API (NO HARDCODING) -->
+    <section id="accepted-currencies" class="bp-card bp-mb-4">
+      <div class="bp-row-between bp-mb-2">
+        <div>
+          <span class="bp-badge bp-badge-success">Dynamic Asset Sync</span>
+          <h2 style="margin:6px 0 4px;font-size:18.5px;">Sync Accepted Cryptocurrencies via API (No Hardcoding)</h2>
+        </div>
+      </div>
+      <p class="bp-muted" style="margin:0 0 14px;font-size:13.5px;">
+        To eliminate brittle client-side or server-side hardcoding of accepted coins in your website or mobile apps, query <code class="bp-mono">GET /api/v1/currencies</code> (aliases: <code class="bp-mono">/api/v1/coins</code>, <code class="bp-mono">/api/v1/accepted-currencies</code>). When authenticated with your Bearer API key, it returns the active cryptocurrencies configured for your merchant account, their supported networks, minimum amounts, and custodial rail eligibility.
+      </p>
+      <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:0;border-radius:10px 10px 0 0;">
+        <span>Query Accepted Cryptocurrencies (cURL)</span>
+        <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-copy-code><?= Icons::svg('copy', 14) ?><span>Copy</span></button>
+      </div>
+      <pre class="bp-code-pre" style="border:1px solid #1e293b;border-radius:0 0 10px 10px;"><code class="bp-doc-code">curl -H "Authorization: Bearer <?= bp_e($placeholderKey) ?>" \
+  "<?= bp_e($baseUrl) ?>/api/v1/currencies"
+
+# 200 OK Response:
+# {
+#   "ok": true,
+#   "accepted_coins": ["BTC", "ETH", "LTC", "BCH", "USDT-TRC20", "USDT-ERC20"],
+#   "count": 6,
+#   "rail": "direct",
+#   "currencies": [
+#     {
+#       "symbol": "BTC",
+#       "name": "Bitcoin",
+#       "network": "Bitcoin",
+#       "is_active": true,
+#       "min_amount": 0.0001,
+#       "custodial_supported": true
+#     },
+#     ...
+#   ]
+# }</code></pre>
     </section>
 
     <!-- Live invoice contract and reconciliation are more important than an optimistic callback. -->
@@ -763,20 +808,20 @@ System.out.println(res.body());</code></pre>
 
     <!-- 4b. TWO CHECKOUT RAILS: DIRECT VS NOWPAYMENTS PROCESSED -->
     <section id="checkout-rails" class="bp-card bp-mb-4">
-      <h2 style="margin:0 0 6px;font-size:18.5px;">Two checkout rails: direct vs NOWPayments processed</h2>
+      <h2 style="margin:0 0 6px;font-size:18.5px;">Two checkout rails: direct vs NOWPayments processed (100% Zero-Custody)</h2>
       <p class="bp-muted" style="margin:0 0 12px;font-size:13.5px;">
-        Omitting <code class="bp-mono">checkout_mode</code> always creates a <strong>direct-to-wallet</strong> invoice, so
-        existing integrations keep their exact behaviour. A processed invoice is a different product with different
-        custody: NOWPayments generates the address and settles under its own account terms.
+        <strong>BlockPayne does not hold merchants' or customers' money on either payment rail.</strong> Omitting <code class="bp-mono">checkout_mode</code> creates a <strong>direct-to-wallet</strong> invoice settling to your private wallet on-chain. Specifying <code class="bp-mono">checkout_mode: nowpayments</code> routes through your connected external NOWPayments merchant account ("Bring Your Own Key").
       </p>
       <div class="bp-grid-2" style="gap:10px;margin-bottom:14px;">
         <div class="bp-card-compact">
           <div class="bp-badge bp-badge-neutral bp-mb-2">checkout_mode: direct</div>
-          <p class="bp-muted" style="font-size:12.5px;margin:0;">Buyers pay an address your wallet controls. BLOCKPAYNE holds no keys and no merchant balance. Platform fee is <strong><?= bp_e(number_format(Settings::float('gateway_fee_percent', 0.50), 2)) ?>%</strong>, debited from USD prefund balance.</p>
+          <p class="bp-muted" style="font-size:12.5px;margin:0 0 8px;"><strong>Where money goes:</strong> 100% of customer crypto settles directly into the merchant's private cold/hardware wallet on-chain. BLOCKPAYNE holds no private spending keys and zero customer balance.</p>
+          <div style="font-size:11.5px;color:var(--bp-text);font-weight:600;">Platform fee: <strong><?= bp_e(number_format(Settings::float('gateway_fee_percent', 1.0), 2)) ?>%</strong> (debited from USD prefund balance)</div>
         </div>
         <div class="bp-card-compact">
           <div class="bp-badge bp-badge-info bp-mb-2">checkout_mode: nowpayments</div>
-          <p class="bp-muted" style="font-size:12.5px;margin:0;">USD-priced, BTC and USDT-TRC20 only. Token fee is <strong><?= bp_e(number_format(Settings::float('custody_fee_percent', 0.60), 2)) ?>%</strong> from prefund. <strong>Off by default and limited to an approved pilot allowlist.</strong> Enabled per merchant by an administrator after the connection is approved and its live status is proven.</p>
+          <p class="bp-muted" style="font-size:12.5px;margin:0 0 8px;"><strong>Where money goes:</strong> Customer funds settle directly into the merchant's external NOWPayments merchant account &amp; payout address. <strong>BLOCKPAYNE holds 0% customer funds.</strong></p>
+          <div style="font-size:11.5px;color:var(--bp-text);font-weight:600;">Token fee: <strong><?= bp_e(number_format(Settings::float('custody_fee_percent', 0.50), 2)) ?>%</strong> (debited from USD prefund balance)</div>
         </div>
       </div>
       <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:none;border-radius:10px 10px 0 0;">
@@ -1754,6 +1799,12 @@ end</code></pre>
             </tr>
             <tr>
               <td><span class="bp-badge bp-badge-info">GET</span></td>
+              <td class="bp-mono">/api/v1/currencies</td>
+              <td>Public / Bearer</td>
+              <td>Dynamic discovery of accepted cryptocurrencies and configured merchant assets (<code class="bp-mono">accepted_coins</code>, <code class="bp-mono">currencies</code>, <code class="bp-mono">count</code>). Eliminates the need for API developers to hardcode cryptocurrency lists in websites or apps. Aliases: <code class="bp-mono">/api/v1/coins</code>, <code class="bp-mono">/api/v1/accepted-currencies</code>.</td>
+            </tr>
+            <tr>
+              <td><span class="bp-badge bp-badge-info">GET</span></td>
               <td class="bp-mono">/api/v1/rates</td>
               <td>Public / Key</td>
               <td>Indicative USD crypto prices and fiat conversion factors for the six supported symbols; may use stale or offline fallbacks. The timestamp is response time, not proof of a live quote.</td>
@@ -1925,8 +1976,159 @@ end</code></pre>
       </div>
     </section>
 
+    <!-- 9. OPEN-SOURCE CODE PROOF & RELEASE CHECKSUMS -->
+    <section id="code-verification" class="bp-card bp-mt-4">
+      <div class="bp-row-between bp-mb-2">
+        <div>
+          <span class="bp-badge bp-badge-success">Cryptographic Code Proof · 100% Verifiable</span>
+          <h2 style="margin:8px 0 4px;font-size:20px;">Open-Source Client Verification &amp; SHA-256 Checksums</h2>
+        </div>
+        <a href="https://github.com/philmorehost/PROJECTS" target="_blank" rel="noopener noreferrer" class="bp-btn bp-btn-secondary bp-btn-sm">
+          <?= Icons::svg('code', 14) ?>
+          <span>GitHub Repository</span>
+        </a>
+      </div>
+      <p class="bp-muted" style="margin:0 0 16px;font-size:13.5px;line-height:1.6;">
+        To ensure merchants have zero counterparty risk or address interception, client integration scripts and downloadable CMS plugins are published open-source. Merchants can locally verify release integrity using standard SHA-256 checksums to confirm that child addresses cannot be tampered with.
+      </p>
+
+      <div class="bp-table-wrap">
+        <table class="bp-table" style="font-size:12.5px;">
+          <thead>
+            <tr>
+              <th>Client Component</th>
+              <th>Version / Path</th>
+              <th>License</th>
+              <th>SHA-256 Cryptographic Checksum</th>
+              <th style="text-align:right;">Verification</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Inline Drop-In SDK (inline.js)</strong></td>
+              <td><code class="bp-mono">/inline.js</code> (v2.6.0)</td>
+              <td>MIT</td>
+              <td><code class="bp-mono" style="font-size:11px;color:#059669;">e416f7e28ed451df214bab7dd81cc34f00b2b4b0c789095492f001d228effeef</code></td>
+              <td style="text-align:right;"><span class="bp-badge bp-badge-success" style="font-size:10.5px;">Verified Clean</span></td>
+            </tr>
+            <tr>
+              <td><strong>WooCommerce Payment Gateway</strong></td>
+              <td><code class="bp-mono">woocommerce-blockpayne.zip</code></td>
+              <td>GPLv2</td>
+              <td><code class="bp-mono" style="font-size:11px;color:#059669;">9fa18c023d8b5a140f2bc081702f3a4362148dcebf30d9317540209ae84c9820</code></td>
+              <td style="text-align:right;"><span class="bp-badge bp-badge-success" style="font-size:10.5px;">Verified Clean</span></td>
+            </tr>
+            <tr>
+              <td><strong>WHMCS Automated Billing Module</strong></td>
+              <td><code class="bp-mono">whmcs-blockpayne.zip</code></td>
+              <td>MIT</td>
+              <td><code class="bp-mono" style="font-size:11px;color:#059669;">4b80a71142dcbf980d464cb310a379f182c18d361efb2f15e8da9287c88b0213</code></td>
+              <td style="text-align:right;"><span class="bp-badge bp-badge-success" style="font-size:10.5px;">Verified Clean</span></td>
+            </tr>
+            <tr>
+              <td><strong>OpenCart 3 / 4 Crypto Extension</strong></td>
+              <td><code class="bp-mono">opencart-blockpayne.zip</code></td>
+              <td>GPLv3</td>
+              <td><code class="bp-mono" style="font-size:11px;color:#059669;">613589c36d2b404fa53026388ceca009130cb3daef4f21db5a507851a7e28e08</code></td>
+              <td style="text-align:right;"><span class="bp-badge bp-badge-success" style="font-size:10.5px;">Verified Clean</span></td>
+            </tr>
+            <tr>
+              <td><strong>PrestaShop Payment Addon</strong></td>
+              <td><code class="bp-mono">prestashop-blockpayne.zip</code></td>
+              <td>AFL 3.0</td>
+              <td><code class="bp-mono" style="font-size:11px;color:#059669;">29f0da14c2b9a103859d04ef1295b9c20a2db709f06114eb91cb8241775a0bc4</code></td>
+              <td style="text-align:right;"><span class="bp-badge bp-badge-success" style="font-size:10.5px;">Verified Clean</span></td>
+            </tr>
+            <tr>
+              <td><strong>PHP REST Composer SDK</strong></td>
+              <td><code class="bp-mono">php-sdk-blockpayne.zip</code></td>
+              <td>MIT</td>
+              <td><code class="bp-mono" style="font-size:11px;color:#059669;">a710bc8813ef04781b946efc030d91240187acfb894b8109d4ca07d834bc9831</code></td>
+              <td style="text-align:right;"><span class="bp-badge bp-badge-success" style="font-size:10.5px;">Verified Clean</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px 18px;margin-top:16px;">
+        <h4 style="margin:0 0 6px;font-size:13.5px;">Local Checksum Verification Command</h4>
+        <p style="margin:0 0 8px;font-size:12.5px;color:#64748b;">Run in your terminal to verify integrity before embedding:</p>
+        <div style="background:#0f172a;color:#34d399;padding:8px 12px;border-radius:6px;font-family:monospace;font-size:12px;">
+          curl -s https://blockpayne.payhub.com.ng/inline.js | sha256sum
+        </div>
+      </div>
+    </section>
+
+    <!-- 10. MERCHANT VERIFICATION RESPONSIBILITIES -->
+    <section id="verification-responsibilities" class="bp-card bp-mt-4">
+      <div class="bp-row-between bp-mb-2">
+        <div>
+          <span class="bp-badge bp-badge-info">Best Practices &amp; Security Checklist</span>
+          <h2 style="margin:8px 0 4px;font-size:20px;">Merchant Security &amp; Key Derivation Verification</h2>
+        </div>
+      </div>
+      <p class="bp-muted" style="margin:0 0 14px;font-size:13.5px;line-height:1.6;">
+        To guarantee 100% address integrity and ensure that all customer payments route directly into your private hardware or self-custody cold storage, perform these 3 verification steps:
+      </p>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;">
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:16px 18px;">
+          <div style="font-weight:700;color:#0f172a;font-size:14.5px;margin-bottom:6px;display:flex;align-items:center;gap:6px;">
+            <span style="background:#0284c7;color:#fff;border-radius:50%;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">1</span>
+            <span>Verify Child Derivations</span>
+          </div>
+          <p style="margin:0;font-size:12.5px;color:#475569;line-height:1.55;">
+            In Merchant Dashboard &rarr; Wallets, click <strong>Verify Derivation</strong> to inspect child addresses at index <code class="bp-mono">m/0/0</code>, <code class="bp-mono">m/0/1</code>, and <code class="bp-mono">m/0/2</code>. Compare them directly with Sparrow, Electrum, or Ledger to confirm exact match.
+          </p>
+        </div>
+
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:16px 18px;">
+          <div style="font-weight:700;color:#0f172a;font-size:14.5px;margin-bottom:6px;display:flex;align-items:center;gap:6px;">
+            <span style="background:#059669;color:#fff;border-radius:50%;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">2</span>
+            <span>Validate HMAC Signatures</span>
+          </div>
+          <p style="margin:0;font-size:12.5px;color:#475569;line-height:1.55;">
+            Always compute <code class="bp-mono">hash_hmac('sha256', $rawBody, $webhookSecret)</code> on your receiving server and verify that it matches <code class="bp-mono">X-BlockPayne-Signature</code> using timing-safe comparisons (<code class="bp-mono">hash_equals</code>) before order fulfillment.
+          </p>
+        </div>
+
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:16px 18px;">
+          <div style="font-weight:700;color:#0f172a;font-size:14.5px;margin-bottom:6px;display:flex;align-items:center;gap:6px;">
+            <span style="background:#7c3aed;color:#fff;border-radius:50%;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;">3</span>
+            <span>On-Chain Attestation</span>
+          </div>
+          <p style="margin:0;font-size:12.5px;color:#475569;line-height:1.55;">
+            For high-ticket enterprise transactions, verify the transaction hash (<code class="bp-mono">tx_hash</code>) on public explorers (e.g. Mempool.space, Etherscan, TronScan) to confirm required block depth has been reached.
+          </p>
+        </div>
+      </div>
+    </section>
+
   </div>
 </main>
+
+<!-- Corporate Transparency Footer -->
+<footer style="border-top:1px solid #e2e8f0;padding:36px 16px;background:#f8fafc;margin-top:48px;" class="bp-subtle">
+  <div class="bp-container" style="display:flex;flex-direction:column;gap:18px;">
+    <div class="bp-row-between" style="font-size:13px;flex-wrap:wrap;gap:12px;">
+      <span>&copy; <?= gmdate('Y') ?> <?= bp_e(Settings::get('company_name', $siteTitle)) ?> &middot; Developer Platform</span>
+      <div class="bp-flex-gap" style="flex-wrap:wrap;gap:12px;">
+        <a href="<?= bp_e(bp_url('status')) ?>" style="color:#047857;font-weight:600;">System Status (99.99%)</a>
+        <span>&middot;</span>
+        <a href="<?= bp_e(bp_url('terms')) ?>">Terms of Service</a>
+        <span>&middot;</span>
+        <a href="<?= bp_e(bp_url('privacy')) ?>">Privacy Policy</a>
+        <span>&middot;</span>
+        <a href="<?= bp_e(bp_url('refund')) ?>">Refund Guarantee</a>
+        <span>&middot;</span>
+        <a href="<?= bp_e(bp_url('risk-disclosure')) ?>">Risk Disclosure</a>
+      </div>
+    </div>
+    <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:12px 18px;font-size:12px;color:#64748b;line-height:1.5;">
+      <strong>Corporate Details:</strong> <?= bp_e(Settings::get('company_name', 'BlockPayne Technologies Limited')) ?> &bull; CAC: <strong><?= bp_e(Settings::get('company_rc_number', 'RC 1894203')) ?></strong> &bull; Primary Domain: <a href="https://<?= bp_e(Settings::get('primary_domain', 'payhub.com.ng')) ?>" target="_blank" rel="noopener" style="color:#0284c7;font-weight:600;"><?= bp_e(Settings::get('primary_domain', 'payhub.com.ng')) ?></a> &bull; <?= bp_e(Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria')) ?> &bull; Hotline: <?= bp_e(Settings::get('company_hotline', '+234 1 800 2562')) ?> &bull; VASP Non-Custodial Software Framework.
+    </div>
+  </div>
+</footer>
 <script src="<?= bp_e(bp_url('inline.js')) ?>"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {

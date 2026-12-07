@@ -84,7 +84,7 @@ $stepupSetupUrl = (($user['role'] ?? '') === 'admin')
                     </label>
                     <button type="button" id="phSendEmailOtpBtn"
                             class="text-[11px] font-bold text-indigo-600 hover:text-indigo-700 underline">
-                        Send Email OTP
+                        Resend Email OTP
                     </button>
                 </div>
                 <input type="text" id="phStepupCodeInput" inputmode="numeric" maxlength="6" pattern="\d{6}" autocomplete="one-time-code"
@@ -92,9 +92,9 @@ $stepupSetupUrl = (($user['role'] ?? '') === 'admin')
                        class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-center font-mono text-xl tracking-[0.35em] font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500">
                 <p class="mt-1.5 text-[11px] text-slate-500">
                     <?php if ($stepupHasTotp): ?>
-                        Enter the 6-digit code from your <strong>Google Authenticator</strong> app, or click <strong>Send Email OTP</strong>.
+                        A 6-digit verification code has been sent to your email. You may enter that code or your <strong>Google Authenticator</strong> code.
                     <?php else: ?>
-                        Click <strong>Send Email OTP</strong> to receive a 6-digit verification code at <strong><?php echo htmlspecialchars(mask_email_address($stepupEffectiveEmail), ENT_QUOTES, 'UTF-8'); ?></strong>.
+                        A 6-digit verification code has been sent right away to <strong><?php echo htmlspecialchars(mask_email_address($stepupEffectiveEmail), ENT_QUOTES, 'UTF-8'); ?></strong>.
                     <?php endif; ?>
                 </p>
             </div>
@@ -140,17 +140,24 @@ $stepupSetupUrl = (($user['role'] ?? '') === 'admin')
 
     var pendingForm = null;
     var pendingSubmitter = null;
+    var maskedEmail = <?php echo json_encode(mask_email_address($stepupEffectiveEmail)); ?>;
 
-    function showModalAlert(msg, isSuccess) {
-        alertBox.textContent = msg;
+    function showModalAlert(msg, isSuccess, isHtml) {
+        if (isHtml) {
+            alertBox.innerHTML = msg;
+        } else {
+            alertBox.textContent = msg;
+        }
         alertBox.className = isSuccess
-            ? 'p-3 rounded-xl text-xs font-bold bg-emerald-50 border border-emerald-200 text-emerald-700'
-            : 'p-3 rounded-xl text-xs font-bold bg-rose-50 border border-rose-200 text-rose-700';
+            ? 'p-3.5 rounded-xl text-xs font-semibold bg-emerald-50 border border-emerald-200 text-emerald-800 shadow-sm'
+            : 'p-3.5 rounded-xl text-xs font-semibold bg-rose-50 border border-rose-200 text-rose-700 shadow-sm';
     }
 
     function closeModal() {
         modal.classList.add('hidden');
         modal.classList.remove('flex');
+        alertBox.className = 'hidden';
+        alertBox.innerHTML = '';
         pendingForm = null;
         pendingSubmitter = null;
     }
@@ -186,6 +193,49 @@ $stepupSetupUrl = (($user['role'] ?? '') === 'admin')
         return true;
     }
 
+    async function triggerSendOtp(silent) {
+        if (!silent && sendOtpBtn) {
+            sendOtpBtn.disabled = true;
+            sendOtpBtn.textContent = 'Sending...';
+        }
+        try {
+            var body = new URLSearchParams();
+            body.set('csrf_token', csrfToken);
+            var resp = await fetch(otpEndpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: body.toString()
+            });
+            var data = await resp.json();
+            if (data && data.status) {
+                var emailNotice = data.message || ('Verification code sent to ' + maskedEmail + '.');
+                showModalAlert(
+                    '<div class="flex items-start gap-2.5">' +
+                    '<svg class="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>' +
+                    '<div><span class="block font-bold text-emerald-900">Please check your email</span>' +
+                    '<span class="block font-normal text-[11px] text-emerald-800 mt-0.5">' + emailNotice + '</span></div>' +
+                    '</div>',
+                    true,
+                    true
+                );
+                if (!silent) {
+                    codeInput.focus();
+                }
+            } else if (!silent) {
+                showModalAlert((data && data.message) || 'Unable to send verification email.', false, false);
+            }
+        } catch (err) {
+            if (!silent) {
+                showModalAlert('Network error while requesting Email OTP.', false, false);
+            }
+        } finally {
+            if (sendOtpBtn) {
+                sendOtpBtn.disabled = false;
+                sendOtpBtn.textContent = 'Resend Email OTP';
+            }
+        }
+    }
+
     window.__phStepupActiveHandler = function (e) {
         if (!document.documentElement.contains(modal)) {
             return;
@@ -201,7 +251,6 @@ $stepupSetupUrl = (($user['role'] ?? '') === 'admin')
 
         pendingForm = form;
         pendingSubmitter = submitter;
-        alertBox.className = 'hidden';
 
         // Pre-fill if form already had one of the fields typed
         var existingPin = form.querySelector('input[name="security_pin"]');
@@ -209,8 +258,23 @@ $stepupSetupUrl = (($user['role'] ?? '') === 'admin')
         pinInput.value = existingPin && existingPin.value ? existingPin.value.trim() : '';
         codeInput.value = existingCode && existingCode.value ? existingCode.value.trim() : '';
 
+        // Immediately notify the client on the modal box that an OTP has been sent right away
+        showModalAlert(
+            '<div class="flex items-start gap-2.5">' +
+            '<svg class="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>' +
+            '<div><span class="block font-bold text-emerald-900">Please check your email</span>' +
+            '<span class="block font-normal text-[11px] text-emerald-800 mt-0.5">An OTP verification code was sent right away to <strong>' + maskedEmail + '</strong>. Please check your inbox or spam folder.</span></div>' +
+            '</div>',
+            true,
+            true
+        );
+
         modal.classList.remove('hidden');
         modal.classList.add('flex');
+
+        // Send OTP right away when launching the modal
+        triggerSendOtp(true);
+
         setTimeout(function () {
             (pinInput.value ? codeInput : pinInput).focus();
         }, 40);
@@ -225,29 +289,8 @@ $stepupSetupUrl = (($user['role'] ?? '') === 'admin')
         }, true);
     }
 
-    sendOtpBtn.addEventListener('click', async function () {
-        sendOtpBtn.disabled = true;
-        var origText = sendOtpBtn.textContent;
-        sendOtpBtn.textContent = 'Sending...';
-        try {
-            var body = new URLSearchParams();
-            body.set('csrf_token', csrfToken);
-            var resp = await fetch(otpEndpoint, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: body.toString()
-            });
-            var data = await resp.json();
-            showModalAlert(data.message || 'Verification response received.', !!data.status);
-            if (data.status) {
-                codeInput.focus();
-            }
-        } catch (err) {
-            showModalAlert('Network error while requesting Email OTP.', false);
-        } finally {
-            sendOtpBtn.disabled = false;
-            sendOtpBtn.textContent = origText;
-        }
+    sendOtpBtn.addEventListener('click', function () {
+        triggerSendOtp(false);
     });
 
     function submitVerifiedForm() {

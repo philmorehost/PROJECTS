@@ -123,11 +123,19 @@ final class AccountSecurity
         if (!self::emailVerified($user)) {
             return false;
         }
+        // Sub-accounts always require approved KYC/KYB before live payment processing
+        if (!empty($user['parent_user_id'])) {
+            return KycService::status((int) $user['id']) === 'approved';
+        }
         return !Settings::bool('kyc_enabled') || KycService::status((int) $user['id']) === 'approved';
     }
 
     public static function needsOnboarding(array $user): bool
     {
+        // Sub-accounts require onboarding compliance whenever their KYC/KYB is not yet approved
+        if (!empty($user['parent_user_id'])) {
+            return KycService::status((int) $user['id']) !== 'approved';
+        }
         return !self::gatewayReady($user);
     }
 
@@ -286,7 +294,7 @@ final class AccountSecurity
             $_SESSION['bp_enroll_mail_uid'] = $id;
             $_SESSION['bp_enroll_mail_from'] = $fromOverride;
         }
-        return ['ok' => true];
+        return ['ok' => true, 'email' => $email];
     }
 
     private static function consumeEmailCode(int $userId, string $purpose, string $code): bool

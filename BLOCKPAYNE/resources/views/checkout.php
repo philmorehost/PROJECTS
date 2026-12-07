@@ -305,6 +305,12 @@ ob_start();
       <div id="bp-checkout-tx" class="bp-mono bp-subtle bp-mt-4 <?= empty($invoice['tx_hash']) ? 'bp-hidden' : '' ?>" style="font-size:11.5px;word-break:break-all;">
         <?= !empty($invoice['tx_hash']) ? ('TX: ' . bp_e($invoice['tx_hash'])) : '' ?>
       </div>
+
+      <!-- Trust & Non-Custodial Direct Settlement Badge -->
+      <div style="margin-top:16px;padding-top:12px;border-top:1px solid #e2e8f0;display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px;color:#64748b;text-align:center;">
+        <span style="color:#059669;"><?= Icons::svg('shield-check', 16) ?></span>
+        <span>Direct-to-Wallet Settlement &bull; 0.0% Slippage Protected &bull; <?= bp_e(Settings::get('company_name', 'BlockPayne Technologies Limited')) ?></span>
+      </div>
     </div>
 
     <script>

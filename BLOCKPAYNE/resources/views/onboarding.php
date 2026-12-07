@@ -94,10 +94,48 @@ ob_start();
   <?php endif; ?>
 
   <?php if ($securityConfigured && !$changeSecurity && $kycRequired): ?>
+  <?php if (!empty($user['parent_user_id']) && !empty($masterKyc['status']) && $masterKyc['status'] === 'approved' && $kycStatus !== 'approved'): ?>
+    <div class="bp-card bp-mb-4" style="background:linear-gradient(135deg, rgba(16,185,129,0.08), rgba(59,130,246,0.08));border:1px solid rgba(16,185,129,0.35);">
+      <div style="display:flex;align-items:flex-start;gap:14px;">
+        <div style="width:38px;height:38px;border-radius:50%;background:rgba(16,185,129,0.18);display:flex;align-items:center;justify-content:center;color:#10b981;flex-shrink:0;">
+          <?= Icons::svg('check', 20) ?>
+        </div>
+        <div style="flex:1;">
+          <h2 style="font-size:16px;margin:0 0 6px;color:var(--bp-text);">Fast-Track Verification with Primary Master Account</h2>
+          <p class="bp-muted" style="font-size:13px;margin:0 0 14px;line-height:1.5;">
+            Your Primary Master Account has verified identity and business compliance credentials on file. You can inherit and instantly approve this sub-company without waiting for manual document review, or submit separate documents below.
+          </p>
+          <form method="post" action="<?= bp_e(bp_url('onboarding')) ?>" style="margin:0;">
+            <input type="hidden" name="_token" value="<?= bp_e(Security::csrfToken()) ?>">
+            <input type="hidden" name="onboarding_action" value="verify_with_primary">
+            <button type="submit" class="bp-btn bp-btn-primary" style="display:inline-flex;align-items:center;gap:7px;">
+              <?= Icons::svg('shield', 15) ?><span>Verify Instantly with Master Account KYC</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  <?php endif; ?>
   <div class="bp-card">
-    <h2 style="font-size:18px;margin:0 0 6px;">2. <?= $kycStatus === 'approved' ? 'Identity approved' : 'Identity verification' ?> (KYC/KYB)</h2>
+    <h2 style="font-size:18px;margin:0 0 6px;"><?= !empty($user['parent_user_id']) ? 'Submit Separate Company Verification (KYC/KYB)' : ('2. ' . ($kycStatus === 'approved' ? 'Identity approved' : 'Identity verification') . ' (KYC/KYB)') ?></h2>
     <?php if ($kycStatus === 'pending'): ?>
-      <div class="bp-card-compact" role="status" style="border-color:#38bdf8;color:#bae6fd;">Your documents are encrypted and awaiting admin review. We will email you the decision. Payment creation stays disabled until approval.</div>
+      <div class="bp-card-compact" role="status" style="border-color:#38bdf8;color:#bae6fd;background:rgba(56,189,248,0.06);padding:20px;border-radius:12px;">
+        <div style="display:flex;align-items:flex-start;gap:14px;">
+          <div style="width:40px;height:40px;border-radius:50%;background:rgba(56,189,248,0.18);display:flex;align-items:center;justify-content:center;color:#38bdf8;flex-shrink:0;">
+            <?= Icons::svg('shield-check', 22) ?>
+          </div>
+          <div>
+            <strong style="color:#f0f9ff;font-size:15px;display:block;margin-bottom:5px;">Identity Verification Submitted &amp; Pending Admin Review</strong>
+            <p style="font-size:13px;line-height:1.6;color:#bae6fd;margin:0 0 10px;">
+              Your documents are safely stored in private encrypted storage outside public web access. For platform security and regulatory compliance, payment gateway operations and live API credentials remain locked until an administrator reviews and approves your application.
+            </p>
+            <div class="bp-subtle" style="font-size:12px;color:#7dd3fc;display:flex;align-items:center;gap:6px;">
+              <span class="bp-pulse-dot" style="width:7px;height:7px;background:#38bdf8;border-radius:50%;display:inline-block;"></span>
+              <span>Our compliance administrators have been notified. You will receive an email as soon as your account is approved.</span>
+            </div>
+          </div>
+        </div>
+      </div>
     <?php else: ?>
       <?php if ($kycStatus === 'rejected'): ?><div class="bp-card-compact bp-mb-4" style="border-color:#ef4444;color:#fca5a5;">Submission needs correction: <?= bp_e((string) ($kycSummary['review_note'] ?? 'Contact an administrator.')) ?></div><?php endif; ?>
       <p class="bp-muted" style="font-size:12.5px;margin:0 0 12px;">Upload your government ID and capture a fresh selfie using this device's camera. Business accounts also need a registration certificate. An admin reviews the documents.</p>

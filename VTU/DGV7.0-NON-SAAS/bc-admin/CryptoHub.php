@@ -164,6 +164,22 @@ if (isset($_POST['activate_blockpayne_provider'])) {
     exit();
 }
 
+// Sync accepted cryptocurrencies dynamically from BlockPayne API
+if (isset($_POST['sync_blockpayne_currencies'])) {
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    $syncCurRes = bc_bp_sync_accepted_currencies($vid);
+    if (!empty($syncCurRes['ok'])) {
+        if (function_exists('bc_sec_audit')) {
+            bc_sec_audit($vid, 'admin', $adminEmail, 'blockpayne_sync_currencies', 'currencies', $syncCurRes['message']);
+        }
+        $_SESSION['product_purchase_response'] = $syncCurRes['message'];
+    } else {
+        $_SESSION['product_purchase_response'] = "Error: " . ($syncCurRes['error'] ?? 'Could not sync accepted cryptocurrencies from BlockPayne.');
+    }
+    header("Location: CryptoHub.php?tab=rates#blockpayneSettings");
+    exit();
+}
+
 // Sync a pending BlockPayne invoice status server-to-server
 if (isset($_POST['sync_bp_order'])) {
     if (function_exists('bc_validate_csrf')) bc_validate_csrf();
@@ -696,10 +712,36 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
             <button type="submit" name="test_blockpayne_connection" value="1" class="btn btn-outline-primary rounded-pill px-3 fw-bold">
                 <i class="bi bi-activity me-1"></i> Test Connection &amp; Check Rails
             </button>
+            <button type="submit" name="sync_blockpayne_currencies" value="1" class="btn btn-outline-info rounded-pill px-3 fw-bold">
+                <i class="bi bi-arrow-repeat me-1"></i> Sync Accepted Cryptocurrencies
+            </button>
             <button type="submit" name="activate_blockpayne_provider" value="1" class="btn btn-outline-success rounded-pill px-3 fw-bold">
                 <i class="bi bi-shield-check me-1"></i> Activate Custodial Rail (NOWPayments)
             </button>
         </div>
+        <?php if (!empty($bpCfg['synced_coins'])): ?>
+        <div class="mt-3 p-3 bg-light rounded-3 border">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <div>
+                    <span class="small fw-bold text-dark"><i class="bi bi-coin text-warning me-1"></i> Accepted Cryptocurrencies (Synced via BlockPayne API)</span>
+                    <span class="badge bg-success bg-opacity-10 text-success rounded-pill ms-1"><?php echo count($bpCfg['synced_coins']); ?> Synced</span>
+                </div>
+                <?php if (!empty($bpCfg['synced_at'])): ?>
+                <small class="text-muted" style="font-size:.72rem;">Last Synced: <?php echo htmlspecialchars((string)$bpCfg['synced_at'], ENT_QUOTES, 'UTF-8'); ?> UTC</small>
+                <?php endif; ?>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <?php foreach ($bpCfg['synced_coins'] as $coinSym): ?>
+                <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill px-3 py-1 font-monospace">
+                    <i class="bi bi-check-circle-fill text-success me-1"></i><?php echo htmlspecialchars((string)$coinSym, ENT_QUOTES, 'UTF-8'); ?>
+                </span>
+                <?php endforeach; ?>
+            </div>
+            <small class="text-muted d-block mt-2" style="font-size:.74rem;">
+                <i class="bi bi-info-circle me-1"></i> Your website and checkout automatically accept these cryptocurrencies dynamically from your BlockPayne merchant account. Developers do not need to hardcode cryptocurrency lists via API.
+            </small>
+        </div>
+        <?php endif; ?>
     </form>
     <?php endif; ?>
 </div>

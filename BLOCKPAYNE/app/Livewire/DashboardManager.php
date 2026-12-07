@@ -50,21 +50,36 @@ final class DashboardManager
         // Merchant wallets
         $wStmt = $pdo->prepare('SELECT * FROM merchant_wallets WHERE user_id = ? ORDER BY id DESC');
         $wStmt->execute([$userId]);
+        $hdWallet = new BitcoinHDWalletService();
         $wallets = [];
         foreach ($wStmt->fetchAll() as $w) {
             $keyStr = (string) $w['xpub_key'];
+            $coin = (string) $w['coin_symbol'];
             $masked = strlen($keyStr) > 22
                 ? substr($keyStr, 0, 12) . '…' . substr($keyStr, -8)
                 : $keyStr;
+
+            $sampleAddresses = [];
+            try {
+                for ($idx = 0; $idx < 3; $idx++) {
+                    $sampleAddresses[] = [
+                        'index'   => $idx,
+                        'path'    => "m/0/{$idx}",
+                        'address' => $hdWallet->deriveAddress($keyStr, $idx, $coin),
+                    ];
+                }
+            } catch (\Throwable) {}
+
             $wallets[] = [
-                'id'              => (int) $w['id'],
-                'coin_symbol'     => (string) $w['coin_symbol'],
-                'wallet_label'    => (string) $w['wallet_label'],
-                'derivation_mode' => (string) $w['derivation_mode'],
-                'xpub_masked'     => $masked,
-                'derived_index'   => (int) $w['derived_index'],
-                'status'          => (string) $w['status'],
-                'created_at'      => (string) $w['created_at'],
+                'id'               => (int) $w['id'],
+                'coin_symbol'      => $coin,
+                'wallet_label'     => (string) $w['wallet_label'],
+                'derivation_mode'  => (string) $w['derivation_mode'],
+                'xpub_masked'      => $masked,
+                'derived_index'    => (int) $w['derived_index'],
+                'sample_addresses' => $sampleAddresses,
+                'status'           => (string) $w['status'],
+                'created_at'       => (string) $w['created_at'],
             ];
         }
 
@@ -182,10 +197,33 @@ final class DashboardManager
             'companies'       => $isAdmin ? ['ok' => true, 'companies' => []] : (new \App\Http\Controllers\CompanyController())->listCompanies($freshUser),
             'pending_deletion'=> (($freshUser['status'] ?? '') === 'pending_deletion'),
             'deletion_requested_at' => (string) ($freshUser['deletion_requested_at'] ?? ''),
+            'oracle_status'   => $node->getOracleStatus(false),
+            'company'         => [
+                'name'             => Settings::get('company_name', 'BlockPayne Technologies Limited'),
+                'rc_number'        => Settings::get('company_rc_number', 'RC 1894203'),
+                'primary_domain'   => Settings::get('primary_domain', 'payhub.com.ng'),
+                'address'          => Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria'),
+                'hotline'          => Settings::get('company_hotline', '+234 1 800 2562'),
+                'support_email'    => Settings::get('company_support_email', 'support@blockpayne.com'),
+                'compliance_email' => Settings::get('company_compliance_email', 'compliance@blockpayne.com'),
+                'vasp_statement'   => Settings::get('company_vasp_statement', 'BlockPayne operates as a non-custodial decentralized payment software provider under Nigerian SEC and CBN Virtual Asset Service Provider (VASP) guidance. Direct-to-Wallet settlement is peer-to-peer and watch-only.'),
+                'custom_domain'    => Settings::get('custom_domain', ''),
+            ],
+            'prefund_guarantee' => [
+                'guarantee_percent' => 100,
+                'min_commitment'    => '$0.00 (Free $2.00 Welcome Credit Included)',
+                'turnaround'        => '1-2 Business Days',
+                'cancellation_fee'  => '$0.00 (Zero Penalty)',
+            ],
         ];
 
         if ($isAdmin) {
             $state['admin'] = $this->buildAdminState($pdo, $freshUser, $includeCountries);
+        }
+
+        if (!empty($_SESSION['bp_impersonator_admin_id'])) {
+            $state['is_impersonating'] = true;
+            $state['impersonator_admin_id'] = (int) $_SESSION['bp_impersonator_admin_id'];
         }
 
         return $state;
@@ -200,6 +238,11 @@ final class DashboardManager
      */
     public function dispatch(array $user, string $action, array $payload): array
     {
+        // Impersonated Super Admin can exit back to admin account at any time
+        if ($action === 'account.exit_impersonate' || $action === 'admin.exit_impersonate') {
+            return self::exitImpersonation();
+        }
+
         if (AccountSecurity::needsOnboarding($user)) {
             return ['ok' => false, 'error' => 'Complete security setup and any required identity review first.', 'redirect' => bp_url('onboarding')];
         }
@@ -211,7 +254,7 @@ final class DashboardManager
 
         // Read-only refresh/preview can run without repeatedly prompting. Every dashboard
         // mutation requires a recent PIN + email OTP or authenticator step-up, checked server-side.
-        if (!in_array($action, ['refresh', 'wallet.preview'], true) && !AccountSecurity::isUnlocked($user)) {
+        if (!in_array($action, ['refresh', 'wallet.preview', 'wallet.verify_derivation'], true) && !AccountSecurity::isUnlocked($user)) {
             return [
                 'ok' => false,
                 'error' => 'Verify your security PIN and ' . (AccountSecurity::method($user) === 'email' ? 'email code' : 'authenticator code') . ' to continue.',
@@ -248,6 +291,9 @@ final class DashboardManager
             'prefund.payhub_init'   => $pf->initializePayhub($user, $payload),
             'prefund.payhub_verify' => $pf->confirmPayhubReference((string) ($payload['reference'] ?? ''), (int) $user['id']),
             'prefund.crypto_create' => $pf->createCryptoTopUp($user, $payload),
+            'prefund.request_refund',
+            'merchant.request_prefund_refund' => $pf->requestRefund($user, $payload),
+            'wallet.verify_derivation'        => $this->verifyWalletDerivation($user, $payload),
             'profile.update'        => $auth->updateProfile($user, $payload),
             'profile.credentials'   => $this->revealCredentials($user),
 
@@ -260,12 +306,18 @@ final class DashboardManager
             'company.create'                => (new \App\Http\Controllers\CompanyController())->createCompany($user, $payload),
             'company.update'                => (new \App\Http\Controllers\CompanyController())->updateCompany($user, $payload),
             'company.switch'                => (new \App\Http\Controllers\CompanyController())->switchCompany($user, (int) ($payload['company_id'] ?? 0)),
+            'company.verify_with_primary'   => (new \App\Http\Controllers\CompanyController())->verifyWithPrimaryKyc($user, (int) ($payload['company_id'] ?? 0)),
+            'company.terminate'             => (new \App\Http\Controllers\CompanyController())->terminateCompany($user, $payload),
 
             // Admin actions
             'admin.credit_merchant' => $pf->adminAdjustBalance($user, $payload),
             'admin.manual_topup_confirm' => $pf->confirmManualCryptoTopUp($user, $payload),
             'admin.manual_invoice_confirm' => $pf->confirmManualInvoice($user, $payload),
             'admin.merchant_status' => $sec->setMerchantStatus($user, $payload),
+            'admin.login_as_merchant',
+            'admin.impersonate_merchant'    => $sec->loginAsMerchant($user, (int) ($payload['user_id'] ?? $payload['merchant_id'] ?? 0)),
+            'admin.update_merchant_details' => $sec->updateMerchantDetails($user, $payload),
+            'admin.reset_merchant_password' => $sec->resetMerchantPassword($user, $payload),
             'admin.country_rule'    => $sec->updateCountryRule($user, $payload),
             'admin.bf_settings'     => $sec->saveBruteForceConfig($user, $payload),
             'admin.ip_rule'         => $sec->manageIpRule($user, $payload),
@@ -273,6 +325,8 @@ final class DashboardManager
             'admin.upload_logo'     => $this->uploadSiteLogo($user, $payload),
             'admin.profile_save'    => $this->saveAdminProfile($user, $payload),
             'admin.kyc_review'      => KycService::review($user, (int) ($payload['user_id'] ?? 0), (string) ($payload['decision'] ?? ''), (string) ($payload['reason'] ?? '')),
+            'admin.kyc_scan_merchant_files',
+            'admin.kyc_scan'        => KycService::scanMerchantFiles($user, (int) ($payload['user_id'] ?? 0)),
             'admin.approve_delete',
             'admin.approve_delete_merchant' => self::approveDeleteMerchant($user, (int) ($payload['merchant_id'] ?? 0)),
             'admin.reject_delete',
@@ -286,14 +340,42 @@ final class DashboardManager
             default                 => ['ok' => false, 'error' => 'Unknown SPA action: ' . $action],
         };
 
-        // Preview action does not mutate DB; return lightweight response directly
-        if ($action === 'wallet.preview') {
+        // Preview or redirect actions return immediately without rebuilding state
+        if ($action === 'wallet.preview' || !empty($result['redirect'])) {
             return $result;
         }
 
         $includeCountries = str_starts_with($action, 'admin.country') || !empty($payload['include_countries']);
         $result['state'] = $this->buildState($user, $includeCountries);
         return $result;
+    }
+
+    /**
+     * Restore original Super Admin session when exiting merchant impersonation.
+     *
+     * @return array<string, mixed>
+     */
+    public static function exitImpersonation(): array
+    {
+        Security::startSession();
+        $adminId = (int) ($_SESSION['bp_impersonator_admin_id'] ?? 0);
+        if ($adminId <= 0) {
+            return ['ok' => false, 'error' => 'No active admin session to restore.'];
+        }
+        $pdo = Database::connection();
+        $adminStmt = $pdo->prepare("SELECT * FROM users WHERE id = ? AND role = 'admin' AND status = 'active' LIMIT 1");
+        $adminStmt->execute([$adminId]);
+        $adminUser = $adminStmt->fetch();
+        if (!is_array($adminUser)) {
+            return ['ok' => false, 'error' => 'Original admin account not found or inactive.'];
+        }
+        $_SESSION['bp_user_id'] = $adminId;
+        unset($_SESSION['bp_impersonator_admin_id'], $_SESSION['bp_active_sub_id']);
+        return [
+            'ok'       => true,
+            'message'  => 'Returned to Super Admin dashboard.',
+            'redirect' => bp_url('dashboard'),
+        ];
     }
 
     /**
@@ -307,6 +389,44 @@ final class DashboardManager
             return ['ok' => false, 'error' => 'No provider connection to revoke.'];
         }
         return ['ok' => true, 'message' => 'Provider connection revoked. Existing invoices keep their original evidence.'];
+    }
+
+    /**
+     * Verify first 3 child addresses derived from an extended public key for cryptographic audit.
+     *
+     * @param array<string, mixed> $user
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    public function verifyWalletDerivation(array $user, array $payload): array
+    {
+        $xpub = trim((string) ($payload['xpub'] ?? $payload['xpub_key'] ?? ''));
+        $coin = strtoupper(trim((string) ($payload['coin_symbol'] ?? 'BTC')));
+        if ($xpub === '') {
+            return ['ok' => false, 'error' => 'Enter a valid extended public key (xPub/zPub).'];
+        }
+        if (!BitcoinHDWalletService::isExtendedPubKey($xpub)) {
+            return ['ok' => false, 'error' => 'Invalid extended public key format. Never enter private xprv keys.'];
+        }
+        $hd = new BitcoinHDWalletService();
+        $addresses = [];
+        try {
+            for ($i = 0; $i < 3; $i++) {
+                $addresses[] = [
+                    'index'   => $i,
+                    'path'    => "m/0/{$i}",
+                    'address' => $hd->deriveAddress($xpub, $i, $coin),
+                ];
+            }
+            return [
+                'ok'        => true,
+                'coin'      => $coin,
+                'addresses' => $addresses,
+                'message'   => "Successfully derived first 3 child addresses for cryptographic verification.",
+            ];
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'error' => 'Derivation error: ' . $e->getMessage()];
+        }
     }
 
     /** @return array<string,mixed> */
@@ -628,6 +748,7 @@ final class DashboardManager
     {
         // Merchants list with balances & invoice counts (excluding Super Administrator accounts)
         $mSql = "SELECT u.id, u.name, u.email, u.role, u.status, u.failed_login_attempts, u.created_at,
+                        u.company_name, u.callback_url, u.exchange_markup_percent, u.enable_login_notifications,
                         COALESCE(mb.balance, 0) AS prefund_balance,
                         (SELECT COUNT(*) FROM invoices i WHERE i.user_id = u.id AND i.status = 'confirmed') AS paid_invoices
                  FROM users u
@@ -637,15 +758,19 @@ final class DashboardManager
         $merchants = [];
         foreach ($pdo->query($mSql)->fetchAll() as $m) {
             $merchants[] = [
-                'id'                    => (int) $m['id'],
-                'name'                  => (string) $m['name'],
-                'email'                 => (string) $m['email'],
-                'role'                  => (string) $m['role'],
-                'status'                => (string) $m['status'],
-                'failed_login_attempts' => (int) $m['failed_login_attempts'],
-                'prefund_balance'       => number_format((float) $m['prefund_balance'], 2, '.', ''),
-                'paid_invoices'         => (int) $m['paid_invoices'],
-                'created_at'            => (string) $m['created_at'],
+                'id'                         => (int) $m['id'],
+                'name'                       => (string) $m['name'],
+                'email'                      => (string) $m['email'],
+                'role'                       => (string) $m['role'],
+                'status'                     => (string) $m['status'],
+                'failed_login_attempts'      => (int) $m['failed_login_attempts'],
+                'company_name'               => (string) ($m['company_name'] ?? ''),
+                'callback_url'               => (string) ($m['callback_url'] ?? ''),
+                'exchange_markup_percent'    => (float) ($m['exchange_markup_percent'] ?? 0.0),
+                'enable_login_notifications' => !empty($m['enable_login_notifications']),
+                'prefund_balance'            => number_format((float) $m['prefund_balance'], 2, '.', ''),
+                'paid_invoices'              => (int) $m['paid_invoices'],
+                'created_at'                 => (string) $m['created_at'],
             ];
         }
 

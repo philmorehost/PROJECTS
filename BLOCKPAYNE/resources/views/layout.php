@@ -43,6 +43,18 @@ $bodyClassAttr = ' class="' . bp_e(implode(' ', array_unique($bodyClasses))) . '
     <link rel="stylesheet" href="<?= bp_e(bp_asset('pricing.css')) ?>">
   <?php endif; ?>
   <style>:root { --bp-accent: <?= bp_e($accent) ?>; }</style>
+
+  <?php
+  // 100% SEO Meta Tags & AI Visibility Schema Script (AEO / GEO / Schema.org)
+  $rawUri = (string) parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+  $basePath = bp_base_path();
+  $currentRoute = trim(substr($rawUri, strlen($basePath)), '/');
+  if (isset($_GET['route'])) {
+      $currentRoute = trim((string) $_GET['route'], '/');
+  }
+  echo \App\Services\AiVisibilityService::renderMetaTags($currentRoute, $fullTitle) . "\n";
+  echo \App\Services\AiVisibilityService::renderJsonLdScript($currentRoute, $fullTitle) . "\n";
+  ?>
 </head>
 <body<?= $bodyClassAttr ?>>
 <?php if (empty($_GET['inline'])): ?>

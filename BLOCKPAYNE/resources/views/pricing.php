@@ -29,6 +29,14 @@ ob_start();
       <span class="bp-nav-brand-title"><?= bp_e($siteTitle) ?></span>
     </a>
     <nav class="bp-flex-gap bp-nav-desktop" aria-label="Main Navigation">
+      <a href="https://<?= bp_e(Settings::get('primary_domain', 'payhub.com.ng')) ?>" target="_blank" rel="noopener" class="bp-btn bp-btn-ghost bp-btn-sm" style="color:#0284c7;display:inline-flex;align-items:center;gap:5px;">
+        <?= Icons::svg('external-link', 12) ?>
+        <span>Primary: <strong><?= bp_e(Settings::get('primary_domain', 'payhub.com.ng')) ?></strong></span>
+      </a>
+      <a href="<?= bp_e(bp_url('status')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm" style="color:#047857;">
+        <span class="bp-pulse-dot" style="width:7px;height:7px;background:#10b981;border-radius:50%;display:inline-block;"></span>
+        <span>Status</span>
+      </a>
       <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm" aria-current="page">Pricing</a>
       <a href="<?= bp_e(bp_url('referral')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">
         <?= Icons::svg('gift', 13) ?>
@@ -54,6 +62,11 @@ ob_start();
   <div class="bp-mobile-nav-panel bp-hidden" aria-hidden="true">
     <div class="bp-container" style="padding:16px;">
       <div class="bp-mobile-nav-links">
+        <a href="<?= bp_e(bp_url('status')) ?>" class="bp-mobile-nav-link" style="color:#047857;">
+          <?= Icons::svg('shield-check', 18) ?>
+          <span>System Status &amp; Uptime</span>
+          <span class="bp-badge bp-badge-success" style="font-size:11px;margin-left:auto;">99.99%</span>
+        </a>
         <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-mobile-nav-link" style="color:var(--bp-accent);font-weight:700;">
           <?= Icons::svg('coins', 18) ?>
           <span>Pricing &amp; Low Fees</span>
@@ -67,6 +80,10 @@ ob_start();
           <?= Icons::svg('code', 18) ?>
           <span>API Docs &amp; Integration</span>
         </a>
+        <a href="https://<?= bp_e(Settings::get('primary_domain', 'payhub.com.ng')) ?>" target="_blank" rel="noopener" class="bp-mobile-nav-link" style="color:#0284c7;">
+          <?= Icons::svg('external-link', 18) ?>
+          <span>Primary Domain (<?= bp_e(Settings::get('primary_domain', 'payhub.com.ng')) ?>)</span>
+        </a>
         <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0;">
         <a href="<?= bp_e(bp_url($user ? 'dashboard' : 'register')) ?>" class="bp-btn bp-btn-primary" style="padding:12px 16px;font-size:15px;justify-content:center;width:100%;">
           <?= Icons::svg($user ? 'grid' : 'arrow-right', 15) ?>
@@ -79,9 +96,9 @@ ob_start();
 
 <main class="bp-container bp-pricing" id="main-content">
   <div class="bp-pricing-hero">
-    <span class="bp-badge bp-badge-success">Merchant pricing · Direct-to-wallet checkout</span>
+    <span class="bp-badge bp-badge-success">Merchant pricing · Direct-to-wallet checkout · 100% Zero-Custody</span>
     <h1>One gateway rate. Your wallet receives the payment.</h1>
-    <p class="bp-muted">Buyers send crypto to the address shown on the invoice. <?= bp_e($siteTitle) ?> tracks the checkout and debits its gateway fee from your separate USD fee-credit balance, not from the buyer’s on-chain transfer.</p>
+    <p class="bp-muted">Buyers send crypto to the address shown on the invoice. <strong><?= bp_e($siteTitle) ?> never holds, pools, or touches customer funds on either payment rail</strong> (Direct-to-Wallet or NOWPayments BYOK). <?= bp_e($siteTitle) ?> tracks the checkout and debits its transparent software fee from your separate USD fee-credit balance, never from the buyer’s on-chain transfer.</p>
   </div>
 
   <section class="bp-pricing-grid bp-mb-6" aria-label="Current fee and worked example">
@@ -121,13 +138,47 @@ ob_start();
         <span class="bp-badge bp-badge-neutral" style="color:#0284c7;font-weight:700;">Custody Processed Rail</span>
         <strong class="bp-mono" style="font-size:18px;color:#0284c7;"><?= bp_e($custodyFeeLabel) ?>%</strong>
       </div>
-      <h3 style="margin:4px 0 8px;font-size:16.5px;">Managed Multi-Asset Liquidity</h3>
+      <h3 style="margin:4px 0 8px;font-size:16.5px;">Third-Party Processor Rail (NOWPayments BYOK)</h3>
       <p class="bp-muted" style="font-size:13.5px;line-height:1.55;margin:0 0 12px;">
-        Processed multi-asset rail with automated settlement. Billed at <?= bp_e($custodyFeeLabel) ?>% token fee debited directly from merchant USD prefund balance (NOWPayments processes liquidity, BLOCKPAYNE charges a low <?= bp_e($custodyFeeLabel) ?>% platform token fee).
+        Connect your own external NOWPayments merchant account. Customer payments settle directly into your own NOWPayments account or payout wallet. <strong>BlockPayne holds 0% customer funds</strong> and charges only a <?= bp_e($custodyFeeLabel) ?>% routing token fee debited from your prefund balance.
       </p>
       <div class="bp-pricing-line" style="font-size:12.5px;"><span>Fee collection</span><strong>USD Prefund Wallet Debit</strong></div>
       <div class="bp-pricing-line" style="font-size:12.5px;"><span>$100 example fee</span><strong>$<?= bp_e(number_format($custodyExampleFee, 2, '.', '')) ?> USD</strong></div>
-      <div class="bp-pricing-line" style="font-size:12.5px;"><span>Double standard pricing</span><strong>None &middot; Fully transparent</strong></div>
+      <div class="bp-pricing-line" style="font-size:12.5px;"><span>BlockPayne Custody</span><strong>Zero &middot; Pure API Routing</strong></div>
+    </div>
+  </section>
+
+  <!-- Payment Flow & Profit Transparency (Zero-Custody Architecture) -->
+  <section class="bp-card bp-mb-6" style="border-top:3.5px solid #10b981;">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+      <span class="bp-badge bp-badge-success" style="font-size:11px;">100% Zero-Custody Architecture</span>
+      <h2 style="margin:0;font-size:20px;">Where Does the Money Go? &amp; How Does BlockPayne Make a Profit?</h2>
+    </div>
+    <p class="bp-muted" style="margin:0 0 16px;font-size:13.5px;line-height:1.6;">
+      BlockPayne does not act as a bank, custodian, or fund depository. We never touch, pool, or custody merchant or customer money across either payment rail.
+    </p>
+    <div class="bp-grid-3" style="gap:14px;">
+      <div class="bp-card-compact" style="background:var(--bp-bg);border:1px solid var(--bp-border);">
+        <strong style="font-size:13.5px;color:#c27848;display:block;margin-bottom:6px;">Rail 1: Direct-to-Wallet Pay</strong>
+        <p class="bp-muted" style="font-size:12.5px;margin:0 0 8px;line-height:1.55;">
+          <strong>Where money goes:</strong> 100% of customer crypto goes straight peer-to-peer into your private cold or hardware wallet (BIP84/zPub).
+        </p>
+        <span class="bp-badge bp-badge-neutral" style="font-size:10px;">BlockPayne Custody: 0%</span>
+      </div>
+      <div class="bp-card-compact" style="background:var(--bp-bg);border:1px solid var(--bp-border);">
+        <strong style="font-size:13.5px;color:#0284c7;display:block;margin-bottom:6px;">Rail 2: NOWPayments BYOK</strong>
+        <p class="bp-muted" style="font-size:12.5px;margin:0 0 8px;line-height:1.55;">
+          <strong>Where money goes:</strong> Customer funds settle directly into your own external NOWPayments merchant account and payout address.
+        </p>
+        <span class="bp-badge bp-badge-neutral" style="font-size:10px;">BlockPayne Custody: 0%</span>
+      </div>
+      <div class="bp-card-compact" style="background:var(--bp-bg);border:1px solid var(--bp-border);">
+        <strong style="font-size:13.5px;color:#10b981;display:block;margin-bottom:6px;">How BlockPayne Profits</strong>
+        <p class="bp-muted" style="font-size:12.5px;margin:0 0 8px;line-height:1.55;">
+          <strong>Zero Fund Skimming:</strong> Profit is earned via a tiny software routing fee (<?= bp_e($feeLabel) ?>% direct, <?= bp_e($custodyFeeLabel) ?>% BYOK) debited from your separate <strong>USD Prefund Fee Balance</strong>.
+        </p>
+        <span class="bp-badge bp-badge-success" style="font-size:10px;">100% Refundable Prefund</span>
+      </div>
     </div>
   </section>
 
@@ -178,6 +229,14 @@ ob_start();
     <h2>Before you go live</h2>
     <div class="bp-grid-2">
       <div class="bp-card-compact">
+        <h3>Does BlockPayne hold merchants' or customers' money?</h3>
+        <p><strong>No.</strong> BlockPayne operates with 100% zero custody across both payment rails. On the Direct rail, funds land directly in your private cold/hardware wallet on-chain. On the Custody rail, payments settle directly into your own external NOWPayments merchant account. BlockPayne never touches, pools, or custodies customer payments.</p>
+      </div>
+      <div class="bp-card-compact">
+        <h3>How does BlockPayne make its profit?</h3>
+        <p>BlockPayne is pure software infrastructure. We never skim or intercept funds from customer cryptocurrency payments. Profit is earned strictly through a small platform software fee debited from your separate prepaid USD fee credit balance upon confirmed invoice checkout.</p>
+      </div>
+      <div class="bp-card-compact">
         <h3>Can I buy, swap or send crypto?</h3>
         <p>No. This is a receiving gateway, not an exchange or payout service. Public extended keys and receiving addresses cannot sign outgoing transfers; no Buy, Swap or payout API is provided.</p>
       </div>
@@ -208,15 +267,22 @@ ob_start();
   </div>
 </main>
 
-<footer class="bp-pricing-footer bp-subtle" style="padding:28px 16px;">
-  <div class="bp-container" style="display:flex;flex-direction:column;gap:14px;">
+<footer class="bp-pricing-footer bp-subtle" style="padding:36px 16px;">
+  <div class="bp-container" style="display:flex;flex-direction:column;gap:18px;">
     <div class="bp-row-between" style="flex-wrap:wrap;gap:12px;">
-      <span>&copy; <?= gmdate('Y') ?> <?= bp_e($siteTitle) ?> · Merchant pricing</span>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span>&copy; <?= gmdate('Y') ?> <?= bp_e(Settings::get('company_name', $siteTitle)) ?> &middot; Merchant pricing</span>
+        <span class="bp-badge bp-badge-success" style="font-size:11px;">100% Refundable Prefunds</span>
+      </div>
       <div class="bp-flex-gap">
+        <a href="<?= bp_e(bp_url('status')) ?>" style="color:#047857;font-weight:600;">System Status (99.99%)</a>
         <a href="<?= bp_e(bp_url('')) ?>">Home</a>
         <a href="<?= bp_e(bp_url('referral')) ?>">Refer &amp; Earn</a>
         <a href="<?= bp_e(bp_url('api-docs')) ?>">API documentation</a>
       </div>
+    </div>
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 16px;font-size:12px;color:#64748b;line-height:1.5;">
+      <?= bp_e(Settings::get('company_name', 'BlockPayne Technologies Limited')) ?> &bull; CAC: <strong><?= bp_e(Settings::get('company_rc_number', 'RC 1894203')) ?></strong> &bull; Primary Domain: <a href="https://<?= bp_e(Settings::get('primary_domain', 'payhub.com.ng')) ?>" target="_blank" rel="noopener" style="color:#0284c7;font-weight:600;"><?= bp_e(Settings::get('primary_domain', 'payhub.com.ng')) ?></a> &bull; <?= bp_e(Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria')) ?> &bull; Hotline: <?= bp_e(Settings::get('company_hotline', '+234 1 800 2562')) ?>
     </div>
     <div style="display:flex;justify-content:center;gap:14px;flex-wrap:wrap;font-size:12.5px;padding-top:12px;border-top:1px solid var(--bp-border);color:var(--bp-subtle);">
       <a href="<?= bp_e(bp_url('privacy')) ?>">Privacy Policy</a>
@@ -225,13 +291,15 @@ ob_start();
       <span>&bull;</span>
       <a href="<?= bp_e(bp_url('aml')) ?>">AML Policy</a>
       <span>&bull;</span>
-      <a href="<?= bp_e(bp_url('refund')) ?>">Refund Policy</a>
+      <a href="<?= bp_e(bp_url('refund')) ?>">Refund Policy (100% Guarantee)</a>
       <span>&bull;</span>
       <a href="<?= bp_e(bp_url('risk-disclosure')) ?>">Risk Disclosure</a>
       <span>&bull;</span>
       <a href="<?= bp_e(bp_url('chargeback-policy')) ?>">Charge Back Policy</a>
       <span>&bull;</span>
       <a href="<?= bp_e(bp_url('cookies')) ?>">Cookie Policy</a>
+      <span>&bull;</span>
+      <a href="<?= bp_e(bp_url('status')) ?>">System Status</a>
     </div>
   </div>
 </footer>

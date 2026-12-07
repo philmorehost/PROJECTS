@@ -392,6 +392,69 @@ final class GatewayController
     }
 
     /**
+     * Return accepted cryptocurrency metadata for a merchant or platform.
+     * Allows merchant websites and API developers to dynamically sync accepted coins without hardcoding.
+     *
+     * @return array{ok:bool,merchant_id:int,accepted_coins:list<string>,currencies:list<array<string,mixed>>,count:int}
+     */
+    public function getAcceptedCurrencies(int $merchantId): array
+    {
+        $allCoins = BitcoinHDWalletService::supportedCoins();
+        $activeCoins = $merchantId > 0 ? $this->getMerchantActiveCoins($merchantId) : [];
+
+        $hasCustodial = false;
+        if ($merchantId > 0) {
+            $account = \App\Services\Providers\ProviderAccounts::forMerchant($merchantId);
+            $hasCustodial = is_array($account) && \App\Services\Providers\ProviderAccounts::canCreate($account)['ok'];
+        }
+
+        $currencies = [];
+        $acceptedCoins = [];
+
+        foreach ($allCoins as $sym => $meta) {
+            $hasDirect = in_array($sym, $activeCoins, true);
+            $hasNp = $hasCustodial && in_array($sym, ['BTC', 'USDT-TRC20'], true);
+
+            // If merchant has not set up specific direct wallets or provider yet, default to all platform coins
+            $isAccepted = ($merchantId <= 0) || empty($activeCoins) || $hasDirect || $hasNp;
+
+            $rails = [];
+            if ($hasDirect || empty($activeCoins)) {
+                $rails[] = 'direct';
+            }
+            if ($hasNp || $merchantId <= 0) {
+                if (in_array($sym, ['BTC', 'USDT-TRC20'], true)) {
+                    $rails[] = 'nowpayments';
+                }
+            }
+
+            if ($isAccepted) {
+                $acceptedCoins[] = $sym;
+            }
+
+            $currencies[] = [
+                'symbol'        => $sym,
+                'name'          => $meta['name'],
+                'network'       => $meta['network'],
+                'decimals'      => (int) $meta['decimals'],
+                'uri_scheme'    => $meta['uri_scheme'],
+                'is_accepted'   => $isAccepted,
+                'has_direct'    => $hasDirect,
+                'has_custodial' => $hasNp,
+                'rails'         => array_values(array_unique($rails)),
+            ];
+        }
+
+        return [
+            'ok'             => true,
+            'merchant_id'    => $merchantId,
+            'accepted_coins' => $acceptedCoins,
+            'currencies'     => $currencies,
+            'count'          => count($acceptedCoins),
+        ];
+    }
+
+    /**
      * Allow a buyer on `/pay/{invoice_id}` to switch payment cryptocurrency while invoice is still unpaid (`pending`).
      * Ideal for WHMCS, WooCommerce, Shopify, Wix, PrestaShop, Joomla, FOSSBilling, Invoice Ninja & Telegram checkouts.
      *
