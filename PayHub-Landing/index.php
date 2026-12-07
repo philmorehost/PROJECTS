@@ -141,15 +141,13 @@ $h = fn($s)=>htmlspecialchars((string)$s,ENT_QUOTES,'UTF-8');
       <div class="mt-4 space-y-3 text-sm">
         <div class="rounded-2xl bg-white/10 border border-white/10 p-4"><div class="text-xs font-bold tracking-widest text-slate-300">CORPORATE</div><div class="font-bold js-co-name"><?= $h($co_name) ?></div><div class="text-slate-300 text-xs js-co-rc-rc">RC: <?= $h($co_rc ?: '— update in Admin') ?> • TIN: <?= $h($co_tin ?: '—') ?></div><div class="text-slate-300 text-xs mt-1 js-co-addr2"><?= $h($co_addr ?: 'Lagos, Nigeria • Hotline & address update live') ?></div></div>
         <div class="rounded-2xl bg-white/10 border border-white/10 p-4"><div class="text-xs tracking-widest text-slate-300">SUPPORT</div><div class="text-sm"><a href="mailto:<?= $h($co_email) ?>" class="text-white underline js-co-email"><?= $h($co_email) ?></a> • <span class="js-co-hot"><?= $h($co_hot ?: 'hotline in admin') ?></span></div></div>
-        <div class="rounded-2xl bg-emerald-500/15 border border-emerald-500/30 p-4 text-xs text-emerald-100"><strong class="text-white">Live sync:</strong> <span class="<?= $live?'text-emerald-200':'text-amber-200' ?>"><?= $live?'YES — this hub reads PAYHUB DB directly. Edit Admin → Company identity → refresh this page to see change.':'Fallback mode — DB not reachable. Upload this hub inside same cPanel as PAYHUB to enable live sync, or it will use JS fetch.' ?></span></div>
+
       </div>
     </div>
   </div>
 </section>
 
-<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-6">
-  <div class="rounded-[28px] bg-white border p-7 text-center"><h3 class="font-black">How to make primary domain live (same cPanel)</h3><p class="text-sm text-slate-600 mt-2">Upload <code>PayHub-Landing/</code> to document root of <b>payhub.com.ng</b>. Keep <b>merchant.payhub.com.ng</b> pointing to <b>PAYHUB/</b>. They are siblings: <code>PayHub-Landing/index.php</code> does <code>require __DIR__.'/../PAYHUB/includes/functions.php'</code> → <code>getConfig()</code> → company details appear here instantly when you save in Admin. No second edit.</p><p class="text-xs text-slate-500 mt-2">Fallback: if PHP not available, keep <code>index.html</code> (static) — then edit manually. JS below also fetches <code>https://merchant.payhub.com.ng/api/company.php</code> if it exists.</p></div>
-</section>
+
 
 <!-- CTA -->
 <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10">
@@ -160,11 +158,11 @@ $h = fn($s)=>htmlspecialchars((string)$s,ENT_QUOTES,'UTF-8');
 </section>
 
 <footer class="border-t bg-white">
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 grid lg:grid-cols-4 gap-8">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 grid lg:grid-cols-3 gap-8">
     <div><div class="flex gap-2 items-center"><div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white"><i data-lucide="layers" class="w-5 h-5"></i></div><span class="font-black"><?= $h($co_site) ?></span><span class="text-slate-500">.com.ng</span></div><p class="text-sm text-slate-600 mt-3">Operated by <span class="js-co-name"><?= $h($co_name) ?></span>. Licensed via Paystack; crypto self-custody via BlockPayne.</p><div class="mt-3 text-xs text-slate-500 js-co-addr2"><?= $h($co_addr) ?></div><div class="mt-1 text-xs"><a href="mailto:<?= $h($co_email) ?>" class="underline js-co-email"><?= $h($co_email) ?></a> • <span class="js-co-hot"><?= $h($co_hot) ?></span></div></div>
     <div><div class="font-bold text-sm">Gateways</div><ul class="mt-3 space-y-1 text-sm text-slate-600"><li><a href="https://merchant.payhub.com.ng" class="hover:text-indigo-600">merchant.payhub.com.ng</a></li><li><a href="https://blockpayne.payhub.com.ng" class="hover:text-indigo-600">blockpayne.payhub.com.ng</a></li></ul></div>
     <div><div class="font-bold text-sm">Legal</div><ul class="mt-3 space-y-1 text-sm text-slate-600"><li><a href="https://merchant.payhub.com.ng/privacy.php">Privacy</a> • <a href="https://merchant.payhub.com.ng/terms.php">Terms</a></li><li><a href="https://blockpayne.payhub.com.ng/privacy">Crypto Privacy</a></li></ul></div>
-    <div><div class="font-bold text-sm">Deploy note</div><p class="text-xs text-slate-600 mt-2">Primary domain = <code>PayHub-Landing/index.php</code> (dynamic) + <code>index.html</code> fallback. Merchant = <code>PAYHUB/</code>. Same cPanel → live sync.</p></div>
+
   </div>
   <div class="max-w-7xl mx-auto px-4 pb-6 pt-6 border-t flex justify-between text-xs text-slate-500"><span>© <span id="y"></span> <span class="js-co-name"><?= $h($co_name) ?></span>. Payments by Paystack (CBN PSSP) • Crypto non-custodial.</span><span><a href="/sitemap.xml">Sitemap</a> • <a href="/ai-visibility.json">AI JSON</a></span></div>
 </footer>
