@@ -172,4 +172,83 @@ $inv = bc_bp_create_invoice($npCfg, [
 ]);
 bp_chk($inv['ok'] && $inv['invoice_id'] === 'bp_inv_mock_001' && $inv['rail'] === 'nowpayments' && $inv['fiat_currency'] === 'USD', 'bc_bp_create_invoice enforces USD fiat for nowpayments and returns inline metadata');
 
+// Test automatic sell rail escalation (direct -> auto -> nowpayments custodial for BTC/USDT_TRC20), rates_usd + fiat_per_usd.NGN, provider/balance normalization, and payout reporting
+bp_chk(bc_bp_sell_rail_for_asset($directCfg, 'USDT_TRC20') === 'auto' && bc_bp_sell_rail_for_asset($directCfg, 'BTC') === 'auto' && bc_bp_sell_rail_for_asset($directCfg, 'ETH') === 'direct', 'bc_bp_sell_rail_for_asset automatically routes custodial-eligible sells via auto/nowpayments even when direct is configured');
+bp_chk(bc_bp_sell_rail_for_asset($npCfg, 'USDT_TRC20') === 'nowpayments' && bc_bp_sell_rail_for_asset($npCfg, 'ETH') === '', 'bc_bp_sell_rail_for_asset keeps custodial-only rail restricted to BTC/USDT_TRC20');
+bp_chk(strpos($admSrc, 'bc_bp_sell_rail_for_asset') !== false && strpos($admSrc, 'selectOnlyBlockPayneAssets') !== false, 'bc-admin/CryptoHub.php hides manual deposit wallet inputs for BlockPayne-covered assets');
+
+$GLOBALS['__bc_bp_mock_http'] = function ($cfg, $method, $path, $payload, $extraHeaders) {
+    if ($method === 'GET' && strpos($path, '/api/v1/rates') !== false) {
+        return [
+            'ok' => true,
+            'http_code' => 200,
+            'rates_usd' => ['BTC' => 92400.0, 'USDT-TRC20' => 1.0, 'ETH' => 3150.0],
+            'fiat_per_usd' => ['USD' => 1, 'NGN' => 1625.5],
+        ];
+    }
+    if ($method === 'GET' && strpos($path, '/api/v1/provider') !== false) {
+        return [
+            'ok' => true,
+            'http_code' => 200,
+            'provider' => 'nowpayments',
+            'account' => ['connected' => true, 'status' => 'active', 'health' => 'healthy', 'allowed_assets' => ['BTC', 'USDT-TRC20']],
+            'pilot_eligible' => true,
+            'rails' => ['direct' => true, 'nowpayments' => true],
+        ];
+    }
+    if ($method === 'GET' && strpos($path, '/api/v1/balance') !== false) {
+        return [
+            'ok' => true,
+            'http_code' => 200,
+            'prefund_balance_usd' => '245.50',
+        ];
+    }
+    if ($method === 'POST' && strpos($path, '/api/v1/invoices') !== false) {
+        return [
+            'ok' => true,
+            'http_code' => 201,
+            'invoice_id' => 'bp_inv_auto_np_002',
+            'rail' => $payload['checkout_mode'] ?? 'direct',
+            'deposit_address' => 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL',
+            'crypto_amount' => '30.000000',
+        ];
+    }
+    if ($method === 'POST' && strpos($path, '/api/v1/payouts') !== false) {
+        return [
+            'ok' => true,
+            'http_code' => 200,
+            'rail_echo' => $payload['rail'] ?? '',
+            'checkout_mode_echo' => $payload['checkout_mode'] ?? '',
+        ];
+    }
+    return ['ok' => false, 'http_code' => 404, 'error' => 'Not mocked'];
+};
+
+$v1Rates = bc_bp_fetch_rates($directCfg);
+bp_chk($v1Rates['ok'] && abs($v1Rates['rates']['BTC'] - 92400.0) < 0.01 && abs($v1Rates['usd_ngn'] - 1625.5) < 0.01, 'bc_bp_fetch_rates parses /api/v1/rates rates_usd and fiat_per_usd.NGN');
+
+$provNorm = bc_bp_fetch_provider_status($directCfg);
+bp_chk(!empty($provNorm['provider']['connected']) && !empty($provNorm['provider']['pilot_approved']) && ($provNorm['provider']['health'] ?? '') === 'healthy', 'bc_bp_fetch_provider_status normalizes /api/v1/provider account & rails');
+
+$balNorm = bc_bp_fetch_balance($directCfg);
+bp_chk(abs((float)($balNorm['balance_usd'] ?? 0) - 245.50) < 0.01, 'bc_bp_fetch_balance normalizes prefund_balance_usd');
+
+$sellAutoInv = bc_bp_create_invoice($directCfg, [
+    'fiat_amount' => 48765.0,
+    'fiat_currency' => 'NGN',
+    'usd_amount' => 30.0,
+    'asset' => 'USDT_TRC20',
+    'checkout_mode' => bc_bp_sell_rail_for_asset($directCfg, 'USDT_TRC20'),
+    'order_id' => 'BP-SELL-AUTO-01',
+]);
+bp_chk($sellAutoInv['ok'] && $sellAutoInv['rail'] === 'nowpayments' && $sellAutoInv['fiat_currency'] === 'USD', 'sell checkout on direct config auto-switches USDT_TRC20 to nowpayments custodial rail');
+
+$payoutRes = bc_bp_report_payout($directCfg, [
+    'asset' => 'USDT_TRC20',
+    'amount' => 25.0,
+    'destination_address' => 'TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL',
+    'tx_hash' => '0xdeadbeef1234',
+]);
+bp_chk(!empty($payoutRes['ok']) && ($payoutRes['rail_echo'] ?? '') === 'nowpayments' && ($payoutRes['checkout_mode_echo'] ?? '') === 'nowpayments', 'bc_bp_report_payout stamps custodial nowpayments rail metadata');
+
 echo "PASS $n BlockPayne integration checks\n";

@@ -1437,6 +1437,17 @@ function recalcSell() {
 
     const bpNetBadge = document.getElementById('sellBpNetBadge');
     if (bpNetBadge) bpNetBadge.textContent = q.network_label;
+    const bpRailBadge = document.getElementById('sellBpRailBadge');
+    if (bpRailBadge) {
+        const npCoin = (code === 'BTC' || code === 'USDT_TRC20');
+        if (npCoin && CH_BLOCKPAYNE.rail === 'nowpayments') {
+            bpRailBadge.textContent = 'CUSTODIAL (NOWPAYMENTS)';
+        } else if (npCoin) {
+            bpRailBadge.textContent = 'AUTO → CUSTODIAL (NOWPAYMENTS)';
+        } else {
+            bpRailBadge.textContent = 'DIRECT NON-CUSTODIAL';
+        }
+    }
 
     const hasAddr = Boolean((q.deposit_address || '').trim());
     document.getElementById('sellNetBadge').textContent = q.network_label;

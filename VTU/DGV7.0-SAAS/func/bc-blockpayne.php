@@ -172,6 +172,28 @@ if (!function_exists('bc_bp_supports_asset')) {
     }
 }
 
+if (!function_exists('bc_bp_sell_rail_for_asset')) {
+    /**
+     * BlockPayne's direct (non-custodial) rail is watch-only / receive-only.
+     * For P2A Sell orders on custodial-eligible coins (BTC, USDT_TRC20),
+     * automatically route via 'auto' (trying 'nowpayments' custodial first,
+     * with safe fallback to 'direct' only if NOWPayments is unactivated) or
+     * strictly 'nowpayments' when the admin selected custodial-only mode.
+     */
+    function bc_bp_sell_rail_for_asset(array $cfg, $vtuAsset) {
+        if (!bc_bp_supports_asset($cfg, $vtuAsset)) {
+            return '';
+        }
+        $bpCoin = bc_bp_to_coin($vtuAsset);
+        $npEligible = in_array($bpCoin, ['BTC', 'USDT-TRC20'], true);
+        $configured = strtolower(trim((string)($cfg['rail'] ?? 'direct')));
+        if ($configured === 'nowpayments') {
+            return $npEligible ? 'nowpayments' : '';
+        }
+        return $npEligible ? 'auto' : 'direct';
+    }
+}
+
 if (!function_exists('bc_bp_get_config')) {
     function bc_bp_get_config($vendorId) {
         $vid = (int)$vendorId;
@@ -412,14 +434,15 @@ if (!function_exists('bc_bp_fetch_rates')) {
     function bc_bp_fetch_rates($vendorId) {
         $cfg = is_array($vendorId) ? $vendorId : bc_bp_get_config($vendorId);
         if (empty($cfg['api_key']) && empty($GLOBALS['__bc_bp_mock_http'])) {
-            return ['ok' => false, 'rates' => []];
+            return ['ok' => false, 'rates' => [], 'usd_ngn' => 0.0];
         }
         $res = bc_bp_http_request($cfg, 'GET', '/api/v1/rates');
-        if (empty($res['ok']) || !is_array($res['rates'] ?? null)) {
-            return ['ok' => false, 'rates' => [], 'error' => (string)($res['error'] ?? 'Rates unavailable')];
+        $rawRates = $res['rates_usd'] ?? $res['rates'] ?? $res['raw_rates'] ?? null;
+        if (empty($res['ok']) || !is_array($rawRates)) {
+            return ['ok' => false, 'rates' => [], 'usd_ngn' => 0.0, 'error' => (string)($res['error'] ?? 'Rates unavailable')];
         }
         $out = [];
-        foreach ($res['rates'] as $coin => $usdVal) {
+        foreach ($rawRates as $coin => $usdVal) {
             $val = (float)$usdVal;
             if ($val <= 0) continue;
             $c = strtoupper(trim((string)$coin));
@@ -427,13 +450,40 @@ if (!function_exists('bc_bp_fetch_rates')) {
             elseif ($c === 'USDT-ERC20') $out['USDT_ERC20'] = $val;
             else $out[$c] = $val;
         }
-        return ['ok' => !empty($out), 'rates' => $out];
+        $usdNgn = 0.0;
+        if (isset($res['fiat_per_usd']) && is_array($res['fiat_per_usd']) && isset($res['fiat_per_usd']['NGN'])) {
+            $usdNgn = (float)$res['fiat_per_usd']['NGN'];
+        } elseif (isset($res['usd_ngn_rate'])) {
+            $usdNgn = (float)$res['usd_ngn_rate'];
+        } elseif (isset($res['usd_ngn'])) {
+            $usdNgn = (float)$res['usd_ngn'];
+        }
+        return [
+            'ok'      => !empty($out),
+            'rates'   => $out,
+            'usd_ngn' => $usdNgn > 0 ? $usdNgn : 0.0,
+            'source'  => (string)($res['source'] ?? 'blockpayne'),
+        ];
     }
 }
 
 if (!function_exists('bc_bp_fetch_provider_status')) {
     function bc_bp_fetch_provider_status(array $cfg) {
-        return bc_bp_http_request($cfg, 'GET', '/api/v1/provider');
+        $res = bc_bp_http_request($cfg, 'GET', '/api/v1/provider');
+        if (!empty($res['ok']) && !is_array($res['provider'] ?? null)) {
+            $acct = is_array($res['account'] ?? null) ? $res['account'] : [];
+            $rails = is_array($res['rails'] ?? null) ? $res['rails'] : [];
+            $res['provider'] = [
+                'name'           => (string)($res['provider'] ?? 'nowpayments'),
+                'connected'      => !empty($acct['connected']),
+                'status'         => (string)($acct['status'] ?? ''),
+                'pilot_approved' => !empty($res['pilot_eligible']) || !empty($rails['nowpayments']),
+                'health'         => (string)($acct['health'] ?? (!empty($acct) ? 'unknown' : 'not_connected')),
+                'allowed_assets' => is_array($acct['allowed_assets'] ?? null) ? $acct['allowed_assets'] : [],
+                'rails'          => $rails,
+            ];
+        }
+        return $res;
     }
 }
 
@@ -485,7 +535,11 @@ if (!function_exists('bc_bp_activate_provider')) {
 
 if (!function_exists('bc_bp_fetch_balance')) {
     function bc_bp_fetch_balance(array $cfg) {
-        return bc_bp_http_request($cfg, 'GET', '/api/v1/balance');
+        $res = bc_bp_http_request($cfg, 'GET', '/api/v1/balance');
+        if (!empty($res['ok']) && !isset($res['balance_usd']) && isset($res['prefund_balance_usd'])) {
+            $res['balance_usd'] = (float)$res['prefund_balance_usd'];
+        }
+        return $res;
     }
 }
 
@@ -500,11 +554,14 @@ if (!function_exists('bc_bp_report_payout')) {
             return ['ok' => false, 'skipped' => true];
         }
         $body = [
-            'amount'      => (float)($params['amount'] ?? 0),
-            'currency'    => $coin,
-            'address'     => $dest,
-            'tx_hash'     => trim((string)($params['tx_hash'] ?? '')),
-            'description' => substr(trim((string)($params['description'] ?? 'CryptoHub A2P Payout')), 0, 180),
+            'rail'           => 'nowpayments',
+            'checkout_mode'  => 'nowpayments',
+            'amount'         => (float)($params['amount'] ?? 0),
+            'currency'       => $coin,
+            'payout_address' => $dest,
+            'address'        => $dest,
+            'tx_hash'        => trim((string)($params['tx_hash'] ?? '')),
+            'description'    => substr(trim((string)($params['description'] ?? 'CryptoHub A2P Payout')), 0, 180),
         ];
         return bc_bp_http_request($cfg, 'POST', '/api/v1/payouts', $body);
     }
@@ -594,7 +651,7 @@ if (!function_exists('bc_bp_create_invoice')) {
 
         if (empty($res['ok']) && $attemptRail === 'nowpayments' && $allowDirectFallback) {
             $errCode = (string)($res['code'] ?? '');
-            $fallbackCodes = ['pilot_not_approved', 'provider_not_connected', 'provider_unavailable', 'asset_not_allowed', 'asset_not_supported'];
+            $fallbackCodes = ['pilot_not_approved', 'provider_not_connected', 'provider_unavailable', 'asset_not_allowed', 'asset_not_supported', 'quote_unavailable', 'credential_unreadable'];
             if (in_array($errCode, $fallbackCodes, true)) {
                 $attemptRail = 'direct';
                 $payload = $buildPayload('direct');
@@ -704,9 +761,15 @@ if (!function_exists('bc_bp_start_sell_checkout')) {
             return ['ok' => false, 'message' => 'Minimum USD equivalent for automated BlockPayne checkout is $0.50.'];
         }
 
+        $sellCheckoutMode = bc_bp_sell_rail_for_asset($bpCfg, $asset);
+        if ($sellCheckoutMode === '') {
+            return ['ok' => false, 'message' => 'BlockPayne checkout is not enabled for ' . $asset . '.'];
+        }
+
         $ref = 'P2ABP_' . date('ymdHis') . '_' . bin2hex(random_bytes(3));
         $inv = bc_bp_create_invoice($bpCfg, [
             'asset'           => $asset,
+            'checkout_mode'   => $sellCheckoutMode,
             'fiat_amount'     => ($bpCfg['fiat_currency'] === 'NGN') ? $ngnPayout : $usdAmount,
             'fiat_currency'   => $bpCfg['fiat_currency'],
             'usd_amount'      => $usdAmount,

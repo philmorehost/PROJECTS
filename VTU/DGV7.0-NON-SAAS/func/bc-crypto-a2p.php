@@ -469,6 +469,7 @@ if (!function_exists('bc_crypto_a2p_get_rates')) {
             'fetched_ts' => (int)($cacheMeta['ts'] ?? 0),
             'updated_at' => (string)($cacheMeta['at'] ?? ''),
             'usd_ngn' => (float)($cacheMeta['fx'] ?? 0),
+            'bp_live' => !empty($cacheMeta['bp']),
             'usd_prices' => $cachePrices,
         ] : null;
         $cacheFresh = is_array($cache)
@@ -479,6 +480,7 @@ if (!function_exists('bc_crypto_a2p_get_rates')) {
         if (!$forceRefresh && $cacheFresh) {
             return [
                 'source' => 'live_cached',
+                'bp_live' => !empty($cache['bp_live']),
                 'usd_ngn' => (float)$cache['usd_ngn'] > 0 ? (float)$cache['usd_ngn'] : $fallbackUsdNgn,
                 'usd_prices' => array_merge($fallbackPrices, (array)$cache['usd_prices']),
                 'updated_at' => (string)($cache['updated_at'] ?? gmdate('Y-m-d H:i:s') . ' UTC'),
@@ -497,6 +499,8 @@ if (!function_exists('bc_crypto_a2p_get_rates')) {
 
         $livePrices = [];
         $gotLiveCoin = false;
+        $gotBpRates = false;
+        $bpUsdNgn = 0.0;
         if (is_array($cgData)) {
             foreach ($catalogue as $code => $meta) {
                 $cid = $meta['coingecko_id'];
@@ -515,13 +519,19 @@ if (!function_exists('bc_crypto_a2p_get_rates')) {
                         if (isset($catalogue[$bpCode]) && (float)$bpUsd > 0) {
                             $livePrices[$bpCode] = (float)$bpUsd;
                             $gotLiveCoin = true;
+                            $gotBpRates = true;
                         }
+                    }
+                    if (!empty($bpRatesRes['usd_ngn']) && (float)$bpRatesRes['usd_ngn'] > 100) {
+                        $bpUsdNgn = (float)$bpRatesRes['usd_ngn'];
                     }
                 }
             }
         }
         $liveUsdNgn = 0.0;
-        if (is_array($fxData) && isset($fxData['usd']['ngn']) && is_numeric($fxData['usd']['ngn']) && (float)$fxData['usd']['ngn'] > 100) {
+        if ($bpUsdNgn > 100) {
+            $liveUsdNgn = $bpUsdNgn;
+        } elseif (is_array($fxData) && isset($fxData['usd']['ngn']) && is_numeric($fxData['usd']['ngn']) && (float)$fxData['usd']['ngn'] > 100) {
             $liveUsdNgn = (float)$fxData['usd']['ngn'];
         }
 
@@ -531,13 +541,14 @@ if (!function_exists('bc_crypto_a2p_get_rates')) {
                 ? $liveUsdNgn
                 : ((isset($cache['usd_ngn']) && (float)$cache['usd_ngn'] > 100) ? (float)$cache['usd_ngn'] : $fallbackUsdNgn);
             $updatedAt = gmdate('Y-m-d H:i:s') . ' UTC';
-            $metaJson = json_encode(['ts' => time(), 'at' => $updatedAt, 'fx' => round($resolvedUsdNgn, 4)]);
+            $metaJson = json_encode(['ts' => time(), 'at' => $updatedAt, 'fx' => round($resolvedUsdNgn, 4), 'bp' => $gotBpRates ? 1 : 0]);
             $half = (int)ceil(count($resolvedPrices) / 2);
             bc_crypto_a2p_write_setting($vid, 'ca2p_rc_meta', $metaJson);
             bc_crypto_a2p_write_setting($vid, 'ca2p_rc_1', json_encode(array_slice($resolvedPrices, 0, $half, true)));
             bc_crypto_a2p_write_setting($vid, 'ca2p_rc_2', json_encode(array_slice($resolvedPrices, $half, null, true)));
             return [
                 'source' => 'live',
+                'bp_live' => $gotBpRates,
                 'usd_ngn' => $resolvedUsdNgn,
                 'usd_prices' => $resolvedPrices,
                 'updated_at' => $updatedAt,
