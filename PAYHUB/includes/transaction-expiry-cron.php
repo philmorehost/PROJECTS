@@ -23,7 +23,7 @@ if ($isDirectExpiryCron && PHP_SAPI !== 'cli') {
  *   anything else after 24 hours       -> mark failed with an expiry reason, even if the
  *                                         gateway is still open or temporarily unreachable
  *
- * The 24-hour limit is absolute: the reconciliation check runs first to recover confirmed
+ * The 6-hour (configurable) limit is absolute: the reconciliation check runs first to recover confirmed
  * money, then no stale pending checkout is left pending indefinitely. Suggested schedule: every 10 minutes.
  */
 
@@ -33,7 +33,7 @@ function payhub_run_transaction_expiry($batchLimit = null, $adminTriggered = fal
     $db = Database::connect();
     ensure_payment_schema();
 
-$grace_minutes = 1440; // fixed 24-hour expiry policy
+$grace_minutes = max(5, (int)getConfig('pending_expiry_grace_minutes', '360')); // 6-hour expiry (360m); configurable via config pending_expiry_grace_minutes
 @set_time_limit(0);
 // A row can require two gateway requests (DVA lookup and reference verification).
 // Keep each run below the 10-minute schedule even when every request hits its timeout.
@@ -67,6 +67,7 @@ if (!$rows) {
     $message = "No pending transactions older than {$grace_minutes} minutes.";
     if (!$adminTriggered) echo $message . "\n";
     error_log('[PayHub] expiry cron: ' . $message);
+    try { setConfig('last_transaction_expiry_run', date('Y-m-d H:i:s')); } catch (\Throwable $e) {}
     payhub_cron_finish($cronRunId, 'success', $message);
     return ['status' => 'success', 'checked' => 0, 'expired' => 0, 'fulfilled' => 0, 'remaining' => 0, 'summary' => $message];
 }
@@ -220,10 +221,10 @@ foreach ($rows as $tx) {
     $gatewayMessage = is_scalar($rawGatewayMessage) ? trim((string)$rawGatewayMessage) : '';
     $expiryDetail = $dead
         ? "No payment after $grace_minutes minutes (gateway status '$status'). Marked failed."
-        : "No verified payment after $grace_minutes minutes (gateway status '" . ($status ?: 'unknown') . "'" . ($gatewayMessage !== '' ? '; ' . substr($gatewayMessage, 0, 180) : '') . '). Marked failed by the 24-hour expiry policy.';
+        : "No verified payment after $grace_minutes minutes (gateway status '" . ($status ?: 'unknown') . "'" . ($gatewayMessage !== '' ? '; ' . substr($gatewayMessage, 0, 180) : '') . '). Marked failed by the {$grace_minutes}m expiry policy.';
     try {
         $expireStmt = $db->prepare("UPDATE transactions SET status = 'failed', failure_reason = 'expired'
-            WHERE id = ? AND status = 'pending' AND created_at < DATE_SUB(NOW(), INTERVAL 1440 MINUTE)");
+            WHERE id = ? AND status = 'pending' AND created_at < DATE_SUB(NOW(), INTERVAL $grace_minutes MINUTE)");
         $expireStmt->execute([$tx['id']]);
         if ($expireStmt->rowCount() === 1) {
             log_transaction_event($tx['id'], 'expired', $expiryDetail);
@@ -237,11 +238,12 @@ foreach ($rows as $tx) {
     }
 }
 
-$remaining = (int)$db->query("SELECT COUNT(*) FROM transactions WHERE status = 'pending' AND created_at < DATE_SUB(NOW(), INTERVAL 1440 MINUTE)")->fetchColumn();
+$remaining = (int)$db->query("SELECT COUNT(*) FROM transactions WHERE status = 'pending' AND created_at < DATE_SUB(NOW(), INTERVAL $grace_minutes MINUTE)")->fetchColumn();
 $summary = "Expiry reconciliation: checked=" . count($rows) . " fulfilled=$fulfilled expired=$expired amount_mismatch=$mismatched gateway_open=$gateway_open unreachable=$unreachable errors=$errors remaining=$remaining (grace {$grace_minutes}m)";
 if (!$adminTriggered) echo $summary . "\n";
 error_log('[PayHub] ' . $summary);
 payhub_cron_finish($cronRunId, $errors > 0 ? 'failed' : 'success', $summary);
+try { setConfig('last_transaction_expiry_run', date('Y-m-d H:i:s')); } catch (\Throwable $e) {}
 if ($hasMysqlLock) $db->query("SELECT RELEASE_LOCK('payhub_transaction_expiry')");
 return ['status' => $errors > 0 ? 'failed' : 'success', 'checked' => count($rows), 'expired' => $expired, 'fulfilled' => $fulfilled, 'amount_mismatch' => $mismatched, 'remaining' => $remaining, 'summary' => $summary];
 }

@@ -34,6 +34,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $autoPayoutsEnabled = ($nextVal === '1');
             log_security_event('cron_auto_payout_toggle', 'Automated daily payouts set to ' . ($autoPayoutsEnabled ? 'ENABLED' : 'DISABLED'), 'warning', (int)$user['id']);
             $success_msg = 'Automated daily payouts ' . ($autoPayoutsEnabled ? 'enabled.' : 'paused.');
+        } elseif ($action === 'run_pending_expiry') {
+            log_security_event('cron_manual_expiry_run', 'Admin manually triggered pending-transaction expiry.', 'warning', (int)$user['id']);
+            require_once '../includes/transaction-expiry-cron.php';
+            ob_start();
+            $result = payhub_run_transaction_expiry(null, true);
+            ob_end_clean();
+            setConfig('last_transaction_expiry_run', date('Y-m-d H:i:s'));
+            $lastExpiryRun = date('Y-m-d H:i:s');
+            if (($result['status'] ?? '') !== 'skipped') {
+                $success_msg = "Pending expiry executed: " . ($result['summary'] ?? 'Completed.');
+            } else {
+                $error_msg = "Execution skipped: " . ($result['summary'] ?? 'No work.');
+            }
         } elseif ($action === 'run_automated_payouts') {
             log_security_event('cron_manual_payout_run', 'Admin manually triggered automated payout batch.', 'warning', (int)$user['id']);
             require_once '../includes/payout-cron.php';
@@ -51,7 +64,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+$lastExpiryRun = getConfig('last_transaction_expiry_run', 'Never');
+$expiryGrace = max(5, (int)getConfig('pending_expiry_grace_minutes', '360'));
 $cron_command = "0 0 * * * /usr/bin/php " . realpath('../includes/payout-cron.php') . " > /dev/null 2>&1";
+$cron_command_expiry = "0 */6 * * * /usr/bin/php " . realpath('../includes/transaction-expiry-cron.php') . " > /dev/null 2>&1";
 
 include '../includes/dashboard-head.php';
 ?>
@@ -129,6 +145,42 @@ include '../includes/dashboard-head.php';
                         </div>
                     </div>
 
+                    <!-- Pending Expiry Engine -->
+                    <div class="bg-white p-8 rounded-[2.5rem] border border-slate-200 shadow-sm flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-center justify-between mb-6">
+                                <span class="text-xs font-bold text-slate-400 uppercase tracking-widest">Pending Expiry Engine</span>
+                                <span class="px-3 py-1 bg-amber-50 text-amber-600 rounded-full text-[10px] font-bold uppercase"><?php echo $expiryGrace; ?>m grace</span>
+                            </div>
+                            <h3 class="text-xl font-bold text-slate-900 mb-2">Auto-Cancel Pending Payments</h3>
+                            <p class="text-sm text-slate-500 leading-relaxed mb-6">
+                                Reconciles pending transactions against Paystack, then marks them <b>failed</b> after <?php echo $expiryGrace; ?> minutes (<?php echo round($expiryGrace/60,1); ?>h). Runs every 6 hours — ensures no PENDING stays stuck.
+                            </p>
+                        </div>
+                        <div class="pt-6 border-t border-slate-100 space-y-4">
+                            <div class="flex items-center justify-between text-xs text-slate-500">
+                                <span>Last Run</span>
+                                <span class="font-bold text-slate-800"><?php echo htmlspecialchars((string)$lastExpiryRun, ENT_QUOTES, 'UTF-8'); ?></span>
+                            </div>
+                            <?php if (!$hasPin || !$has2fa): ?>
+                                <div class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 font-semibold">
+                                    Configure your <a href="security.php" class="underline font-bold">Security PIN &amp; Google Authenticator</a> to trigger expiry manually.
+                                </div>
+                            <?php else: ?>
+                                <form method="POST" class="space-y-3">
+                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <input type="password" name="security_pin" inputmode="numeric" maxlength="4" pattern="\d{4}" required placeholder="4-Digit PIN" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-center font-mono text-sm font-bold">
+                                        <input type="text" name="auth_code" inputmode="numeric" maxlength="6" pattern="\d{6}" required placeholder="Google Auth" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-center font-mono text-sm font-bold">
+                                    </div>
+                                    <button type="submit" name="action" value="run_pending_expiry" class="w-full bg-amber-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold hover:bg-amber-700 transition-all">
+                                        Verify &amp; Expire Pending Now (<?php echo $expiryGrace; ?>m)
+                                    </button>
+                                </form>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+
                     <!-- Setup Guide -->
                     <div class="bg-slate-900 p-8 rounded-[2.5rem] text-white shadow-xl flex flex-col justify-between">
                         <div>
@@ -137,11 +189,22 @@ include '../includes/dashboard-head.php';
                             </div>
                             <h3 class="text-xl font-bold mb-2">cPanel Setup</h3>
                             <p class="text-sm text-slate-400 leading-relaxed mb-6">
-                                Add this command to your server's crontab (cPanel &rarr; Cron Jobs) to run settlements automatically at midnight.
+                                Add these commands to your server's crontab (cPanel &rarr; Cron Jobs) to run settlements at midnight and expiry every 6 hours.
                             </p>
                         </div>
-                        <div class="bg-black/40 p-4 rounded-2xl border border-white/10 font-mono text-[10px] text-indigo-300 break-all select-all">
-                            <?php echo htmlspecialchars($cron_command, ENT_QUOTES, 'UTF-8'); ?>
+                        <div class="space-y-3">
+                            <div>
+                                <p class="text-[10px] font-bold uppercase tracking-widest text-indigo-300 mb-1">Payouts (daily 00:00 WAT)</p>
+                                <div class="bg-black/40 p-3 rounded-xl border border-white/10 font-mono text-[10px] text-indigo-300 break-all select-all">
+                                    <?php echo htmlspecialchars($cron_command, ENT_QUOTES, 'UTF-8'); ?>
+                                </div>
+                            </div>
+                            <div>
+                                <p class="text-[10px] font-bold uppercase tracking-widest text-amber-300 mb-1">Pending expiry (every 6h) — 6h &rarr; FAILED</p>
+                                <div class="bg-black/40 p-3 rounded-xl border border-white/10 font-mono text-[10px] text-amber-300 break-all select-all">
+                                    <?php echo htmlspecialchars($cron_command_expiry, ENT_QUOTES, 'UTF-8'); ?>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
