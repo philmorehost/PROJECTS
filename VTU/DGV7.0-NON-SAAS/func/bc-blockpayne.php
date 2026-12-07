@@ -125,8 +125,35 @@ if (!function_exists('bc_bp_to_coin')) {
 }
 
 if (!function_exists('bc_bp_rail_assets')) {
-    function bc_bp_rail_assets($rail) {
+    function bc_bp_rail_assets($rail, $vendorId = 0) {
         $r = strtolower(trim((string)$rail));
+        $vid = (int)$vendorId;
+
+        // Check if merchant has synced accepted currencies from BlockPayne API
+        if ($vid > 0 && function_exists('bc_bp_read_setting')) {
+            $rawSynced = bc_bp_read_setting($vid, 'bp_synced_coins', '');
+            if (!empty($rawSynced)) {
+                $coins = json_decode($rawSynced, true);
+                if (is_array($coins) && !empty($coins)) {
+                    $vtuAssets = [];
+                    foreach ($coins as $c) {
+                        $sym = strtoupper(trim((string)$c));
+                        if ($sym === 'BTC') $vtuAssets[] = 'BTC';
+                        elseif ($sym === 'ETH') $vtuAssets[] = 'ETH';
+                        elseif ($sym === 'LTC') $vtuAssets[] = 'LTC';
+                        elseif ($sym === 'BCH') $vtuAssets[] = 'BCH';
+                        elseif ($sym === 'USDT-TRC20' || $sym === 'USDT_TRC20') $vtuAssets[] = 'USDT_TRC20';
+                        elseif ($sym === 'USDT-ERC20' || $sym === 'USDT_ERC20') $vtuAssets[] = 'USDT_ERC20';
+                        else $vtuAssets[] = $sym;
+                    }
+                    if ($r === 'nowpayments') {
+                        return array_values(array_intersect($vtuAssets, ['BTC', 'USDT_TRC20']));
+                    }
+                    return array_values(array_unique($vtuAssets));
+                }
+            }
+        }
+
         if ($r === 'nowpayments') {
             return ['BTC', 'USDT_TRC20'];
         }
@@ -140,7 +167,8 @@ if (!function_exists('bc_bp_supports_asset')) {
             return false;
         }
         $asset = strtoupper(trim((string)$vtuAsset));
-        return in_array($asset, bc_bp_rail_assets($cfg['rail'] ?? 'direct'), true);
+        $vid = (int)($cfg['vendor_id'] ?? 0);
+        return in_array($asset, bc_bp_rail_assets($cfg['rail'] ?? 'direct', $vid), true);
     }
 }
 
@@ -188,24 +216,37 @@ if (!function_exists('bc_bp_get_config')) {
         $hasApiAccess = function_exists('bc_fintech_api_access') ? bc_fintech_api_access($vid, 'blockpayne') : true;
         $apiPrice = function_exists('bc_fintech_api_price') ? bc_fintech_api_price('blockpayne') : 100000.0;
 
+        $syncedCoinsRaw = bc_bp_read_setting($vid, 'bp_synced_coins', '[]');
+        $syncedCoins = json_decode($syncedCoinsRaw, true);
+        if (!is_array($syncedCoins)) $syncedCoins = [];
+
+        $syncedCurrenciesRaw = bc_bp_read_setting($vid, 'bp_synced_currencies', '[]');
+        $syncedCurrencies = json_decode($syncedCurrenciesRaw, true);
+        if (!is_array($syncedCurrencies)) $syncedCurrencies = [];
+
+        $syncedAt = bc_bp_read_setting($vid, 'bp_synced_at', '');
+
         return [
-            'vendor_id'        => $vid,
-            'enabled'          => ($statusEnabled && $apiKey !== '' && $serviceEnabled && $hasApiAccess),
-            'status_flag'      => $statusEnabled,
-            'service_enabled'  => $serviceEnabled,
-            'api_access'       => $hasApiAccess,
-            'api_price'        => $apiPrice,
-            'api_key'          => $apiKey,
-            'has_api_key'      => ($apiKey !== ''),
-            'webhook_secret'   => $webhookSecret,
+            'vendor_id'          => $vid,
+            'enabled'            => ($statusEnabled && $apiKey !== '' && $serviceEnabled && $hasApiAccess),
+            'status_flag'        => $statusEnabled,
+            'service_enabled'    => $serviceEnabled,
+            'api_access'         => $hasApiAccess,
+            'api_price'          => $apiPrice,
+            'api_key'            => $apiKey,
+            'has_api_key'        => ($apiKey !== ''),
+            'webhook_secret'     => $webhookSecret,
             'has_webhook_secret' => ($webhookSecret !== ''),
-            'base_url'         => $baseUrl,
-            'inline_script_url'=> $baseUrl . '/inline.js',
-            'rail'             => $rail,
-            'display_mode'     => $displayMode,
-            'fiat_currency'    => $fiatCurrency,
-            'auto_credit_sell' => $autoCreditSell,
-            'supported_assets' => bc_bp_rail_assets($rail),
+            'base_url'           => $baseUrl,
+            'inline_script_url'  => $baseUrl . '/inline.js',
+            'rail'               => $rail,
+            'display_mode'       => $displayMode,
+            'fiat_currency'      => $fiatCurrency,
+            'auto_credit_sell'   => $autoCreditSell,
+            'supported_assets'   => bc_bp_rail_assets($rail, $vid),
+            'synced_coins'       => $syncedCoins,
+            'synced_currencies'  => $syncedCurrencies,
+            'synced_at'          => $syncedAt,
         ];
     }
 }
@@ -393,6 +434,46 @@ if (!function_exists('bc_bp_fetch_rates')) {
 if (!function_exists('bc_bp_fetch_provider_status')) {
     function bc_bp_fetch_provider_status(array $cfg) {
         return bc_bp_http_request($cfg, 'GET', '/api/v1/provider');
+    }
+}
+
+if (!function_exists('bc_bp_fetch_currencies')) {
+    function bc_bp_fetch_currencies(array $cfg) {
+        return bc_bp_http_request($cfg, 'GET', '/api/v1/currencies');
+    }
+}
+
+if (!function_exists('bc_bp_sync_accepted_currencies')) {
+    function bc_bp_sync_accepted_currencies($vendorId) {
+        $vid = (int)$vendorId;
+        $cfg = bc_bp_get_config($vid);
+        if (empty($cfg['api_access'])) {
+            return ['ok' => false, 'error' => 'Purchase BlockPayne API access under Payment Gateways -> Fintech API Access first.'];
+        }
+        if (empty($cfg['api_key'])) {
+            return ['ok' => false, 'error' => 'Configure and save your BlockPayne Merchant API Key (bp_live_...) first.'];
+        }
+
+        $res = bc_bp_fetch_currencies($cfg);
+        if (empty($res['ok']) || empty($res['data']['accepted_coins'])) {
+            $errMsg = $res['data']['error'] ?? $res['error'] ?? 'Could not fetch accepted cryptocurrencies from BlockPayne API.';
+            return ['ok' => false, 'error' => $errMsg];
+        }
+
+        $coins = (array)$res['data']['accepted_coins'];
+        $currs = (array)($res['data']['currencies'] ?? []);
+
+        bc_bp_write_setting($vid, 'bp_synced_coins', json_encode($coins));
+        bc_bp_write_setting($vid, 'bp_synced_currencies', json_encode($currs));
+        bc_bp_write_setting($vid, 'bp_synced_at', gmdate('Y-m-d H:i:s'));
+
+        return [
+            'ok'         => true,
+            'coins'      => $coins,
+            'currencies' => $currs,
+            'count'      => count($coins),
+            'message'    => "Successfully synced " . count($coins) . " accepted cryptocurrencies from BlockPayne: " . implode(', ', $coins),
+        ];
     }
 }
 

@@ -139,6 +139,34 @@ if (str_starts_with($subRoute, 'v1/')) {
         ]);
     }
 
+    // Dynamic Sync of Accepted Cryptocurrencies (Supports public query & merchant-authenticated sync)
+    if (in_array($subRoute, ['v1/currencies', 'v1/coins', 'v1/accepted-currencies', 'currencies', 'coins'], true) && $method === 'GET') {
+        $keyAttempt = '';
+        $authH = trim((string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ''));
+        $xKey = trim((string) ($_SERVER['HTTP_X_API_KEY'] ?? ''));
+        if (preg_match('/^Bearer\s+(bp_live_[a-f0-9]+)$/i', $authH, $km)) {
+            $keyAttempt = $km[1];
+        } elseif (preg_match('/^(bp_live_[a-f0-9]+)$/i', $xKey, $km2)) {
+            $keyAttempt = $km2[1];
+        } elseif (!empty($_GET['api_key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', (string) $_GET['api_key'], $km3)) {
+            $keyAttempt = $km3[1];
+        } elseif (!empty($_GET['key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', (string) $_GET['key'], $km4)) {
+            $keyAttempt = $km4[1];
+        }
+
+        $merchantId = 0;
+        if ($keyAttempt !== '') {
+            $pdo = Database::connection();
+            $uStmt = $pdo->prepare("SELECT id FROM users WHERE api_key = ? AND status = 'active' LIMIT 1");
+            $uStmt->execute([$keyAttempt]);
+            $merchantId = (int) ($uStmt->fetchColumn() ?: 0);
+        }
+
+        $gw = new GatewayController();
+        $res = $gw->getAcceptedCurrencies($merchantId);
+        bp_json($res, 200);
+    }
+
     $authHeader = trim((string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ''));
     $xApiKey = trim((string) ($_SERVER['HTTP_X_API_KEY'] ?? ''));
     $apiKey = '';
