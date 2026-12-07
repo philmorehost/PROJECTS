@@ -1710,10 +1710,10 @@ print(res["checkout_url"])</code></pre>
       <section data-spa-panel="admin_kyc" class="bp-hidden">
         <?= Guide::render('admin_kyc') ?>
         <h1 style="margin:0 0 9px;font-size:21px;">Merchant KYC / KYB</h1>
-        <p class="bp-muted" style="font-size:13px;margin:0 0 16px;">Review encrypted government ID, camera selfie and business registration. Click any thumbnail to expand and preview documents directly in the viewer modal without downloading. Downloading files is optional.</p>
+        <p class="bp-muted" style="font-size:13px;margin:0 0 16px;">Review encrypted government ID, camera selfie and business registration. Documents are hosted in private encrypted storage outside public web access. You can click any thumbnail to preview documents, run an on-demand Antivirus scan if you want to verify the files, or proceed to approve/reject the merchant directly.</p>
         <button id="bp-btn-unlock-kyc" type="button" class="bp-btn bp-btn-secondary bp-btn-sm bp-mb-4" data-unlock-admin-private>Verify Security &amp; Load Submissions</button>
         <div class="bp-card"><div class="bp-table-wrap"><table class="bp-table">
-          <thead><tr><th>Merchant</th><th>Type / ID</th><th>Document Previews (Click to Expand)</th><th>Status</th><th>Decision</th></tr></thead>
+          <thead><tr><th>Merchant</th><th>Type / ID</th><th>Document Previews (Click to Expand)</th><th>File Security Scan</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody id="bp-admin-kyc-tbody"></tbody>
         </table></div></div>
       </section>

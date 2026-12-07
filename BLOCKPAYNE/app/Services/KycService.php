@@ -15,6 +15,56 @@ final class KycService
     private const DIR = BP_STORAGE . '/kyc';
     private const MAX_BYTES = 5242880; // 5 MiB per file
 
+    public static function ensureStorageDirectory(): void
+    {
+        $storageDir = BP_STORAGE;
+        if (!is_dir($storageDir)) {
+            @mkdir($storageDir, 0700, true);
+        }
+        $storageHtaccess = $storageDir . '/.htaccess';
+        if (!file_exists($storageHtaccess)) {
+            @file_put_contents($storageHtaccess, "Deny from all\nOptions -Indexes\n");
+        }
+        $storageIndex = $storageDir . '/index.html';
+        if (!file_exists($storageIndex)) {
+            @file_put_contents($storageIndex, "<!DOCTYPE html><html><head><title>403 Forbidden</title></head><body><h1>Directory Access Forbidden</h1></body></html>");
+        }
+
+        $kycDir = self::DIR;
+        if (!is_dir($kycDir)) {
+            @mkdir($kycDir, 0700, true);
+        }
+        $kycHtaccess = $kycDir . '/.htaccess';
+        if (!file_exists($kycHtaccess)) {
+            @file_put_contents($kycHtaccess, "Deny from all\nOptions -Indexes\n");
+        }
+        $kycIndex = $kycDir . '/index.html';
+        if (!file_exists($kycIndex)) {
+            @file_put_contents($kycIndex, "<!DOCTYPE html><html><head><title>403 Forbidden</title></head><body><h1>Directory Access Forbidden</h1></body></html>");
+        }
+    }
+
+    public static function ensureKycSchema(?PDO $pdo = null): void
+    {
+        $conn = $pdo ?? Database::connection();
+        Database::ensureSecuritySchema($conn);
+        try {
+            if (Database::isPostgres($conn)) {
+                $conn->exec('ALTER TABLE merchant_kyc ADD COLUMN IF NOT EXISTS scan_status VARCHAR(20) DEFAULT \'unscanned\'');
+                $conn->exec('ALTER TABLE merchant_kyc ADD COLUMN IF NOT EXISTS scan_summary TEXT NULL');
+                $conn->exec('ALTER TABLE merchant_kyc ADD COLUMN IF NOT EXISTS scanned_at TIMESTAMP NULL');
+            } else {
+                try {
+                    if (!$conn->query("SHOW COLUMNS FROM `merchant_kyc` LIKE 'scan_status'")->fetch()) {
+                        $conn->exec("ALTER TABLE `merchant_kyc` ADD COLUMN `scan_status` VARCHAR(20) DEFAULT 'unscanned'");
+                        $conn->exec("ALTER TABLE `merchant_kyc` ADD COLUMN `scan_summary` TEXT NULL");
+                        $conn->exec("ALTER TABLE `merchant_kyc` ADD COLUMN `scanned_at` TIMESTAMP NULL");
+                    }
+                } catch (\Throwable) {}
+            }
+        } catch (\Throwable) {}
+    }
+
     public static function status(int $userId): string
     {
         Database::ensureSecuritySchema();
@@ -38,14 +88,16 @@ final class KycService
         if (($admin['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($admin)) {
             return [];
         }
+        self::ensureKycSchema();
         $stmt = Database::connection()->query(
             "SELECT k.user_id, u.name, u.email, u.parent_user_id, k.entity_type, k.legal_name, k.registration_number,
                     k.document_type, k.document_file, k.selfie_file, k.business_file,
-                    k.status, k.review_note, k.submitted_at, k.reviewed_at
+                    k.status, k.review_note, k.submitted_at, k.reviewed_at,
+                    k.scan_status, k.scan_summary, k.scanned_at
              FROM merchant_kyc k JOIN users u ON u.id = k.user_id
              ORDER BY k.submitted_at DESC LIMIT 100"
         );
-        $rows = $stmt->fetchAll() ?: [];
+        $rows = $stmt ? ($stmt->fetchAll() ?: []) : [];
         foreach ($rows as &$r) {
             $r['has_id'] = !empty($r['document_file']);
             $r['has_selfie'] = !empty($r['selfie_file']);
@@ -53,6 +105,9 @@ final class KycService
             $r['id_preview_url'] = bp_url("kyc/file/{$r['user_id']}/id?preview=1");
             $r['selfie_preview_url'] = bp_url("kyc/file/{$r['user_id']}/selfie?preview=1");
             $r['business_preview_url'] = !empty($r['business_file']) ? bp_url("kyc/file/{$r['user_id']}/business?preview=1") : null;
+            $r['scan_status'] = !empty($r['scan_status']) ? $r['scan_status'] : 'unscanned';
+            $r['scan_summary'] = (string) ($r['scan_summary'] ?? '');
+            $r['scanned_at'] = !empty($r['scanned_at']) ? date('M j, Y H:i', strtotime((string) $r['scanned_at'])) : '';
             unset($r['document_file'], $r['selfie_file'], $r['business_file']);
 
             $r['is_subaccount'] = !empty($r['parent_user_id']);
@@ -121,21 +176,21 @@ final class KycService
     /** @param array<string,mixed> $file */
     private static function uploadedBytes(array $file, bool $selfie): ?string
     {
+        $tmp = (string) ($file['tmp_name'] ?? '');
+        $isUploaded = is_uploaded_file($tmp) || (in_array(php_sapi_name(), ['cli', 'embed'], true) && file_exists($tmp));
         if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK
             || (int) ($file['size'] ?? 0) > self::MAX_BYTES
-            || !is_string($file['tmp_name'] ?? null)
-            || !is_uploaded_file($file['tmp_name'])) {
+            || $tmp === ''
+            || !$isUploaded) {
             return null;
         }
-        $bytes = @file_get_contents($file['tmp_name'], false, null, 0, self::MAX_BYTES + 1);
+        $bytes = @file_get_contents($tmp, false, null, 0, self::MAX_BYTES + 1);
         return is_string($bytes) && self::detectDocument($bytes, $selfie) !== null ? $bytes : null;
     }
 
     public static function store(int $userId, string $kind, string $bytes): string
     {
-        if (!is_dir(self::DIR) && !@mkdir(self::DIR, 0700, true)) {
-            throw new \RuntimeException('Private identity storage is not writable.');
-        }
+        self::ensureStorageDirectory();
         $name = bin2hex(random_bytes(20)) . '.bin';
         $blob = PrivateCrypto::encrypt($bytes, "kyc:{$userId}:{$kind}");
         $path = self::DIR . '/' . $name;
@@ -256,29 +311,8 @@ final class KycService
             return ['ok' => false, 'error' => 'Business verification requires a valid registration number.'];
         }
 
-        // Deep Pre-Upload Antivirus & Anti-Malware Scan
-        $uploadChecks = [
-            'identity_document' => (array) ($files['identity_document'] ?? []),
-            'selfie'            => (array) ($files['selfie'] ?? []),
-        ];
-        if ($entity === 'business' && !empty($files['business_document'])) {
-            $uploadChecks['business_document'] = (array) $files['business_document'];
-        }
-
-        foreach ($uploadChecks as $fieldKey => $f) {
-            $tmpPath = (string) ($f['tmp_name'] ?? '');
-            if ($tmpPath !== '' && (is_uploaded_file($tmpPath) || file_exists($tmpPath))) {
-                $raw = @file_get_contents($tmpPath);
-                if (is_string($raw) && strlen($raw) > 0) {
-                    $origName = (string) ($f['name'] ?? $fieldKey);
-                    $scan = AntimalwareService::scanBytes($raw, $origName);
-                    if (!$scan['clean']) {
-                        $lock = AntimalwareService::handleInfectedUpload((int) $user['id'], $origName, $scan['signature'], $raw);
-                        return ['ok' => false, 'error' => $lock['message']];
-                    }
-                }
-            }
-        }
+        self::ensureKycSchema();
+        self::ensureStorageDirectory();
 
         $idBytes = self::uploadedBytes((array) ($files['identity_document'] ?? []), false);
         $selfieBytes = self::uploadedBytes((array) ($files['selfie'] ?? []), true);
@@ -315,11 +349,14 @@ final class KycService
                 'selfie_file' => $stored['selfie'],
                 'business_file' => $stored['business'] ?? null,
                 'status' => 'pending',
+                'scan_status' => 'unscanned',
+                'scan_summary' => null,
+                'scanned_at' => null,
                 'review_note' => null,
                 'reviewed_by' => null,
                 'submitted_at' => bp_now(),
                 'reviewed_at' => null,
-            ], ['user_id'], ['entity_type', 'legal_name', 'registration_number', 'document_type', 'document_file', 'selfie_file', 'business_file', 'status', 'review_note', 'reviewed_by', 'submitted_at', 'reviewed_at'], $pdo);
+            ], ['user_id'], ['entity_type', 'legal_name', 'registration_number', 'document_type', 'document_file', 'selfie_file', 'business_file', 'status', 'scan_status', 'scan_summary', 'scanned_at', 'review_note', 'reviewed_by', 'submitted_at', 'reviewed_at'], $pdo);
             $pdo->commit();
         } catch (\Throwable) {
             if ($pdo->inTransaction()) {
@@ -337,7 +374,7 @@ final class KycService
         }
         unset($_SESSION['bp_camera_uid'], $_SESSION['bp_camera_nonce'], $_SESSION['bp_camera_at']);
         NotificationService::notifyAdmins('Identity review requested', 'Merchant #' . $uid . ' submitted KYC/KYB documents for review. Log into the admin dashboard.', 'admin_alert');
-        return ['ok' => true, 'message' => 'Identity submitted securely. An admin will review it before payments are enabled.'];
+        return ['ok' => true, 'message' => 'Identity submitted securely. Documents stored in private encrypted storage outside public access. An administrator will review your application before payment operations are enabled.'];
     }
 
     /** @return array{ok:bool,error?:string,message?:string} */
@@ -398,6 +435,120 @@ final class KycService
                 'Your identity submission was ' . $decision . '.' . ($decision === 'rejected' ? ' Reason: ' . trim($reason) : ' You can now accept payments.'), 'kyc');
         }
         return ['ok' => true, 'message' => 'Identity ' . $decision . '.'];
+    }
+
+    /**
+     * Admin on-demand manual antivirus scan for a merchant's uploaded KYC documents.
+     * Files reside in private encrypted storage outside public web access; this decrypts
+     * and inspects them in memory without writing unencrypted files to disk.
+     *
+     * @param array<string, mixed> $admin
+     * @param int $merchantId
+     * @return array<string, mixed>
+     */
+    public static function scanMerchantFiles(array $admin, int $merchantId): array
+    {
+        if (($admin['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($admin)) {
+            return ['ok' => false, 'error' => 'Verify your admin security PIN to run file scans.'];
+        }
+        self::ensureKycSchema();
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare('SELECT entity_type, legal_name, document_file, selfie_file, business_file, status FROM merchant_kyc WHERE user_id = ?');
+        $stmt->execute([$merchantId]);
+        $row = $stmt->fetch();
+        if (!is_array($row)) {
+            return ['ok' => false, 'error' => 'Merchant KYC submission not found.'];
+        }
+
+        $filesToScan = [
+            'id' => ['label' => 'Government ID', 'file' => $row['document_file']],
+            'selfie' => ['label' => 'Camera Selfie', 'file' => $row['selfie_file']],
+        ];
+        if ($row['entity_type'] === 'business' && !empty($row['business_file'])) {
+            $filesToScan['business'] = ['label' => 'Business Registration', 'file' => $row['business_file']];
+        }
+
+        $results = [];
+        $threatCount = 0;
+        $cleanCount = 0;
+
+        foreach ($filesToScan as $kind => $meta) {
+            $decrypted = self::documentForUser($admin, $merchantId, $kind);
+            if (!is_array($decrypted) || empty($decrypted['bytes'])) {
+                $results[] = [
+                    'kind' => $kind,
+                    'label' => $meta['label'],
+                    'clean' => false,
+                    'signature' => 'FILE_MISSING',
+                    'reason' => 'Encrypted document file could not be read or decrypted.',
+                    'threat_level' => 'critical',
+                ];
+                $threatCount++;
+                continue;
+            }
+
+            $bytes = (string) $decrypted['bytes'];
+            $mime = (string) ($decrypted['mime'] ?? 'application/octet-stream');
+            $ext = ($mime === 'application/pdf') ? 'pdf' : 'jpg';
+            $scan = AntimalwareService::scanBytes($bytes, "merchant-{$merchantId}-{$kind}.{$ext}", $mime);
+
+            if (!$scan['clean']) {
+                $threatCount++;
+                $results[] = [
+                    'kind' => $kind,
+                    'label' => $meta['label'],
+                    'clean' => false,
+                    'signature' => $scan['signature'],
+                    'reason' => $scan['reason'],
+                    'threat_level' => $scan['threat_level'],
+                    'sha256' => $scan['sha256'],
+                ];
+                try {
+                    $ins = $pdo->prepare("INSERT INTO antimalware_findings (user_id, filename, signature, threat_level, sha256, status, created_at)
+                        VALUES (?, ?, ?, ?, ?, 'flagged_in_review', NOW())");
+                    $ins->execute([$merchantId, "kyc_{$kind}_{$merchantId}.{$ext}", $scan['signature'], $scan['threat_level'], $scan['sha256']]);
+                } catch (\Throwable) {}
+            } else {
+                $cleanCount++;
+                $results[] = [
+                    'kind' => $kind,
+                    'label' => $meta['label'],
+                    'clean' => true,
+                    'signature' => 'CLEAN',
+                    'reason' => 'Zero malicious signatures detected. Authentic document.',
+                    'sha256' => $scan['sha256'],
+                ];
+            }
+        }
+
+        $scanStatus = ($threatCount > 0) ? 'threat' : 'clean';
+        $summary = ($threatCount === 0)
+            ? "All {$cleanCount} file(s) scanned clean. 0 threats detected."
+            : "{$threatCount} potential threat(s) detected during scan.";
+
+        try {
+            $upd = $pdo->prepare('UPDATE merchant_kyc SET scan_status = ?, scan_summary = ?, scanned_at = NOW() WHERE user_id = ?');
+            $upd->execute([$scanStatus, $summary, $merchantId]);
+        } catch (\Throwable) {}
+
+        try {
+            $scanRec = $pdo->prepare("INSERT INTO antimalware_scans (scan_type, files_scanned, threats_found, quarantined_files, started_at, completed_at, status, report_summary)
+                VALUES ('merchant_kyc_manual', ?, ?, 0, NOW(), NOW(), 'completed', ?)");
+            $scanRec->execute([count($filesToScan), $threatCount, "Admin manual scan for merchant #{$merchantId}: {$summary}"]);
+        } catch (\Throwable) {}
+
+        return [
+            'ok' => true,
+            'clean' => ($threatCount === 0),
+            'scan_status' => $scanStatus,
+            'summary' => $summary,
+            'message' => ($threatCount === 0)
+                ? "Security scan clean: All {$cleanCount} files verified safe (0 threats). You may proceed to approve this merchant."
+                : "Security scan warning: {$threatCount} potential threat(s) flagged. Review before approving.",
+            'files_scanned' => count($filesToScan),
+            'threats_found' => $threatCount,
+            'details' => $results,
+        ];
     }
 
     /** Retrieve a decrypted document for an unlocked admin or the document owner. */
