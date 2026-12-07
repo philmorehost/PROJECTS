@@ -1328,6 +1328,15 @@ $check('Dashboard view includes Request Prefund Refund modal and Derivation Audi
 );
 
 $appCssContent = file_get_contents(BP_ROOT . '/public/assets/app.css');
+$appJsContent = file_get_contents(BP_ROOT . '/public/assets/app.js');
+$check('Dashboard view does not include external blocking inline.js script tag',
+    !str_contains($dashHtmlContent, '<script src="<?= bp_e(rtrim(\App\Support\Settings::get(\'payhub_base_url\'') &&
+    !str_contains($dashHtmlContent, 'https://merchant.payhub.com.ng/inline.js')
+);
+$check('App JS isolates live ticker and WebSocket stream strictly to pages with rates grid',
+    str_contains($appJsContent, 'const ratesGrid = document.getElementById(\'bp-rates-grid\');') &&
+    str_contains($appJsContent, 'if (ratesGrid)')
+);
 $check('Dashboard view includes responsive mobile drawer trigger, overlay, and drawer footer',
     str_contains($dashHtmlContent, 'data-toggle-drawer') &&
     str_contains($dashHtmlContent, 'id="bp-drawer-overlay"') &&

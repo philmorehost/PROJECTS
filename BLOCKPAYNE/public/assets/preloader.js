@@ -9,8 +9,13 @@
   var preloader = document.getElementById('bp-preloader');
   if (!preloader) return;
 
-  // Fast bypass for headless tests, reduced motion, or repeat navigation in same session
+  // Fast bypass for dashboard, headless tests, reduced motion, or repeat navigation in same session
   if (typeof window !== 'undefined') {
+    if (window.BP_SPA_STATE || document.querySelector('.bp-app-shell') || document.getElementById('bp-sidebar-drawer') || (window.location && window.location.pathname.indexOf('dashboard') !== -1)) {
+      preloader.style.display = 'none';
+      preloader.remove();
+      return;
+    }
     if (window.__BP_DISABLE_PRELOADER || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
       preloader.style.display = 'none';
       preloader.remove();

@@ -57,7 +57,7 @@ $bodyClassAttr = ' class="' . bp_e(implode(' ', array_unique($bodyClasses))) . '
   ?>
 </head>
 <body<?= $bodyClassAttr ?>>
-<?php if (empty($_GET['inline'])): ?>
+<?php if (empty($_GET['inline']) && !$isDashboard): ?>
 <!-- Cinematic Thunder & Lightning Preloader -->
 <div id="bp-preloader" class="bp-preloader" aria-hidden="true">
   <div class="bp-preloader-backdrop"></div>
