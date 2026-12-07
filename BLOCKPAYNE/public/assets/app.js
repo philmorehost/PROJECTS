@@ -458,6 +458,13 @@
             updateCoinRate(sym, r, true);
           }
         });
+
+        const liveBadge = document.getElementById('bp-rates-live-badge');
+        const disclaimerText = document.getElementById('bp-rates-disclaimer-text');
+        if (liveBadge) liveBadge.classList.remove('bp-hidden');
+        if (disclaimerText) {
+          disclaimerText.textContent = 'Real-time multi-oracle feed synchronized. Live checkout locks real-time multi-oracle rates for 15 minutes.';
+        }
       }
 
       // 5. Query live automated USD/NGN fiat market rate

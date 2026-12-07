@@ -1216,6 +1216,11 @@ $check('Landing page highlights 15-minute multi-oracle locked checkout window',
     str_contains($landingContent, '15-Minute Locked Checkout Window') &&
     str_contains($landingContent, 'Live checkout locks real-time multi-oracle rates')
 );
+$check('Landing page ticker contains dynamic live feed badge and fallback disclaimer elements',
+    str_contains($landingContent, 'id="bp-rates-live-badge"') &&
+    str_contains($landingContent, 'id="bp-rates-disclaimer-text"') &&
+    str_contains($landingContent, 'Indicative USD rates may be cached or offline fallbacks')
+);
 
 // 3. Prefund Balance 100% Refund Guarantee
 // Prepare ownerUser with enrolled security, approved KYC, and $25 balance
