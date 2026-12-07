@@ -286,7 +286,7 @@ final class AccountSecurity
             $_SESSION['bp_enroll_mail_uid'] = $id;
             $_SESSION['bp_enroll_mail_from'] = $fromOverride;
         }
-        return ['ok' => true];
+        return ['ok' => true, 'email' => $email];
     }
 
     private static function consumeEmailCode(int $userId, string $purpose, string $code): bool
