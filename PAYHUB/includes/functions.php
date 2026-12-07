@@ -1164,23 +1164,31 @@ function payhub_cron_finish($runId, $status, $summary) {
  * test/live boundary lives in the fulfilment paths.
  */
 
-/** 'live' or 'test'. Live unless the admin has deliberately switched. */
+/** 'live', 'test' or 'all'. Defaults to 'all' so admin sees every settlement by default. */
 function admin_reporting_mode() {
-    return (($_SESSION['admin_reporting_mode'] ?? 'live') === 'test') ? 'test' : 'live';
+    $m = $_SESSION['admin_reporting_mode'] ?? 'all';
+    return in_array($m, ['live','test','all'], true) ? $m : 'all';
 }
 
-/** 1 when the admin is looking at test data, 0 for live. */
+/** 1 for test, 0 for live, null for all (no filter). */
 function admin_reporting_is_test() {
-    return admin_reporting_mode() === 'test' ? 1 : 0;
+    $mode = admin_reporting_mode();
+    return $mode === 'test' ? 1 : ($mode === 'live' ? 0 : null);
 }
 
 /**
  * SQL fragment restricting a transaction query to the admin's current lens.
  * Pass a table alias for joined queries: admin_tx_lens_sql('t') -> " AND t.is_test = 0".
+ * Returns empty string when lens is 'all' so cleared reports show live + test + legacy NULL rows.
  */
 function admin_tx_lens_sql($alias = '') {
+    $isTest = admin_reporting_is_test();
+    if ($isTest === null) return '';
     $col = ($alias !== '') ? preg_replace('/[^A-Za-z0-9_]/', '', (string)$alias) . '.is_test' : 'is_test';
-    return ' AND ' . $col . ' = ' . admin_reporting_is_test();
+    if ($isTest === 0) {
+        return ' AND (' . $col . ' = 0 OR ' . $col . ' IS NULL)';
+    }
+    return ' AND ' . $col . ' = ' . $isTest;
 }
 
 function get_stats($userId, $is_test = 0) {

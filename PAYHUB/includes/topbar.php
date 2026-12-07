@@ -60,20 +60,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                 * whereas this only decides which world the ADMIN is looking at. It is pure
                 * reporting state, so it lives in the session and never touches the database.
                 */ ?>
+            <?php $admMode = admin_reporting_mode(); $isTestLens = admin_reporting_is_test(); ?>
             <form method="POST" action="<?php echo BASE_URL; ?>admin/reporting-mode.php"
-                  class="hidden md:flex items-center gap-3 px-3 py-1.5 rounded-2xl border <?php echo admin_reporting_is_test() ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-100'; ?>">
+                  class="hidden md:flex items-center gap-2 px-2 py-1.5 rounded-2xl border <?php echo $isTestLens === 1 ? 'bg-amber-50 border-amber-200' : ($isTestLens === 0 ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-200'); ?>">
                 <input type="hidden" name="csrf_token" value="<?php echo csrf_token(); ?>">
-                <input type="hidden" name="mode" value="<?php echo admin_reporting_is_test() ? 'live' : 'test'; ?>">
                 <input type="hidden" name="return" value="<?php echo htmlspecialchars($_SERVER['REQUEST_URI'] ?? '/', ENT_QUOTES, 'UTF-8'); ?>">
-                <div class="flex items-center gap-2">
-                    <div class="w-2 h-2 rounded-full <?php echo admin_reporting_is_test() ? 'bg-amber-500 animate-pulse' : 'bg-emerald-500'; ?>"></div>
-                    <span class="text-[10px] font-bold uppercase tracking-wider <?php echo admin_reporting_is_test() ? 'text-amber-700' : 'text-slate-600'; ?>">
-                        <?php echo admin_reporting_is_test() ? 'Test Reports' : 'Live Reports'; ?>
-                    </span>
+                <div class="flex items-center gap-1 p-1 bg-white rounded-xl border border-slate-200">
+                    <button type="submit" name="mode" value="all" class="px-3 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider <?php echo $admMode==='all'?'bg-slate-900 text-white shadow':'text-slate-500 hover:text-slate-900'; ?>">All</button>
+                    <button type="submit" name="mode" value="live" class="px-3 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider <?php echo $admMode==='live'?'bg-emerald-600 text-white shadow':'text-slate-500 hover:text-slate-900'; ?>">Live</button>
+                    <button type="submit" name="mode" value="test" class="px-3 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wider <?php echo $admMode==='test'?'bg-amber-500 text-white shadow':'text-slate-500 hover:text-slate-900'; ?>">Test</button>
                 </div>
-                <button type="submit" class="text-[9px] font-bold uppercase tracking-widest border-l pl-3 <?php echo admin_reporting_is_test() ? 'text-emerald-600 hover:text-emerald-700 border-amber-200' : 'text-indigo-600 hover:text-indigo-700 border-slate-200'; ?>">
-                    View <?php echo admin_reporting_is_test() ? 'Live' : 'Test'; ?>
-                </button>
+                <div class="flex items-center gap-1.5 pl-2">
+                    <span class="w-2 h-2 rounded-full <?php echo $isTestLens===1?'bg-amber-500 animate-pulse':($isTestLens===0?'bg-emerald-500':'bg-slate-400'); ?>"></span>
+                    <span class="text-[10px] font-bold uppercase tracking-wider <?php echo $isTestLens===1?'text-amber-700':($isTestLens===0?'text-emerald-700':'text-slate-600'); ?>"><?php echo $admMode==='test'?'Test Reports':($admMode==='live'?'Live Reports':'All Reports'); ?></span>
+                </div>
             </form>
         <?php endif; ?>
     </div>
