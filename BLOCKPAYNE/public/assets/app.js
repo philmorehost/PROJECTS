@@ -4128,6 +4128,40 @@
       });
     });
 
+    document.querySelectorAll('.bp-mobile-nav-link').forEach(function (link) {
+      link.addEventListener('click', function () {
+        panels.forEach(function (panel) {
+          panel.classList.add('bp-hidden');
+          panel.setAttribute('aria-hidden', 'true');
+        });
+        toggleBtns.forEach(function (btn) {
+          btn.setAttribute('aria-expanded', 'false');
+          const ham = btn.querySelector('.bp-hamburger-icon');
+          const cls = btn.querySelector('.bp-close-icon');
+          if (ham) ham.classList.remove('bp-hidden');
+          if (cls) cls.classList.add('bp-hidden');
+        });
+      });
+    });
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        panels.forEach(function (panel) {
+          if (!panel.classList.contains('bp-hidden')) {
+            panel.classList.add('bp-hidden');
+            panel.setAttribute('aria-hidden', 'true');
+          }
+        });
+        toggleBtns.forEach(function (btn) {
+          btn.setAttribute('aria-expanded', 'false');
+          const ham = btn.querySelector('.bp-hamburger-icon');
+          const cls = btn.querySelector('.bp-close-icon');
+          if (ham) ham.classList.remove('bp-hidden');
+          if (cls) cls.classList.add('bp-hidden');
+        });
+      }
+    });
+
     window.addEventListener('resize', function () {
       if (window.innerWidth > 768) {
         panels.forEach(function (panel) {

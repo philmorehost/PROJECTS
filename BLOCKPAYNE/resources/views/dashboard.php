@@ -34,17 +34,20 @@ ob_start();
 <?php endif; ?>
 <header class="bp-topbar">
   <div class="bp-topbar-inner" style="padding:0 16px;max-width:1280px;margin:0 auto;">
-    <div class="bp-flex-gap">
-      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm bp-mobile-menu-btn" data-toggle-drawer aria-label="Open Navigation Menu">
+    <div class="bp-flex-gap" style="align-items:center;">
+      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm bp-mobile-menu-btn" data-toggle-drawer aria-label="Open Navigation Menu" title="Open Navigation Menu">
         <?= Icons::svg('menu', 18) ?>
       </button>
       <a href="<?= bp_e(bp_url('')) ?>" class="bp-brand-row" aria-label="<?= bp_e($siteTitle) ?>">
         <?= DynamicBrand::renderLogoIcon($siteTitle) ?>
         <span class="bp-nav-brand-title"><?= bp_e($siteTitle) ?></span>
       </a>
+      <?php if ($isAdmin): ?>
+        <span class="bp-badge bp-badge-danger bp-hide-xs" style="font-size:10px;padding:2px 7px;">Super Admin</span>
+      <?php endif; ?>
     </div>
 
-    <div class="bp-flex-gap">
+    <div class="bp-flex-gap" style="align-items:center;">
       <?php if (!empty($initialState['pending_deletion'])): ?>
         <span class="bp-badge bp-badge-danger" style="font-size:12px;padding:4px 10px;">
           <?= Icons::svg('trash', 14) ?>
@@ -56,7 +59,7 @@ ob_start();
           <div class="bp-company-dropdown" style="position:relative;display:inline-block;">
             <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" id="bp-btn-company-dropdown" onclick="BP.toggleCompanyDropdown()" title="Switch Company / Branch Context">
               <?= Icons::svg('briefcase', 14) ?>
-              <span><?= bp_e($initialState['user']['name']) ?></span>
+              <span class="bp-hide-xs"><?= bp_e($initialState['user']['name']) ?></span>
               <span class="bp-badge <?= !empty($initialState['user']['parent_user_id']) ? 'bp-badge-info' : 'bp-badge-neutral' ?>" style="font-size:10px;padding:1px 5px;">
                 <?= !empty($initialState['user']['parent_user_id']) ? 'Sub-Account' : 'Master' ?>
               </span>
@@ -86,8 +89,8 @@ ob_start();
 
         <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-open-cmd title="Command Palette (Ctrl+K)">
           <?= Icons::svg('search', 15) ?>
-          <span class="bp-hide-xs">Search</span>
-          <span class="bp-kbd bp-hide-xs">Ctrl+K</span>
+          <span class="bp-hide-sm">Search</span>
+          <span class="bp-kbd bp-hide-sm">Ctrl+K</span>
         </button>
 
         <button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-spa-tab="prefund" title="Prefund Fee Credit">
@@ -96,19 +99,19 @@ ob_start();
           <strong data-bind="prefund_balance" style="color:var(--bp-accent);">$<?= bp_e($initialState['prefund_balance']) ?></strong>
         </button>
 
-        <a href="<?= bp_e(bp_url('status')) ?>" target="_blank" class="bp-btn bp-btn-ghost bp-btn-sm bp-hide-xs" style="color:#10b981;" title="System Status: 99.99% Operational">
+        <a href="<?= bp_e(bp_url('status')) ?>" target="_blank" class="bp-btn bp-btn-ghost bp-btn-sm bp-hide-sm" style="color:#10b981;" title="System Status: 99.99% Operational">
           <span class="bp-pulse-dot" style="width:6px;height:6px;background:#10b981;border-radius:50%;display:inline-block;"></span>
           <span>Status</span>
         </a>
 
-        <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm bp-hide-xs" title="Developer API Documentation">
+        <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm bp-hide-sm" title="Developer API Documentation">
           <?= Icons::svg('book', 15) ?>
           <span>API Docs</span>
         </a>
 
-        <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-new-invoice">
+        <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-new-invoice" title="Create Crypto Invoice">
           <?= Icons::svg('plus', 16) ?>
-          <span>Invoice</span>
+          <span class="bp-hide-xs">Invoice</span>
         </button>
       <?php endif; ?>
 
@@ -129,8 +132,11 @@ ob_start();
   <!-- Desktop Sidebar + Mobile Slide-Out Navigation Drawer -->
   <aside id="bp-sidebar-drawer" class="bp-sidebar" aria-label="Dashboard Navigation">
     <div class="bp-drawer-head">
-      <span style="font-weight:700;font-size:15px;">Navigation</span>
-      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-drawer aria-label="Close Menu">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <?= DynamicBrand::renderLogoIcon($siteTitle, 'style="width:24px;height:24px;"') ?>
+        <span style="font-weight:700;font-size:15px;"><?= bp_e($siteTitle) ?></span>
+      </div>
+      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-drawer aria-label="Close Menu" title="Close Menu">
         <?= Icons::svg('close', 17) ?>
       </button>
     </div>
@@ -210,6 +216,30 @@ ob_start();
         <?= Icons::svg('user', 18) ?><span>Admin Profile</span>
       </button>
     <?php endif; ?>
+
+    <!-- Drawer Footer for Mobile / Responsive Drawer -->
+    <div class="bp-drawer-footer" style="margin-top:auto;padding-top:16px;border-top:1px solid var(--bp-border);">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;background:rgba(255,255,255,0.04);border:1px solid var(--bp-border);border-radius:10px;margin-bottom:10px;">
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:13px;font-weight:700;color:var(--bp-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+            <?= bp_e($initialState['user']['name']) ?>
+          </div>
+          <div class="bp-subtle" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+            <?= bp_e($initialState['user']['email']) ?>
+          </div>
+        </div>
+        <span class="bp-badge <?= $isAdmin ? 'bp-badge-danger' : 'bp-badge-success' ?>" style="font-size:10px;padding:2px 6px;margin-left:8px;">
+          <?= $isAdmin ? 'Admin' : 'Merchant' ?>
+        </span>
+      </div>
+      <form method="post" action="<?= bp_e(bp_url('logout')) ?>" style="margin:0;">
+        <input type="hidden" name="_token" value="<?= bp_e(Security::csrfToken()) ?>">
+        <button type="submit" class="bp-btn bp-btn-ghost bp-btn-sm" style="width:100%;justify-content:center;color:#ef4444;">
+          <?= Icons::svg('logout', 16) ?>
+          <span>Sign Out</span>
+        </button>
+      </form>
+    </div>
   </aside>
 
   <!-- Main SPA Workspace -->
@@ -2480,21 +2510,39 @@ print(res["checkout_url"])</code></pre>
 <?php if (empty($initialState['pending_deletion'])): ?>
 <!-- Mobile-First Sticky Bottom Navigation Bar (Crisp Vector Icons) -->
 <nav class="bp-mobile-nav" aria-label="Primary Mobile Navigation">
-  <button type="button" class="bp-mobile-tab active" data-spa-tab="overview">
-    <?= Icons::svg('grid', 20) ?><span>Overview</span>
-  </button>
-  <button type="button" class="bp-mobile-tab" data-spa-tab="invoices">
-    <?= Icons::svg('receipt', 20) ?><span>Invoices</span>
-  </button>
-  <button type="button" class="bp-mobile-fab" data-open-modal="bp-modal-new-invoice" aria-label="New Invoice">
-    <?= Icons::svg('plus', 22) ?>
-  </button>
-  <button type="button" class="bp-mobile-tab" data-spa-tab="wallets">
-    <?= Icons::svg('wallet', 20) ?><span>Wallets</span>
-  </button>
-  <button type="button" class="bp-mobile-tab" data-spa-tab="prefund">
-    <?= Icons::svg('zap', 20) ?><span>Credit</span>
-  </button>
+  <?php if ($isAdmin): ?>
+    <button type="button" class="bp-mobile-tab active" data-spa-tab="admin_merchants">
+      <?= Icons::svg('users', 20) ?><span>Merchants</span>
+    </button>
+    <button type="button" class="bp-mobile-tab" data-spa-tab="admin_transactions">
+      <?= Icons::svg('history', 20) ?><span>Ledger</span>
+    </button>
+    <button type="button" class="bp-mobile-fab" data-open-modal="bp-modal-new-invoice" aria-label="New Invoice" title="New Invoice">
+      <?= Icons::svg('plus', 22) ?>
+    </button>
+    <button type="button" class="bp-mobile-tab" data-spa-tab="admin_kyc">
+      <?= Icons::svg('shield', 20) ?><span>KYC</span>
+    </button>
+    <button type="button" class="bp-mobile-tab" data-toggle-drawer aria-label="More Navigation Menu" title="More Navigation Menu">
+      <?= Icons::svg('menu', 20) ?><span>Menu</span>
+    </button>
+  <?php else: ?>
+    <button type="button" class="bp-mobile-tab active" data-spa-tab="overview">
+      <?= Icons::svg('grid', 20) ?><span>Overview</span>
+    </button>
+    <button type="button" class="bp-mobile-tab" data-spa-tab="invoices">
+      <?= Icons::svg('receipt', 20) ?><span>Invoices</span>
+    </button>
+    <button type="button" class="bp-mobile-fab" data-open-modal="bp-modal-new-invoice" aria-label="New Invoice" title="New Invoice">
+      <?= Icons::svg('plus', 22) ?>
+    </button>
+    <button type="button" class="bp-mobile-tab" data-spa-tab="wallets">
+      <?= Icons::svg('wallet', 20) ?><span>Wallets</span>
+    </button>
+    <button type="button" class="bp-mobile-tab" data-toggle-drawer aria-label="More Navigation Menu" title="More Navigation Menu">
+      <?= Icons::svg('menu', 20) ?><span>Menu</span>
+    </button>
+  <?php endif; ?>
 </nav>
 <?php endif; ?>
 
