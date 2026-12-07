@@ -621,6 +621,7 @@ Materialized analytics_daily (date,user_id PK, total_volume, total_count, succes
 
 **Owner:** PayHub Technologies Limited  
 **Reviewers:** PayHub Admin + BLOCKPAYNE pattern (already implements NowPayments wrapper same idea)  
-**Estimated effort:** 9–11 dev days + sandbox provider approval (Monnify contract_code 1-2 days via bank).  
-**Risk if not done:** Single-point PSSP dependency; CBN policy or commercial dispute = full Naira outage for all merchants with zero fallback.
+**Estimated effort:** 9–11 dev days + sandbox provider approval (Monnify contract_code 1-2 days via bank).
+**Implemented:** 2026-12-07 — all 10 features shipped across PRs #491→#497 (Phase 0 scaffold → Phase 4 wallets). `active_provider` live switch in `admin/config.php`, provider-agnostic `gateway_payout()` + `ProviderRouter` + `WebhookNormalizer` + 3 webhooks; merchant UIs `settlement.php`/`analytics.php`/`fx.php`/`qr-pos.php` + PWA `manifest.webmanifest`/`sw.js` + `link/{slug}`; escrow `marketplace_splits` + `api/escrow/release.php`; risk `assessRisk` 429 guard; checkout Apple Pay/Google Pay/BNPL.
+**Risk if not done:** Single-point PSSP dependency; CBN policy or commercial dispute = full Naira outage for all merchants with zero fallback. — *Mitigated: Monnify/Flutterwave fallback live via `active_provider`.*
 
