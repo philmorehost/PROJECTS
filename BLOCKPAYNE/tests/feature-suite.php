@@ -432,6 +432,18 @@ $check('Landing header includes mobile navigation drawer panel', str_contains($l
 $pricingHtml = file_get_contents(dirname(__DIR__) . '/resources/views/pricing.php');
 $check('Pricing header includes mobile menu toggle button and panel', str_contains($pricingHtml, 'bp-mobile-menu-toggle') && str_contains($pricingHtml, 'bp-mobile-nav-panel'));
 
+$statusHtml = file_get_contents(dirname(__DIR__) . '/resources/views/status.php');
+$check('Status header includes responsive mobile menu toggle button and panel', str_contains($statusHtml, 'bp-mobile-menu-toggle') && str_contains($statusHtml, 'bp-mobile-nav-panel'));
+
+$legalHtml = file_get_contents(dirname(__DIR__) . '/resources/views/legal.php');
+$check('Legal header includes responsive mobile menu toggle button and panel', str_contains($legalHtml, 'bp-mobile-menu-toggle') && str_contains($legalHtml, 'bp-mobile-nav-panel'));
+
+$apiDocsHtml = file_get_contents(dirname(__DIR__) . '/resources/views/api-docs.php');
+$check('API docs header includes responsive mobile menu toggle button and panel', str_contains($apiDocsHtml, 'bp-mobile-menu-toggle') && str_contains($apiDocsHtml, 'bp-mobile-nav-panel'));
+
+$referralHtml = file_get_contents(dirname(__DIR__) . '/resources/views/referral.php');
+$check('Referral header includes responsive mobile menu toggle button and panel', str_contains($referralHtml, 'bp-mobile-menu-toggle') && str_contains($referralHtml, 'bp-mobile-nav-panel'));
+
 // ─── Test 19: Automated USD/NGN Real-Time Rate, Markup & Wallet Settlement Lock ───
 \App\Support\Settings::set('usd_ngn_mode', 'auto');
 \App\Support\Settings::set('usd_ngn_rate', '');
@@ -1313,6 +1325,24 @@ $check('Dashboard view includes Request Prefund Refund modal and Derivation Audi
     str_contains($dashHtmlContent, 'id="bp-modal-request-prefund-refund"') &&
     str_contains($dashHtmlContent, 'id="bp-derivation-audit-card"') &&
     str_contains($dashHtmlContent, 'name="primary_domain"')
+);
+
+$appCssContent = file_get_contents(BP_ROOT . '/public/assets/app.css');
+$check('Dashboard view includes responsive mobile drawer trigger, overlay, and drawer footer',
+    str_contains($dashHtmlContent, 'data-toggle-drawer') &&
+    str_contains($dashHtmlContent, 'id="bp-drawer-overlay"') &&
+    str_contains($dashHtmlContent, 'bp-drawer-footer') &&
+    str_contains($dashHtmlContent, 'bp-drawer-head')
+);
+$check('Dashboard view includes role-aware mobile bottom navigation bar with Menu trigger',
+    str_contains($dashHtmlContent, 'class="bp-mobile-nav"') &&
+    str_contains($dashHtmlContent, 'data-toggle-drawer aria-label="More Navigation Menu"')
+);
+$check('Stylesheet includes responsive drawer slide transitions and mobile breakpoints',
+    str_contains($appCssContent, '.bp-sidebar.drawer-open') &&
+    str_contains($appCssContent, 'translateX') &&
+    str_contains($appCssContent, '.bp-hide-xs') &&
+    str_contains($appCssContent, '.bp-hide-sm')
 );
 
 // 7. Terms of Service & Legal Policies Corporate Disclosure

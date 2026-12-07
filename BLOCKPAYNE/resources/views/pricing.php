@@ -29,6 +29,14 @@ ob_start();
       <span class="bp-nav-brand-title"><?= bp_e($siteTitle) ?></span>
     </a>
     <nav class="bp-flex-gap bp-nav-desktop" aria-label="Main Navigation">
+      <a href="https://<?= bp_e(Settings::get('primary_domain', 'payhub.com.ng')) ?>" target="_blank" rel="noopener" class="bp-btn bp-btn-ghost bp-btn-sm" style="color:#0284c7;display:inline-flex;align-items:center;gap:5px;">
+        <?= Icons::svg('external-link', 12) ?>
+        <span>Primary: <strong><?= bp_e(Settings::get('primary_domain', 'payhub.com.ng')) ?></strong></span>
+      </a>
+      <a href="<?= bp_e(bp_url('status')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm" style="color:#047857;">
+        <span class="bp-pulse-dot" style="width:7px;height:7px;background:#10b981;border-radius:50%;display:inline-block;"></span>
+        <span>Status</span>
+      </a>
       <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm" aria-current="page">Pricing</a>
       <a href="<?= bp_e(bp_url('referral')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm">
         <?= Icons::svg('gift', 13) ?>
@@ -54,6 +62,11 @@ ob_start();
   <div class="bp-mobile-nav-panel bp-hidden" aria-hidden="true">
     <div class="bp-container" style="padding:16px;">
       <div class="bp-mobile-nav-links">
+        <a href="<?= bp_e(bp_url('status')) ?>" class="bp-mobile-nav-link" style="color:#047857;">
+          <?= Icons::svg('shield-check', 18) ?>
+          <span>System Status &amp; Uptime</span>
+          <span class="bp-badge bp-badge-success" style="font-size:11px;margin-left:auto;">99.99%</span>
+        </a>
         <a href="<?= bp_e(bp_url('pricing')) ?>" class="bp-mobile-nav-link" style="color:var(--bp-accent);font-weight:700;">
           <?= Icons::svg('coins', 18) ?>
           <span>Pricing &amp; Low Fees</span>
@@ -66,6 +79,10 @@ ob_start();
         <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-mobile-nav-link">
           <?= Icons::svg('code', 18) ?>
           <span>API Docs &amp; Integration</span>
+        </a>
+        <a href="https://<?= bp_e(Settings::get('primary_domain', 'payhub.com.ng')) ?>" target="_blank" rel="noopener" class="bp-mobile-nav-link" style="color:#0284c7;">
+          <?= Icons::svg('external-link', 18) ?>
+          <span>Primary Domain (<?= bp_e(Settings::get('primary_domain', 'payhub.com.ng')) ?>)</span>
         </a>
         <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0;">
         <a href="<?= bp_e(bp_url($user ? 'dashboard' : 'register')) ?>" class="bp-btn bp-btn-primary" style="padding:12px 16px;font-size:15px;justify-content:center;width:100%;">
