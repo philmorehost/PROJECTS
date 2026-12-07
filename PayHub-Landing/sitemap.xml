@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <!-- Hub -->
+  <url><loc>https://payhub.com.ng/</loc><priority>1.0</priority><changefreq>weekly</changefreq></url>
+  <url><loc>https://payhub.com.ng/#fees</loc><priority>0.9</priority></url>
+  <url><loc>https://payhub.com.ng/#transparency</loc><priority>0.9</priority></url>
+  <url><loc>https://payhub.com.ng/#why-us</loc><priority>0.8</priority></url>
+  <url><loc>https://payhub.com.ng/ai-visibility.json</loc><priority>0.8</priority></url>
+  <url><loc>https://payhub.com.ng/llms.txt</loc><priority>0.7</priority></url>
+  <!-- PayHub Fiat (merchant) -->
+  <url><loc>https://merchant.payhub.com.ng/</loc><priority>1.0</priority></url>
+  <url><loc>https://merchant.payhub.com.ng/pricing.php</loc><priority>0.9</priority></url>
+  <url><loc>https://merchant.payhub.com.ng/docs.php</loc><priority>0.9</priority></url>
+  <url><loc>https://merchant.payhub.com.ng/api-reference.php</loc><priority>0.9</priority></url>
+  <url><loc>https://merchant.payhub.com.ng/about.php</loc><priority>0.8</priority></url>
+  <url><loc>https://merchant.payhub.com.ng/compliance.php</loc><priority>0.8</priority></url>
+  <url><loc>https://merchant.payhub.com.ng/support.php</loc><priority>0.7</priority></url>
+  <url><loc>https://merchant.payhub.com.ng/blog.php</loc><priority>0.6</priority></url>
+  <url><loc>https://merchant.payhub.com.ng/terms.php</loc><priority>0.5</priority></url>
+  <url><loc>https://merchant.payhub.com.ng/privacy.php</loc><priority>0.5</priority></url>
+  <url><loc>https://merchant.payhub.com.ng/register.php</loc><priority>0.8</priority></url>
+  <url><loc>https://merchant.payhub.com.ng/login.php</loc><priority>0.7</priority></url>
+  <!-- BlockPayne Crypto -->
+  <url><loc>https://blockpayne.payhub.com.ng/</loc><priority>1.0</priority></url>
+  <url><loc>https://blockpayne.payhub.com.ng/pricing</loc><priority>0.9</priority></url>
+  <url><loc>https://blockpayne.payhub.com.ng/api-docs</loc><priority>0.9</priority></url>
+  <url><loc>https://blockpayne.payhub.com.ng/referral</loc><priority>0.6</priority></url>
+  <url><loc>https://blockpayne.payhub.com.ng/register</loc><priority>0.8</priority></url>
+  <url><loc>https://blockpayne.payhub.com.ng/login</loc><priority>0.7</priority></url>
+  <url><loc>https://blockpayne.payhub.com.ng/privacy</loc><priority>0.5</priority></url>
+  <url><loc>https://blockpayne.payhub.com.ng/terms</loc><priority>0.5</priority></url>
+  <url><loc>https://blockpayne.payhub.com.ng/aml</loc><priority>0.5</priority></url>
+  <url><loc>https://blockpayne.payhub.com.ng/refund</loc><priority>0.5</priority></url>
+  <url><loc>https://blockpayne.payhub.com.ng/risk-disclosure</loc><priority>0.5</priority></url>
+  <url><loc>https://blockpayne.payhub.com.ng/chargeback-policy</loc><priority>0.5</priority></url>
+  <url><loc>https://blockpayne.payhub.com.ng/cookies</loc><priority>0.5</priority></url>
+</urlset>
