@@ -27,6 +27,8 @@ require_once __DIR__ . "/security-firewall.php";
 require_once __DIR__ . "/webhook-signing.php";
 require_once __DIR__ . "/webhook-initial.php";
 require_once __DIR__ . "/debug-log.php";
+// Multi-provider aggregator — Phase 0-1 (shim, no breakage)
+if (file_exists(__DIR__ . "/providers/ProviderRouter.php")) require_once __DIR__ . "/providers/ProviderRouter.php";
 
 if (session_status() === PHP_SESSION_NONE) {
     ini_set('session.use_strict_mode', '1');
@@ -1545,7 +1547,59 @@ function log_transaction_event($transactionId, $type, $desc) {
  * Processes a payout via Paystack Transfer API.
  * Can use merchant's default settlement details OR custom provided bank details for customer withdrawals.
  */
+/**
+ * Provider-agnostic payout wrapper — Phase 1 (router)
+ * Keeps old paystack_payout() as shim for backward compat; new callers use gateway_payout()
+ */
+function gateway_payout($userId, $amount, $reason = "Merchant Payout", $customBank = []) {
+    // Ensure schema exists
+    if (function_exists('ensure_provider_schema')) ensure_provider_schema();
+    // Try router
+    if (function_exists('gateway_initiate_payout') || file_exists(__DIR__ . '/providers/ProviderRouter.php')) {
+        if (!function_exists('gateway_initiate_payout') && file_exists(__DIR__ . '/providers/ProviderRouter.php')) require_once __DIR__ . '/providers/ProviderRouter.php';
+        // Determine is_test from merchant
+        $db = Database::connect();
+        $stmt = $db->prepare("SELECT is_test_mode FROM users WHERE id=?");
+        $stmt->execute([$userId]);
+        $u = $stmt->fetch();
+        $isTest = $u ? ($u['is_test_mode']==1) : false;
+
+        $provider = ProviderFactory::makeActive();
+        // Normalize bank details for provider's initiatePayout
+        $bankDetails = [
+            'bank_code' => $customBank['bank_code'] ?? '',
+            'account_number' => $customBank['account_number'] ?? '',
+            'name' => $customBank['account_name'] ?? $customBank['bank_name'] ?? '',
+            'bank_name' => $customBank['bank_name'] ?? '',
+        ];
+        // Monnify/Flutterwave need name; fallback
+        if (empty($bankDetails['name'])) $bankDetails['name'] = $customBank['bank_name'] ?? $reason;
+
+        // Step 1: recipient (Paystack only, others noop)
+        $recip = $provider->createTransferRecipient($bankDetails, $isTest);
+        if (empty($recip['status'])) {
+            return ['status'=>false,'message'=>$recip['message']??'recipient failed','_stage'=>'recipient','_http_code'=>$recip['_http_code']??0];
+        }
+        $params = [
+            'amount' => $amount,
+            'bank_code' => $customBank['bank_code'] ?? '',
+            'account_number' => $customBank['account_number'] ?? '',
+            'name' => $bankDetails['name'],
+            'reference' => 'PHO_'.bin2hex(random_bytes(6)),
+            'narration' => $reason,
+            'recipient_code' => $recip['recipient_code'] ?? '',
+        ];
+        // Also pass original customBank for providers that need bank_name
+        $params['bank_name'] = $customBank['bank_name'] ?? '';
+        return $provider->initiatePayout($params, $isTest);
+    }
+    // Fallback to old paystack path
+    return paystack_payout_legacy($userId, $amount, $reason, $customBank);
+}
+
 function paystack_payout($userId, $amount, $reason = "Merchant Payout", $customBank = []) {
+
+function paystack_payout_legacy($userId, $amount, $reason = "Merchant Payout", $customBank = []) {
     $db = Database::connect();
     $stmt = $db->prepare("SELECT settlement_bank, settlement_bank_code, settlement_account_number, settlement_account_name, is_test_mode FROM users WHERE id = ?");
     $stmt->execute([$userId]);
@@ -1986,6 +2040,70 @@ function ensure_payment_schema() {
  * Safe to call inside a fulfilment transaction: ensure_payment_schema() has already
  * created the columns, and ensure_column() refuses DDL here.
  */
+/**
+ * Ensure multi-provider columns — Phase 0 additive migration (no downtime, no lock beyond DDL)
+ * Called on every request via ensure_critical_tables or directly in api/transaction/initialize
+ */
+function ensure_provider_schema() {
+    try {
+        $db = Database::connect();
+        // Add gateway_provider to transactions if missing
+        $hasProvider = false;
+        try {
+            $cols = $db->query("SHOW COLUMNS FROM `transactions` LIKE 'gateway_provider'")->fetch();
+            $hasProvider = !empty($cols);
+        } catch (Throwable $e) {}
+        if (!$hasProvider) {
+            try { $db->exec("ALTER TABLE `transactions` ADD COLUMN `gateway_provider` VARCHAR(20) DEFAULT 'paystack' AFTER `is_test`"); } catch (Throwable $e) {}
+            try { $db->exec("ALTER TABLE `transactions` ADD INDEX `idx_gateway_provider` (`gateway_provider`)"); } catch (Throwable $e) {}
+            try { $db->exec("ALTER TABLE `transactions` ADD INDEX `idx_status_provider` (`status`,`gateway_provider`)"); } catch (Throwable $e) {}
+            // Backfill legacy rows
+            try { $db->exec("UPDATE `transactions` SET `gateway_provider`='paystack' WHERE `gateway_provider` IS NULL OR `gateway_provider`=''"); } catch (Throwable $e) {}
+        }
+        // api_logs provider columns
+        try {
+            $cols = $db->query("SHOW COLUMNS FROM `api_logs` LIKE 'provider'")->fetch();
+            if (empty($cols)) $db->exec("ALTER TABLE `api_logs` ADD COLUMN `provider` VARCHAR(20) DEFAULT NULL AFTER `endpoint`");
+        } catch (Throwable $e) {}
+        try {
+            $cols = $db->query("SHOW COLUMNS FROM `api_logs` LIKE 'provider_reference'")->fetch();
+            if (empty($cols)) $db->exec("ALTER TABLE `api_logs` ADD COLUMN `provider_reference` VARCHAR(100) DEFAULT NULL AFTER `provider`");
+        } catch (Throwable $e) {}
+        // payouts gateway_provider
+        try {
+            $cols = $db->query("SHOW COLUMNS FROM `payouts` LIKE 'gateway_provider'")->fetch();
+            if (empty($cols)) $db->exec("ALTER TABLE `payouts` ADD COLUMN `gateway_provider` VARCHAR(20) DEFAULT NULL AFTER `status`");
+        } catch (Throwable $e) {}
+        try {
+            $cols = $db->query("SHOW COLUMNS FROM `payouts` LIKE 'gateway_response'")->fetch();
+            if (empty($cols)) $db->exec("ALTER TABLE `payouts` ADD COLUMN `gateway_response` TEXT DEFAULT NULL AFTER `gateway_provider`");
+        } catch (Throwable $e) {}
+
+        // New tables for enhancements A1-A10 (create if not exists — no-op if already)
+        $db->exec("CREATE TABLE IF NOT EXISTS `settlement_preferences` (user_id INT PRIMARY KEY, mode ENUM('t1','instant','split') DEFAULT 't1', split_rules JSON, instant_fee_percent DECIMAL(5,3) DEFAULT 0.500, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS `settlement_queue` (id INT AUTO_INCREMENT PRIMARY KEY, transaction_id INT, user_id INT, amount DECIMAL(15,2), net_amount DECIMAL(15,2), mode VARCHAR(20), status ENUM('queued','processing','success','failed') DEFAULT 'queued', provider_ref VARCHAR(100), batch_id VARCHAR(100), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, settled_at TIMESTAMP NULL, UNIQUE KEY uniq_tx_split (transaction_id, mode), KEY idx_status (status)) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS `fx_accounts` (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT UNIQUE, usd_account_number VARCHAR(50), usd_bank_name VARCHAR(100), usd_account_name VARCHAR(255), provider ENUM('grey','cleva','squad_fx') DEFAULT 'grey', usd_balance DECIMAL(15,2) DEFAULT 0, fx_markup_percent DECIMAL(5,3) DEFAULT 1.000, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS `fx_swaps` (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, from_currency VARCHAR(10), to_currency VARCHAR(10), from_amount DECIMAL(15,2), to_amount DECIMAL(15,2), fx_rate DECIMAL(15,6), markup_rate DECIMAL(5,3), provider_ref VARCHAR(120), status VARCHAR(20) DEFAULT 'pending', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uniq_provider_ref (provider_ref)) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS `risk_rules` (id INT AUTO_INCREMENT PRIMARY KEY, rule_name VARCHAR(100), type ENUM('velocity','bin_block','amount_anomaly','ip_velocity') DEFAULT 'velocity', config JSON, enabled TINYINT(1) DEFAULT 1, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS `fraud_events` (id INT AUTO_INCREMENT PRIMARY KEY, transaction_id INT, rule_triggered VARCHAR(100), risk_score INT, action ENUM('allow','review','block') DEFAULT 'allow', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS `marketplace_splits` (id INT AUTO_INCREMENT PRIMARY KEY, parent_transaction_id INT, vendor_user_id INT, external_bank_code VARCHAR(20), external_account_number VARCHAR(50), share_percent DECIMAL(5,2), share_flat DECIMAL(15,2) DEFAULT 0, amount DECIMAL(15,2), status ENUM('held','released','refunded') DEFAULT 'held', release_condition ENUM('manual','auto_24h','buyer_confirm') DEFAULT 'auto_24h', held_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, released_at TIMESTAMP NULL, UNIQUE KEY uniq_split (parent_transaction_id, vendor_user_id)) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS `analytics_daily` (`date` DATE, user_id INT, total_volume DECIMAL(15,2) DEFAULT 0, total_count INT DEFAULT 0, success_count INT DEFAULT 0, failed_count INT DEFAULT 0, channel_card INT DEFAULT 0, channel_dva INT DEFAULT 0, avg_ticket DECIMAL(15,2) DEFAULT 0, unique_customers INT DEFAULT 0, PRIMARY KEY (`date`, user_id)) ENGINE=InnoDB");
+
+        // Seed default active_provider if missing
+        if (getConfig('active_provider','')==='') setConfig('active_provider','paystack');
+        // Seed per-provider fallback fees from legacy globals (Phase 0)
+        $legacy = ['local_fee_percent'=>'1.5','local_fee_flat'=>'100','local_fee_cap'=>'2000','local_flat_waiver_below'=>'2500','dva_fee_percent'=>'1','dva_fee_cap'=>'300','international_fee_percent'=>'3.9','international_fee_flat'=>'100'];
+        foreach(['paystack','monnify','flutterwave','squad'] as $pid) {
+            foreach($legacy as $k=>$def) {
+                if (getConfig("aggregator_{$pid}_{$k}",'')==='') {
+                    $val = getConfig("aggregator_{$k}", $def);
+                    if ($val!=='') setConfig("aggregator_{$pid}_{$k}", $val);
+                }
+            }
+        }
+    } catch (Throwable $e) { error_log('[PayHub] ensure_provider_schema failed: '.$e->getMessage()); }
+}
+
 function store_card_fingerprint($transactionId, $authorization) {
     if (!is_array($authorization) || empty($authorization)) return false;
 

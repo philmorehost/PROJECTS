@@ -47,7 +47,8 @@ try {
 $paystack_balance = 0;
 $paystack_balance_error = '';
 $paystack_key_needs_resave = false;
-$paystack_res = paystack_call('balance', 'GET', [], false);
+// Multi-provider balance — active provider determines settlement pool display
+if (function_exists('gateway_get_balance') && function_exists('ensure_provider_schema')) { ensure_provider_schema(); $paystack_res = gateway_get_balance(false); } else { $paystack_res = paystack_call('balance', 'GET', [], false); }
 if (is_array($paystack_res) && !empty($paystack_res['status']) && isset($paystack_res['data']) && is_array($paystack_res['data'])) {
     if (isset($paystack_res['data']['currency'])) {
         if (strtoupper((string)$paystack_res['data']['currency']) === 'NGN') {
