@@ -669,6 +669,28 @@ $check('Dashboard Settings includes Unified Master Account Security note for sub
     str_contains($dashUpdatedHtml, 'The security settings of your Primary Master Account cover all your sub-accounts')
 );
 
+$check('Dashboard includes Sub-Account KYC options modal with approved/unapproved sections and inline form',
+    str_contains($dashUpdatedHtml, 'bp-modal-company-kyc') &&
+    str_contains($dashUpdatedHtml, 'bp-kyc-master-approved-section') &&
+    str_contains($dashUpdatedHtml, 'bp-kyc-master-unapproved-section') &&
+    str_contains($dashUpdatedHtml, 'bp-master-kyc-inline-wrap') &&
+    str_contains($dashUpdatedHtml, 'Switch to start a fresh KYC/KYB for the new company')
+);
+
+$listedComps = $companyCtrl->listCompanies($mMaster);
+$check('listCompanies includes master_kyc in companies and master_account',
+    !empty($listedComps['companies']) &&
+    isset($listedComps['companies'][0]['master_kyc']) &&
+    isset($listedComps['master_account']['kyc_approved'])
+);
+
+$_GET['goto'] = 'onboarding';
+$switchGoto = $companyCtrl->switchCompany($mMaster, 0);
+unset($_GET['goto']);
+$check('switchCompany with goto=onboarding redirects to onboarding',
+    ($switchGoto['redirect'] ?? '') === bp_url('onboarding')
+);
+
 // ─── Test 22: Fix TOTP Step-up Verification in Same Time Window (No "Token Used Before" Error) ───
 $adminUserFull = $pdo->query("SELECT * FROM users WHERE id = {$adminId}")->fetch();
 $adminTotpSecret = \App\Services\AccountSecurity::newTotpSecret();

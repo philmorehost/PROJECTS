@@ -44,6 +44,10 @@ final class CompanyController
         $totalVolume = 0.0;
         $totalCuts = 0.0;
 
+        $masterKycStatus = KycService::status($masterId);
+        $masterKycSummary = KycService::summary($masterId);
+        $masterKycApproved = ($masterKycStatus === 'approved');
+
         foreach ($subAccounts as $sub) {
             $subId = (int) $sub['id'];
             $kycStatus = KycService::status($subId);
@@ -75,11 +79,14 @@ final class CompanyController
                 'total_cuts_paid_usd'     => number_format($cutPaid, 2, '.', ''),
                 'is_current'              => ($userId === $subId),
                 'created_at'              => (string) ($sub['created_at'] ?? ''),
+                'master_kyc'              => [
+                    'id'                  => $masterId,
+                    'status'              => $masterKycStatus,
+                    'approved'            => $masterKycApproved,
+                    'summary'             => $masterKycSummary,
+                ],
             ];
         }
-
-        $masterKycStatus = KycService::status($masterId);
-        $masterKycSummary = KycService::summary($masterId);
 
         return [
             'ok'               => true,
@@ -90,7 +97,7 @@ final class CompanyController
                 'email'        => (string) ($masterRow['email'] ?? ''),
                 'is_current'   => ($userId === $masterId),
                 'kyc_status'   => $masterKycStatus,
-                'kyc_approved' => ($masterKycStatus === 'approved'),
+                'kyc_approved' => $masterKycApproved,
                 'kyc_summary'  => $masterKycSummary,
             ],
             'current_company_id' => $userId,
@@ -274,11 +281,12 @@ final class CompanyController
         if ($targetCompanyId <= 0 || $targetCompanyId === $masterId) {
             // Switch back to master primary account
             unset($_SESSION['bp_active_sub_id']);
+            $redirectUrl = (isset($_GET['goto']) && $_GET['goto'] === 'onboarding') ? bp_url('onboarding') : bp_url('dashboard');
             return [
                 'ok'          => true,
                 'switched_to' => 'master',
                 'message'     => 'Switched to primary master account context.',
-                'redirect'    => bp_url('dashboard'),
+                'redirect'    => $redirectUrl,
             ];
         }
 

@@ -3149,28 +3149,249 @@
     }
 
     let activeKycCompany = null;
+    let modalCameraStream = null;
+    let modalSelfieBlob = null;
+    let modalPreviewUrl = null;
 
     BP.openCompanyKycModal = function (companyData) {
       if (!companyData) return;
       activeKycCompany = companyData;
       const modal = document.getElementById('bp-modal-company-kyc');
       const nameEl = document.getElementById('bp-kyc-modal-company-name');
-      const masterOpt = document.getElementById('bp-kyc-master-option');
-      const masterUnavail = document.getElementById('bp-kyc-master-unavailable');
+      const masterApprovedSec = document.getElementById('bp-kyc-master-approved-section');
+      const masterUnapprovedSec = document.getElementById('bp-kyc-master-unapproved-section');
+      const inlineFormWrap = document.getElementById('bp-master-kyc-inline-wrap');
 
       if (nameEl) {
         nameEl.textContent = companyData.company_name || companyData.name || 'Sub-Account';
       }
 
-      const hasMasterKyc = companyData.master_kyc && companyData.master_kyc.status === 'approved';
-      if (masterOpt) {
-        masterOpt.classList.toggle('bp-hidden', !hasMasterKyc);
+      // Hide inline form when modal opens
+      if (inlineFormWrap) {
+        inlineFormWrap.classList.add('bp-hidden');
       }
-      if (masterUnavail) {
-        masterUnavail.classList.toggle('bp-hidden', hasMasterKyc);
+
+      // Check Master KYC status from multiple robust sources:
+      // 1. companyData.master_kyc
+      // 2. state.companies.master_account
+      // 3. window.BP_SPA_STATE.companies.master_account
+      const masterAcc = (companyData && companyData.master_kyc) ||
+                        (state && state.companies && state.companies.master_account) ||
+                        (window.BP_SPA_STATE && window.BP_SPA_STATE.companies && window.BP_SPA_STATE.companies.master_account) ||
+                        {};
+
+      const masterStatus = masterAcc.status || masterAcc.kyc_status || (masterAcc.summary && masterAcc.summary.status) || '';
+      const hasMasterKyc = Boolean(
+        masterAcc.approved === true ||
+        masterAcc.kyc_approved === true ||
+        masterStatus === 'approved' ||
+        (companyData.master_kyc && (companyData.master_kyc.approved || companyData.master_kyc.status === 'approved'))
+      );
+
+      if (masterApprovedSec) {
+        masterApprovedSec.classList.toggle('bp-hidden', !hasMasterKyc);
+      }
+      if (masterUnapprovedSec) {
+        masterUnapprovedSec.classList.toggle('bp-hidden', hasMasterKyc);
+      }
+
+      // Populate camera nonce if not already populated
+      const nonceInput = document.getElementById('bp-modal-camera-nonce');
+      if (nonceInput && !nonceInput.value) {
+        apiGet('api/kyc/camera-nonce').then(function (res) {
+          if (res && res.camera_nonce) nonceInput.value = res.camera_nonce;
+        }).catch(function () {});
       }
 
       if (modal) modal.classList.remove('bp-hidden');
+    };
+
+    BP.toggleMasterKycInlineForm = function () {
+      const wrap = document.getElementById('bp-master-kyc-inline-wrap');
+      if (!wrap) return;
+      wrap.classList.toggle('bp-hidden');
+      if (!wrap.classList.contains('bp-hidden')) {
+        const nonceInput = document.getElementById('bp-modal-camera-nonce');
+        if (nonceInput && !nonceInput.value) {
+          apiGet('api/kyc/camera-nonce').then(function (res) {
+            if (res && res.camera_nonce) nonceInput.value = res.camera_nonce;
+          }).catch(function () {});
+        }
+      }
+    };
+
+    BP.goToMasterOnboarding = function () {
+      window.location.href = url('dashboard?switch_company=0&goto=onboarding');
+    };
+
+    BP.syncModalKycEntity = function (select) {
+      const isBusiness = select && select.value === 'business';
+      const bizBox = document.getElementById('bp-modal-kyc-business-fields');
+      if (bizBox) {
+        bizBox.classList.toggle('bp-hidden', !isBusiness);
+      }
+      const form = document.getElementById('bp-modal-master-kyc-form');
+      if (form) {
+        const reg = form.querySelector('[name=registration_number]');
+        const doc = form.querySelector('[name=business_document]');
+        if (reg) reg.required = isBusiness;
+        if (doc) doc.required = isBusiness;
+      }
+    };
+
+    function stopModalCamera() {
+      if (modalCameraStream) {
+        modalCameraStream.getTracks().forEach(function (t) { t.stop(); });
+        modalCameraStream = null;
+      }
+      const video = document.getElementById('bp-modal-cam-video');
+      if (video) {
+        video.srcObject = null;
+        video.classList.add('bp-hidden');
+      }
+      const snapBtn = document.getElementById('bp-modal-cam-snap');
+      if (snapBtn) snapBtn.disabled = true;
+      const toggleBtn = document.getElementById('bp-modal-cam-toggle');
+      if (toggleBtn) toggleBtn.textContent = 'Turn On Camera';
+    }
+
+    BP.toggleModalCamera = async function () {
+      const video = document.getElementById('bp-modal-cam-video');
+      const snapBtn = document.getElementById('bp-modal-cam-snap');
+      const toggleBtn = document.getElementById('bp-modal-cam-toggle');
+      const statusEl = document.getElementById('bp-modal-cam-status');
+
+      if (modalCameraStream) {
+        stopModalCamera();
+        return;
+      }
+
+      if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (statusEl) statusEl.textContent = 'Camera capture requires HTTPS and device permission.';
+        toast('Camera capture requires HTTPS and a supported browser.', 'error');
+        return;
+      }
+
+      try {
+        modalCameraStream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+        });
+        if (video) {
+          video.srcObject = modalCameraStream;
+          await video.play();
+          video.classList.remove('bp-hidden');
+        }
+        if (snapBtn) snapBtn.disabled = false;
+        if (toggleBtn) toggleBtn.textContent = 'Turn Off Camera';
+        if (statusEl) statusEl.textContent = 'Look at the camera and tap Take Snapshot.';
+      } catch (_) {
+        stopModalCamera();
+        if (statusEl) statusEl.textContent = 'Camera permission denied or camera unavailable.';
+        toast('Camera access denied or unavailable.', 'error');
+      }
+    };
+
+    BP.takeModalSelfieSnapshot = function () {
+      const video = document.getElementById('bp-modal-cam-video');
+      const preview = document.getElementById('bp-modal-cam-preview');
+      const previewWrap = document.getElementById('bp-modal-cam-preview-wrap');
+      const statusEl = document.getElementById('bp-modal-cam-status');
+      if (!modalCameraStream || !video || !video.videoWidth || !video.videoHeight) return;
+
+      const canvas = document.createElement('canvas');
+      const ratio = Math.min(1, 1280 / video.videoWidth);
+      canvas.width = Math.round(video.videoWidth * ratio);
+      canvas.height = Math.round(video.videoHeight * ratio);
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      canvas.toBlob(function (blob) {
+        if (!blob) {
+          toast('Could not capture selfie. Try again.', 'error');
+          return;
+        }
+        modalSelfieBlob = blob;
+        if (modalPreviewUrl) URL.revokeObjectURL(modalPreviewUrl);
+        modalPreviewUrl = URL.createObjectURL(blob);
+        if (preview) {
+          preview.src = modalPreviewUrl;
+        }
+        if (previewWrap) {
+          previewWrap.classList.remove('bp-hidden');
+        }
+        if (statusEl) statusEl.textContent = 'Fresh selfie captured. You can retake it if needed.';
+        stopModalCamera();
+      }, 'image/jpeg', 0.88);
+    };
+
+    BP.submitModalMasterKyc = async function (form) {
+      if (!modalSelfieBlob) {
+        toast('Please turn on the camera and take a selfie snapshot first.', 'error');
+        return;
+      }
+      const idInput = form.querySelector('[name=identity_document]');
+      const idFile = idInput && idInput.files && idInput.files[0];
+      if (!idFile) {
+        toast('Please select your government ID document.', 'error');
+        return;
+      }
+      if (idFile.size > 5242880 || modalSelfieBlob.size > 5242880) {
+        toast('Each document must be under 5 MB.', 'error');
+        return;
+      }
+
+      const nonceInput = document.getElementById('bp-modal-camera-nonce');
+      if (!nonceInput || !nonceInput.value) {
+        try {
+          const nRes = await apiGet('api/kyc/camera-nonce');
+          if (nRes && nRes.camera_nonce && nonceInput) nonceInput.value = nRes.camera_nonce;
+        } catch (_) {}
+      }
+
+      const submitBtn = document.getElementById('bp-btn-modal-submit-master-kyc');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Uploading & Scanning...';
+      }
+
+      const body = new FormData(form);
+      body.set('selfie', modalSelfieBlob, 'camera-selfie.jpg');
+
+      async function postKyc() {
+        const response = await fetch(url('api/kyc/submit'), {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Accept': 'application/json', 'X-CSRF-Token': CSRF },
+          body: body
+        });
+        return response.json();
+      }
+
+      try {
+        let res = await postKyc();
+        if (res.security_required) {
+          const authMethod = (state.security && state.security.method) || 'email';
+          if (await promptSecurity(authMethod)) {
+            res = await postKyc();
+          }
+        }
+        if (res && res.ok) {
+          toast('Primary Master Account KYC submitted successfully! Awaiting review.', 'success');
+          closeModals();
+          setTimeout(function () {
+            window.location.reload();
+          }, 1000);
+        } else {
+          toast(res.error || 'Failed to submit master KYC.', 'error');
+        }
+      } catch (_) {
+        toast('Unable to submit KYC. Please check your connection and retry.', 'error');
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = 'Submit Master Account Identity for Review';
+        }
+      }
     };
 
     BP.submitCompanyKycChoice = function (choice) {

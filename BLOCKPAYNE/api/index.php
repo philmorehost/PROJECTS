@@ -414,6 +414,15 @@ if ($subRoute === 'switch-coin' && $method === 'POST') {
     bp_json($res, ($res['ok'] ?? false) ? 200 : 422);
 }
 
+if ($subRoute === 'kyc/camera-nonce' && $method === 'GET') {
+    $user = AuthController::user();
+    if ($user === null) {
+        bp_json(['ok' => false, 'error' => 'Sign in first.', 'redirect' => bp_url('login')], 401);
+    }
+    $masterId = !empty($user['parent_user_id']) ? (int) $user['parent_user_id'] : (int) $user['id'];
+    bp_json(['ok' => true, 'camera_nonce' => KycService::cameraNonce($masterId)]);
+}
+
 // 4. Account security challenge, fresh step-up and private identity upload.
 if (in_array($subRoute, ['security/code', 'security/unlock', 'kyc/submit'], true) && $method === 'POST') {
     Security::requireCsrf();
