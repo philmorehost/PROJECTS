@@ -174,6 +174,11 @@ final class Security
         return password_hash($plain, PASSWORD_BCRYPT, ['cost' => 12]);
     }
 
+    public static function verifyPassword(string $plain, string $hash): bool
+    {
+        return password_verify($plain, $hash);
+    }
+
     public static function sessionFingerprint(): string
     {
         self::startSession();

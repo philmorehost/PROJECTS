@@ -89,7 +89,7 @@ final class Guide
             'title' => 'Merchant Directory & Account Auditing',
             'steps' => [
                 ['step' => 1, 'title' => 'Directory Inspection', 'desc' => 'View all registered merchants, fee prefund balances, confirmed order counts, and security states.'],
-                ['step' => 2, 'title' => 'Lockouts & Brute-Force', 'desc' => 'Inspect failed login attempts; assist legitimate merchants locked by automated cPHulk defenses.'],
+                ['step' => 2, 'title' => 'Secure Login & Management', 'desc' => 'Securely log into merchant accounts, edit merchant profile details, reset passwords, and suspend or unsuspend access.'],
                 ['step' => 3, 'title' => 'Pending Deletions Queue', 'desc' => 'Review formal account erasure requests and safely approve permanent merchant deletion.'],
             ],
         ],

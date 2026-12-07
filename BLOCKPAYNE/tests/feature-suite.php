@@ -29,6 +29,7 @@ $pdo = new PDO('pgsql:memory://feature_suite', 'postgres', 'postgres', [
 Database::setConnection($pdo);
 Database::migrate($pdo);
 Database::ensureSecuritySchema($pdo);
+@file_put_contents(BP_STORAGE . '/installed', '{}');
 Settings::flush();
 Settings::set('mail_from_address', 'security@blockpayne.com');
 
@@ -1023,6 +1024,129 @@ $check('API Documentation includes dynamic accepted currencies sync section',
     str_contains($apiDocsContent, '/api/v1/currencies') &&
     str_contains($apiDocsContent, 'Sync Accepted Cryptocurrencies via API')
 );
+
+// ─── Test Admin Merchant Management: Edit Details, Reset Password, Suspend/Unsuspend, Secure Login ───
+// 1. Admin edits merchant details
+$editRes = $dash->dispatch($admUser, 'admin.update_merchant_details', [
+    'user_id' => (int)$ownerUser['id'],
+    'name' => 'Acme Merchant Global',
+    'email' => 'acme.updated@example.com',
+    'company_name' => 'Acme Holdings Ltd',
+    'callback_url' => 'https://acme.example.com/api/callback',
+    'exchange_markup_percent' => 0.65,
+    'status' => 'active',
+    'enable_login_notifications' => '1',
+]);
+$check('Admin can edit merchant details successfully', !empty($editRes['ok']));
+
+$updMerchantStmt = $pdo->prepare("SELECT * FROM users WHERE id = ?");
+$updMerchantStmt->execute([(int)$ownerUser['id']]);
+$editedMerchant = $updMerchantStmt->fetch();
+$check('Merchant details persisted correctly in database',
+    $editedMerchant['name'] === 'Acme Merchant Global' &&
+    $editedMerchant['email'] === 'acme.updated@example.com' &&
+    $editedMerchant['company_name'] === 'Acme Holdings Ltd' &&
+    $editedMerchant['callback_url'] === 'https://acme.example.com/api/callback' &&
+    (float)$editedMerchant['exchange_markup_percent'] === 0.65 &&
+    !empty($editedMerchant['enable_login_notifications'])
+);
+
+// 2. Admin resets merchant password
+$resetPwdRes = $dash->dispatch($admUser, 'admin.reset_merchant_password', [
+    'user_id' => (int)$ownerUser['id'],
+    'new_password' => '', // Auto-generate random secure password
+]);
+$check('Admin reset merchant password auto-generates secure password',
+    !empty($resetPwdRes['ok']) &&
+    !empty($resetPwdRes['new_password']) &&
+    strlen($resetPwdRes['new_password']) === 16
+);
+
+$updMerchantStmt->execute([(int)$ownerUser['id']]);
+$pwdMerchant = $updMerchantStmt->fetch();
+$check('Generated merchant password verifies correctly with new password hash',
+    \App\Support\Security::verifyPassword($resetPwdRes['new_password'], $pwdMerchant['password'])
+);
+
+// Custom password test
+$customPwdRes = $dash->dispatch($admUser, 'admin.reset_merchant_password', [
+    'user_id' => (int)$ownerUser['id'],
+    'new_password' => 'StrongCustomPassword#2026',
+]);
+$check('Admin reset merchant password accepts custom password', !empty($customPwdRes['ok']));
+$updMerchantStmt->execute([(int)$ownerUser['id']]);
+$pwdMerchant2 = $updMerchantStmt->fetch();
+$check('Custom merchant password verifies correctly against database',
+    \App\Support\Security::verifyPassword('StrongCustomPassword#2026', $pwdMerchant2['password'])
+);
+
+// 3. Admin suspends merchant
+$suspendRes = $dash->dispatch($admUser, 'admin.merchant_status', [
+    'user_id' => (int)$ownerUser['id'],
+    'status' => 'suspended',
+]);
+$check('Admin can suspend merchant account', !empty($suspendRes['ok']) && $suspendRes['status'] === 'suspended');
+
+$updMerchantStmt->execute([(int)$ownerUser['id']]);
+$suspendedMerchant = $updMerchantStmt->fetch();
+$check('Merchant status in database is suspended', $suspendedMerchant['status'] === 'suspended');
+
+// Normal session authentication refuses suspended merchant
+$_SESSION['bp_user_id'] = (int)$ownerUser['id'];
+unset($_SESSION['bp_impersonator_admin_id']);
+$check('Suspended merchant cannot authenticate normally', \App\Http\Controllers\AuthController::user() === null);
+
+// Restore admin session and unlock status
+$_SESSION['bp_user_id'] = (int)$admUser['id'];
+\App\Services\AccountSecurity::markUnlocked((int)$admUser['id']);
+
+// 4. Admin unsuspends merchant
+$unsuspendRes = $dash->dispatch($admUser, 'admin.merchant_status', [
+    'user_id' => (int)$ownerUser['id'],
+    'status' => 'active',
+]);
+$check('Admin can unsuspend merchant account', !empty($unsuspendRes['ok']) && $unsuspendRes['status'] === 'active');
+
+$updMerchantStmt->execute([(int)$ownerUser['id']]);
+$unsuspendedMerchant = $updMerchantStmt->fetch();
+$check('Merchant status in database is active after unsuspend', $unsuspendedMerchant['status'] === 'active');
+
+// 5. Admin securely logs into merchant account (Impersonation)
+$loginAsRes = $dash->dispatch($admUser, 'admin.login_as_merchant', [
+    'user_id' => (int)$ownerUser['id'],
+]);
+$check('Admin securely logs into merchant account',
+    !empty($loginAsRes['ok']) &&
+    !empty($loginAsRes['redirect']) &&
+    $_SESSION['bp_user_id'] === (int)$ownerUser['id'] &&
+    $_SESSION['bp_impersonator_admin_id'] === (int)$admUser['id']
+);
+
+$impersonatedUser = \App\Http\Controllers\AuthController::user();
+$check('AuthController returns merchant account during admin impersonation',
+    $impersonatedUser !== null &&
+    (int)$impersonatedUser['id'] === (int)$ownerUser['id']
+);
+
+$impersonatedState = $dash->buildState($impersonatedUser, false);
+$check('State reflects is_impersonating flag for UI banner',
+    !empty($impersonatedState['is_impersonating']) &&
+    (int)$impersonatedState['impersonator_admin_id'] === (int)$admUser['id']
+);
+
+// Exit impersonation
+$exitRes = $dash->dispatch($impersonatedUser, 'account.exit_impersonate', []);
+$check('Admin can exit impersonation and restore original admin session',
+    !empty($exitRes['ok']) &&
+    $_SESSION['bp_user_id'] === (int)$admUser['id'] &&
+    empty($_SESSION['bp_impersonator_admin_id'])
+);
+
+// 6. Dashboard views include modals and banner
+$dashHtmlContent = file_get_contents(BP_ROOT . '/resources/views/dashboard.php');
+$check('Dashboard view includes Edit Merchant modal', str_contains($dashHtmlContent, 'id="bp-modal-admin-edit-merchant"'));
+$check('Dashboard view includes Reset Merchant Password modal', str_contains($dashHtmlContent, 'id="bp-modal-admin-reset-pwd"'));
+$check('Dashboard view includes Super Admin Mode impersonation banner', str_contains($dashHtmlContent, 'bp-impersonator-bar'));
 
 $failures = 0;
 foreach ($checks as [$label, $ok]) {

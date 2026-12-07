@@ -1781,16 +1781,28 @@
       if (mTbody) {
         mTbody.innerHTML = (adm.merchants || []).map(function (m) {
           const nextSt = m.status === 'active' ? 'suspended' : 'active';
-          const btnLabel = m.status === 'active' ? 'Suspend' : 'Unlock / Activate';
+          let statusBtn = '';
+          if (m.role !== 'admin') {
+            if (m.status === 'suspended') {
+              statusBtn = '<button type="button" class="bp-btn bp-btn-success bp-btn-sm" data-adm-status="suspended" data-adm-next="active" data-adm-uid="' + m.id + '" title="Unsuspend merchant account">Unsuspend</button>';
+            } else if (m.status === 'locked') {
+              statusBtn = '<button type="button" class="bp-btn bp-btn-warning bp-btn-sm" data-adm-status="locked" data-adm-next="active" data-adm-uid="' + m.id + '" title="Unlock / Unsuspend merchant account">Unlock</button>';
+            } else {
+              statusBtn = '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="color:#ef4444;" data-adm-status="active" data-adm-next="suspended" data-adm-uid="' + m.id + '" title="Suspend merchant account">Suspend</button>';
+            }
+          }
           return '<tr>' +
-            '<td><strong>' + esc(m.name) + '</strong><div class="bp-subtle" style="font-size:12px;">' + esc(m.email) + ' (' + esc(m.role) + ')</div></td>' +
+            '<td><strong>' + esc(m.name) + '</strong><div class="bp-subtle" style="font-size:12px;">' + esc(m.email) + (m.company_name ? ' &bull; ' + esc(m.company_name) : '') + ' (' + esc(m.role) + ')</div></td>' +
             '<td class="bp-mono">$' + esc(m.prefund_balance) + '</td>' +
             '<td>' + esc(m.paid_invoices) + '</td>' +
             '<td>' + statusBadge(m.status) + '</td>' +
             '<td style="text-align:right;" class="bp-flex-gap">' +
+            (m.role !== 'admin' ? '<button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-adm-login="' + m.id + '" data-adm-name="' + esc(m.name) + '" data-adm-email="' + esc(m.email) + '" title="Securely login to merchant account">Login As</button>' : '') +
+            (m.role !== 'admin' ? '<button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-adm-edit="' + m.id + '" title="Edit merchant profile & details">Edit</button>' : '') +
+            (m.role !== 'admin' ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-adm-reset-pwd="' + m.id + '" data-adm-name="' + esc(m.name) + '" title="Reset merchant password">Reset Pwd</button>' : '') +
+            statusBtn +
+            '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-adm-credit="' + m.id + '" data-adm-name="' + esc(m.name) + '">+ Credit</button>' +
             '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-adm-tx-history="' + m.id + '" title="View Transaction History">History</button>' +
-            '<button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-adm-credit="' + m.id + '" data-adm-name="' + esc(m.name) + '">+ Credit</button>' +
-            (m.role !== 'admin' ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-adm-status="' + m.status + '" data-adm-next="' + nextSt + '" data-adm-uid="' + m.id + '">' + btnLabel + '</button>' : '') +
             '</td></tr>';
         }).join('');
       }
@@ -2406,6 +2418,71 @@
         return;
       }
 
+      const exitImp = e.target.closest('[data-exit-impersonation]');
+      if (exitImp) {
+        e.preventDefault();
+        const res = await runAction('account.exit_impersonate', {});
+        if (res && res.redirect) {
+          window.location.href = res.redirect;
+        } else {
+          window.location.reload();
+        }
+        return;
+      }
+
+      const admLogin = e.target.closest('[data-adm-login]');
+      if (admLogin) {
+        const uid = Number(admLogin.getAttribute('data-adm-login'));
+        const mName = admLogin.getAttribute('data-adm-name') || 'this merchant';
+        if (!window.confirm('Securely log into merchant account: ' + mName + ' (ID #' + uid + ')? All actions performed will be auditable in security logs.')) {
+          return;
+        }
+        const res = await runAction('admin.login_as_merchant', { user_id: uid });
+        if (res && res.redirect) {
+          window.location.href = res.redirect;
+        } else {
+          window.location.reload();
+        }
+        return;
+      }
+
+      const admEdit = e.target.closest('[data-adm-edit]');
+      if (admEdit) {
+        const uid = Number(admEdit.getAttribute('data-adm-edit'));
+        const m = ((state.admin && state.admin.merchants) || []).find(function (item) { return item.id === uid; });
+        if (m) {
+          const modal = document.getElementById('bp-modal-admin-edit-merchant');
+          if (modal) {
+            document.getElementById('bp-adm-edit-uid').value = String(m.id);
+            document.getElementById('bp-adm-edit-name').value = m.name || '';
+            document.getElementById('bp-adm-edit-email').value = m.email || '';
+            document.getElementById('bp-adm-edit-company').value = m.company_name || '';
+            document.getElementById('bp-adm-edit-callback').value = m.callback_url || '';
+            document.getElementById('bp-adm-edit-markup').value = String(m.exchange_markup_percent || 0);
+            document.getElementById('bp-adm-edit-status').value = m.status || 'active';
+            document.getElementById('bp-adm-edit-notifications').checked = Boolean(m.enable_login_notifications);
+            modal.classList.remove('bp-hidden');
+          }
+        }
+        return;
+      }
+
+      const admResetPwd = e.target.closest('[data-adm-reset-pwd]');
+      if (admResetPwd) {
+        const uid = Number(admResetPwd.getAttribute('data-adm-reset-pwd'));
+        const name = admResetPwd.getAttribute('data-adm-name') || 'Merchant';
+        const modal = document.getElementById('bp-modal-admin-reset-pwd');
+        if (modal) {
+          document.getElementById('bp-adm-reset-pwd-uid').value = String(uid);
+          document.getElementById('bp-adm-reset-pwd-name').textContent = name;
+          document.getElementById('bp-adm-reset-new-password').value = '';
+          const resBox = document.getElementById('bp-adm-reset-pwd-result');
+          if (resBox) resBox.classList.add('bp-hidden');
+          modal.classList.remove('bp-hidden');
+        }
+        return;
+      }
+
       const ipRem = e.target.closest('[data-ip-remove]');
       if (ipRem) {
         await runAction('admin.ip_rule', { ip_address: ipRem.getAttribute('data-ip-remove'), operation: 'remove' });
@@ -2830,6 +2907,48 @@
     bindSpaForm('bp-form-admin-credit', 'admin.credit_merchant', function () {
       document.querySelectorAll('.bp-backdrop').forEach(function (b) { b.classList.add('bp-hidden'); });
     });
+    bindSpaForm('bp-form-admin-edit-merchant', 'admin.update_merchant_details', function () {
+      document.querySelectorAll('.bp-backdrop').forEach(function (b) { b.classList.add('bp-hidden'); });
+    });
+    bindSpaForm('bp-form-admin-reset-pwd', 'admin.reset_merchant_password', function (res) {
+      if (res && res.new_password) {
+        const resBox = document.getElementById('bp-adm-reset-pwd-result');
+        const disp = document.getElementById('bp-adm-reset-pwd-display');
+        if (resBox && disp) {
+          disp.textContent = res.new_password;
+          resBox.classList.remove('bp-hidden');
+          toast('Password reset: ' + res.new_password, 'success');
+        }
+      } else {
+        document.querySelectorAll('.bp-backdrop').forEach(function (b) { b.classList.add('bp-hidden'); });
+      }
+    });
+
+    const genPwdBtn = document.getElementById('bp-adm-gen-pwd-btn');
+    if (genPwdBtn) {
+      genPwdBtn.addEventListener('click', function () {
+        const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*';
+        let pwd = '';
+        for (let i = 0; i < 16; i++) {
+          pwd += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+        const inp = document.getElementById('bp-adm-reset-new-password');
+        if (inp) inp.value = pwd;
+      });
+    }
+
+    const copyPwdBtn = document.getElementById('bp-adm-copy-pwd-btn');
+    if (copyPwdBtn) {
+      copyPwdBtn.addEventListener('click', function () {
+        const inp = document.getElementById('bp-adm-reset-new-password');
+        const disp = document.getElementById('bp-adm-reset-pwd-display');
+        const val = (inp && inp.value) || (disp && disp.textContent) || '';
+        if (val) {
+          navigator.clipboard.writeText(val);
+          toast('Password copied to clipboard', 'success');
+        }
+      });
+    }
 
     document.querySelectorAll('[data-unlock-admin-private]').forEach(function (btn) {
       btn.addEventListener('click', async function () {
