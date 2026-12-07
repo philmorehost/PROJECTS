@@ -23,6 +23,7 @@ try {
     }
 } catch (\Throwable $e) { error_log('[PayHub] opportunistic expiry failed: ' . $e->getMessage()); }
 
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') { $qs = $_SERVER['QUERY_STRING'] ?? ''; $isAdmin = strpos(__FILE__, DIRECTORY_SEPARATOR.'admin'.DIRECTORY_SEPARATOR) !== false; $dest = $isAdmin ? 'admin/transaction-history.php' : 'merchant/transaction-history.php'; header('Location: ' . BASE_URL . $dest . ($qs ? '?' . $qs : '')); exit; }
 $pageTitle = 'Transactions - PayHub Admin';
 include '../includes/dashboard-head.php';
 ?>

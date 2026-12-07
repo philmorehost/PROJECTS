@@ -12,13 +12,13 @@ $initialMerchantId = isset($_GET['merchant_id']) && is_numeric($_GET['merchant_i
 include '../includes/dashboard-head.php';
 ?>
 
-<div class="flex h-screen bg-slate-50 font-sans antialiased text-slate-900" x-data="adminTransactionHistory(<?php echo $initialMerchantId; ?>)">
+<body class="flex h-screen overflow-hidden bg-slate-50 text-slate-900" x-data="adminTransactionHistory(<?php echo $initialMerchantId; ?>)">
     <?php include '../includes/sidebar.php'; ?>
 
-    <div class="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <?php include '../includes/header.php'; ?>
+    <main class="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <?php include '../includes/topbar.php'; ?>
 
-        <main class="flex-1 overflow-y-auto px-4 py-6 sm:px-8 sm:py-8">
+        <div class="flex-1 overflow-y-auto px-4 py-6 sm:px-8 sm:py-8">
             <div class="max-w-7xl mx-auto space-y-6">
                 <!-- Page Top Header with Per-Merchant Selector & Export Actions -->
                 <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -388,8 +388,8 @@ include '../includes/dashboard-head.php';
                     </div>
                 </div>
             </div>
-        </main>
-    </div>
+        </div>
+    </main>
 
     <!-- Paystack-Style Split Two-Column Report Modal for Admin -->
     <div x-show="selectedTx" x-cloak @keydown.escape.window="selectedTx = null" @click.self="selectedTx = null" class="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-2 sm:p-4 md:p-6 backdrop-blur-sm">
@@ -654,7 +654,7 @@ include '../includes/dashboard-head.php';
             </div>
         </section>
     </div>
-</div>
+    </main>
 
 <script>
 function adminTransactionHistory(initialMerchantId) {

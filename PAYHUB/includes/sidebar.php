@@ -15,7 +15,7 @@ $role = $_SESSION['role'] ?? 'merchant';
      x-transition:leave-start="opacity-100"
      x-transition:leave-end="opacity-0"
      @click="$store.nav.mobileMenuOpen = false"
-     class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 md:hidden" x-cloak></div>
+     class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-30 md:hidden" x-cloak></div>
 
 <aside
     x-data
@@ -23,7 +23,7 @@ $role = $_SESSION['role'] ?? 'merchant';
         ($store.nav && $store.nav.mobileMenuOpen) ? '!translate-x-0' : '-translate-x-full md:translate-x-0',
         ($store.nav && $store.nav.desktopCollapsed) ? 'md:hidden' : ''
     ]"
-    class="fixed md:static inset-y-0 left-0 w-64 bg-white border-r border-slate-200 flex flex-col z-[60] transition-transform duration-300 shrink-0 -translate-x-full md:translate-x-0"
+    class="fixed md:static inset-y-0 left-0 w-64 bg-white border-r border-slate-200 flex flex-col z-40 md:z-auto transition-transform duration-300 shrink-0 -translate-x-full md:translate-x-0"
 >
     <div class="p-6 border-b border-slate-100 flex items-center justify-between">
         <a href="<?php echo BASE_URL; ?>index.php" class="flex items-center gap-2">
@@ -49,19 +49,9 @@ $role = $_SESSION['role'] ?? 'merchant';
                 <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
                 Overview
             </a>
-            <?php /* Was not linked from anywhere, so the full transaction history - the place to
-                     check whether merchants are running tests - was only reachable by typing the
-                     URL. Scoped to the reporting lens, so in test mode it lists test data only. */ ?>
-            <a href="<?php echo BASE_URL; ?>admin/transactions.php" class="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'transactions.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
-                <i data-lucide="receipt" class="w-5 h-5"></i>
-                Transactions
-                <?php if (admin_reporting_is_test()): ?>
-                    <span class="ml-auto text-[8px] font-bold bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-md">TEST</span>
-                <?php endif; ?>
-            </a>
-            <a href="<?php echo BASE_URL; ?>admin/transaction-history.php" class="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'transaction-history.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
+            <a href="<?php echo BASE_URL; ?>admin/transaction-history.php" class="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo in_array($current_page, ['transaction-history.php','transactions.php']) ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
                 <i data-lucide="history" class="w-5 h-5"></i>
-                Transaction History
+                Transactions
                 <?php if (admin_reporting_is_test()): ?>
                     <span class="ml-auto text-[8px] font-bold bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-md">TEST</span>
                 <?php endif; ?>
@@ -168,17 +158,10 @@ $role = $_SESSION['role'] ?? 'merchant';
             </a>
 
             <div class="pt-4 pb-2 px-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Collections</div>
-            <a href="<?php echo BASE_URL; ?>merchant/transactions.php" class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'transactions.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
-                <div class="flex items-center gap-3">
-                    <i data-lucide="arrow-up-right" class="w-5 h-5"></i>
-                    Transactions
-                </div>
-                <?php if (!$is_verified): ?><i data-lucide="lock" class="w-4 h-4 text-slate-400"></i><?php endif; ?>
-            </a>
-            <a href="<?php echo BASE_URL; ?>merchant/transaction-history.php" class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'transaction-history.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
+            <a href="<?php echo BASE_URL; ?>merchant/transaction-history.php" class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo in_array($current_page, ['transaction-history.php','transactions.php']) ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
                 <div class="flex items-center gap-3">
                     <i data-lucide="history" class="w-5 h-5"></i>
-                    Transaction History
+                    Transactions
                 </div>
                 <?php if (!$is_verified): ?><i data-lucide="lock" class="w-4 h-4 text-slate-400"></i><?php endif; ?>
             </a>
