@@ -1,0 +1,28 @@
+# PayHub — wire all crons (WAT Africa/Lagos). Install: crontab PAYHUB/install/crontab.txt
+# Keep PAYHUB path absolute on server: replace /home/.../PAYHUB with your deploy path (getcwd on server)
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/bin:/bin
+CRON_TZ=Africa/Lagos
+
+# Every minute: instant settlement queue (A1) + escrow auto_24h (A5)
+* * * * * php /home/user/PROJECTS/PAYHUB/includes/settlement-cron.php >> /home/user/PROJECTS/PAYHUB/logs/cron-settlement.log 2>&1
+* * * * * php /home/user/PROJECTS/PAYHUB/includes/escrow-cron.php >> /home/user/PROJECTS/PAYHUB/logs/cron-escrow.log 2>&1
+# Every 2 minutes: payout queue retry (5xx vs 4xx)
+*/2 * * * * php /home/user/PROJECTS/PAYHUB/includes/payout-cron.php >> /home/user/PROJECTS/PAYHUB/logs/cron-payout.log 2>&1
+# Every 10 minutes: abandoned checkout requery (6h grace, pending_review never expired A4)
+*/10 * * * * php /home/user/PROJECTS/PAYHUB/includes/transaction-expiry-cron.php >> /home/user/PROJECTS/PAYHUB/logs/cron-expiry.log 2>&1
+# Every 5 minutes: health snapshot + provider latency (A1-A10)
+*/5 * * * * php /home/user/PROJECTS/PAYHUB/includes/health-cron.php >> /home/user/PROJECTS/PAYHUB/logs/cron-health.log 2>&1
+
+# VTU DataGifting requery (when VTU mounted) — every 3 min, honors bc-gateway settle semantics (pending→requery, never blind refund)
+*/3 * * * * php /home/user/PROJECTS/VTU/DGV7.0-SAAS/func/bc-gateway-requery.php >> /home/user/PROJECTS/PAYHUB/logs/cron-vtu-requery.log 2>&1 2>/dev/null || true
+*/5 * * * * php /home/user/PROJECTS/VTU/DGV7.0-SAAS/func/api-key-rotation-cron.php >> /home/user/PROJECTS/PAYHUB/logs/cron-vtu-rotate.log 2>&1 2>/dev/null || true
+
+# Daily 02:00 WAT: subscriptions v2 dunning (A3) 1d/3d/7d backoff → past_due
+0 2 * * * php /home/user/PROJECTS/PAYHUB/includes/subscription-cron.php >> /home/user/PROJECTS/PAYHUB/logs/cron-subscription.log 2>&1
+# Daily 03:00 WAT: analytics materialization (A10)
+0 3 * * * php /home/user/PROJECTS/PAYHUB/includes/analytics-cron.php >> /home/user/PROJECTS/PAYHUB/logs/cron-analytics.log 2>&1
+# Daily 10:00 WAT: T+1 automated merchant payouts (cron already guards holidays/weekends)
+0 10 * * * php /home/user/PROJECTS/PAYHUB/includes/cron/payout-cron.php >> /home/user/PROJECTS/PAYHUB/logs/cron-payout-t1.log 2>&1 2>/dev/null || php /home/user/PROJECTS/PAYHUB/includes/payout-cron.php >> /home/user/PROJECTS/PAYHUB/logs/cron-payout-t1.log 2>&1
+
+# On-deploy: php PAYHUB/bin/verify-providers.php && php PAYHUB/bin/smoke-all.php
