@@ -22,7 +22,7 @@ $support = htmlspecialchars((string)getConfig('company_support_email', getConfig
   <div class="bg-white rounded-3xl border border-slate-200 p-8">
     <h2 class="font-bold text-slate-900 text-lg flex items-center gap-2"><i data-lucide="shield-check" class="w-5 h-5 text-emerald-600"></i> PayHub vs Paystack</h2>
     <div class="mt-6 grid md:grid-cols-2 gap-6 text-sm">
-      <div class="p-4 bg-slate-50 rounded-2xl"><h3 class="font-bold">PayHub does</h3><ul class="list-disc ml-5 mt-2 space-y-1 text-slate-600"><li>Checkout, invoices, virtual accounts UI</li><li>Collect KYB/KYC &amp; pass to Paystack</li><li>Instruct payouts (T+1 10am WAT)</li><li>Ledger, webhooks, disputes</li></ul></div>
+      <div class="p-4 bg-slate-50 rounded-2xl"><h3 class="font-bold">PayHub does</h3><ul class="list-disc ml-5 mt-2 space-y-1 text-slate-600"><li>Checkout, invoices, virtual accounts UI</li><li>Collect KYB/KYC</li><li>Instruct payouts (T+1 10am WAT)</li><li>Ledger, webhooks, disputes</li></ul></div>
       <div class="p-4 bg-emerald-50 rounded-2xl border border-emerald-100"><h3 class="font-bold">Paystack does (CBN-licensed)</h3><ul class="list-disc ml-5 mt-2 space-y-1 text-slate-700"><li>PCI DSS Level 1 vault &amp; tokenization</li><li>Hold funds, settle merchants</li><li>CBN reporting, AML</li><li>Chargebacks with banks</li></ul></div>
     </div>
   </div>
