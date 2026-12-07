@@ -174,6 +174,7 @@ $pricingDefaults = [
     'provider_monnify_api_key' => '', 'provider_monnify_secret_key' => '', 'provider_monnify_contract_code' => '',
     'provider_monnify_source_account' => '', 'provider_flutterwave_live_secret' => '', 'provider_flutterwave_webhook_hash' => '',
         'provider_dojah_api_key' => '', 'provider_dojah_app_id' => '',
+    'kyc_match_threshold' => '75',
     'local_markup_percent' => '0', 'local_markup_flat' => '0', 'local_markup_cap' => '0',
     'international_markup_percent' => '0', 'international_markup_flat' => '0', 'international_markup_cap' => '0',
     'admin_email' => (string)($user['email'] ?? ''),

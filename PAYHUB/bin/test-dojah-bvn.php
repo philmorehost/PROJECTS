@@ -21,7 +21,7 @@ if(!$demo){
 echo "Testing KYB for user #$demoId (".$demo['business_name']??'Demo Business Ltd'.") BVN=$bvn NIN=$nin CAC=$cac\n";
 echo "Dojah key: ". (trim((string)getConfig('provider_dojah_api_key',''))!=='' ? "present ✅" : "MISSING — paste test_sk_… in admin") . "\n";
 $res=payhub_kyc_verify((int)$demoId, preg_replace('/\D/','',$bvn), $nin, $cac, '');
-echo "Result: ".$res['status']." ".json_encode($res,JSON_PRETTY_PRINT)."\n";
+echo "Result: ".$res['status']." match=".($res['name_match']??0)."% thr=".($res['threshold']??75)."% ".json_encode($res,JSON_PRETTY_PRINT)."\n";
 $sub=$db->query("SELECT status,provider FROM kyc_submissions WHERE user_id=$demoId ORDER BY id DESC LIMIT 1")->fetch();
 if($sub) echo "DB: kyc_submissions status={$sub['status']} provider={$sub['provider']}\n";
 $usr=$db->query("SELECT is_kyc_verified FROM users WHERE id=$demoId")->fetch();
