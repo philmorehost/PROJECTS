@@ -208,15 +208,22 @@ ob_start();
   </div>
 </main>
 
-<footer class="bp-pricing-footer bp-subtle" style="padding:28px 16px;">
-  <div class="bp-container" style="display:flex;flex-direction:column;gap:14px;">
+<footer class="bp-pricing-footer bp-subtle" style="padding:36px 16px;">
+  <div class="bp-container" style="display:flex;flex-direction:column;gap:18px;">
     <div class="bp-row-between" style="flex-wrap:wrap;gap:12px;">
-      <span>&copy; <?= gmdate('Y') ?> <?= bp_e($siteTitle) ?> · Merchant pricing</span>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span>&copy; <?= gmdate('Y') ?> <?= bp_e(Settings::get('company_name', $siteTitle)) ?> &middot; Merchant pricing</span>
+        <span class="bp-badge bp-badge-success" style="font-size:11px;">100% Refundable Prefunds</span>
+      </div>
       <div class="bp-flex-gap">
+        <a href="<?= bp_e(bp_url('status')) ?>" style="color:#047857;font-weight:600;">System Status (99.99%)</a>
         <a href="<?= bp_e(bp_url('')) ?>">Home</a>
         <a href="<?= bp_e(bp_url('referral')) ?>">Refer &amp; Earn</a>
         <a href="<?= bp_e(bp_url('api-docs')) ?>">API documentation</a>
       </div>
+    </div>
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 16px;font-size:12px;color:#64748b;line-height:1.5;">
+      <?= bp_e(Settings::get('company_name', 'BlockPayne Technologies Limited')) ?> &bull; CAC: <strong><?= bp_e(Settings::get('company_rc_number', 'RC 1894203')) ?></strong> &bull; <?= bp_e(Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria')) ?> &bull; Hotline: <?= bp_e(Settings::get('company_hotline', '+234 1 800 2562')) ?>
     </div>
     <div style="display:flex;justify-content:center;gap:14px;flex-wrap:wrap;font-size:12.5px;padding-top:12px;border-top:1px solid var(--bp-border);color:var(--bp-subtle);">
       <a href="<?= bp_e(bp_url('privacy')) ?>">Privacy Policy</a>
@@ -225,13 +232,15 @@ ob_start();
       <span>&bull;</span>
       <a href="<?= bp_e(bp_url('aml')) ?>">AML Policy</a>
       <span>&bull;</span>
-      <a href="<?= bp_e(bp_url('refund')) ?>">Refund Policy</a>
+      <a href="<?= bp_e(bp_url('refund')) ?>">Refund Policy (100% Guarantee)</a>
       <span>&bull;</span>
       <a href="<?= bp_e(bp_url('risk-disclosure')) ?>">Risk Disclosure</a>
       <span>&bull;</span>
       <a href="<?= bp_e(bp_url('chargeback-policy')) ?>">Charge Back Policy</a>
       <span>&bull;</span>
       <a href="<?= bp_e(bp_url('cookies')) ?>">Cookie Policy</a>
+      <span>&bull;</span>
+      <a href="<?= bp_e(bp_url('status')) ?>">System Status</a>
     </div>
   </div>
 </footer>

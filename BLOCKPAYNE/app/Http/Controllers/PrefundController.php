@@ -564,6 +564,80 @@ final class PrefundController
         }
     }
 
+    /**
+     * Merchant requests 100% refund of unused prefund balance.
+     *
+     * @param array<string, mixed> $user
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function requestRefund(array $user, array $input): array
+    {
+        $userId = (int) $user['id'];
+        $pdo = Database::connection();
+        $bStmt = $pdo->prepare("SELECT balance FROM merchant_balances WHERE user_id = ? AND currency = 'USD' LIMIT 1");
+        $bStmt->execute([$userId]);
+        $currentBalance = (float) ($bStmt->fetchColumn() ?: 0.0);
+
+        if ($currentBalance <= 0.0) {
+            return ['ok' => false, 'error' => 'You have no available USD prefund balance to refund.'];
+        }
+
+        $reqAmount = round((float) ($input['amount'] ?? $currentBalance), 2);
+        if ($reqAmount <= 0.0 || $reqAmount > $currentBalance) {
+            return ['ok' => false, 'error' => "Invalid refund amount. Maximum refundable balance is $" . number_format($currentBalance, 2) . " USD."];
+        }
+
+        $destination = trim((string) ($input['destination'] ?? ''));
+        if ($destination === '') {
+            return ['ok' => false, 'error' => 'Enter your recipient payout destination (Crypto address or Bank account details).'];
+        }
+
+        $method = trim((string) ($input['payout_method'] ?? 'crypto'));
+        $note = "100% Prefund Refund Request: {$user['name']} requested $" . number_format($reqAmount, 2) . " USD to {$destination} via {$method}.";
+
+        $pdo->beginTransaction();
+        try {
+            // Deduct the requested refund amount from available prefund balance
+            $upd = $pdo->prepare("UPDATE merchant_balances SET balance = balance - ?, updated_at = ? WHERE user_id = ? AND currency = 'USD'");
+            $upd->execute([number_format($reqAmount, 8, '.', ''), bp_now(), $userId]);
+
+            // Record auditable refund transaction
+            $tStmt = $pdo->prepare("INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at) VALUES (?, 'withdrawal', ?, 'USD', ?, 'prefund_refund', ?, 'pending', ?)");
+            $tStmt->execute([
+                $userId,
+                number_format($reqAmount, 4, '.', ''),
+                'REF-' . strtoupper(bin2hex(random_bytes(5))),
+                $note,
+                bp_now(),
+            ]);
+
+            $pdo->commit();
+
+            \App\Http\Middleware\BruteForceProtection::logEvent(
+                \App\Support\Security::clientIp(),
+                (string) ($user['email'] ?? ''),
+                'admin_alert',
+                "prefund_refund_requested: Merchant {$user['email']} (ID: {$userId}) requested refund of $" . number_format($reqAmount, 2) . " USD to {$destination}",
+                null,
+                true,
+                0
+            );
+
+            return [
+                'ok'            => true,
+                'message'       => 'Your prefund refund request of $' . number_format($reqAmount, 2) . ' USD has been submitted successfully under our 100% Refund Guarantee. Payout will be disbursed within 1-2 business days.',
+                'refund_amount' => $reqAmount,
+                'status'        => 'pending',
+            ];
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+    }
+
     private function creditBalanceInternal(\PDO $pdo, int $userId, float $usdDelta): void
     {
         $chk = $pdo->prepare("SELECT id FROM merchant_balances WHERE user_id = ? AND currency = 'USD' LIMIT 1");

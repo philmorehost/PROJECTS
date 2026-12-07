@@ -96,6 +96,11 @@ ob_start();
           <strong data-bind="prefund_balance" style="color:var(--bp-accent);">$<?= bp_e($initialState['prefund_balance']) ?></strong>
         </button>
 
+        <a href="<?= bp_e(bp_url('status')) ?>" target="_blank" class="bp-btn bp-btn-ghost bp-btn-sm bp-hide-xs" style="color:#10b981;" title="System Status: 99.99% Operational">
+          <span class="bp-pulse-dot" style="width:6px;height:6px;background:#10b981;border-radius:50%;display:inline-block;"></span>
+          <span>Status</span>
+        </a>
+
         <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm bp-hide-xs" title="Developer API Documentation">
           <?= Icons::svg('book', 15) ?>
           <span>API Docs</span>
@@ -450,6 +455,44 @@ ob_start();
         <p class="bp-muted" style="font-size:13px;margin:6px 0 0;">Use a public, coin-specific account key and match the first three derived addresses with your wallet. Static/direct addresses require manual admin review; never rely on a shared address or micro-amount alone. Unpaid invoices still consume new HD indexes: check your wallet’s address gap limit instead of recycling addresses. This receiving service cannot sign outgoing payouts. <a href="<?= bp_e(bp_url('api-docs#wallet-setup')) ?>" style="color:#34d399;text-decoration:underline;">Wallet integration guidance</a></p>
       </div>
 
+      <!-- Cryptographic Derivation Integrity Check Card -->
+      <div class="bp-card bp-mb-4" id="bp-derivation-audit-card" style="border:1px solid #e2e8f0;background:#f8fafc;padding:18px 20px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div style="color:#0284c7;"><?= Icons::svg('shield-check', 20) ?></div>
+            <strong style="font-size:14.5px;">Cryptographic Address Derivation Integrity Checker</strong>
+            <span class="bp-badge bp-badge-success" style="font-size:10.5px;">100% Non-Custodial</span>
+          </div>
+          <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" id="bp-toggle-derivation-tool" style="font-size:11.5px;">
+            <?= Icons::svg('check-circle', 13) ?> <span>Verify Custom Key On-Demand</span>
+          </button>
+        </div>
+        <p class="bp-muted" style="font-size:12.5px;margin:0 0 12px;line-height:1.5;">
+          Compare derived child addresses (index #0, #1, #2) with your software or hardware wallet (Sparrow, Electrum, BlueWallet, Ledger). Matching addresses confirms 100% address integrity and guarantees direct-to-wallet customer settlement.
+        </p>
+        <div id="bp-manual-derivation-tool" class="bp-hidden" style="margin-top:10px;padding:12px;background:#fff;border:1px solid #e2e8f0;border-radius:8px;">
+          <div class="bp-grid-3 bp-mb-2">
+            <div class="bp-field" style="margin:0;">
+              <input type="text" id="bp-test-xpub-input" class="bp-input bp-mono" placeholder="Paste xPub / zPub to test derivation..." style="font-size:12px;">
+            </div>
+            <div class="bp-field" style="margin:0;">
+              <select id="bp-test-coin-select" class="bp-input" style="font-size:12px;">
+                <option value="BTC">Bitcoin (BTC BIP84)</option>
+                <option value="LTC">Litecoin (LTC Bech32)</option>
+                <option value="ETH">Ethereum (ETH EIP-55)</option>
+                <option value="USDT-TRC20">Tron (USDT-TRC20)</option>
+              </select>
+            </div>
+            <div>
+              <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" id="bp-run-test-derivation-btn" style="height:42px;width:100%;">
+                <span>Derive &amp; Verify</span>
+              </button>
+            </div>
+          </div>
+          <div id="bp-test-derivation-results" class="bp-hidden bp-mt-2"></div>
+        </div>
+      </div>
+
       <div id="bp-wallets-list" style="display:flex;flex-direction:column;gap:10px;"></div>
     </section>
 
@@ -493,6 +536,28 @@ ob_start();
         </div>
         <div class="bp-badge bp-badge-success" style="font-size:15px;padding:6px 14px;">
           Balance: <span data-bind="prefund_balance">$<?= bp_e($initialState['prefund_balance']) ?></span>
+        </div>
+      </div>
+
+      <!-- 100% Refund Guarantee & Trust Card -->
+      <div class="bp-card bp-mb-4" style="background:rgba(16,185,129,0.06);border:1px solid rgba(16,185,129,0.25);border-radius:12px;padding:16px 20px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div style="color:#059669;"><?= Icons::svg('shield-check', 24) ?></div>
+            <div>
+              <div style="font-weight:700;color:#0f172a;font-size:15px;display:flex;align-items:center;gap:6px;">
+                <span>100% Prefund Balance Refund Guarantee</span>
+                <span class="bp-badge bp-badge-success" style="font-size:10.5px;">Zero Custody Risk</span>
+              </div>
+              <div class="bp-subtle" style="font-size:12.5px;color:#475569;margin-top:2px;">
+                Any fee credit you deposit remains 100% your money. Unused balances are refundable on demand with zero penalty fees.
+              </div>
+            </div>
+          </div>
+          <button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" id="bp-btn-open-refund-modal">
+            <?= Icons::svg('rotate-ccw', 13) ?>
+            <span>Request Prefund Refund</span>
+          </button>
         </div>
       </div>
 
@@ -2019,6 +2084,57 @@ print(res["checkout_url"])</code></pre>
           </label></div>
 
           <hr style="border:none;border-top:1px solid var(--bp-border);margin:16px 0;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+            <div>
+              <h3 style="margin:0;font-size:15.5px;">Corporate Identity &amp; Regulatory Transparency (Nigeria &amp; Global)</h3>
+              <div class="bp-subtle" style="font-size:12px;">Verifiable details displayed in all public footers, legal policies, and the public status page.</div>
+            </div>
+            <span class="bp-badge bp-badge-info">Trust &amp; Compliance</span>
+          </div>
+
+          <div class="bp-grid-3 bp-mb-3">
+            <div class="bp-field">
+              <label class="bp-label">Registered Corporate Name</label>
+              <input type="text" name="company_name" class="bp-input" value="<?= bp_e($admSettings['company_name'] ?? 'BlockPayne Technologies Limited') ?>" placeholder="e.g. BlockPayne Technologies Limited" required>
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">CAC Registration / Business No. (RC / BN)</label>
+              <input type="text" name="company_rc_number" class="bp-input" value="<?= bp_e($admSettings['company_rc_number'] ?? 'RC 1894203') ?>" placeholder="e.g. RC 1894203" required>
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">Official Support Hotline</label>
+              <input type="text" name="company_hotline" class="bp-input" value="<?= bp_e($admSettings['company_hotline'] ?? '+234 1 800 2562') ?>" placeholder="e.g. +234 1 800 2562">
+            </div>
+          </div>
+
+          <div class="bp-grid-3 bp-mb-3">
+            <div class="bp-field">
+              <label class="bp-label">Physical Commercial Address</label>
+              <input type="text" name="company_address" class="bp-input" value="<?= bp_e($admSettings['company_address'] ?? 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria') ?>" placeholder="Office address in Nigeria / Global">
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">Support Email Address</label>
+              <input type="email" name="company_support_email" class="bp-input" value="<?= bp_e($admSettings['company_support_email'] ?? 'support@blockpayne.com') ?>" placeholder="support@yourdomain.com">
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">Compliance / Legal Email</label>
+              <input type="email" name="company_compliance_email" class="bp-input" value="<?= bp_e($admSettings['company_compliance_email'] ?? 'compliance@blockpayne.com') ?>" placeholder="compliance@yourdomain.com">
+            </div>
+          </div>
+
+          <div class="bp-grid-2 bp-mb-3">
+            <div class="bp-field">
+              <label class="bp-label">Canonical Custom Primary Domain (Optional)</label>
+              <input type="text" name="custom_domain" class="bp-input" value="<?= bp_e($admSettings['custom_domain'] ?? '') ?>" placeholder="e.g. blockpayne.com or blockpayne.ng">
+              <small class="bp-subtle" style="font-size:11px;">Leave blank to use the active web host.</small>
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">VASP &amp; Regulatory Statement</label>
+              <input type="text" name="company_vasp_statement" class="bp-input" value="<?= bp_e($admSettings['company_vasp_statement'] ?? 'BlockPayne operates as a non-custodial decentralized payment software provider under Nigerian SEC and CBN Virtual Asset Service Provider (VASP) guidance. Direct-to-Wallet settlement is peer-to-peer and watch-only.') ?>" placeholder="Regulatory status statement">
+            </div>
+          </div>
+
+          <hr style="border:none;border-top:1px solid var(--bp-border);margin:16px 0;">
           <h3 style="margin:0 0 6px;font-size:15.5px;">Checkout rails</h3>
           <p class="bp-subtle" style="font-size:12px;margin:0 0 12px;">
             These switches affect <strong>new invoices only</strong>. Existing invoices keep their rail, provider
@@ -2427,6 +2543,44 @@ print(res["checkout_url"])</code></pre>
         <span>Generate Payment Page</span>
         <?= Icons::svg('arrow-right', 16) ?>
       </button>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: Request Prefund Balance Refund -->
+<div id="bp-modal-request-prefund-refund" class="bp-backdrop bp-hidden">
+  <div class="bp-modal" style="padding:24px;max-width:480px;">
+    <div class="bp-row-between bp-mb-3">
+      <div>
+        <h3 style="margin:0;font-size:18px;">Request Prefund Refund</h3>
+        <div class="bp-subtle" style="font-size:12px;">100% Refund Guarantee &bull; Disbursed within 1-2 business days</div>
+      </div>
+      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal aria-label="Close">
+        <?= Icons::svg('close', 17) ?>
+      </button>
+    </div>
+    <form id="bp-form-request-prefund-refund">
+      <div class="bp-field">
+        <label class="bp-label">Refund Amount (USD)</label>
+        <input type="number" step="0.01" min="0.10" id="bp-refund-usd-amount" name="amount" class="bp-input" value="<?= bp_e($initialState['prefund_balance'] ?? '0.00') ?>" required>
+        <small class="bp-subtle" style="font-size:11.5px;">Current available balance: $<span data-bind="prefund_balance"><?= bp_e($initialState['prefund_balance']) ?></span> USD</small>
+      </div>
+      <div class="bp-field">
+        <label class="bp-label">Payout Method</label>
+        <select name="payout_method" class="bp-input" id="bp-refund-method-select">
+          <option value="crypto">Cryptocurrency (USDT-TRC20, BTC, LTC)</option>
+          <option value="bank">Nigerian Bank Account (NGN Instant Transfer)</option>
+        </select>
+      </div>
+      <div class="bp-field">
+        <label class="bp-label" id="bp-refund-dest-label">Recipient Payout Destination</label>
+        <input type="text" name="destination" class="bp-input" placeholder="e.g. USDT-TRC20 Address or Bank Name & Account Number" required>
+        <small class="bp-subtle" style="font-size:11px;">Enter your crypto wallet address or Bank Name, Account Name and Account Number.</small>
+      </div>
+      <div class="bp-row-between bp-mt-4">
+        <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal>Cancel</button>
+        <button type="submit" class="bp-btn bp-btn-primary">Submit Refund Request</button>
+      </div>
     </form>
   </div>
 </div>

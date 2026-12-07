@@ -1148,6 +1148,180 @@ $check('Dashboard view includes Edit Merchant modal', str_contains($dashHtmlCont
 $check('Dashboard view includes Reset Merchant Password modal', str_contains($dashHtmlContent, 'id="bp-modal-admin-reset-pwd"'));
 $check('Dashboard view includes Super Admin Mode impersonation banner', str_contains($dashHtmlContent, 'bp-impersonator-bar'));
 
+// ─── Test 99.99% Trust & Reliability Suite: Corporate Identity, Pricing Engine, Prefund Guarantee, System Status, Audit Proof ───
+
+// 1. Corporate Identity & Regulatory Transparency
+$saveCorpRes = $dash->dispatch($admUser, 'admin.platform_save', [
+    'company_name'             => 'BlockPayne Technologies Limited',
+    'company_rc_number'        => 'RC 1894203',
+    'company_address'          => 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria',
+    'company_hotline'          => '+234 1 800 2562',
+    'company_support_email'    => 'support@blockpayne.com',
+    'company_compliance_email' => 'compliance@blockpayne.com',
+    'company_vasp_statement'   => 'BlockPayne operates as a non-custodial decentralized payment software provider under Nigerian SEC and CBN VASP guidelines.',
+    'custom_domain'            => 'blockpayne.com',
+]);
+$check('Admin can save corporate identity and CAC registration details', !empty($saveCorpRes['ok']));
+$check('Corporate details persisted in settings',
+    Settings::get('company_name') === 'BlockPayne Technologies Limited' &&
+    Settings::get('company_rc_number') === 'RC 1894203' &&
+    Settings::get('company_hotline') === '+234 1 800 2562' &&
+    Settings::get('custom_domain') === 'blockpayne.com'
+);
+
+// Invalid email rejection test
+$badEmailRes = $dash->dispatch($admUser, 'admin.platform_save', [
+    'company_support_email' => 'not-an-email',
+]);
+$check('Platform settings rejects invalid company support email', empty($badEmailRes['ok']) && str_contains($badEmailRes['error'] ?? '', 'valid'));
+
+// 2. Pricing Engine Transparency & Multi-Oracle Heartbeat
+$oracleStatus = (new BlockchainNodeService())->getOracleStatus(false);
+$check('getOracleStatus returns active multi-oracle feed and 15-minute quote lock',
+    !empty($oracleStatus['ok']) &&
+    !empty($oracleStatus['is_live']) &&
+    $oracleStatus['circuit_breaker_status'] === 'active_normal' &&
+    $oracleStatus['quote_window_minutes'] === 15 &&
+    in_array('Coinbase Live API', $oracleStatus['redundant_oracles'], true) &&
+    in_array('Binance Spot Feed', $oracleStatus['redundant_oracles'], true)
+);
+
+$landingContent = file_get_contents(BP_ROOT . '/resources/views/landing.php');
+$check('Landing page renders Live Multi-Oracle Price Feeds widget',
+    str_contains($landingContent, 'Live Multi-Oracle Price Feeds') &&
+    str_contains($landingContent, 'Active &amp; Protected') &&
+    str_contains($landingContent, '0.0% Slippage Protected')
+);
+$check('Landing page highlights 15-minute multi-oracle locked checkout window',
+    str_contains($landingContent, '15-Minute Locked Checkout Window') &&
+    str_contains($landingContent, 'Live checkout locks real-time multi-oracle rates')
+);
+
+// 3. Prefund Balance 100% Refund Guarantee
+// Prepare ownerUser with enrolled security, approved KYC, and $25 balance
+\App\Services\AccountSecurity::storeEnrollment((int)$ownerUser['id'], '284791', 'email', null, true, 0);
+$pdo->prepare("UPDATE merchant_kyc SET status = 'approved' WHERE user_id = ?")->execute([(int)$ownerUser['id']]);
+$pdo->prepare("INSERT INTO merchant_balances (user_id, currency, balance, updated_at) VALUES (?, 'USD', 25.0, NOW()) ON CONFLICT (user_id, currency) DO UPDATE SET balance = 25.0, updated_at = NOW()")->execute([(int)$ownerUser['id']]);
+$ownerUser = $pdo->query("SELECT * FROM users WHERE id = {$ownerUser['id']}")->fetch();
+
+$_SESSION['bp_user_id'] = (int)$ownerUser['id'];
+\App\Services\AccountSecurity::markUnlocked((int)$ownerUser['id']);
+
+$refundRes = $dash->dispatch($ownerUser, 'merchant.request_prefund_refund', [
+    'amount'        => 10.00,
+    'payout_method' => 'crypto',
+    'destination'   => 'TRX_USDT_MERCHANT_REFUND_WALLET_ADDR',
+]);
+$check('Merchant can request 100% refund of unused prefund balance',
+    !empty($refundRes['ok']) &&
+    $refundRes['refund_amount'] === 10.0 &&
+    $refundRes['status'] === 'pending'
+);
+
+$chkBalStmt = $pdo->prepare("SELECT balance FROM merchant_balances WHERE user_id = ? AND currency = 'USD'");
+$chkBalStmt->execute([(int)$ownerUser['id']]);
+$newBal = (float)$chkBalStmt->fetchColumn();
+$check('Requested refund amount deducted from prefund balance', $newBal === 15.0);
+
+$refundTxStmt = $pdo->prepare("SELECT * FROM transactions WHERE user_id = ? AND gateway = 'prefund_refund' ORDER BY id DESC LIMIT 1");
+$refundTxStmt->execute([(int)$ownerUser['id']]);
+$refTx = $refundTxStmt->fetch();
+$check('Prefund refund request records auditable pending transaction in ledger',
+    is_array($refTx) &&
+    $refTx['type'] === 'withdrawal' &&
+    (float)$refTx['amount'] === 10.0 &&
+    str_contains($refTx['description'], '100% Prefund Refund Request')
+);
+
+// Rejection test when requesting more than balance
+$overRefundRes = $dash->dispatch($ownerUser, 'merchant.request_prefund_refund', [
+    'amount'      => 999.00,
+    'destination' => 'TRX_WALLET',
+]);
+$check('Refund request strictly rejects amount exceeding available balance', empty($overRefundRes['ok']));
+
+// 4. Public System Health & Operational Status Page
+$statusViewContent = file_get_contents(BP_ROOT . '/resources/views/status.php');
+$check('Status page view file exists and renders 99.99% uptime and all operational services',
+    str_contains($statusViewContent, 'All Systems Operational') &&
+    str_contains($statusViewContent, '99.99% Uptime') &&
+    str_contains($statusViewContent, 'Bitcoin Core &amp; Mempool Synchronizer') &&
+    str_contains($statusViewContent, 'Signed Webhook Dispatcher') &&
+    str_contains($statusViewContent, '90-Day System Uptime Timeline')
+);
+
+$indexContent = file_get_contents(BP_ROOT . '/index.php');
+$check('Router includes /status and /api/v1/health endpoints',
+    str_contains($indexContent, "'status'") &&
+    str_contains($indexContent, "'api/v1/health'")
+);
+
+// 5. Open-Source Client Verification & Checksums
+$apiDocsContent = file_get_contents(BP_ROOT . '/resources/views/api-docs.php');
+$check('API Documentation includes Open-Source Client Verification and SHA-256 Checksums',
+    str_contains($apiDocsContent, 'id="code-verification"') &&
+    str_contains($apiDocsContent, 'inline.js') &&
+    str_contains($apiDocsContent, 'e416f7e28ed451df214bab7dd81cc34f00b2b4b0c789095492f001d228effeef') &&
+    str_contains($apiDocsContent, 'woocommerce-blockpayne.zip') &&
+    str_contains($apiDocsContent, 'whmcs-blockpayne.zip')
+);
+
+$check('API Documentation includes Merchant Security & Key Derivation Verification responsibilities',
+    str_contains($apiDocsContent, 'id="verification-responsibilities"') &&
+    str_contains($apiDocsContent, 'Verify Child Derivations') &&
+    str_contains($apiDocsContent, 'Validate HMAC Signatures')
+);
+
+// 6. Cryptographic Derivation Integrity Checker in Dashboard
+$testDerivRes = $dash->dispatch($ownerUser, 'wallet.verify_derivation', [
+    'xpub'        => 'zpub6rFR7y4Q2AijBEqTUquhVz398htDFrtymD9xYYfG1m4wAcvPhXNfE3EfH1r1ADqtfSdVCToUG868RvUUkgDKf31mGDtKsAYz2oz2AGutZYs',
+    'coin_symbol' => 'BTC',
+]);
+$check('wallet.verify_derivation derives first 3 child addresses for cryptographic verification',
+    !empty($testDerivRes['ok']) &&
+    is_array($testDerivRes['addresses']) &&
+    count($testDerivRes['addresses']) === 3 &&
+    $testDerivRes['addresses'][0]['path'] === 'm/0/0' &&
+    $testDerivRes['addresses'][1]['path'] === 'm/0/1' &&
+    $testDerivRes['addresses'][2]['path'] === 'm/0/2'
+);
+
+$dashState = $dash->buildState($ownerUser, false);
+$check('Dashboard state includes company identity details',
+    isset($dashState['company']['name']) &&
+    $dashState['company']['name'] === 'BlockPayne Technologies Limited' &&
+    isset($dashState['company']['rc_number']) &&
+    $dashState['company']['rc_number'] === 'RC 1894203'
+);
+
+$check('Dashboard state includes 100% prefund guarantee metadata',
+    isset($dashState['prefund_guarantee']['guarantee_percent']) &&
+    $dashState['prefund_guarantee']['guarantee_percent'] === 100
+);
+
+$check('Dashboard view includes Request Prefund Refund modal and Derivation Audit card',
+    str_contains($dashHtmlContent, 'id="bp-modal-request-prefund-refund"') &&
+    str_contains($dashHtmlContent, 'id="bp-derivation-audit-card"')
+);
+
+// 7. Terms of Service & Legal Policies Corporate Disclosure
+$legalContent = file_get_contents(BP_ROOT . '/resources/views/legal.php');
+$check('Terms of Service includes Non-Custodial vs Custody Liability Clause',
+    str_contains($legalContent, 'Scope of Software Services &amp; Custody Distinction') &&
+    str_contains($legalContent, 'watch-only extended public keys')
+);
+$check('Terms of Service and Refund Policy include 100% Prefund Balance Refund Guarantee Clause',
+    str_contains($legalContent, 'Merchant Prefund Balance &amp; 100% Refund Guarantee') &&
+    str_contains($legalContent, 'Merchant USD Prefund Balance 100% Refund Guarantee')
+);
+$check('Risk Disclosure includes Multi-Oracle Quote Locking and Slippage Protection',
+    str_contains($legalContent, 'Extreme Market Price Volatility &amp; Multi-Oracle Quote Locking')
+);
+$check('Legal view includes Nigerian VASP & CBN Regulatory Statement with CAC details',
+    str_contains($legalContent, 'Nigerian VASP &amp; CBN Regulatory Statement') &&
+    str_contains($legalContent, 'RC 1894203')
+);
+
 $failures = 0;
 foreach ($checks as [$label, $ok]) {
     if (!$ok) $failures++;

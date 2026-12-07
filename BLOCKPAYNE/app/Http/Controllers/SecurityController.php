@@ -400,7 +400,11 @@ final class SecurityController
         $this->assertAdmin($admin);
 
         $allowedKeys = [
-            'site_title', 'site_tagline', 'brand_color', 'custom_logo_url',
+            'site_title', 'site_tagline', 'brand_color', 'custom_logo_url', 'custom_domain',
+            // Corporate Identity & Regulatory Transparency
+            'company_name', 'company_rc_number', 'company_address', 'company_hotline',
+            'company_support_email', 'company_compliance_email', 'company_vasp_statement',
+            'status_page_enabled',
             'gateway_fee_percent', 'welcome_credit_usd', 'invoice_expiry_minutes',
             'exchange_rate_markup_percent',
             'usd_ngn_rate',
@@ -493,6 +497,12 @@ final class SecurityController
         }
         if (isset($toSave['mail_from_address']) && !filter_var($toSave['mail_from_address'], FILTER_VALIDATE_EMAIL)) {
             return ['ok' => false, 'error' => 'Enter a valid sender email for security codes.'];
+        }
+        if (!empty($toSave['company_support_email']) && !filter_var($toSave['company_support_email'], FILTER_VALIDATE_EMAIL)) {
+            return ['ok' => false, 'error' => 'Enter a valid company support email address.'];
+        }
+        if (!empty($toSave['company_compliance_email']) && !filter_var($toSave['company_compliance_email'], FILTER_VALIDATE_EMAIL)) {
+            return ['ok' => false, 'error' => 'Enter a valid company compliance email address.'];
         }
 
         if (isset($toSave['site_title']) && $toSave['site_title'] === '') {

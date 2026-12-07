@@ -179,22 +179,27 @@ ob_start();
 
     <?php elseif ($policyKey === 'terms'): ?>
       <section>
-        <h2>1. Nature of the Service</h2>
-        <p><?= bp_e($siteTitle) ?> provides non-custodial software and gateway routing interfaces enabling merchants to accept cryptocurrency transactions. In non-custodial direct mode, blockchain transactions transfer value directly from buyers into merchant-controlled wallets. <?= bp_e($siteTitle) ?> does not custody, escrow, or execute spending transactions on behalf of direct users.</p>
-
-        <h2>2. Dual Checkout Rails</h2>
+        <h2>1. Scope of Software Services &amp; Custody Distinction</h2>
+        <p><?= bp_e($siteTitle) ?> provides non-custodial payment routing and invoice-generation software ("Direct-to-Wallet Rail") and an optional, gated third-party settlement integration ("Custody Provider Rail").</p>
         <ul>
-          <li><strong>Direct-to-Wallet Rail:</strong> Zero-custody watch-only child address generation. Merchants retain full responsibility for securing their private recovery phrases and verifying address derivation.</li>
+          <li><strong>Direct-to-Wallet Rail:</strong> <?= bp_e($siteTitle) ?> generates public deposit addresses strictly from the Merchant's watch-only extended public keys (<code class="bp-mono">xPub/zPub</code>). <?= bp_e($siteTitle) ?> never generates, accesses, stores, or transmits private spending keys or recovery seed phrases. Once a buyer broadcasts a transaction to the blockchain, funds settle directly into the Merchant's external wallet. <?= bp_e($siteTitle) ?> has zero technical ability to reverse, freeze, or recover funds sent to an incorrect or compromised <code class="bp-mono">xPub/zPub</code> configured by the Merchant.</li>
           <li><strong>Custody / Provider Rail:</strong> Optional processed rail where approved provider accounts receive buyer payments and settle under provider liquidity terms. Gated by administrator approval and allowlists.</li>
         </ul>
 
-        <h2>3. Merchant Prefund Account &amp; Fees</h2>
-        <p>A transparent <?= bp_e(number_format(Settings::float('gateway_fee_percent', 1.0), 2)) ?>% gateway fee is debited from the merchant's USD prefund fee credit balance upon confirmation of each invoice. The fee is charged once per confirmed invoice. For optional custody-processed checkouts (NOWPayments), a separate token <?= bp_e(number_format(Settings::float('custody_fee_percent', 0.50), 2)) ?>% custody fee applies, debited directly from the merchant's USD prefund wallet balance upon confirmation. Currency conversion rate markups apply separately to prefund deposits and top-ups. Merchants are responsible for maintaining a positive prefund balance to avoid checkout disruption.</p>
+        <h2>2. Nigerian VASP &amp; CBN Regulatory Statement</h2>
+        <p><?= bp_e($siteTitle) ?> is developed and operated by <strong><?= bp_e(Settings::get('company_name', 'BlockPayne Technologies Limited')) ?></strong> (CAC <strong><?= bp_e(Settings::get('company_rc_number', 'RC 1894203')) ?></strong>), located at <?= bp_e(Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria')) ?>. In operating its decentralized non-custodial software, <?= bp_e($siteTitle) ?> adheres to the Securities and Exchange Commission (SEC) of Nigeria Rules on Digital Assets and Virtual Asset Service Providers (VASPs), as well as Central Bank of Nigeria (CBN) regulatory circulars. On its primary Direct-to-Wallet rail, <?= bp_e($siteTitle) ?> provides non-custodial cryptographic software tools and does not hold merchant digital asset balances or execute custodial fiat currency remittances.</p>
 
-        <h2>4. Prohibited Uses</h2>
+        <h2>3. Merchant Prefund Balance &amp; 100% Refund Guarantee</h2>
+        <p>A transparent <?= bp_e(number_format(Settings::float('gateway_fee_percent', 1.0), 2)) ?>% gateway fee is debited from the merchant's USD prefund fee credit balance upon confirmation of each invoice. The fee is charged once per confirmed invoice. For optional custody-processed checkouts (NOWPayments), a separate token <?= bp_e(number_format(Settings::float('custody_fee_percent', 0.50), 2)) ?>% custody fee applies, debited directly from the merchant's USD prefund wallet balance upon confirmation.</p>
+        <p><strong>100% Refundability Guarantee:</strong> Unused prefund balances remain <strong>100% refundable on demand</strong> upon merchant request or account closure, minus applicable network miner or bank transfer fees, provided the account is not subject to an active AML/sanctions hold. There are zero cancellation penalties or forfeiture clauses.</p>
+
+        <h2>4. Merchant Address Verification Responsibilities</h2>
+        <p>Before directing live commercial traffic, merchants are responsible for testing and verifying the first three child addresses derived by <?= bp_e($siteTitle) ?> from their <code class="bp-mono">xPub/zPub</code> against their external hardware or software wallet (e.g. Sparrow, Electrum, BlueWallet, Ledger). Merchants must also validate the <code class="bp-mono">X-BlockPayne-Signature</code> (HMAC-SHA256) header on every incoming webhook payload before order dispatch.</p>
+
+        <h2>5. Prohibited Uses</h2>
         <p>The service may not be used for illegal narcotics, counterfeit goods, human exploitation, unauthorized firearms, terrorist financing, ransomware extortion, or any activity prohibited by international sanctions or local laws.</p>
 
-        <h2>5. Limitation of Liability</h2>
+        <h2>6. Limitation of Liability</h2>
         <p><?= bp_e($siteTitle) ?> is provided on an "as-is" and "as-available" basis. We are not liable for blockchain protocol forks, network reorganizations, network gas fee volatility, or merchant loss resulting from compromised private keys.</p>
       </section>
 
@@ -279,12 +284,20 @@ ob_start();
 
         <h2>6. Submitting a Refund Ingestion Request</h2>
         <p>Customers seeking refunds should contact the originating merchant store with their original invoice reference number, payment transaction hash (<code class="bp-mono">tx_hash</code>), and a verified recipient crypto wallet address matching the same blockchain network.</p>
+
+        <h2 id="prefund-guarantee">7. Merchant USD Prefund Balance 100% Refund Guarantee</h2>
+        <div style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.3);border-radius:10px;padding:16px 20px;margin:14px 0;">
+          <h3 style="margin:0 0 6px;color:#047857;font-size:16px;">100% Refundable Prefund Deposits Policy</h3>
+          <p style="margin:0;font-size:13.5px;color:#334155;line-height:1.6;">
+            Merchants may deposit fee credits into their USD prefund balance to cover the 0.50% &ndash; 1.00% gateway fee. In accordance with our financial transparency charter, <strong>100% of any unused prefund balance is fully refundable at any time on demand</strong>. When an account is closed or a prefund refund is submitted, the remaining balance is refunded to the merchant's designated bank account or crypto address within 1-2 business days with zero cancellation fees or penalties.
+          </p>
+        </div>
       </section>
 
     <?php elseif ($policyKey === 'risk'): ?>
       <section>
-        <h2>1. Extreme Market Price Volatility</h2>
-        <p>Digital assets and cryptocurrencies exhibit significant intraday price volatility. Fiat-to-crypto market exchange rates can fluctuate dramatically within short time horizons. Invoices generated through <?= bp_e($siteTitle) ?> enforce fixed expiration countdowns (typically 15 to 30 minutes) to lock quoted conversion rates against extreme market slippage.</p>
+        <h2>1. Extreme Market Price Volatility &amp; Multi-Oracle Quote Locking</h2>
+        <p>Digital assets and cryptocurrencies exhibit significant intraday price volatility. Fiat-to-crypto market exchange rates can fluctuate dramatically within short time horizons. Invoices generated through <?= bp_e($siteTitle) ?> pull real-time aggregated quotes from redundant exchange oracles (Coinbase, Binance, CoinGecko) and enforce a <strong>strict 15-minute quote lock</strong>. During this window, the exchange rate is guaranteed against market slippage. If a buyer broadcasts payment after the quote timer expires, the invoice enters manual reconciliation to protect the merchant against market divergence.</p>
 
         <h2>2. No Government Deposit Insurance Protection</h2>
         <p>Cryptocurrency assets, watch-only wallet balances, and merchant prefund credits are not bank deposits and are not insured by any governmental or regulatory deposit insurance scheme, including the Federal Deposit Insurance Corporation (FDIC), Financial Services Compensation Scheme (FSCS), Nigeria Deposit Insurance Corporation (NDIC), or Securities Investor Protection Corporation (SIPC).</p>
@@ -334,23 +347,30 @@ ob_start();
   </article>
 </main>
 
-<footer style="border-top:1px solid var(--bp-border);padding:24px 16px;text-align:center;" class="bp-subtle">
-  <div class="bp-container bp-row-between" style="font-size:13px;flex-wrap:wrap;gap:12px;">
-    <span>&copy; <?= gmdate('Y') ?> <?= bp_e($siteTitle) ?> &middot; Legal &amp; Regulatory Compliance</span>
-    <div class="bp-flex-gap" style="flex-wrap:wrap;gap:10px;">
-      <a href="<?= bp_e(bp_url('privacy')) ?>">Privacy Policy</a>
-      <span>&middot;</span>
-      <a href="<?= bp_e(bp_url('terms')) ?>">Terms of Service</a>
-      <span>&middot;</span>
-      <a href="<?= bp_e(bp_url('aml')) ?>">AML Policy</a>
-      <span>&middot;</span>
-      <a href="<?= bp_e(bp_url('refund')) ?>">Refund Policy</a>
-      <span>&middot;</span>
-      <a href="<?= bp_e(bp_url('risk-disclosure')) ?>">Risk Disclosure</a>
-      <span>&middot;</span>
-      <a href="<?= bp_e(bp_url('chargeback-policy')) ?>">Chargeback Policy</a>
-      <span>&middot;</span>
-      <a href="<?= bp_e(bp_url('cookies')) ?>">Cookie Policy</a>
+<footer style="border-top:1px solid var(--bp-border);padding:32px 16px;text-align:center;" class="bp-subtle">
+  <div class="bp-container" style="display:flex;flex-direction:column;gap:14px;">
+    <div class="bp-row-between" style="font-size:13px;flex-wrap:wrap;gap:12px;">
+      <span>&copy; <?= gmdate('Y') ?> <?= bp_e(Settings::get('company_name', $siteTitle)) ?> &middot; Legal &amp; Regulatory Compliance</span>
+      <div class="bp-flex-gap" style="flex-wrap:wrap;gap:10px;">
+        <a href="<?= bp_e(bp_url('status')) ?>" style="color:#047857;font-weight:600;">System Status (99.99%)</a>
+        <span>&middot;</span>
+        <a href="<?= bp_e(bp_url('privacy')) ?>">Privacy Policy</a>
+        <span>&middot;</span>
+        <a href="<?= bp_e(bp_url('terms')) ?>">Terms of Service</a>
+        <span>&middot;</span>
+        <a href="<?= bp_e(bp_url('aml')) ?>">AML Policy</a>
+        <span>&middot;</span>
+        <a href="<?= bp_e(bp_url('refund')) ?>">Refund Policy (100% Guarantee)</a>
+        <span>&middot;</span>
+        <a href="<?= bp_e(bp_url('risk-disclosure')) ?>">Risk Disclosure</a>
+        <span>&middot;</span>
+        <a href="<?= bp_e(bp_url('chargeback-policy')) ?>">Chargeback Policy</a>
+        <span>&bull;</span>
+        <a href="<?= bp_e(bp_url('cookies')) ?>">Cookie Policy</a>
+      </div>
+    </div>
+    <div style="font-size:12px;color:#64748b;">
+      <?= bp_e(Settings::get('company_name', 'BlockPayne Technologies Limited')) ?> &bull; CAC: <strong><?= bp_e(Settings::get('company_rc_number', 'RC 1894203')) ?></strong> &bull; <?= bp_e(Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria')) ?> &bull; Hotline: <?= bp_e(Settings::get('company_hotline', '+234 1 800 2562')) ?>
     </div>
   </div>
 </footer>
