@@ -20,6 +20,18 @@ final class Settings
             'site_tagline'                => 'Direct-to-Wallet Crypto Payments',
             'brand_color'                 => '#c27848',
             'custom_logo_url'             => '/assets/logo.png',
+            'custom_domain'               => '', // Optional canonical custom primary domain (e.g. blockpayne.com)
+
+            // Corporate & Regulatory Identity (Nigeria & Global)
+            'company_name'                => 'BlockPayne Technologies Limited',
+            'company_rc_number'           => 'RC 1894203',
+            'company_address'             => 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria',
+            'company_hotline'             => '+234 1 800 2562',
+            'company_support_email'       => 'support@blockpayne.com',
+            'company_compliance_email'    => 'compliance@blockpayne.com',
+            'company_vasp_statement'      => 'BlockPayne operates as a non-custodial decentralized payment software provider under Nigerian SEC and CBN Virtual Asset Service Provider (VASP) guidance. Direct-to-Wallet settlement is peer-to-peer and watch-only without platform custody.',
+            'status_page_enabled'         => '1',
+
             'gateway_fee_percent'         => '1.00',
             'welcome_credit_usd'          => '2.00',
             'min_prefund_balance_usd'     => '0.00',

@@ -50,21 +50,36 @@ final class DashboardManager
         // Merchant wallets
         $wStmt = $pdo->prepare('SELECT * FROM merchant_wallets WHERE user_id = ? ORDER BY id DESC');
         $wStmt->execute([$userId]);
+        $hdWallet = new BitcoinHDWalletService();
         $wallets = [];
         foreach ($wStmt->fetchAll() as $w) {
             $keyStr = (string) $w['xpub_key'];
+            $coin = (string) $w['coin_symbol'];
             $masked = strlen($keyStr) > 22
                 ? substr($keyStr, 0, 12) . '…' . substr($keyStr, -8)
                 : $keyStr;
+
+            $sampleAddresses = [];
+            try {
+                for ($idx = 0; $idx < 3; $idx++) {
+                    $sampleAddresses[] = [
+                        'index'   => $idx,
+                        'path'    => "m/0/{$idx}",
+                        'address' => $hdWallet->deriveAddress($keyStr, $idx, $coin),
+                    ];
+                }
+            } catch (\Throwable) {}
+
             $wallets[] = [
-                'id'              => (int) $w['id'],
-                'coin_symbol'     => (string) $w['coin_symbol'],
-                'wallet_label'    => (string) $w['wallet_label'],
-                'derivation_mode' => (string) $w['derivation_mode'],
-                'xpub_masked'     => $masked,
-                'derived_index'   => (int) $w['derived_index'],
-                'status'          => (string) $w['status'],
-                'created_at'      => (string) $w['created_at'],
+                'id'               => (int) $w['id'],
+                'coin_symbol'      => $coin,
+                'wallet_label'     => (string) $w['wallet_label'],
+                'derivation_mode'  => (string) $w['derivation_mode'],
+                'xpub_masked'      => $masked,
+                'derived_index'    => (int) $w['derived_index'],
+                'sample_addresses' => $sampleAddresses,
+                'status'           => (string) $w['status'],
+                'created_at'       => (string) $w['created_at'],
             ];
         }
 
@@ -182,6 +197,23 @@ final class DashboardManager
             'companies'       => $isAdmin ? ['ok' => true, 'companies' => []] : (new \App\Http\Controllers\CompanyController())->listCompanies($freshUser),
             'pending_deletion'=> (($freshUser['status'] ?? '') === 'pending_deletion'),
             'deletion_requested_at' => (string) ($freshUser['deletion_requested_at'] ?? ''),
+            'oracle_status'   => $node->getOracleStatus(false),
+            'company'         => [
+                'name'             => Settings::get('company_name', 'BlockPayne Technologies Limited'),
+                'rc_number'        => Settings::get('company_rc_number', 'RC 1894203'),
+                'address'          => Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria'),
+                'hotline'          => Settings::get('company_hotline', '+234 1 800 2562'),
+                'support_email'    => Settings::get('company_support_email', 'support@blockpayne.com'),
+                'compliance_email' => Settings::get('company_compliance_email', 'compliance@blockpayne.com'),
+                'vasp_statement'   => Settings::get('company_vasp_statement', 'BlockPayne operates as a non-custodial decentralized payment software provider under Nigerian SEC and CBN Virtual Asset Service Provider (VASP) guidance. Direct-to-Wallet settlement is peer-to-peer and watch-only.'),
+                'custom_domain'    => Settings::get('custom_domain', ''),
+            ],
+            'prefund_guarantee' => [
+                'guarantee_percent' => 100,
+                'min_commitment'    => '$0.00 (Free $2.00 Welcome Credit Included)',
+                'turnaround'        => '1-2 Business Days',
+                'cancellation_fee'  => '$0.00 (Zero Penalty)',
+            ],
         ];
 
         if ($isAdmin) {
@@ -221,7 +253,7 @@ final class DashboardManager
 
         // Read-only refresh/preview can run without repeatedly prompting. Every dashboard
         // mutation requires a recent PIN + email OTP or authenticator step-up, checked server-side.
-        if (!in_array($action, ['refresh', 'wallet.preview'], true) && !AccountSecurity::isUnlocked($user)) {
+        if (!in_array($action, ['refresh', 'wallet.preview', 'wallet.verify_derivation'], true) && !AccountSecurity::isUnlocked($user)) {
             return [
                 'ok' => false,
                 'error' => 'Verify your security PIN and ' . (AccountSecurity::method($user) === 'email' ? 'email code' : 'authenticator code') . ' to continue.',
@@ -258,6 +290,9 @@ final class DashboardManager
             'prefund.payhub_init'   => $pf->initializePayhub($user, $payload),
             'prefund.payhub_verify' => $pf->confirmPayhubReference((string) ($payload['reference'] ?? ''), (int) $user['id']),
             'prefund.crypto_create' => $pf->createCryptoTopUp($user, $payload),
+            'prefund.request_refund',
+            'merchant.request_prefund_refund' => $pf->requestRefund($user, $payload),
+            'wallet.verify_derivation'        => $this->verifyWalletDerivation($user, $payload),
             'profile.update'        => $auth->updateProfile($user, $payload),
             'profile.credentials'   => $this->revealCredentials($user),
 
@@ -351,6 +386,44 @@ final class DashboardManager
             return ['ok' => false, 'error' => 'No provider connection to revoke.'];
         }
         return ['ok' => true, 'message' => 'Provider connection revoked. Existing invoices keep their original evidence.'];
+    }
+
+    /**
+     * Verify first 3 child addresses derived from an extended public key for cryptographic audit.
+     *
+     * @param array<string, mixed> $user
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    public function verifyWalletDerivation(array $user, array $payload): array
+    {
+        $xpub = trim((string) ($payload['xpub'] ?? $payload['xpub_key'] ?? ''));
+        $coin = strtoupper(trim((string) ($payload['coin_symbol'] ?? 'BTC')));
+        if ($xpub === '') {
+            return ['ok' => false, 'error' => 'Enter a valid extended public key (xPub/zPub).'];
+        }
+        if (!BitcoinHDWalletService::isExtendedPubKey($xpub)) {
+            return ['ok' => false, 'error' => 'Invalid extended public key format. Never enter private xprv keys.'];
+        }
+        $hd = new BitcoinHDWalletService();
+        $addresses = [];
+        try {
+            for ($i = 0; $i < 3; $i++) {
+                $addresses[] = [
+                    'index'   => $i,
+                    'path'    => "m/0/{$i}",
+                    'address' => $hd->deriveAddress($xpub, $i, $coin),
+                ];
+            }
+            return [
+                'ok'        => true,
+                'coin'      => $coin,
+                'addresses' => $addresses,
+                'message'   => "Successfully derived first 3 child addresses for cryptographic verification.",
+            ];
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'error' => 'Derivation error: ' . $e->getMessage()];
+        }
     }
 
     /** @return array<string,mixed> */

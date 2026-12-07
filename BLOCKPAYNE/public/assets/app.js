@@ -1647,12 +1647,27 @@
           walletsWrap.innerHTML = '<div class="bp-card bp-muted">No wallets connected yet. Connect your BTC zPub/xPub or crypto receiving address to start accepting direct payments.</div>';
         } else {
           walletsWrap.innerHTML = state.wallets.map(function (w) {
-            return '<div class="bp-card-compact bp-row-between">' +
-              '<div>' +
+            let derivationsHtml = '';
+            if (w.sample_addresses && w.sample_addresses.length > 0) {
+              derivationsHtml = '<div style="margin-top:8px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;font-size:11.5px;">' +
+                '<div style="color:#0284c7;font-weight:600;margin-bottom:4px;display:flex;align-items:center;gap:4px;"><span>Child Derivations (Verify against wallet):</span></div>' +
+                w.sample_addresses.map(function(s) {
+                  return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px;">' +
+                    '<span class="bp-mono" style="color:#64748b;">#' + s.index + ' (' + s.path + '):</span> ' +
+                    '<code class="bp-mono" style="color:#0f172a;word-break:break-all;">' + esc(s.address) + '</code>' +
+                    '<button type="button" class="bp-btn bp-btn-ghost bp-btn-xs" style="padding:1px 5px;font-size:10.5px;" data-copy="' + esc(s.address) + '">Copy</button>' +
+                  '</div>';
+                }).join('') +
+              '</div>';
+            }
+            return '<div class="bp-card-compact bp-row-between" style="align-items:flex-start;">' +
+              '<div style="flex:1;min-width:0;margin-right:12px;">' +
               '<div class="bp-flex-gap"><span class="bp-badge bp-badge-info">' + esc(w.coin_symbol) + '</span>' +
               '<strong>' + esc(w.wallet_label) + '</strong>' + statusBadge(w.status) + '</div>' +
               '<div class="bp-mono bp-subtle bp-mt-2" style="font-size:12.5px;">' + esc(w.derivation_mode.toUpperCase()) + ': ' + esc(w.xpub_masked) +
-              ' · Next index: #' + esc(w.derived_index) + '</div></div>' +
+              ' · Next index: #' + esc(w.derived_index) + '</div>' +
+              derivationsHtml +
+              '</div>' +
               '<div class="bp-flex-gap">' +
               '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-wallet-toggle="' + w.id + '">' + (w.status === 'active' ? 'Pause' : 'Enable') + '</button>' +
               '<button type="button" class="bp-btn bp-btn-danger bp-btn-sm" data-wallet-del="' + w.id + '">Remove</button>' +
@@ -2923,6 +2938,59 @@
         document.querySelectorAll('.bp-backdrop').forEach(function (b) { b.classList.add('bp-hidden'); });
       }
     });
+
+    bindSpaForm('bp-form-request-prefund-refund', 'merchant.request_prefund_refund', function () {
+      document.querySelectorAll('.bp-backdrop').forEach(function (b) { b.classList.add('bp-hidden'); });
+    });
+
+    const openRefundBtn = document.getElementById('bp-btn-open-refund-modal');
+    if (openRefundBtn) {
+      openRefundBtn.addEventListener('click', function () {
+        const m = document.getElementById('bp-modal-request-prefund-refund');
+        if (m) {
+          const inp = document.getElementById('bp-refund-usd-amount');
+          if (inp && state.prefund_balance) inp.value = state.prefund_balance;
+          m.classList.remove('bp-hidden');
+        }
+      });
+    }
+
+    const toggleDerivBtn = document.getElementById('bp-toggle-derivation-tool');
+    if (toggleDerivBtn) {
+      toggleDerivBtn.addEventListener('click', function () {
+        const tool = document.getElementById('bp-manual-derivation-tool');
+        if (tool) tool.classList.toggle('bp-hidden');
+      });
+    }
+
+    const runDerivBtn = document.getElementById('bp-run-test-derivation-btn');
+    if (runDerivBtn) {
+      runDerivBtn.addEventListener('click', async function () {
+        const xpub = (document.getElementById('bp-test-xpub-input') || {}).value || '';
+        const coin = (document.getElementById('bp-test-coin-select') || {}).value || 'BTC';
+        const resWrap = document.getElementById('bp-test-derivation-results');
+        if (!xpub) {
+          toast('Paste an xPub/zPub extended key to test', 'warn');
+          return;
+        }
+        runDerivBtn.disabled = true;
+        const res = await runAction('wallet.verify_derivation', { xpub: xpub, coin_symbol: coin });
+        runDerivBtn.disabled = false;
+        if (res && res.addresses && resWrap) {
+          resWrap.innerHTML = '<div style="background:#0f172a;border:1px solid #1e293b;border-radius:8px;padding:10px 14px;color:#cbd5e1;font-size:12px;">' +
+            '<div style="color:#34d399;font-weight:700;margin-bottom:6px;">Verified Derived Addresses (Coin: ' + esc(res.coin) + '):</div>' +
+            res.addresses.map(function(a) {
+              return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;">' +
+                '<span class="bp-mono" style="color:#94a3b8;">#' + a.index + ' (' + a.path + '):</span> ' +
+                '<code class="bp-mono" style="color:#38bdf8;word-break:break-all;">' + esc(a.address) + '</code> ' +
+                '<button type="button" class="bp-btn bp-btn-ghost bp-btn-xs" style="padding:1px 6px;font-size:11px;" data-copy="' + esc(a.address) + '">Copy</button>' +
+              '</div>';
+            }).join('') +
+          '</div>';
+          resWrap.classList.remove('bp-hidden');
+        }
+      });
+    }
 
     const genPwdBtn = document.getElementById('bp-adm-gen-pwd-btn');
     if (genPwdBtn) {
