@@ -65,6 +65,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 }
             }
         }
+    } elseif ($_POST['action'] === 'update_company_identity') {
+        $name = sanitize((string)($_POST['company_registered_name'] ?? ''));
+        $rc = strtoupper(trim((string)($_POST['company_rc_number'] ?? '')));
+        $tin = trim((string)($_POST['company_tin'] ?? ''));
+        $hotline = trim((string)($_POST['company_hotline'] ?? ''));
+        $addr = trim((string)($_POST['company_physical_address'] ?? ''));
+        $email = strtolower(trim((string)($_POST['company_support_email'] ?? '')));
+        $err = null;
+        if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) $err = 'Company support email is not a valid email address.';
+        elseif ($hotline !== '' && !preg_match('/^[+0-9 ()-]{7,20}$/', $hotline)) $err = 'Company hotline looks invalid (7-20 digits/symbols).';
+        elseif ($hotline !== '') {
+            $digits = preg_replace('/[^0-9]/','',$hotline);
+            if (strlen($digits) < 7 || strlen($digits) > 16) $err = 'Hotline must be 7-16 digits (with optional +/spaces).';
+        }
+        if ($err) { $error_msg = $err; }
+        else {
+            foreach (['company_registered_name'=>$name,'company_rc_number'=>$rc,'company_tin'=>$tin,'company_hotline'=>$hotline,'company_physical_address'=>$addr,'company_support_email'=>$email] as $k=>$v) setConfig($k, $v);
+            $GLOBALS['__payhub_config_cache'] = null;
+            $success_msg = 'Company identity updated and will appear on the landing page, About and footer.';
+            log_security_event('admin_company_identity_updated', 'Admin updated company identity (name/RC/hotline/address)', 'info', (int)$user['id']);
+        }
     } elseif ($_POST['action'] === 'update_support_whatsapp') {
         $rawNumber = trim((string)($_POST['support_whatsapp_number'] ?? ''));
         if ($rawNumber === '') {
@@ -149,6 +170,8 @@ $pricingDefaults = [
 ];
 $seedPricing = $db->prepare("INSERT IGNORE INTO config (`key`, `value`) VALUES (?, ?)");
 foreach ($pricingDefaults as $key => $value) $seedPricing->execute([$key, $value]);
+$corporateDefaults = ['company_registered_name'=>'PayHub Technologies Limited','company_rc_number'=>'','company_tin'=>'','company_hotline'=>'','company_physical_address'=>'','company_support_email'=> strtolower((string)($user['email'] ?? 'support@payhub.com.ng'))];
+foreach ($corporateDefaults as $k=>$v) $seedPricing->execute([$k, $v]);
 
 $stmt = $db->query("SELECT * FROM config ORDER BY `key` ASC");
 $config = $stmt->fetchAll();
@@ -443,6 +466,27 @@ include '../includes/dashboard-head.php';
                                 <input type="password" name="password" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm">
                             </div>
                             <button type="submit" class="w-full bg-slate-900 text-white py-3 rounded-xl font-bold text-sm hover:bg-slate-800 transition-all">Update Profile</button>
+                        </form>
+                    </div>
+
+                    <?php $ci_name=getConfig('company_registered_name','PayHub Technologies Limited'); $ci_rc=getConfig('company_rc_number',''); $ci_tin=getConfig('company_tin',''); $ci_hot=getConfig('company_hotline',''); $ci_addr=getConfig('company_physical_address',''); $ci_mail=getConfig('company_support_email', getConfig('admin_email','')); ?>
+                    <div class="bg-white p-8 rounded-[2rem] border border-slate-200 shadow-sm">
+                        <h3 class="font-bold text-slate-900 mb-4 flex items-center gap-2"><i data-lucide="building-2" class="w-5 h-5 text-indigo-600"></i> Company identity (public trust)</h3>
+                        <p class="text-xs text-slate-500 mb-4">Admin-editable business details shown on the <a href="../index.php" class="text-indigo-600 underline">landing page</a>, <a href="../about.php" class="text-indigo-600 underline">About Us</a> and site footer. Addresses Gemini audit: RC + address + hotline visible without code deploy.</p>
+                        <form method="POST" class="space-y-3">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES,'UTF-8'); ?>">
+                            <input type="hidden" name="action" value="update_company_identity">
+                            <div><label class="text-xs font-bold text-slate-500 uppercase">Registered name (CAC) *</label><input type="text" name="company_registered_name" value="<?php echo htmlspecialchars((string)$ci_name,ENT_QUOTES,'UTF-8'); ?>" placeholder="PayHub Technologies Limited" class="w-full mt-1 px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm"></div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div><label class="text-xs font-bold text-slate-500 uppercase">RC / BN</label><input type="text" name="company_rc_number" value="<?php echo htmlspecialchars((string)$ci_rc,ENT_QUOTES,'UTF-8'); ?>" placeholder="RC 1234567" class="w-full mt-1 px-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm"></div>
+                                <div><label class="text-xs font-bold text-slate-500 uppercase">TIN</label><input type="text" name="company_tin" value="<?php echo htmlspecialchars((string)$ci_tin,ENT_QUOTES,'UTF-8'); ?>" placeholder="Optional" class="w-full mt-1 px-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm"></div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div><label class="text-xs font-bold text-slate-500 uppercase">Hotline</label><input type="tel" name="company_hotline" value="<?php echo htmlspecialchars((string)$ci_hot,ENT_QUOTES,'UTF-8'); ?>" placeholder="+234 800 000 0000" class="w-full mt-1 px-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm"></div>
+                                <div><label class="text-xs font-bold text-slate-500 uppercase">Support email</label><input type="email" name="company_support_email" value="<?php echo htmlspecialchars((string)$ci_mail,ENT_QUOTES,'UTF-8'); ?>" placeholder="support@payhub.com.ng" class="w-full mt-1 px-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm"></div>
+                            </div>
+                            <div><label class="text-xs font-bold text-slate-500 uppercase">Physical address *</label><textarea name="company_physical_address" rows="2" placeholder="No. 12 ... Street, Lagos" class="w-full mt-1 px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm"><?php echo htmlspecialchars((string)$ci_addr,ENT_QUOTES,'UTF-8'); ?></textarea></div>
+                            <button type="submit" class="w-full mt-2 bg-indigo-600 text-white py-3 rounded-xl font-bold text-sm hover:bg-indigo-700">Save company details</button>
                         </form>
                     </div>
 

@@ -11,24 +11,26 @@ $pageTitle = 'Payhub - Modern Payments for Ambitious Businesses';
 include 'includes/header.php';
 ?>
 
+    <?php $__rc=htmlspecialchars((string)getConfig('company_rc_number',''),ENT_QUOTES,'UTF-8'); $__cname=htmlspecialchars((string)getConfig('company_registered_name',''),ENT_QUOTES,'UTF-8'); $__hot=htmlspecialchars((string)getConfig('company_hotline',''),ENT_QUOTES,'UTF-8'); $__addr=htmlspecialchars((string)getConfig('company_physical_address',''),ENT_QUOTES,'UTF-8'); ?>
+    <div class="bg-amber-50 border-y border-amber-200 py-2.5"><div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap items-center justify-center gap-2 text-xs font-medium text-amber-900"><span class="inline-flex items-center gap-1.5"><i data-lucide="badge-check" class="w-4 h-4"></i> Payments & settlement by <strong>Paystack (CBN-licensed PSSP, PCI DSS Level 1)</strong></span><?php if($__cname||$__rc): ?><span class="hidden sm:inline text-amber-300">•</span><span><?php echo $__cname; ?><?php if($__rc) echo ' • '.$__rc; ?></span><?php endif; ?><a href="compliance.php" class="underline">How funds flow</a></div></div>
     <!-- Hero Section -->
-    <section class="pt-32 pb-20 lg:pt-48 lg:pb-32 overflow-hidden">
+    <section class="pt-12 pb-20 lg:pt-16 lg:pb-28 overflow-hidden">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="grid lg:grid-cols-2 gap-12 items-center">
                 <div class="max-w-2xl">
                     <h1 class="text-5xl lg:text-7xl font-bold tracking-tight text-slate-900 leading-[1.1] mb-6">
                         Modern payments for <span class="text-indigo-600">ambitious</span> businesses.
                     </h1>
-                    <p class="text-xl text-slate-600 mb-10 leading-relaxed">
-                        Payhub helps businesses in Africa get paid by anyone, anywhere in the world. 
-                        Start accepting payments in minutes with our robust API and no-code tools.
+                    <p class="text-xl text-slate-600 mb-6 leading-relaxed">
+                        PayHub helps African businesses get paid anywhere. Launch checkout pages, invoices & virtual accounts in minutes. <strong>We build the software — Paystack (CBN-licensed) securely processes & settles your funds.</strong>
                     </p>
+                    <?php if($__cname||$__addr||$__hot): ?><div class="mb-8 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600"><p class="font-bold text-slate-900 flex items-center gap-2"><i data-lucide="building-2" class="w-4 h-4"></i> <?php echo $__cname ?: 'PayHub'; ?> <?php if($__rc) echo '<span class="font-normal text-slate-500">• '.$__rc.'</span>'; ?></p><?php if($__addr) echo '<p class="mt-1.5 text-xs">'.$__addr.'</p>'; ?><?php if($__hot) echo '<p class="mt-1"><a href="tel:'.preg_replace('/[^0-9+]/','',$__hot).'" class="font-bold text-indigo-600">'. $__hot.'</a></p>'; ?></div><?php endif; ?>
                     <div class="flex flex-col sm:flex-row gap-4">
                         <a href="register.php" class="bg-indigo-600 text-white px-8 py-4 rounded-full text-lg font-semibold hover:bg-indigo-700 transition-all shadow-xl shadow-indigo-200 flex items-center justify-center gap-2">
                             Get Started Now <i data-lucide="arrow-right" class="w-5 h-5"></i>
                         </a>
-                        <a href="support.php" class="bg-slate-50 text-slate-900 px-8 py-4 rounded-full text-lg font-semibold hover:bg-slate-100 transition-all flex items-center justify-center gap-2">
-                            Contact Sales
+                        <a href="about.php" class="bg-slate-50 text-slate-900 px-8 py-4 rounded-full text-lg font-semibold hover:bg-slate-100 transition-all flex items-center justify-center gap-2">
+                            See corporate details
                         </a>
                     </div>
                     
@@ -110,7 +112,7 @@ include 'includes/header.php';
                         <i data-lucide="shield" class="w-8 h-8 text-indigo-600"></i>
                     </div>
                     <h3 class="text-xl font-bold text-slate-900 mb-4">Secure Payments</h3>
-                    <p class="text-slate-600 leading-relaxed">PCI-DSS Level 1 compliant infrastructure with advanced fraud detection.</p>
+                    <p class="text-slate-600 leading-relaxed">Card data vaulted &amp; settled via <strong>Paystack — PCI DSS Level 1</strong>. PayHub never stores raw PAN.</p>
                 </div>
                 <div class="bg-white p-10 rounded-3xl border border-slate-100 hover:shadow-xl transition-all group">
                     <div class="mb-6 p-4 bg-indigo-50 rounded-2xl w-fit group-hover:scale-110 transition-transform">
