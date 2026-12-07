@@ -26,7 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             'provider_monnify_test_api_key','provider_monnify_test_secret_key','provider_monnify_test_contract_code',
             'provider_monnify_source_account','provider_monnify_test_source_account',
             'provider_flutterwave_live_secret','provider_flutterwave_test_secret','provider_flutterwave_webhook_hash',
-            'provider_squad_live_secret',
+            'provider_squad_live_secret','provider_squad_test_secret','provider_squad_webhook_hash',
             'automated_payouts_enabled',
             'merchant_api_enabled',
             'payout_api_enabled',
@@ -173,6 +173,8 @@ $pricingDefaults = [
     'active_provider' => 'paystack',
     'provider_monnify_api_key' => '', 'provider_monnify_secret_key' => '', 'provider_monnify_contract_code' => '',
     'provider_monnify_source_account' => '', 'provider_flutterwave_live_secret' => '', 'provider_flutterwave_webhook_hash' => '',
+    'provider_squad_live_secret' => '', 'provider_squad_test_secret' => '', 'provider_squad_webhook_hash' => '',
+    'provider_grey_api_key' => '', 'provider_cleva_api_key' => '', 'provider_doja_api_key' => '', 'provider_smileid_api_key' => '',
     'local_markup_percent' => '0', 'local_markup_flat' => '0', 'local_markup_cap' => '0',
     'international_markup_percent' => '0', 'international_markup_flat' => '0', 'international_markup_cap' => '0',
     'admin_email' => (string)($user['email'] ?? ''),
@@ -293,7 +295,7 @@ include '../includes/dashboard-head.php';
                     </div>
                     <?php endforeach; ?>
                 </div>
-                <div class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>Webhooks:</strong> Keep all 3 URLs pasted in each dashboard: <code><?php echo htmlspecialchars(BASE_URL,ENT_QUOTES,'UTF-8'); ?>webhooks/webhook-paystack.php</code> • <code>webhook-monnify.php</code> • <code>webhook-flutterwave.php</code> (legacy <code>webhook-paystack.php</code> still works via symlink).</div>
+                <div class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>Webhooks:</strong> Keep all 3 URLs pasted in each dashboard: <code><?php echo htmlspecialchars(BASE_URL,ENT_QUOTES,'UTF-8'); ?>webhooks/webhook-paystack.php</code> • <code>webhook-monnify.php</code> • <code>webhook-flutterwave.php</code> • <code>webhook-squad.php</code> (legacy <code>webhook-paystack.php</code> still works via symlink).</div>
             </div>
 
             <div class="mb-8 max-w-7xl rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm sm:p-8">
