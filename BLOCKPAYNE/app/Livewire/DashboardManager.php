@@ -324,6 +324,8 @@ final class DashboardManager
             'admin.upload_logo'     => $this->uploadSiteLogo($user, $payload),
             'admin.profile_save'    => $this->saveAdminProfile($user, $payload),
             'admin.kyc_review'      => KycService::review($user, (int) ($payload['user_id'] ?? 0), (string) ($payload['decision'] ?? ''), (string) ($payload['reason'] ?? '')),
+            'admin.kyc_scan_merchant_files',
+            'admin.kyc_scan'        => KycService::scanMerchantFiles($user, (int) ($payload['user_id'] ?? 0)),
             'admin.approve_delete',
             'admin.approve_delete_merchant' => self::approveDeleteMerchant($user, (int) ($payload['merchant_id'] ?? 0)),
             'admin.reject_delete',

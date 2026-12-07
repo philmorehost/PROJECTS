@@ -1322,6 +1322,136 @@ $check('Legal view includes Nigerian VASP & CBN Regulatory Statement with CAC de
     str_contains($legalContent, 'RC 1894203')
 );
 
+// ─── Test Smooth Merchant Onboarding & Admin On-Demand KYC File Scanning ───
+// 1. Create a fresh merchant who submits identity documents
+$pdo->prepare('INSERT INTO users (name, email, password, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    ->execute(['Smooth Onboarding Merchant', 'smooth-merchant@example.com', 'x', 'merchant', 'active', bp_now(), bp_now()]);
+$smoothUid = (int) $pdo->lastInsertId();
+\App\Services\AccountSecurity::storeEnrollment($smoothUid, '948271', 'email', null, true, 0);
+$smoothUser = $pdo->query("SELECT * FROM users WHERE id = {$smoothUid}")->fetch();
+
+// Create valid synthetic PDF containing entropy sequence and a valid PNG selfie
+$validPdfEntropy = "%PDF-1.4\n1 0 obj\n<< /Title (ID Passport) /Filter /FlateDecode >>\nstream\n" . str_repeat("\x80\x22\x3C\x25\x99\x12\x44\x3C\x25\x20\x61\x62", 30) . "\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF";
+$tmpPdfPath = sys_get_temp_dir() . '/test-smooth-id.pdf';
+file_put_contents($tmpPdfPath, $validPdfEntropy);
+
+$tmpSelfiePath = sys_get_temp_dir() . '/test-smooth-selfie.png';
+file_put_contents($tmpSelfiePath, $validSelfiePng);
+
+$_SESSION['bp_user_id'] = $smoothUid;
+\App\Services\AccountSecurity::markUnlocked($smoothUid);
+$nonce = \App\Services\KycService::cameraNonce($smoothUid);
+
+$submitRes = \App\Services\KycService::submit($smoothUser, [
+    'camera_nonce'     => $nonce,
+    'identity_consent' => 1,
+    'entity_type'      => 'individual',
+    'document_type'    => 'passport',
+    'legal_name'       => 'Smooth Onboarder',
+], [
+    'identity_document' => [
+        'name'     => 'national-passport.pdf',
+        'type'     => 'application/pdf',
+        'tmp_name' => $tmpPdfPath,
+        'error'    => UPLOAD_ERR_OK,
+        'size'     => strlen($validPdfEntropy),
+    ],
+    'selfie' => [
+        'name'     => 'camera-selfie.png',
+        'type'     => 'image/png',
+        'tmp_name' => $tmpSelfiePath,
+        'error'    => UPLOAD_ERR_OK,
+        'size'     => strlen($validSelfiePng),
+    ],
+]);
+
+$check('Merchant can submit identity documents without antimalware false positive block',
+    !empty($submitRes['ok']) &&
+    str_contains($submitRes['message'], 'Identity submitted')
+);
+
+// Verify zero malware strikes and account is active (not locked)
+$chkUser = $pdo->query("SELECT status, malware_strikes FROM users WHERE id = {$smoothUid}")->fetch();
+$check('Merchant receives zero strikes during document submission',
+    $chkUser['status'] === 'active' && (int)$chkUser['malware_strikes'] === 0
+);
+
+// Verify storage directory exists outside public directory with .htaccess protection
+$kycDir = BP_STORAGE . '/kyc';
+$check('Storage directory automatically created with .htaccess denying public access',
+    is_dir($kycDir) &&
+    file_exists($kycDir . '/.htaccess') &&
+    str_contains((string) file_get_contents($kycDir . '/.htaccess'), 'Deny from all') &&
+    file_exists($kycDir . '/index.html')
+);
+
+// Verify files at rest are encrypted with .bin extension and not raw PDF
+$kycRecord = $pdo->query("SELECT * FROM merchant_kyc WHERE user_id = {$smoothUid}")->fetch();
+$storedFileContent = file_get_contents($kycDir . '/' . $kycRecord['document_file']);
+$check('Files stored encrypted at rest outside public web access',
+    str_ends_with($kycRecord['document_file'], '.bin') &&
+    !str_contains($storedFileContent, '%PDF-')
+);
+
+// Verify merchant gateway access remains locked while KYC is pending
+$check('Merchant access to payment gateway remains locked while KYC status is pending',
+    $kycRecord['status'] === 'pending' &&
+    \App\Services\AccountSecurity::needsOnboarding($smoothUser) === true &&
+    \App\Services\AccountSecurity::gatewayReady($smoothUser) === false
+);
+
+// 2. Admin KYC review and manual on-demand file scanning
+$_SESSION['bp_user_id'] = (int) $admUser['id'];
+\App\Services\AccountSecurity::markUnlocked((int) $admUser['id']);
+
+$adminKycList = \App\Services\KycService::forAdmin($admUser);
+$foundKyc = null;
+foreach ($adminKycList as $k) {
+    if ((int)$k['user_id'] === $smoothUid) { $foundKyc = $k; break; }
+}
+$check('Admin KYC list includes submission with unscanned status initially',
+    is_array($foundKyc) &&
+    $foundKyc['scan_status'] === 'unscanned' &&
+    $foundKyc['has_id'] === true &&
+    $foundKyc['has_selfie'] === true
+);
+
+// Admin manually clicks scan files
+$scanActionRes = $dash->dispatch($admUser, 'admin.kyc_scan_merchant_files', ['user_id' => $smoothUid]);
+$check('Admin can manually trigger on-demand antivirus scan for merchant files',
+    !empty($scanActionRes['ok']) &&
+    !empty($scanActionRes['clean']) &&
+    $scanActionRes['scan_status'] === 'clean' &&
+    $scanActionRes['files_scanned'] === 2 &&
+    $scanActionRes['threats_found'] === 0
+);
+
+// Verify database reflects clean scan status
+$updatedKyc = $pdo->query("SELECT scan_status, scan_summary, scanned_at FROM merchant_kyc WHERE user_id = {$smoothUid}")->fetch();
+$check('Database records clean scan status and summary for merchant KYC',
+    $updatedKyc['scan_status'] === 'clean' &&
+    !empty($updatedKyc['scanned_at']) &&
+    str_contains($updatedKyc['scan_summary'], '0 threats')
+);
+
+// Admin approves merchant
+$approveRes = $dash->dispatch($admUser, 'admin.kyc_review', ['user_id' => $smoothUid, 'decision' => 'approved', 'reason' => '']);
+$check('Admin approves merchant application and activates gateway',
+    !empty($approveRes['ok']) &&
+    \App\Services\KycService::status($smoothUid) === 'approved'
+);
+
+$approvedSmoothUser = $pdo->query("SELECT * FROM users WHERE id = {$smoothUid}")->fetch();
+$check('Approved merchant gateway is ready and API credentials active',
+    \App\Services\AccountSecurity::gatewayReady($approvedSmoothUser) === true &&
+    \App\Services\AccountSecurity::needsOnboarding($approvedSmoothUser) === false &&
+    str_starts_with((string) $approvedSmoothUser['api_key'], 'bp_live_')
+);
+
+// Clean up test temporary files
+@unlink($tmpPdfPath);
+@unlink($tmpSelfiePath);
+
 $failures = 0;
 foreach ($checks as [$label, $ok]) {
     if (!$ok) $failures++;

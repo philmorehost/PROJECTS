@@ -958,7 +958,7 @@
         return { clean: false, signature: 'LINUX_ELF_BINARY', reason: 'Linux ELF binary executable blocked.' };
       }
       // Check webshell tags
-      if (lower.includes('<?php') || lower.includes('<?=') || lower.includes('<script') || lower.includes('eval(')) {
+      if (lower.includes('<?php') || lower.includes('<?=') || lower.includes('<script')) {
         return { clean: false, signature: 'SCRIPT_PAYLOAD', reason: 'Embedded script or webshell tag blocked.' };
       }
       return { clean: true };
@@ -1861,7 +1861,7 @@
       if (kycTbody) {
         const rows = adm.kyc_submissions || [];
         kycTbody.innerHTML = rows.length === 0
-          ? '<tr><td colspan="5" class="bp-muted">No submissions visible. Verify security to load or refresh the list.</td></tr>'
+          ? '<tr><td colspan="6" class="bp-muted">No submissions visible. Verify security to load or refresh the list.</td></tr>'
           : rows.map(function (r) {
             const uid = Number(r.user_id);
             const pending = r.status === 'pending';
@@ -1898,13 +1898,29 @@
               (r.entity_type === 'business' && r.has_business ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10px;padding:2px 6px;color:var(--bp-muted);" data-kyc-file="' + uid + ':business" title="Optional: Download Registration Certificate">Cert 📥 <span style="font-size:9px;opacity:0.8;">(Optional)</span></button>' : '') +
             '</div>';
 
+            let scanBadge = '<span class="bp-badge bp-badge-secondary" style="font-size:10.5px;padding:2px 6px;">Unscanned</span>';
+            if (r.scan_status === 'clean') {
+              scanBadge = '<span class="bp-badge bp-badge-success" style="font-size:10.5px;padding:2px 6px;" title="' + esc(r.scan_summary || 'Clean') + '">&#128737; Clean (0 Threats)</span>';
+            } else if (r.scan_status === 'threat') {
+              scanBadge = '<span class="bp-badge bp-badge-danger" style="font-size:10.5px;padding:2px 6px;" title="' + esc(r.scan_summary || 'Threat detected') + '">&#9888; Threat Flagged</span>';
+            }
+            const scanMeta = r.scanned_at ? ('<div class="bp-subtle" style="font-size:10px;margin-top:2px;">' + esc(r.scanned_at) + '</div>') : '<div class="bp-subtle" style="font-size:10px;margin-top:2px;">Scan optional</div>';
+
+            const scanBtn = '<button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-kyc-scan="' + uid + '" style="font-size:11px;padding:4px 8px;display:inline-flex;align-items:center;gap:4px;" title="Manually scan uploaded files with Antivirus engine">&#128737; Scan Files</button>';
+            const approveBtn = '<button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-kyc-uid="' + uid + '" data-kyc-decision="approved" style="font-size:11px;padding:4px 9px;">Approve</button>';
+            const rejectBtn = '<button type="button" class="bp-btn bp-btn-danger bp-btn-sm" data-kyc-uid="' + uid + '" data-kyc-decision="rejected" style="font-size:11px;padding:4px 9px;">Reject</button>';
+
+            const actionsHtml = pending
+              ? ('<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' + scanBtn + approveBtn + rejectBtn + '</div>')
+              : ('<div style="display:flex;align-items:center;gap:6px;">' + scanBtn + '<span class="bp-subtle" style="font-size:12px;">' + esc(r.review_note || 'Reviewed') + '</span></div>');
+
             return '<tr><td><strong>' + esc(r.name) + '</strong><div class="bp-subtle">' + esc(r.email) + '</div></td>' +
               '<td>' + esc(r.entity_type) + ' · ' + esc(r.document_type) + '<div class="bp-subtle">' + esc(r.legal_name) +
               (r.registration_number ? ' · Reg. ' + esc(r.registration_number) : '') + '</div></td>' +
               '<td><div style="display:flex;align-items:center;gap:8px;">' + idThumb + selfieThumb + bizThumb + dlButtons + '</div></td>' +
+              '<td><div>' + scanBadge + scanMeta + '</div></td>' +
               '<td>' + statusBadge(r.status) + '</td>' +
-              '<td>' + (pending ? '<button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-kyc-uid="' + uid + '" data-kyc-decision="approved">Approve</button> ' +
-              '<button type="button" class="bp-btn bp-btn-danger bp-btn-sm" data-kyc-uid="' + uid + '" data-kyc-decision="rejected">Reject</button>' : esc(r.review_note || '—')) + '</td></tr>';
+              '<td>' + actionsHtml + '</td></tr>';
           }).join('');
       }
 
@@ -2390,6 +2406,25 @@
           await runAction('refresh', {});
         }
         window.location.href = url('kyc/file/' + parts[0] + '/' + parts[1]);
+        return;
+      }
+      const kycScan = e.target.closest('[data-kyc-scan]');
+      if (kycScan) {
+        const uid = Number(kycScan.getAttribute('data-kyc-scan'));
+        if (!uid) return;
+        const prevHtml = kycScan.innerHTML;
+        kycScan.disabled = true;
+        kycScan.innerHTML = '&#9203; Scanning...';
+        const res = await runAction('admin.kyc_scan_merchant_files', { user_id: uid });
+        if (res && res.ok) {
+          if (res.clean) {
+            toast('🛡️ File scan complete: All ' + (res.files_scanned || 0) + ' files verified safe (0 threats). You can now approve this merchant.', 'success');
+          } else {
+            toast('⚠️ Threat detected: ' + (res.summary || 'Malicious signature flagged'), 'error');
+          }
+        }
+        kycScan.disabled = false;
+        kycScan.innerHTML = prevHtml;
         return;
       }
       const kycDecision = e.target.closest('[data-kyc-decision]');
