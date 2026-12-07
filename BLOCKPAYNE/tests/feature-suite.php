@@ -1154,6 +1154,7 @@ $check('Dashboard view includes Super Admin Mode impersonation banner', str_cont
 $saveCorpRes = $dash->dispatch($admUser, 'admin.platform_save', [
     'company_name'             => 'BlockPayne Technologies Limited',
     'company_rc_number'        => 'RC 1894203',
+    'primary_domain'           => 'payhub.com.ng',
     'company_address'          => 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria',
     'company_hotline'          => '+234 1 800 2562',
     'company_support_email'    => 'support@blockpayne.com',
@@ -1165,9 +1166,16 @@ $check('Admin can save corporate identity and CAC registration details', !empty(
 $check('Corporate details persisted in settings',
     Settings::get('company_name') === 'BlockPayne Technologies Limited' &&
     Settings::get('company_rc_number') === 'RC 1894203' &&
+    Settings::get('primary_domain') === 'payhub.com.ng' &&
     Settings::get('company_hotline') === '+234 1 800 2562' &&
     Settings::get('custom_domain') === 'blockpayne.com'
 );
+
+// Invalid primary domain rejection test
+$badDomainRes = $dash->dispatch($admUser, 'admin.platform_save', [
+    'primary_domain' => 'invalid domain with spaces',
+]);
+$check('Platform settings rejects invalid primary domain name format', empty($badDomainRes['ok']) && str_contains($badDomainRes['error'] ?? '', 'Primary domain must be a valid domain name'));
 
 // Invalid email rejection test
 $badEmailRes = $dash->dispatch($admUser, 'admin.platform_save', [
@@ -1291,7 +1299,9 @@ $check('Dashboard state includes company identity details',
     isset($dashState['company']['name']) &&
     $dashState['company']['name'] === 'BlockPayne Technologies Limited' &&
     isset($dashState['company']['rc_number']) &&
-    $dashState['company']['rc_number'] === 'RC 1894203'
+    $dashState['company']['rc_number'] === 'RC 1894203' &&
+    isset($dashState['company']['primary_domain']) &&
+    $dashState['company']['primary_domain'] === 'payhub.com.ng'
 );
 
 $check('Dashboard state includes 100% prefund guarantee metadata',
@@ -1301,7 +1311,8 @@ $check('Dashboard state includes 100% prefund guarantee metadata',
 
 $check('Dashboard view includes Request Prefund Refund modal and Derivation Audit card',
     str_contains($dashHtmlContent, 'id="bp-modal-request-prefund-refund"') &&
-    str_contains($dashHtmlContent, 'id="bp-derivation-audit-card"')
+    str_contains($dashHtmlContent, 'id="bp-derivation-audit-card"') &&
+    str_contains($dashHtmlContent, 'name="primary_domain"')
 );
 
 // 7. Terms of Service & Legal Policies Corporate Disclosure
@@ -1320,6 +1331,19 @@ $check('Risk Disclosure includes Multi-Oracle Quote Locking and Slippage Protect
 $check('Legal view includes Nigerian VASP & CBN Regulatory Statement with CAC details',
     str_contains($legalContent, 'Nigerian VASP &amp; CBN Regulatory Statement') &&
     str_contains($legalContent, 'RC 1894203')
+);
+
+// 8. Primary Domain & Website Information Verification
+$landingContent = file_get_contents(BP_ROOT . '/resources/views/landing.php');
+$statusContent = file_get_contents(BP_ROOT . '/resources/views/status.php');
+$check('Landing view includes dedicated Website Information and Primary Domain section with link back',
+    str_contains($landingContent, 'id="bp-primary-domain-section"') &&
+    str_contains($landingContent, 'Website Information &amp; Primary Domain Link') &&
+    str_contains($landingContent, 'https://<?= bp_e($primaryDomain) ?>')
+);
+$check('Status view includes verified Primary Domain infrastructure link back',
+    str_contains($statusContent, 'Primary Domain &amp; Infrastructure') &&
+    str_contains($statusContent, 'https://<?= bp_e($primaryDomain) ?>')
 );
 
 // ─── Test Smooth Merchant Onboarding & Admin On-Demand KYC File Scanning ───

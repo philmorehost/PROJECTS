@@ -2125,7 +2125,7 @@ end</code></pre>
       </div>
     </div>
     <div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:12px 18px;font-size:12px;color:#64748b;line-height:1.5;">
-      <strong>Corporate Details:</strong> <?= bp_e(Settings::get('company_name', 'BlockPayne Technologies Limited')) ?> &bull; CAC: <strong><?= bp_e(Settings::get('company_rc_number', 'RC 1894203')) ?></strong> &bull; <?= bp_e(Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria')) ?> &bull; Hotline: <?= bp_e(Settings::get('company_hotline', '+234 1 800 2562')) ?> &bull; VASP Non-Custodial Software Framework.
+      <strong>Corporate Details:</strong> <?= bp_e(Settings::get('company_name', 'BlockPayne Technologies Limited')) ?> &bull; CAC: <strong><?= bp_e(Settings::get('company_rc_number', 'RC 1894203')) ?></strong> &bull; Primary Domain: <a href="https://<?= bp_e(Settings::get('primary_domain', 'payhub.com.ng')) ?>" target="_blank" rel="noopener" style="color:#0284c7;font-weight:600;"><?= bp_e(Settings::get('primary_domain', 'payhub.com.ng')) ?></a> &bull; <?= bp_e(Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria')) ?> &bull; Hotline: <?= bp_e(Settings::get('company_hotline', '+234 1 800 2562')) ?> &bull; VASP Non-Custodial Software Framework.
     </div>
   </div>
 </footer>

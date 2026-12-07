@@ -201,6 +201,7 @@ final class DashboardManager
             'company'         => [
                 'name'             => Settings::get('company_name', 'BlockPayne Technologies Limited'),
                 'rc_number'        => Settings::get('company_rc_number', 'RC 1894203'),
+                'primary_domain'   => Settings::get('primary_domain', 'payhub.com.ng'),
                 'address'          => Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria'),
                 'hotline'          => Settings::get('company_hotline', '+234 1 800 2562'),
                 'support_email'    => Settings::get('company_support_email', 'support@blockpayne.com'),

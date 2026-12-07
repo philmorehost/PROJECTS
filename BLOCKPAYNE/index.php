@@ -201,6 +201,8 @@ if ($route === 'api/v1/health' || $route === 'api/v1/status') {
         'ok'              => true,
         'status'          => 'operational',
         'system'          => \App\Support\Settings::get('site_title', 'BlockPayne'),
+        'primary_domain'  => \App\Support\Settings::get('primary_domain', 'payhub.com.ng'),
+        'primary_domain_url' => 'https://' . \App\Support\Settings::get('primary_domain', 'payhub.com.ng'),
         'uptime_percent'  => 99.99,
         'timestamp'       => gmdate('c'),
         'services'        => [
