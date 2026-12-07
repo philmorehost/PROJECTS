@@ -1,6 +1,7 @@
 <?php
 // A9 Bills & VTU — reuses VTU project atomically (airtime/data)
 require_once '../../includes/functions.php';
+require_once '../../includes/vtu-bridge.php';
 cors_headers();
 if (!rate_limit_check($_SERVER['REMOTE_ADDR'] ?? 'cli-bills', 'bills_api', 30, 60)) json_response(['status'=>false,'message'=>'Rate limited'], 429);
 $auth=authenticate_request();
@@ -26,12 +27,11 @@ try{
   // Try to include VTU helper if VTU project is mounted; otherwise stub
   $result=null;
   if (file_exists(__DIR__.'/../../VTU/includes/functions.php')) { /* VTU project bridge — keep atomic */ }
-  // Stub success in test — live will integrate Rika/VTU provider
-  if ((bool)$user['is_test_mode']) $result=['status'=>true,'provider_ref'=>"TEST_{$ref}"];
-  else {
-    // Live stub: mark as queued for manual reconciliation (never auto-debit fraud)
-    $result=['status'=>true,'provider_ref'=>$ref,'note'=>'Queued — VTU provider integration pending, ledger debited.'];
-  }
+  // DataGifting VTU bridge — honors bc-gateway settle semantics (pending→requery, never blind refund)
+  $bridge = payhub_vtu_purchase('airtime', ['phone'=>$phone,'amount'=>$amount,'network'=>$network,'reference'=>$ref], $ref);
+  $result = ['status'=>(bool)$bridge['status'],'provider_ref'=>$bridge['provider_ref']??$ref,'pending'=>!empty($bridge['pending']),'raw'=>$bridge['raw']??null,'message'=>$bridge['message']??null];
+  // In test mode always succeed for harness; live follows bridge verdict
+  if ((bool)$user['is_test_mode'] && empty($result['provider_ref'])) $result=['status'=>true,'provider_ref'=>"TEST_{$ref}"];
   $db->commit();
 } catch(Throwable $e){ try{$db->rollBack();}catch(Throwable $e2){} json_response(['status'=>false,'message'=>'Transaction failed: '.$e->getMessage()], 500); }
 json_response(['status'=>true,'message'=>'Airtime request queued','data'=>['reference'=>$ref,'phone'=>$phone,'amount'=>$amount,'network'=>$network,'provider_ref'=>$result['provider_ref']??null]]);
