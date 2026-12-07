@@ -379,7 +379,7 @@ HTML;
               <div style="display:flex;align-items:flex-start;gap:8px;">
                 <span style="color:#0284c7;margin-top:2px;">{$shieldIcon}</span>
                 <div style="font-size:12px;line-height:1.5;color:var(--bp-text);">
-                  <strong>Custody Rail Architecture:</strong> NOWPayments handles destination tags, multi-asset conversions, and liquidity settlement straight to your payout wallet. BlockPayne encrypts your credentials using AES-256-GCM and verifies callbacks via sorted HMAC-SHA512. <strong>Activating your connection automatically enrolls your merchant account into the admin pilot allowlist.</strong>
+                  <strong>Custody Rail Architecture (Zero Platform Custody):</strong> NOWPayments handles destination tags, multi-asset conversions, and liquidity settlement straight to your own provider account/payout wallet. <strong>BlockPayne NEVER holds, pools, or touches merchant or customer funds.</strong> BlockPayne encrypts your credentials using AES-256-GCM and verifies callbacks via sorted HMAC-SHA512. <strong>Activating your connection automatically enrolls your merchant account into the admin pilot allowlist.</strong>
                 </div>
               </div>
             </div>

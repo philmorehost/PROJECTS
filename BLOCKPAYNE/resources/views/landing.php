@@ -161,23 +161,27 @@ ob_start();
         Crypto Payments Engineered for Modern Fintech.
       </h1>
 
-      <p style="font-size:clamp(16px, 2.2vw, 18.5px);margin:0 auto 28px;max-width:680px;line-height:1.6;color:#334155;">
-        Accept Bitcoin, Ethereum, Tron, and leading digital assets straight into your watch-only external wallet, or turn on the opt-in Custody processing rail. Embed seamless inline pop-up checkouts with zero buyer redirection.
+      <p style="font-size:clamp(16px, 2.2vw, 18.5px);margin:0 auto 28px;max-width:720px;line-height:1.6;color:#334155;">
+        Accept Bitcoin, Ethereum, Tron, and digital assets straight into your watch-only external wallet, or connect your personal external processor account (NOWPayments BYOK). <strong>BlockPayne never holds, pools, or touches customer funds on either rail</strong> &mdash; 100% of customer payments settle directly into your wallet or your external provider account.
       </p>
 
       <!-- Key Value Metric Pills -->
       <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-bottom:32px;">
         <span class="bp-glass-pill" style="font-size:12.5px;padding:5px 12px;">
           <?= Icons::svg('shield', 14) ?>
-          <span>Zero Platform Custody</span>
+          <span>Zero Platform Custody Across All Rails</span>
         </span>
         <span class="bp-glass-pill" style="font-size:12.5px;padding:5px 12px;">
           <?= Icons::svg('zap', 14) ?>
           <span>Deterministic BIP84 / BIP44</span>
         </span>
         <span class="bp-glass-pill" style="font-size:12.5px;padding:5px 12px;">
+          <?= Icons::svg('wallet', 14) ?>
+          <span>100% Direct Settlement</span>
+        </span>
+        <span class="bp-glass-pill" style="font-size:12.5px;padding:5px 12px;">
           <?= Icons::svg('check-circle', 14) ?>
-          <span><?= bp_e($feePct) ?>% Transparent Prefund Fee</span>
+          <span><?= bp_e($feePct) ?>% Transparent Prefund Fee (Zero Skimming)</span>
         </span>
         <?php if ($welcomeCredit > 0): ?>
           <span class="bp-glass-pill" style="font-size:12.5px;padding:5px 12px;border-color:rgba(194,120,72,0.3);color:#b45309;background:#fffbeb;">
@@ -318,26 +322,120 @@ ob_start();
           <div class="bp-row-between bp-mb-3">
             <span class="bp-glass-pill" style="border-color:rgba(2,132,199,0.3);color:#0284c7;font-size:12px;">
               <?= Icons::svg('zap', 14) ?>
-              <span>Custody Processed Rail</span>
+              <span>Custody Processed Rail &middot; BYOK</span>
             </span>
-            <span style="font-size:12px;color:#0284c7;font-weight:600;background:rgba(2,132,199,0.1);padding:2px 8px;border-radius:6px;">Opt-In &middot; Managed Liquidity</span>
+            <span style="font-size:12px;color:#0284c7;font-weight:600;background:rgba(2,132,199,0.1);padding:2px 8px;border-radius:6px;">Opt-In &middot; Zero Platform Custody</span>
           </div>
-          <h3 style="margin:0 0 10px;font-size:20px;color:#0f172a;font-weight:700;">Custody Provider Rail</h3>
+          <h3 style="margin:0 0 10px;font-size:20px;color:#0f172a;font-weight:700;">Custody Provider Rail (NOWPayments BYOK)</h3>
           <p style="font-size:14.5px;line-height:1.6;margin:0 0 18px;color:#334155;">
-            Optional processed checkout rail: Custody provider handles destination tags/memos, multi-asset quoting, and provider settlement directly into your designated account address. Gated by admin pilot allowlist.
+            Connect your own external payment processor account (such as <strong>NOWPayments</strong>) using your personal API credentials. Funds settle directly into your own external processor account &mdash; <strong>BlockPayne never holds, touches, or pools customer funds on any rail</strong>, charging only a <?= bp_e(number_format(Settings::float('custody_fee_percent', 0.50), 2)) ?>% routing token fee debited from your prefund balance. Gated by admin pilot allowlist.
           </p>
           <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin-bottom:20px;">
             <ul style="font-size:13.5px;margin:0;padding-left:18px;color:#334155;line-height:1.75;">
-              <li>AES-256-GCM sealed credentials bound to merchant account rows</li>
+              <li><strong>Zero Platform Custody:</strong> BlockPayne never touches, holds, or pools customer funds</li>
+              <li>Funds settle directly into your merchant NOWPayments account and payout wallet</li>
+              <li>Merchant Bring-Your-Own-Key (BYOK) architecture with AES-256-GCM sealed credentials</li>
               <li>Canonical sorted-JSON HMAC-SHA512 IPN webhook verification</li>
               <li><?= bp_e(number_format(Settings::float('custody_fee_percent', 0.50), 2)) ?>% custody rate (debited from USD prefund balance)</li>
-              <li>Dedicated provider management &amp; merchant notification outbox</li>
             </ul>
           </div>
           <a href="<?= bp_e(bp_url('api-docs#checkout-rails')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm" style="color:#0284c7;border-color:rgba(2,132,199,0.3);">
             <span>Custody rail docs</span>
             <?= Icons::svg('arrow-right', 13) ?>
           </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Comprehensive Payment Flow & Profit Model Showcase -->
+    <section style="margin-top:56px;">
+      <div style="text-align:center;margin-bottom:28px;">
+        <div class="bp-glass-pill bp-mb-2" style="border-color:rgba(16,185,129,0.3);color:#047857;background:rgba(16,185,129,0.06);">
+          <?= Icons::svg('shield-check', 14) ?>
+          <span>100% Zero-Custody Architecture &amp; Financial Transparency</span>
+        </div>
+        <h2 style="font-size:28px;margin:8px 0 8px;letter-spacing:-0.025em;color:#0f172a;font-weight:800;">
+          Where Does the Money Go? How Does BlockPayne Make a Profit?
+        </h2>
+        <p style="font-size:15px;max-width:680px;margin:0 auto;color:#334155;line-height:1.55;">
+          BlockPayne is pure software infrastructure. We never hold, pool, or intercept merchant or customer funds on either payment rail. Here is exactly how payments flow and how our business model works.
+        </p>
+      </div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px;">
+        <!-- Card 1: Direct Non-Custodial Flow -->
+        <div class="bp-glass-panel" style="padding:26px;display:flex;flex-direction:column;justify-content:space-between;">
+          <div>
+            <div class="bp-row-between bp-mb-3">
+              <span class="bp-badge bp-badge-neutral" style="color:#c27848;background:rgba(194,120,72,0.12);font-weight:700;font-size:11.5px;">Rail 1: Direct-to-Wallet</span>
+              <span class="bp-badge bp-badge-success" style="font-size:11px;">100% Self-Custody</span>
+            </div>
+            <h3 style="margin:0 0 10px;font-size:18px;color:#0f172a;font-weight:700;">Direct On-Chain Settlement</h3>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-bottom:14px;font-size:13px;line-height:1.6;">
+              <div style="font-weight:700;color:#0f172a;margin-bottom:4px;">Where does the money go?</div>
+              <div style="color:#334155;">
+                <strong>100% of the customer's crypto</strong> moves peer-to-peer across the public blockchain directly into the merchant's private hardware or cold wallet (e.g. Ledger, Trezor, Sparrow, Electrum).
+              </div>
+            </div>
+            <ul style="font-size:13px;color:#475569;margin:0;padding-left:18px;line-height:1.65;">
+              <li>Address derived via watch-only BIP84/BIP44 <code class="bp-mono">zPub/xPub</code>.</li>
+              <li><strong>BlockPayne holds 0 private keys and 0 customer funds.</strong></li>
+              <li>No intermediary payout delays, reserves, or freeze risk.</li>
+            </ul>
+          </div>
+          <div style="margin-top:16px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:12.5px;color:#047857;font-weight:600;">
+            <?= Icons::svg('check-circle', 14) ?> Customer &rarr; Blockchain &rarr; Merchant Wallet
+          </div>
+        </div>
+
+        <!-- Card 2: External Processor BYOK Flow -->
+        <div class="bp-glass-panel" style="padding:26px;display:flex;flex-direction:column;justify-content:space-between;">
+          <div>
+            <div class="bp-row-between bp-mb-3">
+              <span class="bp-badge bp-badge-neutral" style="color:#0284c7;background:rgba(2,132,199,0.12);font-weight:700;font-size:11.5px;">Rail 2: Third-Party BYOK</span>
+              <span class="bp-badge bp-badge-info" style="font-size:11px;">Merchant Provider Account</span>
+            </div>
+            <h3 style="margin:0 0 10px;font-size:18px;color:#0f172a;font-weight:700;">NOWPayments Merchant Rail</h3>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-bottom:14px;font-size:13px;line-height:1.6;">
+              <div style="font-weight:700;color:#0f172a;margin-bottom:4px;">Where does the money go?</div>
+              <div style="color:#334155;">
+                Customer payments settle directly into the <strong>merchant's own external NOWPayments account</strong> and are paid out to the merchant's external payout wallet.
+              </div>
+            </div>
+            <ul style="font-size:13px;color:#475569;margin:0;padding-left:18px;line-height:1.65;">
+              <li>Merchant connects their personal NOWPayments API credentials.</li>
+              <li><strong>BlockPayne NEVER receives or holds the funds.</strong></li>
+              <li>NOWPayments manages the conversion &amp; provider custody on behalf of the merchant.</li>
+            </ul>
+          </div>
+          <div style="margin-top:16px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:12.5px;color:#0284c7;font-weight:600;">
+            <?= Icons::svg('check-circle', 14) ?> Customer &rarr; NOWPayments &rarr; Merchant Payout
+          </div>
+        </div>
+
+        <!-- Card 3: Transparent Revenue & Profit Model -->
+        <div class="bp-glass-panel" style="padding:26px;display:flex;flex-direction:column;justify-content:space-between;border-top:3.5px solid #10b981;">
+          <div>
+            <div class="bp-row-between bp-mb-3">
+              <span class="bp-badge bp-badge-success" style="font-size:11.5px;font-weight:700;">Revenue Model</span>
+              <span class="bp-badge bp-badge-neutral" style="font-size:11px;">Zero Fund Skimming</span>
+            </div>
+            <h3 style="margin:0 0 10px;font-size:18px;color:#0f172a;font-weight:700;">How BlockPayne Makes Profit</h3>
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-bottom:14px;font-size:13px;line-height:1.6;">
+              <div style="font-weight:700;color:#0f172a;margin-bottom:4px;">Software Fee Debited from Prefund</div>
+              <div style="color:#334155;">
+                BlockPayne <strong>never clips or intercepts customer crypto</strong>. Our profit comes strictly from a tiny software routing fee debited from your separate <strong>USD Prefund Balance</strong>.
+              </div>
+            </div>
+            <ul style="font-size:13px;color:#475569;margin:0;padding-left:18px;line-height:1.65;">
+              <li>Direct Rail: <strong><?= bp_e($feePct) ?>%</strong> software fee per confirmed invoice.</li>
+              <li>NOWPayments Rail: <strong><?= bp_e(number_format(Settings::float('custody_fee_percent', 0.50), 2)) ?>%</strong> API connector token fee.</li>
+              <li><strong>100% Refund Guarantee:</strong> Unused prefund balance is refundable on demand with $0 penalty.</li>
+            </ul>
+          </div>
+          <div style="margin-top:16px;padding-top:12px;border-top:1px solid #e2e8f0;font-size:12.5px;color:#047857;font-weight:600;">
+            <?= Icons::svg('shield', 14) ?> 100% Transparent SaaS Billing &bull; Zero Custody
+          </div>
         </div>
       </div>
     </section>
