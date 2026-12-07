@@ -3144,6 +3144,138 @@
       if (modal) modal.classList.remove('bp-hidden');
     };
 
+    function closeModals() {
+      document.querySelectorAll('.bp-backdrop').forEach(function (b) { b.classList.add('bp-hidden'); });
+    }
+
+    let activeKycCompany = null;
+
+    BP.openCompanyKycModal = function (companyData) {
+      if (!companyData) return;
+      activeKycCompany = companyData;
+      const modal = document.getElementById('bp-modal-company-kyc');
+      const nameEl = document.getElementById('bp-kyc-modal-company-name');
+      const masterOpt = document.getElementById('bp-kyc-master-option');
+      const masterUnavail = document.getElementById('bp-kyc-master-unavailable');
+
+      if (nameEl) {
+        nameEl.textContent = companyData.company_name || companyData.name || 'Sub-Account';
+      }
+
+      const hasMasterKyc = companyData.master_kyc && companyData.master_kyc.status === 'approved';
+      if (masterOpt) {
+        masterOpt.classList.toggle('bp-hidden', !hasMasterKyc);
+      }
+      if (masterUnavail) {
+        masterUnavail.classList.toggle('bp-hidden', hasMasterKyc);
+      }
+
+      if (modal) modal.classList.remove('bp-hidden');
+    };
+
+    BP.submitCompanyKycChoice = function (choice) {
+      if (!activeKycCompany) return;
+      if (choice === 'separate') {
+        window.location.href = url('dashboard?switch_company=' + encodeURIComponent(activeKycCompany.id));
+        return;
+      }
+      if (choice === 'primary') {
+        const btn = document.getElementById('bp-btn-verify-master');
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = 'Verifying with Master KYC...';
+        }
+        runAction('company.verify_with_primary', {
+          company_id: activeKycCompany.id
+        }, function (res) {
+          if (res && res.ok) {
+            toast(res.message || 'Sub-company successfully verified with Primary KYC!', 'success');
+            closeModals();
+            setTimeout(function () {
+              window.location.reload();
+            }, 800);
+          } else {
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = 'Verify Instantly with Master KYC';
+            }
+          }
+        });
+      }
+    };
+
+    let activeTerminateCompany = null;
+
+    BP.openTerminateCompanyModal = function (companyData) {
+      if (!companyData) return;
+      activeTerminateCompany = companyData;
+      const modal = document.getElementById('bp-modal-terminate-company');
+      const nameEl = document.getElementById('bp-term-company-name');
+      const idInput = document.getElementById('bp-term-company-id');
+      const confirmInput = document.getElementById('bp-term-confirm-text');
+      const pinInput = document.getElementById('bp-term-security-pin');
+
+      if (nameEl) {
+        nameEl.textContent = companyData.company_name || companyData.name || 'Sub-Account';
+      }
+      if (idInput) {
+        idInput.value = companyData.id;
+      }
+      if (confirmInput) {
+        confirmInput.value = '';
+      }
+      if (pinInput) {
+        pinInput.value = '';
+      }
+
+      if (modal) modal.classList.remove('bp-hidden');
+    };
+
+    BP.terminateCompany = function (form) {
+      const companyId = (form.querySelector('[name="company_id"]') || {}).value || (activeTerminateCompany && activeTerminateCompany.id);
+      const confirmText = ((document.getElementById('bp-term-confirm-text') || {}).value || '').trim();
+      const pin = ((form.querySelector('[name="security_pin"]') || {}).value || '').trim();
+
+      if (confirmText !== 'TERMINATE') {
+        toast('Type TERMINATE in all caps to confirm sub-account termination.', 'error');
+        const confirmInput = document.getElementById('bp-term-confirm-text');
+        if (confirmInput) confirmInput.focus();
+        return;
+      }
+
+      if (!pin) {
+        toast('Security PIN is required to authorize termination.', 'error');
+        const pinInput = document.getElementById('bp-term-security-pin');
+        if (pinInput) pinInput.focus();
+        return;
+      }
+
+      const submitBtn = document.getElementById('bp-btn-confirm-terminate');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Terminating...';
+      }
+
+      runAction('company.terminate', {
+        company_id: companyId,
+        confirm_terminate: confirmText,
+        security_pin: pin
+      }, function (res) {
+        if (res && res.ok) {
+          toast(res.message || 'Sub-account permanently terminated.', 'success');
+          closeModals();
+          setTimeout(function () {
+            window.location.reload();
+          }, 800);
+        } else {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Permanently Terminate Company';
+          }
+        }
+      });
+    };
+
     BP.switchCompany = function (companyId) {
       window.location.href = url('dashboard?switch_company=' + encodeURIComponent(companyId));
     };

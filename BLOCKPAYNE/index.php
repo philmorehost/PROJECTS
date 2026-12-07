@@ -396,7 +396,13 @@ if ($route === 'onboarding' || $route === 'security/setup') {
     $message = null;
     if ($method === 'POST') {
         Security::requireCsrf();
-        if (($_POST['onboarding_action'] ?? '') === 'send_email_code') {
+        if (($_POST['onboarding_action'] ?? '') === 'verify_with_primary' && !empty($user['parent_user_id'])) {
+            $result = (new \App\Http\Controllers\CompanyController())->verifyWithPrimaryKyc($user, (int) $user['id']);
+            if ($result['ok']) {
+                bp_redirect(bp_url('dashboard'), 303);
+            }
+            $error = $result['error'] ?? 'Primary KYC verification failed.';
+        } elseif (($_POST['onboarding_action'] ?? '') === 'send_email_code') {
             $from = ($user['role'] ?? '') === 'admin' && !AccountSecurity::configured($user)
                 ? trim((string) ($_POST['mail_from_address'] ?? '')) : null;
             $result = AccountSecurity::sendEmailCode($user, 'verify_email', $from);
@@ -416,8 +422,10 @@ if ($route === 'onboarding' || $route === 'security/setup') {
     }
     $securityConfigured = AccountSecurity::configured($user);
     $senderOverride = (string) ($_POST['mail_from_address'] ?? $_SESSION['bp_enroll_mail_from'] ?? Settings::get('mail_from_address'));
-    $kycRequired = Settings::bool('kyc_enabled') && ($user['role'] ?? '') === 'merchant';
+    $isSubAccount = !empty($user['parent_user_id']);
+    $kycRequired = (Settings::bool('kyc_enabled') || $isSubAccount) && ($user['role'] ?? '') === 'merchant';
     $kycSummary = $kycRequired ? KycService::summary((int) $user['id']) : [];
+    $masterKyc = $isSubAccount ? KycService::summary((int) $user['parent_user_id']) : null;
     $enrollSecret = (!$securityConfigured || $changeSecurity) ? AccountSecurity::beginEnrollment($user) : '';
     $cameraNonce = $securityConfigured && $kycRequired ? KycService::cameraNonce((int) $user['id']) : '';
     require __DIR__ . '/resources/views/onboarding.php';

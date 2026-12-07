@@ -1342,12 +1342,15 @@ print(res["checkout_url"])</code></pre>
                             Switch
                           </a>
                         <?php else: ?>
-                          <a href="<?= bp_e(bp_url('dashboard?switch_company=' . $sc['id'])) ?>" class="bp-btn bp-btn-primary bp-btn-sm" style="font-size:11.5px;padding:3px 8px;" title="KYC/KYB required to access sub-account">
+                          <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" style="font-size:11.5px;padding:3px 8px;" onclick="BP.openCompanyKycModal(<?= htmlspecialchars(json_encode($sc), ENT_QUOTES, 'UTF-8') ?>)">
                             Complete KYC/KYB
-                          </a>
+                          </button>
                         <?php endif; ?>
                         <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:11.5px;padding:3px 8px;" onclick="BP.openEditCompanyModal(<?= htmlspecialchars(json_encode($sc), ENT_QUOTES, 'UTF-8') ?>)">
                           Edit Cut
+                        </button>
+                        <button type="button" class="bp-btn bp-btn-danger bp-btn-sm" style="font-size:11.5px;padding:3px 8px;background:rgba(239,68,68,0.12);color:#ef4444;border:1px solid rgba(239,68,68,0.3);" onclick="BP.openTerminateCompanyModal(<?= htmlspecialchars(json_encode($sc), ENT_QUOTES, 'UTF-8') ?>)" title="Permanently terminate this sub-account">
+                          <?= Icons::svg('trash', 12) ?><span>Terminate</span>
                         </button>
                       </div>
                     </td>
@@ -2608,6 +2611,122 @@ print(res["checkout_url"])</code></pre>
       <button type="submit" class="bp-btn bp-btn-primary bp-btn-block bp-mt-3">
         <?= Icons::svg('check', 15) ?><span>Save Company Settings</span>
       </button>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: Sub-Account KYC/KYB Options -->
+<div id="bp-modal-company-kyc" class="bp-backdrop bp-hidden">
+  <div class="bp-modal" style="padding:24px;max-width:540px;">
+    <div class="bp-row-between bp-mb-3">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:8px;background:rgba(59,130,246,0.12);color:#3b82f6;">
+          <?= Icons::svg('shield', 18) ?>
+        </span>
+        <h3 style="margin:0;font-size:18px;">Complete KYC / KYB Verification</h3>
+      </div>
+      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal aria-label="Close">
+        <?= Icons::svg('close', 17) ?>
+      </button>
+    </div>
+    
+    <p class="bp-muted" style="font-size:13px;margin:0 0 18px;line-height:1.5;">
+      Verify <strong id="bp-kyc-modal-company-name" style="color:var(--bp-text);">Sub-Account</strong> to unlock payment links, invoices, API gateway credentials, and dashboard management.
+    </p>
+
+    <!-- Option 1: Fast-track with Primary Master KYC -->
+    <div id="bp-kyc-master-option" class="bp-card-compact bp-mb-3" style="border:1.5px solid rgba(16,185,129,0.35);background:rgba(16,185,129,0.04);padding:16px;border-radius:10px;">
+      <div style="display:flex;align-items:flex-start;gap:12px;">
+        <div style="width:28px;height:28px;border-radius:50%;background:rgba(16,185,129,0.15);display:flex;align-items:center;justify-content:center;color:#10b981;flex-shrink:0;margin-top:2px;">
+          <?= Icons::svg('check', 16) ?>
+        </div>
+        <div style="flex:1;">
+          <div style="font-weight:600;font-size:14px;color:var(--bp-text);margin-bottom:3px;">
+            Fast-Track with Primary Master Account KYC
+          </div>
+          <div class="bp-subtle" style="font-size:12px;line-height:1.45;margin-bottom:12px;">
+            Use your approved Primary Master KYC / KYB identity credentials. Sub-company verification will be approved <strong>instantly</strong> without manual compliance queue delays.
+          </div>
+          <button type="button" id="bp-btn-verify-master" class="bp-btn bp-btn-primary bp-btn-sm" onclick="BP.submitCompanyKycChoice('primary')">
+            <?= Icons::svg('shield', 13) ?><span>Verify Instantly with Master KYC</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- If Primary Master is not approved yet -->
+    <div id="bp-kyc-master-unavailable" class="bp-card-compact bp-mb-3 bp-hidden" style="border:1px dashed var(--bp-border);background:rgba(255,255,255,0.02);padding:14px;border-radius:10px;">
+      <div class="bp-subtle" style="font-size:12px;line-height:1.45;">
+        ⚠️ Your Primary Master Account has not completed KYC/KYB approval yet. You can complete verification directly by uploading documents for this sub-account below.
+      </div>
+    </div>
+
+    <!-- Option 2: Upload Separate Company Documents -->
+    <div class="bp-card-compact" style="border:1px solid var(--bp-border);background:var(--bp-card, #0f172a);padding:16px;border-radius:10px;">
+      <div style="display:flex;align-items:flex-start;gap:12px;">
+        <div style="width:28px;height:28px;border-radius:50%;background:rgba(59,130,246,0.12);display:flex;align-items:center;justify-content:center;color:#3b82f6;flex-shrink:0;margin-top:2px;">
+          <?= Icons::svg('chevron-right', 16) ?>
+        </div>
+        <div style="flex:1;">
+          <div style="font-weight:600;font-size:14px;color:var(--bp-text);margin-bottom:3px;">
+            Upload Separate Documents
+          </div>
+          <div class="bp-subtle" style="font-size:12px;line-height:1.45;margin-bottom:12px;">
+            Switch into this sub-company to submit dedicated legal entity documents, registration certificates, or director IDs for review.
+          </div>
+          <button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" onclick="BP.submitCompanyKycChoice('separate')">
+            <span>Switch &amp; Submit Separate Documents</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- MODAL: Terminate Sub-Account Permanently -->
+<div id="bp-modal-terminate-company" class="bp-backdrop bp-hidden">
+  <div class="bp-modal" style="padding:24px;max-width:500px;border-color:rgba(239,68,68,0.4);">
+    <div class="bp-row-between bp-mb-3">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:8px;background:rgba(239,68,68,0.14);color:#ef4444;">
+          <?= Icons::svg('trash', 18) ?>
+        </span>
+        <h3 style="margin:0;font-size:18px;color:#ef4444;">Terminate Sub-Account</h3>
+      </div>
+      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal aria-label="Close">
+        <?= Icons::svg('close', 17) ?>
+      </button>
+    </div>
+
+    <div class="bp-card-compact bp-mb-3" style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.3);padding:14px;border-radius:10px;">
+      <div style="font-weight:600;color:#ef4444;font-size:13.5px;margin-bottom:5px;">
+        ⚠️ Warning: This action is permanent and completely unrecoverable!
+      </div>
+      <div class="bp-subtle" style="font-size:12px;line-height:1.5;color:var(--bp-text);">
+        You are terminating <strong id="bp-term-company-name" style="color:#ef4444;">Sub-Account</strong>.
+        All sub-account transaction history, invoices, payment links, merchant wallets, API keys, balance records, and encrypted KYC files will be <strong>permanently destroyed and wiped</strong> from the database and disk storage.
+      </div>
+    </div>
+
+    <form id="bp-form-terminate-company" onsubmit="event.preventDefault(); BP.terminateCompany(this);">
+      <input type="hidden" name="company_id" id="bp-term-company-id">
+      <div class="bp-field bp-mb-3">
+        <label class="bp-label" style="font-size:12.5px;">To confirm termination, type <strong style="color:#ef4444;letter-spacing:1px;">TERMINATE</strong> in all caps:</label>
+        <input type="text" id="bp-term-confirm-text" class="bp-input" required placeholder="TERMINATE" autocomplete="off" style="border-color:rgba(239,68,68,0.4);">
+      </div>
+      <div class="bp-field bp-mb-3">
+        <label class="bp-label" style="font-size:12.5px;">Security PIN (required to authorize account deletion):</label>
+        <input type="password" name="security_pin" id="bp-term-security-pin" class="bp-input" required maxlength="12" placeholder="Your Security PIN" autocomplete="off">
+      </div>
+      <div class="bp-flex-gap bp-mt-4" style="gap:10px;justify-content:flex-end;">
+        <button type="button" class="bp-btn bp-btn-ghost" data-close-modal>
+          Cancel
+        </button>
+        <button type="submit" id="bp-btn-confirm-terminate" class="bp-btn bp-btn-danger" style="background:#ef4444;color:#fff;">
+          <?= Icons::svg('trash', 15) ?><span>Permanently Terminate Company</span>
+        </button>
+      </div>
     </form>
   </div>
 </div>
