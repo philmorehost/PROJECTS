@@ -159,6 +159,12 @@ on:
       - 'VTU/tests/provider_live_test.php'
       - 'VTU/tests/db_table_cleaner_test.php'
       - 'VTU/tests/antimalware_and_spa_test.php'
+      - 'VTU/tests/blockpayne_integration_test.php'
+      - 'VTU/tests/crypto_a2p_desk_test.php'
+      - 'VTU/DGV7.0-SAAS/func/bc-blockpayne.php'
+      - 'VTU/DGV7.0-NON-SAAS/func/bc-blockpayne.php'
+      - 'VTU/DGV7.0-SAAS/func/bc-crypto-a2p.php'
+      - 'VTU/DGV7.0-NON-SAAS/func/bc-crypto-a2p.php'
       - 'VTU/DGV7.0-SAAS/func/bc-db-table-cleaner.php'
       - 'VTU/DGV7.0-NON-SAAS/func/bc-db-table-cleaner.php'
       - 'VTU/DGV7.0-SAAS/func/bc-db-table-cleaner-view.php'
@@ -314,6 +320,12 @@ on:
       - 'VTU/tests/fintech_ledger_mysql_test.php'
       - 'VTU/tests/db_table_cleaner_test.php'
       - 'VTU/tests/antimalware_and_spa_test.php'
+      - 'VTU/tests/blockpayne_integration_test.php'
+      - 'VTU/tests/crypto_a2p_desk_test.php'
+      - 'VTU/DGV7.0-SAAS/func/bc-blockpayne.php'
+      - 'VTU/DGV7.0-NON-SAAS/func/bc-blockpayne.php'
+      - 'VTU/DGV7.0-SAAS/func/bc-crypto-a2p.php'
+      - 'VTU/DGV7.0-NON-SAAS/func/bc-crypto-a2p.php'
       - 'VTU/DGV7.0-SAAS/func/bc-db-table-cleaner.php'
       - 'VTU/DGV7.0-NON-SAAS/func/bc-db-table-cleaner.php'
       - 'VTU/DGV7.0-SAAS/func/bc-db-table-cleaner-view.php'
@@ -403,6 +415,10 @@ jobs:
           lint VTU/tests/provider_live_test.php
           lint VTU/tests/db_table_cleaner_test.php
           lint VTU/tests/antimalware_and_spa_test.php
+          lint VTU/tests/blockpayne_integration_test.php
+          lint VTU/tests/crypto_a2p_desk_test.php
+          lint VTU/DGV7.0-SAAS/func/bc-blockpayne.php
+          lint VTU/DGV7.0-SAAS/func/bc-crypto-a2p.php
           lint VTU/DGV7.0-SAAS/func/bc-antimalware.php
           lint VTU/DGV7.0-SAAS/func/bc-antimalware-view.php
           lint VTU/DGV7.0-SAAS/cron/antimalware_autoscan.php
@@ -429,6 +445,8 @@ jobs:
           php -n VTU/tests/provider_live_test.php
           php -n VTU/tests/db_table_cleaner_test.php
           php -n VTU/tests/antimalware_and_spa_test.php
+          php -n VTU/tests/blockpayne_integration_test.php
+          php -n VTU/tests/crypto_a2p_desk_test.php
       - name: Apache .htaccess context and parity
         run: |
           set -e
