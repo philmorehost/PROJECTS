@@ -118,9 +118,14 @@ if ($amount > 0) {
     }
     $txMetaJson = json_encode($txMetaArr);
 
+    // Ensure provider columns exist (Phase 0 additive migration)
+    if (function_exists('ensure_provider_schema')) ensure_provider_schema();
+    // Determine upstream provider at creation time — frozen to this transaction forever
+    $activeProvider = (string)getConfig('active_provider','paystack');
+    if ($activeProvider==='') $activeProvider='paystack';
     // Create transaction in pending state
-    $stmt = $db->prepare("INSERT INTO transactions (user_id, reference, amount, customer_email, customer_name, status, is_test, metadata, callback_url) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)");
-    $stmt->execute([$user['id'], $ref, $amount, $email, $name, $is_test ? 1 : 0, $txMetaJson, $callback_url !== '' ? $callback_url : null]);
+    $stmt = $db->prepare("INSERT INTO transactions (user_id, reference, amount, customer_email, customer_name, status, is_test, gateway_provider, metadata, callback_url) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)");
+    $stmt->execute([$user['id'], $ref, $amount, $email, $name, $is_test ? 1 : 0, $activeProvider, $txMetaJson, $callback_url !== '' ? $callback_url : null]);
     $txId = $db->lastInsertId();
 
     log_transaction_event($txId, 'initiated', "Transaction initiated via API");

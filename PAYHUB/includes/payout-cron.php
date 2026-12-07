@@ -82,7 +82,7 @@ function payhub_submit_automated_payout($db, $payoutId, $allowUnsubmittedReserva
     }
 
     try {
-        $transfer = paystack_payout((int)$payout['user_id'], $net, 'Automated PayHub payout #' . $payoutId, [
+        $transfer = gateway_payout((int)$payout['user_id'], $net, 'Automated PayHub payout #' . $payoutId, [
             'bank_name' => $payout['bank_name'],
             'bank_code' => $payout['settlement_bank_code'],
             'account_number' => $payout['account_number'],
@@ -99,7 +99,7 @@ function payhub_submit_automated_payout($db, $payoutId, $allowUnsubmittedReserva
             return 'uncertain';
         }
         $stmt = $db->prepare("UPDATE payouts SET status = 'processed', status_details = ? WHERE id = ? AND status = 'pending'");
-        $stmt->execute([$marker . ' — Paystack transfer ' . $transferRef, $payoutId]);
+        $stmt->execute([$marker . ' — Provider transfer ' . $transferRef, $payoutId]);
         echo "Submitted automated payout #$payoutId for merchant {$payout['user_id']} (Paystack reference $transferRef).\n";
         return 'submitted';
     }

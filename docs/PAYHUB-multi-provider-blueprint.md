@@ -585,6 +585,40 @@ GET /api/transaction/verify/:ref
 
 ---
 
+## Appendix A: PayHub Enhancement Roadmap — 10 Features Beyond Multi-Provider
+
+*Added 2026-12-07 — builds on provider-agnostic core. All additive, merchant API backward-compatible, ledger-idempotent. See full spec in prior commit.*
+
+### A1 Instant Settlement + Split Wallets
+Table settlement_preferences (user_id PK, mode t1|instant|split, split_rules JSON, instant_fee_percent 0.50) + settlement_queue (transaction_id FK, amount, net_amount, mode, status queued|processing|success|failed, provider_ref, batch_id). API POST /api/settlement/preferences. Flow: charge.success -> if t1 payout-cron T+1, if instant immediate ProviderRouter::initiatePayout() with net=settled - instant_fee, if split loop N queue rows atomically. Ledger instant_fee, UNIQUE tx+split_index, FOR UPDATE.
+
+### A2 Virtual USD + FX Off-Ramp
+Table fx_accounts (user_id PK, usd_account_number, usd_bank_name Grey/Cleva, provider grey|cleva|squad_fx) + fx_swaps (id, user_id, from_currency, to_currency, from_amount, to_amount, fx_rate, markup_rate, provider_ref UNIQUE). Provider FxProviderInterface, API POST /api/fx/create-account|swap|withdraw to NGN wallet or BlockPayne USDT. Flow: Intl card Flutterwave -> USD wallet Grey -> swap mid+1% -> NGN/USDT. Quote expiry 60s, UNIQUE provider_ref.
+
+### A3 Subscriptions v2
+Table subscriptions (id, user_id, customer_email, plan_name, amount, currency, interval daily|weekly|monthly|yearly, status active|paused|cancelled|past_due, next_billing_date, retry_count, max_retries 3, authorization_code/token) + subscription_invoices (id, subscription_id, invoice_reference PH_xxx UNIQUE, amount, status, attempt_no, paid_at). API POST /api/subscriptions, cancel|pause|resume, webhooks subscription.*. Cron subscription-cron.php 02:00 WAT FOR UPDATE SKIP LOCKED, ProviderRouter::initializeTransaction() with token, retry exp backoff 1d/3d/7d -> past_due + dunning. Customer portal /merchant/subscription-portal/:token.
+
+### A4 Risk & Dispute Automation
+Table risk_rules (id, rule_name, type velocity|bin_block|amount_anomaly|ip_velocity, config JSON, enabled) + fraud_events (transaction_id, rule_triggered, risk_score, action allow|review|block) + dispute_evidence. Flow: initialize before INSERT assessRisk(email,ip,amount,bin) -> 429 block or pending_review, card_bin blocklist, webhook charge.dispute.create auto-PDF via transaction-report.php. Guard pending_review never expired by expiry-cron.
+
+### A5 Escrow & Marketplace Split
+Table marketplace_splits (parent_transaction_id FK, vendor_user_id, external_bank_code/account_number, share_percent, share_flat, amount, status held|released|refunded, release_condition manual|auto_24h|buyer_confirm) + escrow_holds. API POST /api/transaction/initialize {splits:[{email, share_percent, bank_code,...},{retain:true}]} sum 100%. Flow: fulfil atomically create splits+holds ledger escrow_hold, release via POST /api/escrow/release or auto_24h cron or buyer_confirm -> ledger credit vendor + initiatePayout if off-platform. UNIQUE parent+vendor, FOR UPDATE.
+
+### A6 Apple Pay / Google Pay + BNPL
+Enhance checkout.php: is_international_payment() -> Apple Pay/Google Pay Sheet via Paystack/Flutterwave; amount>=50000 -> CredPal/EasyBuy BNPL SDK; create transaction metadata bnpl_provider. API metadata.allow_bnpl:false. Fee bnpl_fee 2% affiliate, amount tamper verify callback==tx.
+
+### A7 PWA + QR POS
+Manifest manifest.webmanifest standalone + sw.js cache + FCM push fcm_token in users, push on fulfil; QR POS POST /api/transaction/initialize {amount, type:qr_static, expires_in:300} -> link/{slug} QR (chillerlan/php-qrcode), customer scans -> checkout, merchant polls verify+push, reference UNIQUE.
+
+### A8 Auto-KYB + BVN/NIN
+Service KybProviderInterface (Dojah/SmileID/Mono), table kyc_submissions (user_id, bvn, nin, cac_number, status pending|auto_approved|manual_review|rejected, provider, provider_ref). Flow: register BVN+NIN+selfie+CAC -> POST /api/kyc/verify Dojah kyc/bvn + nin/verify + SmileID liveness, Levenshtein name match>80% -> auto_approved is_kyc_verified=1 else manual_review. CAC cac/business/{rc} prefill. BVN/NIN encrypted crypto-vault.
+
+### A9 Bulk Payouts + Bills & VTU
+Endpoint POST /api/payout/bulk {payouts:[{bank_code, account_number, amount, narration, reference?}]} count<=500 sum<=available_balance FOR UPDATE -> payouts rows batch_id PHBATCH_ + gateway_provider=active_provider + queued -> background payout-cron loops batch ProviderRouter::initiatePayout() per payout. CSV upload. Bills/VTU POST /api/bills/airtime|data|power reuse VTU/ project, atomic ledger debit before API credit back on failure. UNIQUE reference, CSV malware scan.
+
+### A10 Analytics
+Materialized analytics_daily (date,user_id PK, total_volume, total_count, success_count, failed_count, channel_card/dva, avg_ticket, unique_customers) cron 03:00 WAT aggregates transactions+timeline, dashboard merchant/analytics.php MRR success% failed funnel channel/provider breakdown repeat% AI tip rules, API GET /api/analytics/summary. Never reads is_test=1.
+
 **Owner:** PayHub Technologies Limited  
 **Reviewers:** PayHub Admin + BLOCKPAYNE pattern (already implements NowPayments wrapper same idea)  
 **Estimated effort:** 9–11 dev days + sandbox provider approval (Monnify contract_code 1-2 days via bank).  
