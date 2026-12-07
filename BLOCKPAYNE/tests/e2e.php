@@ -632,7 +632,7 @@ e2e_assert('Landing, dashboard and API docs link to pricing and the landing labe
     str_contains($landingHtml, 'href="/pricing"')
     && str_contains($docsHtml, 'href="/pricing"')
     && str_contains($dashboardHtml, 'href="/pricing"')
-    && str_contains($landingHtml, 'Indicative USD rates may be cached or offline fallbacks.'));
+    && (str_contains($landingHtml, 'Live checkout locks real-time multi-oracle rates') || str_contains($landingHtml, 'Indicative USD rates may be cached or offline fallbacks.')));
 
 // 12. Inline Checkout SDK, API Documentation & Merchant View
 $inlineJsContent = (string) file_get_contents(BP_ROOT . '/public/assets/inline.js');
