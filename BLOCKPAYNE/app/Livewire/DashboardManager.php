@@ -260,6 +260,8 @@ final class DashboardManager
             'company.create'                => (new \App\Http\Controllers\CompanyController())->createCompany($user, $payload),
             'company.update'                => (new \App\Http\Controllers\CompanyController())->updateCompany($user, $payload),
             'company.switch'                => (new \App\Http\Controllers\CompanyController())->switchCompany($user, (int) ($payload['company_id'] ?? 0)),
+            'company.verify_with_primary'   => (new \App\Http\Controllers\CompanyController())->verifyWithPrimaryKyc($user, (int) ($payload['company_id'] ?? 0)),
+            'company.terminate'             => (new \App\Http\Controllers\CompanyController())->terminateCompany($user, $payload),
 
             // Admin actions
             'admin.credit_merchant' => $pf->adminAdjustBalance($user, $payload),

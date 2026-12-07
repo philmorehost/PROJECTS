@@ -131,7 +131,7 @@ final class KycService
         return is_string($bytes) && self::detectDocument($bytes, $selfie) !== null ? $bytes : null;
     }
 
-    private static function store(int $userId, string $kind, string $bytes): string
+    public static function store(int $userId, string $kind, string $bytes): string
     {
         if (!is_dir(self::DIR) && !@mkdir(self::DIR, 0700, true)) {
             throw new \RuntimeException('Private identity storage is not writable.');
@@ -147,10 +147,69 @@ final class KycService
         return $name;
     }
 
-    private static function remove(?string $name): void
+    public static function remove(?string $name): void
     {
         if (is_string($name) && preg_match('/\A[a-f0-9]{40}\.bin\z/D', $name)) {
             @unlink(self::DIR . '/' . $name);
+        }
+    }
+
+    /**
+     * Copy approved KYC credentials from a source user (e.g. Master Account) to a target user (e.g. Sub-Account).
+     *
+     * @param int $sourceUserId
+     * @param int $targetUserId
+     * @param array<string, mixed> $viewer
+     * @return array{ok: bool, error?: string}
+     */
+    public static function copyKyc(int $sourceUserId, int $targetUserId, array $viewer): array
+    {
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare('SELECT * FROM merchant_kyc WHERE user_id = ? LIMIT 1');
+        $stmt->execute([$sourceUserId]);
+        $source = $stmt->fetch();
+        if (!is_array($source) || ($source['status'] ?? '') !== 'approved') {
+            return ['ok' => false, 'error' => 'Primary Master Account does not have approved KYC/KYB records.'];
+        }
+
+        $idDoc = self::documentForUser($viewer, $sourceUserId, 'id');
+        $selfieDoc = self::documentForUser($viewer, $sourceUserId, 'selfie');
+        if ($idDoc === null || empty($idDoc['bytes']) || $selfieDoc === null || empty($selfieDoc['bytes'])) {
+            return ['ok' => false, 'error' => 'Could not decrypt primary master identity documents.'];
+        }
+
+        $bizDoc = !empty($source['business_file']) ? self::documentForUser($viewer, $sourceUserId, 'business') : null;
+
+        $stored = [];
+        try {
+            $stored['id'] = self::store($targetUserId, 'id', $idDoc['bytes']);
+            $stored['selfie'] = self::store($targetUserId, 'selfie', $selfieDoc['bytes']);
+            if ($bizDoc !== null && !empty($bizDoc['bytes'])) {
+                $stored['business'] = self::store($targetUserId, 'business', $bizDoc['bytes']);
+            }
+
+            Database::upsert('merchant_kyc', [
+                'user_id'             => $targetUserId,
+                'entity_type'         => (string) ($source['entity_type'] ?? 'business'),
+                'legal_name'          => (string) ($source['legal_name'] ?? 'Verified Entity'),
+                'registration_number' => $source['registration_number'] ?? null,
+                'document_type'       => (string) ($source['document_type'] ?? 'passport'),
+                'document_file'       => $stored['id'],
+                'selfie_file'         => $stored['selfie'],
+                'business_file'       => $stored['business'] ?? null,
+                'status'              => 'approved',
+                'review_note'         => 'Verified and approved via Primary Master Account identity records',
+                'reviewed_by'         => $source['reviewed_by'] ?? $sourceUserId,
+                'submitted_at'        => bp_now(),
+                'reviewed_at'         => bp_now(),
+            ], ['user_id'], ['entity_type', 'legal_name', 'registration_number', 'document_type', 'document_file', 'selfie_file', 'business_file', 'status', 'review_note', 'reviewed_by', 'submitted_at', 'reviewed_at'], $pdo);
+
+            return ['ok' => true];
+        } catch (\Throwable $e) {
+            foreach ($stored as $f) {
+                self::remove($f);
+            }
+            return ['ok' => false, 'error' => 'Failed to link identity documents: ' . $e->getMessage()];
         }
     }
 
