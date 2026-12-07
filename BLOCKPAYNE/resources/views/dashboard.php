@@ -983,7 +983,7 @@ print(res["checkout_url"])</code></pre>
           <div class="bp-subtle" style="font-size:12px;">
             IPN callback URL: <code class="bp-mono"><?= bp_e(bp_abs_url('api/webhooks/nowpayments')) ?></code><br>
             Pilot eligibility: <strong><?= !empty($prov['pilot_eligible']) ? 'approved by the administrator (enrolled in allowlist)' : 'not yet approved' ?></strong><br>
-            Custody rail fee: <strong><?= bp_e(number_format((float)($initialState['custody_fee_percent'] ?? '0.50'), 2)) ?>%</strong> (Billed from your USD Prefund balance upon confirmation)
+            Custody rail fee: <strong><?= bp_e(number_format((float)($initialState['custody_fee_percent'] ?? '0.60'), 2)) ?>%</strong> (Billed from your USD Prefund balance upon confirmation)
           </div>
           <?php if (!empty($pAcct['last_error'])): ?>
             <div class="bp-muted bp-mt-2" style="font-size:12px;color:#fca5a5;">Last provider error: <?= bp_e((string) $pAcct['last_error']) ?></div>
@@ -1955,7 +1955,7 @@ print(res["checkout_url"])</code></pre>
             </div>
             <div class="bp-field">
               <label class="bp-label">Gateway Fee (%)</label>
-              <input type="number" step="0.01" name="gateway_fee_percent" class="bp-input" value="<?= bp_e($admSettings['gateway_fee_percent'] ?? '1.00') ?>">
+              <input type="number" step="0.01" name="gateway_fee_percent" class="bp-input" value="<?= bp_e($admSettings['gateway_fee_percent'] ?? '0.50') ?>">
             </div>
             <div class="bp-field">
               <label class="bp-label">Starter Welcome Credit ($)</label>
@@ -2010,8 +2010,8 @@ print(res["checkout_url"])</code></pre>
           <div class="bp-grid-2 bp-mb-3">
             <div class="bp-field">
               <label class="bp-label">Custody Rail Fee (%)</label>
-              <input type="number" step="0.01" min="0" max="15" name="custody_fee_percent" class="bp-input" value="<?= bp_e($admSettings['custody_fee_percent'] ?? '0.50') ?>" placeholder="e.g. 0.50">
-              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Separate fee for processed custody checkouts. Since NOWPayments charges its own transaction fee, BLOCKPAYNE charges a low <?= bp_e($admSettings['custody_fee_percent'] ?? '0.50') ?>% token fee.</div>
+              <input type="number" step="0.01" min="0" max="15" name="custody_fee_percent" class="bp-input" value="<?= bp_e($admSettings['custody_fee_percent'] ?? '0.60') ?>" placeholder="e.g. 0.60">
+              <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Separate fee for processed custody checkouts. Since NOWPayments charges its own transaction fee, BLOCKPAYNE charges a low <?= bp_e($admSettings['custody_fee_percent'] ?? '0.60') ?>% token fee.</div>
             </div>
             <div class="bp-field">
               <label class="bp-label">Custody Fee Collection Mode</label>

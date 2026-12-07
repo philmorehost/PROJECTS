@@ -20,7 +20,7 @@ final class Settings
             'site_tagline'                => 'Direct-to-Wallet Crypto Payments',
             'brand_color'                 => '#c27848',
             'custom_logo_url'             => '/assets/logo.png',
-            'gateway_fee_percent'         => '1.00',
+            'gateway_fee_percent'         => '0.50',
             'welcome_credit_usd'          => '2.00',
             'min_prefund_balance_usd'     => '0.00',
             'kyc_enabled'                 => '0', // admin can require approved KYC/KYB for all merchants
@@ -75,7 +75,7 @@ final class Settings
             // for an approved account, and only ever in a pilot allowlist.
             'direct_new_invoices'         => '1',
             'nowpayments_new_invoices'    => '0',
-            'custody_fee_percent'         => '0.50',
+            'custody_fee_percent'         => '0.60',
             'custody_fee_mode'            => 'prefund', // prefund (bills merchant USD prefund wallet)
             'usd_ngn_auto'                => '1',
             'usd_ngn_mode'                => 'auto', // auto | manual

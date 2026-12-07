@@ -10,9 +10,9 @@ use App\Support\Settings;
 /** Public pricing reflects the same settings used by the fee ledger, not a hard-coded plan. */
 $siteTitle = Settings::get('site_title', 'BlockPayne');
 $user = AuthController::user();
-$feePercent = max(0.0, Settings::float('gateway_fee_percent', 1.0));
+$feePercent = max(0.0, Settings::float('gateway_fee_percent', 0.50));
 $feeLabel = number_format($feePercent, 2, '.', '');
-$custodyFeePercent = max(0.0, Settings::float('custody_fee_percent', 0.50));
+$custodyFeePercent = max(0.0, Settings::float('custody_fee_percent', 0.60));
 $custodyFeeLabel = number_format($custodyFeePercent, 2, '.', '');
 $custodyMode = Settings::get('custody_fee_mode', 'prefund');
 $welcomeCredit = max(0.0, Settings::float('welcome_credit_usd', 2.0));

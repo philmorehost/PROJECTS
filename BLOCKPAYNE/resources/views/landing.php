@@ -9,7 +9,7 @@ use App\Support\Settings;
 
 $user = AuthController::user();
 $siteTitle = Settings::get('site_title', 'BlockPayne');
-$feePct = number_format(max(0.0, Settings::float('gateway_fee_percent', 1.0)), 2, '.', '');
+$feePct = number_format(max(0.0, Settings::float('gateway_fee_percent', 0.50)), 2, '.', '');
 $welcomeCredit = max(0.0, Settings::float('welcome_credit_usd', 2.0));
 $rates = (new BlockchainNodeService())->getUsdRates(true);
 
@@ -294,7 +294,7 @@ ob_start();
             <ul style="font-size:13.5px;margin:0;padding-left:18px;color:#334155;line-height:1.75;">
               <li>AES-256-GCM sealed credentials bound to merchant account rows</li>
               <li>Canonical sorted-JSON HMAC-SHA512 IPN webhook verification</li>
-              <li><?= bp_e(number_format(Settings::float('custody_fee_percent', 0.50), 2)) ?>% custody rate (debited from USD prefund balance)</li>
+              <li><?= bp_e(number_format(Settings::float('custody_fee_percent', 0.60), 2)) ?>% custody rate (debited from USD prefund balance)</li>
               <li>Dedicated provider management &amp; merchant notification outbox</li>
             </ul>
           </div>

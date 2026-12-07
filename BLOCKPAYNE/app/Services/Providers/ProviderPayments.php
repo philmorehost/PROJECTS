@@ -413,7 +413,7 @@ final class ProviderPayments
             $pdo->prepare("UPDATE invoices SET status = 'confirmed', received_amount = ?, fee_deducted = ?, manual_review = ?, confirmed_at = ? WHERE id = ?")
                 ->execute([$received, Database::boolVal(false, $pdo), Database::boolVal(false, $pdo), bp_now(), (int) $current['id']]);
 
-            $feePercent = max(0.0, Settings::float('custody_fee_percent', 0.50));
+            $feePercent = max(0.0, Settings::float('custody_fee_percent', 0.60));
             $feeUsd = round(((float) $current['fiat_amount']) * $feePercent / 100, 2);
 
             if ($feePercent > 0 && $feeUsd > 0) {

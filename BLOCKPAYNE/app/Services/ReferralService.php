@@ -289,7 +289,7 @@ final class ReferralService
         $iconUrl = $baseUrl . '/assets/logo-icon.png';
         $adEndpoint = $baseUrl . '/referral/ad';
         $scriptUrl = $baseUrl . '/referral/ad.js';
-        $feePct = number_format(max(0.0, Settings::float('gateway_fee_percent', 1.0)), 1);
+        $feePct = number_format(max(0.0, Settings::float('gateway_fee_percent', 0.50)), 1);
 
         // 1. Leaderboard 728x90 Banner
         $html1 = '<div style="max-width:728px;width:100%;min-height:90px;background:linear-gradient(135deg,#0a1120 0%,#0f172a 100%);border:1.5px solid #c27848;border-radius:12px;padding:12px 18px;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;color:#f8fafc;box-shadow:0 8px 25px rgba(0,0,0,0.3);position:relative;overflow:hidden;">'
