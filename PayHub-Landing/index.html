@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PayHub — Naira & Crypto, Settled Transparently</title>
+<meta name="description" content="PayHub unified gateway: Paystack-powered Naira collections (merchant.payhub.com.ng) + BlockPayne non-custodial crypto (blockpayne.payhub.com.ng). 100% transparent fees, licensing & custody.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%234f46e5'/%3E%3Cpath d='M10 10h12v3H10zM10 15h9v3H10zM10 20h12v3H10z' fill='white'/%3E%3C/svg%3E">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/lucide@latest"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<script>
+tailwind.config={theme:{extend:{fontFamily:{sans:['Inter','sans-serif'],mono:['JetBrains Mono','monospace']}}}}
+</script>
+<style>
+*{ -webkit-font-smoothing:antialiased }
+.glass{backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);background:rgba(255,255,255,0.72);border:1px solid rgba(255,255,255,0.6)}
+.glass-dark{backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);background:rgba(15,23,42,0.82);border:1px solid rgba(255,255,255,0.08)}
+.glass-pill{backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);background:rgba(255,255,255,0.9);border:1px solid rgba(226,232,240,0.9);box-shadow:0 4px 20px rgba(15,23,42,0.06)}
+.orb{position:absolute;border-radius:50%;filter:blur(60px);opacity:0.55;pointer-events:none}
+.orb1{width:640px;height:640px;background:radial-gradient(circle at 30% 30%, #a5b4fc 0%, #6366f1 35%, transparent 70%);top:-180px;left:-180px}
+.orb2{width:560px;height:560px;background:radial-gradient(circle at 50% 50%, #fed7aa 0%, #f97316 28%, transparent 70%);top:10%;right:-180px;opacity:0.45}
+.orb3{width:720px;height:720px;background:radial-gradient(circle at 50% 50%, #6ee7b7 0%, #06b6d4 30%, transparent 72%);bottom:-260px;left:20%;opacity:0.35}
+.mesh{position:absolute;inset:0;background: radial-gradient(800px 400px at 20% 10%, rgba(99,102,241,0.08), transparent 60%), radial-gradient(700px 500px at 90% 20%, rgba(249,115,22,0.08), transparent 60%), linear-gradient(to bottom, rgba(248,250,252,0.9), rgba(255,255,255,0.98));}
+.grid-pattern{position:absolute;inset:0;background-image: radial-gradient(rgba(148,163,184,0.12) 1px, transparent 1px);background-size:22px 22px;mask-image: radial-gradient(900px 600px at 50% 0%, black 40%, transparent 85%)}
+</style>
+</head>
+<body class="bg-[#f8fafc] text-slate-900 font-sans selection:bg-indigo-100">
+<div class="relative overflow-hidden">
+  <div class="mesh"></div>
+  <div class="grid-pattern"></div>
+  <div class="orb orb1" aria-hidden="true"></div>
+  <div class="orb orb2" aria-hidden="true"></div>
+  <div class="orb orb3" aria-hidden="true"></div>
+
+  <!-- Topbar -->
+  <header class="relative z-20">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="mt-4 glass rounded-[22px] px-4 sm:px-6 py-3 flex items-center justify-between shadow-[0_12px_40px_rgba(15,23,42,0.08)]">
+        <a href="/" class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-lg shadow-indigo-200"><i data-lucide="layers" class="w-5 h-5"></i></div>
+          <div class="leading-none">
+            <div class="font-black tracking-tight text-[18px]">PayHub<span class="text-indigo-600">.com.ng</span></div>
+            <div class="text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase -mt-0.5">Unified Gateway Hub</div>
+          </div>
+        </a>
+        <nav class="hidden lg:flex items-center gap-2 text-sm">
+          <a href="#gateways" class="px-4 py-2 rounded-full bg-slate-900 text-white font-semibold hover:bg-slate-800 transition">Gateways</a>
+          <a href="#transparency" class="px-4 py-2 rounded-full bg-white border border-slate-200 font-semibold hover:bg-slate-50">Transparency</a>
+          <a href="#compare" class="px-4 py-2 rounded-full hover:bg-white">Compare</a>
+          <a href="https://merchant.payhub.com.ng/docs.php" target="_blank" rel="noopener" class="px-4 py-2 rounded-full hover:bg-white">Docs</a>
+          <a href="https://merchant.payhub.com.ng/support.php" target="_blank" rel="noopener" class="hidden xl:inline-flex items-center gap-2 px-4 py-2 rounded-full hover:bg-white"><i data-lucide="life-buoy" class="w-4 h-4"></i> Support</a>
+        </nav>
+        <div class="flex items-center gap-2">
+          <a href="https://merchant.payhub.com.ng/login.php" class="hidden sm:inline-flex px-4 py-2.5 rounded-full bg-white border border-slate-200 font-bold text-sm hover:bg-slate-50">Sign in</a>
+          <a href="https://merchant.payhub.com.ng/register.php" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-indigo-600 text-white font-bold text-sm shadow-lg shadow-indigo-200 hover:bg-indigo-700">Get started <i data-lucide="arrow-right" class="w-4 h-4"></i></a>
+          <button id="menuBtn" class="lg:hidden w-10 h-10 rounded-full bg-slate-900 text-white flex items-center justify-center"><i data-lucide="menu" class="w-5 h-5"></i></button>
+        </div>
+      </div>
+      <div id="mobileNav" class="hidden mt-3 glass rounded-2xl p-3 shadow-xl lg:hidden">
+        <a href="#payhub" class="flex items-center justify-between px-4 py-3 rounded-xl hover:bg-white">PayHub Fiat <i data-lucide="arrow-up-right" class="w-4 h-4"></i></a>
+        <a href="#blockpayne" class="flex items-center justify-between px-4 py-3 rounded-xl hover:bg-white">BlockPayne Crypto <i data-lucide="arrow-up-right" class="w-4 h-4"></i></a>
+        <a href="#transparency" class="flex items-center justify-between px-4 py-3 rounded-xl hover:bg-white">Transparency & Compliance</a>
+        <div class="grid grid-cols-2 gap-2 mt-2">
+          <a href="https://merchant.payhub.com.ng" class="text-center py-3 rounded-xl bg-indigo-600 text-white font-bold">PayHub →</a>
+          <a href="https://blockpayne.payhub.com.ng" class="text-center py-3 rounded-xl bg-slate-900 text-white font-bold">BlockPayne →</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- HERO -->
+  <section class="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 lg:pt-14 pb-8">
+    <div class="text-center max-w-4xl mx-auto">
+      <div class="inline-flex flex-wrap justify-center gap-2">
+        <span class="glass-pill inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold"><span class="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span> Live — payhub.com.ng is now the hub for both rails</span>
+        <span class="hidden sm:inline-flex glass-pill px-3 py-2 rounded-full text-xs font-semibold text-slate-600"><i data-lucide="shield-check" class="w-3.5 h-3.5 inline"></i> No hidden custody</span>
+      </div>
+      <h1 class="mt-6 text-[34px] sm:text-5xl lg:text-[62px] font-black tracking-[-0.04em] leading-[0.95]">Two payment rails.<br><span class="bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 bg-clip-text text-transparent">One trusted hub.</span></h1>
+      <p class="mt-5 text-[17px] sm:text-lg leading-relaxed text-slate-600 max-w-3xl mx-auto">Collect <strong class="text-slate-900">Naira by card, transfer, USSD & DVA</strong> on <strong>PayHub</strong> — settled via Paystack’s CBN-licensed rail — or accept <strong class="text-slate-900">Bitcoin, Ethereum & stablecoins</strong> straight to your own wallet on <strong>BlockPayne</strong> with zero platform custody by default. Same operator, fully disclosed.</p>
+      <div class="mt-7 flex flex-col sm:flex-row justify-center gap-3">
+        <a href="#gateways" class="px-7 py-4 rounded-full bg-slate-900 text-white font-bold flex items-center justify-center gap-2 hover:bg-black">Explore gateways <i data-lucide="sparkles" class="w-4 h-4 text-amber-300"></i></a>
+        <a href="#transparency" class="px-7 py-4 rounded-full glass font-bold flex items-center justify-center gap-2">Why we disclose everything <i data-lucide="badge-check" class="w-4 h-4 text-emerald-600"></i></a>
+      </div>
+      <!-- Subdomain pills -->
+      <div class="mt-8 flex flex-wrap justify-center gap-2 text-xs font-semibold">
+        <span class="glass-pill px-3 py-1.5 rounded-full">payhub.com.ng → this hub</span>
+        <span class="glass-pill px-3 py-1.5 rounded-full">merchant.payhub.com.ng → Naira gateway</span>
+        <span class="glass-pill px-3 py-1.5 rounded-full">blockpayne.payhub.com.ng → Crypto gateway</span>
+      </div>
+    </div>
+
+    <!-- Dual CTA cards preview -->
+    <div class="mt-10 grid lg:grid-cols-2 gap-5 max-w-6xl mx-auto">
+      <!-- PayHub mini -->
+      <div class="glass rounded-[28px] p-6 sm:p-7 shadow-[0_20px_50px_rgba(15,23,42,0.08)] flex flex-col">
+        <div class="flex items-start justify-between gap-4">
+          <div class="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center"><i data-lucide="credit-card" class="w-6 h-6"></i></div>
+          <span class="glass-pill px-3 py-1 rounded-full text-[11px] font-bold tracking-wide text-emerald-700 border-emerald-200 bg-emerald-50">CBN VIA PAYSTACK • PCI DSS L1</span>
+        </div>
+        <h3 class="mt-4 text-xl font-black">PayHub — Naira collections</h3>
+        <p class="text-sm text-slate-600 mt-1">Mastercard • Visa • Verve • Bank Transfer • USSD • Pay with Transfer • DVA virtual accounts</p>
+        <div class="mt-4 flex flex-wrap gap-2 text-xs">
+          <span class="px-3 py-1.5 rounded-full bg-slate-900 text-white">1.5% + ₦100 (cap ₦2,000)</span>
+          <span class="px-3 py-1.5 rounded-full bg-white border border-slate-200">DVA 1% cap ₦300</span>
+          <span class="px-3 py-1.5 rounded-full bg-white border border-slate-200">T+1 10am WAT</span>
+        </div>
+        <a href="https://merchant.payhub.com.ng" class="mt-6 w-full inline-flex items-center justify-center gap-2 rounded-full bg-indigo-600 text-white py-3.5 font-bold hover:bg-indigo-700">Open PayHub <i data-lucide="arrow-right" class="w-4 h-4"></i></a>
+        <p class="mt-2 text-[11px] text-center text-slate-500">merchant.payhub.com.ng • Checkout + invoices + API</p>
+      </div>
+      <!-- BlockPayne mini -->
+      <div class="glass rounded-[28px] p-6 sm:p-7 shadow-[0_20px_50px_rgba(15,23,42,0.08)] flex flex-col">
+        <div class="flex items-start justify-between gap-4">
+          <div class="w-12 h-12 rounded-2xl bg-[#0f172a] text-white flex items-center justify-center"><i data-lucide="bitcoin" class="w-6 h-6"></i></div>
+          <span class="glass-pill px-3 py-1 rounded-full text-[11px] font-bold text-amber-700 border-amber-200 bg-amber-50">NON-CUSTODIAL DEFAULT</span>
+        </div>
+        <h3 class="mt-4 text-xl font-black">BlockPayne — Crypto rails</h3>
+        <p class="text-sm text-slate-600 mt-1">BTC • LTC • BCH • ETH • USDT-TRC20 • USDT-ERC20 • deterministic xPub/zPub</p>
+        <div class="mt-4 flex flex-wrap gap-2 text-xs">
+          <span class="px-3 py-1.5 rounded-full bg-slate-900 text-white">1.00% prefund fee</span>
+          <span class="px-3 py-1.5 rounded-full bg-white border border-slate-200">Custody opt-in 0.50%</span>
+          <span class="px-3 py-1.5 rounded-full bg-white border border-slate-200">$2 welcome credit</span>
+        </div>
+        <a href="https://blockpayne.payhub.com.ng" class="mt-6 w-full inline-flex items-center justify-center gap-2 rounded-full bg-slate-900 text-white py-3.5 font-bold hover:bg-black">Open BlockPayne <i data-lucide="arrow-right" class="w-4 h-4"></i></a>
+        <p class="mt-2 text-[11px] text-center text-slate-500">blockpayne.payhub.com.ng • Inline modal + REST + links</p>
+      </div>
+    </div>
+
+    <!-- Trust bar -->
+    <div class="mt-8 glass rounded-2xl px-4 py-3 flex flex-wrap justify-center items-center gap-3 text-xs font-medium text-slate-700">
+      <span class="inline-flex items-center gap-2"><i data-lucide="building-2" class="w-4 h-4"></i> Operated by <strong>PayHub Technologies</strong> <span class="hidden sm:inline text-slate-400">• RC — update in PAYHUB Admin → Platform Config</span></span>
+      <span class="hidden md:inline text-slate-300">•</span>
+      <span class="inline-flex items-center gap-1.5"><i data-lucide="map-pin" class="w-3.5 h-3.5"></i> Lagos, Nigeria — hotline & address in footer</span>
+      <span class="hidden md:inline text-slate-300">•</span>
+      <a href="#transparency" class="underline hover:text-indigo-600">How custody & licensing work</a>
+    </div>
+  </section>
+</div>
+
+<!-- GATEWAYS deep dive -->
+<section id="gateways" class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-6">
+  <div class="text-center max-w-3xl mx-auto mb-8">
+    <div class="inline-flex glass-pill px-4 py-2 rounded-full text-xs font-black tracking-widest text-indigo-600">CHOOSE YOUR RAIL</div>
+    <h2 class="mt-3 text-3xl sm:text-4xl font-black tracking-tight">Two gateways. One login story.</h2>
+    <p class="mt-3 text-slate-600">PayHub handles fiat; BlockPayne handles crypto. Both share the same transparency promise: what we hold, what we don’t, and what it costs — in plain English.</p>
+  </div>
+
+  <div class="grid lg:grid-cols-2 gap-6">
+    <!-- PayHub detailed -->
+    <article id="payhub" class="group relative rounded-[32px] overflow-hidden bg-white border border-slate-200 shadow-[0_24px_60px_rgba(15,23,42,0.08)]">
+      <div class="absolute inset-0 bg-gradient-to-br from-indigo-600 via-indigo-500 to-violet-600 opacity-[0.06]"></div>
+      <div class="absolute -top-24 -right-24 w-72 h-72 bg-indigo-200 rounded-full blur-3xl opacity-30"></div>
+      <div class="relative p-7 sm:p-8">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-2xl bg-indigo-600 text-white flex items-center justify-center"><i data-lucide="wallet-cards" class="w-5 h-5"></i></div>
+            <div>
+              <div class="font-black text-lg leading-none">PayHub</div>
+              <div class="text-xs font-bold tracking-widest text-indigo-600">FIAT • PAYSTACK POWERED</div>
+            </div>
+          </div>
+          <span class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold"><i data-lucide="badge-check" class="w-3.5 h-3.5"></i> CBN-licensed via Paystack</span>
+        </div>
+        <h3 class="mt-6 text-[22px] font-black leading-tight">Naira checkout that enterprises trust</h3>
+        <p class="mt-2 text-[14.5px] leading-relaxed text-slate-600">For Nigerian businesses. Checkout pages, invoices, dedicated virtual accounts, payouts & API — built by PayHub, <strong>funds held & settled by Paystack Payments Ltd. (CBN-licensed PSSP, PCI DSS Level 1 Service Provider)</strong>. PayHub never stores raw PAN.</p>
+        <div class="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+          <div class="rounded-2xl bg-slate-50 border border-slate-100 p-4"><div class="font-bold flex items-center gap-2"><i data-lucide="credit-card" class="w-4 h-4 text-indigo-600"></i> Accept</div><div class="text-slate-600 mt-1 text-xs leading-relaxed">Cards (Mastercard/Visa/Verve), bank transfer, USSD, QR, Pay with Transfer, DVA. Local + international cards.</div></div>
+          <div class="rounded-2xl bg-slate-50 border border-slate-100 p-4"><div class="font-bold flex items-center gap-2"><i data-lucide="landmark" class="w-4 h-4 text-indigo-600"></i> Settle</div><div class="text-slate-600 mt-1 text-xs">Balance available T+1 10:00 WAT (manual) — automated follows configured schedule. Pending expires → failed after 6h.</div></div>
+          <div class="rounded-2xl bg-slate-50 border border-slate-100 p-4"><div class="font-bold flex items-center gap-2"><i data-lucide="receipt" class="w-4 h-4 text-indigo-600"></i> Pricing</div><div class="text-slate-600 mt-1 text-xs">Paystack fee + PayHub markup. Standard: 1.5% + ₦100 waived below ₦2,500, cap ₦2,000. DVA: 1% cap ₦300. Intl: 3.9% + ₦100. Payouts ₦10/₦25/₦50 + markup.</div></div>
+          <div class="rounded-2xl bg-indigo-50 border border-indigo-100 p-4"><div class="font-bold text-indigo-700 flex items-center gap-2"><i data-lucide="shield-check" class="w-4 h-4"></i> Security</div><div class="text-slate-700 mt-1 text-xs">HMAC webhooks, AES-256-GCM secrets, 2FA/KYC, fraud checks. “PCI Level 1” = Paystack’s certification.</div></div>
+        </div>
+        <div class="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900"><strong>Disclosure:</strong> PayHub is software. Collection, vaulting & settlement = Paystack (CBN-licensed). We instruct payouts; we don’t hold your balance. See <a href="https://merchant.payhub.com.ng/compliance.php" class="underline font-bold">merchant.payhub.com.ng/compliance.php</a></div>
+        <div class="mt-6 flex flex-col sm:flex-row gap-3">
+          <a href="https://merchant.payhub.com.ng/register.php" class="flex-1 inline-flex justify-center items-center gap-2 bg-indigo-600 text-white py-3.5 rounded-full font-bold hover:bg-indigo-700">Create PayHub account <i data-lucide="arrow-right" class="w-4 h-4"></i></a>
+          <a href="https://merchant.payhub.com.ng/pricing.php" class="px-6 py-3.5 rounded-full bg-white border border-slate-200 font-bold hover:bg-slate-50">Pricing</a>
+          <a href="https://merchant.payhub.com.ng/docs.php" class="px-6 py-3.5 rounded-full bg-slate-900 text-white font-bold">API Docs</a>
+        </div>
+        <div class="mt-3 flex flex-wrap gap-2 text-xs font-medium text-slate-500"><span class="inline-flex items-center gap-1"><i data-lucide="clock-3" class="w-3.5 h-3.5"></i> merchant.payhub.com.ng</span><span>•</span><span>Invoices + virtual accounts + transfers</span></div>
+      </div>
+    </article>
+
+    <!-- BlockPayne detailed -->
+    <article id="blockpayne" class="group relative rounded-[32px] overflow-hidden bg-[#0f172a] text-white shadow-[0_24px_60px_rgba(15,23,42,0.35)]">
+      <div class="absolute inset-0 bg-gradient-to-br from-amber-500/15 via-orange-500/10 to-transparent"></div>
+      <div class="absolute -bottom-20 -left-20 w-80 h-80 bg-amber-500/20 rounded-full blur-3xl"></div>
+      <div class="relative p-7 sm:p-8">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-2xl bg-white text-slate-900 flex items-center justify-center"><i data-lucide="bitcoin" class="w-5 h-5"></i></div>
+            <div>
+              <div class="font-black text-lg leading-none">BlockPayne</div>
+              <div class="text-xs font-bold tracking-widest text-amber-300">CRYPTO • NON-CUSTODIAL</div>
+            </div>
+          </div>
+          <span class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-amber-200 text-xs font-bold">On-chain verified</span>
+        </div>
+        <h3 class="mt-6 text-[22px] font-black leading-tight">Crypto that lands in <em>your</em> wallet — not ours</h3>
+        <p class="mt-2 text-[14.5px] leading-relaxed text-slate-300">Self-custody by design. BlockPayne derives a fresh watch-only address per invoice from your <span class="font-mono bg-white/10 px-2 py-0.5 rounded">xPub/zPub</span> (BIP84/BIP44). Buyer pays on-chain; we watch, you keep the keys. Optional Custody rail via provider is strictly opt-in.</p>
+        <div class="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+          <div class="rounded-2xl bg-white/[0.07] border border-white/10 p-4"><div class="font-bold flex items-center gap-2 text-white"><i data-lucide="coins" class="w-4 h-4 text-amber-300"></i> Assets</div><div class="text-slate-300 mt-1 text-xs">BTC SegWit, LTC, BCH, ETH, USDT-TRC20 & ERC20. Live nodes or fallback cached rates — verify before go-live.</div></div>
+          <div class="rounded-2xl bg-white/[0.07] border border-white/10 p-4"><div class="font-bold flex items-center gap-2 text-white"><i data-lucide="key-round" class="w-4 h-4 text-amber-300"></i> Custody</div><div class="text-slate-300 mt-1 text-xs">Default = zero custody. Direct rail = 1.00% prefund debit. Custody rail = 0.50% prefund, gated via NowPaymentsClient + allowlist.</div></div>
+          <div class="rounded-2xl bg-white/[0.07] border border-white/10 p-4"><div class="font-bold flex items-center gap-2 text-white"><i data-lucide="maximize-2" class="w-4 h-4 text-amber-300"></i> Checkout</div><div class="text-slate-300 mt-1 text-xs">Inline pop-up modal (<code class="bg-white/10 px-1 rounded">inline.js</code>), REST v1, hosted <code class="bg-white/10 px-1 rounded">/pay/</code> invoices & reusable <code class="bg-white/10 px-1 rounded">/link/</code> payment links.</div></div>
+          <div class="rounded-2xl bg-amber-500/15 border border-amber-500/30 p-4"><div class="font-bold text-amber-200 flex items-center gap-2"><i data-lucide="lock" class="w-4 h-4"></i> Vault</div><div class="text-amber-100/90 mt-1 text-xs">AES-256-GCM sealed wallets/provider creds, TOTP + email OTP, BruteForceProtection, webhook outbox with HMAC.</div></div>
+        </div>
+        <div class="mt-4 rounded-2xl border border-white/15 bg-white/5 p-3.5 text-xs text-slate-200"><strong class="text-white">Disclosure:</strong> Not an exchange — no Buy/Swap/payout to third parties. Callbacks are best-effort; reconcile via invoice API & tx_hash. Expired addresses never recycled. Docs at <a href="https://blockpayne.payhub.com.ng/api-docs" class="underline text-amber-200">blockpayne.payhub.com.ng/api-docs</a></div>
+        <div class="mt-6 flex flex-col sm:flex-row gap-3">
+          <a href="https://blockpayne.payhub.com.ng/register" class="flex-1 inline-flex justify-center items-center gap-2 bg-white text-slate-900 py-3.5 rounded-full font-black hover:bg-slate-100">Create BlockPayne wallet <i data-lucide="arrow-right" class="w-4 h-4"></i></a>
+          <a href="https://blockpayne.payhub.com.ng/pricing" class="px-6 py-3.5 rounded-full bg-white/10 border border-white/15 font-bold hover:bg-white/15">Pricing</a>
+          <a href="https://blockpayne.payhub.com.ng/api-docs" class="px-6 py-3.5 rounded-full bg-amber-500 text-slate-900 font-black">API Docs</a>
+        </div>
+        <div class="mt-3 flex flex-wrap gap-2 text-xs font-medium text-slate-400"><span class="inline-flex items-center gap-1"><i data-lucide="globe" class="w-3.5 h-3.5"></i> blockpayne.payhub.com.ng</span><span>•</span><span>$2 welcome fee credit • BIP84 deterministic</span></div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<!-- Comparison -->
+<section id="compare" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-6">
+  <div class="glass rounded-[28px] p-6 sm:p-8 shadow-[0_20px_50px_rgba(15,23,42,0.08)]">
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div>
+        <h3 class="text-2xl font-black tracking-tight">At a glance — who does what?</h3>
+        <p class="text-slate-600 text-sm mt-1">Transparency isn’t marketing. This is who holds funds, who is licensed, and what you pay.</p>
+      </div>
+      <a href="#transparency" class="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-slate-900 text-white font-bold text-sm">Full transparency <i data-lucide="shield-check" class="w-4 h-4"></i></a>
+    </div>
+    <div class="mt-6 overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-xs font-bold tracking-widest text-slate-500 uppercase border-b border-slate-200">
+            <th class="text-left py-3 pr-4"></th>
+            <th class="text-left py-3 px-4 bg-indigo-50 rounded-t-xl"><span class="inline-flex items-center gap-2"><i data-lucide="wallet-cards" class="w-4 h-4 text-indigo-600"></i> PayHub (Fiat)</span></th>
+            <th class="text-left py-3 pl-4 bg-slate-900 text-white rounded-t-xl"><span class="inline-flex items-center gap-2"><i data-lucide="bitcoin" class="w-4 h-4"></i> BlockPayne (Crypto)</span></th>
+          </tr>
+        </thead>
+        <tbody class="text-slate-700">
+          <tr class="border-b border-slate-100">
+            <td class="py-3 pr-4 font-bold text-slate-900">Host</td>
+            <td class="py-3 px-4 bg-indigo-50/50">merchant.payhub.com.ng</td>
+            <td class="py-3 pl-4 bg-slate-50">blockpayne.payhub.com.ng</td>
+          </tr>
+          <tr class="border-b border-slate-100">
+            <td class="py-3 pr-4 font-bold text-slate-900">Money flow</td>
+            <td class="py-3 px-4 bg-indigo-50/50">Buyer → <strong>Paystack</strong> (licensed PSSP) → merchant settlement</td>
+            <td class="py-3 pl-4 bg-slate-50">Buyer → <strong>your wallet</strong> (non-custodial) or opt-in provider address</td>
+          </tr>
+          <tr class="border-b border-slate-100">
+            <td class="py-3 pr-4 font-bold text-slate-900">Licensed holder</td>
+            <td class="py-3 px-4 bg-indigo-50/50">Paystack Payments Ltd. • CBN PSSP • PCI DSS L1</td>
+            <td class="py-3 pl-4 bg-slate-50">You hold keys. BlockPayne stores only xPub (watch-only).</td>
+          </tr>
+          <tr class="border-b border-slate-100">
+            <td class="py-3 pr-4 font-bold text-slate-900">Typical fee</td>
+            <td class="py-3 px-4 bg-indigo-50/50">~1.5% + ₦100 (cap ₦2k) + PayHub markup (configurable)</td>
+            <td class="py-3 pl-4 bg-slate-50">1.00% direct / 0.50% custody — debited from USD prefund, not on-chain</td>
+          </tr>
+          <tr class="border-b border-slate-100">
+            <td class="py-3 pr-4 font-bold text-slate-900">Settlement</td>
+            <td class="py-3 px-4 bg-indigo-50/50">T+1 10am WAT; pending → failed @ 6h</td>
+            <td class="py-3 pl-4 bg-slate-50">On-chain confirm; invoice status via webhook + API polling</td>
+          </tr>
+          <tr>
+            <td class="py-3 pr-4 font-bold text-slate-900">Best for</td>
+            <td class="py-3 px-4 bg-indigo-50/50">Nigerian Naira businesses, invoices, DVA, payouts</td>
+            <td class="py-3 pl-4 bg-slate-50">Global crypto merchants, SaaS, gaming, high-risk-friendly</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="mt-3 text-xs text-slate-500">Fees & caps read from live config: PayHub local markup, payout tiers etc. BlockPayne welcome credit $2 — see each gateway’s pricing page as source of truth.</p>
+  </div>
+</section>
+
+<!-- Transparency -->
+<section id="transparency" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-8">
+  <div class="grid lg:grid-cols-3 gap-6">
+    <div class="lg:col-span-2 rounded-[28px] bg-white border border-slate-200 p-7 sm:p-8 shadow-sm">
+      <div class="inline-flex items-center gap-2 text-xs font-black tracking-widest text-emerald-600"><i data-lucide="badge-check" class="w-4 h-4"></i> 100% TRANSPARENCY</div>
+      <h3 class="mt-2 text-2xl font-black">What we claim — and what we don’t</h3>
+      <div class="mt-5 space-y-5 text-sm leading-relaxed">
+        <div>
+          <h4 class="font-black flex items-center gap-2"><span class="w-7 h-7 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs">1</span> PayHub is NOT a CBN-licensed bank or PSSP</h4>
+          <p class="text-slate-600 mt-2">PayHub is software operated by <strong>PayHub Technologies Limited</strong> (RC — editable in PAYHUB Admin → Platform Config → Company identity and reflected on landing/About/footer). All card data vaulting, fund holding and CBN settlement is done by <strong>Paystack Payments Ltd.</strong>, a CBN-licensed PSSP & PCI DSS Level 1 Service Provider. Verify at <a href="https://paystack.com/compliance" target="_blank" class="text-indigo-600 underline">paystack.com/compliance</a>. We disclose this on checkout: <em>“Processed by Paystack (CBN PSSP Licensed, PCI DSS Level 1).”</em></p>
+        </div>
+        <div>
+          <h4 class="font-black flex items-center gap-2"><span class="w-7 h-7 rounded-full bg-slate-900 text-white flex items-center justify-center text-xs">2</span> BlockPayne holds NO crypto by default</h4>
+          <p class="text-slate-600 mt-2">Direct rail: deterministic child addresses derived from your public xPub/zPub (BIP84 Native SegWit / BIP44). Private keys never leave your wallet. We only store the public extended key and watch addresses. Provider/custody rail is <strong>opt-in, allowlisted</strong>, fee 0.50% via NowPayments provider wrapper — credentials AES-256-GCM sealed, IPN via canonical HMAC-SHA512. See <a href="https://blockpayne.payhub.com.ng/pricing" class="underline">blockpayne pricing</a>.</p>
+        </div>
+        <div>
+          <h4 class="font-black flex items-center gap-2"><span class="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs">3</span> Fees are pass-through + explicit markup — no hidden spread</h4>
+          <p class="text-slate-600 mt-2">PayHub: aggregator-confirmed fee + PayHub markup (local_markup_*, intl_markup_*). Payout markup + statutory stamp duty shown before submission. BlockPayne: $100 crypto payment = $1.00 fee debited from prefund credit (not from buyer’s coins). No deduction from on-chain amount. “Detected” ≠ “confirmed”. Always verify via authenticated API.</p>
+        </div>
+      </div>
+      <div class="mt-6 flex flex-wrap gap-2">
+        <a href="https://merchant.payhub.com.ng/compliance.php" class="px-4 py-2 rounded-full bg-slate-900 text-white font-bold text-sm">PayHub compliance</a>
+        <a href="https://merchant.payhub.com.ng/about.php" class="px-4 py-2 rounded-full bg-white border border-slate-200 font-bold text-sm">PayHub corporate (CAC/RC)</a>
+        <a href="https://blockpayne.payhub.com.ng/api-docs" class="px-4 py-2 rounded-full bg-amber-500 text-slate-900 font-black text-sm">BlockPayne API docs</a>
+      </div>
+    </div>
+    <div class="rounded-[28px] bg-slate-900 text-white p-7 sm:p-8">
+      <h4 class="font-black text-lg flex items-center gap-2"><i data-lucide="shield-alert" class="w-5 h-5 text-amber-300"></i> Proof we’re real</h4>
+      <div class="mt-4 space-y-3 text-sm">
+        <div class="rounded-2xl bg-white/10 border border-white/10 p-4">
+          <div class="text-xs font-bold tracking-widest text-slate-300">CORPORATE</div>
+          <div class="font-bold">PayHub Technologies Limited</div>
+          <div class="text-slate-300 text-xs">RC: <span class="font-mono">— from Admin Config</span> • TIN available in admin</div>
+          <div class="text-slate-300 text-xs mt-1">Lagos, Nigeria • Hotline & address update live on merchant site</div>
+        </div>
+        <div class="rounded-2xl bg-white/10 border border-white/10 p-4">
+          <div class="text-xs font-bold tracking-widest text-slate-300">SUPPORT</div>
+          <div class="text-sm"><a href="mailto:support@payhub.com.ng" class="text-white underline">support@payhub.com.ng</a> • <a href="https://merchant.payhub.com.ng/support.php" class="underline">support ticket</a></div>
+        </div>
+        <div class="rounded-2xl bg-emerald-500/15 border border-emerald-500/30 p-4 text-xs text-emerald-100"><strong class="text-white">Data & privacy:</strong> NDPA 2023, retention 7y, DPO via support email. Security: AES-256-GCM, HTTPS/HSTS, HMAC webhooks. Company values editable without redeploy.</div>
+      </div>
+      <p class="mt-4 text-xs text-slate-400">Edit in PAYHUB Admin → Platform Config → Company identity → saves to primary landing, About & footer.</p>
+      <div class="mt-6 grid grid-cols-2 gap-2">
+        <a href="https://merchant.payhub.com.ng/privacy.php" class="text-center py-2.5 rounded-xl bg-white text-slate-900 font-bold text-sm">Privacy</a>
+        <a href="https://merchant.payhub.com.ng/terms.php" class="text-center py-2.5 rounded-xl bg-white/10 border border-white/15 font-bold text-sm">Terms</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- CTA band -->
+<section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10">
+  <div class="relative overflow-hidden rounded-[32px] bg-slate-900 text-white p-8 sm:p-10">
+    <div class="absolute inset-0 bg-gradient-to-br from-indigo-600/30 via-violet-600/20 to-fuchsia-600/20"></div>
+    <div class="absolute -top-20 -right-20 w-96 h-96 bg-indigo-500/30 rounded-full blur-3xl"></div>
+    <div class="relative flex flex-col lg:flex-row items-center justify-between gap-6">
+      <div>
+        <h3 class="text-2xl sm:text-3xl font-black">Ready to collect — in Naira or crypto?</h3>
+        <p class="text-slate-300 mt-2 max-w-2xl text-sm">Start on either rail; add the other when you’re ready. Same transparency, same support team — payhub.com.ng is your front door.</p>
+        <div class="mt-4 flex flex-wrap gap-2 text-xs font-semibold">
+          <span class="px-3 py-1.5 rounded-full bg-white/10 border border-white/15">✓ No lock-in</span>
+          <span class="px-3 py-1.5 rounded-full bg-white/10 border border-white/15">✓ NDPA-friendly</span>
+          <span class="px-3 py-1.5 rounded-full bg-white/10 border border-white/15">✓ Webhooks + HMAC</span>
+        </div>
+      </div>
+      <div class="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
+        <a href="https://merchant.payhub.com.ng/register.php" class="inline-flex justify-center items-center gap-2 px-7 py-4 rounded-full bg-white text-slate-900 font-black hover:bg-slate-100">Start with PayHub <i data-lucide="credit-card" class="w-4 h-4"></i></a>
+        <a href="https://blockpayne.payhub.com.ng/register" class="inline-flex justify-center items-center gap-2 px-7 py-4 rounded-full bg-amber-500 text-slate-900 font-black hover:bg-amber-400">Start with BlockPayne <i data-lucide="bitcoin" class="w-4 h-4"></i></a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Footer -->
+<footer class="border-t border-slate-200 bg-white">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <div class="grid lg:grid-cols-4 gap-8">
+      <div class="lg:col-span-1">
+        <div class="flex items-center gap-2"><div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white"><i data-lucide="layers" class="w-5 h-5"></i></div><span class="font-black">PayHub</span><span class="text-slate-500">.com.ng</span></div>
+        <p class="text-sm text-slate-600 mt-3">Unified hub for Naira & crypto merchant payments. Operated by PayHub Technologies Limited. Funds-collection licensed via Paystack; crypto self-custody via BlockPayne.</p>
+        <div class="mt-4 flex gap-2">
+          <a href="https://merchant.payhub.com.ng" class="w-9 h-9 rounded-full bg-slate-900 text-white flex items-center justify-center"><i data-lucide="credit-card" class="w-4 h-4"></i></a>
+          <a href="https://blockpayne.payhub.com.ng" class="w-9 h-9 rounded-full bg-amber-500 text-slate-900 flex items-center justify-center"><i data-lucide="bitcoin" class="w-4 h-4"></i></a>
+          <a href="mailto:support@payhub.com.ng" class="w-9 h-9 rounded-full bg-white border border-slate-200 flex items-center justify-center"><i data-lucide="mail" class="w-4 h-4"></i></a>
+        </div>
+      </div>
+      <div>
+        <div class="font-bold text-sm">Gateways</div>
+        <ul class="mt-3 space-y-2 text-sm text-slate-600">
+          <li><a href="https://merchant.payhub.com.ng" class="hover:text-indigo-600">merchant.payhub.com.ng — PayHub</a></li>
+          <li><a href="https://merchant.payhub.com.ng/pricing.php" class="hover:text-indigo-600">PayHub pricing & calculator</a></li>
+          <li><a href="https://blockpayne.payhub.com.ng" class="hover:text-indigo-600">blockpayne.payhub.com.ng — BlockPayne</a></li>
+          <li><a href="https://blockpayne.payhub.com.ng/pricing" class="hover:text-indigo-600">BlockPayne pricing</a></li>
+        </ul>
+      </div>
+      <div>
+        <div class="font-bold text-sm">Developers & legal</div>
+        <ul class="mt-3 space-y-2 text-sm text-slate-600">
+          <li><a href="https://merchant.payhub.com.ng/docs.php" class="hover:text-indigo-600">PayHub API docs</a> • <a href="https://blockpayne.payhub.com.ng/api-docs" class="hover:text-indigo-600">BlockPayne API</a></li>
+          <li><a href="https://merchant.payhub.com.ng/compliance.php" class="hover:text-indigo-600">Compliance</a> • <a href="https://merchant.payhub.com.ng/about.php" class="hover:text-indigo-600">About</a></li>
+          <li><a href="https://merchant.payhub.com.ng/privacy.php" class="hover:text-indigo-600">Privacy</a> • <a href="https://merchant.payhub.com.ng/terms.php" class="hover:text-indigo-600">Terms</a></li>
+          <li><a href="https://merchant.payhub.com.ng/support.php" class="hover:text-indigo-600">Support</a></li>
+        </ul>
+      </div>
+      <div>
+        <div class="font-bold text-sm">Deploy note</div>
+        <p class="mt-3 text-xs leading-relaxed text-slate-600">This file lives in <code class="bg-slate-100 px-1.5 py-0.5 rounded">PayHub-Landing/index.html</code> → point <strong>payhub.com.ng</strong> document root to it in cPanel (Addon/Domain). Keep <strong>merchant.payhub.com.ng → PAYHUB/</strong> and <strong>blockpayne.payhub.com.ng → BLOCKPAYNE/</strong> in their own cPanel domains. No PHP needed for this hub.</p>
+        <p class="mt-3 text-xs text-slate-500">PayHub corporate (RC/hotline/address) editable in PAYHUB Admin without touching this hub. Update there; footer on merchant site syncs, and mirror values here when needed.</p>
+      </div>
+    </div>
+    <div class="mt-8 pt-6 border-t border-slate-200 flex flex-col lg:flex-row justify-between gap-3 text-xs text-slate-500">
+      <span>© <span id="y"></span> PayHub Technologies Limited. All rights reserved. <span class="hidden sm:inline">• Payments processed by Paystack (CBN-licensed PSSP, PCI DSS Level 1) for Naira; crypto is non-custodial.</span></span>
+      <span class="flex flex-wrap gap-3"><a href="https://merchant.payhub.com.ng/privacy.php" class="hover:text-slate-700">Privacy</a> <a href="https://merchant.payhub.com.ng/terms.php" class="hover:text-slate-700">Terms</a> <a href="https://blockpayne.payhub.com.ng/privacy" class="hover:text-slate-700">Crypto Privacy</a></span>
+    </div>
+  </div>
+</footer>
+
+<script>
+document.getElementById('y').textContent=new Date().getFullYear();
+lucide.createIcons();
+document.getElementById('menuBtn')?.addEventListener('click',()=>document.getElementById('mobileNav').classList.toggle('hidden'))
+document.querySelectorAll('a[href^="#"]').forEach(a=>a.addEventListener('click',e=>{
+  const id=a.getAttribute('href'); if(id.length>1){ const el=document.querySelector(id); if(el){ e.preventDefault(); el.scrollIntoView({behavior:'smooth',block:'start'}); document.getElementById('mobileNav')?.classList.add('hidden') } }
+}))
+</script>
+</body>
+</html>
