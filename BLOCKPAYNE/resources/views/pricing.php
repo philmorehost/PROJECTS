@@ -223,7 +223,7 @@ ob_start();
       </div>
     </div>
     <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 16px;font-size:12px;color:#64748b;line-height:1.5;">
-      <?= bp_e(Settings::get('company_name', 'BlockPayne Technologies Limited')) ?> &bull; CAC: <strong><?= bp_e(Settings::get('company_rc_number', 'RC 1894203')) ?></strong> &bull; <?= bp_e(Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria')) ?> &bull; Hotline: <?= bp_e(Settings::get('company_hotline', '+234 1 800 2562')) ?>
+      <?= bp_e(Settings::get('company_name', 'BlockPayne Technologies Limited')) ?> &bull; CAC: <strong><?= bp_e(Settings::get('company_rc_number', 'RC 1894203')) ?></strong> &bull; Primary Domain: <a href="https://<?= bp_e(Settings::get('primary_domain', 'payhub.com.ng')) ?>" target="_blank" rel="noopener" style="color:#0284c7;font-weight:600;"><?= bp_e(Settings::get('primary_domain', 'payhub.com.ng')) ?></a> &bull; <?= bp_e(Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria')) ?> &bull; Hotline: <?= bp_e(Settings::get('company_hotline', '+234 1 800 2562')) ?>
     </div>
     <div style="display:flex;justify-content:center;gap:14px;flex-wrap:wrap;font-size:12.5px;padding-top:12px;border-top:1px solid var(--bp-border);color:var(--bp-subtle);">
       <a href="<?= bp_e(bp_url('privacy')) ?>">Privacy Policy</a>

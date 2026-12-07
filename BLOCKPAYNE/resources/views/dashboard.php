@@ -2122,10 +2122,15 @@ print(res["checkout_url"])</code></pre>
             </div>
           </div>
 
-          <div class="bp-grid-2 bp-mb-3">
+          <div class="bp-grid-3 bp-mb-3">
             <div class="bp-field">
-              <label class="bp-label">Canonical Custom Primary Domain (Optional)</label>
-              <input type="text" name="custom_domain" class="bp-input" value="<?= bp_e($admSettings['custom_domain'] ?? '') ?>" placeholder="e.g. blockpayne.com or blockpayne.ng">
+              <label class="bp-label">Primary Domain Name (Parent Website)</label>
+              <input type="text" name="primary_domain" class="bp-input" value="<?= bp_e($admSettings['primary_domain'] ?? 'payhub.com.ng') ?>" placeholder="e.g. payhub.com.ng">
+              <small class="bp-subtle" style="font-size:11px;">Parent platform domain featured across public footers and website information blocks as the verified official infrastructure link.</small>
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">Canonical Custom Subdomain / Host</label>
+              <input type="text" name="custom_domain" class="bp-input" value="<?= bp_e($admSettings['custom_domain'] ?? '') ?>" placeholder="e.g. blockpayne.payhub.com.ng">
               <small class="bp-subtle" style="font-size:11px;">Leave blank to use the active web host.</small>
             </div>
             <div class="bp-field">

@@ -14,6 +14,7 @@ $oracle = $node->getOracleStatus(false);
 
 $companyName = Settings::get('company_name', 'BlockPayne Technologies Limited');
 $companyRc = Settings::get('company_rc_number', 'RC 1894203');
+$primaryDomain = Settings::get('primary_domain', 'payhub.com.ng');
 $companyAddress = Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria');
 $companyHotline = Settings::get('company_hotline', '+234 1 800 2562');
 $companyEmail = Settings::get('company_support_email', 'support@blockpayne.com');
@@ -267,12 +268,21 @@ ob_start();
       <span class="bp-badge bp-badge-info" style="font-weight:700;font-size:11.5px;">Corporate Identity &amp; Compliance</span>
       <span class="bp-badge bp-badge-success" style="font-size:11px;">Verified Entity</span>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:20px;font-size:13.5px;">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px;font-size:13.5px;">
       <div>
         <div class="bp-subtle" style="font-size:11.5px;text-transform:uppercase;color:#64748b;">Registered Corporate Entity</div>
         <div style="font-weight:700;color:#0f172a;font-size:15px;margin-top:2px;"><?= bp_e($companyName) ?></div>
         <div class="bp-mono" style="color:#0284c7;font-weight:600;font-size:12.5px;margin-top:3px;">
           Corporate Affairs Commission: <strong><?= bp_e($companyRc) ?></strong>
+        </div>
+      </div>
+      <div>
+        <div class="bp-subtle" style="font-size:11.5px;text-transform:uppercase;color:#64748b;">Primary Domain &amp; Infrastructure</div>
+        <div style="margin-top:2px;">
+          <a href="https://<?= bp_e($primaryDomain) ?>" target="_blank" rel="noopener" class="bp-mono" style="color:#0284c7;font-weight:700;font-size:14px;display:inline-flex;align-items:center;gap:4px;">
+            https://<?= bp_e($primaryDomain) ?> <?= Icons::svg('external-link', 12) ?>
+          </a>
+          <div style="color:#64748b;font-size:12px;margin-top:2px;">Official verified parent platform link</div>
         </div>
       </div>
       <div>

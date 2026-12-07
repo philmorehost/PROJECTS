@@ -23,6 +23,7 @@ final class Settings
             'custom_domain'               => '', // Optional canonical custom primary domain (e.g. blockpayne.com)
 
             // Corporate & Regulatory Identity (Nigeria & Global)
+            'primary_domain'              => 'payhub.com.ng',
             'company_name'                => 'BlockPayne Technologies Limited',
             'company_rc_number'           => 'RC 1894203',
             'company_address'             => 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria',

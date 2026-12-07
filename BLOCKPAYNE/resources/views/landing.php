@@ -13,6 +13,15 @@ $feePct = number_format(max(0.0, Settings::float('gateway_fee_percent', 1.0)), 2
 $welcomeCredit = max(0.0, Settings::float('welcome_credit_usd', 2.0));
 $rates = (new BlockchainNodeService())->getUsdRates(true);
 
+$primaryDomain = Settings::get('primary_domain', 'payhub.com.ng');
+$companyName = Settings::get('company_name', 'BlockPayne Technologies Limited');
+$companyRc = Settings::get('company_rc_number', 'RC 1894203');
+$companyAddress = Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria');
+$companyHotline = Settings::get('company_hotline', '+234 1 800 2562');
+$companySupport = Settings::get('company_support_email', 'support@blockpayne.com');
+$companyCompliance = Settings::get('company_compliance_email', 'compliance@blockpayne.com');
+$companyVasp = Settings::get('company_vasp_statement', 'BlockPayne operates as a non-custodial decentralized payment software provider under Nigerian SEC and CBN Virtual Asset Service Provider (VASP) guidance. Direct-to-Wallet settlement is peer-to-peer and watch-only.');
+
 ob_start();
 ?>
 <div class="bp-glass-canvas">
@@ -31,6 +40,10 @@ ob_start();
 
       <!-- Desktop Navigation Menu -->
       <nav class="bp-flex-gap bp-nav-desktop" aria-label="Main Navigation">
+        <a href="https://<?= bp_e($primaryDomain) ?>" target="_blank" rel="noopener" class="bp-btn bp-glass-btn-secondary bp-btn-sm" style="color:#0284c7;border-color:rgba(2,132,199,0.3);display:inline-flex;align-items:center;gap:5px;" title="Official Product of <?= bp_e($primaryDomain) ?>">
+          <?= Icons::svg('external-link', 12) ?>
+          <span>Primary: <strong><?= bp_e($primaryDomain) ?></strong></span>
+        </a>
         <a href="<?= bp_e(bp_url('status')) ?>" class="bp-btn bp-glass-btn-secondary bp-btn-sm" style="color:#047857;border-color:rgba(16,185,129,0.3);">
           <span class="bp-pulse-dot" style="width:7px;height:7px;background:#10b981;border-radius:50%;display:inline-block;"></span>
           <span>Status: 99.99%</span>
@@ -97,6 +110,10 @@ ob_start();
           <a href="<?= bp_e(bp_url('api-docs')) ?>" class="bp-mobile-nav-link">
             <?= Icons::svg('code', 18) ?>
             <span>API Docs &amp; Integration</span>
+          </a>
+          <a href="https://<?= bp_e($primaryDomain) ?>" target="_blank" rel="noopener" class="bp-mobile-nav-link" style="color:#0284c7;">
+            <?= Icons::svg('external-link', 18) ?>
+            <span>Primary Domain (<?= bp_e($primaryDomain) ?>)</span>
           </a>
           <hr style="border:none;border-top:1px solid #e2e8f0;margin:8px 0;">
           <?php if ($user): ?>
@@ -489,6 +506,63 @@ ob_start();
         </div>
       </div>
     </section>
+
+    <!-- Primary Domain & Website Information Section -->
+    <section id="bp-primary-domain-section" style="max-width:1100px;margin:38px auto 0;">
+      <div style="background:linear-gradient(135deg, rgba(2,132,199,0.06) 0%, rgba(248,250,252,0.98) 100%);border:1px solid rgba(2,132,199,0.22);border-radius:16px;padding:28px 32px;box-shadow:0 4px 20px -2px rgba(2,132,199,0.08);">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-bottom:18px;border-bottom:1px solid #e2e8f0;padding-bottom:16px;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div style="width:42px;height:42px;border-radius:10px;background:rgba(2,132,199,0.12);color:#0284c7;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+              <?= Icons::svg('shield-check', 24) ?>
+            </div>
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <h2 style="font-size:18px;font-weight:700;color:#0f172a;margin:0;">Website Information &amp; Primary Domain Link</h2>
+                <span class="bp-badge bp-badge-success" style="font-size:11px;">Verified Platform Relationship</span>
+              </div>
+              <p style="font-size:13px;color:#64748b;margin:2px 0 0;">Official decentralized cryptocurrency payment infrastructure for <?= bp_e($primaryDomain) ?></p>
+            </div>
+          </div>
+          <a href="https://<?= bp_e($primaryDomain) ?>" target="_blank" rel="noopener" class="bp-btn bp-glass-btn-primary" style="display:inline-flex;align-items:center;gap:7px;padding:8px 16px;font-size:13px;text-decoration:none;">
+            <span>Visit Primary Domain (<?= bp_e($primaryDomain) ?>)</span>
+            <?= Icons::svg('external-link', 14) ?>
+          </a>
+        </div>
+
+        <p style="font-size:13.5px;line-height:1.65;color:#334155;margin:0 0 18px;">
+          <?= bp_e($siteTitle) ?> is deployed and operated as the dedicated direct-to-wallet cryptocurrency payment gateway of <a href="https://<?= bp_e($primaryDomain) ?>" target="_blank" rel="noopener" style="color:#0284c7;font-weight:600;text-decoration:underline;"><strong><?= bp_e($primaryDomain) ?></strong></a> under corporate entity <strong><?= bp_e($companyName) ?></strong> (CAC: <strong><?= bp_e($companyRc) ?></strong>). This bidirectional link confirms domain authenticity, protects against unauthorized third-party mirrors, and establishes verifiable brand alignment across our payments ecosystem.
+        </p>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;font-size:12.5px;">
+          <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;">
+            <div style="color:#64748b;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;font-weight:700;margin-bottom:4px;">Primary Parent Domain</div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="bp-pulse-dot" style="width:7px;height:7px;background:#10b981;border-radius:50%;display:inline-block;"></span>
+              <a href="https://<?= bp_e($primaryDomain) ?>" target="_blank" rel="noopener" class="bp-mono" style="color:#0284c7;font-weight:700;font-size:13.5px;text-decoration:none;">https://<?= bp_e($primaryDomain) ?></a>
+            </div>
+            <div style="color:#64748b;font-size:11.5px;margin-top:3px;">Official backlink &amp; parent ecosystem hub</div>
+          </div>
+
+          <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;">
+            <div style="color:#64748b;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;font-weight:700;margin-bottom:4px;">Operating Corporate Entity</div>
+            <div style="color:#0f172a;font-weight:700;font-size:13.5px;"><?= bp_e($companyName) ?></div>
+            <div style="color:#0284c7;font-size:11.5px;margin-top:3px;font-weight:600;">CAC: <?= bp_e($companyRc) ?></div>
+          </div>
+
+          <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;">
+            <div style="color:#64748b;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;font-weight:700;margin-bottom:4px;">Cryptographic Custody Rail</div>
+            <div style="color:#0f172a;font-weight:700;font-size:13.5px;">Non-Custodial (Watch-Only)</div>
+            <div style="color:#10b981;font-size:11.5px;margin-top:3px;">Zero merchant private key exposure</div>
+          </div>
+
+          <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px;">
+            <div style="color:#64748b;font-size:11px;text-transform:uppercase;letter-spacing:0.04em;font-weight:700;margin-bottom:4px;">Merchant Guarantee</div>
+            <div style="color:#0f172a;font-weight:700;font-size:13.5px;">100% Refundable Prefund</div>
+            <div style="color:#64748b;font-size:11.5px;margin-top:3px;">$0 minimum balance &bull; 1-2 day refund</div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- Glassmorphic Footer -->
@@ -520,26 +594,31 @@ ob_start();
       </div>
 
       <!-- Verifiable Corporate Registration & Compliance Block -->
-      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:18px 22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;font-size:12.5px;color:#334155;">
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:18px 22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;font-size:12.5px;color:#334155;">
         <div>
           <div style="font-weight:700;color:#0f172a;font-size:13.5px;margin-bottom:2px;">
-            <?= bp_e(Settings::get('company_name', 'BlockPayne Technologies Limited')) ?>
+            <?= bp_e($companyName) ?>
           </div>
           <div class="bp-mono" style="color:#0284c7;font-weight:600;margin-bottom:4px;">
-            Corporate Affairs Commission: <strong><?= bp_e(Settings::get('company_rc_number', 'RC 1894203')) ?></strong>
+            Corporate Affairs Commission: <strong><?= bp_e($companyRc) ?></strong>
           </div>
-          <div style="color:#64748b;"><?= bp_e(Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria')) ?></div>
+          <div style="color:#64748b;"><?= bp_e($companyAddress) ?></div>
+        </div>
+        <div>
+          <div style="font-weight:700;color:#0f172a;font-size:13px;margin-bottom:4px;">Primary Domain &amp; Brand Alignment</div>
+          <div>Primary Domain: <a href="https://<?= bp_e($primaryDomain) ?>" target="_blank" rel="noopener" class="bp-mono" style="color:#0284c7;font-weight:700;">https://<?= bp_e($primaryDomain) ?></a></div>
+          <div style="color:#64748b;margin-top:2px;">Official cryptocurrency gateway product of <?= bp_e($primaryDomain) ?>.</div>
         </div>
         <div>
           <div style="font-weight:700;color:#0f172a;font-size:13px;margin-bottom:4px;">Enterprise Support &amp; Compliance</div>
-          <div>Hotline: <strong class="bp-mono"><?= bp_e(Settings::get('company_hotline', '+234 1 800 2562')) ?></strong></div>
-          <div>Support: <a href="mailto:<?= bp_e(Settings::get('company_support_email', 'support@blockpayne.com')) ?>" style="color:#0284c7;"><?= bp_e(Settings::get('company_support_email', 'support@blockpayne.com')) ?></a></div>
-          <div>Compliance: <a href="mailto:<?= bp_e(Settings::get('company_compliance_email', 'compliance@blockpayne.com')) ?>" style="color:#0284c7;"><?= bp_e(Settings::get('company_compliance_email', 'compliance@blockpayne.com')) ?></a></div>
+          <div>Hotline: <strong class="bp-mono"><?= bp_e($companyHotline) ?></strong></div>
+          <div>Support: <a href="mailto:<?= bp_e($companySupport) ?>" style="color:#0284c7;"><?= bp_e($companySupport) ?></a></div>
+          <div>Compliance: <a href="mailto:<?= bp_e($companyCompliance) ?>" style="color:#0284c7;"><?= bp_e($companyCompliance) ?></a></div>
         </div>
         <div>
           <div style="font-weight:700;color:#0f172a;font-size:13px;margin-bottom:4px;">Regulatory Standing &amp; VASP Model</div>
           <div style="color:#64748b;line-height:1.5;">
-            <?= bp_e(Settings::get('company_vasp_statement', 'BlockPayne operates as a non-custodial decentralized payment software provider under Nigerian SEC and CBN Virtual Asset Service Provider (VASP) guidance. Direct-to-Wallet settlement is peer-to-peer and watch-only.')) ?>
+            <?= bp_e($companyVasp) ?>
           </div>
         </div>
       </div>

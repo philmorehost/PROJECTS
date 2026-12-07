@@ -400,7 +400,7 @@ final class SecurityController
         $this->assertAdmin($admin);
 
         $allowedKeys = [
-            'site_title', 'site_tagline', 'brand_color', 'custom_logo_url', 'custom_domain',
+            'site_title', 'site_tagline', 'brand_color', 'custom_logo_url', 'custom_domain', 'primary_domain',
             // Corporate Identity & Regulatory Transparency
             'company_name', 'company_rc_number', 'company_address', 'company_hotline',
             'company_support_email', 'company_compliance_email', 'company_vasp_statement',
@@ -437,6 +437,17 @@ final class SecurityController
                         || ($key === 'payhub_base_url' && isset($parts['query']))
                         || preg_match('/[\x00-\x20\x7f]/', $value)) {
                         return ['ok' => false, 'error' => 'Provider endpoints must be valid HTTPS URLs without userinfo or fragments.'];
+                    }
+                }
+                if ($key === 'primary_domain') {
+                    $val = trim($value);
+                    if ($val !== '') {
+                        $clean = preg_replace('#^https?://#i', '', $val);
+                        $clean = strtolower(rtrim($clean, '/'));
+                        if (!preg_match('/^[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?)+(:[0-9]{1,5})?$/i', $clean)) {
+                            return ['ok' => false, 'error' => 'Primary domain must be a valid domain name (e.g. payhub.com.ng).'];
+                        }
+                        $value = $clean;
                     }
                 }
                 if ($key === 'min_prefund_deposit_usd') {
