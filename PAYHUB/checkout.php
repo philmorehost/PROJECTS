@@ -140,8 +140,9 @@ if (!$isEmbedded) {
             </button>
 
             <p class="mt-6 text-center text-[10px] text-slate-400 uppercase tracking-widest flex items-center justify-center gap-1">
-                <i class="lucide-lock w-3 h-3"></i> Secured by Payhub
+                <i class="lucide-lock w-3 h-3"></i> Secured by Payhub — processed by Paystack (CBN PSSP Licensed, PCI DSS Level 1)
             </p>
+            <p class="mt-2 text-center text-[10px] text-slate-400"><a href="<?php echo BASE_URL; ?>compliance.php" class="underline">How funds are held</a> • <a href="<?php echo BASE_URL; ?>about.php" class="underline">About</a></p>
         </div>
     </div>
 </div>

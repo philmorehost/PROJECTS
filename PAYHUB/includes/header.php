@@ -72,6 +72,8 @@ require_once __DIR__ . '/functions.php';
                 
                 <div class="hidden md:flex items-center gap-8">
                     <a href="<?php echo BASE_URL; ?>pricing.php" class="text-sm font-medium text-slate-600 hover:text-indigo-600 transition-colors">Pricing</a>
+                    <a href="<?php echo BASE_URL; ?>about.php" class="text-sm font-medium text-slate-600 hover:text-indigo-600 transition-colors">About</a>
+                    <a href="<?php echo BASE_URL; ?>compliance.php" class="text-sm font-medium text-slate-600 hover:text-indigo-600 transition-colors">Compliance</a>
                     <a href="<?php echo BASE_URL; ?>docs.php" class="text-sm font-medium text-slate-600 hover:text-indigo-600 transition-colors">Developers</a>
                     <a href="<?php echo BASE_URL; ?>blog.php" class="text-sm font-medium text-slate-600 hover:text-indigo-600 transition-colors">Blog</a>
                     <?php if (isLoggedIn()): ?>
@@ -99,6 +101,8 @@ require_once __DIR__ . '/functions.php';
              x-transition:leave-end="opacity-0 -translate-y-4"
              class="md:hidden bg-white border-b border-slate-100 p-4 space-y-4 shadow-xl" x-cloak>
             <a href="<?php echo BASE_URL; ?>pricing.php" class="block text-sm font-medium text-slate-600 hover:text-indigo-600">Pricing</a>
+            <a href="<?php echo BASE_URL; ?>about.php" class="block text-sm font-medium text-slate-600 hover:text-indigo-600">About</a>
+            <a href="<?php echo BASE_URL; ?>compliance.php" class="block text-sm font-medium text-slate-600 hover:text-indigo-600">Compliance</a>
             <a href="<?php echo BASE_URL; ?>docs.php" class="block text-sm font-medium text-slate-600 hover:text-indigo-600">Developers</a>
             <a href="<?php echo BASE_URL; ?>blog.php" class="block text-sm font-medium text-slate-600 hover:text-indigo-600">Blog</a>
             <hr class="border-slate-100">
