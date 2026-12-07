@@ -1,7 +1,7 @@
 # PayHub Multi-Provider Aggregator Blueprint — Zero-Bug Provider Switching
 
 **Branch:** `arena/c66292d1-projects` | **Base:** `main@5b749318` → `origin/main@c54e550c`  
-**Goal:** Integrate 3 upstream PSSP APIs (Paystack + Monnify + Flutterwave/Squad) behind one dynamic `gateway_call()` router so `active_provider` can be switched in Admin with **zero merchant API breakage**, **zero double-credit**, and **zero pending leak**.
+**Goal:** Integrate 3 upstream PSSP APIs (Paystack + Monnify + Flutterwave) behind one dynamic `gateway_call()` router so `active_provider` can be switched in Admin with **zero merchant API breakage**, **zero double-credit**, and **zero pending leak**.
 
 > Merchant API (`/api/transaction/initialize`, `/verify`, `/bank/*`, `/payout/initialize`, webhooks) stays **byte-identical**. Only upstream `PAYHUB/includes/functions.php:paystack_call()` is refactored.
 
@@ -358,7 +358,7 @@ In `PAYHUB/admin/config.php` new section "Settlement Provider":
 (o) Paystack        Keys: [••••sk_live_ (ok)]  [Test webhook: OK]  [Balance: ₦12,450]  [Health: ✅]
 ( ) Monnify         Keys: [not set]            [Set up →]
 ( ) Flutterwave     Keys: [not set]
-( ) Squad (GTCO)
+( ) 
 
 [Provider Credentials] — show only for selected provider (expand)
 - Live Secret / Test Secret (or ApiKey/Secret/ContractCode for Monnify)
@@ -515,7 +515,7 @@ $cases = [
 - Admin can click "Test Monnify sandbox: Initialize ₦100 → verify → DVA → payout ₦100" — one-click E2E without switching active.
 
 **Phase 5: Switch-ready (1 day)**
-- Add Flutterwave/Squad similarly (or defer — Monnify alone is enough for Paystack exit insurance).
+- Add Flutterwave similarly (or defer — Monnify alone is enough for Paystack exit insurance).
 - Document `webhook-monnify.php` URL for PayHub Ops to paste in Monnify dashboard.
 
 **Phase 6: First live switch (controlled, 10 min)**
