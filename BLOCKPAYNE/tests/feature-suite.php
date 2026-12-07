@@ -1366,6 +1366,36 @@ $check('Legal view includes Nigerian VASP & CBN Regulatory Statement with CAC de
 // 8. Primary Domain & Website Information Verification
 $landingContent = file_get_contents(BP_ROOT . '/resources/views/landing.php');
 $statusContent = file_get_contents(BP_ROOT . '/resources/views/status.php');
+$pricingContent = file_get_contents(BP_ROOT . '/resources/views/pricing.php');
+$apiDocsContent = file_get_contents(BP_ROOT . '/resources/views/api-docs.php');
+
+$check('Landing view expressly states BlockPayne holds zero customer funds on both direct and custody rails',
+    str_contains($landingContent, 'BlockPayne never holds, pools, or touches customer funds on either rail') &&
+    str_contains($landingContent, 'Zero Platform Custody Across All Rails') &&
+    str_contains($landingContent, 'Custody Processed Rail &middot; BYOK')
+);
+$check('Landing view includes payment flow and profit transparency section detailing fund destinations and revenue model',
+    str_contains($landingContent, 'Where Does the Money Go? How Does BlockPayne Make a Profit?') &&
+    str_contains($landingContent, 'How BlockPayne Makes Profit') &&
+    str_contains($landingContent, 'Software Fee Debited from Prefund') &&
+    str_contains($landingContent, 'Zero Fund Skimming')
+);
+$check('Pricing view expressly discloses zero platform custody across both rails and revenue transparency',
+    str_contains($pricingContent, 'never holds, pools, or touches customer funds on either payment rail') &&
+    str_contains($pricingContent, 'Where Does the Money Go? &amp; How Does BlockPayne Make a Profit?') &&
+    str_contains($pricingContent, 'Does BlockPayne hold merchants\' or customers\' money?')
+);
+$check('Terms of Service explicitly clarifies zero custody across both direct and provider rails and details profit model',
+    str_contains($legalContent, 'does not hold, pool, intercept, or custody merchants\' or their customers\' money for either payment rail') &&
+    str_contains($legalContent, 'Payment Flow &amp; Fund Destination Transparency') &&
+    str_contains($legalContent, 'Where Does Customer Money Go?') &&
+    str_contains($legalContent, 'How BlockPayne Generates Revenue &amp; Profit')
+);
+$check('API docs states zero platform custody across all checkout rails',
+    str_contains($apiDocsContent, 'BlockPayne does not hold merchants\' or customers\' money on either payment rail') &&
+    str_contains($apiDocsContent, '100% Zero-Custody')
+);
+
 $check('Landing view includes dedicated Website Information and Primary Domain section with link back',
     str_contains($landingContent, 'id="bp-primary-domain-section"') &&
     str_contains($landingContent, 'Website Information &amp; Primary Domain Link') &&
@@ -1425,6 +1455,21 @@ $check('JSON-LD script payload is syntactically valid JSON with Organization, We
     isset($decodedGraph['@graph']) &&
     is_array($decodedGraph['@graph']) &&
     count($decodedGraph['@graph']) >= 5
+);
+
+$faqEntity = null;
+foreach ($decodedGraph['@graph'] as $node) {
+    if (($node['@type'] ?? '') === 'FAQPage') {
+        $faqEntity = $node;
+        break;
+    }
+}
+$check('FAQPage JSON-LD schema includes explicit zero-custody and profit transparency answers',
+    $faqEntity !== null &&
+    !empty($faqEntity['mainEntity']) &&
+    str_contains(json_encode($faqEntity), 'zero-custody') &&
+    str_contains(json_encode($faqEntity), 'Where does customer money go') &&
+    str_contains(json_encode($faqEntity), 'make a profit')
 );
 
 $seoMeta = \App\Services\AiVisibilityService::renderMetaTags('', 'Home');

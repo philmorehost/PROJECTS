@@ -426,6 +426,18 @@ final class AiVisibilityService
                 'answer'   => "{$siteTitle} is a decentralized, non-custodial cryptocurrency payment gateway developed by {$corp['name']} (CAC: {$corp['rc_number']}) in partnership with primary platform {$corp['primary_domain']}. Unlike custodial processors, {$siteTitle} uses watch-only extended public keys (BIP84/BIP44) to derive unique deposit addresses for each checkout so customer payments settle directly into the merchant's private external wallet without third-party custody, delays, or freeze risks.",
             ],
             [
+                'question' => "Does {$siteTitle} hold, pool, or custody merchants' or their customers' money?",
+                'answer'   => "No. {$siteTitle} has an absolute 100% zero-custody architecture across all payment rails. On the Direct-to-Wallet Rail, customer cryptocurrency transfers route peer-to-peer over the public blockchain directly into the merchant's private hardware or cold wallet. On the Third-Party Processor Rail (NOWPayments BYOK), merchants connect their own personal NOWPayments API keys, and customer payments settle directly into the merchant's external NOWPayments account. {$siteTitle} never touches, pools, intercepts, or holds customer funds on either rail.",
+            ],
+            [
+                'question' => "Where does customer money go when paying an invoice?",
+                'answer'   => "When a customer pays an invoice on the Direct Rail, 100% of the cryptocurrency lands directly in the merchant's private external wallet (BIP84/BIP44) with zero intermediary delays. When paying on the Third-Party Processor Rail, funds settle directly into the merchant's own external NOWPayments merchant account and payout address. At no point in either rail do customer or merchant funds flow through or get stored in {$siteTitle} accounts.",
+            ],
+            [
+                'question' => "How does {$siteTitle} make a profit if it never touches customer payments?",
+                'answer'   => "{$siteTitle} operates strictly as software-as-a-service (SaaS) payment gateway infrastructure. {$siteTitle} never clips, skims, or deducts fees from customer cryptocurrency payments. Our profit is generated exclusively through transparent software platform fees ({$pricing['gateway_fee_percent']}% for direct on-chain rails or a nominal 0.50% - 0.60% token fee for NOWPayments API routing) debited from the merchant's separate prepaid USD fee credit balance upon confirmed invoice checkout. All unused prefund credits remain 100% refundable on demand.",
+            ],
+            [
                 'question' => "What is the fee for using {$siteTitle} as a merchant payment plug?",
                 'answer'   => "{$siteTitle} charges a flat, transparent gateway fee of {$pricing['gateway_fee_percent']}% ({$pricing['fee_example']}). There are zero setup fees, zero monthly subscription costs, and zero withdrawal fees. The {$pricing['gateway_fee_percent']}% fee is debited from the merchant's prepaid USD fee credit ledger only after an invoice is fully confirmed on-chain. Additionally, every new merchant receives a free \${$pricing['welcome_credit_usd']} USD welcome credit upon registration to immediately test live checkouts.",
             ],

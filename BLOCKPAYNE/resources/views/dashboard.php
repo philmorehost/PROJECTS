@@ -1006,19 +1006,18 @@ print(res["checkout_url"])</code></pre>
       </div>
 
       <div class="bp-card bp-mb-4" role="note">
-        <strong style="font-size:13.5px;">How the two rails differ</strong>
+        <strong style="font-size:13.5px;">Zero Platform Custody Across Both Rails: How the two rails differ</strong>
         <div class="bp-grid-2 bp-mt-2" style="gap:10px;">
           <div class="bp-card-compact">
-            <div class="bp-badge bp-badge-neutral bp-mb-2">Direct wallet</div>
+            <div class="bp-badge bp-badge-neutral bp-mb-2">Direct wallet (100% Non-Custodial)</div>
             <p class="bp-muted" style="font-size:12.5px;margin:0;">
-              Buyers pay an address your wallet controls. BLOCKPAYNE holds no keys and no merchant balance.
+              Buyers pay an address your wallet controls on-chain. BLOCKPAYNE holds no keys and no merchant or customer balance.
             </p>
           </div>
           <div class="bp-card-compact">
-            <div class="bp-badge bp-badge-info bp-mb-2">Custody processed</div>
+            <div class="bp-badge bp-badge-info bp-mb-2">Custody processed (NOWPayments BYOK)</div>
             <p class="bp-muted" style="font-size:12.5px;margin:0;">
-              Custody provider generates the address and processes the payment under <em>its own</em> settlement terms.
-              Funds are not held by BLOCKPAYNE, but this rail is not the direct rail's non-custodial path.
+              Connect your own external NOWPayments merchant account. Customer payments settle directly into your own external NOWPayments account or payout wallet. <strong>BLOCKPAYNE holds 0% customer funds.</strong>
             </p>
           </div>
         </div>

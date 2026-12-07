@@ -808,20 +808,20 @@ System.out.println(res.body());</code></pre>
 
     <!-- 4b. TWO CHECKOUT RAILS: DIRECT VS NOWPAYMENTS PROCESSED -->
     <section id="checkout-rails" class="bp-card bp-mb-4">
-      <h2 style="margin:0 0 6px;font-size:18.5px;">Two checkout rails: direct vs NOWPayments processed</h2>
+      <h2 style="margin:0 0 6px;font-size:18.5px;">Two checkout rails: direct vs NOWPayments processed (100% Zero-Custody)</h2>
       <p class="bp-muted" style="margin:0 0 12px;font-size:13.5px;">
-        Omitting <code class="bp-mono">checkout_mode</code> always creates a <strong>direct-to-wallet</strong> invoice, so
-        existing integrations keep their exact behaviour. A processed invoice is a different product with different
-        custody: NOWPayments generates the address and settles under its own account terms.
+        <strong>BlockPayne does not hold merchants' or customers' money on either payment rail.</strong> Omitting <code class="bp-mono">checkout_mode</code> creates a <strong>direct-to-wallet</strong> invoice settling to your private wallet on-chain. Specifying <code class="bp-mono">checkout_mode: nowpayments</code> routes through your connected external NOWPayments merchant account ("Bring Your Own Key").
       </p>
       <div class="bp-grid-2" style="gap:10px;margin-bottom:14px;">
         <div class="bp-card-compact">
           <div class="bp-badge bp-badge-neutral bp-mb-2">checkout_mode: direct</div>
-          <p class="bp-muted" style="font-size:12.5px;margin:0;">Buyers pay an address your wallet controls. BLOCKPAYNE holds no keys and no merchant balance. Platform fee is <strong><?= bp_e(number_format(Settings::float('gateway_fee_percent', 1.0), 2)) ?>%</strong>, debited from USD prefund balance.</p>
+          <p class="bp-muted" style="font-size:12.5px;margin:0 0 8px;"><strong>Where money goes:</strong> 100% of customer crypto settles directly into the merchant's private cold/hardware wallet on-chain. BLOCKPAYNE holds no private spending keys and zero customer balance.</p>
+          <div style="font-size:11.5px;color:var(--bp-text);font-weight:600;">Platform fee: <strong><?= bp_e(number_format(Settings::float('gateway_fee_percent', 1.0), 2)) ?>%</strong> (debited from USD prefund balance)</div>
         </div>
         <div class="bp-card-compact">
           <div class="bp-badge bp-badge-info bp-mb-2">checkout_mode: nowpayments</div>
-          <p class="bp-muted" style="font-size:12.5px;margin:0;">USD-priced, BTC and USDT-TRC20 only. Token fee is <strong><?= bp_e(number_format(Settings::float('custody_fee_percent', 0.50), 2)) ?>%</strong> from prefund. <strong>Off by default and limited to an approved pilot allowlist.</strong> Enabled per merchant by an administrator after the connection is approved and its live status is proven.</p>
+          <p class="bp-muted" style="font-size:12.5px;margin:0 0 8px;"><strong>Where money goes:</strong> Customer funds settle directly into the merchant's external NOWPayments merchant account &amp; payout address. <strong>BLOCKPAYNE holds 0% customer funds.</strong></p>
+          <div style="font-size:11.5px;color:var(--bp-text);font-weight:600;">Token fee: <strong><?= bp_e(number_format(Settings::float('custody_fee_percent', 0.50), 2)) ?>%</strong> (debited from USD prefund balance)</div>
         </div>
       </div>
       <div class="bp-code-header" style="border:1px solid #1e293b;border-bottom:none;border-radius:10px 10px 0 0;">
