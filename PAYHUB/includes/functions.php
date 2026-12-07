@@ -1599,6 +1599,9 @@ function gateway_payout($userId, $amount, $reason = "Merchant Payout", $customBa
 }
 
 function paystack_payout($userId, $amount, $reason = "Merchant Payout", $customBank = []) {
+    // Legacy shim — keep backward compat, delegates to gateway_payout (active_provider-aware)
+    return gateway_payout($userId, $amount, $reason, $customBank);
+}
 
 function paystack_payout_legacy($userId, $amount, $reason = "Merchant Payout", $customBank = []) {
     $db = Database::connect();
