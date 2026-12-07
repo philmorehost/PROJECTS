@@ -86,7 +86,7 @@ final class BlockchainNodeService
         if (is_file($cacheFile)) {
             $raw = json_decode((string) @file_get_contents($cacheFile), true);
             if (is_array($raw) && isset($raw['ts'], $raw['rates']) && is_array($raw['rates'])) {
-                if ((time() - (int) $raw['ts']) < 60) {
+                if ((time() - (int) $raw['ts']) < 300) {
                     return $raw['rates'];
                 }
                 $staleCacheRates = $raw['rates'];
@@ -903,8 +903,8 @@ final class BlockchainNodeService
         curl_setopt_array($ch, [
             \CURLOPT_RETURNTRANSFER => true,
             \CURLOPT_FOLLOWLOCATION => false,
-            \CURLOPT_TIMEOUT        => $timeoutSec,
-            \CURLOPT_CONNECTTIMEOUT => 4,
+            \CURLOPT_TIMEOUT        => min(3, $timeoutSec),
+            \CURLOPT_CONNECTTIMEOUT => 2,
             \CURLOPT_SSL_VERIFYPEER => true,
             \CURLOPT_USERAGENT      => 'BlockPayne-Gateway/' . BP_VERSION,
         ]);

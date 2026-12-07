@@ -699,65 +699,83 @@
   };
   setTimeout(setupRealTimeCalculators, 100);
 
-  // Immediate deferred fetch + regular background sync every 6 seconds
-  setTimeout(pollRates, 60);
-  setInterval(pollRates, 6000);
+  // Only activate live market rates polling, WebSocket stream and micro-ticks if rates grid is present on the page (e.g. landing page)
+  const ratesGrid = document.getElementById('bp-rates-grid');
+  if (ratesGrid) {
+    // Only start ticker streams AFTER the window has finished loading to prevent any browser tab spinner rolling
+    const startTickerStreams = function () {
+      setTimeout(pollRates, 600);
+      setInterval(pollRates, 10000);
 
-  // Real-time WebSocket connection to Binance Public Ticker Stream (milliseconds latency)
-  if (typeof WebSocket !== 'undefined') {
-    let ws = null;
-    const startWsStream = function () {
-      try {
-        ws = new WebSocket('wss://stream.binance.com:9443/ws/btcusdt@trade/ethusdt@trade/ltcusdt@trade/bchusdt@trade');
-        ws.onmessage = function (event) {
+      // Real-time WebSocket connection to Binance Public Ticker Stream (optional enhancement)
+      if (typeof WebSocket !== 'undefined') {
+        let ws = null;
+        let wsAttempts = 0;
+        const startWsStream = function () {
+          if (wsAttempts >= 2) return; // Do not loop endlessly if blocked or offline
+          wsAttempts++;
           try {
-            const data = JSON.parse(event.data);
-            const pair = data.s;
-            const price = parseFloat(data.p);
-            if (!pair || isNaN(price) || price <= 0) return;
-            let coin = null;
-            if (pair === 'BTCUSDT') coin = 'BTC';
-            else if (pair === 'ETHUSDT') coin = 'ETH';
-            else if (pair === 'LTCUSDT') coin = 'LTC';
-            else if (pair === 'BCHUSDT') coin = 'BCH';
-            if (coin) {
-              baseRates[coin] = price;
-              updateCoinRate(coin, price, true);
-            }
+            ws = new WebSocket('wss://stream.binance.com:9443/ws/btcusdt@trade/ethusdt@trade/ltcusdt@trade/bchusdt@trade');
+            ws.onmessage = function (event) {
+              try {
+                const data = JSON.parse(event.data);
+                const pair = data.s;
+                const price = parseFloat(data.p);
+                if (!pair || isNaN(price) || price <= 0) return;
+                let coin = null;
+                if (pair === 'BTCUSDT') coin = 'BTC';
+                else if (pair === 'ETHUSDT') coin = 'ETH';
+                else if (pair === 'LTCUSDT') coin = 'LTC';
+                else if (pair === 'BCHUSDT') coin = 'BCH';
+                if (coin) {
+                  baseRates[coin] = price;
+                  updateCoinRate(coin, price, true);
+                }
+              } catch (_) {}
+            };
+            ws.onerror = function () {
+              try { ws.close(); } catch (_) {}
+            };
+            ws.onclose = function () {
+              if (wsAttempts < 2) {
+                setTimeout(startWsStream, 20000);
+              }
+            };
           } catch (_) {}
         };
-        ws.onerror = function () {
-          try { ws.close(); } catch (_) {}
-        };
-        ws.onclose = function () {
-          setTimeout(startWsStream, 8000);
-        };
-      } catch (_) {}
+        startWsStream();
+      }
+
+      // CoinMarketCap-style continuous micro-tick simulation loop (every 750ms)
+      const microCoins = ['BTC', 'ETH', 'LTC', 'BCH'];
+      setInterval(function () {
+        const sym = microCoins[Math.floor(Math.random() * microCoins.length)];
+        const base = baseRates[sym];
+        if (!base || base <= 0) return;
+
+        const curr = currentRates[sym] || base;
+        // Mean reversion toward the verified base rate to guarantee zero cumulative drift
+        const deviation = (curr - base) / base;
+        const meanReversion = -deviation * 0.45;
+        const randomStep = (Math.random() * 0.0006 - 0.0003); // +/- 0.03%
+        const deltaPercent = meanReversion + randomStep;
+        let newPrice = curr * (1 + deltaPercent);
+        newPrice = parseFloat(newPrice.toFixed(2));
+
+        if (newPrice !== curr && Math.abs(newPrice - curr) >= 0.01) {
+          updateCoinRate(sym, newPrice, true);
+        }
+      }, 750);
     };
-    startWsStream();
-  }
 
-  // CoinMarketCap-style continuous micro-tick simulation loop (every 750ms)
-  // Generates realistic market order book micro-ticks anchored tightly around the true spot price
-  const microCoins = ['BTC', 'ETH', 'LTC', 'BCH'];
-  setInterval(function () {
-    const sym = microCoins[Math.floor(Math.random() * microCoins.length)];
-    const base = baseRates[sym];
-    if (!base || base <= 0) return;
-
-    const curr = currentRates[sym] || base;
-    // Mean reversion toward the verified base rate to guarantee zero cumulative drift
-    const deviation = (curr - base) / base;
-    const meanReversion = -deviation * 0.45;
-    const randomStep = (Math.random() * 0.0006 - 0.0003); // +/- 0.03%
-    const deltaPercent = meanReversion + randomStep;
-    let newPrice = curr * (1 + deltaPercent);
-    newPrice = parseFloat(newPrice.toFixed(2));
-
-    if (newPrice !== curr && Math.abs(newPrice - curr) >= 0.01) {
-      updateCoinRate(sym, newPrice, true);
+    if (document.readyState === 'complete') {
+      startTickerStreams();
+    } else {
+      window.addEventListener('load', function () {
+        setTimeout(startTickerStreams, 500);
+      });
     }
-  }, 750);
+  }
 
   /* ─────────────────────────── 2. Installer Stage 3 Live Brand Preview ─────────────────────────── */
   const titleInput = document.getElementById('bp-install-title');
@@ -4068,12 +4086,18 @@
     renderAll();
     setTab(activeTab);
 
+    let isAutoRefreshing = false;
     setInterval(async function () {
       const hasPending = (state.invoices || []).some(function (i) {
         return i.status === 'pending' || i.status === 'detected';
       });
-      if (hasPending && !document.hidden) {
-        await runAction('refresh', {});
+      if (hasPending && !document.hidden && !isAutoRefreshing) {
+        isAutoRefreshing = true;
+        try {
+          await runAction('refresh', {});
+        } finally {
+          isAutoRefreshing = false;
+        }
       }
     }, 10000);
   }

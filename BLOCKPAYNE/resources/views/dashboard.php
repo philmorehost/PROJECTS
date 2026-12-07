@@ -3345,7 +3345,6 @@ print(res["checkout_url"])</code></pre>
   </div>
 </div>
 
-<script src="<?= bp_e(rtrim(\App\Support\Settings::get('payhub_base_url', 'https://merchant.payhub.com.ng'), '/') . '/inline.js') ?>" async></script>
 <script>
   window.BP_SPA_STATE = <?= json_encode($initialState, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
 </script>
