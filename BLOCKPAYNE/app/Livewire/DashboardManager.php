@@ -188,6 +188,11 @@ final class DashboardManager
             $state['admin'] = $this->buildAdminState($pdo, $freshUser, $includeCountries);
         }
 
+        if (!empty($_SESSION['bp_impersonator_admin_id'])) {
+            $state['is_impersonating'] = true;
+            $state['impersonator_admin_id'] = (int) $_SESSION['bp_impersonator_admin_id'];
+        }
+
         return $state;
     }
 
@@ -200,6 +205,11 @@ final class DashboardManager
      */
     public function dispatch(array $user, string $action, array $payload): array
     {
+        // Impersonated Super Admin can exit back to admin account at any time
+        if ($action === 'account.exit_impersonate' || $action === 'admin.exit_impersonate') {
+            return self::exitImpersonation();
+        }
+
         if (AccountSecurity::needsOnboarding($user)) {
             return ['ok' => false, 'error' => 'Complete security setup and any required identity review first.', 'redirect' => bp_url('onboarding')];
         }
@@ -268,6 +278,10 @@ final class DashboardManager
             'admin.manual_topup_confirm' => $pf->confirmManualCryptoTopUp($user, $payload),
             'admin.manual_invoice_confirm' => $pf->confirmManualInvoice($user, $payload),
             'admin.merchant_status' => $sec->setMerchantStatus($user, $payload),
+            'admin.login_as_merchant',
+            'admin.impersonate_merchant'    => $sec->loginAsMerchant($user, (int) ($payload['user_id'] ?? $payload['merchant_id'] ?? 0)),
+            'admin.update_merchant_details' => $sec->updateMerchantDetails($user, $payload),
+            'admin.reset_merchant_password' => $sec->resetMerchantPassword($user, $payload),
             'admin.country_rule'    => $sec->updateCountryRule($user, $payload),
             'admin.bf_settings'     => $sec->saveBruteForceConfig($user, $payload),
             'admin.ip_rule'         => $sec->manageIpRule($user, $payload),
@@ -288,14 +302,42 @@ final class DashboardManager
             default                 => ['ok' => false, 'error' => 'Unknown SPA action: ' . $action],
         };
 
-        // Preview action does not mutate DB; return lightweight response directly
-        if ($action === 'wallet.preview') {
+        // Preview or redirect actions return immediately without rebuilding state
+        if ($action === 'wallet.preview' || !empty($result['redirect'])) {
             return $result;
         }
 
         $includeCountries = str_starts_with($action, 'admin.country') || !empty($payload['include_countries']);
         $result['state'] = $this->buildState($user, $includeCountries);
         return $result;
+    }
+
+    /**
+     * Restore original Super Admin session when exiting merchant impersonation.
+     *
+     * @return array<string, mixed>
+     */
+    public static function exitImpersonation(): array
+    {
+        Security::startSession();
+        $adminId = (int) ($_SESSION['bp_impersonator_admin_id'] ?? 0);
+        if ($adminId <= 0) {
+            return ['ok' => false, 'error' => 'No active admin session to restore.'];
+        }
+        $pdo = Database::connection();
+        $adminStmt = $pdo->prepare("SELECT * FROM users WHERE id = ? AND role = 'admin' AND status = 'active' LIMIT 1");
+        $adminStmt->execute([$adminId]);
+        $adminUser = $adminStmt->fetch();
+        if (!is_array($adminUser)) {
+            return ['ok' => false, 'error' => 'Original admin account not found or inactive.'];
+        }
+        $_SESSION['bp_user_id'] = $adminId;
+        unset($_SESSION['bp_impersonator_admin_id'], $_SESSION['bp_active_sub_id']);
+        return [
+            'ok'       => true,
+            'message'  => 'Returned to Super Admin dashboard.',
+            'redirect' => bp_url('dashboard'),
+        ];
     }
 
     /**
@@ -630,6 +672,7 @@ final class DashboardManager
     {
         // Merchants list with balances & invoice counts (excluding Super Administrator accounts)
         $mSql = "SELECT u.id, u.name, u.email, u.role, u.status, u.failed_login_attempts, u.created_at,
+                        u.company_name, u.callback_url, u.exchange_markup_percent, u.enable_login_notifications,
                         COALESCE(mb.balance, 0) AS prefund_balance,
                         (SELECT COUNT(*) FROM invoices i WHERE i.user_id = u.id AND i.status = 'confirmed') AS paid_invoices
                  FROM users u
@@ -639,15 +682,19 @@ final class DashboardManager
         $merchants = [];
         foreach ($pdo->query($mSql)->fetchAll() as $m) {
             $merchants[] = [
-                'id'                    => (int) $m['id'],
-                'name'                  => (string) $m['name'],
-                'email'                 => (string) $m['email'],
-                'role'                  => (string) $m['role'],
-                'status'                => (string) $m['status'],
-                'failed_login_attempts' => (int) $m['failed_login_attempts'],
-                'prefund_balance'       => number_format((float) $m['prefund_balance'], 2, '.', ''),
-                'paid_invoices'         => (int) $m['paid_invoices'],
-                'created_at'            => (string) $m['created_at'],
+                'id'                         => (int) $m['id'],
+                'name'                       => (string) $m['name'],
+                'email'                      => (string) $m['email'],
+                'role'                       => (string) $m['role'],
+                'status'                     => (string) $m['status'],
+                'failed_login_attempts'      => (int) $m['failed_login_attempts'],
+                'company_name'               => (string) ($m['company_name'] ?? ''),
+                'callback_url'               => (string) ($m['callback_url'] ?? ''),
+                'exchange_markup_percent'    => (float) ($m['exchange_markup_percent'] ?? 0.0),
+                'enable_login_notifications' => !empty($m['enable_login_notifications']),
+                'prefund_balance'            => number_format((float) $m['prefund_balance'], 2, '.', ''),
+                'paid_invoices'              => (int) $m['paid_invoices'],
+                'created_at'                 => (string) $m['created_at'],
             ];
         }
 

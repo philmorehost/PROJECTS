@@ -21,6 +21,17 @@ $liveApiKey = 'bp_live_YOUR_API_KEY'; // Real credentials are revealed only afte
 
 ob_start();
 ?>
+<?php if (!empty($_SESSION['bp_impersonator_admin_id'])): ?>
+<div class="bp-impersonator-bar" id="bp-impersonator-bar" style="background:linear-gradient(90deg, #1e3a8a, #2563eb);color:#fff;padding:8px 16px;display:flex;justify-content:space-between;align-items:center;font-size:13px;position:relative;z-index:9999;box-shadow:0 2px 8px rgba(0,0,0,0.25);">
+  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+    <span class="bp-badge" style="background:#f59e0b;color:#000;font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:0.5px;">Super Admin Mode</span>
+    <span>Viewing merchant account: <strong><?= bp_e((string)($user['name'] ?? '')) ?></strong> (<?= bp_e((string)($user['email'] ?? '')) ?>)</span>
+  </div>
+  <a href="<?= bp_e(bp_url('admin/exit-impersonate')) ?>" class="bp-btn bp-btn-sm" style="background:#ffffff;color:#1e3a8a;font-weight:700;border:none;text-decoration:none;" data-exit-impersonation>
+    <?= Icons::svg('logout', 14) ?> <span>Return to Super Admin Account</span>
+  </a>
+</div>
+<?php endif; ?>
 <header class="bp-topbar">
   <div class="bp-topbar-inner" style="padding:0 16px;max-width:1280px;margin:0 auto;">
     <div class="bp-flex-gap">
@@ -2522,6 +2533,109 @@ print(res["checkout_url"])</code></pre>
         <input type="text" name="note" class="bp-input" value="Manual admin credit top-up">
       </div>
       <button type="submit" class="bp-btn bp-btn-primary bp-btn-block">Apply Credit</button>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: Admin Edit Merchant Details -->
+<div id="bp-modal-admin-edit-merchant" class="bp-backdrop bp-hidden">
+  <div class="bp-modal" style="padding:22px;max-width:520px;">
+    <div class="bp-row-between bp-mb-4">
+      <div>
+        <h3 style="margin:0;font-size:18px;">Edit Merchant Details</h3>
+        <div class="bp-subtle" style="font-size:12px;">Update profile, business name, and gateway settings.</div>
+      </div>
+      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal aria-label="Close">
+        <?= Icons::svg('close', 17) ?>
+      </button>
+    </div>
+    <form id="bp-form-admin-edit-merchant">
+      <input type="hidden" id="bp-adm-edit-uid" name="user_id" value="">
+      <div class="bp-field">
+        <label class="bp-label">Full Name</label>
+        <input type="text" id="bp-adm-edit-name" name="name" class="bp-input" required>
+      </div>
+      <div class="bp-field">
+        <label class="bp-label">Email Address</label>
+        <input type="email" id="bp-adm-edit-email" name="email" class="bp-input" required>
+      </div>
+      <div class="bp-field">
+        <label class="bp-label">Company / Business Name (Optional)</label>
+        <input type="text" id="bp-adm-edit-company" name="company_name" class="bp-input" placeholder="e.g. Acme Payments Ltd">
+      </div>
+      <div class="bp-field">
+        <label class="bp-label">Webhook Callback URL (Optional)</label>
+        <input type="url" id="bp-adm-edit-callback" name="callback_url" class="bp-input" placeholder="https://merchant.example.com/webhook">
+      </div>
+      <div class="bp-grid-2">
+        <div class="bp-field">
+          <label class="bp-label">Account Status</label>
+          <select id="bp-adm-edit-status" name="status" class="bp-input">
+            <option value="active">Active</option>
+            <option value="suspended">Suspended</option>
+            <option value="locked">Locked</option>
+          </select>
+        </div>
+        <div class="bp-field">
+          <label class="bp-label">Custom FX Markup %</label>
+          <input type="number" step="0.05" min="0.00" max="1.00" id="bp-adm-edit-markup" name="exchange_markup_percent" class="bp-input" value="0.00">
+          <small class="bp-subtle" style="font-size:11px;">Max 1.00% markup</small>
+        </div>
+      </div>
+      <div class="bp-field bp-mt-2">
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+          <input type="checkbox" id="bp-adm-edit-notifications" name="enable_login_notifications" value="1">
+          <span>Enable login security email notifications</span>
+        </label>
+      </div>
+      <div class="bp-row-between bp-mt-4">
+        <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal>Cancel</button>
+        <button type="submit" class="bp-btn bp-btn-primary">Save Merchant Details</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: Admin Reset Merchant Password -->
+<div id="bp-modal-admin-reset-pwd" class="bp-backdrop bp-hidden">
+  <div class="bp-modal" style="padding:22px;max-width:440px;">
+    <div class="bp-row-between bp-mb-3">
+      <div>
+        <h3 style="margin:0;font-size:18px;">Reset Merchant Password</h3>
+        <div class="bp-subtle" style="font-size:12px;">Merchant: <strong id="bp-adm-reset-pwd-name"></strong></div>
+      </div>
+      <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal aria-label="Close">
+        <?= Icons::svg('close', 17) ?>
+      </button>
+    </div>
+    <form id="bp-form-admin-reset-pwd">
+      <input type="hidden" id="bp-adm-reset-pwd-uid" name="user_id" value="">
+      <p class="bp-muted" style="font-size:12.5px;margin-bottom:14px;">
+        Leave blank to auto-generate a secure random 16-character password, or enter a custom new password (minimum 8 characters).
+      </p>
+      <div class="bp-field">
+        <div class="bp-row-between bp-mb-1">
+          <label class="bp-label" style="margin:0;">New Password</label>
+          <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" id="bp-adm-gen-pwd-btn" style="padding:2px 8px;font-size:11.5px;">
+            <?= Icons::svg('zap', 12) ?> <span>Generate Random</span>
+          </button>
+        </div>
+        <div style="position:relative;">
+          <input type="text" id="bp-adm-reset-new-password" name="new_password" class="bp-input bp-mono" placeholder="Auto-generate or enter custom password" style="padding-right:70px;">
+          <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" id="bp-adm-copy-pwd-btn" style="position:absolute;right:4px;top:4px;bottom:4px;padding:2px 8px;font-size:11.5px;" title="Copy to clipboard">
+            <?= Icons::svg('copy', 13) ?>
+          </button>
+        </div>
+      </div>
+      <div id="bp-adm-reset-pwd-result" class="bp-hidden bp-card-compact bp-mb-3" style="background:#090d16;border:1px solid #10b981;border-radius:8px;padding:10px 12px;">
+        <span class="bp-badge bp-badge-success bp-mb-1">Password Reset Successful</span>
+        <div class="bp-subtle" style="font-size:12px;">Copy this temporary password and deliver it to the merchant securely:</div>
+        <div class="bp-mono" id="bp-adm-reset-pwd-display" style="font-size:13.5px;color:#10b981;font-weight:700;word-break:break-all;margin-top:4px;"></div>
+      </div>
+      <div class="bp-row-between bp-mt-4">
+        <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-close-modal>Close</button>
+        <button type="submit" id="bp-adm-reset-pwd-submit" class="bp-btn bp-btn-primary">Confirm Password Reset</button>
+      </div>
     </form>
   </div>
 </div>

@@ -34,8 +34,23 @@ final class AuthController
             $stmt = $pdo->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
             $stmt->execute([$uid]);
             $user = $stmt->fetch();
-            if (!is_array($user) || !in_array(($user['status'] ?? ''), ['active', 'pending_deletion'], true)) {
-                unset($_SESSION['bp_user_id'], $_SESSION['bp_active_sub_id']);
+
+            $isImpersonated = !empty($_SESSION['bp_impersonator_admin_id']);
+            if ($isImpersonated) {
+                $impersonatorId = (int) $_SESSION['bp_impersonator_admin_id'];
+                $adminCheck = $pdo->prepare("SELECT id FROM users WHERE id = ? AND role = 'admin' AND status = 'active' LIMIT 1");
+                $adminCheck->execute([$impersonatorId]);
+                $admOk = $adminCheck->fetchColumn();
+                if (!$admOk) {
+                    unset($_SESSION['bp_user_id'], $_SESSION['bp_active_sub_id'], $_SESSION['bp_impersonator_admin_id']);
+                    AccountSecurity::clearUnlock();
+                    return null;
+                }
+            }
+
+            $allowedStatuses = $isImpersonated ? ['active', 'suspended', 'locked', 'pending_deletion'] : ['active', 'pending_deletion'];
+            if (!is_array($user) || !in_array(($user['status'] ?? ''), $allowedStatuses, true)) {
+                unset($_SESSION['bp_user_id'], $_SESSION['bp_active_sub_id'], $_SESSION['bp_impersonator_admin_id']);
                 AccountSecurity::clearUnlock();
                 return null;
             }
@@ -64,7 +79,7 @@ final class AuthController
                 $user = $stmt->fetch() ?: $user;
             }
             return $user;
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
             return null;
         }
     }

@@ -340,6 +340,20 @@ if ($route === 'logout' && $method === 'POST') {
     bp_redirect(bp_url('login'));
 }
 
+if ($route === 'admin/exit-impersonate') {
+    Security::startSession();
+    $adminId = (int) ($_SESSION['bp_impersonator_admin_id'] ?? 0);
+    if ($adminId > 0) {
+        $aStmt = Database::connection()->prepare("SELECT id FROM users WHERE id = ? AND role = 'admin' AND status = 'active' LIMIT 1");
+        $aStmt->execute([$adminId]);
+        if ($aStmt->fetchColumn()) {
+            $_SESSION['bp_user_id'] = $adminId;
+        }
+        unset($_SESSION['bp_impersonator_admin_id'], $_SESSION['bp_active_sub_id']);
+    }
+    bp_redirect(bp_url('dashboard'));
+}
+
 if ($route === 'security/unlock') {
     if ($user === null) {
         bp_redirect(bp_url('login'));
