@@ -26,7 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             'provider_monnify_test_api_key','provider_monnify_test_secret_key','provider_monnify_test_contract_code',
             'provider_monnify_source_account','provider_monnify_test_source_account',
             'provider_flutterwave_live_secret','provider_flutterwave_test_secret','provider_flutterwave_webhook_hash',
-            'provider_squad_live_secret','provider_squad_test_secret','provider_squad_webhook_hash',
+            
             'automated_payouts_enabled',
             'merchant_api_enabled',
             'payout_api_enabled',
@@ -173,8 +173,7 @@ $pricingDefaults = [
     'active_provider' => 'paystack',
     'provider_monnify_api_key' => '', 'provider_monnify_secret_key' => '', 'provider_monnify_contract_code' => '',
     'provider_monnify_source_account' => '', 'provider_flutterwave_live_secret' => '', 'provider_flutterwave_webhook_hash' => '',
-    'provider_squad_live_secret' => '', 'provider_squad_test_secret' => '', 'provider_squad_webhook_hash' => '',
-    'provider_grey_api_key' => '', 'provider_cleva_api_key' => '', 'provider_doja_api_key' => '', 'provider_smileid_api_key' => '',
+        'provider_dojah_api_key' => '', 'provider_dojah_app_id' => '',
     'local_markup_percent' => '0', 'local_markup_flat' => '0', 'local_markup_cap' => '0',
     'international_markup_percent' => '0', 'international_markup_flat' => '0', 'international_markup_cap' => '0',
     'admin_email' => (string)($user['email'] ?? ''),
@@ -269,7 +268,7 @@ include '../includes/dashboard-head.php';
                     <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
                     <input type="hidden" name="action" value="update_config">
                     <input type="hidden" name="key" value="active_provider">
-                    <?php $curProvider = getConfig('active_provider','paystack'); $opts=['paystack'=>'Paystack (default)','monnify'=>'Monnify (Moniepoint)','flutterwave'=>'Flutterwave','squad'=>'Squad (GTCO)']; ?>
+                    <?php $curProvider = getConfig('active_provider','paystack'); $opts=['paystack'=>'Paystack (default)','monnify'=>'Monnify (Moniepoint)','flutterwave'=>'Flutterwave']; ?>
                     <label class="text-sm font-semibold text-slate-700">Switch to:</label>
                     <select name="value" class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold">
                         <?php foreach($opts as $k=>$label): ?>
@@ -286,7 +285,7 @@ include '../includes/dashboard-head.php';
                         $keysOk = false;
                         if($pid==='paystack') $keysOk = (getConfig('paystack_secret_key','')!=='' || getConfig('provider_paystack_live_secret','')!=='');
                         elseif($pid==='monnify') $keysOk = (getConfig('provider_monnify_api_key','')!=='' || getConfig('provider_monnify_test_api_key','')!=='');
-                        else $keysOk = (getConfig('provider_flutterwave_live_secret','')!=='' || getConfig('provider_squad_live_secret','')!=='');
+                        else $keysOk = (getConfig('provider_flutterwave_live_secret','')!=='' || getConfig('provider_flutterwave_test_secret','')!=='');
                     ?>
                     <div class="rounded-2xl border p-4 <?php echo $curProvider===$pid ? 'border-'.$info['color'].'-200 bg-'.$info['color'].'-50/70' : 'border-slate-200 bg-slate-50'; ?>">
                         <div class="font-bold text-slate-900 flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full <?php echo $keysOk ? 'bg-emerald-500' : 'bg-amber-400'; ?>"></span> <?php echo $info['label']; ?> <?php echo $curProvider===$pid ? '<span class="px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px]">ACTIVE</span>' : ''; ?></div>
@@ -295,7 +294,7 @@ include '../includes/dashboard-head.php';
                     </div>
                     <?php endforeach; ?>
                 </div>
-                <div class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>Webhooks:</strong> Keep all 3 URLs pasted in each dashboard: <code><?php echo htmlspecialchars(BASE_URL,ENT_QUOTES,'UTF-8'); ?>webhooks/webhook-paystack.php</code> • <code>webhook-monnify.php</code> • <code>webhook-flutterwave.php</code> • <code>webhook-squad.php</code> (legacy <code>webhook-paystack.php</code> still works via symlink).</div>
+                <div class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>Webhooks:</strong> Keep all 3 URLs pasted in each dashboard: <code><?php echo htmlspecialchars(BASE_URL,ENT_QUOTES,'UTF-8'); ?>webhooks/webhook-paystack.php</code> • <code>webhook-monnify.php</code> • <code>webhook-flutterwave.php</code> (legacy <code>webhook-paystack.php</code> still works via symlink).</div>
             </div>
 
             <div class="mb-8 max-w-7xl rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm sm:p-8">
