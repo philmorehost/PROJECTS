@@ -21,6 +21,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             'paystack_test_secret_key',
             'paystack_public_key',
             'paystack_test_public_key',
+            'active_provider',
+            'provider_monnify_api_key','provider_monnify_secret_key','provider_monnify_contract_code',
+            'provider_monnify_test_api_key','provider_monnify_test_secret_key','provider_monnify_test_contract_code',
+            'provider_monnify_source_account','provider_monnify_test_source_account',
+            'provider_flutterwave_live_secret','provider_flutterwave_test_secret','provider_flutterwave_webhook_hash',
+            'provider_squad_live_secret',
             'automated_payouts_enabled',
             'merchant_api_enabled',
             'payout_api_enabled',
@@ -164,6 +170,9 @@ $pricingDefaults = [
     'aggregator_local_fee_cap' => '2000', 'aggregator_local_flat_waiver_below' => '2500',
     'aggregator_dva_fee_percent' => '1', 'aggregator_dva_fee_cap' => '300',
     'aggregator_international_fee_percent' => '3.9', 'aggregator_international_fee_flat' => '100',
+    'active_provider' => 'paystack',
+    'provider_monnify_api_key' => '', 'provider_monnify_secret_key' => '', 'provider_monnify_contract_code' => '',
+    'provider_monnify_source_account' => '', 'provider_flutterwave_live_secret' => '', 'provider_flutterwave_webhook_hash' => '',
     'local_markup_percent' => '0', 'local_markup_flat' => '0', 'local_markup_cap' => '0',
     'international_markup_percent' => '0', 'international_markup_flat' => '0', 'international_markup_cap' => '0',
     'admin_email' => (string)($user['email'] ?? ''),
@@ -185,7 +194,7 @@ $configGroups = [
 ];
 foreach ($config as $item) {
     $key = strtolower((string)$item['key']);
-    if (preg_match('/^paystack_|merchant_api|payout_api|allow_custom_api|force_merchant_security|gateway/', $key)) {
+    if (preg_match('/^paystack_|active_provider|provider_|merchant_api|payout_api|allow_custom_api|force_merchant_security|gateway/', $key)) {
         $group = 'Gateway & API Credentials';
     } elseif (preg_match('/payout|settlement|stamp_duty|manual_payout|min_payout|max_daily/', $key)) {
         $group = 'Payouts & Settlements';
@@ -223,7 +232,7 @@ include '../includes/dashboard-head.php';
                 <div>
                     <h1 class="text-2xl font-bold text-slate-900 mb-2">Platform Configuration</h1>
                     <p class="text-slate-500">A powerful key-value store to manage global platform settings</p>
-                    <p class="mt-3 max-w-3xl rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Pricing change:</strong> Paystack processing costs are now passed through separately; confirmed Paystack transaction fees are used where available. Maintain the <code>aggregator_*</code> rate settings against your current provider agreement, then set <code>local_markup_percent</code>, <code>local_markup_flat</code> (and optional <code>local_markup_cap</code>) to define PayHub's margin. International equivalents are <code>international_markup_percent</code>, <code>international_markup_flat</code>, and <code>international_markup_cap</code>. These markup defaults are zero; choose the business margin you want before advertising a profit rate. The old <code>transaction_fee_*</code> / <code>international_fee_*</code> keys are legacy totals and are no longer used for live settlement deductions.</p>
+                    <p class="mt-3 max-w-3xl rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Pricing change:</strong> Provider processing costs are now passed through separately; confirmed provider transaction fees (Paystack/Monnify/Flutterwave) are used where available. Maintain the <code>aggregator_*</code> rate settings against your current provider agreement, then set <code>local_markup_percent</code>, <code>local_markup_flat</code> (and optional <code>local_markup_cap</code>) to define PayHub's margin. International equivalents are <code>international_markup_percent</code>, <code>international_markup_flat</code>, and <code>international_markup_cap</code>. These markup defaults are zero; choose the business margin you want before advertising a profit rate. The old <code>transaction_fee_*</code> / <code>international_fee_*</code> keys are legacy totals and are no longer used for live settlement deductions.</p>
                 </div>
             </div>
 
@@ -244,7 +253,51 @@ include '../includes/dashboard-head.php';
                 </div>
             </div>
 
+
+            <!-- Active Provider Switch — Zero-Bug Aggregator -->
+            <div class="mb-8 rounded-3xl border border-indigo-200 bg-white p-6 shadow-sm sm:p-8">
+                <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
+                    <div>
+                        <h2 class="text-xl font-extrabold text-slate-900 flex items-center gap-2"><i data-lucide="layers" class="w-5 h-5 text-indigo-600"></i> Active Settlement Provider — Live Switch</h2>
+                        <p class="text-sm text-slate-500 mt-1">Choose which CBN-licensed PSSP settles new Naira checkouts. Old pending transactions still verify via their original provider. Switch is instant — no deploy.</p>
+                    </div>
+                    <span class="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold <?php $ap=getConfig('active_provider','paystack'); echo $ap==='paystack' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : ($ap==='monnify' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' : 'bg-amber-50 text-amber-700 border border-amber-200'); ?>">Active: <?php echo htmlspecialchars(ucfirst(getConfig('active_provider','paystack')),ENT_QUOTES,'UTF-8'); ?> • <a href="#provider-credentials" class="underline">Manage keys</a></span>
+                </div>
+                <form method="POST" class="flex flex-wrap items-center gap-3">
+                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                    <input type="hidden" name="action" value="update_config">
+                    <input type="hidden" name="key" value="active_provider">
+                    <?php $curProvider = getConfig('active_provider','paystack'); $opts=['paystack'=>'Paystack (default)','monnify'=>'Monnify (Moniepoint)','flutterwave'=>'Flutterwave','squad'=>'Squad (GTCO)']; ?>
+                    <label class="text-sm font-semibold text-slate-700">Switch to:</label>
+                    <select name="value" class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold">
+                        <?php foreach($opts as $k=>$label): ?>
+                            <option value="<?php echo $k; ?>" <?php echo $curProvider===$k ? 'selected' : ''; ?>><?php echo $label; ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <button type="submit" class="rounded-xl bg-indigo-600 px-6 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 shadow-sm">Switch Provider</button>
+                    <span class="text-xs text-slate-500">New checkouts only. Webhooks for all 3 stay live.</span>
+                </form>
+                <div class="mt-6 grid md:grid-cols-3 gap-3 text-xs">
+                    <?php
+                    $providers = ['paystack'=>['label'=>'Paystack','desc'=>'Cards + DVA via Paystack (CBN PSSP, PCI L1)','color'=>'emerald'], 'monnify'=>['label'=>'Monnify','desc'=>'DVA king — Wema/Sterling/Moniepoint via Monnify','color'=>'indigo'], 'flutterwave'=>['label'=>'Flutterwave/Squad','desc'=>'Intl cards + bank rail — GTCO backed','color'=>'amber']];
+                    foreach($providers as $pid=>$info):
+                        $keysOk = false;
+                        if($pid==='paystack') $keysOk = (getConfig('paystack_secret_key','')!=='' || getConfig('provider_paystack_live_secret','')!=='');
+                        elseif($pid==='monnify') $keysOk = (getConfig('provider_monnify_api_key','')!=='' || getConfig('provider_monnify_test_api_key','')!=='');
+                        else $keysOk = (getConfig('provider_flutterwave_live_secret','')!=='' || getConfig('provider_squad_live_secret','')!=='');
+                    ?>
+                    <div class="rounded-2xl border p-4 <?php echo $curProvider===$pid ? 'border-'.$info['color'].'-200 bg-'.$info['color'].'-50/70' : 'border-slate-200 bg-slate-50'; ?>">
+                        <div class="font-bold text-slate-900 flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full <?php echo $keysOk ? 'bg-emerald-500' : 'bg-amber-400'; ?>"></span> <?php echo $info['label']; ?> <?php echo $curProvider===$pid ? '<span class="px-2 py-0.5 rounded-full bg-slate-900 text-white text-[10px]">ACTIVE</span>' : ''; ?></div>
+                        <p class="mt-1 text-slate-600 leading-relaxed"><?php echo $info['desc']; ?></p>
+                        <p class="mt-2 text-[11px] <?php echo $keysOk ? 'text-emerald-700' : 'text-amber-700'; ?>"><?php echo $keysOk ? 'Keys configured' : 'Keys not set — add in Gateway Credentials below'; ?></p>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+                <div class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>Webhooks:</strong> Keep all 3 URLs pasted in each dashboard: <code><?php echo htmlspecialchars(BASE_URL,ENT_QUOTES,'UTF-8'); ?>webhooks/webhook-paystack.php</code> • <code>webhook-monnify.php</code> • <code>webhook-flutterwave.php</code> (legacy <code>webhook-paystack.php</code> still works via symlink).</div>
+            </div>
+
             <div class="mb-8 max-w-7xl rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm sm:p-8">
+
                 <div class="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
                     <div class="max-w-xl">
                         <div class="flex items-center gap-3"><span class="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700"><i data-lucide="message-circle" class="h-5 w-5"></i></span><div><h2 class="font-extrabold text-slate-900">Public support WhatsApp</h2><p class="text-xs text-slate-500">Destination for enquiries submitted from the public support page.</p></div></div>

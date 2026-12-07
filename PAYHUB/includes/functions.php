@@ -29,6 +29,7 @@ require_once __DIR__ . "/webhook-initial.php";
 require_once __DIR__ . "/debug-log.php";
 // Multi-provider aggregator — Phase 0-1 (shim, no breakage)
 if (file_exists(__DIR__ . "/providers/ProviderRouter.php")) require_once __DIR__ . "/providers/ProviderRouter.php";
+if (file_exists(__DIR__ . "/settlement-cron.php")) require_once __DIR__ . "/settlement-cron.php";
 
 if (session_status() === PHP_SESSION_NONE) {
     ini_set('session.use_strict_mode', '1');
