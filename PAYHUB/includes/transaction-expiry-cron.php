@@ -55,7 +55,7 @@ if ($hasMysqlLock) {
 
 $stmt = $db->prepare(
     "SELECT * FROM transactions
-      WHERE status = 'pending' AND created_at < DATE_SUB(NOW(), INTERVAL $grace_minutes MINUTE)
+      WHERE status = 'pending' AND status != 'pending_review' AND created_at < DATE_SUB(NOW(), INTERVAL $grace_minutes MINUTE)
       ORDER BY id ASC LIMIT $batch"
 );
 $stmt->execute();
@@ -224,7 +224,7 @@ foreach ($rows as $tx) {
         : "No verified payment after $grace_minutes minutes (gateway status '" . ($status ?: 'unknown') . "'" . ($gatewayMessage !== '' ? '; ' . substr($gatewayMessage, 0, 180) : '') . '). Marked failed by the {$grace_minutes}m expiry policy.';
     try {
         $expireStmt = $db->prepare("UPDATE transactions SET status = 'failed', failure_reason = 'expired'
-            WHERE id = ? AND status = 'pending' AND created_at < DATE_SUB(NOW(), INTERVAL $grace_minutes MINUTE)");
+            WHERE id = ? AND status = 'pending' AND status != 'pending_review' AND created_at < DATE_SUB(NOW(), INTERVAL $grace_minutes MINUTE)");
         $expireStmt->execute([$tx['id']]);
         if ($expireStmt->rowCount() === 1) {
             log_transaction_event($tx['id'], 'expired', $expiryDetail);
@@ -238,7 +238,7 @@ foreach ($rows as $tx) {
     }
 }
 
-$remaining = (int)$db->query("SELECT COUNT(*) FROM transactions WHERE status = 'pending' AND created_at < DATE_SUB(NOW(), INTERVAL $grace_minutes MINUTE)")->fetchColumn();
+$remaining = (int)$db->query("SELECT COUNT(*) FROM transactions WHERE status = 'pending' AND status != 'pending_review' AND created_at < DATE_SUB(NOW(), INTERVAL $grace_minutes MINUTE)")->fetchColumn();
 $summary = "Expiry reconciliation: checked=" . count($rows) . " fulfilled=$fulfilled expired=$expired amount_mismatch=$mismatched gateway_open=$gateway_open unreachable=$unreachable errors=$errors remaining=$remaining (grace {$grace_minutes}m)";
 if (!$adminTriggered) echo $summary . "\n";
 error_log('[PayHub] ' . $summary);

@@ -2,12 +2,13 @@
 require_once __DIR__ . '/PaystackProvider.php';
 require_once __DIR__ . '/MonnifyProvider.php';
 require_once __DIR__ . '/FlutterwaveProvider.php';
+require_once __DIR__ . '/SquadProvider.php';
 class ProviderFactory {
     public static function make(string $id): ProviderInterface {
         switch(strtolower($id)) {
             case 'monnify': return new MonnifyProvider();
             case 'flutterwave': case 'flw': return new FlutterwaveProvider();
-            case 'squad': return new FlutterwaveProvider();
+            case 'squad': return new SquadProvider();
             case 'paystack': default: return new PaystackProvider();
         }
     }
@@ -23,5 +24,5 @@ class ProviderFactory {
         if ($id===''||$id===null) $id='paystack';
         return self::make($id);
     }
-    public static function all(): array { return [new PaystackProvider(), new MonnifyProvider(), new FlutterwaveProvider()]; }
+    public static function all(): array { return [new PaystackProvider(), new MonnifyProvider(), new FlutterwaveProvider(), new SquadProvider()]; }
 }
