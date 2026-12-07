@@ -228,9 +228,14 @@ final class KycService
             return ['ok' => false, 'error' => 'Verify your PIN and security code to submit identity documents.', 'security_required' => true];
         }
         Security::startSession();
+        $targetUid = (!empty($input['for_master']) && !empty($user['parent_user_id']))
+            ? (int) $user['parent_user_id']
+            : (int) $user['id'];
         $nonce = $input['camera_nonce'] ?? null;
+        $sessionCameraUid = (int) ($_SESSION['bp_camera_uid'] ?? 0);
+        $validCameraUid = ($sessionCameraUid === (int) $user['id'] || $sessionCameraUid === $targetUid);
         if (!is_string($nonce) || !is_string($_SESSION['bp_camera_nonce'] ?? null)
-            || (int) ($_SESSION['bp_camera_uid'] ?? 0) !== (int) $user['id']
+            || !$validCameraUid
             || !hash_equals($_SESSION['bp_camera_nonce'], $nonce)
             || time() - (int) ($_SESSION['bp_camera_at'] ?? 0) > 900) {
             return ['ok' => false, 'error' => 'Camera session expired. Reload this page and capture a fresh selfie.'];
@@ -282,7 +287,7 @@ final class KycService
             return ['ok' => false, 'error' => 'Upload a valid ID (JPG/PNG/PDF, max 5 MB) and capture a clear camera selfie (JPG/PNG, max 5 MB). Business accounts also need a registration certificate.'];
         }
 
-        $uid = (int) $user['id'];
+        $uid = $targetUid;
         $pdo = Database::connection();
         $stored = [];
         $old = null;

@@ -584,6 +584,7 @@ if ($route === 'dashboard') {
     }
     $includeCountries = (($_GET['tab'] ?? '') === 'admin_countries');
     $initialState = (new DashboardManager())->buildState($user, $includeCountries);
+    $cameraNonce = (($user['role'] ?? '') === 'merchant') ? KycService::cameraNonce((int) (!empty($user['parent_user_id']) ? $user['parent_user_id'] : $user['id'])) : '';
     require __DIR__ . '/resources/views/dashboard.php';
     bp_halt();
 }

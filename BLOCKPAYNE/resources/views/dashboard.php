@@ -2617,7 +2617,7 @@ print(res["checkout_url"])</code></pre>
 
 <!-- MODAL: Sub-Account KYC/KYB Options -->
 <div id="bp-modal-company-kyc" class="bp-backdrop bp-hidden">
-  <div class="bp-modal" style="padding:24px;max-width:540px;">
+  <div class="bp-modal" style="padding:24px;max-width:580px;max-height:90vh;overflow-y:auto;">
     <div class="bp-row-between bp-mb-3">
       <div style="display:flex;align-items:center;gap:10px;">
         <span style="display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:8px;background:rgba(59,130,246,0.12);color:#3b82f6;">
@@ -2630,38 +2630,138 @@ print(res["checkout_url"])</code></pre>
       </button>
     </div>
     
-    <p class="bp-muted" style="font-size:13px;margin:0 0 18px;line-height:1.5;">
-      Verify <strong id="bp-kyc-modal-company-name" style="color:var(--bp-text);">Sub-Account</strong> to unlock payment links, invoices, API gateway credentials, and dashboard management.
+    <p class="bp-muted" style="font-size:13px;margin:0 0 16px;line-height:1.5;">
+      Verify <strong id="bp-kyc-modal-company-name" style="color:var(--bp-text);">Sub-Account</strong> to unlock payment links, invoices, API gateway credentials, and live operations.
     </p>
 
-    <!-- Option 1: Fast-track with Primary Master KYC -->
-    <div id="bp-kyc-master-option" class="bp-card-compact bp-mb-3" style="border:1.5px solid rgba(16,185,129,0.35);background:rgba(16,185,129,0.04);padding:16px;border-radius:10px;">
-      <div style="display:flex;align-items:flex-start;gap:12px;">
-        <div style="width:28px;height:28px;border-radius:50%;background:rgba(16,185,129,0.15);display:flex;align-items:center;justify-content:center;color:#10b981;flex-shrink:0;margin-top:2px;">
-          <?= Icons::svg('check', 16) ?>
+    <!-- State A: Primary Master KYC is APPROVED -->
+    <div id="bp-kyc-master-approved-section" class="bp-hidden">
+      <!-- Option A1: Fast-track with Primary Master KYC -->
+      <div class="bp-card-compact bp-mb-3" style="border:1.5px solid rgba(16,185,129,0.35);background:rgba(16,185,129,0.04);padding:16px;border-radius:10px;">
+        <div style="display:flex;align-items:flex-start;gap:12px;">
+          <div style="width:28px;height:28px;border-radius:50%;background:rgba(16,185,129,0.15);display:flex;align-items:center;justify-content:center;color:#10b981;flex-shrink:0;margin-top:2px;">
+            <?= Icons::svg('check', 16) ?>
+          </div>
+          <div style="flex:1;">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;flex-wrap:wrap;">
+              <span style="font-weight:600;font-size:14px;color:var(--bp-text);">Fast-Track with Primary Master Account KYC</span>
+              <span class="bp-badge bp-badge-success" style="font-size:10px;padding:1px 6px;">Master Approved</span>
+            </div>
+            <div class="bp-subtle" style="font-size:12px;line-height:1.45;margin-bottom:12px;">
+              Use your approved Primary Master KYC / KYB identity credentials. Sub-company verification will be approved <strong>instantly</strong> without manual compliance queue delays.
+            </div>
+            <button type="button" id="bp-btn-verify-master" class="bp-btn bp-btn-primary bp-btn-sm" onclick="BP.submitCompanyKycChoice('primary')">
+              <?= Icons::svg('shield', 13) ?><span>Verify Instantly with Master KYC</span>
+            </button>
+          </div>
         </div>
-        <div style="flex:1;">
-          <div style="font-weight:600;font-size:14px;color:var(--bp-text);margin-bottom:3px;">
-            Fast-Track with Primary Master Account KYC
+      </div>
+    </div>
+
+    <!-- State B: Primary Master KYC is NOT YET APPROVED -->
+    <div id="bp-kyc-master-unapproved-section" class="bp-hidden">
+      <div class="bp-card-compact bp-mb-3" style="border:1.5px solid rgba(245,158,11,0.35);background:rgba(245,158,11,0.04);padding:16px;border-radius:10px;">
+        <div style="display:flex;align-items:flex-start;gap:12px;">
+          <div style="width:28px;height:28px;border-radius:50%;background:rgba(245,158,11,0.15);display:flex;align-items:center;justify-content:center;color:#f59e0b;flex-shrink:0;margin-top:2px;">
+            <?= Icons::svg('info', 16) ?>
           </div>
-          <div class="bp-subtle" style="font-size:12px;line-height:1.45;margin-bottom:12px;">
-            Use your approved Primary Master KYC / KYB identity credentials. Sub-company verification will be approved <strong>instantly</strong> without manual compliance queue delays.
+          <div style="flex:1;">
+            <div style="font-weight:600;font-size:14px;color:var(--bp-text);margin-bottom:3px;">
+              Complete Primary Master Account KYC / KYB
+            </div>
+            <div class="bp-subtle" style="font-size:12px;line-height:1.45;margin-bottom:12px;">
+              Your Primary Master Account has not completed KYC/KYB approval yet. You can complete your master account verification directly in this view, or open your master compliance onboarding page. Once verified, all current and future sub-accounts can be instantly approved.
+            </div>
+            <div class="bp-flex-gap" style="gap:8px;flex-wrap:wrap;">
+              <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" onclick="BP.toggleMasterKycInlineForm()">
+                <?= Icons::svg('shield', 13) ?><span>Complete Master KYC in this view</span>
+              </button>
+              <a href="<?= bp_e(bp_url('dashboard?switch_company=0&goto=onboarding')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm" onclick="BP.goToMasterOnboarding(); return false;">
+                <span>Open Master Onboarding</span>
+              </a>
+            </div>
           </div>
-          <button type="button" id="bp-btn-verify-master" class="bp-btn bp-btn-primary bp-btn-sm" onclick="BP.submitCompanyKycChoice('primary')">
-            <?= Icons::svg('shield', 13) ?><span>Verify Instantly with Master KYC</span>
+        </div>
+      </div>
+
+      <!-- INLINE Master KYC Form (revealed when 'Complete Master KYC in this view' is toggled) -->
+      <div id="bp-master-kyc-inline-wrap" class="bp-card bp-mb-3 bp-hidden" style="background:var(--bp-card,#0f172a);border:1px solid var(--bp-border);border-radius:10px;padding:16px;">
+        <div class="bp-row-between bp-mb-3">
+          <strong style="font-size:13.5px;color:var(--bp-text);">Submit Primary Master Account Verification</strong>
+          <button type="button" class="bp-btn bp-btn-ghost bp-btn-xs" onclick="BP.toggleMasterKycInlineForm()">Hide</button>
+        </div>
+        <form id="bp-modal-master-kyc-form" onsubmit="event.preventDefault(); BP.submitModalMasterKyc(this);">
+          <input type="hidden" name="_token" value="<?= bp_e(Security::csrfToken()) ?>">
+          <input type="hidden" name="camera_nonce" id="bp-modal-camera-nonce" value="<?= bp_e($cameraNonce ?? '') ?>">
+          <input type="hidden" name="for_master" value="1">
+          <div class="bp-grid-2 bp-mb-2">
+            <div class="bp-field">
+              <label class="bp-label" style="font-size:11px;">Account Type</label>
+              <select name="entity_type" id="bp-modal-kyc-entity" class="bp-select bp-select-sm" onchange="BP.syncModalKycEntity(this)">
+                <option value="individual">Individual (KYC)</option>
+                <option value="business">Registered Business (KYB)</option>
+              </select>
+            </div>
+            <div class="bp-field">
+              <label class="bp-label" style="font-size:11px;">Full Legal Name</label>
+              <input type="text" name="legal_name" class="bp-input bp-input-sm" required maxlength="160" placeholder="Full Legal Name">
+            </div>
+          </div>
+          <div id="bp-modal-kyc-business-fields" class="bp-hidden bp-mb-2">
+            <div class="bp-field bp-mb-2">
+              <label class="bp-label" style="font-size:11px;">Business Registration Number</label>
+              <input type="text" name="registration_number" class="bp-input bp-input-sm" maxlength="100" placeholder="RC-123456">
+            </div>
+            <div class="bp-field bp-mb-2">
+              <label class="bp-label" style="font-size:11px;">Registration Certificate (Max 5MB: JPG, PNG, PDF)</label>
+              <input type="file" name="business_document" class="bp-input bp-input-sm" accept="image/jpeg,image/png,application/pdf">
+            </div>
+          </div>
+          <div class="bp-grid-2 bp-mb-2">
+            <div class="bp-field">
+              <label class="bp-label" style="font-size:11px;">Government ID Type</label>
+              <select name="document_type" class="bp-select bp-select-sm">
+                <option value="drivers_license">Driver's License</option>
+                <option value="passport">International Passport</option>
+                <option value="government_id">National / Government ID</option>
+              </select>
+            </div>
+            <div class="bp-field">
+              <label class="bp-label" style="font-size:11px;">Upload Government ID (Max 5MB)</label>
+              <input type="file" name="identity_document" class="bp-input bp-input-sm" accept="image/jpeg,image/png,application/pdf" required>
+            </div>
+          </div>
+          <div class="bp-field bp-mb-2">
+            <label class="bp-label" style="font-size:11px;">Camera Selfie Snapshot</label>
+            <div class="bp-flex-gap" style="gap:8px;margin-bottom:6px;">
+              <button type="button" id="bp-modal-cam-toggle" class="bp-btn bp-btn-secondary bp-btn-sm" onclick="BP.toggleModalCamera()">
+                Turn On Camera
+              </button>
+              <button type="button" id="bp-modal-cam-snap" class="bp-btn bp-btn-primary bp-btn-sm" disabled onclick="BP.takeModalSelfieSnapshot()">
+                Take Snapshot
+              </button>
+            </div>
+            <video id="bp-modal-cam-video" autoplay muted playsinline class="bp-hidden" style="width:100%;max-width:240px;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:#000;"></video>
+            <div id="bp-modal-cam-preview-wrap" class="bp-hidden bp-mt-2" style="display:flex;align-items:center;gap:10px;">
+              <img id="bp-modal-cam-preview" style="width:60px;height:60px;border-radius:50%;object-fit:cover;border:2px solid #10b981;">
+              <span class="bp-subtle" style="font-size:11.5px;color:#10b981;">✓ Live selfie captured</span>
+            </div>
+            <div id="bp-modal-cam-status" class="bp-subtle" style="font-size:11px;margin-top:4px;">Camera access requires HTTPS and device permission.</div>
+          </div>
+          <div class="bp-field bp-mb-3">
+            <label style="display:flex;align-items:flex-start;gap:8px;font-size:11.5px;">
+              <input type="checkbox" name="identity_consent" value="1" required>
+              <span>I consent to identity review and automated antivirus scanning for Primary Master KYC verification.</span>
+            </label>
+          </div>
+          <button type="submit" id="bp-btn-modal-submit-master-kyc" class="bp-btn bp-btn-primary bp-btn-block">
+            <span>Submit Master Account Identity for Review</span>
           </button>
-        </div>
+        </form>
       </div>
     </div>
 
-    <!-- If Primary Master is not approved yet -->
-    <div id="bp-kyc-master-unavailable" class="bp-card-compact bp-mb-3 bp-hidden" style="border:1px dashed var(--bp-border);background:rgba(255,255,255,0.02);padding:14px;border-radius:10px;">
-      <div class="bp-subtle" style="font-size:12px;line-height:1.45;">
-        ⚠️ Your Primary Master Account has not completed KYC/KYB approval yet. You can complete verification directly by uploading documents for this sub-account below.
-      </div>
-    </div>
-
-    <!-- Option 2: Upload Separate Company Documents -->
+    <!-- Option: Switch to start a fresh KYC/KYB for the new company -->
     <div class="bp-card-compact" style="border:1px solid var(--bp-border);background:var(--bp-card, #0f172a);padding:16px;border-radius:10px;">
       <div style="display:flex;align-items:flex-start;gap:12px;">
         <div style="width:28px;height:28px;border-radius:50%;background:rgba(59,130,246,0.12);display:flex;align-items:center;justify-content:center;color:#3b82f6;flex-shrink:0;margin-top:2px;">
@@ -2669,13 +2769,13 @@ print(res["checkout_url"])</code></pre>
         </div>
         <div style="flex:1;">
           <div style="font-weight:600;font-size:14px;color:var(--bp-text);margin-bottom:3px;">
-            Upload Separate Documents
+            Switch to start a fresh KYC/KYB for the new company
           </div>
           <div class="bp-subtle" style="font-size:12px;line-height:1.45;margin-bottom:12px;">
             Switch into this sub-company to submit dedicated legal entity documents, registration certificates, or director IDs for review.
           </div>
           <button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" onclick="BP.submitCompanyKycChoice('separate')">
-            <span>Switch &amp; Submit Separate Documents</span>
+            <span>Switch to start a fresh KYC/KYB for the new company</span>
           </button>
         </div>
       </div>
