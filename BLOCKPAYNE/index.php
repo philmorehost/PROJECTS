@@ -178,6 +178,40 @@ if ($route === 'referral/ad.js') {
     bp_halt();
 }
 
+// XML Sitemap for Search Engines & AI Crawlers (`/sitemap.xml`)
+if ($route === 'sitemap.xml' || $route === 'sitemap') {
+    header('Content-Type: application/xml; charset=UTF-8');
+    echo \App\Services\AiVisibilityService::generateSitemapXml();
+    bp_halt();
+}
+
+// Robots & AI Indexing Directives (`/robots.txt`)
+if ($route === 'robots.txt') {
+    header('Content-Type: text/plain; charset=UTF-8');
+    echo \App\Services\AiVisibilityService::generateRobotsTxt();
+    bp_halt();
+}
+
+// LLM & Generative Search Manifests (`/llms.txt` & `/llms-full.txt`)
+if ($route === 'llms.txt') {
+    header('Content-Type: text/plain; charset=UTF-8');
+    echo \App\Services\AiVisibilityService::generateLlmsTxt();
+    bp_halt();
+}
+if ($route === 'llms-full.txt') {
+    header('Content-Type: text/plain; charset=UTF-8');
+    echo \App\Services\AiVisibilityService::generateLlmsFullTxt();
+    bp_halt();
+}
+
+// Machine-Readable AI JSON Manifest for Agents (`/ai.json`)
+if ($route === 'ai.json' || $route === '.well-known/ai-plugin.json') {
+    header('Content-Type: application/json; charset=UTF-8');
+    header('Access-Control-Allow-Origin: *');
+    echo \App\Services\AiVisibilityService::generateAiJson();
+    bp_halt();
+}
+
 // Merchant & Developer Multi-Language API Documentation (`/api-docs`)
 if ($route === 'api-docs') {
     require __DIR__ . '/resources/views/api-docs.php';

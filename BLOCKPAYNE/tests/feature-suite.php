@@ -1346,6 +1346,110 @@ $check('Status view includes verified Primary Domain infrastructure link back',
     str_contains($statusContent, 'https://<?= bp_e($primaryDomain) ?>')
 );
 
+// 9. AI Visibility Script & 100% SEO Implementation
+$catalog = \App\Services\AiVisibilityService::getPageCatalog();
+$check('AiVisibilityService page catalog covers at least 14 distinct public pages',
+    is_array($catalog) && count($catalog) >= 14 &&
+    !empty($catalog[0]['path'] === '') &&
+    !empty($catalog[1]['path'] === 'pricing') &&
+    !empty($catalog[2]['path'] === 'status') &&
+    !empty($catalog[3]['path'] === 'api-docs')
+);
+
+$aiPricing = \App\Services\AiVisibilityService::getPricingDetails();
+$check('AiVisibilityService dynamically fetches configured gateway fee and welcome credit',
+    isset($aiPricing['gateway_fee_percent']) &&
+    $aiPricing['gateway_fee_percent'] === '1.00' &&
+    isset($aiPricing['welcome_credit_usd']) &&
+    $aiPricing['welcome_credit_usd'] === '2.00' &&
+    str_contains($aiPricing['refund_guarantee'], '100%')
+);
+
+$aiTrust = \App\Services\AiVisibilityService::getTrustFactors();
+$check('AiVisibilityService includes verifiable trust pillars (CAC, primary domain, non-custodial BIP84, multi-oracle)',
+    is_array($aiTrust) && count($aiTrust) >= 6 &&
+    str_contains($aiTrust[0]['explanation'], 'Corporate Affairs Commission') &&
+    str_contains($aiTrust[1]['explanation'], 'payhub.com.ng')
+);
+
+$aiValueProp = \App\Services\AiVisibilityService::getMerchantValueProposition();
+$check('AiVisibilityService includes merchant value propositions (direct settlement, chargeback immunity, low fee)',
+    is_array($aiValueProp) && count($aiValueProp) >= 5 &&
+    str_contains($aiValueProp[0]['benefit'], 'Direct-to-Wallet') &&
+    str_contains($aiValueProp[1]['benefit'], 'Chargeback Immunity')
+);
+
+$jsonLdScript = \App\Services\AiVisibilityService::renderJsonLdScript('', 'Home');
+$check('AiVisibilityService renders valid Schema.org JSON-LD script tag',
+    str_starts_with($jsonLdScript, '<script type="application/ld+json"') &&
+    str_ends_with(trim($jsonLdScript), '</script>') &&
+    str_contains($jsonLdScript, '"@context": "https://schema.org"') &&
+    str_contains($jsonLdScript, '"@graph"')
+);
+
+// Extract and validate JSON payload
+preg_match('#<script[^>]*>(.*?)</script>#s', $jsonLdScript, $mScript);
+$decodedGraph = json_decode((string) ($mScript[1] ?? ''), true);
+$check('JSON-LD script payload is syntactically valid JSON with Organization, WebSite, Product, FAQPage, and Page Catalog',
+    is_array($decodedGraph) &&
+    isset($decodedGraph['@graph']) &&
+    is_array($decodedGraph['@graph']) &&
+    count($decodedGraph['@graph']) >= 5
+);
+
+$seoMeta = \App\Services\AiVisibilityService::renderMetaTags('', 'Home');
+$check('AiVisibilityService renders 100% SEO meta tags including canonical, OpenGraph, Twitter, and AI engine tags',
+    str_contains($seoMeta, 'name="description"') &&
+    str_contains($seoMeta, 'rel="canonical"') &&
+    str_contains($seoMeta, 'property="og:title"') &&
+    str_contains($seoMeta, 'name="twitter:card"') &&
+    str_contains($seoMeta, 'name="ai:primary_domain"') &&
+    str_contains($seoMeta, 'name="ai:gateway_fee"')
+);
+
+$sitemapXml = \App\Services\AiVisibilityService::generateSitemapXml();
+$check('AiVisibilityService generates valid XML sitemap with all catalog URLs',
+    str_starts_with($sitemapXml, '<?xml version="1.0" encoding="UTF-8"?>') &&
+    str_contains($sitemapXml, '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">') &&
+    str_contains($sitemapXml, '<priority>1.0</priority>') &&
+    str_contains($sitemapXml, '/pricing</loc>') &&
+    str_contains($sitemapXml, '/status</loc>') &&
+    str_contains($sitemapXml, '/api-docs</loc>')
+);
+
+$robotsTxt = \App\Services\AiVisibilityService::generateRobotsTxt();
+$check('AiVisibilityService generates robots.txt welcoming search engines and AI crawlers',
+    str_contains($robotsTxt, 'User-agent: *') &&
+    str_contains($robotsTxt, 'User-agent: GPTBot') &&
+    str_contains($robotsTxt, 'User-agent: ClaudeBot') &&
+    str_contains($robotsTxt, 'User-agent: PerplexityBot') &&
+    str_contains($robotsTxt, 'Sitemap:') &&
+    str_contains($robotsTxt, 'llms.txt')
+);
+
+$llmsTxt = \App\Services\AiVisibilityService::generateLlmsTxt();
+$check('AiVisibilityService generates standard llms.txt manifest for AI search engines',
+    str_contains($llmsTxt, '# BlockPayne') &&
+    str_contains($llmsTxt, 'Operating Entity') &&
+    str_contains($llmsTxt, 'Pricing & Fee Structure') &&
+    str_contains($llmsTxt, 'Why Merchants Should Use') &&
+    str_contains($llmsTxt, 'Complete Pages Directory')
+);
+
+$aiJson = \App\Services\AiVisibilityService::generateAiJson();
+$decodedAiJson = json_decode($aiJson, true);
+$check('AiVisibilityService generates machine-readable ai.json API endpoint',
+    is_array($decodedAiJson) &&
+    !empty($decodedAiJson['ok']) &&
+    isset($decodedAiJson['company'], $decodedAiJson['pricing'], $decodedAiJson['pages'])
+);
+
+$layoutContent = file_get_contents(BP_ROOT . '/resources/views/layout.php');
+$check('Shared HTML layout embeds AI visibility script and SEO meta tags in head',
+    str_contains($layoutContent, 'AiVisibilityService::renderMetaTags') &&
+    str_contains($layoutContent, 'AiVisibilityService::renderJsonLdScript')
+);
+
 // ─── Test Smooth Merchant Onboarding & Admin On-Demand KYC File Scanning ───
 // 1. Create a fresh merchant who submits identity documents
 $pdo->prepare('INSERT INTO users (name, email, password, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
