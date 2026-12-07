@@ -21,7 +21,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !verify_csrf_token($_POST['csrf_tok
     exit('Invalid request');
 }
 
-$_SESSION['admin_reporting_mode'] = (($_POST['mode'] ?? 'live') === 'test') ? 'test' : 'live';
+$_m = (string)($_POST['mode'] ?? 'live');
+$_SESSION['admin_reporting_mode'] = in_array($_m, ['live','test','all'], true) ? $_m : 'all';
 
 /*
  * Return to the page the switch was made from. Only ever a local path: no scheme, no
