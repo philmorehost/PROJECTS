@@ -149,6 +149,62 @@ $h = fn($s)=>htmlspecialchars((string)$s,ENT_QUOTES,'UTF-8');
 
 
 
+<!-- Why use both — PayHub + BlockPayne advantage -->
+<section id="why-us" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-6">
+  <div class="glass rounded-[28px] p-7 sm:p-8">
+    <div class="text-center max-w-3xl mx-auto">
+      <div class="inline-flex glass-pill px-4 py-2 rounded-full text-xs font-black tracking-widest text-indigo-600">ONE OPERATOR — TWO RAILS</div>
+      <h3 class="mt-3 text-3xl sm:text-4xl font-black tracking-tight">Why smart merchants plug <span class="text-indigo-600">both</span></h3>
+      <p class="mt-3 text-sm text-slate-600">Cover every customer: Naira via card, transfer, USSD & dedicated virtual account on PayHub (Paystack CBN-licensed) or crypto BTC/ETH/USDT straight to your wallet on BlockPayne (0.5% direct / 0.6% via your NowPayments account — BlockPayne holds zero). Same support, same onboarding, double your market.</p>
+    </div>
+    <div class="mt-8 grid lg:grid-cols-2 gap-6">
+      <div class="rounded-[24px] bg-white border border-indigo-100 p-6 shadow-sm">
+        <div class="flex items-center gap-3"><div class="w-11 h-11 rounded-2xl bg-indigo-600 text-white flex items-center justify-center"><i data-lucide="wallet-cards" class="w-5 h-5"></i></div><div><div class="font-black text-lg leading-none">PayHub — Naira</div><div class="text-xs font-bold tracking-widest text-indigo-600">FIAT • PAYSTACK POWERED • T+1</div></div></div>
+        <p class="mt-4 text-sm font-bold text-slate-900">Everything to get paid in Naira — fast.</p>
+        <ul class="mt-4 space-y-3 text-sm text-slate-600">
+          <li class="flex gap-3"><i data-lucide="landmark" class="w-5 h-5 text-indigo-600 shrink-0 mt-0.5"></i><span><strong class="text-slate-900">Dedicated virtual bank accounts (DVA):</strong> Unique Naira account per order via Paystack — transfers reconcile automatically. Perfect for marketplaces & high-volume.</span></li>
+          <li class="flex gap-3"><i data-lucide="maximize-2" class="w-5 h-5 text-indigo-600 shrink-0 mt-0.5"></i><span><strong class="text-slate-900">Inline checkout:</strong> Paystack card/transfer/USSD/QR without leaving your site — plus hosted invoices & payment links for WhatsApp.</span></li>
+          <li class="flex gap-3"><i data-lucide="zap" class="w-5 h-5 text-indigo-600 shrink-0 mt-0.5"></i><span><strong class="text-slate-900">90-second onboarding:</strong> KYC once, CAC/RC/hotline/address show live from PAYHUB Admin. No license pretense — we disclose Paystack is licensed.</span></li>
+          <li class="flex gap-3"><i data-lucide="headset" class="w-5 h-5 text-indigo-600 shrink-0 mt-0.5"></i><span><strong class="text-slate-900">Fast support:</strong> Lagos team answers tickets & WhatsApp. Real help on payouts/disputes.</span></li>
+          <li class="flex gap-3"><i data-lucide="receipt" class="w-5 h-5 text-indigo-600 shrink-0 mt-0.5"></i><span><strong class="text-slate-900">Fees at cost:</strong> 1.5% + ₦100 cap ₦2k (waived &lt;₦2,500), DVA 1% cap ₦300, Intl 3.9%+₦100 — Paystack confirmed fee + markup ₦0 start. Payouts ₦10/₦25/₦50 quoted upfront.</span></li>
+        </ul>
+      </div>
+      <div class="rounded-[24px] bg-slate-900 text-white p-6 shadow-xl relative overflow-hidden">
+        <div class="absolute inset-0 bg-gradient-to-br from-amber-500/15 via-orange-500/10 to-transparent pointer-events-none"></div>
+        <div class="relative">
+          <div class="flex items-center gap-3"><div class="w-11 h-11 rounded-2xl bg-white text-slate-900 flex items-center justify-center"><i data-lucide="bitcoin" class="w-5 h-5"></i></div><div><div class="font-black text-lg leading-none text-white">BlockPayne — Crypto</div><div class="text-xs font-bold tracking-widest text-amber-300">NON-CUSTODIAL • YOUR KEYS • 0.5% / 0.6%</div></div></div>
+          <p class="mt-4 text-sm font-bold text-white">Your wallet, your coins — we never hold them.</p>
+          <ul class="mt-4 space-y-3 text-sm text-slate-300">
+            <li class="flex gap-3"><i data-lucide="key-round" class="w-5 h-5 text-amber-300 shrink-0 mt-0.5"></i><span><strong class="text-white">Non-custodial direct 0.5%:</strong> xPub/zPub (BIP84) → fresh address <code class="bg-white/10 px-1 rounded">m/0/n</code> per invoice. Buyer pays straight to you.</span></li>
+            <li class="flex gap-3"><i data-lucide="layers" class="w-5 h-5 text-amber-300 shrink-0 mt-0.5"></i><span><strong class="text-white">Custody 0.6% via your NowPayments account:</strong> Funds land in your NowPayments merchant account → payout_address. BlockPayne = API wrapper (HMAC-SHA512), holds zero.</span></li>
+            <li class="flex gap-3"><i data-lucide="globe" class="w-5 h-5 text-amber-300 shrink-0 mt-0.5"></i><span><strong class="text-white">6 coins:</strong> BTC, LTC, BCH, ETH, USDT-TRC20/ERC20. Live nodes or fallback rates.</span></li>
+            <li class="flex gap-3"><i data-lucide="plug" class="w-5 h-5 text-amber-300 shrink-0 mt-0.5"></i><span><strong class="text-white">Inline.js modal + API:</strong> Pop-up checkout, REST v1, <code class="bg-white/10 px-1 rounded">/pay/{id}</code> & <code class="bg-white/10 px-1 rounded">/link/{slug}</code>, HMAC webhooks.</span></li>
+            <li class="flex gap-3"><i data-lucide="badge-check" class="w-5 h-5 text-amber-300 shrink-0 mt-0.5"></i><span><strong class="text-white">Cheap + honest:</strong> $2 welcome prefund = 4 free $100 sales. Fee from prefund, never from buyer’s tx.</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="mt-6 rounded-[24px] bg-gradient-to-br from-indigo-600 to-violet-600 text-white p-6 sm:p-8">
+      <div class="grid lg:grid-cols-3 gap-6 items-center">
+        <div class="lg:col-span-2">
+          <div class="inline-flex items-center gap-2 text-xs font-black tracking-widest text-indigo-100"><i data-lucide="sparkles" class="w-4 h-4"></i> USE BOTH — COVER 100% OF BUYERS</div>
+          <h4 class="mt-2 text-xl font-black leading-tight">One operator, every payment type. More sales, zero custody fear.</h4>
+          <ul class="mt-4 grid sm:grid-cols-2 gap-3 text-sm text-indigo-50">
+            <li class="flex gap-2"><i data-lucide="check-circle-2" class="w-4 h-4 text-amber-300 shrink-0"></i><span><strong class="text-white">Never lose a sale:</strong> Naira + crypto options at checkout.</span></li>
+            <li class="flex gap-2"><i data-lucide="check-circle-2" class="w-4 h-4 text-amber-300 shrink-0"></i><span><strong class="text-white">Hedge NGN & USD:</strong> Naira T+1 via Paystack + crypto in cold wallet.</span></li>
+            <li class="flex gap-2"><i data-lucide="check-circle-2" class="w-4 h-4 text-amber-300 shrink-0"></i><span><strong class="text-white">One compliance story:</strong> Collect KYB/KYC once — both gateways inherit trust.</span></li>
+            <li class="flex gap-2"><i data-lucide="check-circle-2" class="w-4 h-4 text-amber-300 shrink-0"></i><span><strong class="text-white">Go global:</strong> Intl cards 3.9% + on-chain finality from Lagos.</span></li>
+          </ul>
+        </div>
+        <div class="flex flex-col gap-3">
+          <a href="https://merchant.payhub.com.ng/register.php" class="inline-flex justify-center gap-2 bg-white text-indigo-700 py-3.5 rounded-full font-black">Start PayHub <i data-lucide="arrow-right" class="w-4 h-4"></i></a>
+          <a href="https://blockpayne.payhub.com.ng/register" class="inline-flex justify-center gap-2 bg-amber-400 text-slate-900 py-3.5 rounded-full font-black">Add BlockPayne <i data-lucide="bitcoin" class="w-4 h-4"></i></a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <!-- CTA -->
 <section class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10">
   <div class="relative overflow-hidden rounded-[32px] bg-slate-900 text-white p-8">
