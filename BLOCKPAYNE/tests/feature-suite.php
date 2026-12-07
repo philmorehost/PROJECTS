@@ -342,6 +342,10 @@ $check('Ad design 1 has leaderboard dimensions and target URL', $ads[0]['type'] 
 $check('Ad design 2 has sidebar rectangle dimensions and target URL', $ads[1]['type'] === 'sidebar_card' && str_contains($ads[1]['html'], 'BPTEST99'));
 $check('Ad design 3 has floating pill dimensions and target URL', $ads[2]['type'] === 'sticky_pill' && str_contains($ads[2]['html'], 'BPTEST99'));
 $check('Ad design 4 has fintech glass showcase and target URL', $ads[3]['type'] === 'glass_card' && str_contains($ads[3]['html'], 'BPTEST99'));
+$check('Ad designs feature responsive layout and prominent logo sizing', str_contains($ads[0]['html'], 'bp-ad-leaderboard') && str_contains($ads[0]['html'], 'height:64px;'));
+
+$refSummary = ReferralService::summary($m1Id);
+$check('Referral link contains full absolute protocol and host scheme', str_starts_with($refSummary['link'], 'http') && str_contains($refSummary['link'], '/register?ref='));
 
 $renderedAd = ReferralService::renderAd(1, 'BPTEST99');
 $check('ReferralService::renderAd renders valid standalone HTML', str_contains($renderedAd, '<!DOCTYPE html>') && str_contains($renderedAd, 'register?ref=BPTEST99'));
@@ -792,6 +796,11 @@ $cleanPngBytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAA
 $cleanRes = \App\Services\AntimalwareService::scanBytes($cleanPngBytes, 'passport.png');
 $check('Antimalware passes clean image buffer', $cleanRes['clean'] === true && $cleanRes['signature'] === 'CLEAN');
 
+// Binary JPEG scan data with 0x3C 0x25 ('<%') must not trigger false-positive ASP_JSP_ACTIVE_TAG
+$entropyJpegBytes = "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" . str_repeat("\x80\x22\x3C\x25\x99\x12\x44\x3C\x25", 10);
+$entropyJpegRes = \App\Services\AntimalwareService::scanBytes($entropyJpegBytes, 'identity-2-id.jpg');
+$check('Antimalware does not false-positive ASP_JSP_ACTIVE_TAG on legitimate JPEG containing entropy byte sequence', $entropyJpegRes['clean'] === true && $entropyJpegRes['signature'] === 'CLEAN');
+
 $eicarBytes = 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
 $eicarRes = \App\Services\AntimalwareService::scanBytes($eicarBytes, 'test.com');
 $check('Antimalware detects EICAR standard antivirus test signature', $eicarRes['clean'] === false && $eicarRes['signature'] === 'EICAR_TEST_VIRUS');
@@ -850,6 +859,14 @@ $check('Security audit log records account_lock event', !empty($secLockLog));
 $queuedLockMail = $pdo->query("SELECT * FROM notification_logs WHERE user_id = {$malUid} ORDER BY id DESC LIMIT 1")->fetch();
 $check('Critical security notification queued to merchant explaining 3-strike lockout',
     !empty($queuedLockMail) && str_contains($queuedLockMail['subject'], 'CRITICAL: Merchant Account Locked'));
+
+// Verify auto-unlocking accounts locked by ASP_JSP_ACTIVE_TAG false positive strikes
+$pdo->exec("INSERT INTO antimalware_findings (user_id, filename, signature, threat_level, sha256, status, created_at)
+    VALUES ({$malUid}, 'identity-2-id.jpg', 'ASP_JSP_ACTIVE_TAG', 'critical', 'dummy_hash', 'quarantined', NOW())");
+$healedCount = \App\Services\AntimalwareService::unlockFalsePositiveAccounts($pdo);
+$healedUser = $pdo->query("SELECT status, malware_strikes FROM users WHERE id = {$malUid}")->fetch();
+$check('Antimalware automatically unlocks accounts affected by false positive ASP_JSP_ACTIVE_TAG strikes',
+    $healedCount >= 1 && $healedUser['status'] === 'active' && (int) $healedUser['malware_strikes'] === 0);
 
 // 4. Automated & On-Demand Full System Scan
 $fullScan = \App\Services\AntimalwareService::runFullScan('manual');

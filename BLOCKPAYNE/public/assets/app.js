@@ -86,6 +86,7 @@
   function promptSecurity(method) {
     if (activeSecurityPrompt) return activeSecurityPrompt;
     const usesEmail = method === 'email';
+    const userEmail = (window.BP_SPA_STATE && window.BP_SPA_STATE.user && window.BP_SPA_STATE.user.email) ? window.BP_SPA_STATE.user.email : '';
     activeSecurityPrompt = new Promise(function (resolve) {
       const overlay = document.createElement('div');
       overlay.id = 'bp-security-prompt';
@@ -93,6 +94,10 @@
       overlay.style.zIndex = '110';
       overlay.innerHTML = '<div class="bp-modal" style="padding:22px;max-width:420px;">' +
         '<h2 style="margin:0 0 8px;font-size:19px;">Confirm it is you</h2>' +
+        (usesEmail ? '<div class="bp-card-compact bp-mb-3" data-security-otp-notice style="background:rgba(16,185,129,0.12);border:1.5px solid rgba(16,185,129,0.4);color:#10b981;padding:10px 14px;border-radius:8px;font-size:12.5px;display:flex;align-items:center;gap:10px;line-height:1.4;">' +
+          '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="flex-shrink:0;"><polyline points="20 6 9 17 4 12"/></svg>' +
+          '<span><strong style="color:#059669;font-weight:800;">OTP SENT to ' + (userEmail ? '(' + esc(userEmail) + ')' : 'your email') + '</strong><br><span style="color:var(--bp-text);font-size:11.5px;">A fresh security code was sent right away to your email. Check your inbox or spam folder.</span></span>' +
+        '</div>' : '') +
         '<p class="bp-muted" style="font-size:13px;margin:0 0 14px;">Enter your PIN and a fresh ' + (usesEmail ? 'email' : 'authenticator') + ' code. The next five minutes of actions will be protected.</p>' +
         '<div class="bp-card-compact bp-hidden bp-mb-4" role="alert" data-security-error style="color:#fca5a5;border-color:#ef4444;"></div>' +
         '<form data-security-form autocomplete="off">' +
@@ -113,8 +118,17 @@
         if (sendBtn) sendBtn.disabled = true;
         try {
           const data = await apiPost('api/security/code', { purpose: 'stepup' });
-          if (!data.ok) showError(data.error || 'Email could not be sent.');
-          else toast('A fresh code was sent to your email.');
+          if (!data.ok) {
+            showError(data.error || 'Email could not be sent.');
+          } else {
+            const noticeEl = overlay.querySelector('[data-security-otp-notice]');
+            const targetEmail = data.email || userEmail;
+            if (noticeEl && targetEmail) {
+              noticeEl.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="flex-shrink:0;"><polyline points="20 6 9 17 4 12"/></svg>' +
+                '<span><strong style="color:#059669;font-weight:800;">OTP SENT to (' + esc(targetEmail) + ')</strong><br><span style="color:var(--bp-text);font-size:11.5px;">A fresh security code was sent right away to your email. Check your inbox or spam folder.</span></span>';
+            }
+            toast('A fresh code was sent to your email.');
+          }
         } catch (_) { showError('Unable to contact the server.'); }
         if (sendBtn) sendBtn.disabled = false;
       }
@@ -1715,9 +1729,17 @@
             }).join('');
         }
 
-        // Update social sharing URLs
+        // Ensure referral link is always a complete absolute URL and update inputs & share links
         if (state.referrals.link) {
-          const refEnc = encodeURIComponent(state.referrals.link);
+          let refLink = String(state.referrals.link).trim();
+          if (!/^https?:\/\//i.test(refLink)) {
+            refLink = window.location.origin + (refLink.startsWith('/') ? '' : '/') + refLink;
+            state.referrals.link = refLink;
+          }
+          const refInp = document.getElementById('bp-ref-url-inp');
+          if (refInp && refInp.value !== refLink) refInp.value = refLink;
+
+          const refEnc = encodeURIComponent(refLink);
           const msgEnc = encodeURIComponent('Accept crypto payments with 0% platform custody on BlockPayne! Sign up with my link to claim $5.00 in welcome fee credits:');
           const tw = document.getElementById('bp-ref-share-tw');
           if (tw) tw.href = 'https://twitter.com/intent/tweet?text=' + msgEnc + '&url=' + refEnc;
@@ -1727,6 +1749,8 @@
           if (wa) wa.href = 'https://api.whatsapp.com/send?text=' + msgEnc + '%20' + refEnc;
           const li = document.getElementById('bp-ref-share-li');
           if (li) li.href = 'https://www.linkedin.com/sharing/share-offsite/?url=' + refEnc;
+          const fb = document.getElementById('bp-ref-share-fb');
+          if (fb) fb.href = 'https://www.facebook.com/sharer/sharer.php?u=' + refEnc;
         }
 
         // Cache ad banners in window scope and update preview
@@ -1816,32 +1840,35 @@
             const pending = r.status === 'pending';
             const idThumb = r.has_id
               ? '<div style="text-align:center;">' +
-                  '<div class="bp-kyc-thumb-wrap" style="width:58px;height:58px;border-radius:8px;overflow:hidden;border:1px solid var(--bp-border);background:#0f172a;cursor:pointer;position:relative;display:inline-block;" title="Click to enlarge Government ID" data-kyc-preview="' + uid + ':id:' + esc(r.name) + ' - Government ID">' +
-                    '<img src="kyc/file/' + uid + '/id?preview=1" style="width:100%;height:100%;object-fit:cover;" onerror="this.outerHTML=\'<div style=\\\'height:100%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#94a3b8;\\\'>ID DOC</div>\'" alt="ID">' +
+                  '<div class="bp-kyc-thumb-wrap" style="width:64px;height:64px;border-radius:8px;overflow:hidden;border:1.5px solid var(--bp-border);background:#0f172a;cursor:pointer;position:relative;display:inline-block;box-shadow:0 2px 6px rgba(0,0,0,0.25);" title="Click to enlarge &amp; inspect Government ID" data-kyc-preview="' + uid + ':id:' + esc(r.name) + ' - Government ID">' +
+                    '<img src="' + url('kyc/file/' + uid + '/id?preview=1') + '" style="width:100%;height:100%;object-fit:cover;" onerror="this.outerHTML=\'<div style=\\\'height:100%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#94a3b8;\\\'>ID DOC</div>\'" alt="ID">' +
+                    '<div style="position:absolute;bottom:0;left:0;right:0;background:rgba(15,23,42,0.85);font-size:8.5px;font-weight:700;color:#f8fafc;text-align:center;padding:1px 0;">&#128269; PREVIEW</div>' +
                   '</div>' +
-                  '<div style="font-size:10px;font-weight:600;color:var(--bp-muted);margin-top:2px;">Govt ID</div>' +
+                  '<div style="font-size:10.5px;font-weight:600;color:var(--bp-text);margin-top:2px;">Govt ID</div>' +
                 '</div>'
               : '';
             const selfieThumb = r.has_selfie
               ? '<div style="text-align:center;">' +
-                  '<div class="bp-kyc-thumb-wrap" style="width:58px;height:58px;border-radius:8px;overflow:hidden;border:1px solid var(--bp-border);background:#0f172a;cursor:pointer;position:relative;display:inline-block;" title="Click to enlarge Live Selfie" data-kyc-preview="' + uid + ':selfie:' + esc(r.name) + ' - Camera Selfie">' +
-                    '<img src="kyc/file/' + uid + '/selfie?preview=1" style="width:100%;height:100%;object-fit:cover;" onerror="this.outerHTML=\'<div style=\\\'height:100%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#94a3b8;\\\'>SELFIE</div>\'" alt="Selfie">' +
+                  '<div class="bp-kyc-thumb-wrap" style="width:64px;height:64px;border-radius:8px;overflow:hidden;border:1.5px solid var(--bp-border);background:#0f172a;cursor:pointer;position:relative;display:inline-block;box-shadow:0 2px 6px rgba(0,0,0,0.25);" title="Click to enlarge &amp; inspect Camera Selfie" data-kyc-preview="' + uid + ':selfie:' + esc(r.name) + ' - Camera Selfie">' +
+                    '<img src="' + url('kyc/file/' + uid + '/selfie?preview=1') + '" style="width:100%;height:100%;object-fit:cover;" onerror="this.outerHTML=\'<div style=\\\'height:100%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#94a3b8;\\\'>SELFIE</div>\'" alt="Selfie">' +
+                    '<div style="position:absolute;bottom:0;left:0;right:0;background:rgba(15,23,42,0.85);font-size:8.5px;font-weight:700;color:#f8fafc;text-align:center;padding:1px 0;">&#128269; PREVIEW</div>' +
                   '</div>' +
-                  '<div style="font-size:10px;font-weight:600;color:var(--bp-muted);margin-top:2px;">Selfie</div>' +
+                  '<div style="font-size:10.5px;font-weight:600;color:var(--bp-text);margin-top:2px;">Selfie</div>' +
                 '</div>'
               : '';
             const bizThumb = (r.entity_type === 'business' && r.has_business)
               ? '<div style="text-align:center;">' +
-                  '<div class="bp-kyc-thumb-wrap" style="width:58px;height:58px;border-radius:8px;overflow:hidden;border:1px solid var(--bp-border);background:#0f172a;cursor:pointer;position:relative;display:inline-block;" title="Click to view Registration" data-kyc-preview="' + uid + ':business:' + esc(r.name) + ' - Registration Certificate">' +
-                    '<img src="kyc/file/' + uid + '/business?preview=1" style="width:100%;height:100%;object-fit:cover;" onerror="this.outerHTML=\'<div style=\\\'height:100%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#94a3b8;\\\'>CERT</div>\'" alt="Biz">' +
+                  '<div class="bp-kyc-thumb-wrap" style="width:64px;height:64px;border-radius:8px;overflow:hidden;border:1.5px solid var(--bp-border);background:#0f172a;cursor:pointer;position:relative;display:inline-block;box-shadow:0 2px 6px rgba(0,0,0,0.25);" title="Click to view Registration Certificate" data-kyc-preview="' + uid + ':business:' + esc(r.name) + ' - Registration Certificate">' +
+                    '<img src="' + url('kyc/file/' + uid + '/business?preview=1') + '" style="width:100%;height:100%;object-fit:cover;" onerror="this.outerHTML=\'<div style=\\\'height:100%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#94a3b8;\\\'>CERT</div>\'" alt="Biz">' +
+                    '<div style="position:absolute;bottom:0;left:0;right:0;background:rgba(15,23,42,0.85);font-size:8.5px;font-weight:700;color:#f8fafc;text-align:center;padding:1px 0;">&#128269; PREVIEW</div>' +
                   '</div>' +
-                  '<div style="font-size:10px;font-weight:600;color:var(--bp-muted);margin-top:2px;">Business</div>' +
+                  '<div style="font-size:10.5px;font-weight:600;color:var(--bp-text);margin-top:2px;">Business</div>' +
                 '</div>'
               : '';
-            const dlButtons = '<div style="display:flex;flex-direction:column;gap:3px;margin-left:4px;">' +
-              (r.has_id ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10px;padding:2px 6px;" data-kyc-file="' + uid + ':id" title="Download ID">ID 📥</button>' : '') +
-              (r.has_selfie ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10px;padding:2px 6px;" data-kyc-file="' + uid + ':selfie" title="Download Selfie">Selfie 📥</button>' : '') +
-              (r.entity_type === 'business' && r.has_business ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10px;padding:2px 6px;" data-kyc-file="' + uid + ':business" title="Download Cert">Cert 📥</button>' : '') +
+            const dlButtons = '<div style="display:flex;flex-direction:column;gap:3px;margin-left:6px;">' +
+              (r.has_id ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10px;padding:2px 6px;color:var(--bp-muted);" data-kyc-file="' + uid + ':id" title="Optional: Download ID Document">ID 📥 <span style="font-size:9px;opacity:0.8;">(Optional)</span></button>' : '') +
+              (r.has_selfie ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10px;padding:2px 6px;color:var(--bp-muted);" data-kyc-file="' + uid + ':selfie" title="Optional: Download Camera Selfie">Selfie 📥 <span style="font-size:9px;opacity:0.8;">(Optional)</span></button>' : '') +
+              (r.entity_type === 'business' && r.has_business ? '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:10px;padding:2px 6px;color:var(--bp-muted);" data-kyc-file="' + uid + ':business" title="Optional: Download Registration Certificate">Cert 📥 <span style="font-size:9px;opacity:0.8;">(Optional)</span></button>' : '') +
             '</div>';
 
             return '<tr><td><strong>' + esc(r.name) + '</strong><div class="bp-subtle">' + esc(r.email) + '</div></td>' +
@@ -2283,13 +2310,30 @@
         const titleEl = document.getElementById('bp-kyc-lightbox-title');
         const subEl = document.getElementById('bp-kyc-lightbox-sub');
         const imgEl = document.getElementById('bp-kyc-lightbox-img');
+        const frameEl = document.getElementById('bp-kyc-lightbox-frame');
         const dlEl = document.getElementById('bp-kyc-lightbox-download');
         if (modal && titleEl && imgEl && dlEl) {
           titleEl.textContent = titleText;
-          subEl.textContent = 'Decrypted KYC Evidence · Merchant #' + uid;
-          imgEl.src = url('kyc/file/' + uid + '/' + kind + '?preview=1');
+          subEl.textContent = 'Decrypted In-Browser Document Preview · Merchant #' + uid;
+          const previewUrl = url('kyc/file/' + uid + '/' + kind + '?preview=1');
           dlEl.href = url('kyc/file/' + uid + '/' + kind);
           dlEl.setAttribute('download', 'identity-' + uid + '-' + kind);
+          dlEl.textContent = 'Download File (Optional)';
+
+          imgEl.classList.remove('bp-hidden');
+          if (frameEl) {
+            frameEl.classList.add('bp-hidden');
+            frameEl.src = '';
+          }
+          imgEl.onerror = function () {
+            // PDF or unsupported image format: render cleanly inside sandboxed iframe
+            imgEl.classList.add('bp-hidden');
+            if (frameEl) {
+              frameEl.src = previewUrl;
+              frameEl.classList.remove('bp-hidden');
+            }
+          };
+          imgEl.src = previewUrl;
           modal.classList.remove('bp-hidden');
         }
         return;
@@ -3270,24 +3314,35 @@
         document.getElementById('bp-toggle-off-pin').value = '';
         document.getElementById('bp-toggle-off-otp').value = '';
         document.getElementById('bp-toggle-off-ga').value = '';
+        const notice = document.getElementById('bp-toggle-off-otp-notice');
+        if (notice) notice.classList.remove('bp-hidden');
         if (m) m.classList.remove('bp-hidden');
+        BP.sendToggleOtp();
       }
     };
 
     BP.sendToggleOtp = async function () {
       const btn = document.getElementById('bp-btn-send-toggle-otp');
-      if (btn) btn.disabled = true;
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Sending...';
+      }
       try {
         const res = await apiPost('api/spa', { action: 'admin.security_policy_otp' });
         if (res && res.ok) {
-          toast('Email OTP code sent to administrator email!');
+          toast('Email OTP code sent to administrator email! Please check your email.');
+          const notice = document.getElementById('bp-toggle-off-otp-notice');
+          if (notice) notice.classList.remove('bp-hidden');
         } else {
           toast((res && res.error) || 'Failed to send OTP code.', 'error');
         }
       } catch (_) {
         toast('Network error sending OTP code.', 'error');
       }
-      if (btn) btn.disabled = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Resend OTP';
+      }
     };
 
     BP.submitToggleTurnOn = async function (form) {

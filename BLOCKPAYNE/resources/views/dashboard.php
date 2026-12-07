@@ -1080,19 +1080,22 @@ print(res["checkout_url"])</code></pre>
           </div>
           <!-- Quick Social Share Links -->
           <?php $refUrlEncoded = rawurlencode((string)($initialState['referrals']['link'] ?? '')); $refShareMsg = rawurlencode('Accept crypto payments with 0% platform custody on BlockPayne! Sign up with my link to claim $5.00 in welcome fee credits:'); ?>
-          <div style="display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap;">
-            <span style="font-size:12px;color:var(--bp-muted);font-weight:600;">Share link:</span>
-            <a id="bp-ref-share-tw" href="https://twitter.com/intent/tweet?text=<?= $refShareMsg ?>&url=<?= $refUrlEncoded ?>" target="_blank" rel="noopener noreferrer" class="bp-btn bp-btn-secondary bp-btn-sm" style="font-size:12px;padding:3px 10px;">
-              <span>X / Twitter</span>
+          <div style="display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap;">
+            <span style="font-size:12px;color:var(--bp-muted);font-weight:600;margin-right:2px;">Share link:</span>
+            <a id="bp-ref-share-tw" href="https://twitter.com/intent/tweet?text=<?= $refShareMsg ?>&url=<?= $refUrlEncoded ?>" target="_blank" rel="noopener noreferrer" class="bp-social-share-btn" title="Share on X / Twitter" aria-label="Share on X / Twitter" style="width:34px;height:34px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:#000000;color:#ffffff;border:1px solid rgba(255,255,255,0.18);box-shadow:0 2px 6px rgba(0,0,0,0.2);text-decoration:none;">
+              <?= Icons::svg('twitter', 16) ?>
             </a>
-            <a id="bp-ref-share-tg" href="https://t.me/share/url?url=<?= $refUrlEncoded ?>&text=<?= $refShareMsg ?>" target="_blank" rel="noopener noreferrer" class="bp-btn bp-btn-secondary bp-btn-sm" style="font-size:12px;padding:3px 10px;">
-              <span>Telegram</span>
+            <a id="bp-ref-share-tg" href="https://t.me/share/url?url=<?= $refUrlEncoded ?>&text=<?= $refShareMsg ?>" target="_blank" rel="noopener noreferrer" class="bp-social-share-btn" title="Share on Telegram" aria-label="Share on Telegram" style="width:34px;height:34px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:#229ed9;color:#ffffff;box-shadow:0 2px 6px rgba(34,158,217,0.3);text-decoration:none;">
+              <?= Icons::svg('telegram', 16) ?>
             </a>
-            <a id="bp-ref-share-wa" href="https://api.whatsapp.com/send?text=<?= $refShareMsg ?>%20<?= $refUrlEncoded ?>" target="_blank" rel="noopener noreferrer" class="bp-btn bp-btn-secondary bp-btn-sm" style="font-size:12px;padding:3px 10px;">
-              <span>WhatsApp</span>
+            <a id="bp-ref-share-wa" href="https://api.whatsapp.com/send?text=<?= $refShareMsg ?>%20<?= $refUrlEncoded ?>" target="_blank" rel="noopener noreferrer" class="bp-social-share-btn" title="Share on WhatsApp" aria-label="Share on WhatsApp" style="width:34px;height:34px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:#25d366;color:#ffffff;box-shadow:0 2px 6px rgba(37,211,102,0.3);text-decoration:none;">
+              <?= Icons::svg('whatsapp', 16) ?>
             </a>
-            <a id="bp-ref-share-li" href="https://www.linkedin.com/sharing/share-offsite/?url=<?= $refUrlEncoded ?>" target="_blank" rel="noopener noreferrer" class="bp-btn bp-btn-secondary bp-btn-sm" style="font-size:12px;padding:3px 10px;">
-              <span>LinkedIn</span>
+            <a id="bp-ref-share-li" href="https://www.linkedin.com/sharing/share-offsite/?url=<?= $refUrlEncoded ?>" target="_blank" rel="noopener noreferrer" class="bp-social-share-btn" title="Share on LinkedIn" aria-label="Share on LinkedIn" style="width:34px;height:34px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:#0a66c2;color:#ffffff;box-shadow:0 2px 6px rgba(10,102,194,0.3);text-decoration:none;">
+              <?= Icons::svg('linkedin', 16) ?>
+            </a>
+            <a id="bp-ref-share-fb" href="https://www.facebook.com/sharer/sharer.php?u=<?= $refUrlEncoded ?>" target="_blank" rel="noopener noreferrer" class="bp-social-share-btn" title="Share on Facebook" aria-label="Share on Facebook" style="width:34px;height:34px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:#1877f2;color:#ffffff;box-shadow:0 2px 6px rgba(24,119,242,0.3);text-decoration:none;">
+              <?= Icons::svg('facebook', 16) ?>
             </a>
           </div>
         </div>
@@ -1628,10 +1631,10 @@ print(res["checkout_url"])</code></pre>
       <section data-spa-panel="admin_kyc" class="bp-hidden">
         <?= Guide::render('admin_kyc') ?>
         <h1 style="margin:0 0 9px;font-size:21px;">Merchant KYC / KYB</h1>
-        <p class="bp-muted" style="font-size:13px;margin:0 0 16px;">Review the encrypted government ID, camera selfie and business registration before approving. Downloads require a recent PIN + code.</p>
+        <p class="bp-muted" style="font-size:13px;margin:0 0 16px;">Review encrypted government ID, camera selfie and business registration. Click any thumbnail to expand and preview documents directly in the viewer modal without downloading. Downloading files is optional.</p>
         <button id="bp-btn-unlock-kyc" type="button" class="bp-btn bp-btn-secondary bp-btn-sm bp-mb-4" data-unlock-admin-private>Verify Security &amp; Load Submissions</button>
         <div class="bp-card"><div class="bp-table-wrap"><table class="bp-table">
-          <thead><tr><th>Merchant</th><th>Type / ID</th><th>Documents</th><th>Status</th><th>Decision</th></tr></thead>
+          <thead><tr><th>Merchant</th><th>Type / ID</th><th>Document Previews (Click to Expand)</th><th>Status</th><th>Decision</th></tr></thead>
           <tbody id="bp-admin-kyc-tbody"></tbody>
         </table></div></div>
       </section>
@@ -2666,6 +2669,10 @@ print(res["checkout_url"])</code></pre>
     <p class="bp-subtle" style="font-size:12px;margin:0 0 14px;line-height:1.5;">
       To turn <strong>OFF</strong> this security feature, authorization requires your <strong>Security PIN</strong>, <strong>Email OTP</strong>, and <strong>Google Authenticator</strong> code, plus an <strong>Email Confirmation Link</strong>.
     </p>
+    <div id="bp-toggle-off-otp-notice" class="bp-alert bp-alert-info bp-mb-3 bp-hidden" style="font-size:12px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.3);color:#a7f3d0;padding:10px 14px;border-radius:10px;line-height:1.4;">
+      <div style="font-weight:700;margin-bottom:2px;">📬 Please check your email</div>
+      <div style="font-size:11px;color:#d1fae5;">An OTP verification code was sent right away to your administrator email. Enter the code below to authorize this update.</div>
+    </div>
     <form id="bp-form-sec-turn-off" onsubmit="event.preventDefault(); BP.submitToggleTurnOff(this);">
       <input type="hidden" name="target_scope" id="bp-toggle-off-scope" value="admin">
       <input type="hidden" name="target_user_id" id="bp-toggle-off-uid" value="">
@@ -2713,7 +2720,7 @@ print(res["checkout_url"])</code></pre>
     <div class="bp-row-between">
       <span class="bp-badge bp-badge-success" style="font-size:11px;">Encrypted At Rest · Verified Admin Access</span>
       <div class="bp-flex-gap">
-        <a id="bp-kyc-lightbox-download" href="#" class="bp-btn bp-btn-secondary bp-btn-sm" download>Download Original File</a>
+        <a id="bp-kyc-lightbox-download" href="#" class="bp-btn bp-btn-secondary bp-btn-sm" download>Download File (Optional)</a>
         <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-close-modal>Close</button>
       </div>
     </div>
