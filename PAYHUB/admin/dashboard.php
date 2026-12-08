@@ -150,7 +150,7 @@ include '../includes/dashboard-head.php';
                         </div>
                         <div>
                             <h3 class="text-lg font-bold">Gateway Balance</h3>
-                            <p class="text-indigo-300 text-[10px] uppercase font-bold tracking-wider">Paystack NGN</p>
+                            <p class="text-indigo-300 text-[10px] uppercase font-bold tracking-wider"><?php $gbProv = function_exists('getConfig') ? getConfig('active_provider','paystack') : 'paystack'; echo htmlspecialchars(strtoupper($gbProv), ENT_QUOTES,'UTF-8'); ?> NGN • <?php echo htmlspecialchars(ucfirst($gbProv), ENT_QUOTES,'UTF-8'); ?></p>
                         </div>
                     </div>
                     <div class="text-left sm:text-right w-full">
