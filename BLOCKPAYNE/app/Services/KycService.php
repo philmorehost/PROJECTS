@@ -76,10 +76,16 @@ final class KycService
     /** @return array<string,mixed> */
     public static function summary(int $userId): array
     {
-        $stmt = Database::connection()->prepare('SELECT entity_type, legal_name, document_type, status, review_note, submitted_at, reviewed_at FROM merchant_kyc WHERE user_id = ?');
+        $stmt = Database::connection()->prepare('SELECT entity_type, legal_name, registration_number, document_type, document_file, selfie_file, business_file, status, review_note, submitted_at, reviewed_at FROM merchant_kyc WHERE user_id = ?');
         $stmt->execute([$userId]);
         $row = $stmt->fetch();
-        return is_array($row) ? $row : ['status' => 'not_submitted'];
+        if (!is_array($row)) {
+            return ['status' => 'not_submitted'];
+        }
+        $row['has_id'] = !empty($row['document_file']);
+        $row['has_selfie'] = !empty($row['selfie_file']);
+        $row['has_business'] = !empty($row['business_file']);
+        return $row;
     }
 
     /** @return list<array<string,mixed>> */
@@ -317,7 +323,22 @@ final class KycService
         $idBytes = self::uploadedBytes((array) ($files['identity_document'] ?? []), false);
         $selfieBytes = self::uploadedBytes((array) ($files['selfie'] ?? []), true);
         $businessBytes = $entity === 'business' ? self::uploadedBytes((array) ($files['business_document'] ?? []), false) : null;
-        if ($idBytes === null || $selfieBytes === null || ($entity === 'business' && $businessBytes === null)) {
+
+        $pdo = Database::connection();
+        $existing = null;
+        try {
+            $prevCheck = $pdo->prepare('SELECT document_file, selfie_file, business_file, status FROM merchant_kyc WHERE user_id = ?');
+            $prevCheck->execute([$targetUid]);
+            $existing = $prevCheck->fetch();
+        } catch (\Throwable) {}
+
+        $hasExistingId = is_array($existing) && !empty($existing['document_file']);
+        $hasExistingSelfie = is_array($existing) && !empty($existing['selfie_file']);
+        $hasExistingBiz = is_array($existing) && !empty($existing['business_file']);
+
+        if (($idBytes === null && !$hasExistingId)
+            || ($selfieBytes === null && !$hasExistingSelfie)
+            || ($entity === 'business' && $businessBytes === null && !$hasExistingBiz)) {
             return ['ok' => false, 'error' => 'Upload a valid ID (JPG/PNG/PDF, max 5 MB) and capture a clear camera selfie (JPG/PNG, max 5 MB). Business accounts also need a registration certificate.'];
         }
 
@@ -334,10 +355,10 @@ final class KycService
                 $pdo->rollBack();
                 return ['ok' => false, 'error' => 'Identity already approved. Contact support to make changes.'];
             }
-            $stored['id'] = self::store($uid, 'id', $idBytes);
-            $stored['selfie'] = self::store($uid, 'selfie', $selfieBytes);
-            if ($businessBytes !== null) {
-                $stored['business'] = self::store($uid, 'business', $businessBytes);
+            $stored['id'] = $idBytes !== null ? self::store($uid, 'id', $idBytes) : ($old['document_file'] ?? null);
+            $stored['selfie'] = $selfieBytes !== null ? self::store($uid, 'selfie', $selfieBytes) : ($old['selfie_file'] ?? null);
+            if ($entity === 'business') {
+                $stored['business'] = $businessBytes !== null ? self::store($uid, 'business', $businessBytes) : ($old['business_file'] ?? null);
             }
             Database::upsert('merchant_kyc', [
                 'user_id' => $uid,
@@ -363,13 +384,21 @@ final class KycService
                 $pdo->rollBack();
             }
             foreach ($stored as $name) {
-                self::remove($name);
+                if ($name !== ($old['document_file'] ?? null) && $name !== ($old['selfie_file'] ?? null) && $name !== ($old['business_file'] ?? null)) {
+                    self::remove($name);
+                }
             }
             return ['ok' => false, 'error' => 'Could not save identity documents securely. Contact the administrator.'];
         }
         if (is_array($old)) {
-            foreach (['document_file', 'selfie_file', 'business_file'] as $key) {
-                self::remove($old[$key] ?? null);
+            if ($idBytes !== null && !empty($old['document_file'])) {
+                self::remove($old['document_file']);
+            }
+            if ($selfieBytes !== null && !empty($old['selfie_file'])) {
+                self::remove($old['selfie_file']);
+            }
+            if ($businessBytes !== null && !empty($old['business_file'])) {
+                self::remove($old['business_file']);
             }
         }
         unset($_SESSION['bp_camera_uid'], $_SESSION['bp_camera_nonce'], $_SESSION['bp_camera_at']);
