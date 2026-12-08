@@ -261,6 +261,10 @@ include '../includes/dashboard-head.php';
                                 <button type="button" @click="clearFilters()" class="text-xs font-bold text-slate-400 hover:text-slate-700 px-2 py-1.5 transition">
                                     Reset
                                 </button>
+                                <button type="button" @click="manualCancelAll()" :disabled="summary.pending===0" :class="summary.pending>0 ? 'bg-rose-600 hover:bg-rose-700 text-white' : 'bg-slate-100 text-slate-400 cursor-not-allowed'" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition">
+                                    <i data-lucide="ban" class="w-3.5 h-3.5"></i>
+                                    <span x-text="summary.pending>0 ? 'Cancel All Pending ('+summary.pending+')' : 'No Pending to Cancel'"></span>
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -881,6 +885,32 @@ function adminTransactionHistory(initialMerchantId, initialMode) {
         successRate() {
             if (!this.summary.total) return '100.0';
             return ((this.summary.successful / this.summary.total) * 100).toFixed(1);
+        },
+
+        async manualCancelAll(){
+            if(!this.summary.pending) return;
+            if(!confirm('Cancel ALL '+this.summary.pending+' pending transactions in lens '+this.mode+' to FAILED? This cannot be undone. You will be prompted for PIN+2FA in Cron Manager if required.')) return;
+            // Redirect to Cron Manager for step-up secured cancel, or try direct with prompt
+            const pin = prompt('Enter 4-digit Security PIN for bulk cancel:');
+            if(pin===null) return;
+            const code = prompt('Enter 6-digit Google Authenticator code:');
+            if(code===null) return;
+            const fd = new FormData();
+            fd.append('csrf_token', document.querySelector('input[name=csrf_token]') ? document.querySelector('input[name=csrf_token]').value : '');
+            // try to get csrf from meta or topbar
+            if(!fd.get('csrf_token')){
+                // fallback: fetch from page
+                const tokenEl = document.querySelector('[name=csrf_token]');
+                if(tokenEl) fd.set('csrf_token', tokenEl.value);
+            }
+            fd.append('security_pin', pin);
+            fd.append('auth_code', code);
+            fd.append('mode', this.mode);
+            try{
+                const r = await fetch('ajax-cancel-pending.php', {method:'POST', body: fd});
+                const j = await r.json();
+                if(j.status){ alert(j.message); this.fetchTransactions(); } else { alert('Failed: '+(j.message||'Unknown')); }
+            }catch(e){ alert('Network error: '+e.message); }
         },
 
         emptyHint() {
