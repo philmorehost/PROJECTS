@@ -181,6 +181,50 @@ include '../includes/dashboard-head.php';
                         </div>
                     </div>
 
+                    <!-- Manual Bulk Cancel (Admin Override) -->
+                    <div class="bg-white p-8 rounded-[2.5rem] border border-rose-200 shadow-sm flex flex-col justify-between">
+                        <div>
+                            <div class="flex items-center justify-between mb-6">
+                                <span class="text-xs font-bold text-rose-400 uppercase tracking-widest">Admin Override</span>
+                                <span class="px-3 py-1 bg-rose-50 text-rose-600 rounded-full text-[10px] font-bold uppercase">Immediate</span>
+                            </div>
+                            <h3 class="text-xl font-bold text-slate-900 mb-2">Manually Cancel All Pending</h3>
+                            <p class="text-sm text-slate-500 leading-relaxed mb-2">
+                                Instantly marks <b>all PENDING</b> transactions as <b>FAILED</b> (no gateway verify). Use when gateway is down or after grace period. Respects current reporting lens (ALL/LIVE/TEST).
+                            </p>
+                            <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mb-4">
+                                Automated expiry is <b>100% functional</b>: every 10 min it verifies each pending &gt; <?php echo $expiryGrace; ?>m via Paystack/DVA, fulfils if paid, otherwise marks failed (pending_review never expired). This manual button is an instant override.
+                            </p>
+                            <div class="flex items-center gap-2 text-xs text-slate-500 mb-4">
+                                <span>Current lens:</span>
+                                <span class="font-bold text-slate-800 uppercase"><?php echo htmlspecialchars(admin_reporting_mode(), ENT_QUOTES, 'UTF-8'); ?></span>
+                                <span>·</span>
+                                <span id="manualCancelPendingCount" class="font-bold text-amber-700">— pending</span>
+                            </div>
+                        </div>
+                        <div class="pt-6 border-t border-slate-100 space-y-4">
+                            <?php if (!$hasPin || !$has2fa): ?>
+                                <div class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 font-semibold">
+                                    Configure your <a href="security.php" class="underline font-bold">Security PIN &amp; Google Authenticator</a> to enable manual cancel.
+                                </div>
+                            <?php else: ?>
+                                <form id="manualCancelForm" method="POST" class="space-y-3" onsubmit="return manualCancelSubmit(event)">
+                                    <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                    <input type="hidden" name="mode" value="<?php echo htmlspecialchars(admin_reporting_mode(), ENT_QUOTES, 'UTF-8'); ?>">
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <input type="password" name="security_pin" inputmode="numeric" maxlength="4" pattern="\d{4}" required placeholder="4-Digit PIN" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-center font-mono text-sm font-bold">
+                                        <input type="text" name="auth_code" inputmode="numeric" maxlength="6" pattern="\d{6}" required placeholder="Google Auth" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-center font-mono text-sm font-bold">
+                                    </div>
+                                    <button type="submit" class="w-full bg-rose-600 text-white px-4 py-2.5 rounded-xl text-xs font-bold hover:bg-rose-700 transition-all">
+                                        Verify &amp; Cancel All Pending Now
+                                    </button>
+                                    <p class="text-[10px] text-slate-400 text-center">You will be asked to confirm. This cannot be undone.</p>
+                                </form>
+                                <div id="manualCancelResult" class="hidden p-3 rounded-xl text-xs font-semibold"></div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+
                     <!-- Setup Guide -->
                     <div class="bg-slate-900 p-8 rounded-[2.5rem] text-white shadow-xl flex flex-col justify-between">
                         <div>
@@ -213,6 +257,26 @@ include '../includes/dashboard-head.php';
     </main>
 
     <script>
+        async function manualCancelSubmit(e){
+            e.preventDefault();
+            const form = e.target;
+            if(!confirm('Cancel ALL pending transactions in current lens (' + (form.mode.value||'all') + ') to FAILED? This cannot be undone.')) return false;
+            const fd = new FormData(form);
+            fd.append('csrf_token', form.csrf_token.value);
+            const btn = form.querySelector('button[type=submit]'); const orig = btn.textContent; btn.disabled=true; btn.textContent='Cancelling...';
+            try {
+                const r = await fetch('ajax-cancel-pending.php', {method:'POST', body: fd});
+                const j = await r.json();
+                const el = document.getElementById('manualCancelResult');
+                el.classList.remove('hidden');
+                if(j.status){ el.className='p-3 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200'; el.textContent = j.message || ('Cancelled '+j.cancelled+' pending'); }
+                else { el.className='p-3 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200'; el.textContent = j.message || 'Failed'; }
+            } catch(err){ const el=document.getElementById('manualCancelResult'); el.classList.remove('hidden'); el.className='p-3 rounded-xl text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200'; el.textContent='Network error: '+err.message; }
+            finally { btn.disabled=false; btn.textContent=orig; }
+            return false;
+        }
+        // Load pending count for current lens
+        fetch('ajax-transactions.php?limit=1&status=pending').then(r=>r.json()).then(j=>{ if(j.status && j.summary) document.getElementById('manualCancelPendingCount').textContent = j.summary.pending + ' pending'; }).catch(()=>{});
         document.addEventListener('DOMContentLoaded', () => {
             if (typeof lucide !== 'undefined') {
                 lucide.createIcons();

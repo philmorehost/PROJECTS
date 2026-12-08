@@ -1607,11 +1607,23 @@ function gateway_get_balance(bool $isTest=false): array {
         if (class_exists('ProviderFactory')) {
             $provider = ProviderFactory::makeActive();
             $res = $provider->getBalance($isTest);
-            if (!empty($res['status']) && isset($res['data']['balance'])) {
-                $bal = (float)($res['data']['balance'] ?? 0);
-                $pid = method_exists($provider, 'id') ? $provider->id() : getConfig('active_provider','paystack');
-                if ($pid !== 'paystack') { $res['data']['balance'] = (int)round($bal * 100); $res['data']['currency'] = 'NGN'; }
-                return $res;
+            // Normalize: provider returns either ['data'=>['balance'=>kobo]] (legacy) or ['balance'=>naira,'currency'=>NGN]
+            if (!empty($res['status'])) {
+                // If provider already returned data.balance in kobo, keep it; otherwise normalize top-level balance to data
+                if (isset($res['data']) && is_array($res['data']) && isset($res['data']['balance'])) {
+                    // Paystack legacy already has kobo in data.balance — return as-is
+                    return $res;
+                }
+                if (isset($res['balance'])) {
+                    $balNaira = (float)($res['balance'] ?? 0);
+                    $cur = strtoupper((string)($res['currency'] ?? 'NGN'));
+                    // Dashboard expects data.balance in kobo (divide by 100 later), so convert naira -> kobo
+                    $res['data'] = ['balance' => (int)round($balNaira * 100), 'currency' => $cur];
+                    // Keep top-level for backwards compat but dashboard reads data
+                    return $res;
+                }
+                // data array without balance key but status ok — pass through
+                if (isset($res['data']) && is_array($res['data'])) return $res;
             }
             return $res;
         }

@@ -49,26 +49,58 @@ $paystack_balance_error = '';
 $paystack_key_needs_resave = false;
 // Multi-provider balance — active provider determines settlement pool display
 if (function_exists('gateway_get_balance') && function_exists('ensure_provider_schema')) { ensure_provider_schema(); $paystack_res = gateway_get_balance(false); } else { $paystack_res = paystack_call('balance', 'GET', [], false); }
-if (is_array($paystack_res) && !empty($paystack_res['status']) && isset($paystack_res['data']) && is_array($paystack_res['data'])) {
-    if (isset($paystack_res['data']['currency'])) {
-        if (strtoupper((string)$paystack_res['data']['currency']) === 'NGN') {
-            $paystack_balance = ((float)($paystack_res['data']['balance'] ?? 0)) / 100;
-        }
-    } else {
-        foreach ($paystack_res['data'] as $b) {
-            if (is_array($b) && strtoupper((string)($b['currency'] ?? '')) === 'NGN') {
-                $paystack_balance = ((float)($b['balance'] ?? 0)) / 100;
+// Normalized: supports both legacy paystack_call shape (data=NGN array) and new provider shape (data.balance in kobo)
+$paystack_balance_found = false;
+if (is_array($paystack_res) && !empty($paystack_res['status'])) {
+    if (isset($paystack_res['data']) && is_array($paystack_res['data'])) {
+        // Preferred normalized shape: data.balance (kobo) + data.currency
+        if (isset($paystack_res['data']['balance']) && isset($paystack_res['data']['currency'])) {
+            if (strtoupper((string)$paystack_res['data']['currency']) === 'NGN') {
+                $paystack_balance = ((float)($paystack_res['data']['balance'] ?? 0)) / 100;
+                $paystack_balance_found = true;
+            }
+        } elseif (isset($paystack_res['data']['currency'])) {
+            // Legacy single-balance object still in data.currency/balance
+            if (strtoupper((string)$paystack_res['data']['currency']) === 'NGN') {
+                $paystack_balance = ((float)($paystack_res['data']['balance'] ?? 0)) / 100;
+                $paystack_balance_found = true;
+            }
+        } else {
+            // Legacy array of balances: data = [ {currency: NGN, balance: kobo}, ...]
+            foreach ($paystack_res['data'] as $b) {
+                if (is_array($b) && strtoupper((string)($b['currency'] ?? '')) === 'NGN') {
+                    $paystack_balance = ((float)($b['balance'] ?? 0)) / 100;
+                    $paystack_balance_found = true;
+                    break;
+                }
             }
         }
+        // Top-level balance fallback (normalized provider shape if dashboard reads before normalization)
+        if (!$paystack_balance_found && isset($paystack_res['balance'])) {
+            $paystack_balance = (float)($paystack_res['balance'] ?? 0);
+            $paystack_balance_found = true;
+        }
+    } elseif (isset($paystack_res['balance'])) {
+        // Direct top-level balance (naira) — used by some providers
+        $paystack_balance = (float)($paystack_res['balance'] ?? 0);
+        $paystack_balance_found = true;
     }
-} else {
+}
+if (!$paystack_balance_found) {
     // A gateway failure must never be rendered as a genuine zero balance.
-    $paystack_balance_error = (string)($paystack_res['message'] ?? 'Gateway did not return a balance');
+    $paystack_balance_error = (string)($paystack_res['message'] ?? $paystack_res['raw']['message'] ?? 'Gateway did not return a balance');
+    // Check both legacy and provider-prefixed keys for better hint
     $keyHealth = function_exists('payhub_secret_health_status') ? payhub_secret_health_status('paystack_secret_key') : 'empty';
-    if ($keyHealth !== 'ok' || (int)($paystack_res['_http_code'] ?? 0) === 401) {
+    $provLiveHealth = function_exists('payhub_secret_health_status') ? payhub_secret_health_status('provider_paystack_live_secret') : 'empty';
+    if ($keyHealth !== 'ok' && $provLiveHealth !== 'ok') {
+        // Only flag resave when both missing/unreadable; otherwise show provider error
+        if ($keyHealth === 'unreadable_ciphertext' || $provLiveHealth === 'unreadable_ciphertext' || (int)($paystack_res['_http_code'] ?? 0) === 401) {
+            $paystack_key_needs_resave = true;
+        }
+    } elseif ((int)($paystack_res['_http_code'] ?? 0) === 401) {
         $paystack_key_needs_resave = true;
     }
-    error_log('[PayHub] Settlement pool balance unavailable: ' . $paystack_balance_error);
+    error_log('[PayHub] Settlement pool balance unavailable: ' . $paystack_balance_error . ' raw=' . json_encode($paystack_res));
 }
 
 // Calculate success rate
