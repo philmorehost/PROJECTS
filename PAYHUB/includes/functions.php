@@ -1599,6 +1599,7 @@ function gateway_payout($userId, $amount, $reason = "Merchant Payout", $customBa
     return paystack_payout_legacy($userId, $amount, $reason, $customBank);
 }
 
+if (!function_exists('gateway_get_balance')) {
 function gateway_get_balance(bool $isTest=false): array {
     if (function_exists('ensure_provider_schema')) ensure_provider_schema();
     try {
@@ -1616,6 +1617,7 @@ function gateway_get_balance(bool $isTest=false): array {
         }
     } catch (Throwable $e) { error_log('[PayHub] gateway_get_balance via provider failed: '.$e->getMessage()); }
     return paystack_call('balance', 'GET', [], $isTest);
+}
 }
 
 function paystack_payout($userId, $amount, $reason = "Merchant Payout", $customBank = []) {
