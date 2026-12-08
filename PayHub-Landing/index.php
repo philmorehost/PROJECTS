@@ -4,6 +4,8 @@
 // If DB not reachable (GitHub preview, static host), falls back to safe defaults — no blank page.
 $co_name=$co_rc=$co_tin=$co_hot=$co_addr=$co_email=''; $co_site='PayHub';
 $live=false;
+// Static-first: landing must NEVER expose DB errors to visitors.
+// DB is optional — if unavailable we serve safe defaults + hydrate via JS fetch.
 $candidatePaths = [
     __DIR__ . '/../PAYHUB/includes/functions.php',
     __DIR__ . '/../PROJECTS/PAYHUB/includes/functions.php',
@@ -11,23 +13,33 @@ $candidatePaths = [
     // cPanel common layouts — adjust if your merchant folder is elsewhere
     '/home/payhub/public_html/../merchant.payhub.com.ng/includes/functions.php',
     '/home/payhubfund/merchant.payhub.com.ng/includes/functions.php',
-    '/home/'.$_SERVER['USER'] ?? 'user'.'/merchant.payhub.com.ng/includes/functions.php',
+    '/home/'.($_SERVER['USER'] ?? $_SERVER['LOGNAME'] ?? getenv('USER') ?: 'payhubfund').'/merchant.payhub.com.ng/includes/functions.php',
 ];
 foreach ($candidatePaths as $fn) {
-    if (is_file($fn)) { @include_once $fn; break; }
+    if (@is_file($fn)) { try { @include_once $fn; } catch (Throwable $e) {} break; }
 }
 if (function_exists('getConfig')) {
     try {
-        // getConfig needs DB; if not installed just use defaults
-        if (!function_exists('isInstalled') || isInstalled()) {
-            $co_name = getConfig('company_registered_name','PayHub Technologies Limited');
-            $co_rc   = getConfig('company_rc_number','');
-            $co_tin  = getConfig('company_tin','');
-            $co_hot  = getConfig('company_hotline','');
-            $co_addr = getConfig('company_physical_address','');
-            $co_email= getConfig('company_support_email', getConfig('admin_email','support@payhub.com.ng'));
-            $co_site = getConfig('site_name','PayHub');
-            $live=true;
+        // Silent DB probe: landing must not trigger DB warnings to page.
+        // Temporarily suppress error reporting for DB probe so ensure_provider_schema / Database errors never leak.
+        $prevErr = error_reporting();
+        error_reporting($prevErr & ~E_WARNING & ~E_NOTICE);
+        $prevDisplay = ini_get('display_errors');
+        @ini_set('display_errors', '0');
+        try {
+            if (!function_exists('isInstalled') || @isInstalled()) {
+                $co_name = @getConfig('company_registered_name','PayHub Technologies Limited');
+                $co_rc   = @getConfig('company_rc_number','');
+                $co_tin  = @getConfig('company_tin','');
+                $co_hot  = @getConfig('company_hotline','');
+                $co_addr = @getConfig('company_physical_address','');
+                $co_email= @getConfig('company_support_email', @getConfig('admin_email','support@payhub.com.ng'));
+                $co_site = @getConfig('site_name','PayHub');
+                if ($co_name) $live=true;
+            }
+        } finally {
+            error_reporting($prevErr);
+            @ini_set('display_errors', $prevDisplay);
         }
     } catch(Throwable $e) {}
 }

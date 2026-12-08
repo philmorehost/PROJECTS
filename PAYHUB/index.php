@@ -1,10 +1,21 @@
 <?php
-// php-version/index.php
-require_once 'includes/functions.php';
-
-if (!isInstalled()) {
-    header("Location: install/index.php");
-    exit;
+// php-version/index.php — public landing for merchant.payhub.com.ng
+// Must NEVER expose DB errors: if DB/config unavailable, serve static fallback.
+$__payhub_landing_fallback = false;
+try {
+    @require_once 'includes/functions.php';
+    if (function_exists('isInstalled') && !@isInstalled()) {
+        header("Location: install/index.php");
+        exit;
+    }
+} catch (Throwable $e) {
+    $__payhub_landing_fallback = true;
+    error_log('[PayHub] landing fallback (DB unavailable): '. $e->getMessage());
+}
+// If functions failed to load, provide minimal stubs so page still renders
+if (!function_exists('getConfig')) {
+    function getConfig($k,$d=''){ return $d; }
+    $__payhub_landing_fallback = true;
 }
 
 $pageTitle = 'Payhub - Modern Payments for Ambitious Businesses';
