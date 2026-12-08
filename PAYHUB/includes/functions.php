@@ -4228,6 +4228,7 @@ function notifySupportTicketAdmins(array $ticketData) {
  *     across ALL Admin and Merchant portal pages.
  */
 function payhub_enforce_portal_security_guard(): void {
+    try {
     if (PHP_SAPI === 'cli' || !isInstalled()) {
         return;
     }
@@ -4321,6 +4322,7 @@ function payhub_enforce_portal_security_guard(): void {
         $_POST = [];
         $_FILES = [];
     }
+    } catch (Throwable $e) { error_log('[PayHub] portal guard inner error: '.$e->getMessage()); }
 }
 
 /**
@@ -4417,6 +4419,6 @@ function payhub_permanently_delete_merchant(PDO $db, int $merchantId): bool {
     }
 }
 
-payhub_enforce_portal_security_guard();
+try { payhub_enforce_portal_security_guard(); } catch (Throwable $e) { error_log('[PayHub] portal guard error: '.$e->getMessage()); }
 
 

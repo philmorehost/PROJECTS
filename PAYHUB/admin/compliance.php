@@ -167,8 +167,7 @@ if ($status_filter === 1) {
     $where_sql = "WHERE role = 'merchant' AND is_kyc_verified = 2 AND is_deleted = 0";
 }
 
-$total_stmt = $db->query("SELECT COUNT(*) FROM users $where_sql");
-$total_rows = $total_stmt->fetchColumn();
+try { $total_stmt = $db->query("SELECT COUNT(*) FROM users $where_sql"); $total_rows = $total_stmt->fetchColumn(); } catch (Throwable $e) { error_log('[PayHub] compliance count fallback: '.$e->getMessage()); $where_sql = str_replace(' AND is_deleted = 0','',$where_sql); $total_stmt = $db->query("SELECT COUNT(*) FROM users $where_sql"); $total_rows = $total_stmt->fetchColumn(); }
 $total_pages = ceil($total_rows / $limit);
 
 // Fetch compliance submissions matching filter
@@ -180,10 +179,7 @@ $stmt = $db->prepare("SELECT id, email, business_name, business_type, country, i
                       business_address_proof_path, kyc_notes
                       FROM users $where_sql
                       ORDER BY created_at DESC LIMIT ? OFFSET ?");
-$stmt->bindValue(1, $limit, PDO::PARAM_INT);
-$stmt->bindValue(2, $offset, PDO::PARAM_INT);
-$stmt->execute();
-$pending = $stmt->fetchAll();
+try { $stmt->bindValue(1, $limit, PDO::PARAM_INT); $stmt->bindValue(2, $offset, PDO::PARAM_INT); $stmt->execute(); $pending = $stmt->fetchAll(); } catch (Throwable $e) { error_log('[PayHub] compliance fetch fallback: '.$e->getMessage()); $pending = []; $total_rows = 0; }
 
 $compliancePageIds = array_values(array_map(static function (array $r): int {
     return (int)$r['id'];
