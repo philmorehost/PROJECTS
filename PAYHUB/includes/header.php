@@ -13,7 +13,7 @@ require_once __DIR__ . '/functions.php';
     <script src="https://cdn.tailwindcss.com"></script>
     <script defer src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <?php $logo = getConfig('site_logo'); ?>
+    <?php $logo = function_exists('getConfig') ? @getConfig('site_logo') : ''; ?>
     <?php if ($logo): ?>
         <link rel="icon" type="image/png" href="<?php echo BASE_URL; ?>uploads/<?php echo $logo; ?>">
     <?php endif; ?>
@@ -61,7 +61,7 @@ require_once __DIR__ . '/functions.php';
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <div class="flex justify-between items-center h-20">
                 <a href="<?php echo BASE_URL; ?>index.php" class="flex items-center gap-2">
-                    <?php $logo = getConfig('site_logo'); ?>
+                    <?php $logo = function_exists('getConfig') ? @getConfig('site_logo') : ''; ?>
                     <?php if ($logo): ?>
                         <img src="<?php echo BASE_URL; ?>uploads/<?php echo $logo; ?>" alt="Logo" class="h-10 object-contain">
                     <?php else: ?>
