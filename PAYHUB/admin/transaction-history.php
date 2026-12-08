@@ -12,7 +12,7 @@ $initialMerchantId = isset($_GET['merchant_id']) && is_numeric($_GET['merchant_i
 include '../includes/dashboard-head.php';
 ?>
 
-<body class="flex h-screen overflow-hidden bg-slate-50 text-slate-900" x-data="adminTransactionHistory(<?php echo $initialMerchantId; ?>)">
+<body class="flex h-screen overflow-hidden bg-slate-50 text-slate-900" x-data="adminTransactionHistory(<?php echo $initialMerchantId; ?>, '<?php echo addslashes(admin_reporting_mode()); ?>')">
     <?php include '../includes/sidebar.php'; ?>
 
     <main class="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -79,9 +79,9 @@ include '../includes/dashboard-head.php';
                                 </div>
                             </template>
                             <div class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold"
-                                 :class="mode === 'test' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'">
-                                <span class="w-2 h-2 rounded-full" :class="mode === 'test' ? 'bg-amber-500' : 'bg-emerald-500'"></span>
-                                <span x-text="mode === 'test' ? 'TEST REPORTING LENS' : 'LIVE SETTLEMENT LENS'"></span>
+                                 :class="mode === 'test' ? 'bg-amber-100 text-amber-800 border border-amber-200' : (mode === 'live' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-700 border border-slate-200')">
+                                <span class="w-2 h-2 rounded-full" :class="mode === 'test' ? 'bg-amber-500' : (mode === 'live' ? 'bg-emerald-500' : 'bg-slate-500')"></span>
+                                <span x-text="mode === 'test' ? 'TEST REPORTING LENS' : (mode === 'live' ? 'LIVE SETTLEMENT LENS' : 'ALL REPORTS LENS')"></span>
                             </div>
                         </div>
                     </div>
@@ -345,11 +345,26 @@ include '../includes/dashboard-head.php';
                                     </tr>
                                 </template>
 
-                                <tr x-show="!loading && transactions.length === 0">
-                                    <td colspan="10" class="py-16 text-center text-slate-400">
-                                        <i data-lucide="inbox" class="w-12 h-12 mx-auto mb-3 text-slate-300 stroke-[1.5]"></i>
+                                <tr x-show="error">
+                                    <td colspan="10" class="py-8 text-center">
+                                        <div class="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-semibold">
+                                            <i data-lucide="alert-circle" class="w-4 h-4"></i>
+                                            <span x-text="error"></span>
+                                        </div>
+                                    </td>
+                                </tr>
+
+                                <tr x-show="!loading && !error && transactions.length === 0">
+                                    <td colspan="10" class="py-12 text-center">
+                                        <i data-lucide="inbox" class="w-10 h-10 mx-auto mb-3 text-slate-300 stroke-[1.5]"></i>
                                         <p class="font-bold text-slate-700 text-sm">No transaction activity recorded</p>
-                                        <p class="text-xs text-slate-400 mt-1">Try modifying your filter options or select another merchant.</p>
+                                        <p class="text-xs text-slate-400 mt-1" x-text="emptyHint()"></p>
+                                        <template x-if="diagnostics">
+                                            <p class="text-xs mt-2">
+                                                <span class="text-slate-500">Lens totals — Live: <span class="font-bold" x-text="diagnostics.live"></span> · Test: <span class="font-bold" x-text="diagnostics.test"></span> · All: <span class="font-bold" x-text="diagnostics.all"></span></span>
+                                                <span x-show="mode !== 'all' && diagnostics.all > 0" class="ml-2 text-indigo-600 font-semibold">Switch to “All” to see all transactions.</span>
+                                            </p>
+                                        </template>
                                     </td>
                                 </tr>
 
@@ -405,9 +420,9 @@ include '../includes/dashboard-head.php';
                 </div>
                 
                 <div class="flex items-center gap-3">
-                    <div class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold" :class="mode === 'test' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'">
-                        <span class="w-2 h-2 rounded-full" :class="mode === 'test' ? 'bg-amber-500' : 'bg-emerald-500'"></span>
-                        <span x-text="mode === 'test' ? 'Test Mode' : 'Live'"></span>
+                    <div class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold" :class="mode === 'test' ? 'bg-amber-100 text-amber-800 border border-amber-200' : (mode === 'live' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-700 border border-slate-200')">
+                        <span class="w-2 h-2 rounded-full" :class="mode === 'test' ? 'bg-amber-500' : (mode === 'live' ? 'bg-emerald-500' : 'bg-slate-500')"></span>
+                        <span x-text="mode === 'test' ? 'Test Mode' : (mode === 'live' ? 'Live' : 'All')"></span>
                     </div>
                     <span class="hidden md:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
                         <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
@@ -657,7 +672,7 @@ include '../includes/dashboard-head.php';
     </main>
 
 <script>
-function adminTransactionHistory(initialMerchantId) {
+function adminTransactionHistory(initialMerchantId, initialMode) {
     return {
         merchantId: initialMerchantId || 0,
         merchants: [],
@@ -676,7 +691,8 @@ function adminTransactionHistory(initialMerchantId) {
         pagination: { total: 0, current_page: 1, total_pages: 1, from: 0, to: 0 },
         loading: false,
         error: '',
-        mode: 'live',
+        mode: initialMode || 'all',
+        diagnostics: null,
         selectedTx: null,
         detail: null,
         detailLoading: false,
@@ -726,7 +742,8 @@ function adminTransactionHistory(initialMerchantId) {
                 this.transactions = d.data || [];
                 this.summary = d.summary || this.summary;
                 this.pagination = d.pagination || this.pagination;
-                this.mode = d.mode || 'live';
+                this.mode = d.mode || this.mode || 'all';
+                this.diagnostics = d.diagnostics || null;
                 if (d.merchants && d.merchants.length) {
                     this.merchants = d.merchants;
                 }
@@ -864,6 +881,17 @@ function adminTransactionHistory(initialMerchantId) {
         successRate() {
             if (!this.summary.total) return '100.0';
             return ((this.summary.successful / this.summary.total) * 100).toFixed(1);
+        },
+
+        emptyHint() {
+            if (this.error) return this.error;
+            if (this.merchantId && this.selectedMerchant) return 'Try modifying filters or select another merchant — or switch lens to “All” in the topbar.';
+            if (this.diagnostics && this.diagnostics.all > 0 && this.mode !== 'all') {
+                const other = this.mode === 'live' ? this.diagnostics.test : this.diagnostics.live;
+                if (other > 0) return 'No ' + this.mode + ' transactions match, but ' + other + ' ' + (this.mode === 'live' ? 'test' : 'live') + ' transaction(s) exist — switch lens to “All” in the topbar.';
+                return 'No ' + this.mode + ' transactions match — switch lens to “All” in the topbar to see ' + this.diagnostics.all + ' total.';
+            }
+            return 'Try modifying your filter options or select another merchant, or switch lens to “All”.';
         },
 
         date(value) {

@@ -19,10 +19,10 @@ $offset = max(0, min(10000000, $offset === false ? 0 : $offset));
 $mismatch = (($_GET['mismatch'] ?? '') === '1');
 
 try {
-    // Keep a LEFT JOIN: older/imported transactions may have no corresponding merchant row.
     [$where, $params] = transaction_report_where('t', $filters, true);
     if ($mismatch) $where .= " AND (t.failure_reason IS NOT NULL OR (t.gateway_amount IS NOT NULL AND t.gateway_amount < t.amount))";
-    $where .= admin_tx_lens_sql('t');
+    $lensSql = admin_tx_lens_sql('t');
+    $where .= $lensSql;
     $list = $db->prepare("SELECT t.*, COALESCE(NULLIF(u.business_name, ''), CONCAT('Merchant #', t.user_id), 'Unknown merchant') AS business_name,
         u.email AS merchant_email
         FROM transactions t LEFT JOIN users u ON u.id = t.user_id$where ORDER BY t.created_at DESC, t.id DESC LIMIT $limit OFFSET $offset");
@@ -65,6 +65,32 @@ try {
         $selectedMerchant = $smStmt->fetch(PDO::FETCH_ASSOC) ?: null;
     }
 
+    // Diagnostics: counts per lens to surface lens-mismatch empty states without extra round-trips.
+    $lensDiagnostics = null;
+    try {
+        $diagBaseWhere = '';
+        // Rebuild base WHERE without lens for diagnostics (respect current filters except lens)
+        [$diagWhere, $diagParams] = transaction_report_where('t', $filters, false);
+        if ($mismatch) $diagWhere .= " AND (t.failure_reason IS NOT NULL OR (t.gateway_amount IS NOT NULL AND t.gateway_amount < t.amount))";
+        // Counts: live vs test vs all
+        $liveSql = $diagWhere . " AND (t.is_test = 0 OR t.is_test IS NULL)";
+        $testSql = $diagWhere . " AND t.is_test = 1";
+        $allSql  = $diagWhere;
+        $liveSt = $db->prepare("SELECT COUNT(*) FROM transactions t LEFT JOIN users u ON u.id = t.user_id$liveSql");
+        $liveSt->execute($diagParams);
+        $liveCount = (int)$liveSt->fetchColumn();
+        $testSt = $db->prepare("SELECT COUNT(*) FROM transactions t LEFT JOIN users u ON u.id = t.user_id$testSql");
+        $testSt->execute($diagParams);
+        $testCount = (int)$testSt->fetchColumn();
+        $allSt = $db->prepare("SELECT COUNT(*) FROM transactions t LEFT JOIN users u ON u.id = t.user_id$allSql");
+        $allSt->execute($diagParams);
+        $allCount = (int)$allSt->fetchColumn();
+        $lensDiagnostics = ['live' => $liveCount, 'test' => $testCount, 'all' => $allCount];
+    } catch (Throwable $diagE) {
+        // Column missing on older DBs — omit diagnostics rather than fail the report.
+        $lensDiagnostics = null;
+    }
+
     echo json_encode([
         'status' => true,
         'data' => $rows,
@@ -89,6 +115,7 @@ try {
         'mode' => admin_reporting_mode(),
         'merchant' => $selectedMerchant,
         'merchants' => $merchants,
+        'diagnostics' => $lensDiagnostics,
     ], JSON_INVALID_UTF8_SUBSTITUTE);
 } catch (Throwable $e) {
     error_log('[PayHub] Admin transaction report error: ' . $e->getMessage());
