@@ -79,10 +79,13 @@ if (isset($_POST['save_a2p_config'])) {
 
     $savedOk = bc_crypto_a2p_save_config($vid, $newCfg);
     if ($savedOk) {
+        $bpCfgSave = function_exists('bc_bp_get_config') ? bc_bp_get_config($vid) : [];
         if (function_exists('bc_sec_audit')) {
-            bc_sec_audit($vid, 'admin', $adminEmail, 'crypto_a2p_config_save', 'crypto_a2p', 'Updated rates, markups, and deposit wallets');
+            bc_sec_audit($vid, 'admin', $adminEmail, 'crypto_a2p_config_save', 'crypto_a2p', !empty($bpCfgSave['enabled']) ? 'Updated rates, markups, and BlockPayne asset routing' : 'Updated rates, markups, and deposit wallets');
         }
-        $_SESSION['product_purchase_response'] = "CryptoHub rates, markup fees, and deposit wallets saved.";
+        $_SESSION['product_purchase_response'] = !empty($bpCfgSave['enabled'])
+            ? "CryptoHub rates, markup fees, and BlockPayne asset routing saved."
+            : "CryptoHub rates, markup fees, and deposit wallets saved.";
     } else {
         $_SESSION['product_purchase_response'] = "Error: Unable to save CryptoHub settings. Please verify database connectivity and sas_settings table.";
     }
@@ -120,12 +123,14 @@ if (isset($_POST['test_blockpayne_connection'])) {
             'provider'   => $provRes,
             'rates_ok'   => !empty($ratesRes['ok']),
             'rates_count'=> count($ratesRes['rates'] ?? []),
+            'usd_ngn'    => (float)($ratesRes['usd_ngn'] ?? 0),
         ];
         if (!empty($balRes['ok']) || !empty($provRes['ok'])) {
             $usdBal = isset($balRes['balance_usd']) ? '$' . number_format((float)$balRes['balance_usd'], 2) : 'N/A';
             $npOk = !empty($provRes['provider']['connected']) ? 'Connected' : 'Not Connected';
             $pilotOk = !empty($provRes['provider']['pilot_approved']) ? 'Approved' : 'Not Approved';
-            $_SESSION['product_purchase_response'] = "BlockPayne API reachable! Prefund USD: $usdBal | Custodial (NOWPayments): $npOk (Pilot: $pilotOk).";
+            $bpFxNote = !empty($ratesRes['usd_ngn']) ? (' | 1 USD = ₦' . number_format((float)$ratesRes['usd_ngn'], 2)) : '';
+            $_SESSION['product_purchase_response'] = "BlockPayne API reachable! Prefund USD: $usdBal | Custodial (NOWPayments): $npOk (Pilot: $pilotOk)$bpFxNote.";
         } else {
             $_SESSION['product_purchase_response'] = "Error: " . ($balRes['error'] ?? $provRes['error'] ?? 'Could not reach BlockPayne API.');
         }
@@ -144,12 +149,14 @@ if (isset($_POST['activate_blockpayne_provider'])) {
         $_SESSION['product_purchase_response'] = "Error: Save a BlockPayne Merchant API Key (bp_live_...) first.";
     } else {
         $actRes = bc_bp_activate_provider($bpCfgProbe);
+        $ratesResAfter = bc_bp_fetch_rates($bpCfgProbe);
         $_SESSION['bp_admin_probe'] = [
             'checked_at' => gmdate('Y-m-d H:i:s') . ' UTC',
             'balance'    => bc_bp_fetch_balance($bpCfgProbe),
             'provider'   => bc_bp_fetch_provider_status($bpCfgProbe),
-            'rates_ok'   => true,
-            'rates_count'=> 0,
+            'rates_ok'   => !empty($ratesResAfter['ok']),
+            'rates_count'=> count($ratesResAfter['rates'] ?? []),
+            'usd_ngn'    => (float)($ratesResAfter['usd_ngn'] ?? 0),
         ];
         if (!empty($actRes['ok'])) {
             if (function_exists('bc_sec_audit')) {
@@ -418,7 +425,7 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
         <i class="bi bi-arrow-left-right"></i> A2P / P2A Desk (<?php echo count($pendingBuys) + count($pendingSells); ?>)
     </a>
     <a href="?tab=rates" class="adm-ch-tab <?php echo $activeAdminTab === 'rates' ? 'is-active' : ''; ?>">
-        <i class="bi bi-sliders"></i> Rates, Markup &amp; Deposit Wallets
+        <i class="bi bi-sliders"></i> <?php echo !empty($bpCfg['enabled']) ? 'BlockPayne &amp; Rates' : 'Rates, Markup &amp; Deposit Wallets'; ?>
     </a>
     <a href="?tab=logs" class="adm-ch-tab <?php echo $activeAdminTab === 'logs' ? 'is-active' : ''; ?>">
         <i class="bi bi-journal-check"></i> Withdrawals &amp; Audit Log
@@ -644,7 +651,7 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
                 }
             ?>
             &nbsp;|&nbsp;
-            <strong>Rates Feed:</strong> <?php echo !empty($bpProbe['rates_ok']) ? ((int)$bpProbe['rates_count'] . ' coins loaded') : 'Unavailable'; ?>
+            <strong>Rates Feed:</strong> <?php echo !empty($bpProbe['rates_ok']) ? ((int)$bpProbe['rates_count'] . ' coins loaded' . (!empty($bpProbe['usd_ngn']) ? (' · 1 USD = ₦' . number_format((float)$bpProbe['usd_ngn'], 2)) : '')) : 'Unavailable'; ?>
         </div>
     </div>
     <?php endif; ?>
@@ -661,12 +668,13 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
                 </div>
             </div>
             <div class="col-md-4">
-                <label class="form-label small fw-bold">Settlement Rail (`checkout_mode`)</label>
+                <label class="form-label small fw-bold">Deposit Rail (<code>checkout_mode</code>)</label>
                 <select name="bp_rail" class="form-select">
-                    <option value="direct" <?php echo ($bpCfg['rail'] ?? 'direct') === 'direct' ? 'selected' : ''; ?>>Non-Custodial (direct — BTC, USDT-TRC20, ETH, LTC, BCH)</option>
-                    <option value="nowpayments" <?php echo ($bpCfg['rail'] ?? '') === 'nowpayments' ? 'selected' : ''; ?>>Custodial (nowpayments — BTC &amp; USDT-TRC20 in USD)</option>
-                    <option value="auto" <?php echo ($bpCfg['rail'] ?? '') === 'auto' ? 'selected' : ''; ?>>Smart Hybrid (Auto: NOWPayments when eligible, else Direct)</option>
+                    <option value="auto" <?php echo ($bpCfg['rail'] ?? '') === 'auto' ? 'selected' : ''; ?>>Smart Hybrid — Auto (NOWPayments Custodial for BTC/USDT-TRC20 + Direct for ETH/LTC/BCH/USDT-ERC20)</option>
+                    <option value="nowpayments" <?php echo ($bpCfg['rail'] ?? '') === 'nowpayments' ? 'selected' : ''; ?>>Custodial Only (nowpayments — BTC &amp; USDT-TRC20 in USD)</option>
+                    <option value="direct" <?php echo ($bpCfg['rail'] ?? 'direct') === 'direct' ? 'selected' : ''; ?>>Non-Custodial Deposits (direct — Watch-Only Receive; Sell auto-routes BTC/USDT-TRC20 to NOWPayments when active)</option>
                 </select>
+                <div class="form-text" style="font-size:.72rem;">Direct addresses are watch-only (receive-only). Selling &amp; payouts for BTC and USDT-TRC20 automatically switch to the NOWPayments custodial rail when active.</div>
             </div>
             <div class="col-md-4">
                 <label class="form-label small fw-bold">Inline Checkout Display (`inline.js`)</label>
@@ -746,18 +754,46 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
     <?php endif; ?>
 </div>
 
+<?php
+    $bpActive = !empty($bpCfg['enabled']);
+    $bpFeedLive = !empty($a2pRates['bp_live']);
+?>
 <div class="card shadow-sm border-0 rounded-4 p-3 p-md-4">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
-            <h6 class="fw-bold mb-0">Rates, Hidden Live Markup &amp; Deposit Wallet Addresses</h6>
-            <small class="text-muted">In Live mode, your Buy Markup % / Sell Spread % is silently baked into the displayed Buy/Sell rate (not shown to users as a fee, unlike the separate Swap Fee %). Manual mode uses your static fixed rates.</small>
+            <h6 class="fw-bold mb-0"><?php echo $bpActive ? 'Rates, Hidden Live Markup &amp; Automated Checkout Routing' : 'Rates, Hidden Live Markup &amp; Deposit Wallet Addresses'; ?></h6>
+            <small class="text-muted">
+                <?php if ($bpActive): ?>
+                    Live coin &amp; USD/NGN rates sync from BlockPayne (with fallback feeds) and your Buy Markup % / Sell Spread % is silently baked into displayed prices. BlockPayne-covered coins generate per-order checkout addresses automatically—no manual deposit wallet input is required.
+                <?php else: ?>
+                    In Live mode, your Buy Markup % / Sell Spread % is silently baked into the displayed Buy/Sell rate (not shown to users as a fee, unlike the separate Swap Fee %). Manual mode uses your static fixed rates.
+                <?php endif; ?>
+            </small>
         </div>
-        <form method="post" class="m-0">
-            <?php echo $csrfHtml; ?>
-            <button type="submit" name="refresh_live_rates" value="1" class="btn btn-outline-primary btn-sm rounded-pill px-3">
-                <i class="bi bi-arrow-repeat me-1"></i> Refresh Live Rates
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="badge bg-<?php echo $bpFeedLive ? 'success' : ($a2pCfg['rate_mode'] === 'manual' ? 'secondary' : 'info'); ?> bg-opacity-10 text-<?php echo $bpFeedLive ? 'success' : ($a2pCfg['rate_mode'] === 'manual' ? 'secondary' : 'info'); ?> rounded-pill px-3 py-2">
+                <?php
+                    if ($a2pCfg['rate_mode'] === 'manual') {
+                        echo 'Manual Fixed · 1 USD = ₦' . number_format((float)($a2pRates['usd_ngn'] ?? $a2pCfg['usd_ngn_rate']), 2);
+                    } elseif ($bpFeedLive) {
+                        echo 'BlockPayne Live Feed · 1 USD = ₦' . number_format((float)($a2pRates['usd_ngn'] ?? $a2pCfg['usd_ngn_rate']), 2);
+                    } else {
+                        echo 'Market Live Feed · 1 USD = ₦' . number_format((float)($a2pRates['usd_ngn'] ?? $a2pCfg['usd_ngn_rate']), 2);
+                    }
+                ?>
+            </span>
+            <?php if ($bpActive): ?>
+            <button type="button" class="btn btn-outline-success btn-sm rounded-pill px-3" onclick="selectOnlyBlockPayneAssets()">
+                <i class="bi bi-check2-circle me-1"></i> Enable BlockPayne Coins Only
             </button>
-        </form>
+            <?php endif; ?>
+            <form method="post" class="m-0">
+                <?php echo $csrfHtml; ?>
+                <button type="submit" name="refresh_live_rates" value="1" class="btn btn-outline-primary btn-sm rounded-pill px-3">
+                    <i class="bi bi-arrow-repeat me-1"></i> Refresh Live Rates
+                </button>
+            </form>
+        </div>
     </div>
 
     <form method="post">
@@ -810,7 +846,7 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
                         <th>Fallback USD ($)</th>
                         <th>Static Manual NGN (Optional)</th>
                         <th>Displayed to Users (Buy / Sell)</th>
-                        <th>Admin Deposit Wallet Address (P2A Sell)</th>
+                        <th><?php echo $bpActive ? 'Checkout Rail / Deposit Address' : 'Admin Deposit Wallet Address (P2A Sell)'; ?></th>
                         <th>Network Note</th>
                     </tr>
                 </thead>
@@ -818,14 +854,16 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
                     <?php foreach ($catalogue as $code => $meta):
                         $ac = $a2pCfg['assets'][$code] ?? [];
                         $aq = $a2pQuotes[$code] ?? [];
+                        $bpSupported = $bpActive && function_exists('bc_bp_supports_asset') && bc_bp_supports_asset($bpCfg, $code);
+                        $bpSellRail = ($bpSupported && function_exists('bc_bp_sell_rail_for_asset')) ? bc_bp_sell_rail_for_asset($bpCfg, $code) : '';
                     ?>
-                    <tr>
+                    <tr data-bp-supported="<?php echo $bpSupported ? '1' : '0'; ?>">
                         <td>
                             <div class="fw-bold"><?php echo htmlspecialchars($meta['name'], ENT_QUOTES, 'UTF-8'); ?></div>
                             <span class="badge bg-light text-dark"><?php echo htmlspecialchars($code, ENT_QUOTES, 'UTF-8'); ?></span>
                         </td>
                         <td>
-                            <label class="d-block"><input type="checkbox" name="assets[<?php echo $code; ?>][enabled]" value="1" <?php echo !empty($ac['enabled']) ? 'checked' : ''; ?>> Enabled</label>
+                            <label class="d-block"><input type="checkbox" class="adm-asset-enabled" name="assets[<?php echo $code; ?>][enabled]" value="1" <?php echo !empty($ac['enabled']) ? 'checked' : ''; ?>> Enabled</label>
                             <label class="d-block"><input type="checkbox" name="assets[<?php echo $code; ?>][buy_enabled]" value="1" <?php echo !empty($ac['buy_enabled']) ? 'checked' : ''; ?>> Buy</label>
                             <label class="d-block"><input type="checkbox" name="assets[<?php echo $code; ?>][sell_enabled]" value="1" <?php echo !empty($ac['sell_enabled']) ? 'checked' : ''; ?>> Sell</label>
                             <label class="d-block"><input type="checkbox" name="assets[<?php echo $code; ?>][swap_enabled]" value="1" <?php echo !empty($ac['swap_enabled']) ? 'checked' : ''; ?>> Swap</label>
@@ -843,8 +881,30 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
                             <div>Sell: <strong class="text-success">₦<?php echo number_format((float)($aq['sell_rate_ngn'] ?? 0), 2); ?></strong></div>
                             <div class="text-muted" style="font-size:.68rem;">Base: ₦<?php echo number_format((float)($aq['base_ngn'] ?? 0), 2); ?></div>
                         </td>
-                        <td style="min-width: 230px;">
-                            <input type="text" name="assets[<?php echo $code; ?>][deposit_address]" class="form-control form-control-sm font-monospace" placeholder="Admin receiving wallet address" value="<?php echo htmlspecialchars((string)($ac['deposit_address'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                        <td style="min-width: 240px;">
+                            <?php if ($bpSupported): ?>
+                                <input type="hidden" name="assets[<?php echo $code; ?>][deposit_address]" value="<?php echo htmlspecialchars((string)($ac['deposit_address'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                                <div class="p-2 rounded-3 bg-light border">
+                                    <div class="d-flex flex-wrap align-items-center gap-1 mb-1">
+                                        <span class="badge bg-success bg-opacity-10 text-success">Automated · BlockPayne</span>
+                                        <?php if ($bpSellRail === 'nowpayments'): ?>
+                                            <span class="badge bg-primary bg-opacity-10 text-primary">Sell: NOWPayments Custodial</span>
+                                        <?php elseif ($bpSellRail === 'auto'): ?>
+                                            <span class="badge bg-primary bg-opacity-10 text-primary">Sell: Auto &rarr; NOWPayments Custodial</span>
+                                        <?php else: ?>
+                                            <span class="badge bg-secondary bg-opacity-10 text-secondary">Direct Non-Custodial Receive</span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="text-muted" style="font-size:.7rem;">Dynamic checkout address generated per order (no manual wallet needed).</div>
+                                </div>
+                            <?php else: ?>
+                                <?php if ($bpActive): ?>
+                                <div class="mb-1">
+                                    <span class="badge bg-warning bg-opacity-10 text-dark">Manual Fallback (Outside BlockPayne <?php echo htmlspecialchars(strtoupper((string)$bpCfg['rail']), ENT_QUOTES, 'UTF-8'); ?>)</span>
+                                </div>
+                                <?php endif; ?>
+                                <input type="text" name="assets[<?php echo $code; ?>][deposit_address]" class="form-control form-control-sm font-monospace" placeholder="Admin receiving wallet address" value="<?php echo htmlspecialchars((string)($ac['deposit_address'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                            <?php endif; ?>
                         </td>
                         <td style="min-width: 170px;">
                             <input type="text" name="assets[<?php echo $code; ?>][network_note]" class="form-control form-control-sm" placeholder="e.g. TRC-20 only" value="<?php echo htmlspecialchars((string)($ac['network_note'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
@@ -1042,6 +1102,12 @@ bc_adm_head("CryptoHub Desk | Vendor Admin", array("area" => "admin"));
 </section>
 
 <script>
+function selectOnlyBlockPayneAssets() {
+    document.querySelectorAll('tr[data-bp-supported]').forEach(tr => {
+        const cb = tr.querySelector('.adm-asset-enabled');
+        if (cb) cb.checked = (tr.getAttribute('data-bp-supported') === '1');
+    });
+}
 function confirmRejection(btn) {
     const form = btn.closest('form');
     const reason = (form?.querySelector('input[name="reason"]')?.value || '').trim();
