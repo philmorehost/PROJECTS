@@ -963,6 +963,14 @@ $check('Onboarding view includes thumbnail preview containers for ID and selfie'
     str_contains($onboardingHtml, 'id="bp-selfie-preview-wrap"') &&
     str_contains($onboardingHtml, 'id="bp-antimalware-alert"')
 );
+$check('Onboarding view includes pending review document previews and edit resubmit controls',
+    str_contains($onboardingHtml, 'id="bp-kyc-edit-toggle"') &&
+    str_contains($onboardingHtml, 'id="bp-kyc-edit-container"') &&
+    str_contains($onboardingHtml, 'Current Submitted Credentials') &&
+    str_contains($onboardingHtml, 'Encrypted Document Previews') &&
+    str_contains($onboardingHtml, 'Preview ID Document') &&
+    str_contains($onboardingHtml, 'Preview Camera Selfie')
+);
 
 // Transaction History Navigation & Panels (Admin & Merchant)
 $check('Icons helper renders history SVG icon',
@@ -1615,6 +1623,29 @@ $check('Merchant access to payment gateway remains locked while KYC status is pe
     $kycRecord['status'] === 'pending' &&
     \App\Services\AccountSecurity::needsOnboarding($smoothUser) === true &&
     \App\Services\AccountSecurity::gatewayReady($smoothUser) === false
+);
+
+// Verify merchant can update and resubmit while pending, retaining existing encrypted documents
+$_SESSION['bp_user_id'] = $smoothUid;
+\App\Services\AccountSecurity::markUnlocked($smoothUid);
+$smoothNonce = \App\Services\KycService::cameraNonce($smoothUid);
+$resubmitRes = \App\Services\KycService::submit($smoothUser, [
+    'camera_nonce' => $smoothNonce,
+    'identity_consent' => 1,
+    'entity_type' => 'individual',
+    'document_type' => 'passport',
+    'legal_name' => 'Smooth Merchant Updated LLC',
+], []);
+$check('Merchant can edit details and resubmit KYC while pending review',
+    !empty($resubmitRes['ok']) &&
+    str_contains($resubmitRes['message'], 'Identity submitted securely')
+);
+$resubmittedKyc = $pdo->query("SELECT * FROM merchant_kyc WHERE user_id = {$smoothUid}")->fetch();
+$check('Resubmitted KYC retains encrypted files and updates legal name',
+    $resubmittedKyc['legal_name'] === 'Smooth Merchant Updated LLC' &&
+    !empty($resubmittedKyc['document_file']) &&
+    !empty($resubmittedKyc['selfie_file']) &&
+    $resubmittedKyc['status'] === 'pending'
 );
 
 // 2. Admin KYC review and manual on-demand file scanning

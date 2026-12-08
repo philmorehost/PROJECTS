@@ -119,37 +119,95 @@ ob_start();
   <div class="bp-card">
     <h2 style="font-size:18px;margin:0 0 6px;"><?= !empty($user['parent_user_id']) ? 'Submit Separate Company Verification (KYC/KYB)' : ('2. ' . ($kycStatus === 'approved' ? 'Identity approved' : 'Identity verification') . ' (KYC/KYB)') ?></h2>
     <?php if ($kycStatus === 'pending'): ?>
-      <div class="bp-card-compact" role="status" style="border-color:#38bdf8;color:#bae6fd;background:rgba(56,189,248,0.06);padding:20px;border-radius:12px;">
+      <div class="bp-card-compact bp-mb-4" role="status" style="border:1.5px solid #0284c7;background:#f0f9ff;padding:22px;border-radius:12px;box-shadow:0 4px 15px rgba(2,132,199,0.08);">
         <div style="display:flex;align-items:flex-start;gap:14px;">
-          <div style="width:40px;height:40px;border-radius:50%;background:rgba(56,189,248,0.18);display:flex;align-items:center;justify-content:center;color:#38bdf8;flex-shrink:0;">
-            <?= Icons::svg('shield-check', 22) ?>
+          <div style="width:42px;height:42px;border-radius:50%;background:rgba(2,132,199,0.14);display:flex;align-items:center;justify-content:center;color:#0284c7;flex-shrink:0;">
+            <?= Icons::svg('shield-check', 24) ?>
           </div>
-          <div>
-            <strong style="color:#f0f9ff;font-size:15px;display:block;margin-bottom:5px;">Identity Verification Submitted &amp; Pending Admin Review</strong>
-            <p style="font-size:13px;line-height:1.6;color:#bae6fd;margin:0 0 10px;">
+          <div style="flex:1;">
+            <strong style="color:#0369a1;font-size:16px;display:block;margin-bottom:6px;font-weight:800;">Identity Verification Submitted &amp; Pending Admin Review</strong>
+            <p style="font-size:13.5px;line-height:1.6;color:#1e293b;margin:0 0 12px;">
               Your documents are safely stored in private encrypted storage outside public web access. For platform security and regulatory compliance, payment gateway operations and live API credentials remain locked until an administrator reviews and approves your application.
             </p>
-            <div class="bp-subtle" style="font-size:12px;color:#7dd3fc;display:flex;align-items:center;gap:6px;">
-              <span class="bp-pulse-dot" style="width:7px;height:7px;background:#38bdf8;border-radius:50%;display:inline-block;"></span>
+            <div style="font-size:12.5px;color:#0369a1;font-weight:600;display:flex;align-items:center;gap:7px;">
+              <span class="bp-pulse-dot" style="width:8px;height:8px;background:#0284c7;border-radius:50%;display:inline-block;"></span>
               <span>Our compliance administrators have been notified. You will receive an email as soon as your account is approved.</span>
             </div>
           </div>
         </div>
       </div>
-    <?php else: ?>
+
+      <div class="bp-card-compact bp-mb-4" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px;border-bottom:1px solid #f1f5f9;padding-bottom:10px;">
+          <h3 style="margin:0;font-size:14.5px;font-weight:700;color:#0f172a;">Current Submitted Credentials</h3>
+          <span class="bp-badge bp-badge-info" style="font-size:11px;">Pending Review</span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;font-size:12.5px;margin-bottom:16px;">
+          <div>
+            <div style="color:#64748b;font-size:11px;text-transform:uppercase;font-weight:700;">Account Type</div>
+            <div style="color:#0f172a;font-weight:600;margin-top:2px;"><?= ($kycSummary['entity_type'] ?? '') === 'business' ? 'Registered Business (KYB)' : 'Individual (KYC)' ?></div>
+          </div>
+          <div>
+            <div style="color:#64748b;font-size:11px;text-transform:uppercase;font-weight:700;">Legal Name</div>
+            <div style="color:#0f172a;font-weight:600;margin-top:2px;"><?= bp_e($kycSummary['legal_name'] ?? 'Submitted') ?></div>
+          </div>
+          <?php if (!empty($kycSummary['registration_number'])): ?>
+          <div>
+            <div style="color:#64748b;font-size:11px;text-transform:uppercase;font-weight:700;">Registration / CAC</div>
+            <div style="color:#0f172a;font-weight:600;margin-top:2px;"><?= bp_e($kycSummary['registration_number']) ?></div>
+          </div>
+          <?php endif; ?>
+          <div>
+            <div style="color:#64748b;font-size:11px;text-transform:uppercase;font-weight:700;">Government ID Type</div>
+            <div style="color:#0f172a;font-weight:600;margin-top:2px;"><?= bp_e(ucwords(str_replace('_', ' ', (string)($kycSummary['document_type'] ?? 'ID')))) ?></div>
+          </div>
+        </div>
+
+        <div style="color:#64748b;font-size:11px;text-transform:uppercase;font-weight:700;margin-bottom:8px;">Encrypted Document Previews</div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;">
+          <a href="<?= bp_e(bp_url('kyc/file/' . (int)$user['id'] . '/id?preview=1')) ?>" target="_blank" rel="noopener" class="bp-btn bp-btn-ghost bp-btn-sm" style="display:inline-flex;align-items:center;gap:6px;border:1px solid #cbd5e1;padding:6px 12px;font-size:12px;color:#0f172a;text-decoration:none;">
+            <?= Icons::svg('external', 14) ?><span>Preview ID Document</span>
+          </a>
+          <a href="<?= bp_e(bp_url('kyc/file/' . (int)$user['id'] . '/selfie?preview=1')) ?>" target="_blank" rel="noopener" class="bp-btn bp-btn-ghost bp-btn-sm" style="display:inline-flex;align-items:center;gap:6px;border:1px solid #cbd5e1;padding:6px 12px;font-size:12px;color:#0f172a;text-decoration:none;">
+            <?= Icons::svg('external', 14) ?><span>Preview Camera Selfie</span>
+          </a>
+          <?php if (($kycSummary['entity_type'] ?? '') === 'business'): ?>
+          <a href="<?= bp_e(bp_url('kyc/file/' . (int)$user['id'] . '/business?preview=1')) ?>" target="_blank" rel="noopener" class="bp-btn bp-btn-ghost bp-btn-sm" style="display:inline-flex;align-items:center;gap:6px;border:1px solid #cbd5e1;padding:6px 12px;font-size:12px;color:#0f172a;text-decoration:none;">
+            <?= Icons::svg('external', 14) ?><span>Preview Business Certificate</span>
+          </a>
+          <?php endif; ?>
+        </div>
+
+        <div style="margin-top:16px;padding-top:12px;border-top:1px solid #f1f5f9;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <button type="button" id="bp-kyc-edit-toggle" class="bp-btn bp-btn-secondary bp-btn-sm" style="display:inline-flex;align-items:center;gap:6px;">
+            <?= Icons::svg('edit', 14) ?><span>Edit / Re-upload Documents</span>
+          </button>
+          <a href="mailto:<?= bp_e(Settings::get('company_compliance_email', 'compliance@blockpayne.com')) ?>" class="bp-btn bp-btn-ghost bp-btn-sm" style="font-size:12px;color:#64748b;">
+            <?= Icons::svg('mail', 13) ?><span>Contact Compliance Support</span>
+          </a>
+        </div>
+      </div>
+    <?php endif; ?>
+
+    <div id="bp-kyc-edit-container" class="<?= $kycStatus === 'pending' ? 'bp-hidden bp-mt-4' : '' ?>">
+      <?php if ($kycStatus === 'pending'): ?>
+        <div class="bp-card-compact bp-mb-3" style="background:rgba(2,132,199,0.07);border:1px solid rgba(2,132,199,0.25);color:#0369a1;font-size:12.5px;padding:12px 14px;border-radius:8px;line-height:1.5;">
+          <strong>Update or Replace Documents:</strong> You can correct your legal name, change account type, or upload new files. Any document file left unselected will retain your previously submitted encrypted file.
+        </div>
+      <?php endif; ?>
       <?php if ($kycStatus === 'rejected'): ?><div class="bp-card-compact bp-mb-4" style="border-color:#ef4444;color:#fca5a5;">Submission needs correction: <?= bp_e((string) ($kycSummary['review_note'] ?? 'Contact an administrator.')) ?></div><?php endif; ?>
       <p class="bp-muted" style="font-size:12.5px;margin:0 0 12px;">Upload your government ID and capture a fresh selfie using this device's camera. Business accounts also need a registration certificate. An admin reviews the documents.</p>
-      <form id="bp-kyc-form" method="post" action="<?= bp_e(bp_url('api/kyc/submit')) ?>" data-mfa-method="<?= bp_e(AccountSecurity::method($user)) ?>" enctype="multipart/form-data">
+      <form id="bp-kyc-form" method="post" action="<?= bp_e(bp_url('api/kyc/submit')) ?>" data-mfa-method="<?= bp_e(AccountSecurity::method($user)) ?>" data-has-id="<?= !empty($kycSummary['has_id']) ? '1' : '0' ?>" data-has-selfie="<?= !empty($kycSummary['has_selfie']) ? '1' : '0' ?>" data-has-business="<?= !empty($kycSummary['has_business']) ? '1' : '0' ?>" enctype="multipart/form-data">
         <input type="hidden" name="_token" value="<?= bp_e(Security::csrfToken()) ?>">
         <input type="hidden" name="camera_nonce" value="<?= bp_e($cameraNonce) ?>">
         <div class="bp-grid-2">
-          <div class="bp-field"><label class="bp-label">Account Type</label><select id="bp-kyc-entity" name="entity_type" class="bp-select"><option value="individual">Individual (KYC)</option><option value="business">Registered Business (KYB)</option></select></div>
-          <div class="bp-field"><label class="bp-label">Full Legal Name (ID holder)</label><input name="legal_name" type="text" class="bp-input" maxlength="160" required></div>
+          <div class="bp-field"><label class="bp-label">Account Type</label><select id="bp-kyc-entity" name="entity_type" class="bp-select"><option value="individual" <?= ($kycSummary['entity_type'] ?? '') === 'individual' ? 'selected' : '' ?>>Individual (KYC)</option><option value="business" <?= ($kycSummary['entity_type'] ?? '') === 'business' ? 'selected' : '' ?>>Registered Business (KYB)</option></select></div>
+          <div class="bp-field"><label class="bp-label">Full Legal Name (ID holder)</label><input name="legal_name" type="text" class="bp-input" maxlength="160" value="<?= bp_e($kycSummary['legal_name'] ?? '') ?>" required></div>
         </div>
-        <div id="bp-kyc-business" class="bp-hidden">
-          <div class="bp-field"><label class="bp-label">Business Registration Number</label><input name="registration_number" type="text" class="bp-input" maxlength="100"></div>
+        <div id="bp-kyc-business" class="<?= ($kycSummary['entity_type'] ?? '') === 'business' ? '' : 'bp-hidden' ?>">
+          <div class="bp-field"><label class="bp-label">Business Registration Number</label><input name="registration_number" type="text" class="bp-input" maxlength="100" value="<?= bp_e($kycSummary['registration_number'] ?? '') ?>"></div>
           <div class="bp-field">
-            <label class="bp-label">Registration Certificate (JPG, PNG or PDF; max 5 MB)</label>
+            <label class="bp-label">Registration Certificate (JPG, PNG or PDF; max 5 MB)<?= !empty($kycSummary['has_business']) ? ' <span class="bp-subtle">(File on record; choose new file to replace)</span>' : '' ?></label>
             <input type="file" id="bp-kyc-biz-input" name="business_document" class="bp-input" accept="image/jpeg,image/png,application/pdf">
             <div id="bp-biz-preview-wrap" class="bp-hidden bp-mt-2" style="background:var(--bp-card, #0f172a);border:1px solid var(--bp-border);border-radius:10px;padding:10px;display:flex;align-items:center;gap:12px;">
               <img id="bp-biz-thumb" src="" alt="Business Cert Thumbnail" style="width:72px;height:52px;object-fit:cover;border-radius:6px;border:1px solid var(--bp-border);background:#1e293b;">
@@ -163,10 +221,10 @@ ob_start();
           </div>
         </div>
         <div class="bp-grid-2">
-          <div class="bp-field"><label class="bp-label">Government ID Type</label><select name="document_type" class="bp-select"><option value="drivers_license">Driver's License</option><option value="passport">International Passport</option><option value="government_id">Other Government-Approved ID</option></select></div>
+          <div class="bp-field"><label class="bp-label">Government ID Type</label><select name="document_type" class="bp-select"><option value="drivers_license" <?= ($kycSummary['document_type'] ?? '') === 'drivers_license' ? 'selected' : '' ?>>Driver's License</option><option value="passport" <?= ($kycSummary['document_type'] ?? '') === 'passport' ? 'selected' : '' ?>>International Passport</option><option value="government_id" <?= ($kycSummary['document_type'] ?? '') === 'government_id' ? 'selected' : '' ?>>Other Government-Approved ID</option></select></div>
           <div class="bp-field">
-            <label class="bp-label">Government ID (JPG, PNG or PDF; max 5 MB)</label>
-            <input type="file" id="bp-kyc-id-input" name="identity_document" class="bp-input" accept="image/jpeg,image/png,application/pdf" required>
+            <label class="bp-label">Government ID (JPG, PNG or PDF; max 5 MB)<?= !empty($kycSummary['has_id']) ? ' <span class="bp-subtle">(File on record; choose new file to replace)</span>' : '' ?></label>
+            <input type="file" id="bp-kyc-id-input" name="identity_document" class="bp-input" accept="image/jpeg,image/png,application/pdf" <?= empty($kycSummary['has_id']) ? 'required' : '' ?>>
             <div id="bp-id-preview-wrap" class="bp-hidden bp-mt-2" style="background:var(--bp-card, #0f172a);border:1px solid var(--bp-border);border-radius:10px;padding:10px;display:flex;align-items:center;gap:12px;">
               <img id="bp-id-thumb" src="" alt="ID Preview Thumbnail" style="width:72px;height:52px;object-fit:cover;border-radius:6px;border:1px solid var(--bp-border);background:#1e293b;">
               <div id="bp-id-pdf-badge" class="bp-hidden" style="width:72px;height:52px;border-radius:6px;background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.3);display:flex;align-items:center;justify-content:center;color:#ef4444;font-weight:700;font-size:12px;">PDF DOC</div>
@@ -179,7 +237,7 @@ ob_start();
           </div>
         </div>
         <div class="bp-card-compact bp-mb-4">
-          <label class="bp-label">Live Camera Selfie (camera capture only)</label>
+          <label class="bp-label">Live Camera Selfie (camera capture only)<?= !empty($kycSummary['has_selfie']) ? ' <span class="bp-subtle">(Snapshot on record; retake to replace)</span>' : '' ?></label>
           <div class="bp-flex-gap bp-mb-2"><button id="bp-kyc-camera" type="button" class="bp-btn bp-btn-secondary bp-btn-sm">Turn On Camera</button><button id="bp-kyc-snapshot" type="button" class="bp-btn bp-btn-primary bp-btn-sm" disabled>Take Selfie Snapshot</button></div>
           <video id="bp-kyc-video" autoplay muted playsinline class="bp-hidden" style="max-width:100%;width:300px;aspect-ratio:4/3;object-fit:cover;border-radius:10px;background:#020617;"></video>
           <div id="bp-selfie-preview-wrap" class="bp-hidden bp-mt-2" style="background:var(--bp-card, #0f172a);border:1px solid var(--bp-border);border-radius:10px;padding:10px;display:flex;align-items:center;gap:12px;width:fit-content;max-width:100%;">
@@ -194,11 +252,10 @@ ob_start();
         </div>
         <div id="bp-antimalware-alert" class="bp-card-compact bp-hidden bp-mb-4" style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);color:#ef4444;font-size:13px;line-height:1.5;"></div>
         <div class="bp-field"><label style="display:flex;align-items:flex-start;gap:9px;font-size:12px;"><input type="checkbox" name="identity_consent" value="1" required> I consent to secure storage, automatic antivirus scanning, and manual review of my identity documents and selfie for merchant verification.</label></div>
-        <button type="submit" class="bp-btn bp-btn-primary bp-btn-block">Submit Identity for Review</button>
+        <button type="submit" class="bp-btn bp-btn-primary bp-btn-block"><?= $kycStatus === 'pending' ? 'Update &amp; Re-submit for Review' : 'Submit Identity for Review' ?></button>
         <p class="bp-subtle" style="font-size:11px;margin:10px 0 0;">Files are encrypted at rest and restricted to unlocked admins. A camera snapshot is not certified biometric liveness verification.</p>
       </form>
-    <?php endif; ?>
-  </div>
+    </div>
   <?php elseif ($securityConfigured && !$changeSecurity && !$kycRequired): ?>
     <div class="bp-card"><p class="bp-muted" style="margin:0;">Security is ready. Continue to your dashboard.</p><a class="bp-btn bp-btn-primary bp-mt-4" href="<?= bp_e(bp_url('dashboard')) ?>">Go to Dashboard</a></div>
   <?php endif; ?>

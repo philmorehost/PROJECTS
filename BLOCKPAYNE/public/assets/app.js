@@ -883,6 +883,10 @@
 
   const kycForm = document.getElementById('bp-kyc-form');
   if (kycForm) {
+    const hasExistingId = kycForm.dataset.hasId === '1';
+    const hasExistingSelfie = kycForm.dataset.hasSelfie === '1';
+    const hasExistingBiz = kycForm.dataset.hasBusiness === '1';
+
     const entity = document.getElementById('bp-kyc-entity');
     const businessBox = document.getElementById('bp-kyc-business');
     const regNumber = kycForm.querySelector('[name=registration_number]');
@@ -891,7 +895,7 @@
       const isBusiness = entity.value === 'business';
       businessBox.classList.toggle('bp-hidden', !isBusiness);
       regNumber.required = isBusiness;
-      businessFile.required = isBusiness;
+      businessFile.required = isBusiness && !hasExistingBiz;
     };
     entity.addEventListener('change', syncBusiness);
     syncBusiness();
@@ -1093,16 +1097,20 @@
 
     kycForm.addEventListener('submit', async function (e) {
       e.preventDefault();
-      if (!selfieBlob) { toast('Turn on the camera and take a live selfie snapshot first.', 'error'); return; }
-      const idFile = kycForm.querySelector('[name=identity_document]').files[0];
-      if ((idFile && idFile.size > 5242880) || selfieBlob.size > 5242880 || (businessFile.files[0] && businessFile.files[0].size > 5242880)) {
+      if (!selfieBlob && !hasExistingSelfie) { toast('Turn on the camera and take a live selfie snapshot first.', 'error'); return; }
+      const idInputEl = kycForm.querySelector('[name=identity_document]');
+      const idFile = idInputEl ? idInputEl.files[0] : null;
+      if (!idFile && !hasExistingId) { toast('Upload your government ID first.', 'error'); return; }
+      if ((idFile && idFile.size > 5242880) || (selfieBlob && selfieBlob.size > 5242880) || (businessFile.files[0] && businessFile.files[0].size > 5242880)) {
         toast('Each document must be at most 5 MB.', 'error'); return;
       }
       const submit = kycForm.querySelector('button[type=submit]');
       submit.disabled = true;
       async function upload() {
         const body = new FormData(kycForm);
-        body.set('selfie', selfieBlob, 'camera-selfie.jpg');
+        if (selfieBlob) {
+          body.set('selfie', selfieBlob, 'camera-selfie.jpg');
+        }
         const response = await fetch(kycForm.action, { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-CSRF-Token': CSRF }, body });
         return response.json();
       }
@@ -1113,6 +1121,22 @@
         else toast(data.error || 'Could not submit identity documents.', 'error');
       } catch (_) { toast('Identity submission failed. Check your connection and retry.', 'error'); }
       submit.disabled = false;
+    });
+  }
+
+  const editToggleBtn = document.getElementById('bp-kyc-edit-toggle');
+  const editContainer = document.getElementById('bp-kyc-edit-container');
+  if (editToggleBtn && editContainer) {
+    editToggleBtn.addEventListener('click', function () {
+      editContainer.classList.toggle('bp-hidden');
+      const isHidden = editContainer.classList.contains('bp-hidden');
+      const btnSpan = editToggleBtn.querySelector('span');
+      if (btnSpan) {
+        btnSpan.textContent = isHidden ? 'Edit / Re-upload Documents' : 'Hide Edit Form';
+      }
+      if (!isHidden) {
+        editContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     });
   }
 
