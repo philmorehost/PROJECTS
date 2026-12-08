@@ -54,8 +54,18 @@ try {
 
     $merchants = [];
     if (!empty($_GET['include_merchants']) || empty($offset)) {
-        $mStmt = $db->query("SELECT id, business_name, email, is_kyc_verified, is_suspended, wallet_balance FROM users WHERE role = 'merchant' AND deleted_at IS NULL ORDER BY business_name ASC");
-        $merchants = $mStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+                try {
+            $mStmt = $db->query("SELECT id, business_name, email, is_kyc_verified, is_suspended, wallet_balance FROM users WHERE role = 'merchant' AND (deleted_at IS NULL OR deleted_at = '') ORDER BY business_name ASC");
+            $merchants = $mStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        } catch (Throwable $me) {
+            try {
+                $mStmt = $db->query("SELECT id, business_name, email, is_kyc_verified, is_suspended, wallet_balance FROM users WHERE role = 'merchant' AND COALESCE(is_deleted,0)=0 ORDER BY business_name ASC");
+                $merchants = $mStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            } catch (Throwable $me2) {
+                $mStmt = $db->query("SELECT id, business_name, email, is_kyc_verified, is_suspended, wallet_balance FROM users WHERE role = 'merchant' ORDER BY business_name ASC");
+                $merchants = $mStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+            }
+        }
     }
 
     $selectedMerchant = null;
