@@ -1598,6 +1598,25 @@ function gateway_payout($userId, $amount, $reason = "Merchant Payout", $customBa
     return paystack_payout_legacy($userId, $amount, $reason, $customBank);
 }
 
+function gateway_get_balance(bool $isTest=false): array {
+    if (function_exists('ensure_provider_schema')) ensure_provider_schema();
+    try {
+        if (file_exists(__DIR__ . '/providers/ProviderFactory.php')) require_once __DIR__ . '/providers/ProviderFactory.php';
+        if (class_exists('ProviderFactory')) {
+            $provider = ProviderFactory::makeActive();
+            $res = $provider->getBalance($isTest);
+            if (!empty($res['status']) && isset($res['data']['balance'])) {
+                $bal = (float)($res['data']['balance'] ?? 0);
+                $pid = method_exists($provider, 'id') ? $provider->id() : getConfig('active_provider','paystack');
+                if ($pid !== 'paystack') { $res['data']['balance'] = (int)round($bal * 100); $res['data']['currency'] = 'NGN'; }
+                return $res;
+            }
+            return $res;
+        }
+    } catch (Throwable $e) { error_log('[PayHub] gateway_get_balance via provider failed: '.$e->getMessage()); }
+    return paystack_call('balance', 'GET', [], $isTest);
+}
+
 function paystack_payout($userId, $amount, $reason = "Merchant Payout", $customBank = []) {
     // Legacy shim — keep backward compat, delegates to gateway_payout (active_provider-aware)
     return gateway_payout($userId, $amount, $reason, $customBank);
