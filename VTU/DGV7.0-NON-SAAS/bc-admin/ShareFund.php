@@ -25,6 +25,9 @@ bc_adm_head("Share Fund | " . ($get_all_super_admin_site_details["site_title"]),
 .pk-app__wrap .badge{border-radius:999px}
 .pk-app__wrap .nav-pills .nav-link{border-radius:999px;font-weight:700}
 .pk-app__wrap .modal-content{border-radius:20px;overflow:hidden}
+.pk-app__wrap .input-group{display:flex;flex-wrap:nowrap;align-items:stretch;width:100%}
+.pk-app__wrap .input-group>.form-control{flex:1 1 auto;width:1%;min-width:0;border-top-right-radius:0;border-bottom-right-radius:0}
+.pk-app__wrap .input-group>.btn{flex:0 0 auto;white-space:nowrap;position:relative;z-index:2;border-top-left-radius:0;border-bottom-left-radius:0;cursor:pointer;pointer-events:auto}
 </style>
 <?php bc_adm_sidebar(array("area" => "admin")); ?>
 <?php bc_adm_topbar(array("area" => "admin", "title" => "SHARE FUND", "crumb" => "Home / Share Fund")); ?><!-- End Page Title -->
@@ -112,11 +115,12 @@ bc_adm_head("Share Fund | " . ($get_all_super_admin_site_details["site_title"]),
 
                         <div class="mb-4">
                             <label class="form-label small fw-bold text-danger text-uppercase mb-2"><i class="bi bi-phone-lock me-1"></i>Authenticator / Email Code</label>
+                            <input type="hidden" name="totp_code" value=""/>
                             <div class="input-group input-group-lg">
                                 <input name="otp_code" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="6-digit code" class="form-control text-center fw-bold bg-light border-0" style="letter-spacing: 6px;"/>
-                                <input type="hidden" name="totp_code" value=""/>
                                 <button type="button" data-security-send="send_stepup_code" class="btn btn-outline-danger fw-bold">Email me a code</button>
                             </div>
+                            <div data-security-status role="status" aria-live="polite" class="small fw-bold text-center mt-2"></div>
                             <div class="form-text text-center mt-2 small">Enter your authenticator code, or request an email code. Required with your PIN for every credit, debit and refund.</div>
                         </div>
 
@@ -130,11 +134,7 @@ bc_adm_head("Share Fund | " . ($get_all_super_admin_site_details["site_title"]),
             </div>
         </div>
       </div>
-
-	
-	
-
-
+    </section>
 
 <script>
 (function(){
@@ -144,5 +144,6 @@ bc_adm_head("Share Fund | " . ($get_all_super_admin_site_details["site_title"]),
     }
 })();
 </script>
-<script src="../asset/bc-admin-wallet.js" defer></script>
+<?php $bc_wallet_js_file = __DIR__ . '/../asset/bc-admin-wallet.js'; $bc_wallet_js_ver = is_file($bc_wallet_js_file) ? substr(hash_file('sha256', $bc_wallet_js_file), 0, 12) : '1'; ?>
+<script src="../asset/bc-admin-wallet.js?v=<?php echo $bc_wallet_js_ver; ?>"></script>
 <?php bc_adm_foot(array("area" => "admin")); ?>
