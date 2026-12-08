@@ -156,6 +156,7 @@ function ensure_critical_tables(bool $forceHeal = false) {
                 'public_key' => "VARCHAR(191)",
                 'secret_key' => "VARCHAR(512)",
                 'is_deleted' => "TINYINT DEFAULT 0",
+                'deleted_at' => "TIMESTAMP NULL",
                 'settlement_bank' => "VARCHAR(100)",
                 'settlement_account_number' => "VARCHAR(50)",
                 'settlement_account_name' => "VARCHAR(255)",
