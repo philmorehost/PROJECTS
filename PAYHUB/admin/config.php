@@ -181,7 +181,7 @@ $pricingDefaults = [
 ];
 $seedPricing = $db->prepare("INSERT IGNORE INTO config (`key`, `value`) VALUES (?, ?)");
 foreach ($pricingDefaults as $key => $value) $seedPricing->execute([$key, $value]);
-$corporateDefaults = ['company_registered_name'=>'PayHub Technologies Limited','company_rc_number'=>'','company_tin'=>'','company_hotline'=>'','company_physical_address'=>'','company_support_email'=> strtolower((string)($user['email'] ?? 'support@payhub.com.ng'))];
+$corporateDefaults = ['company_registered_name'=>'','company_rc_number'=>'','company_tin'=>'','company_hotline'=>'','company_physical_address'=>'','company_support_email'=> strtolower((string)($user['email'] ?? 'support@payhub.com.ng'))];
 foreach ($corporateDefaults as $k=>$v) $seedPricing->execute([$k, $v]);
 
 $stmt = $db->query("SELECT * FROM config ORDER BY `key` ASC");
@@ -524,14 +524,14 @@ include '../includes/dashboard-head.php';
                         </form>
                     </div>
 
-                    <?php $ci_name=getConfig('company_registered_name','PayHub Technologies Limited'); $ci_rc=getConfig('company_rc_number',''); $ci_tin=getConfig('company_tin',''); $ci_hot=getConfig('company_hotline',''); $ci_addr=getConfig('company_physical_address',''); $ci_mail=getConfig('company_support_email', getConfig('admin_email','')); ?>
+                    <?php $ci_name=getConfig('company_registered_name',''); $ci_rc=getConfig('company_rc_number',''); $ci_tin=getConfig('company_tin',''); $ci_hot=getConfig('company_hotline',''); $ci_addr=getConfig('company_physical_address',''); $ci_mail=getConfig('company_support_email', getConfig('admin_email','')); ?>
                     <div class="bg-white p-8 rounded-[2rem] border border-slate-200 shadow-sm">
                         <h3 class="font-bold text-slate-900 mb-4 flex items-center gap-2"><i data-lucide="building-2" class="w-5 h-5 text-indigo-600"></i> Company identity (public trust)</h3>
                         <p class="text-xs text-slate-500 mb-4">Admin-editable business details shown on the <a href="../index.php" class="text-indigo-600 underline">landing page</a>, <a href="../about.php" class="text-indigo-600 underline">About Us</a> and site footer. Addresses Gemini audit: RC + address + hotline visible without code deploy.</p>
                         <form method="POST" class="space-y-3">
                             <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES,'UTF-8'); ?>">
                             <input type="hidden" name="action" value="update_company_identity">
-                            <div><label class="text-xs font-bold text-slate-500 uppercase">Registered name (CAC) *</label><input type="text" name="company_registered_name" value="<?php echo htmlspecialchars((string)$ci_name,ENT_QUOTES,'UTF-8'); ?>" placeholder="PayHub Technologies Limited" class="w-full mt-1 px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm"></div>
+                            <div><label class="text-xs font-bold text-slate-500 uppercase">Registered name (CAC) *</label><input type="text" name="company_registered_name" value="<?php echo htmlspecialchars((string)$ci_name,ENT_QUOTES,'UTF-8'); ?>" placeholder="e.g. Your Company Ltd — set your CAC name" class="w-full mt-1 px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm"></div>
                             <div class="grid grid-cols-2 gap-3">
                                 <div><label class="text-xs font-bold text-slate-500 uppercase">RC / BN</label><input type="text" name="company_rc_number" value="<?php echo htmlspecialchars((string)$ci_rc,ENT_QUOTES,'UTF-8'); ?>" placeholder="RC 1234567" class="w-full mt-1 px-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm"></div>
                                 <div><label class="text-xs font-bold text-slate-500 uppercase">TIN</label><input type="text" name="company_tin" value="<?php echo htmlspecialchars((string)$ci_tin,ENT_QUOTES,'UTF-8'); ?>" placeholder="Optional" class="w-full mt-1 px-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm"></div>

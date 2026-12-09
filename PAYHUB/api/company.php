@@ -9,7 +9,7 @@ header('Cache-Control: public, max-age=300');
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') { http_response_code(204); exit; }
 try {
     $data = [
-        'company_registered_name' => (string)getConfig('company_registered_name','PayHub Technologies Limited'),
+        'company_registered_name' => (string)getConfig('company_registered_name',''),
         'company_rc_number' => (string)getConfig('company_rc_number',''),
         'company_tin' => (string)getConfig('company_tin',''),
         'company_hotline' => (string)getConfig('company_hotline',''),
