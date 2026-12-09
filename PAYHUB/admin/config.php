@@ -391,7 +391,7 @@ try { $effG=payhub_effective_security_user($user); $midG=(int)($effG['id']??$use
       $raw = (string)getConfig($key,'');
       $health = payhub_secret_health_status($key);
       $hasVal = trim($raw) !== '';
-      if ($hasVal && $health === 'unreadable_ciphertext') $masked = '⚠️ Vault changed — re-save required';
+      if ($hasVal && $health === 'unreadable_ciphertext') $masked = 'Vault changed — re-save required';
       elseif ($hasVal) { $masked = payhub_mask_key($raw); if ($masked==='Not configured'||$masked==='') $masked='••••••••••••'; }
       else $masked='';
       $isSet = $hasVal && $health !== 'unreadable_ciphertext';
@@ -401,8 +401,13 @@ try { $effG=payhub_effective_security_user($user); $midG=(int)($effG['id']??$use
       elseif($health==='unreadable_ciphertext') echo ' <span class="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-700">Re-save needed</span>';
       else echo ' <span class="inline-flex items-center rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-500">Not set</span>';
       echo '</label>';
-      // Show masked value as helper text
-      if($masked!=='') echo '<div class="text-xs font-mono text-slate-500 truncate" title="'.htmlspecialchars($masked,ENT_QUOTES,'UTF-8').'">Current: '.htmlspecialchars($masked,ENT_QUOTES,'UTF-8').'</div>';
+      // Show masked value with secure Reveal (PIN+OTP, 20-min grace shares unlock)
+      if($masked!=='') {
+        $safeKey = htmlspecialchars($key,ENT_QUOTES,'UTF-8');
+        echo '<div class="flex items-center gap-2 text-xs font-mono text-slate-500 truncate" title="'.htmlspecialchars($masked,ENT_QUOTES,'UTF-8').'"><span id="masked-'.$safeKey.'">Current: '.htmlspecialchars($masked,ENT_QUOTES,'UTF-8').'</span>';
+        if($isSet) { echo " <button type=\"button\" onclick=\"revealKey('".$safeKey."')\" class=\"ml-2 inline-flex items-center gap-1 rounded-lg bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-600 hover:text-white\">Reveal</button> <span id=\"revealed-".$safeKey."\" class=\"hidden font-bold text-emerald-700\"></span>"; }
+        echo '</div>';
+      }
       echo '<div class="flex gap-2">';
       echo '<div class="relative flex-1"><input type="password" name="cfg['.htmlspecialchars($key,ENT_QUOTES,'UTF-8').']" placeholder="'.htmlspecialchars($hasVal ? 'Leave blank to keep •• or paste new' : $placeholder,ENT_QUOTES,'UTF-8').'" autocomplete="off" class="peer w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 pr-10 text-sm font-mono focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none">';
       echo '<button type="button" onclick="const i=this.previousElementSibling; i.type=i.type===\'password\'?\'text\':\'password\'; this.textContent=i.type===\'password\'?\'Show\':\'Hide\'" class="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-indigo-600 hover:text-indigo-800 px-2 py-1 rounded">Show</button></div>';
@@ -519,6 +524,101 @@ try { $effG=payhub_effective_security_user($user); $midG=(int)($effG['id']??$use
     </form>
   </div>
   <p class="mt-3 text-xs text-slate-500">Tip: Leave any field blank to keep its current value. Check <span class="font-bold">Clear</span> to delete a key. One unlock covers all 5 cards for 20 mins — save Paystack, then immediately save Monnify without re-entering code.</p>
+</div>
+<!-- Secure Reveal Modal — PIN + OTP, 20-min grace for all gateways -->
+<div id="revealModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+  <div class="w-full max-w-md rounded-[20px] bg-white p-6 shadow-2xl">
+    <div class="flex items-center gap-3 mb-4">
+      <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white"><i data-lucide="shield-check" class="h-5 w-5"></i></span>
+      <div><h3 class="font-extrabold text-slate-900">Reveal secret</h3><p class="text-xs text-slate-500">PIN + 6-digit code required — one unlock lasts 20 mins for all keys</p></div>
+      <button type="button" onclick="closeRevealModal()" class="ml-auto text-slate-400 hover:text-slate-600">✕</button>
+    </div>
+    <input type="hidden" id="revealKeyName">
+    <div class="space-y-3">
+      <p class="text-xs text-slate-600">Viewing <span id="revealKeyLabel" class="font-bold font-mono"></span> — encrypted at rest.</p>
+      <label class="text-xs font-bold text-slate-700">4-digit Security PIN<input id="revealPin" type="password" maxlength="4" placeholder="••••" class="mt-1 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-mono"></label>
+      <label class="text-xs font-bold text-slate-700">6-digit Authenticator / Email OTP<input id="revealCode" type="text" maxlength="6" placeholder="123456" class="mt-1 w-full rounded-xl border border-slate-200 px-4 py-3 text-sm font-mono"></label>
+      <div id="revealError" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700"></div>
+      <div id="revealValueBox" class="hidden rounded-xl bg-slate-900 text-white p-4">
+        <p class="text-xs text-slate-400 mb-1">Decrypted value (copy then close):</p>
+        <div class="flex gap-2"><code id="revealValue" class="flex-1 break-all text-sm font-mono"></code><button type="button" onclick="navigator.clipboard.writeText(document.getElementById('revealValue').textContent); this.textContent='Copied!' ; setTimeout(()=>this.textContent='Copy',1500)" class="shrink-0 rounded-lg bg-white text-slate-900 px-3 py-1 text-xs font-bold">Copy</button></div>
+        <p class="text-xs text-emerald-300 mt-2">Grace active — you can Reveal other keys without PIN for 20 mins.</p>
+      </div>
+    </div>
+    <div class="mt-4 flex gap-3">
+      <button type="button" onclick="closeRevealModal()" class="flex-1 rounded-xl border border-slate-200 bg-white py-3 text-sm font-bold">Cancel</button>
+      <button type="button" id="revealSubmit" onclick="submitReveal()" class="flex-1 rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white hover:bg-indigo-700">Verify & Reveal</button>
+    </div>
+  </div>
+</div>
+<script>
+let revealGraceUntil = <?= isset($__graceUntil) ? (int)$__graceUntil : 0 ?>;
+function isGraceActive(){ return revealGraceUntil > Math.floor(Date.now()/1000); }
+function revealKey(key){
+  document.getElementById('revealKeyName').value = key;
+  document.getElementById('revealKeyLabel').textContent = key;
+  document.getElementById('revealValueBox').classList.add('hidden');
+  document.getElementById('revealError').classList.add('hidden');
+  // If grace active, fetch directly without modal PIN
+  if(isGraceActive()){
+    fetchReveal(key, '', '');
+    return;
+  }
+  document.getElementById('revealModal').classList.remove('hidden');
+  document.getElementById('revealModal').classList.add('flex');
+  if(window.lucide) lucide.createIcons();
+}
+function closeRevealModal(){
+  document.getElementById('revealModal').classList.add('hidden');
+  document.getElementById('revealModal').classList.remove('flex');
+  document.getElementById('revealPin').value=''; document.getElementById('revealCode').value='';
+  document.getElementById('revealValueBox').classList.add('hidden');
+}
+async function fetchReveal(key, pin, code){
+  const fd = new FormData();
+  fd.append('csrf_token', '<?= htmlspecialchars(csrf_token(),ENT_QUOTES,"UTF-8") ?>');
+  fd.append('key', key);
+  if(pin) fd.append('stepup_pin', pin);
+  if(code) fd.append('stepup_code', code);
+  document.getElementById('revealSubmit').textContent='Verifying...';
+  document.getElementById('revealSubmit').disabled=true;
+  try{
+    const r = await fetch('ajax-reveal-key.php', {method:'POST', body: fd, credentials:'same-origin'});
+    const j = await r.json();
+    if(j.ok){
+      document.getElementById('revealValue').textContent = j.value;
+      document.getElementById('revealValueBox').classList.remove('hidden');
+      document.getElementById('revealError').classList.add('hidden');
+      // Update grace timer and show revealed inline
+      if(j.grace_until) revealGraceUntil = j.grace_until;
+      const inline = document.getElementById('revealed-'+key);
+      const masked = document.getElementById('masked-'+key);
+      if(inline){ inline.textContent = j.value; inline.classList.remove('hidden'); }
+      if(masked){ masked.classList.add('hidden'); }
+      document.getElementById('revealSubmit').textContent='Done';
+      setTimeout(()=>{ document.getElementById('revealSubmit').textContent='Verify & Reveal'; document.getElementById('revealSubmit').disabled=false; }, 1000);
+    } else {
+      document.getElementById('revealError').textContent = j.error || 'Failed';
+      document.getElementById('revealError').classList.remove('hidden');
+      document.getElementById('revealSubmit').textContent='Verify & Reveal';
+      document.getElementById('revealSubmit').disabled=false;
+    }
+  } catch(e){
+    document.getElementById('revealError').textContent = 'Network error';
+    document.getElementById('revealError').classList.remove('hidden');
+    document.getElementById('revealSubmit').textContent='Verify & Reveal';
+    document.getElementById('revealSubmit').disabled=false;
+  }
+}
+function submitReveal(){
+  const key=document.getElementById('revealKeyName').value;
+  const pin=document.getElementById('revealPin').value.trim();
+  const code=document.getElementById('revealCode').value.trim();
+  if(!pin || !code){ document.getElementById('revealError').textContent='Enter PIN + 6-digit code'; document.getElementById('revealError').classList.remove('hidden'); return; }
+  fetchReveal(key, pin, code);
+}
+document.getElementById('revealModal').addEventListener('click', (e)=>{ if(e.target===e.currentTarget) closeRevealModal(); });
+</script>
 </div>
 
 <div class="mb-8 max-w-7xl rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm sm:p-8">
