@@ -25,11 +25,11 @@ $role = $_SESSION['role'] ?? 'merchant';
     ]"
     class="fixed md:static inset-y-0 left-0 w-64 bg-white border-r border-slate-200 flex flex-col z-40 md:z-auto transition-transform duration-300 shrink-0 -translate-x-full md:translate-x-0"
 >
-    <div class="p-6 border-b border-slate-100 flex items-center justify-between">
+    <div class="p-5 border-b border-slate-100 flex items-center justify-between">
         <a href="<?php echo BASE_URL; ?>index.php" class="flex items-center gap-2">
             <?php $logo = getConfig('site_logo'); ?>
             <?php if ($logo): ?>
-                <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars((string)$logo, ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars((string)getConfig('site_name','PayHub'), ENT_QUOTES,'UTF-8'); ?>" class="h-14 max-h-[64px] max-w-[200px] w-auto object-contain">
+                <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars((string)$logo, ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars((string)getConfig('site_name','PayHub'), ENT_QUOTES,'UTF-8'); ?>" class="h-16 sm:h-20 max-h-[72px] sm:max-h-[84px] w-auto max-w-[240px] sm:max-w-[300px] object-contain">
             <?php else: ?>
                 <div class="w-10 h-10 bg-indigo-600 rounded-lg flex items-center justify-center shrink-0">
                     <i data-lucide="credit-card" class="text-white w-6 h-6"></i>
