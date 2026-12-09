@@ -22,6 +22,8 @@ $candidatePaths = [
     // cPanel common layouts — adjust if your merchant folder is elsewhere
     '/home/payhub/public_html/../merchant.payhub.com.ng/includes/functions.php',
     '/home/payhubfund/merchant.payhub.com.ng/includes/functions.php',
+    '/home/payhubcom/merchant.payhub.com.ng/includes/functions.php',
+    '/home/payhubcom/public_html/../merchant.payhub.com.ng/includes/functions.php',
     '/home/'.($_SERVER['USER'] ?? $_SERVER['LOGNAME'] ?? getenv('USER') ?: 'payhubfund').'/merchant.payhub.com.ng/includes/functions.php',
 ];
 foreach ($candidatePaths as $fn) {
@@ -37,7 +39,7 @@ if (function_exists('getConfig')) {
         @ini_set('display_errors', '0');
         try {
             if (!function_exists('isInstalled') || @isInstalled()) {
-                $co_name = @getConfig('company_registered_name','PayHub Technologies Limited');
+                $co_name = @getConfig('company_registered_name','');
                 $co_rc   = @getConfig('company_rc_number','');
                 $co_tin  = @getConfig('company_tin','');
                 $co_hot  = @getConfig('company_hotline','');
@@ -52,7 +54,8 @@ if (function_exists('getConfig')) {
         }
     } catch(Throwable $e) {}
 }
-if ($co_name==='') $co_name='PayHub Technologies Limited';
+if ($co_name==='') $co_name=(string)@getConfig('site_name','PayHub');
+if ($co_name==='') $co_name='PayHub';
 if ($co_email==='') $co_email='support@payhub.com.ng';
 if ($co_site==='') $co_site='PayHub';
 $h = fn($s)=>htmlspecialchars((string)$s,ENT_QUOTES,'UTF-8');

@@ -5,7 +5,7 @@ $pageTitle = 'Compliance & Funds Flow — '.getConfig('site_name','PayHub');
 include 'includes/header.php';
 $site = htmlspecialchars(getConfig('site_name','PayHub'), ENT_QUOTES,'UTF-8');
 $rc = htmlspecialchars((string)getConfig('company_rc_number',''), ENT_QUOTES,'UTF-8');
-$registered = htmlspecialchars((string)getConfig('company_registered_name','PayHub Technologies Limited'), ENT_QUOTES,'UTF-8');
+$registered = htmlspecialchars((string)getConfig('company_registered_name',''), ENT_QUOTES,'UTF-8');
 $addr = htmlspecialchars((string)getConfig('company_physical_address',''), ENT_QUOTES,'UTF-8');
 $hotline = htmlspecialchars((string)getConfig('company_hotline',''), ENT_QUOTES,'UTF-8');
 $support = htmlspecialchars((string)getConfig('company_support_email', getConfig('admin_email','support@payhub.com.ng')), ENT_QUOTES,'UTF-8');
