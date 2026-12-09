@@ -1,5 +1,11 @@
 <?php
 // php-version/index.php — public landing for merchant.payhub.com.ng
+// Guard: if accessed via payhub.com.ng (main hub host), redirect to hub to avoid swapped DocumentRoots.
+if (isset($_SERVER['HTTP_HOST']) && stripos((string)$_SERVER['HTTP_HOST'], 'payhub.com.ng') !== false && stripos((string)$_SERVER['HTTP_HOST'], 'merchant.payhub') === false && stripos((string)$_SERVER['HTTP_HOST'], 'blockpayne') === false) {
+    $__hubUri = 'https://payhub.com.ng' . (string)($_SERVER['REQUEST_URI'] ?? '/');
+    if (!headers_sent()) { header('Location: ' . $__hubUri, true, 302); exit; }
+}
+
 // Must NEVER expose DB errors: if DB/config unavailable, serve static fallback.
 $__payhub_landing_fallback = false;
 try {
