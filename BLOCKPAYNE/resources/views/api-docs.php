@@ -1813,7 +1813,7 @@ end</code></pre>
               <td><span class="bp-badge bp-badge-success">POST</span></td>
               <td class="bp-mono">/api/v1/invoices</td>
               <td>Bearer / X-API-Key</td>
-              <td>Processed rail: send <code class="bp-mono">checkout_mode=nowpayments</code> with USD, <code class="bp-mono">BTC</code>/<code class="bp-mono">USDT-TRC20</code> and an <code class="bp-mono">idempotency_key</code>. Off unless your merchant is approved for the pilot.</td>
+              <td>Processed rail: send <code class="bp-mono">checkout_mode=nowpayments</code> with USD, any enabled custody asset (<code class="bp-mono">BTC</code>, <code class="bp-mono">USDT-TRC20</code>, <code class="bp-mono">ETH</code>, <code class="bp-mono">LTC</code>, <code class="bp-mono">SOL</code>, <code class="bp-mono">USDC</code>, etc.) and an <code class="bp-mono">idempotency_key</code>. Off unless your merchant is approved for the pilot.</td>
             </tr>
             <tr>
               <td><span class="bp-badge bp-badge-info">GET</span></td>

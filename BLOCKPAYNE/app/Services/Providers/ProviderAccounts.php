@@ -115,11 +115,12 @@ final class ProviderAccounts
         foreach ($assets as $asset) {
             $pay = NowPaymentsClient::payCurrencyFor((string) $asset);
             if ($pay !== null) {
-                $allowed[$pay] = strtoupper($pay);
+                $canonical = NowPaymentsClient::canonicalSymbolFor($pay) ?? strtoupper($pay);
+                $allowed[$pay] = $canonical;
             }
         }
         if ($allowed === []) {
-            return ['ok' => false, 'error' => 'Select at least one approved asset (BTC or USDT-TRC20).'];
+            return ['ok' => false, 'error' => 'Select at least one approved asset (e.g. BTC, USDT-TRC20, ETH, LTC, SOL, USDC).'];
         }
 
         $pdo = Database::connection();

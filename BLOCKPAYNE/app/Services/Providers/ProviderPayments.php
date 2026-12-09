@@ -62,7 +62,7 @@ final class ProviderPayments
         if ($payCurrency === null) {
             return [
                 'ok'    => false,
-                'error' => 'Provider checkout currently supports BTC and USDT-TRC20 only.',
+                'error' => 'Provider checkout does not support this asset. Supported assets: ' . implode(', ', array_keys(NowPaymentsClient::supportedSymbols())) . '.',
                 'code'  => 'asset_not_supported',
             ];
         }
@@ -82,8 +82,14 @@ final class ProviderPayments
         if (!$gate['ok']) {
             return ['ok' => false, 'error' => $gate['reason'], 'code' => 'provider_unavailable'];
         }
-        $allowed = array_map('strtolower', array_filter(array_map('trim', explode(',', (string) $account['allowed_assets']))));
-        if (!in_array($payCurrency, $allowed, true)) {
+        $allowedPay = [];
+        foreach (explode(',', (string) ($account['allowed_assets'] ?? '')) as $entry) {
+            $p = NowPaymentsClient::payCurrencyFor(trim($entry));
+            if ($p !== null) {
+                $allowedPay[$p] = true;
+            }
+        }
+        if (!isset($allowedPay[$payCurrency])) {
             return ['ok' => false, 'error' => 'That asset is not enabled on this provider account.', 'code' => 'asset_not_allowed'];
         }
 
