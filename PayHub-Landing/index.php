@@ -1,5 +1,14 @@
 <?php
-// PayHub-Landing/index.php — DYNAMIC hub for payhub.com.ng (same cPanel as merchant.payhub.com.ng)
+// PayHub-Landing/index.php — DYNAMIC hub
+// Guard: merchant.payhub.com.ng must NEVER serve payhub.com.ng hub (DocumentRoot mixup = 404s on PAYHUB/admin/*)
+if (isset($_SERVER['HTTP_HOST']) && stripos((string)$_SERVER['HTTP_HOST'], 'merchant.payhub.com.ng') !== false) {
+    http_response_code(500);
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!DOCTYPE html><html><head><title>Configuration Error — Fix DocumentRoot</title><meta name=viewport content="width=device-width,initial-scale=1"></head><body style="font-family:system-ui;padding:32px;max-width:760px;margin:auto"><h1 style="color:#dc2626">DocumentRoot misconfigured</h1><p><strong>merchant.payhub.com.ng</strong> is serving <strong>payhub.com.ng</strong> hub (PayHub-Landing) instead of <strong>PAYHUB</strong>.</p><p>Result: <code>/admin</code>, <code>/merchant</code>, <code>/api</code> return 404.</p><div style="background:#fef2f2;border:1px solid #fecaca;padding:16px;border-radius:12px"><strong>Fix in cPanel &rarr; Domains &rarr; Manage:</strong><ul><li><strong>payhub.com.ng</strong> DocumentRoot &rarr; <code>/home/payhubfund/public_html</code></li><li><strong>merchant.payhub.com.ng</strong> DocumentRoot &rarr; <code>/home/payhubfund/merchant.payhub.com.ng</code></li><li>Do NOT point both to same folder. Save, then reload.</li></ul></div><p style="color:#64748b;font-size:13px">Host: '.htmlspecialchars((string)($_SERVER['HTTP_HOST'] ?? '')).' &mdash; File: '.htmlspecialchars(__FILE__).'</p></body></html>';
+    exit;
+}
+
+ for payhub.com.ng (same cPanel as merchant.payhub.com.ng)
 // Reads LIVE company details from PAYHUB DB so Admin edit → primary domain updates instantly.
 // If DB not reachable (GitHub preview, static host), falls back to safe defaults — no blank page.
 $co_name=$co_rc=$co_tin=$co_hot=$co_addr=$co_email=''; $co_site='PayHub';
