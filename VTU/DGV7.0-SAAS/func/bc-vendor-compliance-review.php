@@ -1,12 +1,13 @@
 <?php
 /** Vendor compliance review tickets bind the evidence actually rendered, not just vendor id. */
 function bc_vcr_state($vendor, $docs) {
-    $v=[]; foreach(['id','email','bvn','nin','kyc_status','kyc_reject_reason'] as $k)$v[$k]=$vendor[$k]??null;
-    usort($docs,fn($a,$b)=>(int)$a['id']<=>(int)$b['id']);
-    return hash('sha256',serialize([$v,$docs]));
+    $v=[]; foreach(['id','email','bvn','nin','kyc_status','kyc_reject_reason'] as $k){$val=$vendor[$k]??null;$v[$k]=$val===null?null:(string)$val;}
+    $norm=[]; foreach($docs as $d){$row=[];foreach($d as $dk=>$dv)$row[$dk]=$dv===null?null:(string)$dv;$norm[]=$row;}
+    usort($norm,fn($a,$b)=>(int)($a['id']??0)<=>(int)($b['id']??0));
+    return hash('sha256',serialize([$v,$norm]));
 }
 function bc_vcr_actor($actor) {
-    return hash('sha256',serialize([$actor['id']??0,$actor['email']??'', $actor['password']??'', $actor['security_pin']??'']));
+    return hash('sha256',serialize([(int)($actor['id']??0),(string)($actor['email']??''), (string)($actor['password']??''), (string)($actor['security_pin']??'')]));
 }
 function bc_vcr_ticket($vendor,$docs,$actor) {
     $tickets=$_SESSION['vendor_compliance_tickets']??[];

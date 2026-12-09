@@ -119,7 +119,11 @@ if (isset($_POST['kyb_decision'])) {
     $target=bc_q_row('SELECT * FROM sas_users WHERE id=? AND vendor_id=? LIMIT 1',[$uid,$vid]);
     $expected_review=bc_kyb_review_consume($_POST['review_ticket']??null,$target,$get_logged_admin_details);
     if($expected_review===null){
-        $result='Review expired, account changed, or self-review is not permitted. Reload the queue; an independent administrator must review their own account.';
+        if(is_array($target)&&bc_kyb_review_is_self($target,$get_logged_admin_details)){
+            $result='Self-review is not permitted: this applicant shares an email or username with your administrator account. An independent administrator must review it.';
+        }else{
+            $result='Review ticket expired or the applicant record changed while you were viewing it. Reload the queue and try again.';
+        }
     } elseif ($decision === 'approve') {
         $result = bc_fintech_kyb_approve($uid, $vid, $reviewer, $expected_review);
     } elseif ($decision === 'reject') {
