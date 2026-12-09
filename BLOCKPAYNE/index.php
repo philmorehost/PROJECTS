@@ -86,7 +86,7 @@ if ($route === 'inline.js') {
 }
 
 // Allow iframe embedding and cross-origin access for inline checkout requests
-if (!empty($_GET['inline']) || $route === 'inline.js' || str_contains($uriPath, 'inline')) {
+if (!empty($_GET['inline']) || $route === 'inline.js' || str_contains($uriPath, 'inline') || str_starts_with($route, 'pay/')) {
     $GLOBALS['BP_ALLOW_IFRAME'] = true;
 }
 
