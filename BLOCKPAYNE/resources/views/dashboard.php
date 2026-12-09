@@ -1,7 +1,12 @@
 <?php
 declare(strict_types=1);
 
+use App\Http\Controllers\PrefundController;
 use App\Services\BitcoinHDWalletService;
+use App\Services\IntegrationKitService;
+use App\Services\Providers\NowPaymentsClient;
+use App\Services\Providers\ProviderAccounts;
+use App\Services\ReferralService;
 use App\Support\DynamicBrand;
 use App\Support\Guide;
 use App\Support\Icons;
@@ -2239,7 +2244,7 @@ print(res["checkout_url"])</code></pre>
                   <thead><tr><th>Merchant</th><th>Status</th><th>Pilot Allowlist</th><th>Health</th><th>Assets</th><th>Last check</th></tr></thead>
                   <tbody>
                   <?php foreach ($provAccounts as $pa):
-                    $isAllow = ProviderAccounts::isPilotEligible((int) $pa['user_id']);
+                    $isAllow = \App\Services\Providers\ProviderAccounts::isPilotEligible((int) $pa['user_id']);
                   ?>
                     <tr>
                       <td><?= bp_e($pa['name']) ?><br><span class="bp-subtle" style="font-size:11.5px;">ID #<?= (int) $pa['user_id'] ?> &middot; <?= bp_e($pa['email']) ?></span></td>
