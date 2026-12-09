@@ -102,6 +102,34 @@ final class Icons
                 '<svg class="%s" width="%d" height="%d" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Tether USDT"><circle cx="16" cy="16" r="16" fill="#26a17b"/><path fill="#ffffff" fill-rule="evenodd" d="M17.9 17.2c-.1 0-.6 0-1.9 0s-1.8 0-1.9 0c-3.8-.2-6.6-.9-6.6-1.7 0-.9 2.8-1.6 6.6-1.7v2.8c.1 0 .6 0 1.9 0s1.8 0 1.9 0v-2.8c3.8.2 6.6.9 6.6 1.7 0 .9-2.8 1.6-6.6 1.7zm0-4v-2.4h5.2V7.5H8.9v3.3h5.2v2.4c-4.3.2-7.5 1.1-7.5 2.3s3.2 2.1 7.5 2.3v7h3.8v-7c4.3-.2 7.5-1.1 7.5-2.3s-3.2-2.1-7.5-2.3z"/></svg>',
                 htmlspecialchars($cls, ENT_QUOTES, 'UTF-8'), $size, $size
             ),
+            'USDC' => sprintf(
+                '<svg class="%s" width="%d" height="%d" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="USD Coin"><circle cx="16" cy="16" r="16" fill="#2775ca"/><path fill="#ffffff" fill-rule="evenodd" d="M16 6a10 10 0 1 0 10 10A10 10 0 0 0 16 6zm0 2.2a7.8 7.8 0 1 1-7.8 7.8A7.8 7.8 0 0 1 16 8.2zm-1.1 3.2v1.2a3.7 3.7 0 0 0-2.3 1.1l1.1 1.1a2.3 2.3 0 0 1 1.2-.6c.7 0 1.2.4 1.2.9s-.4.8-1.5 1.1c-1.4.4-2.4 1-2.4 2.2a2.3 2.3 0 0 0 2.7 2.2v1.2h1.6v-1.2a3.7 3.7 0 0 0 2.4-1.2l-1.1-1.1a2.3 2.3 0 0 1-1.3.7c-.8 0-1.3-.4-1.3-.9s.4-.8 1.5-1.1c1.5-.4 2.4-1 2.4-2.2a2.3 2.3 0 0 0-2.6-2.2V11.4z"/></svg>',
+                htmlspecialchars($cls, ENT_QUOTES, 'UTF-8'), $size, $size
+            ),
+            'SOL' => sprintf(
+                '<svg class="%s" width="%d" height="%d" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Solana"><circle cx="16" cy="16" r="16" fill="#000000"/><path fill="#00ffa3" d="M8 20.8h11.2l4.8-3.2H12.8L8 20.8zm4.8-6.4h11.2L19.2 11.2H8l4.8 3.2zm-4.8-6.4h11.2l4.8-3.2H12.8L8 8z"/></svg>',
+                htmlspecialchars($cls, ENT_QUOTES, 'UTF-8'), $size, $size
+            ),
+            'TRX' => sprintf(
+                '<svg class="%s" width="%d" height="%d" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="TRON"><circle cx="16" cy="16" r="16" fill="#ef0027"/><path fill="#ffffff" d="M7 8l16 3-8 14L7 8zm2.4 2.2l5.6 10.3 5.4-9.8-11-.5zm6.5 1.7l3.8-.4-4.8 8.6 1-8.2z"/></svg>',
+                htmlspecialchars($cls, ENT_QUOTES, 'UTF-8'), $size, $size
+            ),
+            'DOGE' => sprintf(
+                '<svg class="%s" width="%d" height="%d" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Dogecoin"><circle cx="16" cy="16" r="16" fill="#c2a633"/><path fill="#ffffff" fill-rule="evenodd" d="M11 8h5.2a8 8 0 0 1 5.8 2.4A7.8 7.8 0 0 1 24.5 16a7.8 7.8 0 0 1-2.5 5.6A8 8 0 0 1 16.2 24H11V8zm3.2 3.2v3.6h4.5v2.4h-4.5v3.6h2.5a4.8 4.8 0 0 0 3.5-1.4A4.8 4.8 0 0 0 21.3 16a4.8 4.8 0 0 0-1.1-3.2 4.8 4.8 0 0 0-3.5-1.6H14.2z"/></svg>',
+                htmlspecialchars($cls, ENT_QUOTES, 'UTF-8'), $size, $size
+            ),
+            'XRP' => sprintf(
+                '<svg class="%s" width="%d" height="%d" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="XRP"><circle cx="16" cy="16" r="16" fill="#23292f"/><path fill="#ffffff" d="M22.8 7.5L16 14.3 9.2 7.5H6.5l8.1 8.1c.8.8 2 .8 2.8 0l8.1-8.1h-2.7zm-13.6 17l6.8-6.8 6.8 6.8h2.7l-8.1-8.1a1.98 1.98 0 0 0-2.8 0l-8.1 8.1h2.7z"/></svg>',
+                htmlspecialchars($cls, ENT_QUOTES, 'UTF-8'), $size, $size
+            ),
+            'BNB', 'BNBBSC' => sprintf(
+                '<svg class="%s" width="%d" height="%d" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="BNB"><circle cx="16" cy="16" r="16" fill="#f3ba2f"/><path fill="#ffffff" d="M16 6.5l3.2 3.2-3.2 3.2-3.2-3.2L16 6.5zm-5.8 5.8l3.2 3.2-3.2 3.2-3.2-3.2 3.2-3.2zm11.6 0l3.2 3.2-3.2 3.2-3.2-3.2 3.2-3.2zM16 13.9l2.1 2.1-2.1 2.1-2.1-2.1 2.1-2.1zm0 4.8l3.2 3.2-3.2 3.2-3.2-3.2 3.2-3.2z"/></svg>',
+                htmlspecialchars($cls, ENT_QUOTES, 'UTF-8'), $size, $size
+            ),
+            'MATIC', 'POL' => sprintf(
+                '<svg class="%s" width="%d" height="%d" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Polygon MATIC"><circle cx="16" cy="16" r="16" fill="#8247e5"/><path fill="#ffffff" d="M20.5 13.3c-.5-.3-1.1-.3-1.6 0l-3.2 1.8-2.1 1.2-3.2 1.8c-.5.3-1.1.3-1.6 0l-2.5-1.5c-.5-.3-.8-.8-.8-1.4s.3-1.1.8-1.4l2.5-1.5c.5-.3 1.1-.3 1.6 0l2.5 1.5c.5.3.8.8.8 1.4v2.4l2.1-1.2v-2.4c0-.6-.3-1.1-.8-1.4l-3.8-2.2c-.5-.3-1.1-.3-1.6 0l-3.8 2.2c-.5.3-.8.8-.8 1.4s.3 1.1.8 1.4l3.8 2.2c.5.3 1.1.3 1.6 0l3.2-1.8 2.1-1.2 3.2-1.8c.5-.3 1.1-.3 1.6 0l2.5 1.5c.5.3.8.8.8 1.4s-.3 1.1-.8 1.4l-2.5 1.5c-.5.3-1.1.3-1.6 0l-2.5-1.5c-.5-.3-.8-.8-.8-1.4v-2.4l-2.1 1.2v2.4c0 .6.3 1.1.8 1.4l3.8 2.2c.5.3 1.1.3 1.6 0l3.8-2.2c.5-.3.8-.8.8-1.4s-.3-1.1-.8-1.4l-3.8-2.2z"/></svg>',
+                htmlspecialchars($cls, ENT_QUOTES, 'UTF-8'), $size, $size
+            ),
             default => sprintf(
                 '<svg class="%s" width="%d" height="%d" viewBox="0 0 32 32" fill="#10b981"><circle cx="16" cy="16" r="16" fill="#0f172a" stroke="#10b981" stroke-width="2"/><text x="16" y="21" font-size="12" font-weight="700" text-anchor="middle" fill="#10b981">%s</text></svg>',
                 htmlspecialchars($cls, ENT_QUOTES, 'UTF-8'), $size, $size, htmlspecialchars(substr($sym, 0, 3), ENT_QUOTES, 'UTF-8')

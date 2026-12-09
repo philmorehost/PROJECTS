@@ -24,6 +24,13 @@ final class BlockchainNodeService
         'LTC'        => 96.00,
         'USDT-TRC20' => 1.00,
         'USDT-ERC20' => 1.00,
+        'USDC'       => 1.00,
+        'SOL'        => 185.00,
+        'TRX'        => 0.20,
+        'DOGE'       => 0.38,
+        'XRP'        => 2.40,
+        'BNB'        => 650.00,
+        'MATIC'      => 0.55,
     ];
 
     /** @var array<string, string> Coin symbol -> BlockBee / CryptAPI ticker */
@@ -53,8 +60,13 @@ final class BlockchainNodeService
                 'BTC'        => 'https://mempool.space/tx/' . rawurlencode($tx),
                 'LTC'        => 'https://litecoinspace.org/tx/' . rawurlencode($tx),
                 'BCH'        => 'https://blockchair.com/bitcoin-cash/transaction/' . rawurlencode($tx),
-                'ETH', 'USDT-ERC20' => 'https://etherscan.io/tx/' . rawurlencode($tx),
-                'USDT-TRC20' => 'https://tronscan.org/#/transaction/' . rawurlencode($tx),
+                'ETH', 'USDT-ERC20', 'USDC' => 'https://etherscan.io/tx/' . rawurlencode($tx),
+                'USDT-TRC20', 'TRX' => 'https://tronscan.org/#/transaction/' . rawurlencode($tx),
+                'SOL'        => 'https://solscan.io/tx/' . rawurlencode($tx),
+                'DOGE'       => 'https://dogechain.info/tx/' . rawurlencode($tx),
+                'XRP'        => 'https://xrpscan.com/tx/' . rawurlencode($tx),
+                'BNB', 'BNBBSC' => 'https://bscscan.com/tx/' . rawurlencode($tx),
+                'MATIC', 'POL'  => 'https://polygonscan.com/tx/' . rawurlencode($tx),
                 default      => 'https://mempool.space/tx/' . rawurlencode($tx),
             };
         }
@@ -65,8 +77,13 @@ final class BlockchainNodeService
                 'BTC'        => 'https://mempool.space/address/' . rawurlencode($addr),
                 'LTC'        => 'https://litecoinspace.org/address/' . rawurlencode($addr),
                 'BCH'        => 'https://blockchair.com/bitcoin-cash/address/' . rawurlencode($cleanBch),
-                'ETH', 'USDT-ERC20' => 'https://etherscan.io/address/' . rawurlencode($addr),
-                'USDT-TRC20' => 'https://tronscan.org/#/address/' . rawurlencode($addr),
+                'ETH', 'USDT-ERC20', 'USDC' => 'https://etherscan.io/address/' . rawurlencode($addr),
+                'USDT-TRC20', 'TRX' => 'https://tronscan.org/#/address/' . rawurlencode($addr),
+                'SOL'        => 'https://solscan.io/address/' . rawurlencode($addr),
+                'DOGE'       => 'https://dogechain.info/address/' . rawurlencode($addr),
+                'XRP'        => 'https://xrpscan.com/address/' . rawurlencode($addr),
+                'BNB', 'BNBBSC' => 'https://bscscan.com/address/' . rawurlencode($addr),
+                'MATIC', 'POL'  => 'https://polygonscan.com/address/' . rawurlencode($addr),
                 default      => 'https://mempool.space/address/' . rawurlencode($addr),
             };
         }
@@ -217,7 +234,7 @@ final class BlockchainNodeService
             $coinPriceUsd = $coinPriceUsd * (1.0 - ($markup / 100.0));
         }
 
-        $decimals = in_array($coin, ['USDT-TRC20', 'USDT-ERC20'], true) ? 2 : 8;
+        $decimals = in_array($coin, ['USDT-TRC20', 'USDT-ERC20', 'USDC'], true) ? 2 : 8;
         $crypto = $usdAmount / max(0.0001, $coinPriceUsd);
         return number_format($crypto, $decimals, '.', '');
     }
@@ -256,7 +273,7 @@ final class BlockchainNodeService
         }
         $out = [];
         foreach ($rates as $coin => $rate) {
-            $out[$coin] = round($rate * (1.0 + ($markup / 100.0)), in_array($coin, ['USDT-TRC20', 'USDT-ERC20'], true) ? 4 : 2);
+            $out[$coin] = round($rate * (1.0 + ($markup / 100.0)), in_array($coin, ['USDT-TRC20', 'USDT-ERC20', 'USDC'], true) ? 4 : 2);
         }
         return $out;
     }

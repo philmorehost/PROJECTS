@@ -403,9 +403,32 @@ final class GatewayController
         $activeCoins = $merchantId > 0 ? $this->getMerchantActiveCoins($merchantId) : [];
 
         $hasCustodial = false;
+        $allowedCustodialPay = [];
         if ($merchantId > 0) {
             $account = \App\Services\Providers\ProviderAccounts::forMerchant($merchantId);
-            $hasCustodial = is_array($account) && \App\Services\Providers\ProviderAccounts::canCreate($account)['ok'];
+            if (is_array($account) && \App\Services\Providers\ProviderAccounts::canCreate($account)['ok']) {
+                $hasCustodial = true;
+                foreach (explode(',', (string) ($account['allowed_assets'] ?? '')) as $entry) {
+                    $p = \App\Services\Providers\NowPaymentsClient::payCurrencyFor(trim($entry));
+                    if ($p !== null) {
+                        $allowedCustodialPay[$p] = true;
+                    }
+                }
+            }
+        }
+
+        // Merge any custody-supported assets into the global list
+        $custodyMap = \App\Services\Providers\NowPaymentsClient::supportedSymbols();
+        foreach ($custodyMap as $cSym => $cMeta) {
+            if (!isset($allCoins[$cSym])) {
+                $allCoins[$cSym] = [
+                    'symbol'     => $cSym,
+                    'name'       => $cMeta['name'],
+                    'network'    => $cMeta['network'],
+                    'decimals'   => $cMeta['decimals'],
+                    'uri_scheme' => $cMeta['uri_scheme'],
+                ];
+            }
         }
 
         $currencies = [];
@@ -413,22 +436,21 @@ final class GatewayController
 
         foreach ($allCoins as $sym => $meta) {
             $hasDirect = in_array($sym, $activeCoins, true);
-            $hasNp = $hasCustodial && in_array($sym, ['BTC', 'USDT-TRC20'], true);
+            $payCur = \App\Services\Providers\NowPaymentsClient::payCurrencyFor($sym);
+            $hasNp = $hasCustodial && ($payCur !== null && isset($allowedCustodialPay[$payCur]));
 
-            // If merchant has not set up specific direct wallets or provider yet, default to all platform coins
-            $isAccepted = ($merchantId <= 0) || empty($activeCoins) || $hasDirect || $hasNp;
+            $directEligible = isset(BitcoinHDWalletService::supportedCoins()[$sym]);
+            $isAccepted = ($merchantId <= 0) || empty($activeCoins) ? $directEligible : ($hasDirect || $hasNp);
 
             $rails = [];
-            if ($hasDirect || empty($activeCoins)) {
+            if ($hasDirect || (empty($activeCoins) && $directEligible)) {
                 $rails[] = 'direct';
             }
-            if ($hasNp || $merchantId <= 0) {
-                if (in_array($sym, ['BTC', 'USDT-TRC20'], true)) {
-                    $rails[] = 'nowpayments';
-                }
+            if ($hasNp || ($merchantId <= 0 && $payCur !== null)) {
+                $rails[] = 'nowpayments';
             }
 
-            if ($isAccepted) {
+            if ($isAccepted && !empty($rails)) {
                 $acceptedCoins[] = $sym;
             }
 
@@ -438,7 +460,7 @@ final class GatewayController
                 'network'       => $meta['network'],
                 'decimals'      => (int) $meta['decimals'],
                 'uri_scheme'    => $meta['uri_scheme'],
-                'is_accepted'   => $isAccepted,
+                'is_accepted'   => $isAccepted && !empty($rails),
                 'has_direct'    => $hasDirect,
                 'has_custodial' => $hasNp,
                 'rails'         => array_values(array_unique($rails)),

@@ -1049,13 +1049,27 @@ print(res["checkout_url"])</code></pre>
                    placeholder="Address Custody provider should settle this account to">
           </div>
           <div class="bp-field">
-            <label class="bp-label">Enabled assets</label>
-            <div class="bp-flex-gap" style="flex-wrap:wrap;gap:12px;padding-top:8px;">
-              <?php foreach (['BTC' => 'BTC', 'USDT-TRC20' => 'USDT-TRC20'] as $code => $label): ?>
-                <label style="display:flex;align-items:center;gap:7px;font-size:13px;">
-                  <input type="checkbox" name="provider_assets[]" value="<?= bp_e($code) ?>"
-                    <?= in_array($code, (array) ($pAcct['allowed_assets'] ?? []), true) ? 'checked' : '' ?>>
-                  <?= bp_e($label) ?>
+            <label class="bp-label">Enabled Custody Assets</label>
+            <div class="bp-subtle" style="font-size:11.5px;margin-bottom:8px;">Choose which cryptocurrencies customers can pay with on your connected NOWPayments rail:</div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px;padding-top:4px;">
+              <?php
+                $supportedCustody = \App\Services\Providers\NowPaymentsClient::supportedSymbols();
+                $curAllowed = !empty($pAcct['allowed_assets']) ? (array) $pAcct['allowed_assets'] : ['BTC', 'USDT-TRC20'];
+                $curAllowedMap = [];
+                foreach ($curAllowed as $ca) {
+                    $cSym = \App\Services\Providers\NowPaymentsClient::canonicalSymbolFor((string) $ca);
+                    if ($cSym !== null) { $curAllowedMap[$cSym] = true; }
+                }
+                foreach ($supportedCustody as $code => $meta):
+                  $isChecked = isset($curAllowedMap[$code]);
+              ?>
+                <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;padding:7px 10px;background:rgba(255,255,255,0.03);border:1px solid var(--bp-border);border-radius:8px;cursor:pointer;">
+                  <input type="checkbox" name="provider_assets[]" value="<?= bp_e($code) ?>" <?= $isChecked ? 'checked' : '' ?>>
+                  <span style="display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;">
+                    <?= Icons::cryptoLogo($code, 16) ?>
+                    <strong style="font-size:12px;"><?= bp_e($code) ?></strong>
+                    <span class="bp-subtle" style="font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">(<?= bp_e($meta['name']) ?>)</span>
+                  </span>
                 </label>
               <?php endforeach; ?>
             </div>

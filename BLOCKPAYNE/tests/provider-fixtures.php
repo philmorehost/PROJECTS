@@ -96,12 +96,14 @@ $other = $userRow($otherId);
 
 // ---- 1. client contract ---------------------------------------------------
 $assets = NowPaymentsClient::assetMap();
-assert_check('The adapter starts with a narrow, USD-priced asset set',
-    array_keys($assets) === ['btc', 'usdttrc20']);
+assert_check('The adapter includes expanded multi-asset set',
+    isset($assets['btc'], $assets['usdttrc20'], $assets['eth'], $assets['ltc'], $assets['sol'], $assets['usdc']));
 assert_check('Internal coin symbols map onto allowlisted pay currencies',
     NowPaymentsClient::payCurrencyFor('USDT-TRC20') === 'usdttrc20'
     && NowPaymentsClient::payCurrencyFor('BTC') === 'btc'
-    && NowPaymentsClient::payCurrencyFor('ETH') === null);
+    && NowPaymentsClient::payCurrencyFor('ETH') === 'eth'
+    && NowPaymentsClient::payCurrencyFor('SOL') === 'sol'
+    && NowPaymentsClient::payCurrencyFor('UNKNOWN_COIN') === null);
 
 $ipnBody = '{"payment_status":"finished","payment_id":5077125051,"price_amount":10,"price_currency":"usd","pay_currency":"btc","order_id":"NP-ABC123"}';
 $secret = 'ipn-fixture-secret-value';
@@ -264,9 +266,12 @@ assert_check('An insecure IPN callback URL is refused by the adapter',
 $ngn = ProviderPayments::createInvoice($merchant, ['fiat_amount' => 10, 'fiat_currency' => 'NGN', 'currency' => 'BTC']);
 assert_check('NGN is refused for provider quoting instead of using a static rate',
     $ngn['ok'] === false && ($ngn['code'] ?? '') === 'currency_not_supported');
-$eth = ProviderPayments::createInvoice($merchant, ['fiat_amount' => 10, 'fiat_currency' => 'USD', 'currency' => 'ETH']);
+$unsupported = ProviderPayments::createInvoice($merchant, ['fiat_amount' => 10, 'fiat_currency' => 'USD', 'currency' => 'UNKNOWN_TOKEN']);
 assert_check('An asset outside the approved set is refused',
-    $eth['ok'] === false && ($eth['code'] ?? '') === 'asset_not_supported');
+    $unsupported['ok'] === false && ($unsupported['code'] ?? '') === 'asset_not_supported');
+$eth = ProviderPayments::createInvoice($merchant, ['fiat_amount' => 10, 'fiat_currency' => 'USD', 'currency' => 'ETH']);
+assert_check('An asset not enabled on merchant account is refused',
+    $eth['ok'] === false && ($eth['code'] ?? '') === 'asset_not_allowed');
 $tiny = ProviderPayments::createInvoice($merchant, ['fiat_amount' => 1, 'fiat_currency' => 'USD', 'currency' => 'BTC']);
 assert_check('An amount under the provider minimum is refused before an invoice exists',
     $tiny['ok'] === false && ($tiny['code'] ?? '') === 'quote_unavailable');

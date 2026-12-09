@@ -383,9 +383,42 @@ $pMerchantUser = $pdo->query("SELECT * FROM users WHERE id = {$m2Id}")->fetch();
 \App\Services\Providers\ProviderAccounts::removeFromPilotAllowlist($m2Id);
 $check('Merchant starts not on pilot allowlist', \App\Services\Providers\ProviderAccounts::isPilotEligible($m2Id) === false);
 
-$connRes = \App\Services\Providers\ProviderAccounts::connect($pMerchantUser, 'np-test-pilot-key-0123456789', 'np-test-pilot-ipn-0123456789', '', ['BTC', 'USDT-TRC20']);
+$connRes = \App\Services\Providers\ProviderAccounts::connect($pMerchantUser, 'np-test-pilot-key-0123456789', 'np-test-pilot-ipn-0123456789', '', ['BTC', 'USDT-TRC20', 'SOL', 'USDC', 'ETH']);
 $pAcct = \App\Services\Providers\ProviderAccounts::forMerchant($m2Id);
-$check('Connected provider account is initialized', is_array($pAcct) && !empty($pAcct['credential_sealed']));
+$check('Connected provider account is initialized with multi-asset selection',
+    is_array($pAcct) &&
+    !empty($pAcct['credential_sealed']) &&
+    str_contains($pAcct['allowed_assets'], 'BTC') &&
+    str_contains($pAcct['allowed_assets'], 'SOL') &&
+    str_contains($pAcct['allowed_assets'], 'USDC')
+);
+
+$check('NowPaymentsClient supports full multi-asset custody suite',
+    count(\App\Services\Providers\NowPaymentsClient::supportedSymbols()) >= 13 &&
+    \App\Services\Providers\NowPaymentsClient::payCurrencyFor('SOL') === 'sol' &&
+    \App\Services\Providers\NowPaymentsClient::payCurrencyFor('USDC') === 'usdc' &&
+    \App\Services\Providers\NowPaymentsClient::payCurrencyFor('ETH') === 'eth' &&
+    \App\Services\Providers\NowPaymentsClient::payCurrencyFor('DOGE') === 'doge' &&
+    \App\Services\Providers\NowPaymentsClient::payCurrencyFor('XRP') === 'xrp' &&
+    \App\Services\Providers\NowPaymentsClient::payCurrencyFor('BNB') === 'bnbbsc' &&
+    \App\Services\Providers\NowPaymentsClient::payCurrencyFor('MATIC') === 'matic'
+);
+
+$check('Icons helper renders SVG logos for newly supported custody assets',
+    str_contains(\App\Support\Icons::cryptoLogo('SOL'), 'Solana') &&
+    str_contains(\App\Support\Icons::cryptoLogo('USDC'), 'USD Coin') &&
+    str_contains(\App\Support\Icons::cryptoLogo('TRX'), 'TRON') &&
+    str_contains(\App\Support\Icons::cryptoLogo('DOGE'), 'Dogecoin') &&
+    str_contains(\App\Support\Icons::cryptoLogo('XRP'), 'XRP') &&
+    str_contains(\App\Support\Icons::cryptoLogo('BNB'), 'BNB') &&
+    str_contains(\App\Support\Icons::cryptoLogo('MATIC'), 'Polygon MATIC')
+);
+
+$dashCustodyHtml = file_get_contents(dirname(__DIR__) . '/resources/views/dashboard.php');
+$check('Dashboard includes Enabled Custody Assets multi-asset grid',
+    str_contains($dashCustodyHtml, 'Enabled Custody Assets') &&
+    str_contains($dashCustodyHtml, 'provider_assets[]')
+);
 
 $actRes = \App\Services\Providers\ProviderAccounts::activateForMerchant($pMerchantUser);
 $check('Merchant confirmation & activation succeeds', $actRes['ok'] === true);
