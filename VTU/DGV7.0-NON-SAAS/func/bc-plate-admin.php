@@ -1726,10 +1726,10 @@ if (!function_exists('bc_adm_foot')) {
         'spadmin-logout.php': 1, 'admin-logout.php': 1, 'logout.php': 1
     };
     var NO_CACHE_FILES = {
-        'ShareFund.php': 1,
-        'BusinessKYB.php': 1,
-        'VendorKYC.php': 1,
-        'UserUpgrade.php': 1
+        'ShareFund.php': 1, 'ShareFund': 1,
+        'BusinessKYB.php': 1, 'BusinessKYB': 1,
+        'VendorKYC.php': 1, 'VendorKYC': 1,
+        'UserUpgrade.php': 1, 'UserUpgrade': 1
     };
     function isNoCacheUrl(urlStr) {
         return !!NO_CACHE_FILES[fileOf(urlStr)];

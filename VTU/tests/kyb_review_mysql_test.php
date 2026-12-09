@@ -21,7 +21,10 @@ try{
  $stale=bc_kyb_review_fingerprint($read());$db->query("UPDATE sas_users SET kyb_reference='new-review-version' WHERE id=11");
  kr_check(bc_fintech_kyb_approve(11,7,'admin',$stale)!==true,'stale rendered review refused');
  kr_check(bc_fintech_kyb_reject(11,7,'admin','reason',$stale)!==true,'stale rejection refused');
- kr_check(bc_fintech_kyb_approve(11,7,'admin')===true,'current KYC approval succeeds');kr_check($read()['account_type']==='business','Business promotion');kr_check(count($GLOBALS['revoked']??[])===1,'revocation requested only after successful approval');
+ $stmt=$db->prepare('SELECT * FROM sas_users WHERE id=? AND vendor_id=? LIMIT 1');$uid=11;$vid=7;$stmt->bind_param('ii',$uid,$vid);$stmt->execute();$prepRow=$stmt->get_result()->fetch_assoc();$stmt->close();
+ $renderedFingerprint=bc_kyb_review_fingerprint($read());
+ kr_check($renderedFingerprint===bc_kyb_review_fingerprint($prepRow),'mysqli_query and prepared statement rows share identical KYB fingerprint');
+ kr_check(bc_fintech_kyb_approve(11,7,'admin',$renderedFingerprint)===true,'current KYC approval succeeds with expected review');kr_check($read()['account_type']==='business','Business promotion');kr_check(count($GLOBALS['revoked']??[])===1,'revocation requested only after successful approval');
  kr_check(bc_fintech_kyb_approve(11,7,'admin')!==true,'approval replay refused');
  echo "$n $edition KYB review MySQL checks passed\n";
 }finally{$db->query("DROP DATABASE `$name`");$db->close();}
