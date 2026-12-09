@@ -8,7 +8,7 @@ if (isset($_SERVER['HTTP_HOST']) && stripos((string)$_SERVER['HTTP_HOST'], 'merc
     exit;
 }
 
- for payhub.com.ng (same cPanel as merchant.payhub.com.ng)
+// Hub for payhub.com.ng (same cPanel as merchant.payhub.com.ng)
 // Reads LIVE company details from PAYHUB DB so Admin edit → primary domain updates instantly.
 // If DB not reachable (GitHub preview, static host), falls back to safe defaults — no blank page.
 $co_name=$co_rc=$co_tin=$co_hot=$co_addr=$co_email=''; $co_site='PayHub';
