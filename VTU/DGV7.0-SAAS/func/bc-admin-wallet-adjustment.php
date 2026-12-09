@@ -54,13 +54,28 @@ function bc_admin_wallet_apply($db,$request,$reference) {
 }
 function bc_admin_wallet_handle($role,$actor) {
     if(!isset($_POST['share-fund']) && !isset($_POST['send_stepup_code']))return;
-    bc_validate_csrf();$table=$role==='spadmin'?'sas_super_admin':'sas_vendors';
-    $reply=function($ok,$message){header('Content-Type: application/json; charset=UTF-8');header('Cache-Control: no-store');echo json_encode(['status'=>$ok?'success':'error','message'=>$message]);exit;};
+    $is_ajax=strtolower((string)($_SERVER['HTTP_X_REQUESTED_WITH']??''))==='xmlhttprequest'
+        || stripos((string)($_SERVER['HTTP_ACCEPT']??''),'application/json')!==false;
+    bc_validate_csrf($is_ajax);$table=$role==='spadmin'?'sas_super_admin':'sas_vendors';
+    $reply=function($ok,$message,$extra=[])use($is_ajax){
+        if($is_ajax){
+            if(!headers_sent()){header('Content-Type: application/json; charset=UTF-8');header('Cache-Control: no-store');}
+            echo json_encode(array_merge(['status'=>$ok?'success':'error','message'=>$message],$extra));exit;
+        }
+        $_SESSION['product_purchase_response']=$message;
+        $_SESSION['product_purchase_status']=$ok?'success':'error';
+        if($ok && !empty($extra['reference']))$_SESSION['last_transaction_ref']=(string)$extra['reference'];
+        $redirect_target=trim((string)($_SERVER['REQUEST_URI']??''));
+        if($redirect_target==='' || $redirect_target[0]!=='/')$redirect_target='ShareFund.php';
+        if(!headers_sent()){header('Location: '.$redirect_target,true,303);}
+        exit;
+    };
     if((int)($actor['status']??0)!==1 || !empty($actor['is_blocked']) || !empty($actor['force_password_change']))$reply(false,'Account restricted.');
     if(isset($_POST['send_stepup_code'])){
         try{$p=bc_action_channels($table,$actor);if(!$p['email'])$reply(false,'Email OTP is disabled by your action verification policy.');}catch(Throwable $e){$reply(false,'Security policy unavailable.');}
         $error=bc_stepup_send_email_otp($role==='spadmin'?0:(int)$actor['id'],(string)$actor['email'],(string)$actor['email'],'share_fund','Administrative wallet adjustment');
-        $reply($error==='',$error===''?'SENT':$error);
+        $ok_msg=$is_ajax?'SENT':'Verification code sent to your email.';
+        $reply($error==='',$error===''?$ok_msg:$error);
     }
     try{
         $request=bc_admin_wallet_request($role,$actor,$_POST);
@@ -84,8 +99,7 @@ function bc_admin_wallet_handle($role,$actor) {
         if($result['ok'] && function_exists('bc_sec_audit'))bc_sec_audit($role==='spadmin'?0:(int)$actor['id'],$role,(string)$actor['email'],'wallet_'.$request['type'],$request['identifier'],$result['message']);
         if($result['ok']){
             $next_nonce=bc_admin_wallet_prepare(true);
-            header('Content-Type: application/json; charset=UTF-8');header('Cache-Control: no-store');
-            echo json_encode(['status'=>'success','message'=>$result['message'],'next_nonce'=>$next_nonce]);exit;
+            $reply(true,$result['message'],['next_nonce'=>$next_nonce,'reference'=>(string)($result['reference']??'')]);
         }
         $reply(false,$result['message']);
     }catch(Throwable $e){$reply(false,'Unable to complete adjustment: '.(preg_match('/\A[A-Za-z ,.\-]+\z/D',$e->getMessage())?$e->getMessage():'Check the request and database migration.'));}

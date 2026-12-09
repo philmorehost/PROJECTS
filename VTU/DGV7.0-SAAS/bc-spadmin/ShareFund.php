@@ -24,6 +24,9 @@ bc_adm_head("Super Fund Management | Super Admin", array("area" => "spadmin", "k
 .pk-app__wrap .badge{border-radius:999px}
 .pk-app__wrap .nav-pills .nav-link{border-radius:999px;font-weight:700}
 .pk-app__wrap .modal-content{border-radius:20px;overflow:hidden}
+.pk-app__wrap .input-group{display:flex;flex-wrap:nowrap;align-items:stretch;width:100%}
+.pk-app__wrap .input-group>.form-control{flex:1 1 auto;width:1%;min-width:0;border-top-right-radius:0;border-bottom-right-radius:0}
+.pk-app__wrap .input-group>.btn{flex:0 0 auto;white-space:nowrap;position:relative;z-index:2;border-top-left-radius:0;border-bottom-left-radius:0;cursor:pointer;pointer-events:auto}
 </style>
 <?php bc_adm_sidebar(array("area" => "spadmin")); ?>
 <?php bc_adm_topbar(array("area" => "spadmin", "title" => "SHARE FUND", "crumb" => "Home / Wallet Funding")); ?>
@@ -103,11 +106,12 @@ bc_adm_head("Super Fund Management | Super Admin", array("area" => "spadmin", "k
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label small fw-bold text-muted text-uppercase"><i class="bi bi-phone-lock me-1"></i>Authenticator / Email Code</label>
+                                <input type="hidden" name="totp_code" value="" />
                                 <div class="input-group input-group-lg">
                                     <input name="otp_code" type="text" maxlength="6" pattern="[0-9]{6}" inputmode="numeric" placeholder="6-digit code" class="form-control rounded-start-3 text-center fw-bold" />
-                                    <input type="hidden" name="totp_code" value="" />
                                     <button type="button" data-security-send="send_stepup_code" class="btn btn-outline-primary fw-bold">Email code</button>
                                 </div>
+                                <div data-security-status role="status" aria-live="polite" class="small fw-bold text-center mt-2"></div>
                             </div>
                             <p class="small text-muted mb-0">Every execution needs your PIN plus an authenticator code (or an emailed code). Set both up in Account Settings.</p>
                         </div>
@@ -178,5 +182,6 @@ bc_adm_head("Super Fund Management | Super Admin", array("area" => "spadmin", "k
     });
     </script>
 
-<script src="../asset/bc-admin-wallet.js" defer></script>
+<?php $bc_wallet_js_file = __DIR__ . '/../asset/bc-admin-wallet.js'; $bc_wallet_js_ver = is_file($bc_wallet_js_file) ? substr(hash_file('sha256', $bc_wallet_js_file), 0, 12) : '1'; ?>
+<script src="../asset/bc-admin-wallet.js?v=<?php echo $bc_wallet_js_ver; ?>"></script>
 <?php bc_adm_foot(array("area" => "spadmin")); ?>

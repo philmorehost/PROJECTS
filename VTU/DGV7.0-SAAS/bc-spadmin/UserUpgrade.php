@@ -18,8 +18,9 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     }
 
 ?>
-<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
-bc_adm_head("Upgrade User | Super Admin", array("area" => "spadmin"));
+<?php if (!headers_sent()) { header('Cache-Control: private, no-store'); }
+include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Upgrade User | Super Admin", array("area" => "spadmin", "keep_session" => true));
 ?>
 <?php bc_adm_sidebar(array("area" => "spadmin")); ?>
 <?php bc_adm_topbar(array("area" => "spadmin", "title" => "USER UPGRADE (@" . ($get_user_details['username'] ?? 'Unknown') . ")", "crumb" => "Home / Users / Upgrade")); ?>

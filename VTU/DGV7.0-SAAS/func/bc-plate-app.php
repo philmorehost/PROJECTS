@@ -987,9 +987,11 @@ if (!function_exists('bc_app_css')) {
             border-color: var(--brand-ink); box-shadow: 0 0 0 3px rgba(<?php echo $bc_brand_rgb; ?>, .14); background: #fff;
         }
         .pk-app__wrap .form-control::placeholder { color: #94a3b8; }
-        .pk-app__wrap .input-group { display: flex; }
-        .pk-app__wrap .input-group .form-control { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-        .pk-app__wrap .input-group .btn { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+        .pk-app__wrap .input-group { display: flex; flex-wrap: nowrap; align-items: stretch; width: 100%; }
+        .pk-app__wrap .input-group > .form-control, .pk-app__wrap .input-group > .form-select { flex: 1 1 auto; width: 1%; min-width: 0; }
+        .pk-app__wrap .input-group > .form-control:not(:last-child), .pk-app__wrap .input-group > .form-select:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+        .pk-app__wrap .input-group > .btn { flex: 0 0 auto; white-space: nowrap; position: relative; z-index: 2; cursor: pointer; pointer-events: auto; }
+        .pk-app__wrap .input-group > .btn:not(:first-child) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
         .pk-app__wrap .form-check { display: flex; align-items: center; gap: 8px; font-size: .9rem; }
         .pk-app__wrap .form-check-input { width: 16px; height: 16px; accent-color: var(--brand); }
         .pk-app__wrap .progress { display: flex; height: 8px; overflow: hidden; border-radius: 999px; background: #e2e8f0; }

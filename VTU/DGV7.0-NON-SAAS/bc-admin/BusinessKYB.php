@@ -162,8 +162,9 @@ if ($q_decided) { while ($r = mysqli_fetch_assoc($q_decided)) $bc_decided[] = $r
 
 $bc_categories = bc_fintech_kyb_categories();
 ?>
-<?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
-bc_adm_head("Business KYB Review | " . ($get_all_super_admin_site_details["site_title"] ?? ''), array("area" => "admin"));
+<?php if (!headers_sent()) { header('Cache-Control: private, no-store'); }
+include_once(__DIR__ . "/../func/bc-plate-admin.php");
+bc_adm_head("Business KYB Review | " . ($get_all_super_admin_site_details["site_title"] ?? ''), array("area" => "admin", "keep_session" => true));
 ?>
 <?php bc_adm_sidebar(array("area" => "admin")); ?>
 <?php bc_adm_topbar(array("area" => "admin", "title" => "BUSINESS KYB REVIEW", "crumb" => "Home / Business KYB")); ?>

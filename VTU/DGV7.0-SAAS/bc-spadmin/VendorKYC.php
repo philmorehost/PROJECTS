@@ -245,7 +245,8 @@ if (!empty($_SESSION['product_purchase_response'])) {
     unset($_SESSION['product_purchase_response']);
 }
 ?>
-<?php bc_adm_head("Vendor KYC / KYB Review | " . ($get_all_super_admin_site_details["site_title"] ?? 'VTU Platform'), array("area" => "spadmin")); ?>
+<?php if (!headers_sent()) { header('Cache-Control: private, no-store'); } ?>
+<?php bc_adm_head("Vendor KYC / KYB Review | " . ($get_all_super_admin_site_details["site_title"] ?? 'VTU Platform'), array("area" => "spadmin", "keep_session" => true)); ?>
 <?php bc_adm_sidebar(array("area" => "spadmin")); ?>
 <?php bc_adm_topbar(array("area" => "spadmin", "title" => "VENDOR KYC / KYB REVIEW", "crumb" => "Home / Compliance / Vendor KYC")); ?>
 
