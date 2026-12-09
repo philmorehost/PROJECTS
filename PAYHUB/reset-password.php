@@ -96,16 +96,13 @@ if (!$tokenRow || !$targetUser) {
 <body class="bg-slate-50 text-slate-900 min-h-screen flex items-center justify-center p-4">
     <div class="max-w-md w-full">
         <div class="text-center mb-10">
-            <a href="index.php" class="inline-flex items-center gap-2 mb-6">
+            <a href="index.php" class="inline-flex items-center justify-center gap-2 mb-6 w-full">
                 <?php $logo = getConfig('site_logo'); ?>
                 <?php if ($logo): ?>
-                    <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars((string)$logo, ENT_QUOTES, 'UTF-8'); ?>" alt="Logo" class="h-12 object-contain">
+                    <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars((string)$logo, ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars((string)getConfig('site_name','PayHub'), ENT_QUOTES,'UTF-8'); ?>" class="h-16 max-h-[72px] max-w-[260px] w-auto object-contain">
                 <?php else: ?>
-                    <div class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center">
-                        <i data-lucide="credit-card" class="text-white w-6 h-6"></i>
-                    </div>
+                    <span class="inline-flex items-center gap-2"><span class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center shrink-0"><i data-lucide="credit-card" class="text-white w-6 h-6"></i></span><span class="text-2xl font-bold tracking-tight text-slate-900"><?php echo htmlspecialchars((string)getConfig('site_name', 'Payhub'), ENT_QUOTES, 'UTF-8'); ?></span></span>
                 <?php endif; ?>
-                <span class="text-2xl font-bold tracking-tight text-slate-900"><?php echo htmlspecialchars((string)getConfig('site_name', 'Payhub'), ENT_QUOTES, 'UTF-8'); ?></span>
             </a>
             <h1 class="text-2xl font-bold text-slate-900">Set new password</h1>
             <p class="text-slate-500 mt-2">Choose a strong password (8+ chars, upper, lower, number/symbol)</p>
