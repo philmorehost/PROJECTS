@@ -89,6 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             'flutterwave' => ['provider_flutterwave_live_secret','provider_flutterwave_test_secret','provider_flutterwave_webhook_hash'],
             'squad' => ['provider_squad_live_secret','provider_squad_test_secret'],
             'fx' => ['provider_grey_api_key','provider_cleva_api_key','provider_dojah_api_key','provider_dojah_app_id'],
+            'smtp' => ['smtp_host','smtp_port','smtp_user','smtp_pass','smtp_secure','smtp_from','admin_email','smtp_encryption'],
         ];
         $keysToSave = $allowedKeys[$group] ?? array_keys($allowedKeys['paystack'] + $allowedKeys['monnify'] + $allowedKeys['flutterwave']);
         // Step-up once per batch (respects 20-min grace via portal guard + local check)
@@ -414,6 +415,16 @@ try { $effG=payhub_effective_security_user($user); $midG=(int)($effG['id']??$use
       echo '<label class="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-amber-700 hover:bg-amber-50 cursor-pointer"><input type="checkbox" name="clear['.htmlspecialchars($key,ENT_QUOTES,'UTF-8').']" value="1" class="rounded"> Clear</label>';
       echo '</div></div>';
   };
+  $renderPlainField = function($key, $label, $placeholder='') {
+      $val = (string)getConfig($key,'');
+      $hasVal = trim($val) !== '';
+      echo '<div class="space-y-1.5">';
+      echo '<label class="text-xs font-bold text-slate-700">'.htmlspecialchars($label,ENT_QUOTES,'UTF-8');
+      if($hasVal) echo ' <span class="ml-1 text-emerald-600 font-mono">• '.htmlspecialchars(substr($val,0,18).(strlen($val)>18?'…':''),ENT_QUOTES,'UTF-8').'</span>';
+      echo '</label>';
+      echo '<input type="text" name="cfg['.htmlspecialchars($key,ENT_QUOTES,'UTF-8').']" value="'.htmlspecialchars($val,ENT_QUOTES,'UTF-8').'" placeholder="'.htmlspecialchars($placeholder,ENT_QUOTES,'UTF-8').'" class="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-mono focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none">';
+      echo '</div>';
+  };
   ?>
   <div class="grid lg:grid-cols-2 gap-6">
     <!-- Paystack Card -->
@@ -522,8 +533,35 @@ try { $effG=payhub_effective_security_user($user); $midG=(int)($effG['id']??$use
       </div>
       <button type="submit" class="mt-4 w-full md:w-auto rounded-xl bg-slate-900 px-8 py-3 text-sm font-bold text-white">Save FX Keys</button>
     </form>
+
+    <!-- SMTP / Email Card -->
+    <form method="POST" class="rounded-[24px] border border-emerald-200 bg-white p-6 shadow-sm lg:col-span-2">
+      <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrf_token(),ENT_QUOTES,'UTF-8') ?>">
+      <input type="hidden" name="action" value="update_gateway_batch">
+      <input type="hidden" name="gateway_group" value="smtp">
+      <div class="flex items-center gap-3 mb-4"><span class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white"><i data-lucide="mail" class="h-5 w-5"></i></span><div><h3 class="font-extrabold text-slate-900">SMTP / Email</h3><p class="text-xs text-slate-500">Transactional email • Admin alerts • OTP delivery</p></div><span class="ml-auto text-xs font-bold px-3 py-1 rounded-full <?= getConfig('smtp_host','')!=='' ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-amber-50 border border-amber-200 text-amber-700' ?>"><?= getConfig('smtp_host','')!=='' ? 'Configured' : 'Not set' ?></span></div>
+      <div class="grid md:grid-cols-3 gap-4">
+        <?php $renderPlainField('smtp_host','SMTP Host','mail.payhub.com.ng'); ?>
+        <?php $renderPlainField('smtp_port','Port','465 or 587'); ?>
+        <?php $renderPlainField('smtp_secure','Encryption','ssl / tls (auto if blank)'); ?>
+      </div>
+      <div class="grid md:grid-cols-2 gap-4 mt-4">
+        <?php $renderPlainField('smtp_user','SMTP Username / Email','noreply@payhub.com.ng'); ?>
+        <?php $renderSecretField('smtp_pass','SMTP Password','••••••••'); ?>
+      </div>
+      <div class="grid md:grid-cols-2 gap-4 mt-4">
+        <?php $renderPlainField('smtp_from','From Address','noreply@payhub.com.ng'); ?>
+        <?php $renderPlainField('admin_email','Admin Notification Email','admin@payhub.com.ng'); ?>
+      </div>
+      <p class="mt-3 text-xs text-slate-500">Host/port/user are plain; password is encrypted & Reveal-protected.</p>
+      <div class="mt-4 grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 max-w-md">
+        <label class="text-xs font-bold text-slate-600">PIN <input type="password" name="stepup_pin" maxlength="4" placeholder="<?= $__graceActive ? 'Grace active' : '••••' ?>" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"></label>
+        <label class="text-xs font-bold text-slate-600">OTP <input type="text" name="stepup_code" maxlength="6" placeholder="<?= $__graceActive ? 'Not needed' : '6-digit' ?>" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"></label>
+      </div>
+      <button type="submit" class="mt-4 w-full md:w-auto rounded-xl bg-emerald-600 px-8 py-3 text-sm font-bold text-white hover:bg-emerald-700">Save SMTP Settings</button>
+    </form>
   </div>
-  <p class="mt-3 text-xs text-slate-500">Tip: Leave any field blank to keep its current value. Check <span class="font-bold">Clear</span> to delete a key. One unlock covers all 5 cards for 20 mins — save Paystack, then immediately save Monnify without re-entering code.</p>
+  <p class="mt-3 text-xs text-slate-500">Tip: Leave any field blank to keep its current value. Check <span class="font-bold">Clear</span> to delete a key. One unlock covers all cards for 20 mins — save Paystack, then immediately save Monnify without re-entering code.</p>
 </div>
 
 <div class="mb-8 max-w-7xl rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm sm:p-8">
