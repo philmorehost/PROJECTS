@@ -74,6 +74,9 @@ final class Security
         header('X-Content-Type-Options: nosniff');
         if (empty($GLOBALS['BP_ALLOW_IFRAME'])) {
             header('X-Frame-Options: SAMEORIGIN');
+        } else {
+            header('Content-Security-Policy: frame-ancestors *');
+            header('Access-Control-Allow-Origin: *');
         }
         header('Referrer-Policy: no-referrer');
     }

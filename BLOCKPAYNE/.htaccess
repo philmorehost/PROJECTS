@@ -1,20 +1,11 @@
-Options -Indexes -MultiViews
-ServerSignature Off
-
-<IfModule mod_dir.c>
-    DirectorySlash Off
+# BlockPayne Webroot .htaccess (Compatible with Apache 2.4 and LiteSpeed)
+<IfModule mod_autoindex.c>
+    Options -Indexes
 </IfModule>
 
 <IfModule mod_headers.c>
     Header always set X-Content-Type-Options "nosniff"
     Header always set Referrer-Policy "no-referrer"
-
-    # Allow iframe embedding & cross-origin access for inline checkout widget
-    SetEnvIf Request_URI "(inline|pay/)" INLINE_FRAME=1
-    SetEnvIf QUERY_STRING "inline=1" INLINE_FRAME=1
-    Header always set X-Frame-Options "SAMEORIGIN" env=!INLINE_FRAME
-    Header always set Content-Security-Policy "frame-ancestors *" env=INLINE_FRAME
-    Header always set Access-Control-Allow-Origin "*" env=INLINE_FRAME
 </IfModule>
 
 <IfModule mod_rewrite.c>
@@ -47,3 +38,4 @@ ServerSignature Off
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteRule ^(.*)$ index.php [QSA,L]
 </IfModule>
+
