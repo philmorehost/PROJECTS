@@ -103,7 +103,8 @@ final class BlockchainNodeService
         if (is_file($cacheFile)) {
             $raw = json_decode((string) @file_get_contents($cacheFile), true);
             if (is_array($raw) && isset($raw['ts'], $raw['rates']) && is_array($raw['rates'])) {
-                if ((time() - (int) $raw['ts']) < 300) {
+                // If cache is fresh (< 30 min), return immediately without touching network
+                if ((time() - (int) $raw['ts']) < 1800) {
                     return $raw['rates'];
                 }
                 $staleCacheRates = $raw['rates'];
@@ -115,8 +116,17 @@ final class BlockchainNodeService
             return $rates;
         }
 
+        // If we have reasonably fresh stale rates (< 2 hours), return them immediately to keep page loads instant
+        if (is_array($staleCacheRates) && !empty($staleCacheRates['BTC']) && isset($raw['ts']) && (time() - (int) $raw['ts']) < 7200) {
+            return $rates;
+        }
+
+        if (!is_dir(BP_STORAGE . '/cache')) {
+            @mkdir(BP_STORAGE . '/cache', 0755, true);
+        }
+
         // Provider 1: Coinbase Live Exchange Rates API (highest availability, open CORS, zero auth)
-        $cb = $this->httpGetJson('https://api.coinbase.com/v2/exchange-rates?currency=USD', 4);
+        $cb = $this->httpGetJson('https://api.coinbase.com/v2/exchange-rates?currency=USD', 2);
         $invRates = $cb['data']['rates'] ?? null;
         if (is_array($invRates) && !empty($invRates['BTC']) && (float) $invRates['BTC'] > 0) {
             $rates['BTC'] = round(1.0 / (float) $invRates['BTC'], 2);
@@ -137,7 +147,7 @@ final class BlockchainNodeService
 
         // Provider 2: Binance Public Spot Ticker API
         $bnUrl = 'https://api.binance.com/api/v3/ticker/price?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22BCHUSDT%22,%22LTCUSDT%22%5D';
-        $bn = $this->httpGetJson($bnUrl, 4);
+        $bn = $this->httpGetJson($bnUrl, 2);
         if (is_array($bn) && !empty($bn)) {
             $map = [];
             foreach ($bn as $row) {
@@ -159,7 +169,7 @@ final class BlockchainNodeService
 
         // Provider 3: CoinGecko Live API
         $cgUrl = 'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,bitcoin-cash,litecoin,tether&vs_currencies=usd';
-        $cg = $this->httpGetJson($cgUrl, 4);
+        $cg = $this->httpGetJson($cgUrl, 2);
         if (is_array($cg) && isset($cg['bitcoin']['usd'])) {
             $rates['BTC'] = max(1.0, (float) ($cg['bitcoin']['usd'] ?? $rates['BTC']));
             $rates['ETH'] = max(1.0, (float) ($cg['ethereum']['usd'] ?? $rates['ETH']));
@@ -286,7 +296,7 @@ final class BlockchainNodeService
         $cacheFile = BP_STORAGE . '/cache/fiat_rates.json';
         if (is_file($cacheFile)) {
             $raw = json_decode((string) @file_get_contents($cacheFile), true);
-            if (is_array($raw) && isset($raw['ts'], $raw['usd_ngn']) && (time() - (int) $raw['ts']) < 300) {
+            if (is_array($raw) && isset($raw['ts'], $raw['usd_ngn']) && (time() - (int) $raw['ts']) < 1800) {
                 return (float) $raw['usd_ngn'];
             }
         }
@@ -301,8 +311,17 @@ final class BlockchainNodeService
             return 1600.0;
         }
 
+        // If stale cache is less than 6 hours old, return it immediately to prevent slow page loads
+        if (isset($raw['usd_ngn']) && (float) $raw['usd_ngn'] > 100.0 && isset($raw['ts']) && (time() - (int) $raw['ts']) < 21600) {
+            return (float) $raw['usd_ngn'];
+        }
+
+        if (!is_dir(BP_STORAGE . '/cache')) {
+            @mkdir(BP_STORAGE . '/cache', 0755, true);
+        }
+
         // Provider 1: Coinbase Live Exchange Rates API
-        $cb = $this->httpGetJson('https://api.coinbase.com/v2/exchange-rates?currency=USD', 4);
+        $cb = $this->httpGetJson('https://api.coinbase.com/v2/exchange-rates?currency=USD', 2);
         if (is_array($cb) && isset($cb['data']['rates']['NGN'])) {
             $rate = (float) $cb['data']['rates']['NGN'];
             if ($rate > 100.0) {
@@ -312,7 +331,7 @@ final class BlockchainNodeService
         }
 
         // Provider 2: Open Exchange Rates API
-        $er = $this->httpGetJson('https://open.er-api.com/v6/latest/USD', 4);
+        $er = $this->httpGetJson('https://open.er-api.com/v6/latest/USD', 2);
         if (is_array($er) && isset($er['rates']['NGN'])) {
             $rate = (float) $er['rates']['NGN'];
             if ($rate > 100.0) {
@@ -322,7 +341,7 @@ final class BlockchainNodeService
         }
 
         // Provider 3: CoinGecko Tether NGN API
-        $cg = $this->httpGetJson('https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=ngn', 4);
+        $cg = $this->httpGetJson('https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=ngn', 2);
         if (is_array($cg) && isset($cg['tether']['ngn'])) {
             $rate = (float) $cg['tether']['ngn'];
             if ($rate > 100.0) {
@@ -920,8 +939,8 @@ final class BlockchainNodeService
         curl_setopt_array($ch, [
             \CURLOPT_RETURNTRANSFER => true,
             \CURLOPT_FOLLOWLOCATION => false,
-            \CURLOPT_TIMEOUT        => min(3, $timeoutSec),
-            \CURLOPT_CONNECTTIMEOUT => 2,
+            \CURLOPT_TIMEOUT        => min(2, $timeoutSec),
+            \CURLOPT_CONNECTTIMEOUT => 1,
             \CURLOPT_SSL_VERIFYPEER => true,
             \CURLOPT_USERAGENT      => 'BlockPayne-Gateway/' . BP_VERSION,
         ]);

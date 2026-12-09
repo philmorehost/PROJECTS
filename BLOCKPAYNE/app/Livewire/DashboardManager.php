@@ -52,6 +52,13 @@ final class DashboardManager
         $wStmt->execute([$userId]);
         $hdWallet = new BitcoinHDWalletService();
         $wallets = [];
+        $sampleCacheFile = BP_STORAGE . '/cache/wallet_samples.json';
+        $sampleCache = is_file($sampleCacheFile) ? json_decode((string) @file_get_contents($sampleCacheFile), true) : [];
+        if (!is_array($sampleCache)) {
+            $sampleCache = [];
+        }
+        $cacheDirty = false;
+
         foreach ($wStmt->fetchAll() as $w) {
             $keyStr = (string) $w['xpub_key'];
             $coin = (string) $w['coin_symbol'];
@@ -59,16 +66,25 @@ final class DashboardManager
                 ? substr($keyStr, 0, 12) . '…' . substr($keyStr, -8)
                 : $keyStr;
 
-            $sampleAddresses = [];
-            try {
-                for ($idx = 0; $idx < 3; $idx++) {
-                    $sampleAddresses[] = [
-                        'index'   => $idx,
-                        'path'    => "m/0/{$idx}",
-                        'address' => $hdWallet->deriveAddress($keyStr, $idx, $coin),
-                    ];
+            $cacheKey = md5($keyStr . ':' . $coin);
+            if (isset($sampleCache[$cacheKey]) && is_array($sampleCache[$cacheKey])) {
+                $sampleAddresses = $sampleCache[$cacheKey];
+            } else {
+                $sampleAddresses = [];
+                if (BitcoinHDWalletService::isExtendedPubKey($keyStr)) {
+                    try {
+                        for ($idx = 0; $idx < 3; $idx++) {
+                            $sampleAddresses[] = [
+                                'index'   => $idx,
+                                'path'    => "m/0/{$idx}",
+                                'address' => $hdWallet->deriveAddress($keyStr, $idx, $coin),
+                            ];
+                        }
+                        $sampleCache[$cacheKey] = $sampleAddresses;
+                        $cacheDirty = true;
+                    } catch (\Throwable) {}
                 }
-            } catch (\Throwable) {}
+            }
 
             $wallets[] = [
                 'id'               => (int) $w['id'],
@@ -81,6 +97,13 @@ final class DashboardManager
                 'status'           => (string) $w['status'],
                 'created_at'       => (string) $w['created_at'],
             ];
+        }
+
+        if ($cacheDirty) {
+            if (!is_dir(BP_STORAGE . '/cache')) {
+                @mkdir(BP_STORAGE . '/cache', 0755, true);
+            }
+            @file_put_contents($sampleCacheFile, json_encode($sampleCache), LOCK_EX);
         }
 
         // Merchant invoices (latest 60)
