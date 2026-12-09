@@ -29,13 +29,13 @@ $role = $_SESSION['role'] ?? 'merchant';
         <a href="<?php echo BASE_URL; ?>index.php" class="flex items-center gap-2">
             <?php $logo = getConfig('site_logo'); ?>
             <?php if ($logo): ?>
-                <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars((string)$logo, ENT_QUOTES, 'UTF-8'); ?>" alt="Logo" class="h-10 object-contain">
+                <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars((string)$logo, ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars((string)getConfig('site_name','PayHub'), ENT_QUOTES,'UTF-8'); ?>" class="h-14 max-h-[64px] max-w-[200px] w-auto object-contain">
             <?php else: ?>
-                <div class="w-10 h-10 bg-indigo-600 rounded-lg flex items-center justify-center">
+                <div class="w-10 h-10 bg-indigo-600 rounded-lg flex items-center justify-center shrink-0">
                     <i data-lucide="credit-card" class="text-white w-6 h-6"></i>
                 </div>
+                <span class="text-xl font-bold tracking-tight text-slate-900"><?php echo htmlspecialchars((string)getConfig('site_name', 'Payhub'), ENT_QUOTES, 'UTF-8'); ?></span>
             <?php endif; ?>
-            <span class="text-xl font-bold tracking-tight text-slate-900"><?php echo htmlspecialchars((string)getConfig('site_name', 'Payhub'), ENT_QUOTES, 'UTF-8'); ?></span>
         </a>
         <button type="button" @click="$store.nav.close()" aria-label="Close sidebar" class="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-full transition-all">
             <i data-lucide="x" class="w-5 h-5"></i>
