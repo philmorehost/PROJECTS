@@ -182,10 +182,10 @@ $pending_email = htmlspecialchars($_SESSION['pending_registration']['email'] ?? 
     <div class="flex-1 flex items-center justify-center p-8">
         <div class="max-w-md w-full">
             <div class="mb-10">
-                <a href="index.php" class="inline-flex items-center gap-2 mb-8">
+                <a href="index.php" class="inline-flex items-center gap-3 mb-8">
                     <?php $logo = getConfig('site_logo'); ?>
                     <?php if ($logo): ?>
-                        <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars((string)$logo, ENT_QUOTES,'UTF-8'); ?>" alt="<?php echo htmlspecialchars((string)getConfig('site_name','PayHub'), ENT_QUOTES,'UTF-8'); ?>" class="h-16 max-h-[72px] max-w-[260px] w-auto object-contain">
+                        <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars((string)$logo, ENT_QUOTES,'UTF-8'); ?>" alt="<?php echo htmlspecialchars((string)getConfig('site_name','PayHub'), ENT_QUOTES,'UTF-8'); ?>" class="h-24 sm:h-28 max-h-[112px] sm:max-h-[132px] w-auto max-w-[360px] sm:max-w-[420px] object-contain drop-shadow-sm">
                     <?php else: ?>
                         <span class="inline-flex items-center gap-2"><span class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center shrink-0"><i data-lucide="credit-card" class="text-white w-6 h-6"></i></span><span class="text-2xl font-bold tracking-tight text-slate-900"><?php echo htmlspecialchars((string)getConfig('site_name', 'Payhub'), ENT_QUOTES,'UTF-8'); ?></span></span>
                     <?php endif; ?>

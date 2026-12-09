@@ -11,7 +11,7 @@ $__fMail = trim((string)getConfig('company_support_email', getConfig('admin_emai
             <div class="grid md:grid-cols-4 gap-12 mb-16">
                 <div class="col-span-2">
                     <div class="flex items-center gap-2 mb-8">
-                        <?php $logo=getConfig('site_logo'); if($logo): ?><img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars($logo,ENT_QUOTES,'UTF-8'); ?>" alt="<?php echo $__fSite; ?>" class="h-14 max-h-[64px] max-w-[220px] w-auto object-contain bg-white/95 p-2 rounded-xl shadow-sm">
+                        <?php $logo=getConfig('site_logo'); if($logo): ?><img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars($logo,ENT_QUOTES,'UTF-8'); ?>" alt="<?php echo $__fSite; ?>" class="h-20 sm:h-24 max-h-[84px] sm:max-h-[96px] w-auto max-w-[300px] sm:max-w-[380px] object-contain bg-white p-2.5 rounded-2xl shadow-lg">
                         <?php else: ?><div class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center shrink-0"><i data-lucide="credit-card" class="text-white w-6 h-6"></i></div><span class="text-2xl font-bold tracking-tight"><?php echo $__fSite; ?></span><?php endif; ?>
                     </div>
                     <p class="text-slate-400 max-w-md mb-6">The most reliable payment gateway for African businesses. Built for speed, security, and scalability.</p>

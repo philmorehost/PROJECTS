@@ -831,8 +831,8 @@ try { $effG=payhub_effective_security_user($user); $midG=(int)($effG['id']??$use
                             <input type="hidden" name="action" value="update_logo">
                             <?php $currentLogo = getConfig('site_logo'); ?>
                             <?php if ($currentLogo): ?>
-                                <div class="p-4 bg-slate-50 rounded-2xl border border-slate-100 flex justify-center">
-                                    <img src="../uploads/<?php echo htmlspecialchars((string)$currentLogo, ENT_QUOTES, 'UTF-8'); ?>" alt="Site Logo" class="h-20 max-h-[88px] max-w-[280px] w-auto object-contain">
+                                <div class="p-6 bg-slate-50 rounded-2xl border border-slate-100 flex justify-center">
+                                    <img src="../uploads/<?php echo htmlspecialchars((string)$currentLogo, ENT_QUOTES, 'UTF-8'); ?>" alt="Site Logo" class="h-28 max-h-[128px] max-w-[380px] w-auto object-contain drop-shadow-sm">
                                 </div>
                             <?php endif; ?>
                             <input type="file" name="site_logo" required class="w-full text-xs text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100">
