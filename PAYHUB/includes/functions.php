@@ -380,7 +380,14 @@ function ensure_critical_tables(bool $forceHeal = false) {
                 ('max_single_payout_amount', '50000000')");
 
             // Encrypt platform gateway & SMTP secrets at rest using the permanent config.php-bound master key
-            foreach (['paystack_secret_key', 'paystack_test_secret_key', 'smtp_pass'] as $secCfgKey) {
+            foreach (['paystack_secret_key', 'paystack_test_secret_key', 'paystack_public_key', 'paystack_test_public_key', 'smtp_pass', 'smtp_password',
+                     'provider_monnify_api_key','provider_monnify_secret_key','provider_monnify_contract_code',
+                     'provider_monnify_test_api_key','provider_monnify_test_secret_key','provider_monnify_test_contract_code',
+                     'provider_monnify_source_account','provider_monnify_test_source_account',
+                     'provider_flutterwave_live_secret','provider_flutterwave_test_secret','provider_flutterwave_webhook_hash',
+                     'provider_squad_live_secret','provider_squad_test_secret',
+                     'provider_paystack_live_secret','provider_paystack_test_secret',
+                     'provider_grey_api_key','provider_cleva_api_key','provider_dojah_api_key'] as $secCfgKey) {
                 $cfgRow = $db->prepare("SELECT `value` FROM config WHERE `key` = ? LIMIT 1");
                 $cfgRow->execute([$secCfgKey]);
                 $rawCfgVal = $cfgRow->fetchColumn();
@@ -963,12 +970,49 @@ function verify_csrf_token($token) {
 }
 
 function payhub_is_secret_config_key(string $key): bool {
-    return in_array(strtolower(trim($key)), [
+    $k = strtolower(trim($key));
+    // Explicit aggregator secrets — keep in sync with admin/config.php stepupProtectedKeys
+    $secrets = [
         'paystack_secret_key',
         'paystack_test_secret_key',
+        'paystack_public_key',
+        'paystack_test_public_key',
         'smtp_pass',
         'smtp_password',
-    ], true);
+        // Monnify
+        'provider_monnify_api_key',
+        'provider_monnify_secret_key',
+        'provider_monnify_contract_code',
+        'provider_monnify_test_api_key',
+        'provider_monnify_test_secret_key',
+        'provider_monnify_test_contract_code',
+        'provider_monnify_source_account',
+        'provider_monnify_test_source_account',
+        // Flutterwave / Squad
+        'provider_flutterwave_live_secret',
+        'provider_flutterwave_test_secret',
+        'provider_flutterwave_webhook_hash',
+        'provider_squad_live_secret',
+        'provider_squad_test_secret',
+        'provider_paystack_live_secret',
+        'provider_paystack_test_secret',
+        // FX / Dojah
+        'provider_grey_api_key',
+        'provider_cleva_api_key',
+        'provider_dojah_api_key',
+        'provider_dojah_app_id',
+        // Legacy aliases
+        'flutterwave_live_secret',
+        'flutterwave_test_secret',
+        'squad_live_secret',
+        'squad_test_secret',
+    ];
+    if (in_array($k, $secrets, true)) return true;
+    // Pattern fallback: any key containing secret/password/pass/api_key/private_key/webhook_hash/contract_code/source_account
+    // Exclude paystack public keys (publishable) — handled explicitly above as desired
+    if (preg_match('/secret|password|passwd|private_key|webhook_hash|contract_code/i', $k)) return true;
+    if (preg_match('/api_key/i', $k) && strpos($k, 'public') === false) return true;
+    return false;
 }
 
 /**
@@ -1020,14 +1064,24 @@ function setConfig(string $key, ?string $value): bool {
     try {
         $db = Database::connect();
         $storeVal = (string)($value ?? '');
-        if (preg_match('/^(paystack_(?:test_)?(?:secret|public)_key)$/i', trim($key))) {
+        // Trim secrets (keys & tokens must not have stray spaces/newlines from copy-paste)
+        if (payhub_is_secret_config_key($key) || preg_match('/^(paystack_(?:test_)?(?:secret|public)_key)$/i', trim($key))) {
+            $storeVal = trim($storeVal);
+        } else {
+            // Non-secrets: trim only surrounding whitespace, keep interior
             $storeVal = trim($storeVal);
         }
         if ($storeVal !== '' && payhub_is_secret_config_key($key)) {
             $storeVal = payhub_encrypt_secret($storeVal);
         }
         $stmt = $db->prepare("INSERT INTO config (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
-        return $stmt->execute([$key, $storeVal]);
+        $ok = $stmt->execute([$key, $storeVal]);
+        if ($ok) {
+            // Clear per-request cache if used
+            $GLOBALS['__payhub_config_cache'] = null;
+            if (function_exists('payhub_config_cache_clear')) payhub_config_cache_clear($key);
+        }
+        return $ok;
     } catch (\Throwable $e) {
         error_log("setConfig error [{$key}]: " . $e->getMessage());
         return false;
