@@ -210,6 +210,8 @@ bc_adm_head("Business KYB Review | " . ($get_all_super_admin_site_details["site_
                         $uid = (int)$row['id'];
                         $cat = $bc_categories[$row['kyb_category'] ?? ''] ?? ($row['kyb_category'] ?? '—');
                         $kyb_report = function_exists('bc_kyb_ai_get_report') ? bc_kyb_ai_get_report($connection_server, $uid, $vid) : null;
+                        $row_kyc_ok = function_exists('bc_kyc_approval_current') ? bc_kyc_approval_current($row) : ((int)($row['kyc_status'] ?? 0) === 2);
+                        $row_kyc_status = (int)($row['kyc_status'] ?? 0);
                     ?>
                         <tr>
                             <td class="ps-4">
@@ -218,6 +220,17 @@ bc_adm_head("Business KYB Review | " . ($get_all_super_admin_site_details["site_
                                 <?php if (!empty($row['kyb_reference'])): ?>
                                     <div class="small text-muted"><?php echo htmlspecialchars($row['kyb_reference']); ?></div>
                                 <?php endif; ?>
+                                <div class="mt-1">
+                                    <?php if ($row_kyc_ok): ?>
+                                        <span class="badge bg-success bg-opacity-10 text-success">Personal KYC: Verified</span>
+                                    <?php elseif ($row_kyc_status === 1): ?>
+                                        <span class="badge bg-warning bg-opacity-10 text-warning">Personal KYC: Under review</span>
+                                        <a href="KYCManagement.php?status=1&amp;view=<?php echo $uid; ?>" class="small d-inline-block ms-1 fw-bold">Review &amp; Approve KYC &rarr;</a>
+                                    <?php else: ?>
+                                        <span class="badge bg-danger bg-opacity-10 text-danger">Personal KYC: <?php echo $row_kyc_status === 3 ? 'Rejected' : 'Not submitted'; ?></span>
+                                        <a href="KYCManagement.php?status=<?php echo $row_kyc_status; ?>&amp;view=<?php echo $uid; ?>" class="small d-inline-block ms-1">View in KYC &rarr;</a>
+                                    <?php endif; ?>
+                                </div>
                             </td>
                             <td>
                                 <div class="small fw-bold"><?php echo htmlspecialchars((string)($row['kyb_business_name'] ?? '—')); ?></div>
