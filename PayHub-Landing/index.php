@@ -59,6 +59,16 @@ if ($co_name==='') $co_name='PayHub';
 if ($co_email==='') $co_email='support@payhub.com.ng';
 if ($co_site==='') $co_site='PayHub';
 $h = fn($s)=>htmlspecialchars((string)$s,ENT_QUOTES,'UTF-8');
+// Site logo for hub header/footer — mirror PAYHUB/uploads/logo.png behavior (hide title when uploaded)
+$co_logo = trim((string)@getConfig('site_logo',''));
+$co_logo_url = '';
+if ($co_logo !== '') {
+    $co_logo_url = 'https://merchant.payhub.com.ng/uploads/'.rawurlencode($co_logo);
+} elseif (@is_file(__DIR__.'/logo.png')) {
+    $co_logo_url = '/logo.png';
+} elseif (@is_file(__DIR__.'/logo-transparent.png')) {
+    $co_logo_url = '/logo-transparent.png';
+}
 // expose to JS fallback fetch as well
 ?><!DOCTYPE html>
 <html lang="en">
@@ -84,7 +94,7 @@ $h = fn($s)=>htmlspecialchars((string)$s,ENT_QUOTES,'UTF-8');
 <meta name="twitter:title" content="PayHub Nigeria — Naira &amp; Crypto, Settled Transparently">
 <meta name="twitter:description" content="PayHub + BlockPayne: Paystack-powered Naira (CBN/PSSP) &amp; non-custodial crypto (BTC/ETH/USDT). 1.5%+₦100 • 0.50% direct / 0.60% custody • T+1 • No custody tricks.">
 <meta name="twitter:image" content="https://payhub.com.ng/og-payhub.jpg">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%234f46e5'/%3E%3Cpath d='M10 10h12v3H10zM10 15h9v3H10zM10 20h12v3H10z' fill='white'/%3E%3C/svg%3E">
+<?php if ($co_logo_url): ?><link rel="icon" type="image/png" href="<?= $h($co_logo_url) ?>"><?php else: ?><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%234f46e5'/%3E%3Cpath d='M10 10h12v3H10zM10 15h9v3H10zM10 20h12v3H10z' fill='white'/%3E%3C/svg%3E"><?php endif; ?>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="sitemap" type="application/xml" href="https://payhub.com.ng/sitemap.xml">
 <link rel="alternate" type="application/json" href="https://payhub.com.ng/ai-visibility.json" title="AI Visibility — PayHub Machine-Readable Catalog">
@@ -101,7 +111,7 @@ $h = fn($s)=>htmlspecialchars((string)$s,ENT_QUOTES,'UTF-8');
   <header class="relative z-20">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="mt-4 glass rounded-[22px] px-4 sm:px-6 py-3 flex items-center justify-between shadow-[0_12px_40px_rgba(15,23,42,0.08)]">
-        <a href="/" class="flex items-center gap-3"><div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white"><i data-lucide="layers" class="w-5 h-5"></i></div><div class="leading-none"><div class="font-black text-[18px]"><?= $h($co_site) ?><span class="text-indigo-600">.com.ng</span></div><div class="text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase -mt-0.5">Naira & Crypto Payments — Built to Scale<?= $live?' • Live':'' ?></div></div></a>
+        <a href="/" class="flex items-center gap-3"><?php if ($co_logo_url): ?><img src="<?= $h($co_logo_url) ?>" alt="<?= $h($co_site) ?>" class="h-12 sm:h-14 max-h-[56px] max-w-[200px] sm:max-w-[260px] w-auto object-contain"><?php else: ?><div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white"><i data-lucide="layers" class="w-5 h-5"></i></div><div class="leading-none"><div class="font-black text-[18px]"><?= $h($co_site) ?><span class="text-indigo-600">.com.ng</span></div><div class="text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase -mt-0.5">Naira & Crypto Payments — Built to Scale<?= $live?' • Live':'' ?></div></div><?php endif; ?></a>
         <nav class="hidden lg:flex items-center gap-2 text-sm"><a href="#gateways" class="px-4 py-2 rounded-full bg-slate-900 text-white font-semibold">Gateways</a><a href="#fees" class="px-4 py-2 rounded-full bg-white border border-slate-200 font-semibold">Fees</a><a href="#transparency" class="px-4 py-2 rounded-full hover:bg-white">Transparency</a><a href="https://merchant.payhub.com.ng/docs.php" target="_blank" class="px-4 py-2 rounded-full hover:bg-white">Docs</a></nav>
         <div class="flex items-center gap-2"><a href="https://merchant.payhub.com.ng/login.php" class="hidden sm:inline-flex px-4 py-2.5 rounded-full bg-white border border-slate-200 font-bold text-sm">Sign in</a><a href="https://merchant.payhub.com.ng/register.php" class="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-indigo-600 text-white font-bold text-sm shadow-lg">Get started <i data-lucide="arrow-right" class="w-4 h-4"></i></a><button id="menuBtn" class="lg:hidden w-10 h-10 rounded-full bg-slate-900 text-white flex items-center justify-center"><i data-lucide="menu" class="w-5 h-5"></i></button></div>
       </div>
@@ -239,7 +249,7 @@ $h = fn($s)=>htmlspecialchars((string)$s,ENT_QUOTES,'UTF-8');
 
 <footer class="border-t bg-white">
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 grid lg:grid-cols-3 gap-8">
-    <div><div class="flex gap-2 items-center"><div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white"><i data-lucide="layers" class="w-5 h-5"></i></div><span class="font-black"><?= $h($co_site) ?></span><span class="text-slate-500">.com.ng</span></div><p class="text-sm text-slate-600 mt-3">Operated by <span class="js-co-name"><?= $h($co_name) ?></span>.</p><div class="mt-3 text-xs text-slate-500 js-co-addr2"><?= $h($co_addr) ?></div><div class="mt-1 text-xs"><a href="mailto:<?= $h($co_email) ?>" class="underline js-co-email"><?= $h($co_email) ?></a> • <span class="js-co-hot"><?= $h($co_hot) ?></span></div></div>
+    <div><div class="flex gap-2 items-center"><?php if ($co_logo_url): ?><img src="<?= $h($co_logo_url) ?>" alt="<?= $h($co_site) ?>" class="h-10 sm:h-12 max-h-[48px] max-w-[180px] w-auto object-contain"><?php else: ?><div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white"><i data-lucide="layers" class="w-5 h-5"></i></div><span class="font-black"><?= $h($co_site) ?></span><span class="text-slate-500">.com.ng</span><?php endif; ?></div><p class="text-sm text-slate-600 mt-3">Operated by <span class="js-co-name"><?= $h($co_name) ?></span>.</p><div class="mt-3 text-xs text-slate-500 js-co-addr2"><?= $h($co_addr) ?></div><div class="mt-1 text-xs"><a href="mailto:<?= $h($co_email) ?>" class="underline js-co-email"><?= $h($co_email) ?></a> • <span class="js-co-hot"><?= $h($co_hot) ?></span></div></div>
     <div><div class="font-bold text-sm">Gateways</div><ul class="mt-3 space-y-1 text-sm text-slate-600"><li><a href="https://merchant.payhub.com.ng" class="hover:text-indigo-600">merchant.payhub.com.ng</a></li><li><a href="https://blockpayne.payhub.com.ng" class="hover:text-indigo-600">blockpayne.payhub.com.ng</a></li></ul></div>
     <div><div class="font-bold text-sm">Legal</div><ul class="mt-3 space-y-1 text-sm text-slate-600"><li><a href="https://merchant.payhub.com.ng/privacy.php">Privacy</a> • <a href="https://merchant.payhub.com.ng/terms.php">Terms</a></li><li><a href="https://blockpayne.payhub.com.ng/privacy">Crypto Privacy</a></li></ul></div>
 

@@ -39,8 +39,9 @@
 <meta name="twitter:image" content="https://payhub.com.ng/og-payhub.jpg">
 <meta name="twitter:site" content="@payhubng">
 <!-- Favicons & Manifest -->
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%234f46e5'/%3E%3Cpath d='M10 10h12v3H10zM10 15h9v3H10zM10 20h12v3H10z' fill='white'/%3E%3C/svg%3E">
-<link rel="apple-touch-icon" href="https://payhub.com.ng/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/logo.png">
+<link rel="apple-touch-icon" href="/logo.png">
+
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="alternate" type="application/rss+xml" title="PayHub Blog" href="https://merchant.payhub.com.ng/blog.php">
 <link rel="sitemap" type="application/xml" title="Sitemap" href="https://payhub.com.ng/sitemap.xml">
@@ -77,11 +78,8 @@
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
       <div class="mt-4 glass rounded-[22px] px-4 sm:px-6 py-3 flex items-center justify-between shadow-[0_12px_40px_rgba(15,23,42,0.08)]">
         <a href="/" class="flex items-center gap-3">
-          <div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow-lg shadow-indigo-200"><i data-lucide="layers" class="w-5 h-5"></i></div>
-          <div class="leading-none">
-            <div class="font-black tracking-tight text-[18px]">PayHub<span class="text-indigo-600">.com.ng</span></div>
-            <div class="text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase -mt-0.5">Naira & Crypto Payments — Built to Scale</div>
-          </div>
+          <img src="/logo.png" alt="PayHub" class="h-12 sm:h-14 max-h-[56px] max-w-[200px] sm:max-w-[260px] w-auto object-contain" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+          <div class="leading-none" style="display:none"><div class="font-black tracking-tight text-[18px]">PayHub<span class="text-indigo-600">.com.ng</span></div><div class="text-[10px] font-bold tracking-[0.18em] text-slate-500 uppercase -mt-0.5">Naira & Crypto Payments — Built to Scale</div></div>
         </a>
         <nav class="hidden lg:flex items-center gap-2 text-sm">
           <a href="#gateways" class="px-4 py-2 rounded-full bg-slate-900 text-white font-semibold hover:bg-slate-800 transition">Gateways</a>
@@ -553,7 +551,7 @@
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
     <div class="grid lg:grid-cols-3 gap-8">
       <div class="lg:col-span-1">
-        <div class="flex items-center gap-2"><div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white"><i data-lucide="layers" class="w-5 h-5"></i></div><span class="font-black">PayHub</span><span class="text-slate-500">.com.ng</span></div>
+        <div class="flex items-center gap-2"><img src="/logo.png" alt="PayHub" class="h-10 sm:h-12 max-h-[48px] max-w-[180px] w-auto object-contain" onerror="this.style.display='none'"><span class="font-black" style="display:none">PayHub</span><span class="text-slate-500" style="display:none">.com.ng</span></div>
         <p class="text-sm text-slate-600 mt-3">Unified hub for Naira & crypto merchant payments. Operated by PayHub.</p>
         <div class="mt-4 flex gap-2">
           <a href="https://merchant.payhub.com.ng" class="w-9 h-9 rounded-full bg-slate-900 text-white flex items-center justify-center"><i data-lucide="credit-card" class="w-4 h-4"></i></a>
