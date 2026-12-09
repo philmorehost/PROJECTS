@@ -36,7 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             'smtp_password',
         ];
 
-        $isSecretKey = (bool)preg_match('/secret|password|pass|private_key/i', $key);
+        $isSecretKey = (bool)(preg_match('/secret|password|pass|private_key|api_key|contract_code|webhook_hash|source_account/i', $key) || payhub_is_secret_config_key($key));
         $clearSecret = !empty($_POST['clear_secret']);
 
         if ($key === '') {
@@ -412,17 +412,22 @@ include '../includes/dashboard-head.php';
                                             <?php
                                                 $keyText = (string)($c['key'] ?? '');
                                                 $rawValue = (string)($c['value'] ?? '');
-                                                $secretSetting = (bool)preg_match('/secret|password|pass|private_key/i', $keyText);
+                                                $secretSetting = (bool)(preg_match('/secret|password|pass|private_key|api_key|contract_code|webhook_hash|source_account/i', $keyText) || payhub_is_secret_config_key($keyText));
                                                 $isPasswordField = (bool)preg_match('/password|pass/i', $keyText);
+                                                // Decrypt health: show readable status vs unreadable ciphertext
+                                                $health = payhub_secret_health_status($keyText);
                                                 $hasStoredValue = trim($rawValue) !== '';
                                                 if ($secretSetting) {
                                                     if (!$hasStoredValue) {
                                                         $displayValue = 'Not set';
+                                                    } elseif ($health === 'unreadable_ciphertext') {
+                                                        $displayValue = 'Key re-save required (vault changed)';
                                                     } elseif ($isPasswordField) {
                                                         $displayValue = '••••••••••••';
                                                     } else {
                                                         $masked = function_exists('payhub_mask_key') ? payhub_mask_key($rawValue) : '••••••••••••';
-                                                        $displayValue = ($masked === 'Not configured' || $masked === '') ? '••••••••••••' : $masked;
+                                                        if ($masked === 'Not configured' || $masked === '') $masked = '••••••••••••';
+                                                        $displayValue = $masked;
                                                     }
                                                 } else {
                                                     $displayValue = $hasStoredValue ? $rawValue : 'Not set';
@@ -479,10 +484,10 @@ include '../includes/dashboard-head.php';
                                     </div>
                                     <div>
                                         <label class="block text-xs font-bold text-slate-400 uppercase mb-2">New Value</label>
-                                        <input :type="/secret|password|pass|private_key/i.test(editingKey) ? 'password' : 'text'" type="text" name="value" x-model="editingValue" :placeholder="/secret|password|pass|private_key/i.test(editingKey) ? 'Enter new secret value (encrypted at rest)...' : 'Enter value...'" autocomplete="off" class="w-full px-4 py-3 bg-slate-800 border border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none text-sm font-mono">
+                                        <input :type="/secret|password|pass|private_key|api_key|contract_code|webhook_hash|source_account/i.test(editingKey) ? 'password' : 'text'" type="text" name="value" x-model="editingValue" :placeholder="/secret|password|pass|private_key|api_key|contract_code|webhook_hash|source_account/i.test(editingKey) ? 'Enter new secret value (encrypted at rest)...' : 'Enter value...'" autocomplete="off" class="w-full px-4 py-3 bg-slate-800 border border-slate-700 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none text-sm font-mono">
                                     </div>
                                 </div>
-                                <div x-show="/secret|password|pass|private_key/i.test(editingKey)" x-cloak class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-slate-800/80 border border-slate-700 px-4 py-3 text-xs text-slate-300">
+                                <div x-show="/secret|password|pass|private_key|api_key|contract_code|webhook_hash|source_account/i.test(editingKey)" x-cloak class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-slate-800/80 border border-slate-700 px-4 py-3 text-xs text-slate-300">
                                     <span>Secret credentials are encrypted at rest with AES-256-GCM and never echoed back to the browser.</span>
                                     <label class="inline-flex items-center gap-2 shrink-0 cursor-pointer text-amber-300 font-semibold">
                                         <input type="checkbox" name="clear_secret" value="1" class="rounded border-slate-600 bg-slate-900 text-amber-500 focus:ring-amber-500">
