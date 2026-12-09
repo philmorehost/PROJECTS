@@ -405,7 +405,7 @@ try { $effG=payhub_effective_security_user($user); $midG=(int)($effG['id']??$use
       if($masked!=='') echo '<div class="text-xs font-mono text-slate-500 truncate" title="'.htmlspecialchars($masked,ENT_QUOTES,'UTF-8').'">Current: '.htmlspecialchars($masked,ENT_QUOTES,'UTF-8').'</div>';
       echo '<div class="flex gap-2">';
       echo '<div class="relative flex-1"><input type="password" name="cfg['.htmlspecialchars($key,ENT_QUOTES,'UTF-8').']" placeholder="'.htmlspecialchars($hasVal ? 'Leave blank to keep •• or paste new' : $placeholder,ENT_QUOTES,'UTF-8').'" autocomplete="off" class="peer w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 pr-10 text-sm font-mono focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none">';
-      echo '<button type="button" onclick="const i=this.previousElementSibling; i.type=i.type==='password'?'text':'password'; this.textContent=i.type==='password'?'Show':'Hide'" class="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-indigo-600 hover:text-indigo-800 px-2 py-1 rounded">Show</button></div>';
+      echo '<button type="button" onclick="const i=this.previousElementSibling; i.type=i.type===\'password\'?\'text\':\'password\'; this.textContent=i.type===\'password\'?\'Show\':\'Hide\'" class="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-indigo-600 hover:text-indigo-800 px-2 py-1 rounded">Show</button></div>';
       echo '<label class="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-amber-700 hover:bg-amber-50 cursor-pointer"><input type="checkbox" name="clear['.htmlspecialchars($key,ENT_QUOTES,'UTF-8').']" value="1" class="rounded"> Clear</label>';
       echo '</div></div>';
   };
