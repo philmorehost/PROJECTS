@@ -4366,13 +4366,13 @@ function payhub_enforce_portal_security_guard(): void {
     $pin = trim((string)($_POST['stepup_pin'] ?? ($_POST['security_pin'] ?? '')));
     $code = trim((string)($_POST['stepup_code'] ?? ($_POST['totp_code'] ?? ($_POST['auth_code'] ?? ($_POST['otp_code'] ?? '')))));
 
-    // Session-wide delegated unlock: if master already unlocked within 15 min (900s), trust without re-prompting when switching companies
+    // Session-wide delegated unlock: if master already unlocked within 20 min (1200s), trust without re-prompting — continuous save grace
     try {
         $eff = payhub_effective_security_user($authUser);
         $mid = (int)($eff['id'] ?? $authUser['id']);
         $unlockKey = '__payhub_stepup_unlocked_master_' . $mid;
         $unlockedAt = (int)($_SESSION[$unlockKey] ?? 0);
-        if ($unlockedAt > 0 && (time() - $unlockedAt) < 900) {
+        if ($unlockedAt > 0 && (time() - $unlockedAt) < 1200) {
             // Session has valid delegated master unlock — skip re-verification for this sensitive POST
             $GLOBALS['__payhub_stepup_verified_request'] = [
                 'user_id' => $mid,

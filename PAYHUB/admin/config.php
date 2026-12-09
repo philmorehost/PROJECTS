@@ -42,7 +42,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         if ($key === '') {
             $error_msg = 'Invalid configuration key.';
         } else {
-            if (in_array(strtolower($key), $stepupProtectedKeys, true) && !empty($user['security_pin'])) {
+            // 20-min grace: if master already unlocked within 1200s, skip per-key step-up
+            $hasGrace = false;
+            try {
+                $eff = payhub_effective_security_user($user);
+                $mid = (int)($eff['id'] ?? $user['id']);
+                $unlockKey = '__payhub_stepup_unlocked_master_' . $mid;
+                $unlockedAt = (int)($_SESSION[$unlockKey] ?? 0);
+                if ($unlockedAt > 0 && (time() - $unlockedAt) < 1200) $hasGrace = true;
+            } catch (\Throwable $e) {}
+            if (!$hasGrace && in_array(strtolower($key), $stepupProtectedKeys, true) && !empty($user['security_pin'])) {
                 $pin = trim((string)($_POST['stepup_pin'] ?? ($_POST['security_pin'] ?? '')));
                 $totp = preg_replace('/\s+/', '', (string)($_POST['stepup_code'] ?? ($_POST['totp_code'] ?? ($_POST['auth_code'] ?? ($_POST['otp_code'] ?? '')))));
                 $stepup = verify_admin_stepup($user, $pin, $totp, false);
@@ -69,6 +78,63 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                         ensure_critical_tables(true);
                     }
                 }
+            }
+        }
+    } elseif ($_POST['action'] === 'update_gateway_batch') {
+        // Modern grouped save: one PIN/OTP unlocks 20-min grace for all gateway keys
+        $group = (string)($_POST['gateway_group'] ?? 'gateway');
+        $allowedKeys = [
+            'paystack' => ['paystack_secret_key','paystack_public_key','paystack_test_secret_key','paystack_test_public_key'],
+            'monnify' => ['provider_monnify_api_key','provider_monnify_secret_key','provider_monnify_contract_code','provider_monnify_source_account','provider_monnify_test_api_key','provider_monnify_test_secret_key','provider_monnify_test_contract_code','provider_monnify_test_source_account'],
+            'flutterwave' => ['provider_flutterwave_live_secret','provider_flutterwave_test_secret','provider_flutterwave_webhook_hash'],
+            'squad' => ['provider_squad_live_secret','provider_squad_test_secret'],
+            'fx' => ['provider_grey_api_key','provider_cleva_api_key','provider_dojah_api_key','provider_dojah_app_id'],
+        ];
+        $keysToSave = $allowedKeys[$group] ?? array_keys($allowedKeys['paystack'] + $allowedKeys['monnify'] + $allowedKeys['flutterwave']);
+        // Step-up once per batch (respects 20-min grace via portal guard + local check)
+        $hasGrace = false;
+        try {
+            $eff = payhub_effective_security_user($user);
+            $mid = (int)($eff['id'] ?? $user['id']);
+            $unlockKey = '__payhub_stepup_unlocked_master_' . $mid;
+            $unlockedAt = (int)($_SESSION[$unlockKey] ?? 0);
+            if ($unlockedAt > 0 && (time() - $unlockedAt) < 1200) $hasGrace = true;
+        } catch (\Throwable $e) {}
+        if (!$hasGrace && !empty($user['security_pin'])) {
+            $pin = trim((string)($_POST['stepup_pin'] ?? ($_POST['security_pin'] ?? '')));
+            $totp = preg_replace('/\s+/', '', (string)($_POST['stepup_code'] ?? ($_POST['totp_code'] ?? ($_POST['auth_code'] ?? ($_POST['otp_code'] ?? '')))));
+            if ($pin === '' || $totp === '') {
+                // Allow portal guard's session unlock to have already validated — check global
+                $prev = $GLOBALS['__payhub_stepup_verified_request'] ?? null;
+                if (empty($prev) || ($prev['user_id'] ?? 0) !== $mid) {
+                    $error_msg = 'Security PIN + 6-digit code required for gateway keys (one unlock lasts 20 mins).';
+                }
+            } else {
+                $stepup = verify_admin_stepup($user, $pin, $totp, false);
+                if (!$stepup['ok']) $error_msg = $stepup['error'];
+            }
+        }
+        if (!isset($error_msg)) {
+            $saved = 0; $failed = [];
+            foreach ($keysToSave as $k) {
+                // Form sends cfg[<key>]; skip absent fields (means user left masked placeholder untouched)
+                if (!isset($_POST['cfg'][$k])) continue;
+                $raw = (string)$_POST['cfg'][$k];
+                // Empty means keep existing (masked placeholder) — only clear if checkbox set
+                $clearFlag = !empty($_POST['clear'][$k]);
+                $isSecret = payhub_is_secret_config_key($k) || (bool)preg_match('/secret|password|pass|private_key|api_key|contract_code|webhook_hash|source_account/i', $k);
+                if ($isSecret && $raw === '' && !$clearFlag) continue; // untouched secret -> skip
+                $val = $clearFlag && $isSecret ? '' : $raw;
+                if (!setConfig($k, $val)) $failed[] = $k; else $saved++;
+            }
+            if ($saved === 0 && empty($failed)) {
+                $error_msg = 'No changes to save — enter new values or check Clear to remove.';
+            } elseif (!empty($failed)) {
+                $error_msg = 'Failed to save: ' . implode(', ', $failed);
+            } else {
+                $GLOBALS['__payhub_config_cache'] = null;
+                $success_msg = ucfirst($group) . ' gateway saved — ' . $saved . ' key(s) updated. 20-min grace active.';
+                log_security_event('admin_config_batch_updated', "Batch updated gateway group: {$group} ({$saved} keys)", 'critical', (int)$user['id']);
             }
         }
     } elseif ($_POST['action'] === 'update_company_identity') {
@@ -298,7 +364,165 @@ include '../includes/dashboard-head.php';
                 <div class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>Webhooks:</strong> Keep all 3 URLs pasted in each dashboard: <code><?php echo htmlspecialchars(BASE_URL,ENT_QUOTES,'UTF-8'); ?>webhooks/webhook-paystack.php</code> • <code>webhook-monnify.php</code> • <code>webhook-flutterwave.php</code> (legacy <code>webhook-paystack.php</code> still works via symlink).</div>
             </div>
 
-            <div class="mb-8 max-w-7xl rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm sm:p-8">
+            <?php
+// 20-min grace banner — one PIN/OTP unlocks all gateway saves for 20 mins
+$__graceActive=false; $__graceUntil=0;
+try { $effG=payhub_effective_security_user($user); $midG=(int)($effG['id']??$user['id']); $ugk='__payhub_stepup_unlocked_master_'.$midG; $ua=(int)($_SESSION[$ugk]??0); if($ua>0 && (time()-$ua)<1200){ $__graceActive=true; $__graceUntil=$ua+1200; } } catch(Throwable $e){}
+?>
+<?php if($__graceActive): ?>
+<div class="mb-6 flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+  <span class="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-600 text-white"><i data-lucide="shield-check" class="h-4 w-4"></i></span>
+  <div><span class="font-bold">20-min unlock active</span> — PIN + OTP verified. You can save all gateway cards without re-entering code until <span class="font-mono font-bold"><?= date('H:i', $__graceUntil) ?></span> (<?= max(0, ceil(($__graceUntil-time())/60)) ?> min left).</div>
+</div>
+<?php endif; ?>
+
+<!-- Modern Gateway Credentials — Grouped Cards -->
+<div id="provider-credentials" class="mb-8">
+  <div class="mb-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+    <div>
+      <h2 class="text-xl font-extrabold text-slate-900 flex items-center gap-2"><i data-lucide="key-round" class="h-5 w-5 text-indigo-600"></i> Gateway Credentials — One save per card</h2>
+      <p class="text-sm text-slate-500 mt-1">Save grouped keys together. One successful PIN + 6-digit code unlocks <span class="font-bold text-slate-700">20 mins</span> of continuous saves — no repeated prompts.</p>
+    </div>
+    <span class="text-xs text-slate-500">Encrypted at rest (AES-256-GCM) • Never echoed back</span>
+  </div>
+  <?php
+  // Helper to render a secret field with masked placeholder + reveal toggle + clear checkbox
+  $renderSecretField = function($key, $label, $placeholder='Paste key...') {
+      $raw = (string)getConfig($key,'');
+      $health = payhub_secret_health_status($key);
+      $hasVal = trim($raw) !== '';
+      if ($hasVal && $health === 'unreadable_ciphertext') $masked = '⚠️ Vault changed — re-save required';
+      elseif ($hasVal) { $masked = payhub_mask_key($raw); if ($masked==='Not configured'||$masked==='') $masked='••••••••••••'; }
+      else $masked='';
+      $isSet = $hasVal && $health !== 'unreadable_ciphertext';
+      echo '<div class="space-y-1.5">';
+      echo '<label class="text-xs font-bold text-slate-700 flex items-center gap-2">'.htmlspecialchars($label,ENT_QUOTES,'UTF-8');
+      if($isSet) echo ' <span class="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">● Set</span>';
+      elseif($health==='unreadable_ciphertext') echo ' <span class="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-700">Re-save needed</span>';
+      else echo ' <span class="inline-flex items-center rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-500">Not set</span>';
+      echo '</label>';
+      // Show masked value as helper text
+      if($masked!=='') echo '<div class="text-xs font-mono text-slate-500 truncate" title="'.htmlspecialchars($masked,ENT_QUOTES,'UTF-8').'">Current: '.htmlspecialchars($masked,ENT_QUOTES,'UTF-8').'</div>';
+      echo '<div class="flex gap-2">';
+      echo '<div class="relative flex-1"><input type="password" name="cfg['.htmlspecialchars($key,ENT_QUOTES,'UTF-8').']" placeholder="'.htmlspecialchars($hasVal ? 'Leave blank to keep •• or paste new' : $placeholder,ENT_QUOTES,'UTF-8').'" autocomplete="off" class="peer w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 pr-10 text-sm font-mono focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 outline-none">';
+      echo '<button type="button" onclick="const i=this.previousElementSibling; i.type=i.type==='password'?'text':'password'; this.textContent=i.type==='password'?'Show':'Hide'" class="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-bold text-indigo-600 hover:text-indigo-800 px-2 py-1 rounded">Show</button></div>';
+      echo '<label class="shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-amber-700 hover:bg-amber-50 cursor-pointer"><input type="checkbox" name="clear['.htmlspecialchars($key,ENT_QUOTES,'UTF-8').']" value="1" class="rounded"> Clear</label>';
+      echo '</div></div>';
+  };
+  ?>
+  <div class="grid lg:grid-cols-2 gap-6">
+    <!-- Paystack Card -->
+    <form method="POST" class="rounded-[24px] border border-indigo-200 bg-white p-6 shadow-sm">
+      <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrf_token(),ENT_QUOTES,'UTF-8') ?>">
+      <input type="hidden" name="action" value="update_gateway_batch">
+      <input type="hidden" name="gateway_group" value="paystack">
+      <div class="flex items-center justify-between mb-4">
+        <div class="flex items-center gap-3"><span class="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white"><i data-lucide="credit-card" class="h-5 w-5"></i></span><div><h3 class="font-extrabold text-slate-900">Paystack</h3><p class="text-xs text-slate-500">CBN PSSP • Cards + DVA</p></div></div>
+        <span class="text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700"><?= getConfig('paystack_secret_key','')!==''||getConfig('paystack_public_key','')!=='' ? 'Configured' : 'Not set' ?></span>
+      </div>
+      <div class="space-y-4">
+        <?php $renderSecretField('paystack_secret_key','Live Secret Key (sk_live_...)','sk_live_...'); ?>
+        <?php $renderSecretField('paystack_public_key','Live Public Key (pk_live_...)','pk_live_...'); ?>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <?php $renderSecretField('paystack_test_secret_key','Test Secret (sk_test_...)','sk_test_...'); ?>
+          <?php $renderSecretField('paystack_test_public_key','Test Public (pk_test_...)','pk_test_...'); ?>
+        </div>
+      </div>
+      <div class="mt-4 grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+        <label class="text-xs font-bold text-slate-600">PIN (4-digit) <input type="password" name="stepup_pin" maxlength="4" pattern="\d{4}" placeholder="<?= $__graceActive ? 'Grace active' : '••••' ?>" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono"></label>
+        <label class="text-xs font-bold text-slate-600">OTP / Authenticator <input type="text" name="stepup_code" maxlength="6" placeholder="<?= $__graceActive ? 'Not needed' : '6-digit' ?>" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-mono"></label>
+        <p class="col-span-2 text-[11px] text-slate-500">One unlock lasts 20 mins for all cards. After unlock, leave blank.</p>
+      </div>
+      <button type="submit" class="mt-4 w-full rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white hover:bg-indigo-700">Save Paystack Keys</button>
+    </form>
+
+    <!-- Monnify Card -->
+    <form method="POST" class="rounded-[24px] border border-indigo-200 bg-white p-6 shadow-sm">
+      <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrf_token(),ENT_QUOTES,'UTF-8') ?>">
+      <input type="hidden" name="action" value="update_gateway_batch">
+      <input type="hidden" name="gateway_group" value="monnify">
+      <div class="flex items-center justify-between mb-4">
+        <div class="flex items-center gap-3"><span class="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white"><i data-lucide="landmark" class="h-5 w-5"></i></span><div><h3 class="font-extrabold text-slate-900">Monnify</h3><p class="text-xs text-slate-500">DVA • Wema / Sterling / Moniepoint</p></div></div>
+        <span class="text-xs font-bold px-3 py-1 rounded-full <?= getConfig('provider_monnify_api_key','')!==''||getConfig('provider_monnify_test_api_key','')!=='' ? 'bg-emerald-50 border border-emerald-200 text-emerald-700' : 'bg-amber-50 border border-amber-200 text-amber-700' ?>"><?= getConfig('provider_monnify_api_key','')!==''||getConfig('provider_monnify_test_api_key','')!=='' ? 'Configured' : 'Not set' ?></span>
+      </div>
+      <div class="space-y-4">
+        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3">
+          <p class="text-xs font-extrabold text-slate-700 mb-2">Live</p>
+          <?php $renderSecretField('provider_monnify_api_key','API Key','MFY_...'); ?>
+          <?php $renderSecretField('provider_monnify_secret_key','Secret Key','...'); ?>
+          <?php $renderSecretField('provider_monnify_contract_code','Contract Code','...'); ?>
+          <?php $renderSecretField('provider_monnify_source_account','Source Wallet/Account','...'); ?>
+        </div>
+        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3">
+          <p class="text-xs font-extrabold text-slate-700 mb-2">Test / Sandbox</p>
+          <?php $renderSecretField('provider_monnify_test_api_key','Test API Key','...'); ?>
+          <?php $renderSecretField('provider_monnify_test_secret_key','Test Secret','...'); ?>
+          <?php $renderSecretField('provider_monnify_test_contract_code','Test Contract','...'); ?>
+          <?php $renderSecretField('provider_monnify_test_source_account','Test Source','...'); ?>
+        </div>
+      </div>
+      <div class="mt-4 grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+        <label class="text-xs font-bold text-slate-600">PIN <input type="password" name="stepup_pin" maxlength="4" placeholder="<?= $__graceActive ? 'Grace active' : '••••' ?>" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"></label>
+        <label class="text-xs font-bold text-slate-600">OTP <input type="text" name="stepup_code" maxlength="6" placeholder="<?= $__graceActive ? 'Not needed' : '6-digit' ?>" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"></label>
+      </div>
+      <button type="submit" class="mt-4 w-full rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white hover:bg-indigo-700">Save Monnify Keys</button>
+    </form>
+
+    <!-- Flutterwave Card -->
+    <form method="POST" class="rounded-[24px] border border-amber-200 bg-white p-6 shadow-sm">
+      <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrf_token(),ENT_QUOTES,'UTF-8') ?>">
+      <input type="hidden" name="action" value="update_gateway_batch">
+      <input type="hidden" name="gateway_group" value="flutterwave">
+      <div class="flex items-center gap-3 mb-4"><span class="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500 text-white"><i data-lucide="zap" class="h-5 w-5"></i></span><div><h3 class="font-extrabold text-slate-900">Flutterwave</h3><p class="text-xs text-slate-500">Intl cards • v3</p></div></div>
+      <?php $renderSecretField('provider_flutterwave_live_secret','Live Secret (FLWSECK-...)','FLWSECK-...'); ?>
+      <?php $renderSecretField('provider_flutterwave_test_secret','Test Secret','FLWSECK_TEST-...'); ?>
+      <?php $renderSecretField('provider_flutterwave_webhook_hash','Webhook hash (verif-hash)','...'); ?>
+      <div class="mt-4 grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+        <label class="text-xs font-bold text-slate-600">PIN <input type="password" name="stepup_pin" maxlength="4" placeholder="<?= $__graceActive ? 'Grace active' : '••••' ?>" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"></label>
+        <label class="text-xs font-bold text-slate-600">OTP <input type="text" name="stepup_code" maxlength="6" placeholder="<?= $__graceActive ? 'Not needed' : '6-digit' ?>" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"></label>
+      </div>
+      <button type="submit" class="mt-4 w-full rounded-xl bg-slate-900 py-3 text-sm font-bold text-white hover:bg-black">Save Flutterwave Keys</button>
+    </form>
+
+    <!-- Squad Card -->
+    <form method="POST" class="rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm">
+      <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrf_token(),ENT_QUOTES,'UTF-8') ?>">
+      <input type="hidden" name="action" value="update_gateway_batch">
+      <input type="hidden" name="gateway_group" value="squad">
+      <div class="flex items-center gap-3 mb-4"><span class="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white"><i data-lucide="shield" class="h-5 w-5"></i></span><div><h3 class="font-extrabold text-slate-900">Squad (GTCO)</h3><p class="text-xs text-slate-500">Alternative rail</p></div></div>
+      <?php $renderSecretField('provider_squad_live_secret','Live Secret','...'); ?>
+      <?php $renderSecretField('provider_squad_test_secret','Test Secret','...'); ?>
+      <div class="mt-4 grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+        <label class="text-xs font-bold text-slate-600">PIN <input type="password" name="stepup_pin" maxlength="4" placeholder="<?= $__graceActive ? 'Grace active' : '••••' ?>" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"></label>
+        <label class="text-xs font-bold text-slate-600">OTP <input type="text" name="stepup_code" maxlength="6" placeholder="<?= $__graceActive ? 'Not needed' : '6-digit' ?>" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"></label>
+      </div>
+      <button type="submit" class="mt-4 w-full rounded-xl bg-slate-900 py-3 text-sm font-bold text-white">Save Squad Keys</button>
+    </form>
+
+    <!-- FX / Dojah Card -->
+    <form method="POST" class="rounded-[24px] border border-slate-200 bg-white p-6 shadow-sm lg:col-span-2">
+      <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrf_token(),ENT_QUOTES,'UTF-8') ?>">
+      <input type="hidden" name="action" value="update_gateway_batch">
+      <input type="hidden" name="gateway_group" value="fx">
+      <div class="flex items-center gap-3 mb-4"><span class="flex h-10 w-10 items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-700"><i data-lucide="globe" class="h-5 w-5"></i></span><div><h3 class="font-extrabold text-slate-900">FX / KYC Providers</h3><p class="text-xs text-slate-500">Grey • Cleva • Dojah — optional</p></div></div>
+      <div class="grid md:grid-cols-2 gap-4">
+        <?php $renderSecretField('provider_grey_api_key','Grey API Key','...'); ?>
+        <?php $renderSecretField('provider_cleva_api_key','Cleva API Key','...'); ?>
+        <?php $renderSecretField('provider_dojah_api_key','Dojah API Key','...'); ?>
+        <?php $renderSecretField('provider_dojah_app_id','Dojah App ID','...'); ?>
+      </div>
+      <div class="mt-4 grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 max-w-md">
+        <label class="text-xs font-bold text-slate-600">PIN <input type="password" name="stepup_pin" maxlength="4" placeholder="<?= $__graceActive ? 'Grace active' : '••••' ?>" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"></label>
+        <label class="text-xs font-bold text-slate-600">OTP <input type="text" name="stepup_code" maxlength="6" placeholder="<?= $__graceActive ? 'Not needed' : '6-digit' ?>" class="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"></label>
+      </div>
+      <button type="submit" class="mt-4 w-full md:w-auto rounded-xl bg-slate-900 px-8 py-3 text-sm font-bold text-white">Save FX Keys</button>
+    </form>
+  </div>
+  <p class="mt-3 text-xs text-slate-500">Tip: Leave any field blank to keep its current value. Check <span class="font-bold">Clear</span> to delete a key. One unlock covers all 5 cards for 20 mins — save Paystack, then immediately save Monnify without re-entering code.</p>
+</div>
+
+<div class="mb-8 max-w-7xl rounded-3xl border border-emerald-200 bg-white p-6 shadow-sm sm:p-8">
+
 
                 <div class="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
                     <div class="max-w-xl">
@@ -385,7 +609,10 @@ include '../includes/dashboard-head.php';
                     </div>
                 </div>
 
-            <div class="grid lg:grid-cols-3 gap-8 max-w-7xl items-start">
+            <details class="mb-8 rounded-2xl border border-slate-200 bg-white overflow-hidden">
+  <summary class="cursor-pointer px-6 py-4 font-bold text-slate-900 flex items-center gap-2">Advanced — Raw key/value library (legacy) <span class="ml-auto text-xs font-normal text-slate-500">Click to expand</span></summary>
+  <div class="p-6 border-t">
+<div class="grid lg:grid-cols-3 gap-8 max-w-7xl items-start">
                 <div class="lg:col-span-2 space-y-8">
                     <div class="bg-white p-6 sm:p-8 rounded-[2rem] border border-slate-200 shadow-sm">
                         <div class="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -500,6 +727,7 @@ include '../includes/dashboard-head.php';
                     </div>
                 </div>
 
+                </div></div></details>
                 <div class="lg:col-span-1 space-y-8">
                     <div class="bg-white p-8 rounded-[2rem] border border-slate-200 shadow-sm">
                         <h3 class="font-bold text-slate-900 mb-6 flex items-center gap-2">
