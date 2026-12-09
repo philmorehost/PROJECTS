@@ -133,8 +133,8 @@ final class LicenseService
                     ],
                     CURLOPT_FOLLOWLOCATION => true,
                     CURLOPT_MAXREDIRS      => 3,
-                    CURLOPT_TIMEOUT        => 15,
-                    CURLOPT_CONNECTTIMEOUT => 8,
+                    CURLOPT_TIMEOUT        => 4,
+                    CURLOPT_CONNECTTIMEOUT => 2,
                     CURLOPT_SSL_VERIFYPEER => true,
                     CURLOPT_SSL_VERIFYHOST => 2,
                     CURLOPT_USERAGENT      => 'BlockPayne-LicenseClient/' . BP_VERSION,
@@ -155,18 +155,16 @@ final class LicenseService
                     $raw = $execRes;
                 }
             }
-        }
-
-        // Stream fallback if cURL is missing or encountered a local transport quirk
-        if ($raw === null && filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOL)) {
+        } elseif (filter_var(ini_get('allow_url_fopen'), FILTER_VALIDATE_BOOL)) {
+            // Stream fallback only if cURL extension is completely absent
             $ctx = stream_context_create([
                 'http' => [
                     'method'        => 'POST',
                     'header'        => "Content-Type: application/x-www-form-urlencoded\r\nAccept: application/json\r\nUser-Agent: BlockPayne-LicenseClient/" . BP_VERSION . "\r\n",
                     'content'       => $postBody,
-                    'timeout'       => 15,
+                    'timeout'       => 4,
                     'ignore_errors' => true,
-                    'follow_location' => 0, // a redirected POST must not silently become GET/HTTP
+                    'follow_location' => 0,
                 ],
                 'ssl' => [
                     'verify_peer'      => true,
@@ -299,12 +297,23 @@ final class LicenseService
             ? self::normalizeDomain((string) $lic['domain'])
             : $detectedDomain;
 
+        // 1. Fast in-session memory check (avoids disk read and network latency during active browsing)
+        if (!$forceRefresh && !empty($_SESSION['bp_license_cache']) && is_array($_SESSION['bp_license_cache'])) {
+            $sess = $_SESSION['bp_license_cache'];
+            if (($sess['valid'] ?? false) === true && (time() - (int) ($sess['checked_at'] ?? 0)) < 3600) {
+                return ['valid' => true, 'message' => (string) ($sess['message'] ?? 'Valid'), 'domain' => $targetDomain];
+            }
+        }
+
         $cacheFile = BP_STORAGE . '/license-cache.json';
         $cache = is_file($cacheFile) ? json_decode((string) @file_get_contents($cacheFile), true) : null;
 
         if (!$forceRefresh && is_array($cache) && isset($cache['checked_at'], $cache['valid'])) {
             $age = time() - (int) $cache['checked_at'];
             if ($cache['valid'] === true && $age < self::CACHE_TTL) {
+                if (isset($_SESSION) && is_array($_SESSION)) {
+                    $_SESSION['bp_license_cache'] = ['valid' => true, 'message' => (string) ($cache['message'] ?? 'Valid'), 'checked_at' => time()];
+                }
                 return ['valid' => true, 'message' => (string) ($cache['message'] ?? 'Valid'), 'domain' => $targetDomain];
             }
             if ($cache['valid'] === false && $age < 60) {
@@ -321,6 +330,9 @@ final class LicenseService
         if ($live['status'] === 'network_error' && is_array($cache) && ($cache['valid'] ?? false) === true) {
             $lastVerified = (int) ($cache['last_verified_at'] ?? $cache['checked_at'] ?? 0);
             if ((time() - $lastVerified) < self::GRACE_SECONDS) {
+                if (isset($_SESSION) && is_array($_SESSION)) {
+                    $_SESSION['bp_license_cache'] = ['valid' => true, 'message' => 'Active grace window', 'checked_at' => time()];
+                }
                 return [
                     'valid'   => true,
                     'message' => 'Active (offline grace window while License Manager reconnects).',
@@ -339,13 +351,26 @@ final class LicenseService
         $existing = is_file($cacheFile) ? json_decode((string) @file_get_contents($cacheFile), true) : null;
         $lastVerified = $valid ? time() : (int) ($existing['last_verified_at'] ?? 0);
 
-        @file_put_contents($cacheFile, json_encode([
+        if (!is_dir(BP_STORAGE)) {
+            @mkdir(BP_STORAGE, 0755, true);
+        }
+
+        $payload = json_encode([
             'valid'            => $valid,
             'message'          => $message,
             'domain'           => self::normalizeDomain($domain),
             'checked_at'       => time(),
             'last_verified_at' => $lastVerified,
-        ], JSON_PRETTY_PRINT), LOCK_EX);
+        ], JSON_PRETTY_PRINT);
+        @file_put_contents($cacheFile, $payload, LOCK_EX);
         @chmod($cacheFile, 0600);
+
+        if (isset($_SESSION) && is_array($_SESSION)) {
+            $_SESSION['bp_license_cache'] = [
+                'valid'      => $valid,
+                'message'    => $message,
+                'checked_at' => time(),
+            ];
+        }
     }
 }
