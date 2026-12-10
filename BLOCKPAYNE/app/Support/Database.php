@@ -296,10 +296,17 @@ final class Database
                     source_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     type VARCHAR(32) NOT NULL DEFAULT 'referrer_bonus',
                     reward_amount DECIMAL(18,2) NOT NULL DEFAULT 5.00,
-                    status VARCHAR(20) NOT NULL DEFAULT 'available',
+                    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+                    settled_volume DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+                    qualified_at TIMESTAMP NULL,
                     converted_at TIMESTAMP NULL,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )");
+                try {
+                    $conn->exec("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS settled_volume DECIMAL(18,2) NOT NULL DEFAULT 0.00");
+                    $conn->exec("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS qualified_at TIMESTAMP NULL");
+                    $conn->exec("ALTER TABLE referrals ALTER COLUMN status SET DEFAULT 'pending'");
+                } catch (\Throwable) {}
                 $conn->exec("CREATE TABLE IF NOT EXISTS security_toggle_requests (
                     id BIGSERIAL PRIMARY KEY,
                     admin_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -395,13 +402,24 @@ final class Database
                   `source_user_id` BIGINT NOT NULL,
                   `type` ENUM('referrer_bonus', 'referred_bonus') NOT NULL DEFAULT 'referrer_bonus',
                   `reward_amount` DECIMAL(18,2) NOT NULL DEFAULT 5.00,
-                  `status` ENUM('available', 'converted') NOT NULL DEFAULT 'available',
+                  `status` VARCHAR(20) NOT NULL DEFAULT 'pending',
+                  `settled_volume` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+                  `qualified_at` TIMESTAMP NULL,
                   `converted_at` TIMESTAMP NULL,
                   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                   INDEX `idx_ref_user` (`user_id`, `status`),
                   FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
                   FOREIGN KEY (`source_user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                try {
+                    if (!$conn->query("SHOW COLUMNS FROM `referrals` LIKE 'settled_volume'")->fetch()) {
+                        $conn->exec("ALTER TABLE `referrals` ADD COLUMN `settled_volume` DECIMAL(18,2) NOT NULL DEFAULT 0.00 AFTER `status`");
+                    }
+                    if (!$conn->query("SHOW COLUMNS FROM `referrals` LIKE 'qualified_at'")->fetch()) {
+                        $conn->exec("ALTER TABLE `referrals` ADD COLUMN `qualified_at` TIMESTAMP NULL AFTER `settled_volume`");
+                    }
+                    $conn->exec("ALTER TABLE `referrals` MODIFY COLUMN `status` VARCHAR(20) NOT NULL DEFAULT 'pending'");
+                } catch (\Throwable) {}
                 $conn->exec("CREATE TABLE IF NOT EXISTS `security_toggle_requests` (
                   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
                   `admin_id` BIGINT NOT NULL,
@@ -691,7 +709,9 @@ final class Database
                 source_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 type VARCHAR(32) NOT NULL DEFAULT 'referrer_bonus',
                 reward_amount DECIMAL(18,2) NOT NULL DEFAULT 5.00,
-                status VARCHAR(20) NOT NULL DEFAULT 'available',
+                status VARCHAR(20) NOT NULL DEFAULT 'pending',
+                settled_volume DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+                qualified_at TIMESTAMP NULL,
                 converted_at TIMESTAMP NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )",
@@ -744,6 +764,12 @@ final class Database
             $conn->exec($sql);
         }
         self::ensureProviderPostgres($conn);
+        try {
+            $conn->exec("ALTER TABLE referrals ADD COLUMN settled_volume DECIMAL(18,2) NOT NULL DEFAULT 0.00");
+        } catch (\Throwable) {}
+        try {
+            $conn->exec("ALTER TABLE referrals ADD COLUMN qualified_at TIMESTAMP NULL");
+        } catch (\Throwable) {}
     }
 
     /**

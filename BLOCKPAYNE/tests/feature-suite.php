@@ -81,6 +81,24 @@ $pdo->prepare("INSERT INTO merchant_kyc (user_id, entity_type, legal_name, docum
 $attributed = ReferralService::recordReferral($m2Id, $merchant1Code);
 $check('Referral attribution awards dual $5 rewards', !empty($attributed['ok']));
 
+// Anti-abuse check 1: Reward starts in pending status before merchant completes onboarding & $50 volume
+$m1RefPending = ReferralService::summary($m1Id);
+$check('Referral reward starts as pending before qualification', (float)$m1RefPending['pending_usd'] === 5.0 && (float)$m1RefPending['available_usd'] === 0.0);
+
+// Anti-abuse check 2: Converting pending rewards is rejected (prevents prefund manipulation)
+$earlyConv = ReferralService::convertRewardToCredit($m1Id);
+$check('Converting pending referral reward is rejected', !$earlyConv['ok']);
+
+// Complete onboarding: configure active receiving wallet for M2
+$pdo->prepare("INSERT INTO merchant_wallets (user_id, coin_symbol, wallet_label, xpub_key, derivation_mode, status, created_at) VALUES (?, 'BTC', 'M2 Store Wallet', 'zpub6rFR7yabbhCSmqSY8QfWaM2', 'xpub', 'active', ?)")->execute([$m2Id, bp_now()]);
+
+// Settle qualifying customer payments worth >= $50 USD for M2
+$pdo->prepare("INSERT INTO invoices (invoice_id, user_id, crypto_amount, currency, fiat_amount, fiat_currency, deposit_address, is_prefund, status, created_at) VALUES ('INV-QUAL-50', ?, 0.001, 'BTC', 50.00, 'USD', 'bc1qtestqual50', ?, 'confirmed', ?)")->execute([$m2Id, \App\Support\Database::boolVal(false, $pdo), bp_now()]);
+
+// Trigger qualification check
+$qualResult = ReferralService::checkAndQualify($m2Id);
+$check('Referred merchant qualifies after onboarding and $50 volume', !empty($qualResult['qualified']));
+
 $m1RefState = ReferralService::summary($m1Id);
 $check('Referrer earns $5 reward', (float)$m1RefState['total_earned_usd'] === 5.0 && (float)$m1RefState['available_usd'] === 5.0);
 

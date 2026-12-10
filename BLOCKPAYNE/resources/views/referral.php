@@ -193,10 +193,10 @@ ob_start();
               </div>
               <h3 style="font-size:16px;margin:0 0 6px;color:#0f172a;font-weight:700;">Merchant Registers</h3>
               <p style="font-size:12.8px;color:#475569;margin:0;line-height:1.5;">
-                Visitor clicks through; your referral code is captured in their registration session and locked into the immutable database ledger.
+                Visitor signs up with your link; attribution is captured in the database ledger with rewards held in pending status.
               </p>
               <div style="margin-top:12px;display:inline-block;padding:2px 8px;border-radius:6px;background:#f0f9ff;border:1px solid #bae6fd;font-size:11px;color:#0369a1;font-weight:600;">
-                Attribution Recorded
+                Attribution Recorded (Pending)
               </div>
             </div>
 
@@ -205,12 +205,12 @@ ob_start();
               <div style="width:48px;height:48px;border-radius:50%;background:#f5f3ff;border:2px solid #c4b5fd;color:#7c3aed;display:flex;align-items:center;justify-content:center;margin:0 auto 12px;font-weight:800;font-size:16px;">
                 3
               </div>
-              <h3 style="font-size:16px;margin:0 0 6px;color:#0f172a;font-weight:700;">Account Activated</h3>
+              <h3 style="font-size:16px;margin:0 0 6px;color:#0f172a;font-weight:700;">Onboarding &amp; $50 Volume</h3>
               <p style="font-size:12.8px;color:#475569;margin:0;line-height:1.5;">
-                The new merchant verifies their email and sets their 6-digit security PIN to enroll in the gateway and generate test/live API keys.
+                Referred merchant verifies email, sets PIN, configures a receiving wallet, and processes $50 in confirmed customer checkouts.
               </p>
               <div style="margin-top:12px;display:inline-block;padding:2px 8px;border-radius:6px;background:#f5f3ff;border:1px solid #ddd6fe;font-size:11px;color:#6d28d9;font-weight:600;">
-                Verified Status
+                Milestone Qualified
               </div>
             </div>
 
@@ -221,7 +221,7 @@ ob_start();
               </div>
               <h3 style="font-size:16px;margin:0 0 6px;color:#0f172a;font-weight:700;">Dual $5 Payout &amp; Offset</h3>
               <p style="font-size:12.8px;color:#475569;margin:0;line-height:1.5;">
-                Both accounts receive $5.00 wallet coin. Click "Convert Rewards" anytime to boost your USD prefund fee balance and offset invoice fees!
+                Both accounts unlock $5.00 in fee credits. Convert anytime with 1 click straight into your USD prefund fee balance with 0 deductions!
               </p>
               <div style="margin-top:12px;display:inline-block;padding:2px 8px;border-radius:6px;background:#ecfdf5;border:1px solid #a7f3d0;font-size:11px;color:#047857;font-weight:700;">
                 +$5.00 USD Credit Each
@@ -237,8 +237,8 @@ ob_start();
               <?= Icons::svg('shield', 22) ?>
             </div>
             <div>
-              <div style="font-weight:700;font-size:14.5px;color:#0f172a;">100% Transparent Zero-Delay Settlement</div>
-              <div style="font-size:13px;color:#475569;">No payout thresholds. Rewards are available immediately upon friend registration and security confirmation.</div>
+              <div style="font-weight:700;font-size:14.5px;color:#0f172a;">100% Anti-Sybil &amp; Transparent Payout Settlement</div>
+              <div style="font-size:13px;color:#475569;">Rewards unlock automatically when referred merchants complete onboarding and process $50.00 in customer checkouts. Complete immunity to bot registrations and prefund manipulation.</div>
             </div>
           </div>
           <a href="<?= bp_e(bp_url('api-docs#checkout-rails')) ?>" class="bp-btn bp-btn-secondary bp-btn-sm" style="background:#ffffff;">
@@ -250,6 +250,18 @@ ob_start();
     </section>
 
     <!-- Referral Calculator Section -->
+    <?php
+    $rewardUnit = ReferralService::rewardPerReferral();
+    $gwFeePct = ReferralService::dynamicGatewayFeePercent();
+    $calc5Reward = 5 * $rewardUnit;
+    $calc5Vol = $gwFeePct > 0 ? ($calc5Reward / ($gwFeePct / 100.0)) : ($calc5Reward * 100);
+    $calc20Reward = 20 * $rewardUnit;
+    $calc20Vol = $gwFeePct > 0 ? ($calc20Reward / ($gwFeePct / 100.0)) : ($calc20Reward * 100);
+    $calc50Reward = 50 * $rewardUnit;
+    $calc50Vol = $gwFeePct > 0 ? ($calc50Reward / ($gwFeePct / 100.0)) : ($calc50Reward * 100);
+    $calc200Reward = 200 * $rewardUnit;
+    $calc200Vol = $gwFeePct > 0 ? ($calc200Reward / ($gwFeePct / 100.0)) : ($calc200Reward * 100);
+    ?>
     <section style="margin-top:56px;">
       <div style="text-align:center;margin-bottom:30px;">
         <h2 style="font-size:26px;color:#0f172a;font-weight:800;letter-spacing:-0.02em;margin:0 0 8px;">
@@ -263,29 +275,29 @@ ob_start();
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;">
         <div class="bp-glass-panel" style="padding:24px 20px;text-align:center;">
           <div style="font-size:12px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.04em;">5 Merchant Invites</div>
-          <div style="font-size:32px;font-weight:800;color:#c27848;margin:6px 0;">$25.00</div>
-          <div style="font-size:12.5px;color:#047857;font-weight:600;margin-bottom:8px;">Zero Fees on First $2,500 Volume</div>
-          <p style="font-size:12px;color:#64748b;margin:0;">Covers all gateway fees for ~25 standard checkouts.</p>
+          <div style="font-size:32px;font-weight:800;color:#c27848;margin:6px 0;">$<?= number_format($calc5Reward, 2) ?></div>
+          <div style="font-size:12.5px;color:#047857;font-weight:600;margin-bottom:8px;">Zero Fees on First $<?= number_format($calc5Vol, 0) ?> Volume</div>
+          <p style="font-size:12px;color:#64748b;margin:0;">Covers all gateway fees for ~<?= max(5, round($calc5Vol / 100)) ?> checkouts at <?= bp_e($feePct) ?>% fee.</p>
         </div>
 
         <div class="bp-glass-panel" style="padding:24px 20px;text-align:center;border-top:3.5px solid var(--bp-accent, #c27848);">
           <div style="font-size:12px;font-weight:700;color:#b45309;text-transform:uppercase;letter-spacing:0.04em;">20 Merchant Invites</div>
-          <div style="font-size:32px;font-weight:800;color:#c27848;margin:6px 0;">$100.00</div>
-          <div style="font-size:12.5px;color:#047857;font-weight:600;margin-bottom:8px;">Zero Fees on First $10,000 Volume</div>
+          <div style="font-size:32px;font-weight:800;color:#c27848;margin:6px 0;">$<?= number_format($calc20Reward, 2) ?></div>
+          <div style="font-size:12.5px;color:#047857;font-weight:600;margin-bottom:8px;">Zero Fees on First $<?= number_format($calc20Vol, 0) ?> Volume</div>
           <p style="font-size:12px;color:#64748b;margin:0;">Ideal for active community managers &amp; agencies.</p>
         </div>
 
         <div class="bp-glass-panel" style="padding:24px 20px;text-align:center;">
           <div style="font-size:12px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.04em;">50 Merchant Invites</div>
-          <div style="font-size:32px;font-weight:800;color:#0284c7;margin:6px 0;">$250.00</div>
-          <div style="font-size:12.5px;color:#047857;font-weight:600;margin-bottom:8px;">Zero Fees on First $25,000 Volume</div>
+          <div style="font-size:32px;font-weight:800;color:#0284c7;margin:6px 0;">$<?= number_format($calc50Reward, 2) ?></div>
+          <div style="font-size:12.5px;color:#047857;font-weight:600;margin-bottom:8px;">Zero Fees on First $<?= number_format($calc50Vol, 0) ?> Volume</div>
           <p style="font-size:12px;color:#64748b;margin:0;">Perfect for e-commerce developers &amp; hosts.</p>
         </div>
 
         <div class="bp-glass-panel" style="padding:24px 20px;text-align:center;">
           <div style="font-size:12px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.04em;">200 Merchant Invites</div>
-          <div style="font-size:32px;font-weight:800;color:#059669;margin:6px 0;">$1,000.00</div>
-          <div style="font-size:12.5px;color:#047857;font-weight:600;margin-bottom:8px;">Zero Fees on $100,000 Volume</div>
+          <div style="font-size:32px;font-weight:800;color:#059669;margin:6px 0;">$<?= number_format($calc200Reward, 2) ?></div>
+          <div style="font-size:12.5px;color:#047857;font-weight:600;margin-bottom:8px;">Zero Fees on $<?= number_format($calc200Vol, 0) ?> Volume</div>
           <p style="font-size:12px;color:#64748b;margin:0;">Enterprise &amp; SaaS ecosystem partners.</p>
         </div>
       </div>
@@ -355,12 +367,20 @@ ob_start();
           <p style="font-size:13.5px;color:#334155;margin:0;line-height:1.6;">All active BlockPayne merchant accounts receive an automatic, unique referral code upon registration. Anyone can share their link or embed banner ads.</p>
         </div>
         <div class="bp-card">
-          <h3 style="font-size:16px;margin:0 0 6px;color:#0f172a;font-weight:700;">When do the $5.00 rewards get credited?</h3>
-          <p style="font-size:13.5px;color:#334155;margin:0;line-height:1.6;">As soon as your referred merchant completes basic account activation (email OTP verification and security PIN creation), the $5.00 reward is immediately credited to both accounts in real time.</p>
+          <h3 style="font-size:16px;margin:0 0 6px;color:#0f172a;font-weight:700;">When do the $5.00 rewards unlock and become available?</h3>
+          <p style="font-size:13.5px;color:#334155;margin:0;line-height:1.6;">Referral rewards start in <strong>Pending</strong> status as soon as your invited merchant signs up. The reward automatically unlocks to <strong>Available</strong> once the referred merchant completes basic onboarding (email verification, 6-digit security PIN, active receiving wallet) and successfully processes at least <strong>$50.00</strong> in confirmed customer checkouts.</p>
+        </div>
+        <div class="bp-card">
+          <h3 style="font-size:16px;margin:0 0 6px;color:#0f172a;font-weight:700;">Why is there an onboarding and $50 payment volume threshold?</h3>
+          <p style="font-size:13.5px;color:#334155;margin:0;line-height:1.6;">This anti-abuse safeguard protects the platform from automated bot registrations, duplicate throwaway accounts, and artificial prefund manipulation. It ensures promotional fee credits are reserved for genuine commercial merchants actively accepting payments.</p>
+        </div>
+        <div class="bp-card">
+          <h3 style="font-size:16px;margin:0 0 6px;color:#0f172a;font-weight:700;">Can I refer my own alternate accounts or share receiving wallets?</h3>
+          <p style="font-size:13.5px;color:#334155;margin:0;line-height:1.6;">No. Self-referrals, circular referrals, and accounts sharing identical xPub keys, receiving wallet addresses, or common network fingerprints are automatically detected and disqualified by our anti-abuse system.</p>
         </div>
         <div class="bp-card">
           <h3 style="font-size:16px;margin:0 0 6px;color:#0f172a;font-weight:700;">How do I convert referral coin into processing credits?</h3>
-          <p style="font-size:13.5px;color:#334155;margin:0;line-height:1.6;">In your merchant dashboard under the <strong>Referral</strong> tab, simply click <strong>"Convert All Available Rewards"</strong>. The balance transfers straight into your USD fee credit ledger instantly with zero deduction.</p>
+          <p style="font-size:13.5px;color:#334155;margin:0;line-height:1.6;">In your merchant dashboard under the <strong>Referral</strong> tab, simply click <strong>"Convert All Available Rewards"</strong>. The balance transfers straight into your USD fee credit ledger instantly with zero deduction to offset invoice processing fees.</p>
         </div>
         <div class="bp-card">
           <h3 style="font-size:16px;margin:0 0 6px;color:#0f172a;font-weight:700;">Is there a cap or expiration on referral rewards?</h3>

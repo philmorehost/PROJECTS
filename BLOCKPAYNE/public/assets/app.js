@@ -1776,18 +1776,22 @@
         if (refEarnedEl) refEarnedEl.textContent = '$' + (state.referrals.total_earned_usd || '0.00');
         const refAvailEl = document.getElementById('bp-ref-available');
         if (refAvailEl) refAvailEl.textContent = '$' + (state.referrals.available_usd || '0.00');
+        const refPendEl = document.getElementById('bp-ref-pending');
+        if (refPendEl) refPendEl.textContent = '$' + (state.referrals.pending_usd || '0.00');
         const refConvEl = document.getElementById('bp-ref-converted');
         if (refConvEl) refConvEl.textContent = '$' + (state.referrals.converted_usd || '0.00');
 
         const refTbody = document.getElementById('bp-referrals-tbody');
         if (refTbody && Array.isArray(state.referrals.recent)) {
           refTbody.innerHTML = state.referrals.recent.length === 0
-            ? '<tr><td colspan="4" class="bp-subtle" style="text-align:center;padding:24px;">No referrals yet. Share your referral link above to start earning $5.00 rewards!</td></tr>'
+            ? '<tr><td colspan="5" class="bp-subtle" style="text-align:center;padding:24px;">No referrals yet. Share your referral link above to start earning $5.00 rewards!</td></tr>'
             : state.referrals.recent.map(function (rf) {
-              const bCls = rf.status === 'converted' ? 'bp-badge-info' : 'bp-badge-success';
+              const bCls = rf.status === 'converted' ? 'bp-badge-info' : (rf.status === 'available' ? 'bp-badge-success' : (rf.status === 'flagged' ? 'bp-badge-danger' : 'bp-badge-warning'));
+              const progress = rf.progress_text || (rf.status === 'converted' ? 'Converted to Fee Credit' : (rf.status === 'available' ? 'Qualified & Ready' : '$' + (rf.settled_volume || '0.00') + ' / $' + (rf.required_volume || '50.00') + ' Volume'));
               return '<tr>' +
-                '<td><strong>' + esc(rf.referee_name) + '</strong></td>' +
+                '<td><strong>' + esc(rf.referee_name || rf.partner_name || 'Merchant Partner') + '</strong></td>' +
                 '<td class="bp-mono" style="color:#10b981;font-weight:700;">+$' + esc(rf.reward_amount) + '</td>' +
+                '<td style="font-size:12.5px;color:var(--bp-text);">' + esc(progress) + '</td>' +
                 '<td><span class="bp-badge ' + bCls + '">' + esc(rf.status) + '</span></td>' +
                 '<td class="bp-subtle" style="font-size:12px;">' + esc(rf.created_at) + '</td></tr>';
             }).join('');

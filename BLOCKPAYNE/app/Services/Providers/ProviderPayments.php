@@ -492,6 +492,9 @@ final class ProviderPayments
             ]);
 
             $pdo->commit();
+            if (empty($current['is_prefund'])) {
+                \App\Services\ReferralService::onInvoiceConfirmed((int) $current['user_id']);
+            }
             return true;
         } catch (\Throwable) {
             if ($pdo->inTransaction()) {

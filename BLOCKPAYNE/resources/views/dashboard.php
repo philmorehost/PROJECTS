@@ -1232,12 +1232,12 @@ print(res["checkout_url"])</code></pre>
           <div class="bp-kpi-val" id="bp-ref-count"><?= (int)($initialState['referrals']['total_referred'] ?? 0) ?></div>
         </div>
         <div class="bp-card-compact">
-          <div class="bp-subtle" style="font-size:12px;">Total Rewards Earned</div>
-          <div class="bp-kpi-val" style="color:var(--bp-accent);" id="bp-ref-earned">$<?= bp_e((string)($initialState['referrals']['total_earned_usd'] ?? '0.00')) ?></div>
-        </div>
-        <div class="bp-card-compact">
           <div class="bp-subtle" style="font-size:12px;">Available to Convert</div>
           <div class="bp-kpi-val" style="color:#10b981;" id="bp-ref-available">$<?= bp_e((string)($initialState['referrals']['available_usd'] ?? '0.00')) ?></div>
+        </div>
+        <div class="bp-card-compact">
+          <div class="bp-subtle" style="font-size:12px;">Pending Qualification</div>
+          <div class="bp-kpi-val" style="color:#f59e0b;" id="bp-ref-pending">$<?= bp_e((string)($initialState['referrals']['pending_usd'] ?? '0.00')) ?></div>
         </div>
         <div class="bp-card-compact">
           <div class="bp-subtle" style="font-size:12px;">Converted to Fee Credit</div>
@@ -1316,20 +1316,30 @@ print(res["checkout_url"])</code></pre>
               <tr>
                 <th>Referred Merchant</th>
                 <th>Reward</th>
+                <th>Progress &amp; Volume</th>
                 <th>Status</th>
-                <th>Credit Date</th>
+                <th>Attribution Date</th>
               </tr>
             </thead>
             <tbody id="bp-referrals-tbody">
               <?php $refList = (array)($initialState['referrals']['recent'] ?? []); ?>
               <?php if ($refList === []): ?>
-                <tr><td colspan="4" class="bp-subtle" style="text-align:center;padding:24px;">No referrals yet. Share your referral link above to start earning $5.00 rewards!</td></tr>
+                <tr><td colspan="5" class="bp-subtle" style="text-align:center;padding:24px;">No referrals yet. Share your referral link above to start earning $5.00 rewards!</td></tr>
               <?php else: ?>
                 <?php foreach ($refList as $rf): ?>
+                  <?php
+                  $badgeCls = match ($rf['status']) {
+                      'converted' => 'bp-badge-info',
+                      'available' => 'bp-badge-success',
+                      'flagged'   => 'bp-badge-danger',
+                      default     => 'bp-badge-warning',
+                  };
+                  ?>
                   <tr>
                     <td><strong><?= bp_e((string)$rf['referee_name']) ?></strong></td>
                     <td class="bp-mono" style="color:#10b981;font-weight:700;">+$<?= bp_e((string)$rf['reward_amount']) ?></td>
-                    <td><span class="bp-badge <?= $rf['status'] === 'converted' ? 'bp-badge-info' : 'bp-badge-success' ?>"><?= bp_e(ucfirst((string)$rf['status'])) ?></span></td>
+                    <td style="font-size:12.5px;color:var(--bp-text);"><?= bp_e((string)($rf['progress_text'] ?? 'Pending')) ?></td>
+                    <td><span class="bp-badge <?= $badgeCls ?>"><?= bp_e(ucfirst((string)$rf['status'])) ?></span></td>
                     <td class="bp-subtle" style="font-size:12px;"><?= bp_e((string)$rf['created_at']) ?></td>
                   </tr>
                 <?php endforeach; ?>

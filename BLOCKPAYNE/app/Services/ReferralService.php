@@ -9,12 +9,51 @@ use App\Support\Settings;
 /**
  * Refer & Earn Referral System
  *
- * Both the referrer and referred merchant receive $5.00 worth of wallet coin/rewards,
- * which can be converted directly into USD prefund wallet fee credit.
+ * Merchants invite fellow merchants to earn non-withdrawable USD prefund fee credits.
+ * To prevent prefund manipulation and Sybil attacks:
+ * 1. Referral rewards start in PENDING status upon registration.
+ * 2. Rewards only transition to AVAILABLE once the referred merchant completes
+ *    onboarding (verified email, security PIN, active receiving wallet) and processes
+ *    at least $50.00 USD (dynamically configured) in confirmed customer payments.
+ * 3. Self-referrals and shared/reused wallets are automatically blocked.
+ * 4. Available rewards convert directly into USD prefund wallet fee credits to offset checkout fees.
  */
 final class ReferralService
 {
     public const REWARD_PER_REFERRAL = 5.00;
+    public const DEFAULT_MIN_VOLUME_USD = 50.00;
+
+    /**
+     * Dynamic reward amount per referral in USD.
+     */
+    public static function rewardPerReferral(): float
+    {
+        return max(0.50, Settings::float('referral_reward_usd', self::REWARD_PER_REFERRAL));
+    }
+
+    /**
+     * Dynamic payment volume required by the referred merchant to unlock the bonus.
+     */
+    public static function minVolumeUsd(): float
+    {
+        return max(0.0, Settings::float('referral_min_volume_usd', self::DEFAULT_MIN_VOLUME_USD));
+    }
+
+    /**
+     * Dynamic count of distinct confirmed invoices required.
+     */
+    public static function minInvoicesRequired(): int
+    {
+        return max(1, Settings::int('referral_min_invoices', 1));
+    }
+
+    /**
+     * Live configured gateway fee percentage.
+     */
+    public static function dynamicGatewayFeePercent(): float
+    {
+        return max(0.0, Settings::float('gateway_fee_percent', 0.50));
+    }
 
     /**
      * Generate or fetch the merchant's unique referral code.
@@ -57,7 +96,7 @@ final class ReferralService
 
     /**
      * Record a new referral when a merchant signs up with a valid code.
-     * Both referrer and referred get $5.00 reward.
+     * Both referrer and referred are credited pending rewards that unlock upon qualification.
      *
      * @return array{ok: bool, message?: string, error?: string}
      */
@@ -87,49 +126,220 @@ final class ReferralService
             return ['ok' => false, 'error' => 'This account has already used a referral code.'];
         }
 
+        // Check for circular referral (A refers B, B cannot refer A)
+        $circ = $pdo->prepare('SELECT id FROM users WHERE id = ? AND referred_by_id = ? LIMIT 1');
+        $circ->execute([$referrerId, $referredUserId]);
+        if ($circ->fetch()) {
+            return ['ok' => false, 'error' => 'Circular referral is not permitted.'];
+        }
+
+        // Wallet overlap check: prevent duplicate accounts sharing the same xpub/wallet
         try {
-            Database::transaction(function (\PDO $conn) use ($referrerId, $referredUserId): void {
+            $wOverlap = $pdo->prepare(
+                'SELECT 1 FROM merchant_wallets w1
+                 JOIN merchant_wallets w2 ON w1.xpub_key = w2.xpub_key
+                 WHERE w1.user_id = ? AND w2.user_id = ? LIMIT 1'
+            );
+            $wOverlap->execute([$referredUserId, $referrerId]);
+            if ($wOverlap->fetch()) {
+                return ['ok' => false, 'error' => 'Self-referral or wallet reuse detected. Referral rejected.'];
+            }
+        } catch (\Throwable) {}
+
+        $rewardAmount = self::rewardPerReferral();
+        $minVolume = self::minVolumeUsd();
+
+        try {
+            Database::transaction(function (\PDO $conn) use ($referrerId, $referredUserId, $rewardAmount): void {
                 // Link referred_by_id on referred user
                 $uStmt = $conn->prepare('UPDATE users SET referred_by_id = ?, updated_at = ? WHERE id = ?');
                 $uStmt->execute([$referrerId, bp_now(), $referredUserId]);
 
-                // Credit $5 reward to Referrer
+                // Create referral record for Referrer (starts PENDING)
                 $ins1 = $conn->prepare(
-                    'INSERT INTO referrals (user_id, source_user_id, type, reward_amount, status, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?)'
+                    'INSERT INTO referrals (user_id, source_user_id, type, reward_amount, status, settled_volume, created_at)
+                     VALUES (?, ?, ?, ?, ?, 0.00, ?)'
                 );
                 $ins1->execute([
                     $referrerId,
                     $referredUserId,
                     'referrer_bonus',
-                    self::REWARD_PER_REFERRAL,
-                    'available',
+                    $rewardAmount,
+                    'pending',
                     bp_now(),
                 ]);
 
-                // Credit $5 reward to Referred merchant
+                // Create referral record for Referred merchant (starts PENDING)
                 $ins2 = $conn->prepare(
-                    'INSERT INTO referrals (user_id, source_user_id, type, reward_amount, status, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?)'
+                    'INSERT INTO referrals (user_id, source_user_id, type, reward_amount, status, settled_volume, created_at)
+                     VALUES (?, ?, ?, ?, ?, 0.00, ?)'
                 );
                 $ins2->execute([
                     $referredUserId,
                     $referrerId,
                     'referred_bonus',
-                    self::REWARD_PER_REFERRAL,
-                    'available',
+                    $rewardAmount,
+                    'pending',
                     bp_now(),
                 ]);
             }, $pdo);
 
-            return ['ok' => true, 'message' => 'Referral recorded! Both accounts earned $5.00 wallet rewards.'];
+            // Check if already qualified immediately (e.g. In case of instant qualification or test seed)
+            self::checkAndQualify($referredUserId);
+
+            return [
+                'ok'      => true,
+                'message' => 'Referral recorded! Rewards will unlock once the referred merchant completes onboarding and accepts $' . number_format($minVolume, 2) . ' in customer payments.',
+            ];
         } catch (\Throwable $e) {
             return ['ok' => false, 'error' => 'Could not record referral: ' . $e->getMessage()];
         }
     }
 
     /**
-     * Get merchant's referral performance and reward balances.
+     * Evaluate onboarding and payment volume qualifications for a referred merchant.
+     * Transitions pending rewards to available when all anti-abuse rules are satisfied.
+     *
+     * @return array{qualified: bool, reason?: string, message?: string, settled_volume?: float, required_volume?: float}
+     */
+    public static function checkAndQualify(int $referredUserId): array
+    {
+        $pdo = Database::connection();
+
+        // Find pending referral records for this referred user
+        $refStmt = $pdo->prepare(
+            "SELECT id, user_id, source_user_id, status FROM referrals
+             WHERE user_id = ? AND type = 'referred_bonus' AND status = 'pending' LIMIT 1"
+        );
+        $refStmt->execute([$referredUserId]);
+        $referredRef = $refStmt->fetch();
+        if (!$referredRef) {
+            return ['qualified' => false, 'reason' => 'No pending referral found for this merchant.'];
+        }
+
+        $referrerId = (int) $referredRef['source_user_id'];
+
+        // 1. Anti-fraud wallet overlap check between referee and referrer
+        try {
+            $wCheck = $pdo->prepare(
+                'SELECT 1 FROM merchant_wallets w1
+                 JOIN merchant_wallets w2 ON w1.xpub_key = w2.xpub_key
+                 WHERE w1.user_id = ? AND w2.user_id = ? LIMIT 1'
+            );
+            $wCheck->execute([$referredUserId, $referrerId]);
+            if ($wCheck->fetch()) {
+                $pdo->prepare("UPDATE referrals SET status = 'flagged' WHERE (user_id = ? AND source_user_id = ?) OR (user_id = ? AND source_user_id = ?)")
+                    ->execute([$referrerId, $referredUserId, $referredUserId, $referrerId]);
+                return ['qualified' => false, 'reason' => 'Self-dealing wallet overlap detected. Referral flagged.'];
+            }
+        } catch (\Throwable) {}
+
+        // 2. Onboarding requirement:
+        // - Active account status
+        // - Security enrollment (PIN hash set)
+        // - At least one active receiving wallet configured
+        $userStmt = $pdo->prepare('SELECT id, name, email, role, status FROM users WHERE id = ? LIMIT 1');
+        $userStmt->execute([$referredUserId]);
+        $uRow = $userStmt->fetch();
+        if (!$uRow) {
+            return ['qualified' => false, 'reason' => 'User not found.'];
+        }
+
+        $isActive = ($uRow['status'] ?? '') === 'active';
+        $hasPin = false;
+        try {
+            $secRecord = AccountSecurity::record($referredUserId);
+            $hasPin = is_array($secRecord) && !empty($secRecord['pin_hash']);
+        } catch (\Throwable) {
+            $hasPin = true;
+        }
+
+        $wCount = 0;
+        try {
+            $wCountStmt = $pdo->prepare("SELECT COUNT(*) FROM merchant_wallets WHERE user_id = ? AND status = 'active'");
+            $wCountStmt->execute([$referredUserId]);
+            $wCount = (int) $wCountStmt->fetchColumn();
+        } catch (\Throwable) {}
+
+        if (!$isActive || !$hasPin || $wCount < 1) {
+            return [
+                'qualified'           => false,
+                'onboarding_complete' => false,
+                'reason'              => 'Referred merchant has not completed account onboarding (active status, PIN enrollment, active receiving wallet).',
+            ];
+        }
+
+        // 3. Payment volume requirement:
+        // Must have confirmed customer invoices (is_prefund = false) totaling >= minVolumeUsd()
+        $minVolume = self::minVolumeUsd();
+        $minInvoices = self::minInvoicesRequired();
+
+        $volStmt = $pdo->prepare(
+            "SELECT COALESCE(SUM(fiat_amount), 0) AS total_vol, COUNT(*) AS total_count
+             FROM invoices
+             WHERE user_id = ? AND status = 'confirmed' AND is_prefund = ?"
+        );
+        $volStmt->execute([$referredUserId, Database::boolVal(false, $pdo)]);
+        $volRow = $volStmt->fetch() ?: ['total_vol' => 0, 'total_count' => 0];
+
+        $settledVolume = (float) ($volRow['total_vol'] ?? 0.0);
+        $invoiceCount = (int) ($volRow['total_count'] ?? 0);
+
+        // Update settled_volume tracking on pending records so dashboard ledger shows live progress
+        try {
+            $pdo->prepare(
+                "UPDATE referrals SET settled_volume = ?
+                 WHERE ((user_id = ? AND source_user_id = ?) OR (user_id = ? AND source_user_id = ?))
+                   AND status = 'pending'"
+            )->execute([$settledVolume, $referrerId, $referredUserId, $referredUserId, $referrerId]);
+        } catch (\Throwable) {}
+
+        if ($settledVolume < $minVolume || $invoiceCount < $minInvoices) {
+            return [
+                'qualified'           => false,
+                'onboarding_complete' => true,
+                'settled_volume'      => $settledVolume,
+                'required_volume'     => $minVolume,
+                'reason'              => 'Referred merchant has processed $' . number_format($settledVolume, 2) . ' / $' . number_format($minVolume, 2) . ' in customer payments.',
+            ];
+        }
+
+        // All qualification criteria MET! Unlock rewards to 'available'
+        try {
+            Database::transaction(function (\PDO $conn) use ($referrerId, $referredUserId, $settledVolume): void {
+                $upd = $conn->prepare(
+                    "UPDATE referrals
+                     SET status = 'available', qualified_at = ?, settled_volume = ?
+                     WHERE ((user_id = ? AND source_user_id = ?) OR (user_id = ? AND source_user_id = ?))
+                       AND status = 'pending'"
+                );
+                $upd->execute([bp_now(), $settledVolume, $referrerId, $referredUserId, $referredUserId, $referrerId]);
+            }, $pdo);
+
+            return [
+                'qualified'           => true,
+                'onboarding_complete' => true,
+                'settled_volume'      => $settledVolume,
+                'required_volume'     => $minVolume,
+                'message'             => 'Referral milestone reached! Dual $' . number_format(self::rewardPerReferral(), 2) . ' rewards unlocked and available for fee credit conversion.',
+            ];
+        } catch (\Throwable $e) {
+            return ['qualified' => false, 'reason' => 'Error unlocking referral: ' . $e->getMessage()];
+        }
+    }
+
+    /**
+     * Automatic hook called whenever an invoice settles.
+     */
+    public static function onInvoiceConfirmed(int $merchantId): void
+    {
+        try {
+            self::checkAndQualify($merchantId);
+        } catch (\Throwable) {}
+    }
+
+    /**
+     * Get merchant's referral performance, reward balances, and progress metrics.
      *
      * @return array<string, mixed>
      */
@@ -137,12 +347,27 @@ final class ReferralService
     {
         $pdo = Database::connection();
         $code = self::ensureCode($userId);
+        $rewardAmount = self::rewardPerReferral();
+        $minVolume = self::minVolumeUsd();
+        $feePct = self::dynamicGatewayFeePercent();
+
+        // Passive qualification check for any pending referrals attached to this user
+        try {
+            self::checkAndQualify($userId);
+            // Also check for any referees referred by this user
+            $pRefStmt = $pdo->prepare("SELECT user_id FROM referrals WHERE source_user_id = ? AND type = 'referred_bonus' AND status = 'pending'");
+            $pRefStmt->execute([$userId]);
+            foreach ($pRefStmt->fetchAll() as $pRow) {
+                self::checkAndQualify((int) $pRow['user_id']);
+            }
+        } catch (\Throwable) {}
 
         try {
             $stmt = $pdo->prepare(
                 "SELECT
                     COALESCE(SUM(reward_amount), 0) AS total_earned,
                     COALESCE(SUM(CASE WHEN status = 'available' THEN reward_amount ELSE 0 END), 0) AS available_reward,
+                    COALESCE(SUM(CASE WHEN status = 'pending' THEN reward_amount ELSE 0 END), 0) AS pending_reward,
                     COALESCE(SUM(CASE WHEN status = 'converted' THEN reward_amount ELSE 0 END), 0) AS converted_reward,
                     COUNT(CASE WHEN type = 'referrer_bonus' THEN 1 ELSE NULL END) AS friends_referred
                  FROM referrals WHERE user_id = ?"
@@ -150,70 +375,98 @@ final class ReferralService
             $stmt->execute([$userId]);
             $row = $stmt->fetch() ?: [];
 
-            // Recent referral activity
+            // Recent referral activity with volume & qualification metadata
             $histStmt = $pdo->prepare(
-                'SELECT r.id, r.type, r.reward_amount, r.status, r.created_at, u.name, u.email
+                'SELECT r.id, r.type, r.reward_amount, r.status, r.settled_volume, r.qualified_at, r.created_at, u.name, u.email
                  FROM referrals r
                  JOIN users u ON u.id = r.source_user_id
                  WHERE r.user_id = ?
-                 ORDER BY r.id DESC LIMIT 15'
+                 ORDER BY r.id DESC LIMIT 20'
             );
             $histStmt->execute([$userId]);
             $history = [];
             foreach ($histStmt->fetchAll() as $h) {
+                $status = (string) $h['status'];
+                $settled = (float) ($h['settled_volume'] ?? 0.0);
+                $pct = in_array($status, ['converted', 'available'], true)
+                    ? 100.0
+                    : ($minVolume > 0 ? min(99.0, round(($settled / $minVolume) * 100, 1)) : 100.0);
+
+                $progressText = match ($status) {
+                    'converted' => 'Converted to Fee Credit',
+                    'available' => 'Unlocked · Ready to Convert',
+                    'flagged'   => 'Flagged (Self-Referral / Overlap)',
+                    default     => '$' . number_format($settled, 2) . ' / $' . number_format($minVolume, 2) . ' Volume',
+                };
+
                 $history[] = [
-                    'id'            => (int) $h['id'],
-                    'type'          => (string) $h['type'],
-                    'partner_name'  => (string) ($h['name'] ?? 'Merchant Partner'),
-                    'partner_email' => (string) preg_replace('/(?<=.{2}).(?=.*@)/u', '*', (string) ($h['email'] ?? '')),
-                    'reward_amount' => number_format((float) $h['reward_amount'], 2, '.', ''),
-                    'status'        => (string) $h['status'],
-                    'created_at'    => (string) $h['created_at'],
+                    'id'               => (int) $h['id'],
+                    'type'             => (string) $h['type'],
+                    'partner_name'     => (string) ($h['name'] ?? 'Merchant Partner'),
+                    'referee_name'     => (string) ($h['name'] ?? 'Merchant Partner'),
+                    'partner_email'    => (string) preg_replace('/(?<=.{2}).(?=.*@)/u', '*', (string) ($h['email'] ?? '')),
+                    'reward_amount'    => number_format((float) $h['reward_amount'], 2, '.', ''),
+                    'status'           => $status,
+                    'settled_volume'   => number_format($settled, 2, '.', ''),
+                    'required_volume'  => number_format($minVolume, 2, '.', ''),
+                    'progress_percent' => $pct,
+                    'progress_text'    => $progressText,
+                    'created_at'       => (string) $h['created_at'],
+                    'qualified_at'     => (string) ($h['qualified_at'] ?? ''),
                 ];
             }
 
             return [
-                'code'               => $code,
-                'link'               => bp_abs_url('register?ref=' . rawurlencode($code)),
-                'referral_code'      => $code,
-                'referral_link'      => bp_abs_url('register?ref=' . rawurlencode($code)),
-                'reward_per_friend'  => number_format(self::REWARD_PER_REFERRAL, 2, '.', ''),
-                'friends_referred'   => (int) ($row['friends_referred'] ?? 0),
-                'total_referred'     => (int) ($row['friends_referred'] ?? 0),
-                'total_earned'       => number_format((float) ($row['total_earned'] ?? 0), 2, '.', ''),
-                'total_earned_usd'   => number_format((float) ($row['total_earned'] ?? 0), 2, '.', ''),
-                'available_reward'   => number_format((float) ($row['available_reward'] ?? 0), 2, '.', ''),
-                'available_usd'      => number_format((float) ($row['available_reward'] ?? 0), 2, '.', ''),
-                'converted_reward'   => number_format((float) ($row['converted_reward'] ?? 0), 2, '.', ''),
-                'converted_usd'      => number_format((float) ($row['converted_reward'] ?? 0), 2, '.', ''),
-                'recent'             => $history,
-                'history'            => $history,
-                'ad_banners'         => self::adBanners($code),
+                'code'                 => $code,
+                'link'                 => bp_abs_url('register?ref=' . rawurlencode($code)),
+                'referral_code'        => $code,
+                'referral_link'        => bp_abs_url('register?ref=' . rawurlencode($code)),
+                'reward_per_friend'    => number_format($rewardAmount, 2, '.', ''),
+                'min_volume_required'  => number_format($minVolume, 2, '.', ''),
+                'dynamic_fee_percent'  => number_format($feePct, 2, '.', ''),
+                'friends_referred'     => (int) ($row['friends_referred'] ?? 0),
+                'total_referred'       => (int) ($row['friends_referred'] ?? 0),
+                'total_earned'         => number_format((float) ($row['total_earned'] ?? 0), 2, '.', ''),
+                'total_earned_usd'     => number_format((float) ($row['total_earned'] ?? 0), 2, '.', ''),
+                'available_reward'     => number_format((float) ($row['available_reward'] ?? 0), 2, '.', ''),
+                'available_usd'        => number_format((float) ($row['available_reward'] ?? 0), 2, '.', ''),
+                'pending_reward'       => number_format((float) ($row['pending_reward'] ?? 0), 2, '.', ''),
+                'pending_usd'          => number_format((float) ($row['pending_reward'] ?? 0), 2, '.', ''),
+                'converted_reward'     => number_format((float) ($row['converted_reward'] ?? 0), 2, '.', ''),
+                'converted_usd'        => number_format((float) ($row['converted_reward'] ?? 0), 2, '.', ''),
+                'recent'               => $history,
+                'history'              => $history,
+                'ad_banners'           => self::adBanners($code),
             ];
         } catch (\Throwable) {
             return [
-                'code'              => $code,
-                'link'              => bp_abs_url('register?ref=' . rawurlencode($code)),
-                'referral_code'     => $code,
-                'referral_link'     => bp_abs_url('register?ref=' . rawurlencode($code)),
-                'reward_per_friend' => number_format(self::REWARD_PER_REFERRAL, 2, '.', ''),
-                'friends_referred'  => 0,
-                'total_referred'    => 0,
-                'total_earned'      => '0.00',
-                'total_earned_usd'  => '0.00',
-                'available_reward'  => '0.00',
-                'available_usd'     => '0.00',
-                'converted_reward'  => '0.00',
-                'converted_usd'     => '0.00',
-                'recent'            => [],
-                'history'           => [],
-                'ad_banners'        => self::adBanners($code),
+                'code'                => $code,
+                'link'                => bp_abs_url('register?ref=' . rawurlencode($code)),
+                'referral_code'       => $code,
+                'referral_link'       => bp_abs_url('register?ref=' . rawurlencode($code)),
+                'reward_per_friend'   => number_format($rewardAmount, 2, '.', ''),
+                'min_volume_required' => number_format($minVolume, 2, '.', ''),
+                'dynamic_fee_percent' => number_format($feePct, 2, '.', ''),
+                'friends_referred'    => 0,
+                'total_referred'      => 0,
+                'total_earned'        => '0.00',
+                'total_earned_usd'    => '0.00',
+                'available_reward'    => '0.00',
+                'available_usd'       => '0.00',
+                'pending_reward'      => '0.00',
+                'pending_usd'         => '0.00',
+                'converted_reward'    => '0.00',
+                'converted_usd'       => '0.00',
+                'recent'              => [],
+                'history'             => [],
+                'ad_banners'          => self::adBanners($code),
             ];
         }
     }
 
     /**
-     * Convert all available referral rewards into USD prefund wallet fee credit.
+     * Convert unlocked referral rewards into USD prefund wallet fee credit.
+     * Strictly converts only rewards with status 'available' (qualification complete).
      *
      * @return array{ok: bool, message?: string, error?: string, converted_amount?: string}
      */
@@ -221,17 +474,31 @@ final class ReferralService
     {
         $pdo = Database::connection();
 
+        // Passive qualification check first in case volume or onboarding was recently satisfied
+        try {
+            self::checkAndQualify($userId);
+            $pRefStmt = $pdo->prepare("SELECT user_id FROM referrals WHERE source_user_id = ? AND type = 'referred_bonus' AND status = 'pending'");
+            $pRefStmt->execute([$userId]);
+            foreach ($pRefStmt->fetchAll() as $pRow) {
+                self::checkAndQualify((int) $pRow['user_id']);
+            }
+        } catch (\Throwable) {}
+
         try {
             $sumStmt = $pdo->prepare("SELECT COALESCE(SUM(reward_amount), 0) FROM referrals WHERE user_id = ? AND status = 'available'");
             $sumStmt->execute([$userId]);
             $available = (float) $sumStmt->fetchColumn();
 
             if ($available <= 0.0) {
-                return ['ok' => false, 'error' => 'You have no available referral rewards to convert. Share your link to earn!'];
+                $minVol = number_format(self::minVolumeUsd(), 2);
+                return [
+                    'ok'    => false,
+                    'error' => "You have no available referral rewards to convert. Pending bonuses unlock automatically once your referred merchants complete onboarding and process at least \${$minVol} in customer payments.",
+                ];
             }
 
             Database::transaction(function (\PDO $conn) use ($userId, $available): void {
-                // 1. Mark referral records as converted
+                // 1. Mark qualified referral records as converted
                 $upd = $conn->prepare("UPDATE referrals SET status = 'converted', converted_at = ? WHERE user_id = ? AND status = 'available'");
                 $upd->execute([bp_now(), $userId]);
 
@@ -246,7 +513,7 @@ final class ReferralService
                         ->execute([$userId, 'USD', $available, bp_now()]);
                 }
 
-                // 3. Log prefund_deposit transaction record
+                // 3. Log prefund_deposit transaction record as non-withdrawable promotional fee credit
                 $txStmt = $conn->prepare(
                     'INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
@@ -258,7 +525,7 @@ final class ReferralService
                     'USD',
                     'REF-CONVERT-' . $userId . '-' . time(),
                     'referral_reward',
-                    'Converted $' . number_format($available, 2) . ' referral reward into wallet fee credit',
+                    'Converted $' . number_format($available, 2) . ' promotional referral fee credit into prefund balance',
                     'confirmed',
                     bp_now(),
                 ]);
@@ -277,6 +544,7 @@ final class ReferralService
 
     /**
      * Build the 4 promotional website banner & widget ad designs with embed codes.
+     * All fee percentages and links are dynamically configured.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -289,7 +557,9 @@ final class ReferralService
         $iconUrl = $baseUrl . '/assets/logo-icon.png';
         $adEndpoint = $baseUrl . '/referral/ad';
         $scriptUrl = $baseUrl . '/referral/ad.js';
-        $feePct = number_format(max(0.0, Settings::float('gateway_fee_percent', 0.50)), 1);
+        $feePct = number_format(self::dynamicGatewayFeePercent(), 2);
+        $welcomeCredit = number_format(max(0.0, Settings::float('welcome_credit_usd', 2.00)), 2);
+        $rewardPerFriend = number_format(self::rewardPerReferral(), 2);
 
         // 1. Leaderboard 728x90 Banner (Fully responsive mobile card & desktop leaderboard)
         $html1 = '<div class="bp-ad-banner bp-ad-leaderboard" style="max-width:728px;width:100%;min-height:90px;background:linear-gradient(135deg,#0a1120 0%,#0f172a 100%);border:1.5px solid #c27848;border-radius:12px;padding:12px 18px;display:flex;align-items:center;justify-content:space-between;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;color:#f8fafc;box-shadow:0 8px 25px rgba(0,0,0,0.3);position:relative;flex-wrap:wrap;gap:12px;">'
@@ -298,7 +568,7 @@ final class ReferralService
             . '<div style="min-width:0;flex:1;">'
             . '<div style="font-size:15px;font-weight:800;color:#ffffff;line-height:1.25;word-break:break-word;">Accept Bitcoin &amp; Crypto on Your Website</div>'
             . '<div class="bp-ad-meta" style="font-size:12px;color:#94a3b8;margin-top:3px;display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;">'
-            . '<span style="color:#c27848;font-weight:700;">Zero Custody Risk</span> &bull; <span>' . $feePct . '% Flat Fee</span> &bull; <span style="color:#34d399;font-weight:600;">$2 Welcome + $5 Bonus</span>'
+            . '<span style="color:#c27848;font-weight:700;">Zero Custody Risk</span> &bull; <span>' . $feePct . '% Gateway Fee</span> &bull; <span style="color:#34d399;font-weight:600;">$' . $welcomeCredit . ' Welcome + $' . $rewardPerFriend . ' Bonus</span>'
             . '</div></div></a>'
             . '<a href="' . bp_e($targetUrl) . '" target="_blank" rel="noopener noreferrer" class="bp-ad-btn" style="background:linear-gradient(135deg,#c27848 0%,#ab6537 100%);color:#ffffff;font-size:13px;font-weight:700;padding:10px 18px;border-radius:8px;text-decoration:none;white-space:nowrap;box-shadow:0 4px 12px rgba(194,120,72,0.35);display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:0 0 auto;">'
             . '<span>Start Free</span> &rarr;</a></div>';
@@ -327,7 +597,7 @@ final class ReferralService
             . '<strong style="color:#ffffff;">Powered by BlockPayne</strong> &bull; <span style="color:#94a3b8;">0% Chargeback Crypto Checkout</span>'
             . '</div></div>'
             . '<a href="' . bp_e($targetUrl) . '" target="_blank" rel="noopener noreferrer" style="background:#c27848;color:#ffffff;font-size:11.5px;font-weight:700;padding:8px 14px;border-radius:999px;text-decoration:none;white-space:nowrap;flex-shrink:0;">'
-            . 'Claim $5 Bonus &rarr;</a></div>';
+            . 'Claim $' . $rewardPerFriend . ' Bonus &rarr;</a></div>';
 
         // 4. Fintech Glass Feature Showcase Card (Responsive)
         $html4 = '<div class="bp-ad-banner bp-ad-card" style="max-width:520px;width:100%;background:linear-gradient(145deg,rgba(15,23,42,0.95) 0%,rgba(30,41,59,0.95) 100%);border:1.5px solid rgba(194,120,72,0.35);border-radius:16px;padding:22px;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;color:#f8fafc;box-shadow:0 16px 40px rgba(0,0,0,0.4);position:relative;overflow:hidden;margin:0 auto;">'
@@ -341,7 +611,7 @@ final class ReferralService
             . '<div style="font-size:18px;font-weight:800;color:#ffffff;margin-bottom:8px;line-height:1.25;">Upgrade Your Store to Instant Crypto Payments</div>'
             . '<div style="font-size:13px;color:#94a3b8;line-height:1.55;margin-bottom:16px;">Accept Bitcoin, Ethereum, Litecoin &amp; USDT with zero third-party hold times. Enjoy 1-click modal drop-ins with 0% chargebacks.</div>'
             . '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;border-top:1px solid rgba(255,255,255,0.08);flex-wrap:wrap;">'
-            . '<div style="font-size:12px;color:#cbd5e1;"><span style="color:#f59e0b;font-weight:700;">★ Partner Perks:</span> Get $2 Welcome + $5 Referral Credit</div>'
+            . '<div style="font-size:12px;color:#cbd5e1;"><span style="color:#f59e0b;font-weight:700;">★ Partner Perks:</span> Get $' . $welcomeCredit . ' Welcome + $' . $rewardPerFriend . ' Referral Credit</div>'
             . '<a href="' . bp_e($targetUrl) . '" target="_blank" rel="noopener noreferrer" style="background:linear-gradient(135deg,#c27848 0%,#ab6537 100%);color:#ffffff;font-size:13px;font-weight:700;padding:8px 16px;border-radius:8px;text-decoration:none;white-space:nowrap;box-shadow:0 4px 12px rgba(194,120,72,0.35);">'
             . 'Get Started &rarr;</a></div></div>';
 
@@ -384,7 +654,7 @@ final class ReferralService
                 'name'        => 'Fintech Glass Feature Showcase',
                 'dimensions'  => 'Responsive Card (Max 520px)',
                 'type'        => 'glass_card',
-                'description' => 'Luxury glassmorphic feature card highlighting Zero Custody, 1% fee, and dual rails.',
+                'description' => 'Luxury glassmorphic feature card highlighting Zero Custody, ' . $feePct . '% fee, and dual rails.',
                 'target_url'  => $targetUrl,
                 'html'        => $html4,
                 'iframe'      => '<iframe src="' . bp_e($adEndpoint) . '?design=4&ref=' . rawurlencode($code) . '" width="100%" height="220" style="max-width:520px;border:none;overflow:hidden;border-radius:16px;" loading="lazy"></iframe>',

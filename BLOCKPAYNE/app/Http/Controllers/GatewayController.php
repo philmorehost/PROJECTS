@@ -956,6 +956,10 @@ final class GatewayController
             }
 
             $pdo->commit();
+
+            if (empty($inv['is_prefund'])) {
+                \App\Services\ReferralService::onInvoiceConfirmed($userId);
+            }
         } catch (\Throwable) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
