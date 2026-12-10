@@ -3936,10 +3936,16 @@ function sendEmail($to, $subject, $body, array $options = []) {
 
     $safe_site_name = htmlspecialchars($site_name, ENT_QUOTES, 'UTF-8');
 
-    // Resolve brand logo: custom upload or default brand asset
+    // Resolve brand logo: custom upload or default brand asset — always use website logo (PAYHUB/uploads/logo.png) if available
     $resolved_logo_url = '';
+    $defaultLogoPath = dirname(__DIR__) . '/uploads/logo.png';
+    $defaultLogoWhite = dirname(__DIR__) . '/uploads/payhub-logo-white.png';
     if ($logo && file_exists(dirname(__DIR__) . '/uploads/' . $logo)) {
-        $resolved_logo_url = htmlspecialchars(BASE_URL . 'uploads/' . $logo, ENT_QUOTES, 'UTF-8');
+        $resolved_logo_url = htmlspecialchars(BASE_URL . 'uploads/' . rawurlencode($logo), ENT_QUOTES, 'UTF-8');
+    } elseif (file_exists($defaultLogoPath)) {
+        $resolved_logo_url = htmlspecialchars(BASE_URL . 'uploads/logo.png', ENT_QUOTES, 'UTF-8');
+    } elseif (file_exists($defaultLogoWhite)) {
+        $resolved_logo_url = htmlspecialchars(BASE_URL . 'uploads/payhub-logo-white.png', ENT_QUOTES, 'UTF-8');
     } elseif (file_exists(dirname(__DIR__) . '/assets/img/logo.png')) {
         $resolved_logo_url = htmlspecialchars(BASE_URL . 'assets/img/logo.png', ENT_QUOTES, 'UTF-8');
     } elseif (file_exists(dirname(__DIR__) . '/assets/logo.png')) {
@@ -3947,7 +3953,8 @@ function sendEmail($to, $subject, $body, array $options = []) {
     }
 
     if ($resolved_logo_url !== '') {
-        $logo_html = "<img src='{$resolved_logo_url}' alt='{$safe_site_name}' style='height:38px;max-width:180px;display:block;border:0;outline:none;'>";
+        // Larger logo for email clarity — matches header branding enlargement (h-20+ on site)
+        $logo_html = "<img src='{$resolved_logo_url}' alt='{$safe_site_name}' style='height:56px;max-width:260px;width:auto;display:block;border:0;outline:none;'>";
     } else {
         $logo_html = "
             <table role='presentation' border='0' cellpadding='0' cellspacing='0'>
