@@ -1594,11 +1594,13 @@
         if (payhubInput) {
           payhubInput.min = String(minVal);
           payhubInput.max = String(maxVal);
+          payhubInput.step = 'any';
         }
         const cryptoInput = document.getElementById('bp-crypto-usd-input');
         if (cryptoInput) {
           cryptoInput.min = String(minVal);
           cryptoInput.max = String(maxVal);
+          cryptoInput.step = 'any';
         }
       }
       if (state.payhub_fee_bearer) {

@@ -452,8 +452,8 @@ final class SecurityController
                 }
                 if ($key === 'min_prefund_deposit_usd') {
                     $val = (float) $value;
-                    if ($val < 0.10) {
-                        return ['ok' => false, 'error' => 'Minimum prefund deposit must be at least $0.10 USD.'];
+                    if ($val < 0.01) {
+                        return ['ok' => false, 'error' => 'Minimum prefund deposit must be at least $0.01 USD.'];
                     }
                     $value = number_format($val, 2, '.', '');
                 }

@@ -474,6 +474,13 @@ final class Database
 
         // Self-heal: ensure antimalware tables exist even on legacy/partially migrated systems
         self::ensureAntimalwareTables($conn);
+
+        // Auto-heal deposit limits affected by legacy HTML5 step increment artifact
+        try {
+            $conn->exec("UPDATE settings SET key_value = '10.00' WHERE key_name = 'min_prefund_deposit_usd' AND key_value IN ('10.10', '10.1')");
+            $conn->exec("UPDATE settings SET key_value = '100000.00' WHERE key_name = 'max_prefund_deposit_usd' AND key_value IN ('100001.00', '100001')");
+        } catch (\Throwable) {}
+
         self::$securitySchemaChecked = true;
     }
 

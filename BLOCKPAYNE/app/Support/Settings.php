@@ -123,7 +123,15 @@ final class Settings
             $pdo = Database::connection();
             $rows = $pdo->query('SELECT key_name, key_value FROM settings')->fetchAll();
             foreach ($rows as $row) {
-                $merged[(string) $row['key_name']] = (string) ($row['key_value'] ?? '');
+                $k = (string) $row['key_name'];
+                $v = (string) ($row['key_value'] ?? '');
+                // Auto-heal legacy HTML5 step-increment artifacts
+                if ($k === 'min_prefund_deposit_usd' && ($v === '10.10' || $v === '10.1')) {
+                    $v = '10.00';
+                } elseif ($k === 'max_prefund_deposit_usd' && ($v === '100001.00' || $v === '100001')) {
+                    $v = '100000.00';
+                }
+                $merged[$k] = $v;
             }
             self::$cache = $merged;
         } catch (\Throwable) {

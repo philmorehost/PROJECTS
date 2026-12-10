@@ -133,6 +133,25 @@ $aboveMax = $prefund->initializePayhub($merchant, ['usd_amount' => 501.00]);
 payhub_assert('Top-up above admin max_prefund_deposit is rejected',
     !$aboveMax['ok'] && str_contains($aboveMax['error'] ?? '', 'between $5.00 and $500.00 USD'));
 
+// Flexible decimal amounts (e.g. $10.80 and $10.00) are accepted
+$validDec = $prefund->initializePayhub($merchant, ['usd_amount' => 10.80]);
+payhub_assert('Top-up with decimal amount $10.80 is accepted within deposit limits',
+    $validDec['ok'] && !empty($validDec['reference']) && abs($validDec['usd_amount'] - 10.80) < 0.001);
+
+$validTen = $prefund->initializePayhub($merchant, ['usd_amount' => 10.00]);
+payhub_assert('Top-up with decimal amount $10.00 is accepted within deposit limits',
+    $validTen['ok'] && !empty($validTen['reference']) && abs($validTen['usd_amount'] - 10.00) < 0.001);
+
+// Auto-healing of legacy step artifact values (10.10 -> 10.00, 100001.00 -> 100000.00)
+$pdo = Database::connection();
+$pdo->exec("UPDATE settings SET key_value = '10.10' WHERE key_name = 'min_prefund_deposit_usd'");
+$pdo->exec("UPDATE settings SET key_value = '100001.00' WHERE key_name = 'max_prefund_deposit_usd'");
+Settings::flush();
+payhub_assert('Legacy step artifact 10.10 automatically normalizes to 10.00 in Settings',
+    Settings::get('min_prefund_deposit_usd') === '10.00');
+payhub_assert('Legacy step artifact 100001.00 automatically normalizes to 100000.00 in Settings',
+    Settings::get('max_prefund_deposit_usd') === '100000.00');
+
 // Reset limits
 Settings::set('min_prefund_deposit_usd', '1.00');
 Settings::set('max_prefund_deposit_usd', '10000.00');
