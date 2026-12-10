@@ -73,8 +73,8 @@ final class Guide
             'title' => 'Refer & Earn ($5 Dual Bonus Program)',
             'steps' => [
                 ['step' => 1, 'title' => 'Share Link or Embed Ads', 'desc' => 'Distribute your 8-character invite URL or copy one of 4 high-converting banner ads for your site.'],
-                ['step' => 2, 'title' => 'Dual $5 Reward Credit', 'desc' => 'When your invited merchant completes security enrollment, both of you earn a $5.00 USD reward.'],
-                ['step' => 3, 'title' => 'One-Click Balance Boost', 'desc' => 'Convert accumulated referral rewards directly into prefund fee credits with zero deductions.'],
+                ['step' => 2, 'title' => 'Onboarding & Payment Qualification', 'desc' => 'When your invited merchant completes onboarding and accepts their first $50 in customer checkouts, both of you unlock a $5.00 reward.'],
+                ['step' => 3, 'title' => 'One-Click Fee Credit', 'desc' => 'Convert unlocked rewards into prefund fee credits to offset checkout fees on your store with zero deductions.'],
             ],
         ],
         'settings' => [
