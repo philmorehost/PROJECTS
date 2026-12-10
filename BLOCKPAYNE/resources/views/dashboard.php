@@ -610,7 +610,7 @@ ob_start();
           <form id="bp-form-payhub-topup">
             <div class="bp-field">
               <label class="bp-label">Credit Amount (USD)</label>
-              <input type="number" step="0.5" min="<?= bp_e($initialState['min_prefund_deposit'] ?? 1) ?>" max="<?= bp_e($initialState['max_prefund_deposit'] ?? 10000) ?>" id="bp-payhub-usd-input" name="usd_amount" class="bp-input" value="<?= bp_e(max(1, (int)($initialState['min_prefund_deposit'] ?? 1))) ?>" required>
+              <input type="number" step="any" min="<?= bp_e($initialState['min_prefund_deposit'] ?? 0.01) ?>" max="<?= bp_e($initialState['max_prefund_deposit'] ?? 10000) ?>" id="bp-payhub-usd-input" name="usd_amount" class="bp-input" value="<?= bp_e(number_format((float)($initialState['min_prefund_deposit'] ?? 1.00), 2, '.', '')) ?>" placeholder="e.g. 10.00" required>
             </div>
             <!-- Live Real-Time Rate & Wallet Credit Display -->
             <div id="bp-payhub-quote-card" class="bp-card-compact bp-mb-3" style="background:#090d16;border:1px solid #1e293b;border-radius:10px;padding:10px 12px;">
@@ -670,7 +670,7 @@ ob_start();
             <div class="bp-grid-2">
               <div class="bp-field">
                 <label class="bp-label">USD Value</label>
-                <input type="number" step="1" min="<?= bp_e($initialState['min_prefund_deposit'] ?? 1) ?>" max="<?= bp_e($initialState['max_prefund_deposit'] ?? 10000) ?>" id="bp-crypto-usd-input" name="usd_amount" class="bp-input" value="<?= bp_e(max(2, (int)($initialState['min_prefund_deposit'] ?? 1))) ?>" required>
+                <input type="number" step="any" min="<?= bp_e($initialState['min_prefund_deposit'] ?? 0.01) ?>" max="<?= bp_e($initialState['max_prefund_deposit'] ?? 10000) ?>" id="bp-crypto-usd-input" name="usd_amount" class="bp-input" value="<?= bp_e(number_format((float)($initialState['min_prefund_deposit'] ?? 1.00), 2, '.', '')) ?>" placeholder="e.g. 10.00" required>
               </div>
               <div class="bp-field">
                 <label class="bp-label">Coin</label>
@@ -700,7 +700,7 @@ ob_start();
               </div>
               <div class="bp-row-between" style="font-size:12px;margin-bottom:4px;">
                 <span class="bp-subtle">You Get in Prefund Wallet:</span>
-                <strong class="bp-mono" id="bp-crypto-calc-get" style="color:#10b981;font-size:13px;">$<?= number_format(max(2, (int)($initialState['min_prefund_deposit'] ?? 1)), 2) ?> USD</strong>
+                <strong class="bp-mono" id="bp-crypto-calc-get" style="color:#10b981;font-size:13px;">$<?= number_format((float)($initialState['min_prefund_deposit'] ?? 1.00), 2) ?> USD</strong>
               </div>
               <div style="font-size:11px;color:#94a3b8;border-top:1px dashed #1e293b;padding-top:4px;margin-top:4px;">
                 Rate is locked for 30 minutes once invoice is generated. Processed into wallet upon verification.
@@ -2290,12 +2290,12 @@ print(res["checkout_url"])</code></pre>
           <div class="bp-grid-3 bp-mb-3">
             <div class="bp-field">
               <label class="bp-label">Minimum Deposit (USD)</label>
-              <input type="number" step="0.50" min="0.10" name="min_prefund_deposit_usd" class="bp-input" value="<?= bp_e($admSettings['min_prefund_deposit_usd'] ?? '1.00') ?>" required>
+              <input type="number" step="any" min="0.01" name="min_prefund_deposit_usd" class="bp-input" value="<?= bp_e($admSettings['min_prefund_deposit_usd'] ?? '1.00') ?>" placeholder="e.g. 10.00" required>
               <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Smallest allowed deposit (e.g. $1.00). Applies to PayHub and Crypto top-ups.</div>
             </div>
             <div class="bp-field">
               <label class="bp-label">Maximum Deposit (USD)</label>
-              <input type="number" step="10.00" min="1.00" name="max_prefund_deposit_usd" class="bp-input" value="<?= bp_e($admSettings['max_prefund_deposit_usd'] ?? '10000.00') ?>" required>
+              <input type="number" step="any" min="0.01" name="max_prefund_deposit_usd" class="bp-input" value="<?= bp_e($admSettings['max_prefund_deposit_usd'] ?? '10000.00') ?>" placeholder="e.g. 10000.00" required>
               <div class="bp-subtle" style="font-size:11px;margin-top:3px;">Largest single deposit cap (e.g. $10,000.00). Protects against out-of-band exposure.</div>
             </div>
             <div class="bp-field">
