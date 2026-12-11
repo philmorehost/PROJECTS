@@ -2478,6 +2478,20 @@ bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_tit
                             </div>
 
                             <div class="mb-3">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Gift Card Order Fulfillment Worker Cron Path</label>
+                                <?php $gc_cron_vid = (int)($get_logged_admin_details['id'] ?? 1); ?>
+                                <div class="input-group">
+                                    <input type="text" value="php <?php echo htmlspecialchars(realpath(__DIR__ . '/../cron/process_giftcard_orders.php') ?: (__DIR__ . '/../cron/process_giftcard_orders.php'), ENT_QUOTES, 'UTF-8'); ?> --vendor=<?php echo $gc_cron_vid; ?> --limit=10" class="form-control bg-light" readonly />
+                                    <button class="btn btn-outline-secondary" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.value)"><i class="bi bi-clipboard"></i></button>
+                                </div>
+                                <div class="small text-muted mt-1">
+                                    Run every 1 minute to fulfill queued <code>held</code> gift-card purchases. Current gate status:
+                                    <strong><?php echo (getenv('BC_GIFTCARD_WORKER_ENABLED') === '1') ? 'ENABLED' : 'PAUSED (set BC_GIFTCARD_WORKER_ENABLED=1)'; ?></strong>.
+                                    Requires <code>BC_GIFTCARD_WORKER_ENABLED=1</code>, <code>BC_GIFTCARD_KMS_KEY</code> (&ge; 32 chars), <code>BC_GIFTCARD_PROVIDER_ENDPOINT</code>, and <code>BC_GIFTCARD_PROVIDER_HMAC_SECRET</code> in both web PHP and CLI cron.
+                                </div>
+                            </div>
+
+                            <div class="mb-3">
                                 <label class="form-label small fw-bold text-muted text-uppercase">AI Weekly Health Scan &amp; Enhancement Plan Cron Path</label>
                                 <div class="input-group">
                                     <input type="text" value="php <?php echo realpath(__DIR__ . '/../cron/ai_weekly_error_report.php'); ?>" class="form-control bg-light" readonly />

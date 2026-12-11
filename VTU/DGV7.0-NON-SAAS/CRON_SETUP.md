@@ -12,6 +12,7 @@ Copy these into your cPanel or VPS crontab. Replace `YOUR_USERNAME` with your ac
 |---|---|---|
 | `*/5 * * * *` | `cron/release_expired_bruteforce_blocks.php` | Release expired automatic brute-force account/IP blocks |
 | `* * * * *` | `cron/process_bulk_queue.php` | Process queued bulk airtime/data batches in the background |
+| `* * * * *` | `cron/process_giftcard_orders.php` | Fulfill queued `held` gift-card orders (`--vendor=ID --limit=10`; requires `BC_GIFTCARD_WORKER_ENABLED=1` & provider endpoint env) |
 | `*/5 * * * *` | `cron/aggregator_monitor.php` | Monitor API provider success rates |
 | `0 7 * * *` | `cron/ai_daily_briefing.php` | AI Daily briefing emailed to vendors |
 | `0 10 * * *` | `cron/dormant_user_alert.php` | Re-engage inactive users via email |

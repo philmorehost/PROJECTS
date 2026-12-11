@@ -93,6 +93,16 @@ bc_adm_head("Platform Cron Jobs | Super Admin", array("area" => "spadmin"));
                         </div>
                     </div>
 
+                    <!-- Gift Card Order Worker -->
+                    <div class="mb-4">
+                        <?php $gc_worker_on = (getenv('BC_GIFTCARD_WORKER_ENABLED') === '1'); ?>
+                        <h6 class="fw-bold small text-uppercase d-flex flex-wrap align-items-center gap-2">Gift Card Order Fulfillment Worker <span class="badge bg-primary bg-opacity-10 text-primary schedule-badge">Every 1 minute</span> <span class="badge <?php echo $gc_worker_on ? 'bg-success' : 'bg-warning text-dark'; ?> schedule-badge"><?php echo $gc_worker_on ? 'Gate Enabled' : 'Gate Paused (BC_GIFTCARD_WORKER_ENABLED!=1)'; ?></span></h6>
+                        <p class="text-muted small mb-2">Processes queued <code>held</code> gift-card orders from <code>sas_giftcard_orders</code> for a vendor (replace <code>1</code> with the target <code>vendor_id</code>). Requires <code>BC_GIFTCARD_WORKER_ENABLED=1</code>, <code>BC_GIFTCARD_KMS_KEY</code> (&ge; 32 chars), <code>BC_GIFTCARD_PROVIDER_ENDPOINT</code> (<code>https://</code>), and <code>BC_GIFTCARD_PROVIDER_HMAC_SECRET</code> (&ge; 16 chars) in both PHP web and CLI cron environments.</p>
+                        <div class="code-block"><button class="copy-btn" onclick="copyCode(this)">COPY</button>
+                            <code>* * * * * <?php echo $php_bin; ?> <?php echo htmlspecialchars(realpath($root . '/cron/process_giftcard_orders.php') ?: ($root . '/cron/process_giftcard_orders.php'), ENT_QUOTES, 'UTF-8'); ?> --vendor=1 --limit=10 &gt;&gt; <?php echo htmlspecialchars($logs_dir, ENT_QUOTES, 'UTF-8'); ?>/giftcard_orders.log 2&gt;&amp;1</code>
+                        </div>
+                    </div>
+
                     <!-- Crypto -->
                     <div class="mb-4">
                         <h6 class="fw-bold small text-uppercase d-flex align-items-center gap-2">Crypto Automation <span class="badge bg-info bg-opacity-10 text-info schedule-badge">Every 2-5 minutes</span></h6>
