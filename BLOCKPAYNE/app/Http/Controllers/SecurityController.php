@@ -325,7 +325,7 @@ final class SecurityController
         );
         $upd->execute([$hashed, bp_now(), $targetId]);
 
-        NotificationService::queue(
+        NotificationService::sendAndLog(
             $targetId,
             (string) $target['email'],
             'Security Alert: Your Password Was Reset by Administrator',
@@ -423,6 +423,8 @@ final class SecurityController
             'admin_btc_address', 'admin_ltc_address', 'admin_bch_address', 'admin_usdt_trc20_address', 'admin_eth_address',
             'payhub_enabled', 'payhub_base_url', 'payhub_public_key', 'payhub_secret_key',
             'mail_from_address', 'admin_alert_email', 'maintenance_mode', 'kyc_enabled',
+            // SMTP Transactional Mailer Settings
+            'smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_secure', 'smtp_from',
             // Processed provider rail: global new-invoice switch, account model and pilot list.
             'direct_new_invoices', 'nowpayments_new_invoices', 'provider_account_model',
             'provider_pilot_allowlist', 'custody_fee_percent', 'custody_fee_mode', 'usd_ngn_auto', 'usd_ngn_mode',
@@ -437,7 +439,7 @@ final class SecurityController
             if (array_key_exists($key, $input)) {
                 $value = trim((string) $input[$key]);
                 if (in_array($key, ['payhub_secret_key', 'blockbee_api_key', 'payhub_base_url',
-                    'btc_rpc_or_api_url', 'ltc_api_url', 'eth_rpc_url', 'tron_api_url'], true) && $value === '') {
+                    'btc_rpc_or_api_url', 'ltc_api_url', 'eth_rpc_url', 'tron_api_url', 'smtp_pass'], true) && $value === '') {
                     continue; // masked fields never overwrite stored credentials/endpoints with blanks
                 }
                 if (in_array($key, ['payhub_base_url', 'btc_rpc_or_api_url', 'ltc_api_url', 'eth_rpc_url', 'tron_api_url'], true)) {

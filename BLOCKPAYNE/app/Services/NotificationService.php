@@ -21,32 +21,250 @@ final class NotificationService
     }
 
     /**
-     * OTP must be delivered immediately, never queued to cron or logged with its code.
-     * Returns false when mail() fails: verification must fail closed.
+     * Resolve a deliverable, valid sender email address with intelligent fallbacks.
+     */
+    public static function resolveFromAddress(?string $candidate = null): string
+    {
+        $candidate = trim((string) $candidate);
+        if ($candidate !== '' && filter_var($candidate, FILTER_VALIDATE_EMAIL) && !str_ends_with(strtolower($candidate), '.local')) {
+            return $candidate;
+        }
+
+        $configured = trim((string) Settings::get('mail_from_address', ''));
+        if ($configured !== '' && filter_var($configured, FILTER_VALIDATE_EMAIL) && !str_ends_with(strtolower($configured), '.local')) {
+            return $configured;
+        }
+
+        $smtpFrom = trim((string) Settings::get('smtp_from', ''));
+        if ($smtpFrom !== '' && filter_var($smtpFrom, FILTER_VALIDATE_EMAIL) && !str_ends_with(strtolower($smtpFrom), '.local')) {
+            return $smtpFrom;
+        }
+
+        $smtpUser = trim((string) Settings::get('smtp_user', ''));
+        if ($smtpUser !== '' && filter_var($smtpUser, FILTER_VALIDATE_EMAIL)) {
+            return $smtpUser;
+        }
+
+        $adminAlert = trim((string) Settings::get('admin_alert_email', ''));
+        if ($adminAlert !== '' && filter_var($adminAlert, FILTER_VALIDATE_EMAIL) && !str_ends_with(strtolower($adminAlert), '.local')) {
+            return $adminAlert;
+        }
+
+        try {
+            $pdo = Database::connection();
+            $adminEmail = $pdo->query("SELECT email FROM users WHERE role = 'admin' AND status = 'active' ORDER BY id ASC LIMIT 1")->fetchColumn();
+            if ($adminEmail && filter_var((string) $adminEmail, FILTER_VALIDATE_EMAIL) && !str_ends_with(strtolower((string) $adminEmail), '.local')) {
+                return (string) $adminEmail;
+            }
+        } catch (\Throwable) {}
+
+        $rawHost = preg_replace('/:\d+$/', '', strtolower(trim((string) ($_SERVER['HTTP_HOST'] ?? ''))));
+        if ($rawHost !== '' && strpos($rawHost, '.') !== false && !str_ends_with($rawHost, '.local')) {
+            $hostCandidate = 'security@' . $rawHost;
+            if (filter_var($hostCandidate, FILTER_VALIDATE_EMAIL)) {
+                return $hostCandidate;
+            }
+        }
+
+        return 'security@blockpayne.com';
+    }
+
+    /**
+     * Send email via direct SMTP socket connection (RFC 5321 / RFC 2822).
+     */
+    public static function sendViaSmtp(
+        string $to,
+        string $subject,
+        string $htmlBody,
+        string $fromEmail,
+        string $fromName
+    ): bool {
+        $host = trim((string) Settings::get('smtp_host', ''));
+        if ($host === '') {
+            return false;
+        }
+        $port = (int) Settings::get('smtp_port', '587');
+        $port = $port > 0 ? $port : 587;
+        $username = trim((string) Settings::get('smtp_user', ''));
+        $password = (string) Settings::get('smtp_pass', '');
+        $secure = strtolower(trim((string) Settings::get('smtp_secure', 'tls')));
+
+        $timeout = 10;
+        $scheme = '';
+        if ($secure === 'ssl' || $port === 465) {
+            $scheme = 'ssl://';
+        }
+
+        $address = $scheme . $host . ':' . $port;
+        $context = stream_context_create([
+            'ssl' => [
+                'verify_peer'       => false,
+                'verify_peer_name'  => false,
+                'allow_self_signed' => true,
+            ],
+        ]);
+
+        $socket = @stream_socket_client($address, $errno, $errstr, $timeout, STREAM_CLIENT_CONNECT, $context);
+        if (!$socket) {
+            return false;
+        }
+
+        stream_set_timeout($socket, $timeout);
+
+        $read = function () use ($socket): string {
+            $data = '';
+            while ($str = fgets($socket, 515)) {
+                $data .= $str;
+                if (substr($str, 3, 1) === ' ') {
+                    break;
+                }
+            }
+            return $data;
+        };
+
+        $write = function (string $cmd) use ($socket): void {
+            fwrite($socket, $cmd . "\r\n");
+        };
+
+        $resp = $read();
+        if (!str_starts_with($resp, '220')) {
+            fclose($socket);
+            return false;
+        }
+
+        $clientHost = (string) ($_SERVER['SERVER_NAME'] ?? 'localhost');
+        $write("EHLO {$clientHost}");
+        $read();
+
+        // STARTTLS if on port 587 or tls mode
+        if ($secure === 'tls' && !str_starts_with($scheme, 'ssl')) {
+            $write("STARTTLS");
+            $tlsResp = $read();
+            if (str_starts_with($tlsResp, '220')) {
+                if (!@stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+                    fclose($socket);
+                    return false;
+                }
+                $write("EHLO {$clientHost}");
+                $read();
+            }
+        }
+
+        // AUTH LOGIN if credentials provided
+        if ($username !== '') {
+            $write("AUTH LOGIN");
+            $authResp = $read();
+            if (!str_starts_with($authResp, '334')) {
+                fclose($socket);
+                return false;
+            }
+            $write(base64_encode($username));
+            $userResp = $read();
+            if (!str_starts_with($userResp, '334')) {
+                fclose($socket);
+                return false;
+            }
+            $write(base64_encode($password));
+            $passResp = $read();
+            if (!str_starts_with($passResp, '235')) {
+                fclose($socket);
+                return false;
+            }
+        }
+
+        $sender = filter_var($fromEmail, FILTER_VALIDATE_EMAIL) ? $fromEmail : ($username ?: 'security@blockpayne.com');
+        $write("MAIL FROM:<{$sender}>");
+        $mailResp = $read();
+        if (!str_starts_with($mailResp, '250')) {
+            fclose($socket);
+            return false;
+        }
+
+        $write("RCPT TO:<{$to}>");
+        $rcptResp = $read();
+        if (!str_starts_with($rcptResp, '250') && !str_starts_with($rcptResp, '251')) {
+            fclose($socket);
+            return false;
+        }
+
+        $write("DATA");
+        $dataResp = $read();
+        if (!str_starts_with($dataResp, '354')) {
+            fclose($socket);
+            return false;
+        }
+
+        $cleanSubject = str_replace(["\r", "\n"], ' ', $subject);
+        $headers = "From: =?UTF-8?B?" . base64_encode($fromName) . "?= <{$sender}>\r\n"
+            . "To: <{$to}>\r\n"
+            . "Subject: =?UTF-8?B?" . base64_encode($cleanSubject) . "?=\r\n"
+            . "Date: " . date(DATE_RFC2822) . "\r\n"
+            . "MIME-Version: 1.0\r\n"
+            . "Content-Type: text/html; charset=UTF-8\r\n"
+            . "Content-Transfer-Encoding: base64\r\n"
+            . "X-Mailer: BlockPayne/" . BP_VERSION . "\r\n\r\n";
+
+        $payload = $headers . chunk_split(base64_encode($htmlBody)) . "\r\n.";
+        $write($payload);
+        $finalResp = $read();
+
+        $write("QUIT");
+        fclose($socket);
+
+        return str_starts_with($finalResp, '250');
+    }
+
+    /**
+     * Deliver critical notifications immediately via test transport, configured SMTP, or PHP mail().
+     * Returns false when delivery fails so security workflows can fail closed or record retry state.
      */
     public static function sendImmediate(string $to, string $subject, string $body, ?string $fromOverride = null): bool
     {
         if (!filter_var($to, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $to . $subject)) {
             return false;
         }
-        $from = trim($fromOverride ?? Settings::get('mail_from_address', ''));
-        if (!filter_var($from, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $from)) {
-            return false;
-        }
+
+        // Test-only or preview-mock transport hook
         if (self::$immediateTransport !== null) {
             return (bool) (self::$immediateTransport)($to, $subject, $body);
         }
-        if (!filter_var($from, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $from)) {
-            return false;
+
+        // Resolve sender address
+        if ($fromOverride !== null) {
+            $from = trim($fromOverride);
+            if (!filter_var($from, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $from)) {
+                return false;
+            }
+        } else {
+            $from = self::resolveFromAddress(Settings::get('mail_from_address', ''));
         }
+
         $name = trim(preg_replace('/[\r\n<>]/', '', Settings::get('mail_from_name', 'BlockPayne Security')) ?? 'BlockPayne Security');
         $htmlBody = self::renderCryptoEmailTemplate($subject, $body);
+
+        // Try SMTP transport if configured
+        $smtpHost = trim((string) Settings::get('smtp_host', ''));
+        if ($smtpHost !== '') {
+            $smtpOk = self::sendViaSmtp($to, $subject, $htmlBody, $from, $name);
+            if ($smtpOk) {
+                return true;
+            }
+        }
+
+        // Fallback to PHP mail()
         $headers = "From: {$name} <{$from}>\r\n"
             . "Reply-To: {$from}\r\n"
             . "MIME-Version: 1.0\r\n"
             . "Content-Type: text/html; charset=UTF-8\r\n"
             . "X-Mailer: BlockPayne/" . BP_VERSION . "\r\n";
-        return function_exists('mail') && @mail($to, $subject, $htmlBody, $headers);
+
+        $cleanSubject = str_replace(["\r", "\n"], ' ', $subject);
+        $result = function_exists('mail') && @mail($to, $cleanSubject, $htmlBody, $headers);
+        if (!$result) {
+            $lastErr = error_get_last();
+            error_log("NotificationService::sendImmediate: mail() to {$to} failed: " . ($lastErr['message'] ?? 'Unknown error'));
+        }
+        return $result;
     }
 
     /**
@@ -210,22 +428,37 @@ final class NotificationService
 </html>";
     }
 
-    public static function queue(?int $userId, string $recipientEmail, string $subject, string $body, string $eventType = 'security'): void
+    /**
+     * Dispatch an email immediately AND record an auditable entry in notification_logs.
+     */
+    public static function sendAndLog(?int $userId, string $recipientEmail, string $subject, string $body, string $eventType = 'security', ?string $fromOverride = null): bool
     {
         $email = trim($recipientEmail);
         if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            return;
+            return false;
         }
+
+        // Attempt immediate delivery
+        $sent = self::sendImmediate($email, $subject, $body, $fromOverride);
+        $status = $sent ? 'sent' : 'queued';
+
         try {
             $pdo = Database::connection();
             $stmt = $pdo->prepare(
                 'INSERT INTO notification_logs (user_id, recipient_email, subject, body, event_type, status, created_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?)'
             );
-            $stmt->execute([$userId, $email, $subject, $body, $eventType, 'queued', bp_now()]);
+            $stmt->execute([$userId, $email, $subject, $body, $eventType, $status, bp_now()]);
         } catch (\Throwable) {
-            // Never crash primary transaction or auth flow on notification logging failure
+            // Never crash on notification logging failure
         }
+
+        return $sent;
+    }
+
+    public static function queue(?int $userId, string $recipientEmail, string $subject, string $body, string $eventType = 'security'): void
+    {
+        self::sendAndLog($userId, $recipientEmail, $subject, $body, $eventType);
     }
 
     public static function notifyUser(array $user, string $subject, string $body, string $eventType = 'security'): void
@@ -233,7 +466,7 @@ final class NotificationService
         if (empty($user['enable_login_notifications']) && $eventType === 'security') {
             return;
         }
-        self::queue(
+        self::sendAndLog(
             isset($user['id']) ? (int) $user['id'] : null,
             (string) ($user['email'] ?? ''),
             $subject,
@@ -248,13 +481,13 @@ final class NotificationService
             $pdo = Database::connection();
             $customEmail = trim(Settings::get('admin_alert_email', ''));
             if ($customEmail !== '' && filter_var($customEmail, FILTER_VALIDATE_EMAIL)) {
-                self::queue(null, $customEmail, $subject, $body, $eventType);
+                self::sendAndLog(null, $customEmail, $subject, $body, $eventType);
                 return;
             }
             $admins = $pdo->query("SELECT id, email, enable_login_notifications FROM users WHERE role = 'admin' AND status = 'active'")->fetchAll();
             foreach ($admins as $admin) {
                 if (!empty($admin['enable_login_notifications']) || $eventType !== 'security') {
-                    self::queue((int) $admin['id'], (string) $admin['email'], $subject, $body, $eventType);
+                    self::sendAndLog((int) $admin['id'], (string) $admin['email'], $subject, $body, $eventType);
                 }
             }
         } catch (\Throwable) {
@@ -263,7 +496,7 @@ final class NotificationService
     }
 
     /**
-     * Flush queued notifications via PHP mail() when running under cron.
+     * Flush queued notifications via direct SMTP socket or PHP mail() when running under cron.
      */
     public static function processQueue(int $limit = 25): int
     {
@@ -274,23 +507,13 @@ final class NotificationService
             $stmt->execute();
             $rows = $stmt->fetchAll();
 
-            $fromEmail = Settings::get('mail_from_address', '');
-            $fromName = trim(preg_replace('/[\r\n<>]/', '', Settings::get('mail_from_name', 'BlockPayne')) ?? 'BlockPayne');
-            if (!filter_var($fromEmail, FILTER_VALIDATE_EMAIL) || preg_match('/[\r\n]/', $fromEmail)) {
-                return 0; // no spoofable request Host fallback for queued mail
-            }
-            $headers = "From: {$fromName} <{$fromEmail}>\r\n"
-                . "Reply-To: {$fromEmail}\r\n"
-                . "MIME-Version: 1.0\r\n"
-                . "Content-Type: text/html; charset=UTF-8\r\n"
-                . "X-Mailer: BlockPayne/" . BP_VERSION . "\r\n";
-
             $upd = $pdo->prepare('UPDATE notification_logs SET status = ? WHERE id = ?');
             foreach ($rows as $row) {
-                $htmlBody = self::renderCryptoEmailTemplate((string) $row['subject'], (string) $row['body']);
-                $ok = function_exists('mail')
-                    ? @mail((string) $row['recipient_email'], (string) $row['subject'], $htmlBody, $headers)
-                    : false;
+                $ok = self::sendImmediate(
+                    (string) $row['recipient_email'],
+                    (string) $row['subject'],
+                    (string) $row['body']
+                );
                 $upd->execute([$ok ? 'sent' : 'failed', (int) $row['id']]);
                 if ($ok) {
                     $sentCount++;

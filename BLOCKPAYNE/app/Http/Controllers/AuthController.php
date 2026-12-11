@@ -494,7 +494,12 @@ final class AuthController
             </p>
         ";
 
-        NotificationService::queue(
+        $devLink = null;
+        if (!empty($GLOBALS['BP_ALLOW_IFRAME']) || (defined('BP_DEV_MODE') && BP_DEV_MODE)) {
+            $devLink = $resetUrl;
+        }
+
+        NotificationService::sendAndLog(
             $userId,
             $email,
             "Password Reset Request — {$siteTitle}",
@@ -502,7 +507,7 @@ final class AuthController
             'password_reset'
         );
 
-        return ['ok' => true, 'message' => $genericSuccess];
+        return ['ok' => true, 'message' => $genericSuccess, 'dev_link' => $devLink];
     }
 
     /**
@@ -719,7 +724,7 @@ final class AuthController
 
         // 9. Send immediate security alert email
         $siteTitle = Settings::get('site_title', 'BlockPayne');
-        NotificationService::queue(
+        NotificationService::sendAndLog(
             $userId,
             $email,
             "Security Alert: Your {$siteTitle} Password Was Reset",

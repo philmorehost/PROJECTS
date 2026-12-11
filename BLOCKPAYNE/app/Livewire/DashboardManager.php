@@ -839,7 +839,7 @@ final class DashboardManager
         // RPC URLs often contain provider tokens in their paths/query strings. Do not
         // embed any configured payment/provider endpoint or key in dashboard JSON/HTML.
         foreach (['payhub_secret_key', 'blockbee_api_key', 'payhub_base_url',
-            'btc_rpc_or_api_url', 'ltc_api_url', 'eth_rpc_url', 'tron_api_url'] as $privateKey) {
+            'btc_rpc_or_api_url', 'ltc_api_url', 'eth_rpc_url', 'tron_api_url', 'smtp_pass'] as $privateKey) {
             unset($publicSettings[$privateKey]);
         }
         $unlockedAdmin = AccountSecurity::isUnlocked($admin);

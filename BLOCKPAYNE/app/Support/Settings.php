@@ -78,10 +78,16 @@ final class Settings
             'bf_ip_block_duration'        => '1_day', // 1_day | 1_week | 1_month | 1_year
             'smart_whitelist_threshold'   => '5',
 
-            // Email / Notifications
+            // Email / Notifications / SMTP
             'mail_from_address'           => 'security@blockpayne.local',
             'mail_from_name'              => 'BlockPayne Security',
             'admin_alert_email'           => '',
+            'smtp_host'                   => '',
+            'smtp_port'                   => '587',
+            'smtp_user'                   => '',
+            'smtp_pass'                   => '',
+            'smtp_secure'                 => 'tls',
+            'smtp_from'                   => '',
             'maintenance_mode'            => '0',
 
             // Processed provider rail (NOWPayments) — off until an operator turns it on
