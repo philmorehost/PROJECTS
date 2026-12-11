@@ -42,6 +42,11 @@ $da_badge = bc_fintech_tier_badge($da_tier);
 
 // The upgrade trigger is pointless once a review is open or the account is already business.
 $da_show_upgrade = ($da_tier === 'personal' && !in_array($da_kyb, [1, 2], true));
+$da_kyc_approved = function_exists('bc_kyc_approval_current')
+    ? bc_kyc_approval_current($get_logged_user_details)
+    : ((int)($get_logged_user_details['kyc_status'] ?? 0) === 2);
+$da_kyc_status = (int)($get_logged_user_details['kyc_status'] ?? 0);
+$da_show_kyb_needs_kyc = ($da_tier === 'personal' && $da_kyb === 1 && !$da_kyc_approved);
 ?>
 <style>
     .da-wallets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
@@ -120,7 +125,19 @@ $da_show_upgrade = ($da_tier === 'personal' && !in_array($da_kyb, [1, 2], true))
         <?php endif; ?>
     </div>
 
-    <?php if ($da_show_upgrade): ?>
+    <?php if ($da_show_kyb_needs_kyc): ?>
+        <div class="da-upgrade">
+            <div>
+                <h6><?php echo $da_kyc_status === 1 ? 'Business upgrade & Personal KYC under review' : 'Action required: Complete Personal KYC for your Business upgrade'; ?></h6>
+                <p><?php echo $da_kyc_status === 1
+                    ? 'Your personal KYC documents are awaiting admin review. Once approved, your Business upgrade can be approved.'
+                    : 'Your business registration is received, but personal KYC must be completed before an admin can approve your Business account.'; ?></p>
+            </div>
+            <a href="<?php echo htmlspecialchars($web_http_host ?? ''); ?>/web/<?php echo $da_kyc_status === 1 ? 'BusinessUpgrade.php' : 'KYCVerification.php?next=BusinessUpgrade.php'; ?>">
+                <?php echo $da_kyc_status === 1 ? 'View Upgrade Status' : 'Complete Personal KYC'; ?>
+            </a>
+        </div>
+    <?php elseif ($da_show_upgrade): ?>
         <div class="da-upgrade">
             <div>
                 <h6>Need a business account?</h6>

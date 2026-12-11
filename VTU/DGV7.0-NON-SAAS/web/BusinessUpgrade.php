@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../func/bc-live-capture.php';
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
 include("../func/bc-config.php");
@@ -26,15 +27,31 @@ $bc_upgrade_user   = $get_logged_user_details;
 $bc_upgrade_vendor = (int)($bc_upgrade_user['vendor_id'] ?? 0);
 $bc_upgrade_uid    = (int)($bc_upgrade_user['id'] ?? 0);
 
-// Read this user's own row fresh: the session copy is not guaranteed to carry the kyb_* columns.
+// Read this user's own row fresh: the session copy is not guaranteed to carry the kyb_* or kyc_* columns.
 $bc_kyb_row = [];
 $q_kyb_self = mysqli_query($connection_server, "SELECT account_type, kyb_status, kyb_business_name, kyb_registration_no,
-        kyb_category, kyb_document, kyb_reference, kyb_note, kyb_submitted_at, kyb_reviewed_at
+        kyb_category, kyb_document, kyb_reference, kyb_note, kyb_submitted_at, kyb_reviewed_at,
+        kyc_status, kyc_refresh_required, kyc_id_expiry, kyc_reject_reason, kyc_id_type,
+        govt_id_card, kyc_face_image, proof_of_address, liveliness_video, liveliness_picture, bvn, nin
     FROM sas_users WHERE id='$bc_upgrade_uid' LIMIT 1");
+if (!$q_kyb_self) {
+    $q_kyb_self = mysqli_query($connection_server, "SELECT account_type, kyb_status, kyb_business_name, kyb_registration_no,
+            kyb_category, kyb_document, kyb_reference, kyb_note, kyb_submitted_at, kyb_reviewed_at
+        FROM sas_users WHERE id='$bc_upgrade_uid' LIMIT 1");
+}
 if ($q_kyb_self) $bc_kyb_row = mysqli_fetch_assoc($q_kyb_self) ?: [];
 
-$bc_current_type = bc_fintech_account_type(array_merge($bc_upgrade_user, $bc_kyb_row));
+$bc_merged_user  = array_merge($bc_upgrade_user, $bc_kyb_row);
+$bc_current_type = bc_fintech_account_type($bc_merged_user);
 $bc_kyb_status   = (int)($bc_kyb_row['kyb_status'] ?? 0);
+$bc_kyc_approved = function_exists('bc_kyc_approval_current') ? bc_kyc_approval_current($bc_merged_user) : ((int)($bc_merged_user['kyc_status'] ?? 0) === 2);
+$bc_kyc_status   = (int)($bc_merged_user['kyc_status'] ?? 0);
+$bc_kyc_settings = function_exists('bc_kyc_effective_statuses') ? bc_kyc_effective_statuses($connection_server, $bc_upgrade_vendor) : [];
+$bc_enabled_checks = function_exists('bc_kyc_enabled_checks') ? bc_kyc_enabled_checks($connection_server, $bc_upgrade_vendor) : [];
+$bc_kyc_still_needed = ($bc_enabled_checks && function_exists('bc_kyc_checks_pending'))
+    ? bc_kyc_checks_pending($bc_merged_user, $bc_enabled_checks)
+    : ((empty($bc_merged_user['govt_id_card']) && empty($bc_merged_user['kyc_api_verified'])) ? ['govt_id'] : []);
+$bc_need_inline_kyc = (!$bc_kyc_approved && $bc_kyc_status !== 1);
 
 $bc_message = '';
 $bc_message_type = 'info';
@@ -125,69 +142,99 @@ if (isset($_POST['submit_business_kyb'])) {
         }
 
         if ($upload_ok) {
-            $result = bc_fintech_kyb_submit($bc_upgrade_user, $bc_upgrade_vendor, [
-                'business_name'   => $bc_old['business_name'],
-                'registration_no' => $bc_old['registration_no'],
-                'category'        => $bc_old['category'],
-                'document'        => $doc_filename,
-            ]);
-
-            if ($result === true) {
-                // Run AI KYB Compliance Review & Document Rating for Admin Report (when AI is enabled)
-                $ai_gate = bc_kyc_is_ai_enabled($connection_server, $bc_upgrade_vendor);
-                $kyb_stored_path = rtrim($_SERVER['DOCUMENT_ROOT'], '/') . "/uploads/kyb/" . basename($doc_filename);
-                $applicant_name = trim((string)($bc_upgrade_user['firstname'] ?? '') . ' ' . (string)($bc_upgrade_user['lastname'] ?? ''));
-                $kyb_ai_report = [];
-                if (!empty($ai_gate['enabled']) && is_file($kyb_stored_path)) {
-                    $kyb_ai_report = bc_kyb_ai_analyze_document(
-                        $kyb_stored_path,
-                        $bc_old['business_name'],
-                        $bc_old['registration_no'],
-                        $bc_old['category'],
-                        $applicant_name,
-                        $av_scan ?? []
-                    );
-                    if (function_exists('bc_kyb_ai_store_report')) {
-                        bc_kyb_ai_store_report($connection_server, $bc_upgrade_uid, $bc_upgrade_vendor, (string)($bc_upgrade_user['username'] ?? ''), $kyb_ai_report);
-                    }
-                } elseif (function_exists('bc_kyb_ai_store_report')) {
-                    // Record standard antivirus verification even when AI is disabled
-                    $kyb_ai_report = [
-                        'status'         => 'standard_scan',
-                        'ai_status'      => 'kyb_review',
-                        'recommendation' => 'Standard Antivirus Passed (AI Disabled)',
-                        'reason'         => 'Document passed pre-upload antivirus & blank-file checks. Manual admin review required.',
-                        'rating'         => (int)($av_scan['security_score'] ?? 90),
-                        'grade'          => 'B',
-                        'confidence'     => 0,
-                        'av_scan'        => $av_scan ?? [],
-                        'analyzed_at'    => date('Y-m-d H:i:s'),
-                    ];
-                    bc_kyb_ai_store_report($connection_server, $bc_upgrade_uid, $bc_upgrade_vendor, (string)($bc_upgrade_user['username'] ?? ''), $kyb_ai_report);
+            $inline_kyc_res = ['ok' => true, 'kyc_status' => $bc_kyc_status, 'changed' => false];
+            if ($bc_need_inline_kyc && function_exists('bc_fintech_kyb_save_inline_kyc')) {
+                $inline_kyc_res = bc_fintech_kyb_save_inline_kyc($connection_server, $bc_merged_user, $bc_upgrade_vendor, $_POST, $_FILES);
+            }
+            if (empty($inline_kyc_res['ok'])) {
+                if ($doc_filename !== '') @unlink(rtrim($_SERVER['DOCUMENT_ROOT'], '/') . "/uploads/kyb/" . $doc_filename);
+                $bc_message = (string)($inline_kyc_res['message'] ?? 'Complete your personal KYC alongside your business upgrade request.');
+                $bc_message_type = 'danger';
+                // Refresh KYC status in case partial KYC documents were saved cleanly.
+                $q_kref = mysqli_query($connection_server, "SELECT account_type, kyb_status, kyc_status, kyc_refresh_required, kyc_id_expiry, kyc_reject_reason, kyc_id_type, govt_id_card, kyc_face_image, proof_of_address, liveliness_video, liveliness_picture, bvn, nin FROM sas_users WHERE id='$bc_upgrade_uid' LIMIT 1");
+                if ($q_kref && ($kr = mysqli_fetch_assoc($q_kref))) {
+                    $bc_kyb_row = array_merge($bc_kyb_row, $kr);
+                    $bc_merged_user = array_merge($bc_upgrade_user, $bc_kyb_row);
+                    $bc_kyc_approved = function_exists('bc_kyc_approval_current') ? bc_kyc_approval_current($bc_merged_user) : ((int)($bc_merged_user['kyc_status'] ?? 0) === 2);
+                    $bc_kyc_status = (int)($bc_merged_user['kyc_status'] ?? 0);
+                    $bc_kyc_still_needed = ($bc_enabled_checks && function_exists('bc_kyc_checks_pending'))
+                        ? bc_kyc_checks_pending($bc_merged_user, $bc_enabled_checks)
+                        : ((empty($bc_merged_user['govt_id_card']) && empty($bc_merged_user['kyc_api_verified'])) ? ['govt_id'] : []);
+                    $bc_need_inline_kyc = (!$bc_kyc_approved && $bc_kyc_status !== 1);
                 }
-
-                bc_compliance_notify_event($connection_server, 'user_kyb_submitted', [
-                    'vendor_id'       => $bc_upgrade_vendor,
-                    'user'            => $bc_upgrade_user,
+            } else {
+                $result = bc_fintech_kyb_submit($bc_upgrade_user, $bc_upgrade_vendor, [
                     'business_name'   => $bc_old['business_name'],
                     'registration_no' => $bc_old['registration_no'],
-                    'ai_report'       => $kyb_ai_report,
+                    'category'        => $bc_old['category'],
+                    'document'        => $doc_filename,
                 ]);
 
-                // Re-read so the page shows the new state immediately.
-                $q_refresh = mysqli_query($connection_server, "SELECT account_type, kyb_status, kyb_business_name, kyb_registration_no,
-                        kyb_category, kyb_document, kyb_reference, kyb_note, kyb_submitted_at, kyb_reviewed_at
-                    FROM sas_users WHERE id='$bc_upgrade_uid' LIMIT 1");
-                if ($q_refresh) $bc_kyb_row = mysqli_fetch_assoc($q_refresh) ?: $bc_kyb_row;
-                $bc_kyb_status = (int)($bc_kyb_row['kyb_status'] ?? 1);
-                $bc_old = ['business_name' => '', 'registration_no' => '', 'category' => ''];
-                $bc_message = 'Your business upgrade request has passed security scanning and been submitted for review.';
-                $bc_message_type = 'success';
-            } else {
-                // Validation failed: remove the orphaned file so retries do not litter the folder.
-                if ($doc_filename !== '') @unlink(rtrim($_SERVER['DOCUMENT_ROOT'], '/') . "/uploads/kyb/" . $doc_filename);
-                $bc_message = is_string($result) ? $result : 'Could not save the request.';
-                $bc_message_type = 'danger';
+                if ($result === true) {
+                    // Run AI KYB Compliance Review & Document Rating for Admin Report (when AI is enabled)
+                    $ai_gate = bc_kyc_is_ai_enabled($connection_server, $bc_upgrade_vendor);
+                    $kyb_stored_path = rtrim($_SERVER['DOCUMENT_ROOT'], '/') . "/uploads/kyb/" . basename($doc_filename);
+                    $applicant_name = trim((string)($bc_upgrade_user['firstname'] ?? '') . ' ' . (string)($bc_upgrade_user['lastname'] ?? ''));
+                    $kyb_ai_report = [];
+                    if (!empty($ai_gate['enabled']) && is_file($kyb_stored_path)) {
+                        $kyb_ai_report = bc_kyb_ai_analyze_document(
+                            $kyb_stored_path,
+                            $bc_old['business_name'],
+                            $bc_old['registration_no'],
+                            $bc_old['category'],
+                            $applicant_name,
+                            $av_scan ?? []
+                        );
+                        if (function_exists('bc_kyb_ai_store_report')) {
+                            bc_kyb_ai_store_report($connection_server, $bc_upgrade_uid, $bc_upgrade_vendor, (string)($bc_upgrade_user['username'] ?? ''), $kyb_ai_report);
+                        }
+                    } elseif (function_exists('bc_kyb_ai_store_report')) {
+                        // Record standard antivirus verification even when AI is disabled
+                        $kyb_ai_report = [
+                            'status'         => 'standard_scan',
+                            'ai_status'      => 'kyb_review',
+                            'recommendation' => 'Standard Antivirus Passed (AI Disabled)',
+                            'reason'         => 'Document passed pre-upload antivirus & blank-file checks. Manual admin review required.',
+                            'rating'         => (int)($av_scan['security_score'] ?? 90),
+                            'grade'          => 'B',
+                            'confidence'     => 0,
+                            'av_scan'        => $av_scan ?? [],
+                            'analyzed_at'    => date('Y-m-d H:i:s'),
+                        ];
+                        bc_kyb_ai_store_report($connection_server, $bc_upgrade_uid, $bc_upgrade_vendor, (string)($bc_upgrade_user['username'] ?? ''), $kyb_ai_report);
+                    }
+
+                    bc_compliance_notify_event($connection_server, 'user_kyb_submitted', [
+                        'vendor_id'       => $bc_upgrade_vendor,
+                        'user'            => $bc_upgrade_user,
+                        'business_name'   => $bc_old['business_name'],
+                        'registration_no' => $bc_old['registration_no'],
+                        'ai_report'       => $kyb_ai_report,
+                    ]);
+
+                    // Re-read so the page shows the new state immediately.
+                    $q_refresh = mysqli_query($connection_server, "SELECT account_type, kyb_status, kyb_business_name, kyb_registration_no,
+                            kyb_category, kyb_document, kyb_reference, kyb_note, kyb_submitted_at, kyb_reviewed_at,
+                            kyc_status, kyc_refresh_required, kyc_id_expiry, kyc_reject_reason, kyc_id_type,
+                            govt_id_card, kyc_face_image, proof_of_address, liveliness_video, liveliness_picture, bvn, nin
+                        FROM sas_users WHERE id='$bc_upgrade_uid' LIMIT 1");
+                    if ($q_refresh) $bc_kyb_row = mysqli_fetch_assoc($q_refresh) ?: $bc_kyb_row;
+                    $bc_merged_user  = array_merge($bc_upgrade_user, $bc_kyb_row);
+                    $bc_kyb_status   = (int)($bc_kyb_row['kyb_status'] ?? 1);
+                    $bc_kyc_approved = function_exists('bc_kyc_approval_current') ? bc_kyc_approval_current($bc_merged_user) : ((int)($bc_merged_user['kyc_status'] ?? 0) === 2);
+                    $bc_kyc_status   = (int)($bc_merged_user['kyc_status'] ?? 0);
+                    $bc_need_inline_kyc = (!$bc_kyc_approved && $bc_kyc_status !== 1);
+                    $bc_old = ['business_name' => '', 'registration_no' => '', 'category' => ''];
+                    $bc_message = !empty($inline_kyc_res['changed'])
+                        ? 'Your personal KYC and business upgrade request passed security checks and have been submitted for review.'
+                        : 'Your business upgrade request has passed security scanning and been submitted for review.';
+                    $bc_message_type = 'success';
+                } else {
+                    // Validation failed: remove the orphaned file so retries do not litter the folder.
+                    if ($doc_filename !== '') @unlink(rtrim($_SERVER['DOCUMENT_ROOT'], '/') . "/uploads/kyb/" . $doc_filename);
+                    $bc_message = is_string($result) ? $result : 'Could not save the request.';
+                    $bc_message_type = 'danger';
+                }
             }
         }
     }
@@ -233,6 +280,15 @@ bc_app_head("Business Upgrade | " . ($get_all_site_details["site_title"] ?? 'Acc
         <span class="badge bg-<?php echo $bc_kyb_badge; ?> bg-opacity-10 text-<?php echo $bc_kyb_badge; ?> py-2">
           Business verification: <?php echo htmlspecialchars(bc_fintech_kyb_status_label($bc_kyb_status)); ?>
         </span>
+        <?php
+          $bc_kyc_badge_cls = $bc_kyc_approved ? 'success' : ($bc_kyc_status === 1 ? 'warning' : ($bc_kyc_status === 3 ? 'danger' : 'secondary'));
+          $bc_kyc_badge_txt = $bc_kyc_approved ? 'Verified' : ($bc_kyc_status === 1 ? 'Under review' : ($bc_kyc_status === 3 ? 'Needs attention' : 'Not completed'));
+        ?>
+        <div class="mt-2">
+          <span class="badge bg-<?php echo $bc_kyc_badge_cls; ?> bg-opacity-10 text-<?php echo $bc_kyc_badge_cls; ?> py-2">
+            Personal KYC: <?php echo htmlspecialchars($bc_kyc_badge_txt); ?>
+          </span>
+        </div>
         <?php if (!empty($bc_kyb_row['kyb_reference'])): ?>
           <div class="small text-muted mt-3">Reference<br><code><?php echo htmlspecialchars($bc_kyb_row['kyb_reference']); ?></code></div>
         <?php endif; ?>
@@ -269,6 +325,28 @@ bc_app_head("Business Upgrade | " . ($get_all_site_details["site_title"] ?? 'Acc
           </div>
 
         <?php elseif ($bc_kyb_status === 1): ?>
+          <?php if (!$bc_kyc_approved): ?>
+            <?php if ($bc_kyc_status === 1): ?>
+              <div class="alert alert-info small mb-3">
+                <strong>Personal KYC under review:</strong> Your personal KYC documents have been submitted. An administrator will approve your personal KYC first, then approve your Business upgrade.
+              </div>
+            <?php else: ?>
+              <div class="alert alert-danger small mb-3">
+                <div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>Action required: Complete your Personal KYC</div>
+                <div>
+                  Your business registration has been received, but personal identity verification (KYC) must be completed and approved before an administrator can approve your Business upgrade.
+                  <?php if ($bc_kyc_status === 3 && !empty($bc_kyb_row['kyc_reject_reason'])): ?>
+                    <div class="mt-1"><strong>KYC note:</strong> <?php echo htmlspecialchars((string)$bc_kyb_row['kyc_reject_reason']); ?></div>
+                  <?php endif; ?>
+                </div>
+                <div class="mt-2">
+                  <a href="KYCVerification.php?next=BusinessUpgrade.php" class="btn btn-danger btn-sm rounded-pill px-3 fw-bold">
+                    Complete Personal KYC Now &rarr;
+                  </a>
+                </div>
+              </div>
+            <?php endif; ?>
+          <?php endif; ?>
           <div class="alert alert-warning small mb-2">
             Your request for <strong><?php echo htmlspecialchars((string)($bc_kyb_row['kyb_business_name'] ?? 'your business')); ?></strong>
             is under review.
@@ -297,7 +375,101 @@ bc_app_head("Business Upgrade | " . ($get_all_site_details["site_title"] ?? 'Acc
         <?php endif; ?>
 
         <?php if ($bc_show_form): ?>
+          <?php if ($bc_kyc_approved): ?>
+            <div class="alert alert-success small py-2 mb-3">
+              <i class="bi bi-patch-check-fill me-1"></i>Personal KYC verified — complete your business details below.
+            </div>
+          <?php elseif ($bc_kyc_status === 1): ?>
+            <div class="alert alert-warning small py-2 mb-3">
+              <i class="bi bi-clock-history me-1"></i>Personal KYC is already submitted and awaiting review — complete your business details below so both can be reviewed.
+            </div>
+          <?php else: ?>
+            <div class="alert alert-info small py-2 mb-3">
+              <i class="bi bi-shield-check me-1"></i><strong>Personal KYC + Business KYB together:</strong> Approved personal KYC is required for a Business account. Complete your personal verification and business registration together below so your upgrade can be approved without delay.
+              <?php if ($bc_kyc_status === 3 && !empty($bc_kyb_row['kyc_reject_reason'])): ?>
+                <div class="mt-1 text-danger"><strong>Previous KYC note:</strong> <?php echo htmlspecialchars((string)$bc_kyb_row['kyc_reject_reason']); ?></div>
+              <?php endif; ?>
+            </div>
+          <?php endif; ?>
           <form method="post" action="" enctype="multipart/form-data" class="mt-2" data-kyc-wizard="kyb"><?php echo bc_csrf_field(); ?>
+            <?php if ($bc_need_inline_kyc): ?>
+              <?php
+                $need_bvn     = in_array('bvn', $bc_kyc_still_needed, true);
+                $need_nin     = in_array('nin', $bc_kyc_still_needed, true);
+                $show_bvn_nin = $need_bvn || $need_nin;
+                $need_govt_id = in_array('govt_id', $bc_kyc_still_needed, true);
+                $need_selfie  = in_array('liveliness_picture', $bc_kyc_still_needed, true);
+                $need_poa     = in_array('proof_of_address', $bc_kyc_still_needed, true);
+                $need_video   = in_array('liveliness_video', $bc_kyc_still_needed, true);
+                $GLOBALS['bc_live_capture_required_fields'] = [
+                    'selfie'           => $need_selfie,
+                    'liveliness_video' => $need_video,
+                ];
+              ?>
+              <?php if ($show_bvn_nin): ?>
+              <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="kyc_id_number" data-step-label="Personal BVN / NIN">
+                <div class="row g-3">
+                  <?php if ($need_bvn): ?>
+                  <div class="<?php echo $need_nin ? 'col-md-6' : 'col-12'; ?>">
+                    <label class="form-label small fw-bold" for="kyc_bvn">11-DIGIT BVN</label>
+                    <input id="kyc_bvn" name="kyc_bvn" type="text" maxlength="11" inputmode="numeric" pattern="[0-9]{10,11}" class="form-control" placeholder="Enter 11-digit BVN" required />
+                  </div>
+                  <?php endif; ?>
+                  <?php if ($need_nin): ?>
+                  <div class="<?php echo $need_bvn ? 'col-md-6' : 'col-12'; ?>">
+                    <label class="form-label small fw-bold" for="kyc_nin">11-DIGIT NIN</label>
+                    <input id="kyc_nin" name="kyc_nin" type="text" maxlength="11" inputmode="numeric" pattern="[0-9]{10,11}" class="form-control" placeholder="Enter 11-digit NIN" required />
+                  </div>
+                  <?php endif; ?>
+                </div>
+                <div class="mt-3 text-end">
+                  <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-4 fw-bold" data-step-next>Continue &rarr;</button>
+                </div>
+              </div>
+              <?php endif; ?>
+
+              <?php if ($need_govt_id): ?>
+              <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="govt_id" data-step-label="Personal Government ID">
+                <div class="row g-3">
+                  <div class="col-md-4">
+                    <label class="form-label small fw-bold" for="doc_type">PERSONAL ID TYPE</label>
+                    <select id="doc_type" name="doc_type" class="form-select" required>
+                      <option value="">Select...</option>
+                      <?php foreach (['BVN', 'NIN', 'Passport', "Driver's Licence", "Voter's Card", 'National ID'] as $dt): ?>
+                        <option value="<?php echo htmlspecialchars($dt); ?>" <?php echo (($bc_merged_user['kyc_id_type'] ?? '') === $dt) ? 'selected' : ''; ?>><?php echo htmlspecialchars($dt); ?></option>
+                      <?php endforeach; ?>
+                    </select>
+                  </div>
+                  <div class="col-md-8">
+                    <label class="form-label small fw-bold" for="govt_id">GOVERNMENT ID (PHOTO OR PDF, MAX 8MB)</label>
+                    <input id="govt_id" name="govt_id" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" class="form-control" required />
+                  </div>
+                </div>
+              </div>
+              <?php endif; ?>
+
+              <?php if ($need_selfie): ?>
+              <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="selfie" data-step-label="Personal Live Selfie">
+                <label class="form-label small fw-bold">PERSONAL LIVE PHOTO (SELFIE)</label>
+                <?php bc_live_capture_widget('selfie'); ?>
+              </div>
+              <?php endif; ?>
+
+              <?php if ($need_poa): ?>
+              <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="proof_of_address" data-step-label="Proof of Address">
+                <label class="form-label small fw-bold" for="proof_of_address">PROOF OF ADDRESS (UTILITY BILL / STATEMENT, MAX 8MB)</label>
+                <input id="proof_of_address" name="proof_of_address" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" class="form-control" required />
+              </div>
+              <?php endif; ?>
+
+              <?php if ($need_video): ?>
+              <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="liveliness_video" data-step-label="Personal Live Video">
+                <label class="form-label small fw-bold">PERSONAL LIVELINESS VIDEO (SAY &ldquo;HI&rdquo;)</label>
+                <?php bc_live_capture_widget('liveliness_video', true); ?>
+              </div>
+              <?php endif; ?>
+            <?php endif; ?>
+
             <div class="p-3 border rounded-4 mb-3" data-kyc-step data-step-key="business_details" data-step-label="Business Details">
               <div class="row g-3">
                 <div class="col-md-7">

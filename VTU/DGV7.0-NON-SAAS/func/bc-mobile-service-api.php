@@ -128,7 +128,7 @@ if (!function_exists('bc_mobile_svc_bootstrap')) {
             ]);
         }
 
-        if (!function_exists('isServiceEnabled') || !isServiceEnabled($serviceKey, $vendor_id)) {
+        if ($serviceKey !== '' && (!function_exists('isServiceEnabled') || !isServiceEnabled($serviceKey, $vendor_id))) {
             bc_mobile_svc_json_exit(403, [
                 'status' => 'error',
                 'code' => 'SERVICE_DISABLED',

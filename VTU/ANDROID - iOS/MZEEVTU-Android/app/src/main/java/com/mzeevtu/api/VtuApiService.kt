@@ -264,4 +264,14 @@ interface VtuApiService {
 
     @POST("web/api/pos-request.php")
     suspend fun posRequest(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
+    // ── Live FX, Payment Links & Account Settings ─────────────────────────
+    @POST("web/api/live-rates.php")
+    suspend fun liveRates(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
+    @POST("web/api/receive.php")
+    suspend fun receiveInvoice(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
+    @POST("web/api/account-settings.php")
+    suspend fun accountSettings(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
 }

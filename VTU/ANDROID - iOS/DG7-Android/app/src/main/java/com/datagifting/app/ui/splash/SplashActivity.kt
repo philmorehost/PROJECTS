@@ -50,10 +50,10 @@ class SplashActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             // In parallel with public branding; bounded so offline launch cannot hang on this check.
-            val policyCheck = async {
+            val policyCheck = async<retrofit2.Response<Map<String, Any>>?> {
                 if (prefs.isLoggedIn()) {
-                    try { withTimeoutOrNull(5000) { RetrofitClient.getService().getProfile(mapOf("api_key" to prefs.getApiKey())) } } catch (_: Exception) { }
-                }
+                    try { withTimeoutOrNull(5000) { RetrofitClient.getService().getProfile(mapOf("api_key" to prefs.getApiKey())) } } catch (_: Exception) { null }
+                } else null
             }
             // Fetch site info to get dynamic branding
             try {
@@ -92,7 +92,7 @@ class SplashActivity : AppCompatActivity() {
             delay(1000) // Ensure spin animation completes
             // Revalidate returning sessions before opening cached dashboard UI.
             val profileResp = policyCheck.await()
-            if (profileResp is retrofit2.Response<*> && profileResp.isSuccessful) {
+            if (profileResp != null && profileResp.isSuccessful) {
                 @Suppress("UNCHECKED_CAST")
                 val data = (profileResp.body() as? Map<String, Any>)?.get("data") as? Map<String, Any>
                 if (data != null) com.datagifting.app.util.OnboardingCoordinator.syncFlags(prefs, data)

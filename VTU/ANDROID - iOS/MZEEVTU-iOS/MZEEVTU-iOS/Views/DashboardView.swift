@@ -27,6 +27,7 @@ struct DashboardView: View {
     @State private var recent: [[String: Any]] = []
     @State private var error = ""
     @State private var portal: MobileService?
+    @State private var showLiveRates = false
     @State private var receipt: MobileReceipt?
     @State private var showNotifications = false
     @State private var showBiometricOptInAlert = false
@@ -40,10 +41,11 @@ struct DashboardView: View {
                     ScrollView {
                         VStack(spacing: 18) {
                             hero
+                            NavigationLink(destination: LiveRatesView(), isActive: $showLiveRates) { EmptyView() }
                             HStack(spacing: 8) {
-                                shortcut("Crypto", "bitcoinsign.circle", "crypto")
-                                shortcut("Virtual card", "creditcard", "cards")
-                                shortcut("Gift card", "gift", "giftcards")
+                                NavigationLink(destination: CryptoView()) { tile("Crypto", "bitcoinsign.circle") }
+                                NavigationLink(destination: VirtualCardView()) { tile("Virtual card", "creditcard") }
+                                NavigationLink(destination: GiftCardView()) { tile("Gift card", "gift") }
                                 NavigationLink(destination: serviceList(group: "VTU")) { tile("VTU", "square.grid.2x2") }
                             }
                             HStack(spacing: 8) {
@@ -132,7 +134,7 @@ struct DashboardView: View {
                 Spacer()
                 Menu {
                     ForEach(wallets) { wallet in Button(wallet.code) { selectedCurrency = wallet.code } }
-                    Button("Live currency conversion") { open("fx") }
+                    Button("Live currency conversion") { showLiveRates = true }
                 } label: { HStack { Text(selectedCurrency); Image(systemName: "chevron.down") }.font(.caption.bold()).padding(10).background(brandTheme.primary).clipShape(Capsule()) }
                 .accessibilityLabel("Switch existing currency wallet")
             }
@@ -145,9 +147,9 @@ struct DashboardView: View {
             HStack {
                 NavigationLink(destination: serviceList(group: "Send")) { quick("Send", "arrow.up.right") }
                 Spacer()
-                Button { open("invoice") } label: { quick("Receive", "arrow.down.left") }
+                NavigationLink(destination: ReceiveView()) { quick("Receive", "arrow.down.left") }
                 Spacer()
-                Button { open("fund") } label: { quick("Top up", "plus") }
+                NavigationLink(destination: FundWalletView()) { quick("Top up", "plus") }
                 Spacer()
                 NavigationLink(destination: serviceList(group: nil)) { quick("More", "ellipsis") }
             }
@@ -194,16 +196,11 @@ struct DashboardView: View {
             ForEach(Array(Set(services.filter { group == nil || $0.group == group }.map { $0.group })).sorted(), id: \.self) { category in
                 Section(header: Text(category)) {
                     ForEach(services.filter { $0.group == category }) { service in
-                        if service.id == "airtime" { NavigationLink(service.title, destination: AirtimeView()) }
-                        else if service.id == "data" { NavigationLink(service.title, destination: DataView()) }
-                        else if service.id == "electric" || service.id == "cable" { NavigationLink(service.title, destination: BillPaymentView(serviceType: service.id)) }
-                        else if service.id == "kyc" { NavigationLink(service.title, destination: KYCView()) }
-                        else if service.id == "cards" { NavigationLink(service.title, destination: VirtualCardView()) }
-                        else if service.id == "international" { NavigationLink(service.title, destination: IntlTransferView()) }
-                        else if service.id == "tuition" { NavigationLink(service.title, destination: TuitionView()) }
-                        else if service.id == "esim" { NavigationLink(service.title, destination: EsimView()) }
-                        else if service.id == "pos" { NavigationLink(service.title, destination: PosRequestView()) }
-                        else { Button(service.title) { portal = service } }
+                        if let dest = nativeView(for: service.id) {
+                            NavigationLink(service.title, destination: dest)
+                        } else {
+                            Button(service.title) { portal = service }
+                        }
                     }
                 }
             }
@@ -213,11 +210,11 @@ struct DashboardView: View {
         List {
             Section(header: Text("Your account")) {
                 NavigationLink("Identity verification", destination: KYCView())
-                Button("Referral growth") { open("referral") }
-                Button("Rewards and coins") { open("coins") }
-                Button("Points history") { open("points") }
-                Button("Update PIN and security") { open("pin") }
-                Button("Account settings and support chat") { open("settings") }
+                NavigationLink("Referral growth", destination: ReferralView())
+                NavigationLink("Rewards and coins", destination: CoinsView())
+                NavigationLink("Points history", destination: PointsHistoryView())
+                NavigationLink("Update PIN and security", destination: PinSetupView(onComplete: { reload() }, onLogout: { session.logout() }))
+                NavigationLink("Account settings and support chat", destination: AccountSettingsView())
                 NavigationLink("AI assistant", destination: AIAssistantView())
             }
             Section(header: Text("Device security")) {
@@ -225,6 +222,40 @@ struct DashboardView: View {
             }
             Button("Sign out", role: .destructive) { session.logout() }
         }.navigationTitle("Account")
+    }
+    private func nativeView(for slug: String) -> AnyView? {
+        switch slug {
+        case "airtime": return AnyView(AirtimeView())
+        case "data": return AnyView(DataView())
+        case "electric", "cable": return AnyView(BillPaymentView(serviceType: slug))
+        case "exam": return AnyView(ExamView())
+        case "betting": return AnyView(BettingView())
+        case "sms": return AnyView(BulkSmsView())
+        case "print": return AnyView(PrintHubView())
+        case "nin": return AnyView(NINCardView())
+        case "bvn": return AnyView(BVNVerifyView())
+        case "crypto": return AnyView(CryptoView())
+        case "cards": return AnyView(VirtualCardView())
+        case "giftcards": return AnyView(GiftCardView())
+        case "international": return AnyView(IntlTransferView())
+        case "tuition": return AnyView(TuitionView())
+        case "esim": return AnyView(EsimView())
+        case "pos": return AnyView(PosRequestView())
+        case "kyc": return AnyView(KYCView())
+        case "pin": return AnyView(PinSetupView(onComplete: { reload() }, onLogout: { session.logout() }))
+        case "history": return AnyView(TransactionHistoryView())
+        case "fund", "accounts": return AnyView(FundWalletView(initialTab: 0))
+        case "local": return AnyView(WithdrawView())
+        case "share": return AnyView(ShareFundView())
+        case "coins": return AnyView(CoinsView())
+        case "points": return AnyView(PointsHistoryView())
+        case "referral": return AnyView(ReferralView())
+        case "fx": return AnyView(LiveRatesView())
+        case "invoice": return AnyView(ReceiveView())
+        case "settings": return AnyView(AccountSettingsView())
+        case "assistant": return AnyView(AIAssistantView())
+        default: return nil
+        }
     }
     private func open(_ slug: String) {
         guard let item = services.first(where: { $0.id == slug }) else { error = "This service is not available on your platform yet."; return }

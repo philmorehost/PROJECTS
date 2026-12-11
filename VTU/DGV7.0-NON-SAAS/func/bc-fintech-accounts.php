@@ -367,6 +367,231 @@ if (!function_exists('bc_fintech_kyb_pending')) {
     }
 }
 
+if (!function_exists('bc_fintech_kyb_save_inline_kyc')) {
+    /**
+     * Save personal KYC evidence submitted alongside a Business KYB application when the user has
+     * not completed personal KYC yet. Moves the account into kyc_status=1 (awaiting review) or 2
+     * (if provider BVN/NIN auto-verified everything) so admin KYB approval is never deadlocked.
+     *
+     * @return array{ok:bool,message?:string,kyc_status:int,changed:bool}
+     */
+    function bc_fintech_kyb_save_inline_kyc($connection_server, $user, $vendor_id, array $post, array $files) {
+        if (!($connection_server instanceof mysqli) || !is_array($user)) {
+            return ['ok' => false, 'message' => 'Account verification is temporarily unavailable.', 'kyc_status' => 0, 'changed' => false];
+        }
+        $user_id = (int)($user['id'] ?? 0);
+        $vendor_id = (int)$vendor_id;
+        if ($user_id <= 0 || $vendor_id <= 0) {
+            return ['ok' => false, 'message' => 'Invalid account.', 'kyc_status' => 0, 'changed' => false];
+        }
+        if (function_exists('bc_kyc_approval_current') && bc_kyc_approval_current($user)) {
+            return ['ok' => true, 'kyc_status' => 2, 'changed' => false];
+        }
+        $current_kyc = (int)($user['kyc_status'] ?? 0);
+        if ($current_kyc === 1) {
+            return ['ok' => true, 'kyc_status' => 1, 'changed' => false];
+        }
+
+        $enabled_checks = function_exists('bc_kyc_enabled_checks') ? bc_kyc_enabled_checks($connection_server, $vendor_id) : [];
+        $still_needed = ($enabled_checks && function_exists('bc_kyc_checks_pending'))
+            ? bc_kyc_checks_pending($user, $enabled_checks)
+            : [];
+        $baseline_govt_id = empty($enabled_checks) && empty($user['govt_id_card']) && empty($user['kyc_api_verified']);
+        if ($baseline_govt_id) {
+            $still_needed = ['govt_id'];
+        }
+
+        $kyc_label = function ($k) {
+            return function_exists('bc_kyc_check_label') ? bc_kyc_check_label($k) : ucwords(str_replace('_', ' ', (string)$k));
+        };
+
+        $upload_dir = rtrim((string)($_SERVER['DOCUMENT_ROOT'] ?? ''), '/') . '/uploads/kyc/';
+        if ($upload_dir === '/uploads/kyc/') {
+            $upload_dir = dirname(__DIR__) . '/uploads/kyc/';
+        }
+        if (!is_dir($upload_dir)) @mkdir($upload_dir, 0755, true);
+        $htaccess_file = $upload_dir . '.htaccess';
+        if (is_dir($upload_dir) && !file_exists($htaccess_file)) {
+            @file_put_contents($htaccess_file, "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\n");
+        }
+
+        $updates = [];
+        $uploaded = [];
+        $upload_errors = [];
+        $av_scan_reports = [];
+        $selfie_filename = '';
+
+        // 1. Optional/enabled BVN and/or NIN supplied inline
+        $inline_id_inputs = [];
+        $bvn_raw = preg_replace('/[^0-9]/', '', (string)($post['kyc_bvn'] ?? ''));
+        $nin_raw = preg_replace('/[^0-9]/', '', (string)($post['kyc_nin'] ?? ''));
+        if ($bvn_raw !== '') $inline_id_inputs['bvn'] = $bvn_raw;
+        if ($nin_raw !== '') $inline_id_inputs['nin'] = $nin_raw;
+        $legacy_id_raw = preg_replace('/[^0-9]/', '', (string)($post['kyc_id_number'] ?? ''));
+        $legacy_id_type = (($post['kyc_id_num_type'] ?? 'bvn') === 'nin') ? 'nin' : 'bvn';
+        if ($legacy_id_raw !== '' && !isset($inline_id_inputs[$legacy_id_type])) {
+            $inline_id_inputs[$legacy_id_type] = $legacy_id_raw;
+        }
+        foreach ($inline_id_inputs as $id_num_type => $id_num_raw) {
+            if (strlen($id_num_raw) < 10) {
+                return ['ok' => false, 'message' => 'Enter a valid 11-digit ' . strtoupper($id_num_type) . ' for personal KYC.', 'kyc_status' => $current_kyc, 'changed' => false];
+            }
+            $id_esc = mysqli_real_escape_string($connection_server, $id_num_raw);
+            if (function_exists('verifyBvnNin') && function_exists('bc_kyc_provider_verify')) {
+                $verification = verifyBvnNin(
+                    $id_num_raw,
+                    $id_num_type,
+                    '',
+                    '',
+                    (string)($user['firstname'] ?? ''),
+                    (string)($user['lastname'] ?? ''),
+                    $vendor_id
+                );
+                $outcome = bc_kyc_provider_verify($connection_server, $vendor_id, $user_id, $id_num_type, $id_num_raw, $verification, 'KYC-' . strtoupper($id_num_type) . '-' . $user_id);
+                if (($outcome['status'] ?? '') !== 'verified') {
+                    mysqli_query($connection_server, "UPDATE sas_users SET $id_num_type='$id_esc', kyc_api_verified='0', kyc_provider=NULL, kyc_provider_ref=NULL, kyc_api_verified_at=NULL WHERE id='$user_id' AND vendor_id='$vendor_id'");
+                }
+            } else {
+                mysqli_query($connection_server, "UPDATE sas_users SET $id_num_type='$id_esc', kyc_api_verified='0' WHERE id='$user_id' AND vendor_id='$vendor_id'");
+            }
+        }
+
+        // 2. Manual personal KYC documents (govt_id, selfie, proof_of_address, liveliness_video)
+        $kinds = [
+            'govt_id'          => ['govt_id_card',     ['jpg', 'jpeg', 'png', 'webp', 'pdf'], 8,   'Government ID'],
+            'selfie'           => ['kyc_face_image',   ['jpg', 'jpeg'],                       0.5, 'Live photo'],
+            'proof_of_address' => ['proof_of_address', ['jpg', 'jpeg', 'png', 'webp', 'pdf'], 8,   'Proof of address'],
+            'liveliness_video' => ['liveliness_video', ['mp4', 'webm'],                       3,   'Liveliness video'],
+        ];
+        foreach ($kinds as $input_name => $spec) {
+            list($db_col, $exts, $max_mb, $label) = $spec;
+            if (empty($files[$input_name]['name'])) continue;
+            $err = $files[$input_name]['error'] ?? UPLOAD_ERR_NO_FILE;
+            if ($err !== UPLOAD_ERR_OK) {
+                if ($err === UPLOAD_ERR_INI_SIZE || $err === UPLOAD_ERR_FORM_SIZE) {
+                    $upload_errors[] = "$label exceeds the server upload limit (" . ini_get('upload_max_filesize') . ').';
+                } else {
+                    $upload_errors[] = "$label failed to upload (code $err).";
+                }
+                continue;
+            }
+            $tmp = (string)($files[$input_name]['tmp_name'] ?? '');
+            if (!is_uploaded_file($tmp)) {
+                $upload_errors[] = "$label upload could not be verified.";
+                continue;
+            }
+            if (($input_name === 'selfie' || $input_name === 'liveliness_video') && function_exists('bc_live_media_prepare')) {
+                if (!bc_live_media_prepare($tmp, $input_name)) {
+                    $detail = ($input_name === 'liveliness_video' && function_exists('bc_live_media_last_error')) ? (' ' . bc_live_media_last_error()) : '';
+                    $upload_errors[] = "$label could not be validated.$detail";
+                    continue;
+                }
+            }
+            if (filesize($tmp) > $max_mb * 1024 * 1024) {
+                $upload_errors[] = "$label exceeds the {$max_mb} MB size limit.";
+                continue;
+            }
+            $ext = strtolower(pathinfo((string)$files[$input_name]['name'], PATHINFO_EXTENSION));
+            if (!in_array($ext, $exts, true)) {
+                $upload_errors[] = "$label has an unsupported file type (.$ext).";
+                continue;
+            }
+            if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) && @getimagesize($tmp) === false) {
+                $upload_errors[] = "$label is not a valid image file.";
+                continue;
+            }
+            if (function_exists('bc_kyc_av_scan_upload')) {
+                $av_scan = bc_kyc_av_scan_upload($tmp, (string)$files[$input_name]['name'], $ext, [
+                    'connection' => $connection_server,
+                    'vendor_id'  => $vendor_id,
+                    'user_id'    => $user_id,
+                    'doc_kind'   => $input_name,
+                ]);
+                if (empty($av_scan['allowed'])) {
+                    $upload_errors[] = "$label blocked by security scanner: " . (string)($av_scan['reason'] ?? 'Invalid or blank file.');
+                    continue;
+                }
+                $av_scan_reports[$input_name] = [
+                    'scan_mode'      => $av_scan['scan_mode'] ?? 'standard_antivirus',
+                    'security_score' => (int)($av_scan['security_score'] ?? 95),
+                    'reason'         => (string)($av_scan['reason'] ?? 'Clean'),
+                ];
+            }
+            $filename = 'kyc_' . $user_id . '_' . $input_name . '_' . bin2hex(random_bytes(6)) . '.' . $ext;
+            if (move_uploaded_file($tmp, $upload_dir . $filename)) {
+                $fn_esc = mysqli_real_escape_string($connection_server, $filename);
+                $updates[] = "$db_col = '$fn_esc'";
+                $uploaded[] = $input_name;
+                if ($input_name === 'selfie') $selfie_filename = $filename;
+            } else {
+                $upload_errors[] = "$label could not be saved on the server.";
+            }
+        }
+
+        if (!empty($updates)) {
+            $updates[] = "kyc_status=0";
+            $doc_type = (string)($post['doc_type'] ?? '');
+            if (in_array($doc_type, ['BVN', 'NIN', 'Passport', "Driver's Licence", "Voter's Card", 'National ID'], true)) {
+                $updates[] = "kyc_id_type = '" . mysqli_real_escape_string($connection_server, $doc_type) . "'";
+            }
+            if (in_array('govt_id', $uploaded, true))          $updates[] = "kyc_id_ok = 1";
+            if (in_array('selfie', $uploaded, true))           $updates[] = "kyc_picture_ok = 1";
+            if (in_array('liveliness_video', $uploaded, true)) $updates[] = "kyc_video_ok = 1";
+            if (in_array('proof_of_address', $uploaded, true)) $updates[] = "kyc_address_ok = 1";
+            if ($selfie_filename !== '') {
+                $updates[] = "liveliness_picture = '" . mysqli_real_escape_string($connection_server, $selfie_filename) . "'";
+            }
+            $updates[] = "kyc_reject_reason = NULL";
+            mysqli_query($connection_server, "UPDATE sas_users SET " . implode(", ", $updates) . " WHERE id='$user_id' AND vendor_id='$vendor_id'");
+        }
+
+        if (!empty($upload_errors)) {
+            return ['ok' => false, 'message' => implode(' ', $upload_errors), 'kyc_status' => $current_kyc, 'changed' => !empty($updates)];
+        }
+
+        $q_after = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE id='$user_id' AND vendor_id='$vendor_id' LIMIT 1");
+        $after = $q_after ? (mysqli_fetch_assoc($q_after) ?: $user) : $user;
+        $remaining = ($enabled_checks && function_exists('bc_kyc_checks_pending'))
+            ? bc_kyc_checks_pending($after, $enabled_checks)
+            : ((empty($after['govt_id_card']) && empty($after['kyc_api_verified'])) ? ['govt_id'] : []);
+
+        if (!empty($remaining)) {
+            $missing_names = array_map($kyc_label, $remaining);
+            return [
+                'ok'         => false,
+                'message'    => 'Complete your personal KYC alongside your Business details so an admin can approve your upgrade. Still needed: ' . implode(', ', $missing_names) . '.',
+                'kyc_status' => (int)($after['kyc_status'] ?? 0),
+                'changed'    => !empty($updates) || !empty($inline_id_inputs),
+            ];
+        }
+
+        $after_status = (int)($after['kyc_status'] ?? 0);
+        if ($after_status !== 2) {
+            mysqli_query($connection_server, "UPDATE sas_users SET kyc_status=1, kyc_submitted_at=NOW(), kyc_reject_reason=NULL WHERE id='$user_id' AND vendor_id='$vendor_id'");
+            $after['kyc_status'] = 1;
+            $after_status = 1;
+
+            if (function_exists('bc_kyc_is_ai_enabled') && function_exists('bc_kyc_ai_analyze_all') && function_exists('bc_kyc_ai_store_result')) {
+                $ai_gate = bc_kyc_is_ai_enabled($connection_server, $vendor_id);
+                if (!empty($ai_gate['enabled'])) {
+                    $analysis = bc_kyc_ai_analyze_all($after, $enabled_checks);
+                    $analysis['username'] = $after['username'] ?? '';
+                    if (!empty($av_scan_reports)) $analysis['decision']['av_scans'] = $av_scan_reports;
+                    bc_kyc_ai_store_result($connection_server, $user_id, $vendor_id, $analysis, false);
+                }
+            }
+            if (function_exists('bc_compliance_notify_event')) {
+                bc_compliance_notify_event($connection_server, 'user_kyc_submitted', [
+                    'vendor_id' => $vendor_id,
+                    'user'      => $after,
+                ]);
+            }
+        }
+
+        return ['ok' => true, 'kyc_status' => $after_status, 'changed' => true];
+    }
+}
+
 /**
  * DGV7 phase 2 — marketing presentation helpers.
  *

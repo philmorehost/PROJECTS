@@ -297,6 +297,11 @@ chk(strpos($html, 'linear-gradient(135deg, var(--brand)') !== false, 'visual pas
 chk(strpos($app_src, '.pk-app__wrap [hidden] { display: none !important; }') !== false, 'hidden attribute CSS override protection is present');
 chk(file_get_contents($root . '/DGV7.0-NON-SAAS/func/bc-plate-app.php') === $app_src, 'SAAS and NON-SAAS bc-plate-app.php match');
 
+$pricing_saas = file_get_contents($root . '/DGV7.0-SAAS/web/Pricing.php');
+chk(strpos($pricing_saas, 'data-bs-toggle="collapse"') !== false, 'Pricing.php uses shell collapse toggles');
+chk(strpos($pricing_saas, "querySelectorAll('.accordion-button')") === false, 'Pricing.php does not double-wire accordion buttons against bc-plate-app');
+chk(strpos($pricing_saas, 'aria-controls="airtimeCollapse"') !== false && strpos($pricing_saas, 'aria-controls="utilityCollapse"') !== false, 'Pricing.php accordion buttons carry aria-controls');
+
 // ---------------------------------------------------------------- legacy widgets
 // The retired bc-header/bc-footer injected the AI assistant, the referral modal and
 // the support chat widget; bc_app_widgets() must keep all three alive.

@@ -20,7 +20,7 @@ $manual_checks = array_values(array_intersect($enabled_checks, ['govt_id', 'live
 // This user's own KYC row, read fresh: the session copy is not guaranteed to carry the KYC columns.
 $kyc_self = [];
 $q_self = mysqli_query($connection_server, "SELECT kyc_status, kyc_reject_reason, kyc_submitted_at, kyc_reviewed_at,
-        govt_id_card, kyc_face_image, proof_of_address, liveliness_video, liveliness_picture, kyc_id_type
+        govt_id_card, kyc_face_image, proof_of_address, liveliness_video, liveliness_picture, kyc_id_type, kyb_status
     FROM sas_users WHERE id='" . (int)$get_logged_user_details['id'] . "' LIMIT 1");
 if (!$q_self) {
     // Safe fallback if the timeline columns are not migrated on this database yet.
@@ -30,7 +30,14 @@ if (!$q_self) {
 }
 if ($q_self) $kyc_self = mysqli_fetch_assoc($q_self) ?: [];
 $kyc_status = (int)($kyc_self['kyc_status'] ?? $get_logged_user_details['kyc_status']);
-$kyc_still_needed = $enabled_checks ? bc_kyc_checks_pending($kyc_self, $enabled_checks) : [];
+$kyb_status_self = (int)($kyc_self['kyb_status'] ?? $get_logged_user_details['kyb_status'] ?? 0);
+$kyc_from_business_upgrade = ($kyb_status_self === 1) || (($_GET['next'] ?? '') === 'BusinessUpgrade.php');
+if ($kyc_from_business_upgrade && empty($enabled_checks) && empty($kyc_self['govt_id_card'])) {
+    $manual_checks = ['govt_id'];
+}
+$kyc_still_needed = $enabled_checks
+    ? bc_kyc_checks_pending($kyc_self, $enabled_checks)
+    : (($kyc_from_business_upgrade && empty($kyc_self['govt_id_card']) && (int)$kyc_status !== 2) ? ['govt_id'] : []);
 
 if (isset($_GET['poll']) && $_GET['poll'] === '1') {
     header('Content-Type: application/json; charset=utf-8');
@@ -507,6 +514,20 @@ bc_app_head("Identity Verification (KYC) | " . ($get_all_site_details["site_titl
         <?php endif; ?>
 
         <div class="row g-4">
+            <?php if (!empty($kyc_from_business_upgrade) && $kyc_status !== 2): ?>
+            <div class="col-12">
+                <div class="alert <?php echo $kyc_status === 1 ? 'alert-info' : 'alert-warning'; ?> rounded-4 shadow-sm mb-0 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <div class="small">
+                        <?php if ($kyc_status === 1): ?>
+                            <strong>Personal KYC submitted:</strong> An administrator will review your personal KYC first, then approve your Business upgrade.
+                        <?php else: ?>
+                            <strong>Business Upgrade requires Personal KYC:</strong> Complete your personal verification below so an administrator can approve your Business upgrade.
+                        <?php endif; ?>
+                    </div>
+                    <a href="BusinessUpgrade.php" class="btn btn-sm btn-outline-dark rounded-pill fw-bold px-3">View Business Upgrade &rarr;</a>
+                </div>
+            </div>
+            <?php endif; ?>
             <div class="col-lg-4">
                 <div class="card kyc-card p-4 text-center">
                     <div class="mb-3">
