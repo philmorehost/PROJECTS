@@ -243,6 +243,7 @@ $h = $web_http_host . '/bc-admin/';
     </div>
     <div class="col-md-4 ps-md-2">
       <?php adm_card('currency-dollar','#dc3545','Virtual Card Manager','Configure virtual card products and provider integration.',$h.'VirtualCard.php'); ?>
+      <?php adm_card('sim','#0f766e','Travel eSIM API','Configure 1GLOBAL & Platnova eSIM credentials, routing, and orders.',$h.'ESIM.php'); ?>
     </div>
   </div>
 </div>

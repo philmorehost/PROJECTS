@@ -149,6 +149,7 @@ bc_app_topbar(array("title" => "PAY TUITION WORLDWIDE", "crumb" => "Home / Tuiti
 </style>
 
 <section class="section dashboard">
+    <?php include(__DIR__ . "/../func/bc-dashboard-accounts.php"); ?>
     <!-- Hero -->
     <div class="ft-hero mb-4">
         <div class="row align-items-center g-4">

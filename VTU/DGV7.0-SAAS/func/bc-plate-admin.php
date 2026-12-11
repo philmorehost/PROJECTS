@@ -243,7 +243,7 @@ if (!function_exists('bc_adm_item_icon')) {
             'DirectData.php' => 'hdd-network', 'Cable.php' => 'tv', 'Electric.php' => 'plug', 'Exam.php' => 'pencil-square',
             'Betting.php' => 'trophy', 'BulkSMS.php' => 'chat-square-text', 'DataBundleCard.php' => 'printer',
             'NINCard.php' => 'person-vcard', 'BVNVerification.php' => 'shield-check', 'GiftCard.php' => 'gift',
-            'VirtualCard.php' => 'credit-card-2-front', 'RenewSubscription.php' => 'arrow-clockwise', 'SubscriptionHistory.php' => 'clock-history',
+            'VirtualCard.php' => 'credit-card-2-front', 'ESIM.php' => 'sim', 'RenewSubscription.php' => 'arrow-clockwise', 'SubscriptionHistory.php' => 'clock-history',
             'BlogPosts.php' => 'journal-text', 'BlogCategories.php' => 'tags', 'BlogPostEdit.php' => 'pencil-square',
             'VendorReg.php' => 'person-plus', 'Vendors.php' => 'people', 'VendorRegistrations.php' => 'hourglass-split',
             'UnblockRequests.php' => 'unlock', 'DomainSettings.php' => 'globe', 'DomainChangeRequests.php' => 'arrow-repeat',
@@ -441,7 +441,7 @@ if (!function_exists('bc_adm_menu')) {
             )),
             array('label' => 'Service Operations', 'items' => array(
                 array('label' => 'API Manager', 'icon' => 'menu-button-wide',
-                      'match' => array('MarketPlace.php','ProductSetUp.php','IdentityAPI.php','Airtime.php','SharedData.php','SmeData.php','CorporateData.php','DirectData.php','Cable.php','Electric.php','Exam.php','Betting.php','BulkSMS.php','DataBundleCard.php','NINCard.php','BVNVerification.php','GiftCard.php','VirtualCard.php'),
+                      'match' => array('MarketPlace.php','ProductSetUp.php','IdentityAPI.php','Airtime.php','SharedData.php','SmeData.php','CorporateData.php','DirectData.php','Cable.php','Electric.php','Exam.php','Betting.php','BulkSMS.php','DataBundleCard.php','NINCard.php','BVNVerification.php','GiftCard.php','VirtualCard.php','ESIM.php'),
                       'children' => array(
                     array('label' => 'MarketPlace',              'href' => 'MarketPlace.php',      'match' => array('MarketPlace.php')),
                     array('label' => 'Product SetUp',            'href' => 'ProductSetUp.php',     'match' => array('ProductSetUp.php')),
@@ -466,6 +466,7 @@ if (!function_exists('bc_adm_menu')) {
                     array('label' => 'BVN Verify Requests',      'href' => 'BVNVerification.php',  'match' => array('BVNVerification.php')),
                     array('label' => 'Gift Card',                'href' => 'GiftCard.php',         'match' => array('GiftCard.php')),
                     array('label' => 'Virtual Card',             'href' => 'VirtualCard.php',      'match' => array('VirtualCard.php')),
+                    array('label' => 'Travel eSIM API',          'href' => 'ESIM.php',             'match' => array('ESIM.php')),
                 )),
                 array('label' => 'Subscription Manager', 'icon' => 'gem',
                       'match' => array('RenewSubscription.php','SubscriptionHistory.php','VendorPortal.php'), 'children' => $bc_menu_is_saas ? array(
@@ -2918,6 +2919,19 @@ if (!function_exists('bc_adm_api_directory')) {
                 'linked_pages'  => array(
                     array('label' => 'Crypto Hub (/web/CryptoHub.php)', 'path' => '../web/CryptoHub.php'),
                     array('label' => 'Crypto Policies (CryptoPolicies.php)', 'path' => 'CryptoPolicies.php'),
+                ),
+            ),
+            'esim' => array(
+                'api_name'      => 'Travel eSIM API (1GLOBAL Connect & Platnova)',
+                'category'      => 'Fintech & Global',
+                'service'       => 'Travel eSIM Data Plans & QR Provisioning (190+ Countries)',
+                'purpose'       => 'Configures 1GLOBAL Connect OAuth access tokens, Platnova X-API-Key live eSIM plan fetching, service visibility, and request routing.',
+                'admin_page'    => 'ESIM.php',
+                'admin_section' => 'Travel eSIM API Manager',
+                'linked_pages'  => array(
+                    array('label' => 'Travel eSIM (/web/ESIM.php)', 'path' => '../web/ESIM.php'),
+                    array('label' => 'Service Control (ServiceControl.php)', 'path' => 'ServiceControl.php'),
+                    array('label' => 'Fintech API Access (PaymentGateway.php)', 'path' => 'PaymentGateway.php'),
                 ),
             ),
         );
