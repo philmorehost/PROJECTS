@@ -37,6 +37,9 @@ foreach ($stmt->fetchAll() as $row) {
     $polled++;
 }
 
+// 1a. Process incomplete transactions (10-min recurring alerts) and expire pending transactions past 30-min window
+$sweepStats = GatewayController::processIncompleteAndExpiredInvoices($pdo);
+
 // 1b. Reconcile bounded provider work, then flush the signed merchant outbox.
 $providerPolled = ProviderPayments::pollDue(15);
 $outbox = MerchantOutbox::flush(20);
@@ -45,18 +48,20 @@ $outbox = MerchantOutbox::flush(20);
 $clr = $pdo->prepare("UPDATE ip_firewall SET rule_type = 'tracker', expires_at = NULL, updated_at = ? WHERE rule_type = 'block' AND expires_at IS NOT NULL AND expires_at < ?");
 $clr->execute([bp_now(), bp_now()]);
 
-// 3. Process queued email notifications
-$mailed = NotificationService::processQueue(30);
+// 3. Process queued email notifications (including incomplete transaction reminders)
+$mailed = NotificationService::processQueue(50);
 
 // 4. Run automated antimalware background inspection if due based on admin frequency setting
 $amScan = \App\Services\AntimalwareService::runScheduledScanDue();
 $amInfo = $amScan !== null ? sprintf(', antimalware scan #%d ran (%d files inspected, %d quarantined)', $amScan['scan_id'], $amScan['files_scanned'], $amScan['quarantined_files']) : '';
 
 echo sprintf(
-    "[BlockPayne %s] Polled %d direct invoice(s), %d provider attempt(s), delivered %d merchant notification(s) (%d pending retry), dispatched %d email(s)%s.\n",
+    "[BlockPayne %s] Polled %d direct invoice(s), %d provider attempt(s), %d expired, %d reminded, delivered %d merchant notification(s) (%d pending retry), dispatched %d email(s)%s.\n",
     bp_now(),
     $polled,
     $providerPolled,
+    $sweepStats['expired'],
+    $sweepStats['reminded'],
     $outbox['delivered'],
     $outbox['failed'],
     $mailed,

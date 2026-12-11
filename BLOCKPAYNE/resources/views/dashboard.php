@@ -397,7 +397,10 @@ ob_start();
 
       <div class="bp-card">
         <div class="bp-row-between bp-mb-2">
-          <h2 style="margin:0;font-size:16px;">Recent Invoices</h2>
+          <div>
+            <h2 style="margin:0;font-size:16px;">Recent Invoices</h2>
+            <div class="bp-subtle" style="font-size:11.5px;margin-top:2px;">30-minute rate lock window &bull; Unpaid invoices expire automatically</div>
+          </div>
           <button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-spa-tab="invoices">View All</button>
         </div>
         <div class="bp-table-wrap">
@@ -415,7 +418,10 @@ ob_start();
     <section data-spa-panel="invoices" class="bp-hidden">
       <?= Guide::render('invoices') ?>
       <div class="bp-row-between bp-mb-4">
-        <h1 style="margin:0;font-size:21px;">Invoices</h1>
+        <div>
+          <h1 style="margin:0;font-size:21px;">Invoices</h1>
+          <div class="bp-subtle" style="font-size:12px;margin-top:2px;">Pending transactions automatically expire after 30 minutes &bull; Recurring reminder alerts sent every 10 minutes</div>
+        </div>
         <button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-open-modal="bp-modal-new-invoice">
           <?= Icons::svg('plus', 15) ?><span>New Invoice</span>
         </button>
@@ -2618,6 +2624,11 @@ print(res["checkout_url"])</code></pre>
           <label class="bp-label">Title / Item</label>
           <input type="text" name="title" class="bp-input" placeholder="Order Payment">
         </div>
+      </div>
+
+      <div class="bp-subtle" style="font-size:11.5px;margin-bottom:14px;color:#94a3b8;display:flex;align-items:center;gap:6px;">
+        <?= Icons::svg('clock', 14) ?>
+        <span>Invoices include a guaranteed 30-minute rate lock and automatically expire after 30 minutes if unpaid.</span>
       </div>
 
       <button type="submit" class="bp-btn bp-btn-primary bp-btn-block">

@@ -1162,12 +1162,21 @@
     }
 
     if (timerEl && remaining > 0) {
-      setInterval(function () {
-        if (currentStatus === 'confirmed' || remaining <= 0) return;
+      const timerInterval = setInterval(function () {
+        if (currentStatus === 'confirmed' || currentStatus === 'expired') {
+          clearInterval(timerInterval);
+          return;
+        }
         remaining = Math.max(0, remaining - 1);
         const m = String(Math.floor(remaining / 60)).padStart(2, '0');
         const s = String(remaining % 60).padStart(2, '0');
         timerEl.textContent = m + ':' + s;
+        if (remaining <= 0 && currentStatus === 'pending') {
+          clearInterval(timerInterval);
+          timerEl.textContent = 'Expired';
+          timerEl.style.color = '#ef4444';
+          pollChainOnce(false);
+        }
       }, 1000);
     }
 
@@ -1212,7 +1221,7 @@
           banner.textContent = 'Confirmed (' + (inv.confirmations || 1) + ' conf)';
         } else if (currentStatus === 'expired') {
           banner.className = 'bp-badge bp-badge-danger';
-          banner.textContent = 'Invoice Expired';
+          banner.textContent = 'Transaction Expired (30-Min Window Elapsed)';
         }
       }
 
@@ -1232,11 +1241,44 @@
         } else if (currentStatus === 'detected') {
           lockStatusEl.textContent = 'Payment Detected & Rate Locked';
           lockStatusEl.style.color = '#38bdf8';
+        } else if (currentStatus === 'expired') {
+          lockStatusEl.textContent = 'Rate Lock Expired';
+          lockStatusEl.style.color = '#ef4444';
         }
       }
 
       if (prev !== currentStatus) {
         if (currentStatus === 'detected') toast('Incoming transaction detected in mempool!');
+        if (currentStatus === 'expired') {
+          toast('Transaction window expired (30 mins).', 'error');
+          const windowAlert = document.getElementById('bp-checkout-window-alert');
+          if (windowAlert) {
+            windowAlert.classList.remove('bp-hidden');
+            windowAlert.style.background = 'rgba(239,68,68,0.1)';
+            windowAlert.style.borderColor = 'rgba(239,68,68,0.3)';
+            windowAlert.style.color = '#fca5a5';
+            windowAlert.innerHTML = '<span style="color:#ef4444;flex-shrink:0;">&times;</span><div><strong style="color:#f87171;">Window Expired:</strong> This 30-minute transaction has expired. Please initiate a new transaction or contact the merchant if funds were already dispatched.</div>';
+          }
+          if (timerEl) {
+            timerEl.textContent = 'Expired';
+            timerEl.style.color = '#ef4444';
+          }
+          const payBox = document.getElementById('bp-checkout-pay-box');
+          if (payBox) {
+            payBox.style.opacity = '0.6';
+          }
+          if (window.parent && window.parent !== window) {
+            try {
+              window.parent.postMessage({
+                type: 'blockpayne:expired',
+                event: 'invoice.expired',
+                invoice_id: inv.invoice_id || cfg.invoice_id,
+                status: 'expired',
+                invoice: inv
+              }, '*');
+            } catch (_) {}
+          }
+        }
         if (currentStatus === 'confirmed') {
           toast('Payment confirmed!');
           const qrArea = document.getElementById('bp-checkout-pay-box');
@@ -1558,7 +1600,8 @@
     function statusBadge(st) {
       if (st === 'confirmed' || st === 'active' || st === 'approved') return '<span class="bp-badge bp-badge-success">' + esc(st) + '</span>';
       if (st === 'detected') return '<span class="bp-badge bp-badge-info">detected (0-conf)</span>';
-      if (st === 'pending') return '<span class="bp-badge bp-badge-warn">pending</span>';
+      if (st === 'pending') return '<span class="bp-badge bp-badge-warn" title="Expires in 30 minutes if unpaid">pending</span>';
+      if (st === 'expired') return '<span class="bp-badge bp-badge-danger" title="Expired after 30-minute window">expired</span>';
       return '<span class="bp-badge bp-badge-danger">' + esc(st) + '</span>';
     }
 

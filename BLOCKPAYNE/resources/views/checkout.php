@@ -129,6 +129,11 @@ ob_start();
               <?= Icons::svg('clock', 13) ?>
               <span id="bp-checkout-timer"><?= bp_e($remMin . ':' . $remSec) ?></span>
             </div>
+          <?php elseif ($st === 'expired'): ?>
+            <div class="bp-subtle bp-mono" style="font-size:12px;display:inline-flex;align-items:center;gap:4px;color:#ef4444;">
+              <?= Icons::svg('clock', 13) ?>
+              <span id="bp-checkout-timer">Expired</span>
+            </div>
           <?php endif; ?>
         </div>
       </div>
@@ -136,7 +141,7 @@ ob_start();
       <!-- Status Pill -->
       <div class="bp-row-between bp-mt-2">
         <span id="bp-checkout-status-banner" class="bp-badge <?= $st === 'confirmed' ? 'bp-badge-success' : ($st === 'detected' ? 'bp-badge-info' : ($st === 'expired' ? 'bp-badge-danger' : 'bp-badge-warn')) ?>">
-          <?= $st === 'confirmed' ? 'Payment Confirmed' : ($st === 'detected' ? 'Detected in Mempool (0-Conf)' : ($st === 'expired' ? 'Invoice Expired' : 'Awaiting Blockchain Payment')) ?>
+          <?= $st === 'confirmed' ? 'Payment Confirmed' : ($st === 'detected' ? 'Detected in Mempool (0-Conf)' : ($st === 'expired' ? 'Invoice Expired (30-Min Window Elapsed)' : 'Awaiting Blockchain Payment')) ?>
         </span>
         <span id="bp-checkout-coin-pill" class="bp-badge bp-badge-neutral"><?= bp_e($invoice['currency']) ?></span>
       </div>
@@ -171,6 +176,18 @@ ob_start();
         <div id="bp-step-pending" class="bp-step <?= $st === 'pending' ? 'active' : 'done' ?>">1. Send</div>
         <div id="bp-step-detected" class="bp-step <?= $st === 'detected' ? 'active' : ($st === 'confirmed' ? 'done' : '') ?>">2. Detected</div>
         <div id="bp-step-confirmed" class="bp-step <?= $st === 'confirmed' ? 'done' : '' ?>">3. Confirmed</div>
+      </div>
+
+      <!-- 30-Minute Payment Window Notice -->
+      <div id="bp-checkout-window-alert" class="bp-card-compact bp-mb-3 <?= $st === 'confirmed' ? 'bp-hidden' : '' ?>" style="<?= $st === 'expired' ? 'background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);border-radius:10px;padding:10px 12px;font-size:12px;color:#fca5a5;display:flex;align-items:flex-start;gap:8px;' : 'background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.3);border-radius:10px;padding:10px 12px;font-size:12px;color:#fde68a;display:flex;align-items:flex-start;gap:8px;' ?>">
+        <span style="color:<?= $st === 'expired' ? '#ef4444' : '#f59e0b' ?>;flex-shrink:0;margin-top:1px;"><?= Icons::svg('clock', 15) ?></span>
+        <div>
+          <?php if ($st === 'expired'): ?>
+            <strong style="color:#f87171;">Window Expired:</strong> This 30-minute transaction has expired. Please initiate a new transaction or contact the merchant if funds were already dispatched.
+          <?php else: ?>
+            <strong style="color:#fbbf24;">30-Minute Payment Window:</strong> Please complete your blockchain transfer within 30 minutes. Incomplete transactions expire automatically to protect the guaranteed conversion rate.
+          <?php endif; ?>
+        </div>
       </div>
 
       <!-- Real-Time Conversion Rate & Wallet Credit Settlement Card -->

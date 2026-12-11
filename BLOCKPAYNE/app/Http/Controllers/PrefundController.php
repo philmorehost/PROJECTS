@@ -410,7 +410,7 @@ final class PrefundController
         $manualReview = $reusedAddress || ($callbackTokenHash === null && $uniqueWalletId === null)
             || (in_array($coin, ['ETH', 'USDT-ERC20', 'BCH'], true) && $callbackTokenHash === null);
         $cryptoAmount = $node->fiatToCrypto($usdAmount, 'USD', $coin);
-        $expiresAt = bp_now(3600);
+        $expiresAt = bp_now(1800);
 
         $ins = $pdo->prepare(
             'INSERT INTO invoices (
