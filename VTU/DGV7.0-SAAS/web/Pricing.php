@@ -44,7 +44,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
             <!-- AIRTIME SECTION -->
             <div class="accordion-item shadow-sm">
                 <h2 class="accordion-header">
-                    <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#airtimeCollapse" data-no-lock>
+                    <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#airtimeCollapse" aria-expanded="true" aria-controls="airtimeCollapse" data-no-lock>
                         <i class="bi bi-telephone-fill me-3 text-success"></i> Airtime Top-up Discounts
                     </button>
                 </h2>
@@ -98,7 +98,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
             <!-- DATA PLANS SECTION -->
             <div class="accordion-item shadow-sm">
                 <h2 class="accordion-header">
-                    <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#dataCollapse" data-no-lock>
+                    <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#dataCollapse" aria-expanded="false" aria-controls="dataCollapse" data-no-lock>
                         <i class="bi bi-wifi me-3 text-primary"></i> Mobile Data Bundle Prices
                     </button>
                 </h2>
@@ -162,7 +162,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
             <!-- CABLE TV SECTION -->
             <div class="accordion-item shadow-sm">
                 <h2 class="accordion-header">
-                    <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#cableCollapse" data-no-lock>
+                    <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#cableCollapse" aria-expanded="false" aria-controls="cableCollapse" data-no-lock>
                         <i class="bi bi-tv me-3 text-danger"></i> Cable TV Subscriptions
                     </button>
                 </h2>
@@ -217,7 +217,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
             <!-- UTILITY SECTION -->
             <div class="accordion-item shadow-sm">
                 <h2 class="accordion-header">
-                    <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#utilityCollapse" data-no-lock>
+                    <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#utilityCollapse" aria-expanded="false" aria-controls="utilityCollapse" data-no-lock>
                         <i class="bi bi-lightning-charge-fill me-3 text-warning"></i> Utility Bill Commissions
                     </button>
                 </h2>
@@ -285,42 +285,4 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                 </div>
             </div>
         </div>
-    </div>
-
-    <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            // Ensure accordion works even if other scripts interfere
-            const accordionButtons = document.querySelectorAll('.accordion-button');
-            accordionButtons.forEach(button => {
-                button.addEventListener('click', function(e) {
-                    const target = document.querySelector(this.getAttribute('data-bs-target'));
-                    if (target) {
-                        const isExpanded = this.getAttribute('aria-expanded') === 'true';
-                        // Close others
-                        const parentId = this.closest('.accordion').id;
-                        if (parentId) {
-                            const allOtherButtons = document.querySelectorAll(`#${parentId} .accordion-button:not([data-bs-target="${this.getAttribute('data-bs-target')}"])`);
-                            allOtherButtons.forEach(btn => {
-                                btn.setAttribute('aria-expanded', 'false');
-                                btn.classList.add('collapsed');
-                                const otherTarget = document.querySelector(btn.getAttribute('data-bs-target'));
-                                if (otherTarget) otherTarget.classList.remove('show');
-                            });
-                        }
-
-                        // Toggle this
-                        if (isExpanded) {
-                            this.setAttribute('aria-expanded', 'false');
-                            this.classList.add('collapsed');
-                            target.classList.remove('show');
-                        } else {
-                            this.setAttribute('aria-expanded', 'true');
-                            this.classList.remove('collapsed');
-                            target.classList.add('show');
-                        }
-                    }
-                });
-            });
-        });
-    </script>
 	<?php bc_app_foot(); ?>
