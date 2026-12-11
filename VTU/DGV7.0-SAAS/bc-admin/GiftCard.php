@@ -285,6 +285,32 @@ bc_adm_head("Gift Card API Manager | " . ($get_all_super_admin_site_details["sit
           </div>
       </div>
       <?php endif; ?>
+
+      <?php
+      $gc_gate_on = (getenv('BC_GIFTCARD_WORKER_ENABLED') === '1');
+      $gc_kms_ok = (strlen(trim((string)(getenv('BC_GIFTCARD_KMS_KEY') ?: ''))) >= 32)
+          || (strlen(trim((string)($get_logged_admin_details['print_hub_secret'] ?? ''))) >= 16);
+      $gc_ep_ok = (trim((string)(getenv('BC_GIFTCARD_PROVIDER_ENDPOINT') ?: '')) !== '')
+          && (strlen((string)(getenv('BC_GIFTCARD_PROVIDER_HMAC_SECRET') ?: '')) >= 16);
+      $gc_cron_cmd = 'php ' . (realpath(__DIR__ . '/../cron/process_giftcard_orders.php') ?: (__DIR__ . '/../cron/process_giftcard_orders.php')) . ' --vendor=' . (int)$vid . ' --limit=10';
+      ?>
+      <div class="card border-0 shadow-sm rounded-4 mb-4">
+          <div class="card-body p-3 p-md-4 d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
+              <div>
+                  <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                      <span class="fw-bold small text-uppercase">Gift Card Worker &amp; Safety Gate</span>
+                      <span class="badge <?php echo $gc_gate_on ? 'bg-success' : 'bg-warning text-dark'; ?>"><?php echo $gc_gate_on ? 'Active (BC_GIFTCARD_WORKER_ENABLED=1)' : 'Paused (BC_GIFTCARD_WORKER_ENABLED!=1)'; ?></span>
+                      <span class="badge <?php echo $gc_kms_ok ? 'bg-success bg-opacity-10 text-success' : 'bg-danger bg-opacity-10 text-danger'; ?>">KMS: <?php echo $gc_kms_ok ? 'Ready' : 'Missing BC_GIFTCARD_KMS_KEY'; ?></span>
+                      <span class="badge <?php echo $gc_ep_ok ? 'bg-success bg-opacity-10 text-success' : 'bg-secondary bg-opacity-10 text-secondary'; ?>">Worker Endpoint: <?php echo $gc_ep_ok ? 'Configured' : 'Not Set'; ?></span>
+                  </div>
+                  <p class="small text-muted mb-0">Users see the safety pause banner whenever <code>BC_GIFTCARD_WORKER_ENABLED=1</code> is not set in the server environment. Schedule this cron every 1 minute for order fulfillment:</p>
+              </div>
+              <div class="input-group input-group-sm" style="max-width: 540px;">
+                  <input type="text" class="form-control bg-light font-monospace" value="<?php echo htmlspecialchars($gc_cron_cmd, ENT_QUOTES, 'UTF-8'); ?>" readonly>
+                  <button class="btn btn-outline-secondary" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.value)"><i class="bi bi-clipboard"></i></button>
+              </div>
+          </div>
+      </div>
       
     
 
