@@ -238,8 +238,8 @@ final class InstallController
             return ['ok' => false, 'stage' => 3, 'error' => 'Too many email codes requested. Try again later.'];
         }
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-        if (!NotificationService::sendImmediate($email, 'BlockPayne admin setup code',
-            "Your BlockPayne administrator setup code is {$code}.\nExpires in five minutes.", $from)) {
+        $body = "An administrator setup requires verification.\n\nEnter this verification code on the challenge page to continue:\n{$code}\n\nThis code expires in 5 minutes.\nIf you did not request this code, you can safely ignore this email.";
+        if (!NotificationService::sendImmediate($email, 'Your administrator verification code', $body, $from)) {
             return ['ok' => false, 'stage' => 3, 'error' => 'Email could not be sent. Check cPanel mail settings or choose Google Authenticator instead.'];
         }
         $disk['admin_otp_email'] = strtolower(trim($email));

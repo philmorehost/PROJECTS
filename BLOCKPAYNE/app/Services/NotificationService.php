@@ -96,24 +96,41 @@ final class NotificationService
 
         // Format message content
         $contentHtml = '';
+        $preheaderHtml = '';
         if (preg_match('/<[a-z][\s\S]*>/i', $body)) {
             $contentHtml = $body;
         } else {
             $paragraphs = preg_split('/\n{2,}/', trim($body));
             foreach ($paragraphs as $para) {
-                $escaped = htmlspecialchars($para, ENT_QUOTES, 'UTF-8');
-                // Detect 6-digit OTP code in text and highlight it in a luxury crypto badge
-                if (preg_match('/(code[:\s]+)([0-9]{6})/i', $escaped, $m) || preg_match('/\b([0-9]{6})\b/', $escaped, $m)) {
-                    $code = isset($m[2]) ? $m[2] : $m[0];
-                    $highlightBox = "
-                        <div style=\"margin:24px 0;padding:20px;border-radius:14px;background:rgba(16,185,129,0.06);border:1px solid rgba(16,185,129,0.3);text-align:center;\">
-                            <div style=\"font-size:11px;font-weight:700;color:#10b981;letter-spacing:1px;text-transform:uppercase;margin-bottom:8px;\">Single-Use Verification Code</div>
-                            <div style=\"font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:32px;font-weight:900;letter-spacing:6px;color:#f8fafc;\">{$code}</div>
-                            <div style=\"font-size:12px;color:#64748b;margin-top:6px;\">Valid for 5 minutes. Never disclose this code.</div>
-                        </div>";
-                    $escaped = str_replace($m[0], $highlightBox, $escaped);
+                $trimmed = trim($para);
+                if ($trimmed === '') {
+                    continue;
                 }
-                $contentHtml .= "<p style=\"margin:0 0 16px 0;line-height:1.7;\">" . nl2br($escaped) . "</p>";
+                // Detect 6-digit OTP code in text and highlight it with one-tap copy and Gmail native trigger
+                if (preg_match('/\b([0-9]{6})\b/', $trimmed, $m)) {
+                    $code = $m[1];
+                    $safeCode = htmlspecialchars($code, ENT_QUOTES, 'UTF-8');
+                    $preheaderHtml = "<div style=\"display:none;max-height:0;overflow:hidden;mso-hide:all;opacity:0;color:transparent;font-size:1px;\">Your verification code is {$safeCode} &mdash; expires in 5 minutes. Copy: {$safeCode}</div>\n";
+
+                    $leadText = trim(preg_replace('/(?:\b[0-9]{6}\b)/', '', $trimmed));
+                    $leadText = trim(preg_replace('/[:\s]+$/', ':', $leadText));
+                    if ($leadText !== '' && $leadText !== ':') {
+                        $contentHtml .= "<p style=\"margin:0 0 14px 0;line-height:1.7;color:#cbd5e1;\">" . nl2br(htmlspecialchars($leadText, ENT_QUOTES, 'UTF-8')) . "</p>";
+                    }
+
+                    $highlightBox = "
+                        <div style=\"margin:24px 0;text-align:center;\">
+                            <div style=\"display:inline-block;background:#090d16;border:2px dashed rgba(16,185,129,0.45);border-radius:18px;padding:22px 32px 18px;min-width:260px;\">
+                                <div style=\"font-size:11px;font-weight:700;color:#10b981;letter-spacing:1.5px;text-transform:uppercase;margin-bottom:10px;\">Code Requested</div>
+                                <div style=\"font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:38px;font-weight:800;letter-spacing:12px;color:#f8fafc;line-height:1;user-select:all;-webkit-user-select:all;-moz-user-select:all;-ms-user-select:all;cursor:text;padding:4px 0;\" title=\"Tap to copy code\">{$safeCode}</div>
+                                <div style=\"margin-top:12px;font-size:11px;font-weight:700;letter-spacing:1.2px;color:#34d399;text-transform:uppercase;\">&#9995; Tap &amp; hold to copy &bull; Expires in 5 min</div>
+                            </div>
+                            <div style=\"margin-top:12px;font-size:11.5px;color:#94a3b8;\">Gmail on Android/iOS will also show &ldquo;Copy code&rdquo; above this email for one-tap copy.</div>
+                        </div>";
+                    $contentHtml .= $highlightBox;
+                } else {
+                    $contentHtml .= "<p style=\"margin:0 0 16px 0;line-height:1.7;\">" . nl2br(htmlspecialchars($trimmed, ENT_QUOTES, 'UTF-8')) . "</p>";
+                }
             }
         }
 
@@ -126,6 +143,7 @@ final class NotificationService
     <title>{$safeSubject}</title>
 </head>
 <body style=\"margin:0;padding:0;background-color:#070b14;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;color:#e2e8f0;\">
+    {$preheaderHtml}
     <table role=\"presentation\" border=\"0\" cellpadding=\"0\" cellspacing=\"0\" width=\"100%\" style=\"background-color:#070b14;padding:40px 16px;\">
         <tr>
             <td align=\"center\">
