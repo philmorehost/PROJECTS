@@ -117,7 +117,7 @@
     },
     {
       "name": "bc-fintech-ledger.php",
-      "sha256": "49f2c7c6a1d3e4323ae196d32225cc1bfb800646778cc3399330d7dce98c67ab"
+      "sha256": "376dcb7a96a72e0cb70e39030d766134300ce32ef6993c196563db528236e503"
     },
     {
       "name": "bc-fintech-webhook.php",
