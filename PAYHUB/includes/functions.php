@@ -2961,6 +2961,22 @@ function generate_and_send_otp($email, $purpose, array $context = []) {
         $stmt->execute([$email, $otp, $purpose, $expiresAt]);
 
         $site_name = getConfig('site_name', 'Payhub');
+        // Copy-friendly OTP block — selectable + Gmail native Copy-pill trigger (as in Cloudflare screenshot)
+        $safeOtp = htmlspecialchars($otp, ENT_QUOTES, 'UTF-8');
+        $loginUrl = htmlspecialchars(BASE_URL . 'login.php', ENT_QUOTES, 'UTF-8');
+        $otpBlock = "
+            <div style='display:none;max-height:0;overflow:hidden;mso-hide:all;opacity:0;color:transparent;'>Your verification code is {$safeOtp} — expires in 10 minutes. Copy: {$safeOtp}</div>
+            <div style='margin:24px 0;text-align:center;'>
+                <div style='display:inline-block;background:#eef2ff;border:2px dashed #6366f1;border-radius:18px;padding:22px 32px 16px;min-width:260px;'>
+                    <div style=\"font-family:'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;font-size:38px;font-weight:800;letter-spacing:14px;color:#1e293b;line-height:1;user-select:all;-webkit-user-select:all;-ms-user-select:all;cursor:text;\">{$safeOtp}</div>
+                    <div style='margin-top:10px;font-size:11px;font-weight:700;letter-spacing:1.4px;color:#6366f1;text-transform:uppercase;'>✋ Tap & hold to copy • Expires in 10 min</div>
+                </div>
+            </div>
+            <div style='text-align:center;margin:16px 0 0;'>
+                <a href='{$loginUrl}' style='display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:9999px;font-weight:700;font-size:13px;'>Verify on PayHub →</a>
+                <div style='margin-top:8px;font-size:11px;color:#94a3b8;'>Gmail on Android will also show “Copy code” above this email — tap it for one-tap copy</div>
+            </div>";
+
         if (strpos((string)$purpose, 'payout_approval') === 0) {
             $payoutId = isset($context['payout_id']) ? (int)$context['payout_id'] : 0;
             $amountFormatted = htmlspecialchars((string)($context['amount_formatted'] ?? ''), ENT_QUOTES, 'UTF-8');
@@ -2982,30 +2998,30 @@ function generate_and_send_otp($email, $purpose, array $context = []) {
                 <h2 style='color:#1e293b;margin:0 0 12px'>Manual Payout Approval Verification</h2>
                 <p style='color:#475569;margin:0 0 16px'>Enter this 6-digit verification code together with your 4-digit Security PIN to authorize the manual payout below. It expires in 10 minutes.</p>
                 {$detailsHtml}
-                <div style='font-size:36px;font-weight:700;letter-spacing:10px;color:#4f46e5;background:#eef2ff;padding:20px 30px;border-radius:12px;text-align:center;margin:0 0 24px'>{$otp}</div>
-                <p style='color:#94a3b8;font-size:13px;margin:0'>Never share this code. If you did not initiate this manual payout approval, update your admin password and Security PIN immediately.</p>";
+                {$otpBlock}
+                <p style='color:#94a3b8;font-size:13px;margin:16px 0 0'>Never share this code. If you did not initiate this manual payout approval, update your admin password and Security PIN immediately.</p>";
         } elseif ($purpose === 'merchant_payout_request') {
             $subject = "Payout request verification code - {$site_name}";
             $body = "
                 <h2 style='color:#1e293b;margin:0 0 12px'>Confirm Your Payout Request</h2>
                 <p style='color:#475569;margin:0 0 24px'>Enter this 6-digit verification code together with your account password to submit your payout request. It expires in 10 minutes.</p>
-                <div style='font-size:36px;font-weight:700;letter-spacing:10px;color:#4f46e5;background:#eef2ff;padding:20px 30px;border-radius:12px;text-align:center;margin:0 0 24px'>{$otp}</div>
-                <p style='color:#94a3b8;font-size:13px;margin:0'>If you did not initiate a payout request, change your password immediately.</p>";
+                {$otpBlock}
+                <p style='color:#94a3b8;font-size:13px;margin:16px 0 0'>If you did not initiate a payout request, change your password immediately.</p>";
         } elseif ($purpose === 'merchant_settings_change') {
             $subject = "Settlement & Security Settings verification code - {$site_name}";
             $body = "
                 <h2 style='color:#1e293b;margin:0 0 12px'>Confirm Account Settings Update</h2>
                 <p style='color:#475569;margin:0 0 24px'>Enter this 6-digit verification code together with your password to update your settlement bank or webhook URL. It expires in 10 minutes.</p>
-                <div style='font-size:36px;font-weight:700;letter-spacing:10px;color:#4f46e5;background:#eef2ff;padding:20px 30px;border-radius:12px;text-align:center;margin:0 0 24px'>{$otp}</div>
-                <p style='color:#94a3b8;font-size:13px;margin:0'>If you did not request this change, rotate your password and API keys immediately.</p>";
+                {$otpBlock}
+                <p style='color:#94a3b8;font-size:13px;margin:16px 0 0'>If you did not request this change, rotate your password and API keys immediately.</p>";
         } else {
             $subject = "Your {$site_name} verification code";
             $label   = $purpose === 'registration' ? 'complete your registration' : 'log in to your account';
             $body    = "
                 <h2 style='color:#1e293b;margin:0 0 12px'>Your verification code</h2>
                 <p style='color:#475569;margin:0 0 24px'>Use the code below to {$label}. It expires in 10 minutes.</p>
-                <div style='font-size:36px;font-weight:700;letter-spacing:10px;color:#4f46e5;background:#eef2ff;padding:20px 30px;border-radius:12px;text-align:center;margin:0 0 24px'>{$otp}</div>
-                <p style='color:#94a3b8;font-size:13px;margin:0'>If you did not request this code, you can safely ignore this email.</p>";
+                {$otpBlock}
+                <p style='color:#94a3b8;font-size:13px;margin:16px 0 0'>If you did not request this code, you can safely ignore this email.</p>";
         }
 
         return sendEmail($email, $subject, $body);
