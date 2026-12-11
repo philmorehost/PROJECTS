@@ -152,8 +152,10 @@ if (!function_exists('bc_fintech_ledger_post')) {
             return $result;
         }
 
-        $required_tables = $is_naira
-            ? ['sas_users', 'sas_transactions', 'sas_fintech_ledger', 'sas_provider_settlement_claims']
+        $required_tables = ($is_naira || in_array($currency, ['USD', 'GHS', 'ZAR'], true))
+            ? ($is_naira
+                ? ['sas_users', 'sas_transactions', 'sas_fintech_ledger', 'sas_provider_settlement_claims']
+                : ['sas_user_crypto_wallets', 'sas_transactions', 'sas_fintech_ledger', 'sas_provider_settlement_claims'])
             : ['sas_user_crypto_wallets', 'sas_fintech_ledger', 'sas_provider_settlement_claims'];
         $table_list = "'" . implode("','", $required_tables) . "'";
         $eng_q = mysqli_query($connection_server, "SELECT TABLE_NAME,ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ($table_list)");
@@ -285,15 +287,24 @@ if (!function_exists('bc_fintech_ledger_post')) {
                 VALUES ('$vendor_id', '$user_esc', '$curr_esc', '$direction', '$sql_amount', '$before_sql', '$after_sql', '$provider', '$event_id', '$ref_esc', '$audit_context', NOW())");
             if (!$audit) throw new Exception('audit_failed');
 
-            // ── NGN history mirror ───────────────────────────────────────
-            // sas_users.balance is the NGN ledger, but the customer-facing history is
-            // sas_transactions. Without this row a provider deposit would change the
-            // balance and never appear in the statement.
+            // ── NGN & Fiat Virtual Bank history mirror ───────────────────────
+            // sas_users.balance is the NGN ledger and sas_user_crypto_wallets holds
+            // GHS/USD/ZAR multi-currency virtual account balances, while the customer-facing
+            // general history is sas_transactions. Crypto posts (USDC/USDT) stay out of
+            // sas_transactions; fiat virtual bank movements (NGN/GHS/USD/ZAR) mirror here.
             if ($is_naira) {
                 $description = mysqli_real_escape_string($connection_server, 'Provider deposit (' . (string)($context['provider'] ?? 'provider') . ')');
                 $mirror = mysqli_query($connection_server, "INSERT INTO sas_transactions
                     (vendor_id, product_unique_id, type_alternative, reference, api_reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status)
                     VALUES ('$vendor_id', '$provider', 'Wallet', '$ref_esc', '$event_id', '$user_esc', '$sql_amount', '$sql_amount', '$before_sql', '$after_sql', '$description', 'API', 'provider', 1)");
+                if (!$mirror) throw new Exception('history_mirror_failed');
+            } elseif (in_array($currency, ['USD', 'GHS', 'ZAR'], true)) {
+                $prov_label = (string)($context['provider'] ?? 'klasha');
+                $va_type = mysqli_real_escape_string($connection_server, 'FinPay (' . $currency . ')');
+                $va_desc = mysqli_real_escape_string($connection_server, 'Virtual Account ' . $direction . ' (' . $currency . ' · ' . $prov_label . ')');
+                $mirror = mysqli_query($connection_server, "INSERT INTO sas_transactions
+                    (vendor_id, product_unique_id, type_alternative, reference, api_reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status)
+                    VALUES ('$vendor_id', '$provider', '$va_type', '$ref_esc', '$event_id', '$user_esc', '$sql_amount', '$sql_amount', '$before_sql', '$after_sql', '$va_desc', 'API', 'provider', 1)");
                 if (!$mirror) throw new Exception('history_mirror_failed');
             }
 

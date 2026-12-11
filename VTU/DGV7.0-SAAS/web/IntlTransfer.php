@@ -5,6 +5,7 @@ include("../func/bc-config.php");
 include_once(__DIR__ . "/../func/bc-fintech-services.php");
 include_once(__DIR__ . "/../func/bc-fintech-klasha.php");
 include_once(__DIR__ . "/../func/bc-fintech-flutterwave.php");
+include_once(__DIR__ . "/../func/bc-fintech-ledger.php");
 
 if (!isset($_SESSION["user_session"]) || !isset($get_logged_user_details)) {
     header("Location: Login.php");
@@ -12,6 +13,9 @@ if (!isset($_SESSION["user_session"]) || !isset($get_logged_user_details)) {
 }
 $vid = (int)$get_logged_user_details['vendor_id'];
 $svc_user = $get_logged_user_details;
+$username = (string)($svc_user['username'] ?? '');
+$username_esc = mysqli_real_escape_string($connection_server, $username);
+
 require_once __DIR__ . '/../func/bc-service-request-idempotency.php';
 require_once __DIR__ . '/../func/bc-service-intake-bridge.php';
 $svc_form_key = bc_svc_form_key($_POST['request_key'] ?? null);
@@ -22,519 +26,672 @@ if (!isServiceEnabled('intl_transfer')) {
 }
 require_once __DIR__ . '/../func/bc-service-provider-routing.php';
 $provider = bc_service_route_provider($vid,'intl_transfer');
-$provider_label = bc_svc_provider_label($provider);
 $services = bc_service_route_services($vid,'intl_transfer',$provider);
+$flw_configured = function_exists('bc_fintech_provider_configured') ? bc_fintech_provider_configured($vid, 'flutterwave') : false;
+
+// Ensure local Flutterwave fixed virtual accounts table exists
+@mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_flw_virtual_accounts (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    vendor_id INT NOT NULL,
+    username VARCHAR(120) NOT NULL,
+    currency VARCHAR(12) NOT NULL,
+    account_name VARCHAR(180) NOT NULL,
+    account_number VARCHAR(80) NOT NULL,
+    bank_name VARCHAR(150) NOT NULL,
+    order_ref VARCHAR(160) NOT NULL DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_flw_va (vendor_id, username, currency, account_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+$active_flw_tab = trim((string)($_GET['tab'] ?? $_POST['flw_tab'] ?? 'transfers'));
+$allowed_flw_tabs = ['transfers', 'invoices', 'payment_links', 'payment_plans', 'bill_payment', 'fixed_va', 'pos', 'history'];
+if (!in_array($active_flw_tab, $allowed_flw_tabs, true)) {
+    $active_flw_tab = 'transfers';
+}
+
 $notice = '';
 $notice_type = 'info';
+$generated_link = '';
+$generated_invoice_email = '';
+$generated_plan = null;
+$flw_bill_cats = [];
 
-if (isset($_POST['send_transfer'])) {
+// ── Handle Flutterwave International Payments Actions ──────────────────────────
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     bc_validate_csrf();
-    if (!is_string($_POST['route_snapshot'] ?? null) || !hash_equals($provider, $_POST['route_snapshot'])) {
-        http_response_code(409);
-        exit('Service routing changed. Reload this page before submitting a new request.');
-    }
-    $amount_usd = (float)($_POST['amount_usd'] ?? 0);
-    $payload = [
-        'recipient_name' => trim(strip_tags($_POST['recipient_name'] ?? '')),
-        'recipient_country' => trim(strip_tags($_POST['recipient_country'] ?? '')),
-        'recipient_account' => trim(strip_tags($_POST['recipient_account'] ?? '')),
-        'currency' => strtoupper(trim(strip_tags($_POST['currency'] ?? 'USD'))),
-        'amount_usd' => $amount_usd,
-        'service' => trim(strip_tags($_POST['service'] ?? 'global_transfer')),
-    ];
-    if ($provider === '' || !isset($services[$payload['service']]) || $amount_usd <= 0 || $payload['recipient_name'] === '' || $payload['recipient_account'] === '') {
-        $notice = 'Please complete the recipient name, account and a valid amount.';
-        $notice_type = 'danger';
-    } else {
-        $svc_result = bc_svc_request_once($vid, $svc_user, 'intl_transfer', $provider, $payload, $_POST['request_key'] ?? null);
-        $ref = $svc_result['reference'];
-        if ($ref !== '' && empty($svc_result['replayed'])) {
-            bc_svc_enqueue_held_attempt($vid, $ref);
-        }
-        // §26: indicative LIVE quote from the active provider (read-only — a
-        // quote moves no money; settlement still follows the recorded request).
-        $quote_note = '';
-        if ($ref !== '' && !$svc_result['replayed'] && $provider === 'klasha' && function_exists('bc_klasha_fx_quote')) {
-            $q = bc_klasha_fx_quote($vid, [
-                'sourceCurrency' => 'USD',
-                'sourceAmount' => number_format($amount_usd, 2, '.', ''),
-                'destinationCurrency' => $payload['currency'],
-                'mode' => 'SOURCE',
-            ]);
-            $qd = (isset($q['json']['data']) && is_array($q['json']['data'])) ? $q['json']['data'] : [];
-            if (!empty($q['ok']) && isset($qd['destinationAmount']) && is_numeric($qd['destinationAmount'])) {
-                $quote_note = ' Indicative live quote: $' . number_format($amount_usd, 2) . ' ≈ ' . number_format((float)$qd['destinationAmount'], 2) . ' ' . $payload['currency'] . (isset($qd['rate']) ? ' at rate ' . $qd['rate'] : '') . ' (fees confirmed at settlement).';
-            }
-        } elseif ($ref !== '' && !$svc_result['replayed'] && $provider === 'flutterwave' && function_exists('bc_flw_endpoint')) {
-            $q = bc_flw_endpoint($vid, 'transfer_rates', 'GET', [
-                'source_currency' => 'USD',
-                'destination_currency' => $payload['currency'],
-                'amount' => $amount_usd,
-            ]);
-            $qd = (isset($q['json']['data']) && is_array($q['json']['data'])) ? $q['json']['data'] : [];
-            if (!empty($q['ok']) && isset($qd['rate']) && is_numeric($qd['rate'])) {
-                $quote_note = ' Indicative live rate: 1 USD = ' . $qd['rate'] . ' ' . $payload['currency'] . ' (fees confirmed at settlement).';
-            }
-        }
-        $notice = $ref !== ''
-            ? "Transfer request received ($ref). This is a request only; no payout or wallet movement has occurred." . $quote_note
-            : bc_svc_retry_message($svc_result);
-        $notice_type = $ref !== '' ? 'success' : 'danger';
-    }
-}
-if (isset($svc_result) && $svc_result['ok'] && $svc_result['replayed']) {
-    $notice = 'Existing request recovered; no new request was created. ' . $notice;
-}
-$my_requests = bc_svc_requests_for_user($vid, (int)$svc_user['id'], 'intl_transfer');
 
-// Compute fintech telemetry stats from user history & routed services
-$total_req_count = count($my_requests);
-$total_req_usd = 0.0;
-$completed_count = 0;
-$pending_count = 0;
-foreach ($my_requests as $r) {
-    $rp = json_decode($r['payload'] ?? '{}', true) ?: [];
-    $total_req_usd += (float)($rp['amount_usd'] ?? 0);
-    $st = strtolower((string)($r['status'] ?? ''));
-    if (in_array($st, ['completed', 'approved', 'settled', 'success'], true)) {
-        $completed_count++;
-    } else {
-        $pending_count++;
+    // 1. Single or Bulk Cross-Border Transfer (Flutterwave Transfers)
+    if (isset($_POST['send_transfer'])) {
+        $active_flw_tab = 'transfers';
+        $transfer_mode = (($_POST['transfer_mode'] ?? 'single') === 'bulk') ? 'bulk' : 'single';
+        $flw_route = $provider !== '' ? $provider : 'flutterwave';
+        if ($provider !== '' && (!is_string($_POST['route_snapshot'] ?? null) || !hash_equals($provider, $_POST['route_snapshot']))) {
+            http_response_code(409);
+            exit('Service routing changed. Reload this page before submitting a new request.');
+        }
+        $amount_usd = (float)($_POST['amount_usd'] ?? 0);
+        $payload = [
+            'transfer_mode' => $transfer_mode,
+            'recipient_name' => trim(strip_tags((string)($_POST['recipient_name'] ?? ''))),
+            'recipient_country' => trim(strip_tags((string)($_POST['recipient_country'] ?? ''))),
+            'recipient_account' => trim(strip_tags((string)($_POST['recipient_account'] ?? ''))),
+            'currency' => strtoupper(trim(strip_tags((string)($_POST['currency'] ?? 'USD')))),
+            'amount_usd' => $amount_usd,
+            'service' => trim(strip_tags((string)($_POST['service'] ?? 'global_transfer'))),
+        ];
+        if ($amount_usd <= 0 || $payload['recipient_name'] === '' || $payload['recipient_account'] === '') {
+            $notice = 'Please complete the recipient name, account/IBAN and a valid amount.';
+            $notice_type = 'danger';
+        } else {
+            $svc_result = bc_svc_request_once($vid, $svc_user, 'intl_transfer', $flw_route, $payload, $_POST['request_key'] ?? null);
+            $ref = $svc_result['reference'];
+            if ($ref !== '' && empty($svc_result['replayed'])) {
+                bc_svc_enqueue_held_attempt($vid, $ref);
+            }
+            $quote_note = '';
+            if ($ref !== '' && empty($svc_result['replayed'])) {
+                if (function_exists('bc_flw_endpoint')) {
+                    $q = bc_flw_endpoint($vid, 'transfer_rates', 'GET', [
+                        'source_currency' => 'USD',
+                        'destination_currency' => $payload['currency'],
+                        'amount' => $amount_usd,
+                    ]);
+                    $qd = (isset($q['json']['data']) && is_array($q['json']['data'])) ? $q['json']['data'] : [];
+                    if (!empty($q['ok']) && isset($qd['rate']) && is_numeric($qd['rate'])) {
+                        $quote_note = ' Indicative Flutterwave live rate: 1 USD = ' . $qd['rate'] . ' ' . $payload['currency'] . ' (fees confirmed at settlement).';
+                    }
+                } elseif ($flw_route === 'klasha' && function_exists('bc_klasha_fx_quote')) {
+                    $q = bc_klasha_fx_quote($vid, ['sourceCurrency' => 'USD', 'sourceAmount' => number_format($amount_usd, 2, '.', ''), 'destinationCurrency' => $payload['currency'], 'mode' => 'SOURCE']);
+                    $qd = (isset($q['json']['data']) && is_array($q['json']['data'])) ? $q['json']['data'] : [];
+                    if (!empty($q['ok']) && isset($qd['destinationAmount'])) {
+                        $quote_note = ' Indicative live quote: $' . number_format($amount_usd, 2) . ' ≈ ' . number_format((float)$qd['destinationAmount'], 2) . ' ' . $payload['currency'];
+                    }
+                }
+            }
+            $notice = $ref !== ''
+                ? ucfirst($transfer_mode) . " transfer request received ($ref).$quote_note"
+                : bc_svc_retry_message($svc_result);
+            $notice_type = $ref !== '' ? 'success' : 'danger';
+            if (isset($svc_result) && !empty($svc_result['ok']) && !empty($svc_result['replayed'])) {
+                $notice = 'Existing request recovered; no new request was created. ' . $notice;
+            }
+        }
+    }
+
+    // 2. Flutterwave Invoice / Payment Link creation
+    elseif (isset($_POST['create_flw_link']) || isset($_POST['create_flw_invoice'])) {
+        $is_inv = isset($_POST['create_flw_invoice']);
+        $active_flw_tab = $is_inv ? 'invoices' : 'payment_links';
+        $link_amt = (float)($_POST['link_amount'] ?? 0);
+        $link_cur = strtoupper(trim(strip_tags((string)($_POST['link_currency'] ?? 'NGN'))));
+        $payer_email = trim((string)($_POST['payer_email'] ?? ($svc_user['email'] ?? '')));
+        $link_title = trim(strip_tags((string)($_POST['link_title'] ?? ($is_inv ? 'Payment Invoice' : 'Payment Link'))));
+        if ($link_amt < 1 || !in_array($link_cur, ['NGN', 'USD', 'GBP', 'EUR'], true) || !filter_var($payer_email, FILTER_VALIDATE_EMAIL)) {
+            $notice = 'Enter a valid amount (>= 1), supported currency (NGN/USD/GBP/EUR), and payer email.';
+            $notice_type = 'danger';
+        } elseif (!isServiceEnabled('flutterwave', $vid) && !$flw_configured) {
+            $notice = 'Flutterwave payment-link collection is not configured on this platform yet.';
+            $notice_type = 'warning';
+        } else {
+            $ref = ($is_inv ? 'INV-' : 'FLWL-') . bin2hex(random_bytes(12));
+            $ref_esc = mysqli_real_escape_string($connection_server, $ref);
+            $saved_c = @mysqli_query($connection_server, "INSERT INTO sas_user_payment_checkouts (vendor_id, username, reference, status) VALUES ($vid, '$username_esc', '$ref_esc', '1')");
+            $saved_i = function_exists('bc_q')
+                ? (bc_q("INSERT INTO sas_secure_payment_intents (reference, vendor_id, username, provider, currency, amount) VALUES (?,?,?,'flutterwave',?,?)", [$ref, $vid, $username, $link_cur, number_format($link_amt, 2, '.', '')]) === true)
+                : false;
+            if ($saved_c && $saved_i) {
+                $resp = bc_flw_create_payment_link($vid, [
+                    'tx_ref' => $ref,
+                    'amount' => number_format($link_amt, 2, '.', ''),
+                    'currency' => $link_cur,
+                    'redirect_url' => 'https://' . bc_safe_host() . '/web/InvoiceReturn.php',
+                    'customer' => ['email' => $payer_email, 'name' => trim(($svc_user['firstname'] ?? '') . ' ' . ($svc_user['lastname'] ?? ''))],
+                    'customizations' => ['title' => $link_title, 'description' => ($is_inv ? 'Invoice ' : 'Payment ') . $ref],
+                    'meta' => ['vendor_id' => $vid, 'reference' => $ref],
+                ]);
+                $candidate = (string)($resp['json']['data']['link'] ?? '');
+                $parts = parse_url($candidate);
+                if (!empty($resp['ok']) && is_array($parts) && ($parts['scheme'] ?? '') === 'https') {
+                    $generated_link = $candidate;
+                    $generated_invoice_email = $payer_email;
+                    $notice = ($is_inv ? 'Invoice' : 'Payment link') . " generated ($ref). Funds credit only after Flutterwave webhook verification.";
+                    $notice_type = 'success';
+                } else {
+                    $notice = 'Could not generate Flutterwave link right now (' . ($resp['json']['message'] ?? $resp['error'] ?? 'API error') . ').';
+                    $notice_type = 'warning';
+                }
+            } else {
+                $notice = 'Could not register payment intent. Please try again.';
+                $notice_type = 'danger';
+            }
+        }
+    }
+
+    // 3. Flutterwave Payment Plans (Recurring Billing)
+    elseif (isset($_POST['create_flw_plan'])) {
+        $active_flw_tab = 'payment_plans';
+        $plan_name = trim(strip_tags((string)($_POST['plan_name'] ?? '')));
+        $plan_amt = (float)($_POST['plan_amount'] ?? 0);
+        $plan_int = strtolower(trim(strip_tags((string)($_POST['plan_interval'] ?? 'monthly'))));
+        $plan_cur = strtoupper(trim(strip_tags((string)($_POST['plan_currency'] ?? 'NGN'))));
+        if ($plan_name === '' || $plan_amt <= 0 || !in_array($plan_int, ['daily', 'weekly', 'monthly', 'quarterly', 'yearly'], true)) {
+            $notice = 'Provide a plan name, valid amount, and billing interval.';
+            $notice_type = 'danger';
+        } else {
+            $resp = bc_flw_create_payment_plan($vid, [
+                'amount' => number_format($plan_amt, 2, '.', ''),
+                'name' => $plan_name,
+                'interval' => $plan_int,
+                'currency' => $plan_cur,
+            ]);
+            if (!empty($resp['ok']) && is_array($resp['json']['data'] ?? null)) {
+                $generated_plan = $resp['json']['data'];
+                $notice = "Payment plan \"$plan_name\" created on Flutterwave.";
+                $notice_type = 'success';
+            } else {
+                $notice = 'Flutterwave plan response: ' . (string)($resp['json']['message'] ?? $resp['error'] ?? 'Check Flutterwave API keys.');
+                $notice_type = 'warning';
+            }
+        }
+    }
+
+    // 4. Flutterwave Fixed Virtual Account Creation (NGN / USD / GBP / EUR)
+    elseif (isset($_POST['create_flw_va'])) {
+        $active_flw_tab = 'fixed_va';
+        $va_cur = strtoupper(trim(strip_tags((string)($_POST['flw_va_currency'] ?? 'NGN'))));
+        $va_bvn = trim(strip_tags((string)($_POST['flw_va_bvn'] ?? '')));
+        if (!in_array($va_cur, ['NGN', 'USD', 'GBP', 'EUR'], true)) {
+            $notice = 'Select NGN, USD, GBP, or EUR.';
+            $notice_type = 'danger';
+        } else {
+            $tx_ref = 'FLWVA-' . strtoupper(bin2hex(random_bytes(6)));
+            $resp = bc_flw_create_virtual_account($vid, [
+                'email' => (string)($svc_user['email'] ?? ''),
+                'is_permanent' => true,
+                'bvn' => $va_bvn,
+                'tx_ref' => $tx_ref,
+                'currency' => $va_cur,
+                'firstname' => (string)($svc_user['firstname'] ?? $username),
+                'lastname' => (string)($svc_user['lastname'] ?? 'User'),
+                'narration' => trim(($svc_user['firstname'] ?? '') . ' ' . ($svc_user['lastname'] ?? '')),
+            ]);
+            if (!empty($resp['ok']) && is_array($resp['json']['data'] ?? null)) {
+                $d = $resp['json']['data'];
+                $acct_no = trim((string)($d['account_number'] ?? ''));
+                $bank_name = trim((string)($d['bank_name'] ?? ('Flutterwave ' . $va_cur . ' Virtual Bank')));
+                $acct_name = trim((string)($d['account_name'] ?? (($svc_user['firstname'] ?? '') . ' ' . ($svc_user['lastname'] ?? ''))));
+                $oref = trim((string)($d['order_ref'] ?? $tx_ref));
+                if ($acct_no !== '') {
+                    $c_e = mysqli_real_escape_string($connection_server, $va_cur);
+                    $an_e = mysqli_real_escape_string($connection_server, $acct_name);
+                    $num_e = mysqli_real_escape_string($connection_server, $acct_no);
+                    $bn_e = mysqli_real_escape_string($connection_server, $bank_name);
+                    $or_e = mysqli_real_escape_string($connection_server, $oref);
+                    @mysqli_query($connection_server, "INSERT IGNORE INTO sas_flw_virtual_accounts (vendor_id, username, currency, account_name, account_number, bank_name, order_ref)
+                        VALUES ($vid, '$username_esc', '$c_e', '$an_e', '$num_e', '$bn_e', '$or_e')");
+                    $notice = "Fixed $va_cur virtual account provisioned: $bank_name — $acct_no.";
+                    $notice_type = 'success';
+                } else {
+                    $notice = 'Flutterwave returned no account number. Verify KYC/BVN or currency eligibility.';
+                    $notice_type = 'warning';
+                }
+            } else {
+                $notice = 'Fixed virtual account response: ' . (string)($resp['json']['message'] ?? $resp['error'] ?? 'Check Flutterwave API keys.');
+                $notice_type = 'warning';
+            }
+        }
     }
 }
-$active_service_count = count($services);
-$first_service_slug = $active_service_count > 0 ? (string)array_key_first($services) : '';
-$vendor_brand = trim((string)($get_all_site_details['site_title'] ?? ''));
-if ($vendor_brand === '') {
-    $vendor_brand = 'Platform';
+
+// Fetch live Flutterwave bill categories when viewing bill payment tab
+if ($active_flw_tab === 'bill_payment' && $flw_configured && function_exists('bc_flw_bills_categories')) {
+    $cats = bc_flw_bills_categories($vid);
+    if (!empty($cats['ok']) && is_array($cats['json']['data'] ?? null)) {
+        $flw_bill_cats = array_slice($cats['json']['data'], 0, 8);
+    }
+}
+
+// Live balances + virtual accounts + transaction history
+$bal_ngn = bc_fintech_ledger_balance($vid, $username, 'NGN');
+$bal_usd = bc_fintech_ledger_balance($vid, $username, 'USD');
+$bal_usdc = bc_fintech_ledger_balance($vid, $username, 'USDC');
+
+$flw_vas = [];
+$q_fva = @mysqli_query($connection_server, "SELECT currency, account_name, account_number, bank_name, order_ref, created_at FROM sas_flw_virtual_accounts WHERE vendor_id='$vid' AND username='$username_esc' ORDER BY id DESC");
+if ($q_fva) {
+    while ($r = mysqli_fetch_assoc($q_fva)) $flw_vas[] = $r;
+}
+$local_ngn_banks = function_exists('getUserVirtualBank') ? getUserVirtualBank() : [];
+
+$my_requests = bc_svc_requests_for_user($vid, (int)$svc_user['id'], 'intl_transfer');
+$flw_ledger_txs = [];
+$q_ftx = @mysqli_query($connection_server, "SELECT currency_code, direction, amount, balance_after, provider, reference, created_at FROM sas_fintech_ledger WHERE vendor_id='$vid' AND username='$username_esc' AND provider='flutterwave' ORDER BY id DESC LIMIT 40");
+if ($q_ftx) {
+    while ($r = mysqli_fetch_assoc($q_ftx)) $flw_ledger_txs[] = $r;
 }
 
 include_once(__DIR__ . "/../func/bc-plate-app.php");
-bc_app_head("Send Money Abroad | " . ($get_all_site_details["site_title"] ?? 'Platform'));
+bc_app_head("Flutterwave Payments | " . ($get_all_site_details["site_title"] ?? 'Platform'));
 bc_app_sidebar();
-bc_app_topbar(array("title" => "SEND MONEY ABROAD", "crumb" => "Home / Send Money Abroad"));
+bc_app_topbar(array("title" => "INTERNATIONAL PAYMENTS (FLUTTERWAVE)", "crumb" => "Wallet & Transfers / Flutterwave"));
 ?>
 <style>
-    .ft-hero {
-        position: relative;
-        overflow: hidden;
-        border-radius: 20px;
-        padding: 28px;
-        color: #fff;
-        background: linear-gradient(135deg, #0b1220 0%, #152238 52%, var(--brand-dark, #0f766e) 100%);
-        box-shadow: 0 20px 44px -22px rgba(11, 18, 32, 0.55);
+    .flw-shell { display: grid; grid-template-columns: 245px minmax(0, 1fr); gap: 20px; align-items: start; }
+    .flw-nav {
+        background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 14px;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, .04); position: sticky; top: 82px;
     }
-    .ft-hero::after {
-        content: "";
-        position: absolute;
-        width: 320px; height: 320px;
-        right: -80px; top: -110px;
-        border-radius: 50%;
-        background: radial-gradient(circle, rgba(255,255,255,.16) 0%, transparent 70%);
-        pointer-events: none;
+    .flw-nav-head { font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; color: #94a3b8; padding: 8px 10px 6px; }
+    .flw-nav-link {
+        display: flex; align-items: center; justify-content: space-between; width: 100%;
+        padding: 9px 12px; border-radius: 10px; color: #334155; font-size: .86rem; font-weight: 600;
+        text-decoration: none; transition: all .15s ease; margin-bottom: 2px;
     }
-    .ft-pill {
+    .flw-nav-link:hover { background: #f8fafc; color: #0f172a; }
+    .flw-nav-link.is-active { background: rgba(var(--bs-primary-rgb), .12); color: var(--brand, #0f766e); font-weight: 800; }
+    .flw-sublist { padding-left: 16px; border-left: 2px solid #e2e8f0; margin: 4px 0 8px 14px; }
+    .flw-subitem {
+        display: block; padding: 6px 10px; border-radius: 8px; font-size: .81rem; font-weight: 600;
+        color: #475569; text-decoration: none;
+    }
+    .flw-subitem:hover { background: #f1f5f9; color: var(--brand, #0f766e); }
+
+    .flw-board-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .flw-pill-btn {
         display: inline-flex; align-items: center; gap: 7px;
-        padding: 5px 12px; border-radius: 999px;
-        background: rgba(255,255,255,.12);
-        border: 1px solid rgba(255,255,255,.22);
-        font-size: 12px; font-weight: 700;
-    }
-    .ft-dot { width: 7px; height: 7px; border-radius: 50%; background: #34d399; }
-    .ft-stat {
-        background: #fff;
-        border: 1px solid var(--line);
-        border-radius: 16px;
-        padding: 18px;
-        height: 100%;
-        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
-        transition: transform .18s ease, box-shadow .18s ease;
-    }
-    .ft-stat:hover { transform: translateY(-2px); box-shadow: 0 12px 24px rgba(15, 23, 42, 0.06); }
-    .ft-stat-ico {
-        width: 40px; height: 40px; border-radius: 12px;
-        display: inline-flex; align-items: center; justify-content: center;
-        background: rgba(var(--bs-primary-rgb), .10);
-        color: var(--brand-ink);
-        margin-bottom: 12px;
-    }
-    .ft-stat-val { font-size: 1.45rem; font-weight: 800; color: var(--ink); line-height: 1.15; }
-    .ft-stat-lbl { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
-    .ft-svc-card {
-        border: 1.5px solid var(--line);
-        border-radius: 16px;
-        padding: 16px;
-        background: #fff;
-        cursor: pointer;
-        transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
-        height: 100%;
-    }
-    .ft-svc-card:hover { border-color: rgba(var(--bs-primary-rgb), .45); transform: translateY(-2px); }
-    .ft-svc-card.is-selected {
-        border-color: var(--brand);
-        background: rgba(var(--bs-primary-rgb), .035);
-        box-shadow: 0 10px 24px -14px rgba(var(--bs-primary-rgb), .45);
-    }
-    .ft-feat-tile {
-        border: 1px solid var(--line);
-        border-radius: 14px;
-        padding: 15px;
-        background: rgba(var(--wash-rgb), .65);
-        height: 100%;
-    }
-    .ft-step {
-        border: 1px solid var(--line);
-        border-radius: 16px;
-        padding: 18px;
-        background: #fff;
-        height: 100%;
-        position: relative;
-    }
-    .ft-step-badge {
-        display: inline-block;
-        padding: 3px 10px;
-        border-radius: 999px;
-        font-size: 11px;
-        font-weight: 800;
-        background: rgba(var(--bs-primary-rgb), .12);
-        color: var(--brand-ink);
-        margin-bottom: 10px;
-    }
-    .ft-chip {
-        border: 1px solid var(--line);
-        background: #fff;
-        color: var(--ink);
-        padding: 6px 12px;
-        border-radius: 999px;
-        font-size: 12px;
-        font-weight: 700;
-        cursor: pointer;
+        padding: 8px 14px; border-radius: 999px; font-size: .82rem; font-weight: 700;
+        border: 1px solid #e2e8f0; background: #fff; color: #334155; text-decoration: none;
         transition: all .15s ease;
     }
-    .ft-chip:hover, .ft-chip.is-on {
-        border-color: var(--brand);
-        background: var(--brand);
-        color: var(--brand-fg);
+    .flw-pill-btn:hover { border-color: var(--brand, #0f766e); color: var(--brand, #0f766e); }
+    .flw-pill-btn.is-active { background: var(--brand, #0f766e); border-color: var(--brand, #0f766e); color: #fff; }
+
+    .flw-acct-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 22px; }
+    .flw-acct-card {
+        background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 16px;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, .04); display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
     }
-    .ft-summary {
-        border-radius: 16px;
-        padding: 20px;
-        background: linear-gradient(160deg, rgba(var(--bs-primary-rgb), .06), rgba(var(--wash-rgb), .9));
-        border: 1px solid rgba(var(--bs-primary-rgb), .20);
+    .flw-cur-pill { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: .84rem; color: #334155; }
+    .flw-flag {
+        width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+        font-size: .72rem; font-weight: 800;
     }
-    .ft-status-pill {
-        display: inline-flex; align-items: center; gap: 5px;
-        padding: 4px 10px; border-radius: 999px;
-        font-size: 11.5px; font-weight: 700; text-transform: capitalize;
+    .flw-bal { font-size: 1.3rem; font-weight: 800; color: #0f172a; letter-spacing: -.02em; }
+    .flw-card {
+        background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, .04); margin-bottom: 20px;
     }
-    .ft-status-pill.ok { background: rgba(var(--ok-rgb), .12); color: var(--ok); }
-    .ft-status-pill.warn { background: rgba(var(--warn-rgb), .14); color: #92400e; }
-    .ft-status-pill.muted { background: rgba(var(--muted-rgb), .14); color: var(--muted); }
-    .ft-table th { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border-bottom: 1px solid var(--line); padding: 10px 12px; }
-    .ft-table td { padding: 12px; border-bottom: 1px solid var(--line); font-size: 13.5px; vertical-align: middle; }
+    .flw-table th {
+        font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
+        color: #64748b; background: #f8fafc; padding: 11px 14px; border-bottom: 1px solid #e2e8f0;
+    }
+    .flw-table td { padding: 12px 14px; border-bottom: 1px solid #f1f5f9; font-size: .84rem; vertical-align: middle; }
+    @media (max-width: 1199px) { .flw-acct-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 992px) {
+        .flw-shell { grid-template-columns: 1fr; }
+        .flw-nav { position: static; display: none; }
+    }
+    @media (max-width: 576px) { .flw-acct-grid { grid-template-columns: 1fr; } }
 </style>
 
 <section class="section dashboard">
-    <?php include(__DIR__ . "/../func/bc-dashboard-accounts.php"); ?>
-    <!-- Fintech Hero Banner -->
-    <div class="ft-hero mb-4">
-        <div class="row align-items-center g-4">
-            <div class="col-lg-8">
-                <div class="d-flex flex-wrap gap-2 mb-3">
-                    <span class="ft-pill"><span class="ft-dot"></span> International Transfers</span>
-                    <span class="ft-pill">Desk: <?php echo htmlspecialchars($provider !== '' ? $vendor_brand : 'Unavailable'); ?></span>
-                    <span class="ft-pill">Indicative Live FX</span>
-                </div>
-                <h3 class="fw-bold mb-2">Send money across borders with transparent FX</h3>
-                <p class="opacity-75 mb-0" style="max-width:62ch">Submit verified cross-border payout requests across supported global corridors and China settlement rails. Every option shown mirrors live platform routing.</p>
-            </div>
-            <div class="col-lg-4 text-lg-end">
-                <button type="button" class="btn btn-light rounded-pill px-4 fw-bold" onclick="var f=document.getElementById('new-transfer-form');if(f){f.scrollIntoView({behavior:'smooth',block:'start'});}return false;">New Transfer Request</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- 4 Stats Cards -->
-    <div class="row g-3 mb-4">
-        <div class="col-6 col-xl-3">
-            <div class="ft-stat">
-                <div class="ft-stat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18"/></svg></div>
-                <div class="ft-stat-val"><?php echo (int)$active_service_count; ?></div>
-                <div class="ft-stat-lbl">Enabled transfer corridors</div>
-            </div>
-        </div>
-        <div class="col-6 col-xl-3">
-            <div class="ft-stat">
-                <div class="ft-stat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 7H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
-                <div class="ft-stat-val">$<?php echo number_format($total_req_usd, 2); ?></div>
-                <div class="ft-stat-lbl">Total requested volume</div>
-            </div>
-        </div>
-        <div class="col-6 col-xl-3">
-            <div class="ft-stat">
-                <div class="ft-stat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg></div>
-                <div class="ft-stat-val"><?php echo (int)$total_req_count; ?></div>
-                <div class="ft-stat-lbl">Submitted requests (<?php echo (int)$pending_count; ?> in review)</div>
-            </div>
-        </div>
-        <div class="col-6 col-xl-3">
-            <div class="ft-stat">
-                <div class="ft-stat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg></div>
-                <div class="ft-stat-val"><?php echo htmlspecialchars($provider !== '' ? $vendor_brand : 'Paused'); ?></div>
-                <div class="ft-stat-lbl">Verified settlement desk · <?php echo (int)$completed_count; ?> settled</div>
-            </div>
-        </div>
-    </div>
-
-    <?php if (isset($services['china_payout'])): ?>
-    <!-- 3-Step China Payout Workflow -->
-    <div class="card border-0 shadow-sm rounded-4 mb-4">
-        <div class="card-body p-4">
-            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div class="flw-shell">
+        <!-- Flutterwave Payments Left Sidebar Menu -->
+        <aside class="flw-nav">
+            <div class="d-flex align-items-center justify-content-between px-2 pb-2 border-bottom mb-2">
                 <div>
-                    <h6 class="fw-bold mb-0">Payout to China in 3 steps</h6>
-                    <span class="small text-muted">Streamlined RMB / CNY settlement directly to Chinese bank accounts and wallets</span>
+                    <strong class="d-block" style="font-size:.95rem;">Payments</strong>
+                    <span class="small text-muted">Flutterwave International</span>
                 </div>
-                <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-3 py-2">China Corridor Active</span>
+                <span class="badge <?php echo $flw_configured ? 'bg-success bg-opacity-10 text-success' : 'bg-warning bg-opacity-10 text-warning'; ?> rounded-pill">
+                    <?php echo $flw_configured ? 'Live' : 'Setup'; ?>
+                </span>
             </div>
-            <div class="row g-3">
-                <div class="col-md-4"><div class="ft-step"><span class="ft-step-badge">STEP 01 · WALLET</span><strong class="d-block mb-1">Create USD Wallet</strong><p class="small text-muted mb-0">Open a multi-currency USD wallet with instant verification.</p></div></div>
-                <div class="col-md-4"><div class="ft-step"><span class="ft-step-badge">STEP 02 · FUNDING</span><strong class="d-block mb-1">Fund Instantly</strong><p class="small text-muted mb-0">Fund via NGN/GHS/ZAR conversion, virtual accounts or USDC/USDT at live FX.</p></div></div>
-                <div class="col-md-4"><div class="ft-step"><span class="ft-step-badge">STEP 03 · SETTLEMENT</span><strong class="d-block mb-1">China Settlement</strong><p class="small text-muted mb-0">Lock a live quote and pay Chinese bank accounts &amp; mobile wallets directly.</p></div></div>
-            </div>
-        </div>
-    </div>
-    <?php endif; ?>
 
-    <!-- Service Cards + Platform Feature Cards -->
-    <div class="card border-0 shadow-sm rounded-4 mb-4">
-        <div class="card-body p-4">
-            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-                <div>
-                    <h6 class="fw-bold mb-0">Transfer Services &amp; Capabilities</h6>
-                    <span class="small text-muted">Select any enabled service card below to pre-fill your transfer request</span>
-                </div>
+            <div class="flw-nav-head">Flutterwave Payments</div>
+            <a href="IntlTransfer.php?tab=transfers" class="flw-nav-link <?php echo $active_flw_tab === 'transfers' ? 'is-active' : ''; ?>"><span><i class="bi bi-arrow-left-right me-2"></i>Transfers</span></a>
+            <a href="IntlTransfer.php?tab=invoices" class="flw-nav-link <?php echo $active_flw_tab === 'invoices' ? 'is-active' : ''; ?>"><span><i class="bi bi-file-earmark-text me-2"></i>Invoices</span></a>
+            <a href="IntlTransfer.php?tab=payment_links" class="flw-nav-link <?php echo $active_flw_tab === 'payment_links' ? 'is-active' : ''; ?>"><span><i class="bi bi-link-45deg me-2"></i>Payment links</span></a>
+            <a href="IntlTransfer.php?tab=payment_plans" class="flw-nav-link <?php echo $active_flw_tab === 'payment_plans' ? 'is-active' : ''; ?>"><span><i class="bi bi-calendar2-check me-2"></i>Payment plans</span></a>
+
+            <a href="IntlTransfer.php?tab=bill_payment" class="flw-nav-link <?php echo $active_flw_tab === 'bill_payment' ? 'is-active' : ''; ?>">
+                <span><i class="bi bi-receipt-cutoff me-2"></i>Bill payment</span>
+                <i class="bi bi-chevron-down small"></i>
+            </a>
+            <div class="flw-sublist">
+                <a href="Airtime.php" class="flw-subitem">Airtime</a>
+                <a href="Data.php" class="flw-subitem">Mobile data service</a>
+                <a href="Electric.php" class="flw-subitem">Utility bill payment</a>
+                <a href="Cable.php" class="flw-subitem">Cable bill payment</a>
             </div>
-            <?php if ($services): ?>
-            <div class="row g-3 mb-4" id="intlServiceCards">
-                <?php $s_idx = 0; foreach ($services as $slug => $svc): ?>
-                <div class="col-md-6 col-xl-4">
-                    <div class="ft-svc-card<?php echo $s_idx === 0 ? ' is-selected' : ''; ?>" data-intl-svc="<?php echo htmlspecialchars($slug, ENT_QUOTES, 'UTF-8'); ?>" role="button" tabindex="0">
-                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                            <strong class="d-block"><?php echo htmlspecialchars($svc['label']); ?></strong>
-                            <span class="badge bg-success bg-opacity-10 text-success">Active</span>
-                        </div>
-                        <p class="small text-muted mb-0"><?php echo htmlspecialchars($svc['note']); ?></p>
-                    </div>
-                </div>
-                <?php $s_idx++; endforeach; ?>
+
+            <a href="IntlTransfer.php?tab=fixed_va" class="flw-nav-link <?php echo $active_flw_tab === 'fixed_va' ? 'is-active' : ''; ?>"><span><i class="bi bi-bank me-2"></i>Fixed virtual accounts</span></a>
+            <a href="IntlTransfer.php?tab=pos" class="flw-nav-link <?php echo $active_flw_tab === 'pos' ? 'is-active' : ''; ?>"><span><i class="bi bi-calculator me-2"></i>Point of Sale (POS)</span></a>
+            <a href="IntlTransfer.php?tab=history" class="flw-nav-link <?php echo $active_flw_tab === 'history' ? 'is-active' : ''; ?>"><span><i class="bi bi-clock-history me-2"></i>Transactions</span></a>
+
+            <div class="flw-nav-head mt-2">Simultaneous Rail</div>
+            <a href="FinPay.php" class="flw-nav-link"><span><i class="bi bi-globe2 me-2"></i>FinPay (Klasha)</span></a>
+        </aside>
+
+        <div>
+            <!-- Service Board Action Pills -->
+            <div class="flw-board-pills">
+                <a href="IntlTransfer.php?tab=transfers" class="flw-pill-btn <?php echo $active_flw_tab === 'transfers' ? 'is-active' : ''; ?>"><i class="bi bi-arrow-left-right"></i> Transfers</a>
+                <a href="IntlTransfer.php?tab=invoices" class="flw-pill-btn <?php echo $active_flw_tab === 'invoices' ? 'is-active' : ''; ?>"><i class="bi bi-file-earmark-text"></i> Invoices</a>
+                <a href="IntlTransfer.php?tab=payment_links" class="flw-pill-btn <?php echo $active_flw_tab === 'payment_links' ? 'is-active' : ''; ?>"><i class="bi bi-link-45deg"></i> Payment links</a>
+                <a href="IntlTransfer.php?tab=payment_plans" class="flw-pill-btn <?php echo $active_flw_tab === 'payment_plans' ? 'is-active' : ''; ?>"><i class="bi bi-calendar2-check"></i> Payment plans</a>
+                <a href="IntlTransfer.php?tab=bill_payment" class="flw-pill-btn <?php echo $active_flw_tab === 'bill_payment' ? 'is-active' : ''; ?>"><i class="bi bi-receipt-cutoff"></i> Bill payment</a>
+                <a href="IntlTransfer.php?tab=fixed_va" class="flw-pill-btn <?php echo $active_flw_tab === 'fixed_va' ? 'is-active' : ''; ?>"><i class="bi bi-bank"></i> Fixed virtual accounts</a>
+                <a href="IntlTransfer.php?tab=pos" class="flw-pill-btn <?php echo $active_flw_tab === 'pos' ? 'is-active' : ''; ?>"><i class="bi bi-calculator"></i> Point of Sale (POS)</a>
             </div>
-            <?php else: ?>
-                <div class="alert alert-warning small mb-4">No cross-border transfer services are currently enabled for this route.</div>
+
+            <?php if ($notice !== ''): ?>
+                <div class="alert alert-<?php echo htmlspecialchars($notice_type, ENT_QUOTES, 'UTF-8'); ?> rounded-4 small mb-3">
+                    <?php echo htmlspecialchars($notice, ENT_QUOTES, 'UTF-8'); ?>
+                </div>
             <?php endif; ?>
 
-            <div class="row g-3">
-                <div class="col-sm-6 col-xl-3"><div class="ft-feat-tile"><strong class="d-block small mb-1">Indicative Live FX Quote</strong><span class="small text-muted">Provider rates are fetched read-only on submission so you see indicative payouts up front.</span></div></div>
-                <div class="col-sm-6 col-xl-3"><div class="ft-feat-tile"><strong class="d-block small mb-1">Idempotent Request Guard</strong><span class="small text-muted">Unique request keys prevent accidental duplicate submissions when retrying.</span></div></div>
-                <div class="col-sm-6 col-xl-3"><div class="ft-feat-tile"><strong class="d-block small mb-1">Route Snapshot Protection</strong><span class="small text-muted">Every submission verifies live provider routing before persisting to your ledger.</span></div></div>
-                <div class="col-sm-6 col-xl-3"><div class="ft-feat-tile"><strong class="d-block small mb-1">Referral Volume Eligible</strong><span class="small text-muted">Completed International Transfers count toward your referral coin unlock target.</span></div></div>
+            <!-- Major-Country Virtual Bank Accounts Cards (Flutterwave "My Accounts" style) -->
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                <div>
+                    <h5 class="fw-bold mb-0">My Virtual Bank Accounts</h5>
+                    <span class="small text-muted">Major-country multi-currency balances &amp; Flutterwave virtual accounts</span>
+                </div>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-bold" onclick="flwToggleBalances()">
+                        <i class="bi bi-eye-slash me-1" id="flwEyeIco"></i><span id="flwEyeTxt">Hide balances</span>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-primary rounded-pill px-3 fw-bold" onclick="var f=document.getElementById('flwActionBoard');if(f){f.scrollIntoView({behavior:'smooth',block:'start'});}">
+                        <i class="bi bi-plus-lg me-1"></i> New Transfer
+                    </button>
+                </div>
             </div>
-        </div>
-    </div>
 
-    <!-- Transfer Request Form + Live Summary Guard -->
-    <div class="row g-4" id="new-transfer-form">
-        <div class="col-lg-7">
-            <div class="card border-0 shadow-sm rounded-4 h-100">
-                <div class="card-body p-4">
-                    <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h6 class="fw-bold mb-0">New transfer request</h6>
-                        <a href="IntlTransfer.php" class="small fw-semibold">Reset form</a>
+            <div class="flw-acct-grid">
+                <div class="flw-acct-card">
+                    <div>
+                        <div class="flw-cur-pill mb-2"><span class="flw-flag" style="background:#ecfdf5;color:#047857;">NG</span> NGN balance</div>
+                        <div class="flw-bal" data-flw-bal="1" data-flw-real="NGN <?php echo number_format($bal_ngn, 2); ?>" data-flw-mask="NGN ••••••">NGN <?php echo number_format($bal_ngn, 2); ?></div>
                     </div>
-                    <?php if ($notice !== ''): ?><div class="alert alert-<?php echo $notice_type; ?> rounded-3 small"><?php echo htmlspecialchars($notice); ?></div><?php endif; ?>
-                    <?php if ($provider === ''): ?><p class="alert alert-warning small">Request routing is disabled or unavailable. No request can be submitted.</p><?php endif; ?>
-                    <p class="small text-muted mb-3">Submitting records a request for review only. It does not debit a wallet, execute a payment or confirm provider acceptance.</p>
+                    <a href="IntlTransfer.php?tab=fixed_va" class="btn btn-sm btn-outline-secondary rounded-3 fw-semibold">View account details</a>
+                </div>
 
-                    <form method="post" id="intlTransferForm">
+                <div class="flw-acct-card">
+                    <div>
+                        <div class="flw-cur-pill mb-2"><span class="flw-flag" style="background:#eff6ff;color:#1d4ed8;">US</span> USD balance</div>
+                        <div class="flw-bal" data-flw-bal="1" data-flw-real="USD <?php echo number_format($bal_usd, 2); ?>" data-flw-mask="USD ••••••">USD <?php echo number_format($bal_usd, 2); ?></div>
+                    </div>
+                    <a href="IntlTransfer.php?tab=fixed_va" class="btn btn-sm btn-outline-secondary rounded-3 fw-semibold">View USD account</a>
+                </div>
+
+                <div class="flw-acct-card">
+                    <div>
+                        <div class="flw-cur-pill mb-2"><span class="flw-flag" style="background:#f5f3ff;color:#5b21b6;">GB</span> GBP balance</div>
+                        <div class="flw-bal" data-flw-bal="1" data-flw-real="GBP 0.00" data-flw-mask="GBP ••••••">GBP 0.00</div>
+                    </div>
+                    <a href="IntlTransfer.php?tab=fixed_va" class="btn btn-sm btn-outline-secondary rounded-3 fw-semibold">Request GBP account</a>
+                </div>
+
+                <div class="flw-acct-card">
+                    <div>
+                        <div class="flw-cur-pill mb-2"><span class="flw-flag" style="background:#fef3c7;color:#92400e;">EU</span> EUR balance</div>
+                        <div class="flw-bal" data-flw-bal="1" data-flw-real="EUR 0.00" data-flw-mask="EUR ••••••">EUR 0.00</div>
+                    </div>
+                    <a href="CryptoHub.php" class="btn btn-sm btn-outline-secondary rounded-3 fw-semibold">USDC (<?php echo number_format($bal_usdc, 2); ?>)</a>
+                </div>
+            </div>
+
+            <!-- Interactive Flutterwave Service Board -->
+            <div id="flwActionBoard">
+                <?php if ($active_flw_tab === 'transfers'): ?>
+                <div class="flw-card">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                        <div>
+                            <h6 class="fw-bold mb-0">Transfers (Single &amp; Bulk Cross-Border)</h6>
+                            <span class="small text-muted">Initiate single or bulk international transfers via Flutterwave</span>
+                        </div>
+                        <span class="badge bg-primary bg-opacity-10 text-primary">Flutterwave Transfers</span>
+                    </div>
+                    <form method="post" class="row g-3">
                         <input type="hidden" name="request_key" value="<?php echo htmlspecialchars($svc_form_key, ENT_QUOTES, 'UTF-8'); ?>">
-                        <?php echo bc_csrf_field(); ?>
                         <input type="hidden" name="route_snapshot" value="<?php echo htmlspecialchars($provider, ENT_QUOTES, 'UTF-8'); ?>">
-                        <p class="small text-muted">Keep this form unchanged when retrying an unconfirmed submission. <a href="IntlTransfer.php">Start a new request</a> only for a separate request.</p>
-
-                        <div class="mb-3">
-                            <span class="d-block small fw-bold mb-2">Quick Amount Presets (USD)</span>
-                            <div class="d-flex flex-wrap gap-2" id="intlAmtPresets">
-                                <button type="button" class="ft-chip" data-amt="100">$100</button>
-                                <button type="button" class="ft-chip" data-amt="250">$250</button>
-                                <button type="button" class="ft-chip" data-amt="500">$500</button>
-                                <button type="button" class="ft-chip" data-amt="1000">$1,000</button>
-                            </div>
+                        <?php echo bc_csrf_field(); ?>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Transfer Mode</label>
+                            <select name="transfer_mode" class="form-select">
+                                <option value="single">Single Transfer</option>
+                                <option value="bulk">Bulk Transfer Batch</option>
+                            </select>
                         </div>
-
-                        <div class="row g-3">
-                            <div class="col-md-6">
-                                <label class="form-label small fw-bold">Service</label>
-                                <select name="service" id="intlServiceSelect" class="form-select">
-                                    <?php foreach ($services as $slug => $svc): ?>
-                                        <option value="<?php echo htmlspecialchars($slug); ?>"><?php echo htmlspecialchars($svc['label']); ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label small fw-bold">Amount (USD)</label>
-                                <input type="number" step="0.01" min="1" name="amount_usd" id="intlAmountInput" class="form-control" placeholder="100.00" required>
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label small fw-bold">Recipient name</label>
-                                <input type="text" name="recipient_name" id="intlRecipName" class="form-control" placeholder="Full legal / account name" required>
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label small fw-bold">Recipient country</label>
-                                <input type="text" name="recipient_country" id="intlRecipCountry" class="form-control" placeholder="e.g. China, United Kingdom">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label small fw-bold">Recipient account / wallet</label>
-                                <input type="text" name="recipient_account" class="form-control" placeholder="IBAN, Alipay/WeChat ID or account no." required>
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label small fw-bold">Payout currency</label>
-                                <input type="text" name="currency" id="intlCurrencyInput" class="form-control" value="USD" placeholder="USD, GBP, EUR, CNY">
-                            </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Service Corridor</label>
+                            <select name="service" class="form-select">
+                                <?php if ($services): foreach ($services as $slug => $svc): ?>
+                                    <option value="<?php echo htmlspecialchars($slug, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($svc['label'], ENT_QUOTES, 'UTF-8'); ?></option>
+                                <?php endforeach; else: ?>
+                                    <option value="global_transfer">Global International Transfer</option>
+                                <?php endif; ?>
+                            </select>
                         </div>
-                        <button type="submit" name="send_transfer" <?php echo $provider === '' ? 'disabled' : ''; ?> class="btn btn-primary rounded-pill px-4 fw-bold mt-4">Submit Transfer Request</button>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Destination Currency</label>
+                            <select name="currency" class="form-select">
+                                <option value="USD">USD — US Dollar</option>
+                                <option value="GBP">GBP — British Pound</option>
+                                <option value="EUR">EUR — Euro</option>
+                                <option value="NGN">NGN — Nigerian Naira</option>
+                                <option value="KES">KES — Kenyan Shilling</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4"><label class="form-label small fw-bold">Recipient Name</label><input type="text" name="recipient_name" class="form-control" required></div>
+                        <div class="col-md-4"><label class="form-label small fw-bold">Account / IBAN / Mobile</label><input type="text" name="recipient_account" class="form-control" required></div>
+                        <div class="col-md-4"><label class="form-label small fw-bold">Recipient Country</label><input type="text" name="recipient_country" class="form-control" placeholder="e.g. United States, UK"></div>
+                        <div class="col-md-4"><label class="form-label small fw-bold">Amount (USD Equivalent)</label><input type="number" step="0.01" min="1" name="amount_usd" class="form-control" required></div>
+                        <div class="col-12">
+                            <button type="submit" name="send_transfer" class="btn btn-primary rounded-pill px-4 fw-bold">Submit Flutterwave Transfer</button>
+                        </div>
                     </form>
                 </div>
-            </div>
-        </div>
+                <?php endif; ?>
 
-        <div class="col-lg-5">
-            <div class="card border-0 shadow-sm rounded-4 h-100">
-                <div class="card-body p-4 d-flex flex-column justify-content-between gap-3">
-                    <div>
-                        <h6 class="fw-bold mb-3">Live Request Summary</h6>
-                        <div class="ft-summary mb-3">
-                            <div class="d-flex justify-content-between py-2 border-bottom"><span class="small text-muted">Selected Service</span><strong class="small" id="sumIntlSvc"><?php echo $first_service_slug !== '' ? htmlspecialchars($services[$first_service_slug]['label']) : 'None'; ?></strong></div>
-                            <div class="d-flex justify-content-between py-2 border-bottom"><span class="small text-muted">Amount (USD)</span><strong class="small" id="sumIntlAmt">$0.00</strong></div>
-                            <div class="d-flex justify-content-between py-2 border-bottom"><span class="small text-muted">Payout Currency</span><strong class="small" id="sumIntlCur">USD</strong></div>
-                            <div class="d-flex justify-content-between py-2 border-bottom"><span class="small text-muted">Recipient</span><strong class="small" id="sumIntlRecip">—</strong></div>
-                            <div class="d-flex justify-content-between pt-2"><span class="small text-muted">Routing Rail</span><strong class="small"><?php echo htmlspecialchars($provider !== '' ? $provider_label : 'Unavailable'); ?></strong></div>
+                <?php if ($active_flw_tab === 'invoices' || $active_flw_tab === 'payment_links'): $is_inv = ($active_flw_tab === 'invoices'); ?>
+                <div class="flw-card">
+                    <h6 class="fw-bold mb-1"><?php echo $is_inv ? 'Flutterwave Invoices' : 'Flutterwave Payment Links'; ?></h6>
+                    <p class="small text-muted mb-3">Create a secure shareable <?php echo $is_inv ? 'invoice' : 'payment link'; ?> in NGN, USD, GBP, or EUR. Funds credit only after verified settlement.</p>
+                    <form method="post" class="row g-3">
+                        <?php echo bc_csrf_field(); ?>
+                        <div class="col-md-3"><label class="form-label small fw-bold">Currency</label><select name="link_currency" class="form-select"><option value="NGN">NGN</option><option value="USD">USD</option><option value="GBP">GBP</option><option value="EUR">EUR</option></select></div>
+                        <div class="col-md-3"><label class="form-label small fw-bold">Amount</label><input type="number" step="0.01" min="1" name="link_amount" class="form-control" required></div>
+                        <div class="col-md-3"><label class="form-label small fw-bold">Payer Email</label><input type="email" name="payer_email" class="form-control" value="<?php echo htmlspecialchars((string)($svc_user['email'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" required></div>
+                        <div class="col-md-3"><label class="form-label small fw-bold">Title</label><input type="text" name="link_title" class="form-control" value="<?php echo $is_inv ? 'Service Invoice' : 'Checkout Payment'; ?>"></div>
+                        <div class="col-12">
+                            <button type="submit" name="<?php echo $is_inv ? 'create_flw_invoice' : 'create_flw_link'; ?>" class="btn btn-primary rounded-pill px-4 fw-bold">
+                                Generate <?php echo $is_inv ? 'Invoice Link' : 'Payment Link'; ?>
+                            </button>
                         </div>
-                    </div>
-                    <div class="p-3 rounded-3 bg-light small text-muted">
-                        <strong>Settlement Notice:</strong> Rates are locked at live FX before settlement. Completed Crypto &amp; International Transfer volume counts toward referral rewards.
-                    </div>
+                    </form>
+                    <?php if ($generated_link !== ''): ?>
+                        <div class="alert alert-success mt-3 mb-0">
+                            <label class="form-label small fw-bold">Shareable Flutterwave Checkout URL</label>
+                            <div class="input-group">
+                                <input type="text" class="form-control" readonly value="<?php echo htmlspecialchars($generated_link, ENT_QUOTES, 'UTF-8'); ?>">
+                                <a class="btn btn-primary" href="<?php echo htmlspecialchars($generated_link, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Open</a>
+                            </div>
+                        </div>
+                    <?php endif; ?>
                 </div>
-            </div>
-        </div>
-    </div>
+                <?php endif; ?>
 
-    <!-- Transfer Request History -->
-    <div class="card border-0 shadow-sm rounded-4 mt-4">
-        <div class="card-body p-4">
-            <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
-                <div>
-                    <h6 class="fw-bold mb-0">My Transfer Request History</h6>
-                    <span class="small text-muted">Track submitted cross-border transfer requests and settlement statuses</span>
+                <?php if ($active_flw_tab === 'payment_plans'): ?>
+                <div class="flw-card">
+                    <h6 class="fw-bold mb-1">Flutterwave Payment Plans (Recurring Billing)</h6>
+                    <p class="small text-muted mb-3">Create recurring subscription payment plans via Flutterwave.</p>
+                    <form method="post" class="row g-3">
+                        <?php echo bc_csrf_field(); ?>
+                        <div class="col-md-4"><label class="form-label small fw-bold">Plan Name</label><input type="text" name="plan_name" class="form-control" placeholder="e.g. Monthly Retainer" required></div>
+                        <div class="col-md-3"><label class="form-label small fw-bold">Amount</label><input type="number" step="0.01" min="1" name="plan_amount" class="form-control" required></div>
+                        <div class="col-md-3"><label class="form-label small fw-bold">Interval</label><select name="plan_interval" class="form-select"><option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="daily">Daily</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option></select></div>
+                        <div class="col-md-2"><label class="form-label small fw-bold">Currency</label><select name="plan_currency" class="form-select"><option value="NGN">NGN</option><option value="USD">USD</option><option value="GBP">GBP</option><option value="EUR">EUR</option></select></div>
+                        <div class="col-12"><button type="submit" name="create_flw_plan" class="btn btn-primary rounded-pill px-4 fw-bold">Create Payment Plan</button></div>
+                    </form>
+                    <?php if (is_array($generated_plan)): ?>
+                        <div class="alert alert-success mt-3 mb-0 small">Plan Token: <strong><?php echo htmlspecialchars((string)($generated_plan['plan_token'] ?? $generated_plan['id'] ?? 'Created'), ENT_QUOTES, 'UTF-8'); ?></strong></div>
+                    <?php endif; ?>
                 </div>
-                <span class="badge bg-secondary bg-opacity-10 text-dark"><?php echo (int)$total_req_count; ?> records</span>
-            </div>
-            <?php if ($my_requests): ?>
-            <div class="table-responsive">
-                <table class="table ft-table mb-0">
-                    <thead>
-                        <tr>
-                            <th>Reference</th>
-                            <th>Recipient</th>
-                            <th>Country</th>
-                            <th>Amount</th>
-                            <th>Currency</th>
-                            <th>Status</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($my_requests as $r):
-                            $p = json_decode($r['payload'] ?? '{}', true) ?: [];
-                            $st = strtolower((string)($r['status'] ?? 'pending'));
-                            $pill_cls = in_array($st, ['completed', 'approved', 'settled', 'success'], true) ? 'ok' : (in_array($st, ['pending', 'held', 'review'], true) ? 'warn' : 'muted');
-                        ?>
-                        <tr>
-                            <td><strong><?php echo htmlspecialchars($r['reference']); ?></strong></td>
-                            <td><?php echo htmlspecialchars($p['recipient_name'] ?? '—'); ?></td>
-                            <td><?php echo htmlspecialchars($p['recipient_country'] ?? '—'); ?></td>
-                            <td><strong>$<?php echo number_format((float)($p['amount_usd'] ?? 0), 2); ?></strong></td>
-                            <td><?php echo htmlspecialchars($p['currency'] ?? 'USD'); ?></td>
-                            <td><span class="ft-status-pill <?php echo $pill_cls; ?>"><?php echo htmlspecialchars($r['status']); ?></span></td>
-                        </tr>
+                <?php endif; ?>
+
+                <?php if ($active_flw_tab === 'bill_payment'): ?>
+                <div class="flw-card">
+                    <h6 class="fw-bold mb-1">Bill Payment (Flutterwave &amp; Instant Utility Services)</h6>
+                    <p class="small text-muted mb-3">Pay Airtime, Mobile data service, Utility bill payment, and Cable bill payment instantly.</p>
+                    <div class="row g-3 mb-3">
+                        <div class="col-sm-6 col-xl-3"><a href="Airtime.php" class="btn btn-outline-primary w-100 rounded-4 py-3 fw-bold"><i class="bi bi-phone d-block fs-4 mb-1"></i>Airtime</a></div>
+                        <div class="col-sm-6 col-xl-3"><a href="Data.php" class="btn btn-outline-primary w-100 rounded-4 py-3 fw-bold"><i class="bi bi-wifi d-block fs-4 mb-1"></i>Mobile data service</a></div>
+                        <div class="col-sm-6 col-xl-3"><a href="Electric.php" class="btn btn-outline-primary w-100 rounded-4 py-3 fw-bold"><i class="bi bi-lightning-charge d-block fs-4 mb-1"></i>Utility bill payment</a></div>
+                        <div class="col-sm-6 col-xl-3"><a href="Cable.php" class="btn btn-outline-primary w-100 rounded-4 py-3 fw-bold"><i class="bi bi-tv d-block fs-4 mb-1"></i>Cable bill payment</a></div>
+                    </div>
+                    <?php if ($flw_bill_cats): ?>
+                    <div class="small text-muted mb-2 fw-bold">Live Flutterwave Bill Categories Sample:</div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <?php foreach ($flw_bill_cats as $bc): ?>
+                            <span class="badge bg-light text-dark border px-3 py-2"><?php echo htmlspecialchars((string)($bc['biller_name'] ?? $bc['name'] ?? 'Bill'), ENT_QUOTES, 'UTF-8'); ?></span>
                         <?php endforeach; ?>
-                    </tbody>
-                </table>
+                    </div>
+                    <?php endif; ?>
+                </div>
+                <?php endif; ?>
+
+                <?php if ($active_flw_tab === 'fixed_va'): ?>
+                <div class="flw-card">
+                    <h6 class="fw-bold mb-1">Fixed Virtual Accounts (NGN, USD, GBP, EUR)</h6>
+                    <p class="small text-muted mb-3">Provision permanent Flutterwave virtual accounts or view your existing dedicated accounts.</p>
+                    <form method="post" class="row g-3 mb-4">
+                        <?php echo bc_csrf_field(); ?>
+                        <div class="col-md-4"><label class="form-label small fw-bold">Currency</label><select name="flw_va_currency" class="form-select"><option value="NGN">NGN — Nigerian Naira</option><option value="USD">USD — US Dollar</option><option value="GBP">GBP — British Pound</option><option value="EUR">EUR — Euro</option></select></div>
+                        <div class="col-md-4"><label class="form-label small fw-bold">BVN (Required for NGN permanent VA)</label><input type="text" name="flw_va_bvn" class="form-control" placeholder="11-digit BVN"></div>
+                        <div class="col-md-4 d-flex align-items-end"><button type="submit" name="create_flw_va" class="btn btn-primary rounded-pill px-4 fw-bold w-100">Create Fixed Virtual Account</button></div>
+                    </form>
+                    <div class="row g-3">
+                        <?php foreach ($flw_vas as $va): ?>
+                        <div class="col-md-6">
+                            <div class="border rounded-4 p-3 bg-light">
+                                <div class="d-flex justify-content-between mb-1"><strong><?php echo htmlspecialchars($va['bank_name'], ENT_QUOTES, 'UTF-8'); ?></strong><span class="badge bg-primary bg-opacity-10 text-primary"><?php echo htmlspecialchars($va['currency'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                                <div class="font-monospace fw-bold fs-5"><?php echo htmlspecialchars($va['account_number'], ENT_QUOTES, 'UTF-8'); ?></div>
+                                <div class="small text-muted"><?php echo htmlspecialchars($va['account_name'], ENT_QUOTES, 'UTF-8'); ?></div>
+                            </div>
+                        </div>
+                        <?php endforeach; ?>
+                        <?php foreach ($local_ngn_banks as $bj): $b = json_decode($bj, true); if (!is_array($b) || empty($b['account_number'])) continue; ?>
+                        <div class="col-md-6">
+                            <div class="border rounded-4 p-3 bg-light">
+                                <div class="d-flex justify-content-between mb-1"><strong><?php echo htmlspecialchars((string)($b['bank_name'] ?? 'NGN Bank'), ENT_QUOTES, 'UTF-8'); ?></strong><span class="badge bg-success bg-opacity-10 text-success">NGN</span></div>
+                                <div class="font-monospace fw-bold fs-5"><?php echo htmlspecialchars((string)$b['account_number'], ENT_QUOTES, 'UTF-8'); ?></div>
+                                <div class="small text-muted"><?php echo htmlspecialchars((string)($b['account_name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
+                            </div>
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
+                <?php endif; ?>
+
+                <?php if ($active_flw_tab === 'pos'): ?>
+                <div class="flw-card">
+                    <h6 class="fw-bold mb-1">Flutterwave Point of Sale (POS)</h6>
+                    <p class="small text-muted mb-3">Request physical Android/MPOS card terminals synced directly with your settlement wallet.</p>
+                    <a href="POSRequest.php" class="btn btn-primary rounded-pill px-4 fw-bold"><i class="bi bi-calculator me-1"></i> Open POS Terminal Request</a>
+                </div>
+                <?php endif; ?>
             </div>
-            <?php else: ?>
-                <div class="p-4 text-center rounded-4 bg-light small text-muted">No international transfer requests submitted yet. Complete the form above to record your first request.</div>
-            <?php endif; ?>
+
+            <!-- Simultaneous Klasha FinPay Cross-Link Card -->
+            <div class="flw-card d-flex flex-wrap justify-content-between align-items-center gap-3">
+                <div>
+                    <h6 class="fw-bold mb-1">Looking for Payout to China in 3 steps, Klasha Wire, or Ghanaian Cedi (GHS) Virtual Accounts?</h6>
+                    <p class="small text-muted mb-0">Klasha operates simultaneously on FinPay so you can run both Flutterwave and Klasha side by side.</p>
+                </div>
+                <a href="FinPay.php" class="btn btn-outline-primary rounded-pill px-4 fw-bold">Open FinPay (Klasha) →</a>
+            </div>
+
+            <!-- Flutterwave Transactions & Request History -->
+            <div class="flw-card">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                    <div>
+                        <h6 class="fw-bold mb-0">Flutterwave Payments &amp; Transfer History</h6>
+                        <span class="small text-muted">International transfer requests and verified Flutterwave ledger settlements</span>
+                    </div>
+                    <input type="text" id="flwTxSearch" class="form-control form-control-sm" style="width:220px;" placeholder="Search reference / recipient...">
+                </div>
+                <div class="table-responsive">
+                    <table class="table flw-table mb-0" id="flwTxTable">
+                        <thead>
+                            <tr>
+                                <th>Reference</th>
+                                <th>Type / Recipient</th>
+                                <th>Currency</th>
+                                <th>Amount</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if ($my_requests || $flw_ledger_txs):
+                                foreach ($flw_ledger_txs as $lt):
+                                    $row_t = strtolower(($lt['reference'] ?? '') . ' ' . ($lt['currency_code'] ?? ''));
+                            ?>
+                                <tr data-flw-row="1" data-flw-text="<?php echo htmlspecialchars($row_t, ENT_QUOTES, 'UTF-8'); ?>">
+                                    <td class="font-monospace fw-bold"><?php echo htmlspecialchars((string)$lt['reference'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                    <td>Flutterwave <?php echo htmlspecialchars((string)$lt['direction'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                    <td><?php echo htmlspecialchars((string)$lt['currency_code'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                    <td class="fw-bold"><?php echo number_format((float)$lt['amount'], 2); ?></td>
+                                    <td><span class="badge bg-success bg-opacity-10 text-success">Settled</span></td>
+                                </tr>
+                            <?php endforeach;
+                                foreach ($my_requests as $r):
+                                    $p = json_decode($r['payload'] ?? '{}', true) ?: [];
+                                    $row_t = strtolower(($r['reference'] ?? '') . ' ' . ($p['recipient_name'] ?? '') . ' ' . ($p['currency'] ?? ''));
+                            ?>
+                                <tr data-flw-row="1" data-flw-text="<?php echo htmlspecialchars($row_t, ENT_QUOTES, 'UTF-8'); ?>">
+                                    <td class="font-monospace fw-bold"><?php echo htmlspecialchars((string)$r['reference'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                    <td><?php echo htmlspecialchars((string)($p['recipient_name'] ?? 'Transfer'), ENT_QUOTES, 'UTF-8'); ?> · <span class="small text-muted"><?php echo htmlspecialchars((string)($p['service'] ?? 'intl'), ENT_QUOTES, 'UTF-8'); ?></span></td>
+                                    <td><?php echo htmlspecialchars((string)($p['currency'] ?? 'USD'), ENT_QUOTES, 'UTF-8'); ?></td>
+                                    <td class="fw-bold"><?php echo number_format((float)($p['amount_usd'] ?? 0), 2); ?></td>
+                                    <td><span class="badge bg-warning bg-opacity-10 text-dark"><?php echo htmlspecialchars((string)($r['status'] ?? 'pending'), ENT_QUOTES, 'UTF-8'); ?></span></td>
+                                </tr>
+                            <?php endforeach; else: ?>
+                                <tr><td colspan="5" class="text-center text-muted py-4">No Flutterwave payments or international transfers yet.</td></tr>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
     </div>
 </section>
 
 <script>
-(function () {
-    var sel = document.getElementById('intlServiceSelect');
-    var cards = document.querySelectorAll('[data-intl-svc]');
-    var amtInput = document.getElementById('intlAmountInput');
-    var curInput = document.getElementById('intlCurrencyInput');
-    var recipInput = document.getElementById('intlRecipName');
-    var presets = document.querySelectorAll('#intlAmtPresets [data-amt]');
-
-    var sumSvc = document.getElementById('sumIntlSvc');
-    var sumAmt = document.getElementById('sumIntlAmt');
-    var sumCur = document.getElementById('sumIntlCur');
-    var sumRecip = document.getElementById('sumIntlRecip');
-
-    function syncSummary() {
-        if (sel && sumSvc && sel.selectedIndex >= 0) {
-            sumSvc.textContent = sel.options[sel.selectedIndex].text;
-        }
-        if (amtInput && sumAmt) {
-            var v = parseFloat(amtInput.value) || 0;
-            sumAmt.textContent = '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-        }
-        if (curInput && sumCur) {
-            sumCur.textContent = (curInput.value || 'USD').toUpperCase();
-        }
-        if (recipInput && sumRecip) {
-            sumRecip.textContent = recipInput.value.trim() || '—';
-        }
-        for (var i = 0; i < cards.length; i++) {
-            var active = sel && cards[i].getAttribute('data-intl-svc') === sel.value;
-            cards[i].classList.toggle('is-selected', !!active);
-        }
-    }
-
-    for (var i = 0; i < cards.length; i++) {
-        cards[i].addEventListener('click', function () {
-            if (sel) sel.value = this.getAttribute('data-intl-svc');
-            syncSummary();
+(function(){
+    var key = 'bc_flw_hide_balances';
+    function applyFlw(hidden){
+        document.querySelectorAll('[data-flw-bal="1"]').forEach(function(el){
+            el.textContent = hidden ? el.getAttribute('data-flw-mask') : el.getAttribute('data-flw-real');
         });
-        cards[i].addEventListener('keydown', function (e) {
-            if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                if (sel) sel.value = this.getAttribute('data-intl-svc');
-                syncSummary();
-            }
-        });
+        var t = document.getElementById('flwEyeTxt'), i = document.getElementById('flwEyeIco');
+        if (t) t.textContent = hidden ? 'Show balances' : 'Hide balances';
+        if (i) i.className = hidden ? 'bi bi-eye me-1' : 'bi bi-eye-slash me-1';
     }
-    for (var j = 0; j < presets.length; j++) {
-        presets[j].addEventListener('click', function () {
-            if (amtInput) amtInput.value = this.getAttribute('data-amt');
-            for (var k = 0; k < presets.length; k++) presets[k].classList.toggle('is-on', presets[k] === this);
-            syncSummary();
+    window.flwToggleBalances = function(){
+        var h = false;
+        try { h = localStorage.getItem(key) === '1'; localStorage.setItem(key, h ? '0' : '1'); h = !h; } catch(e){}
+        applyFlw(h);
+    };
+    try { if (localStorage.getItem(key) === '1') applyFlw(true); } catch(e){}
+
+    var s = document.getElementById('flwTxSearch');
+    if (s) s.addEventListener('input', function(){
+        var q = s.value.trim().toLowerCase();
+        document.querySelectorAll('#flwTxTable tbody tr[data-flw-row="1"]').forEach(function(tr){
+            tr.style.display = (!q || (tr.getAttribute('data-flw-text') || '').indexOf(q) !== -1) ? '' : 'none';
         });
-    }
-    if (sel) sel.addEventListener('change', syncSummary);
-    if (amtInput) amtInput.addEventListener('input', syncSummary);
-    if (curInput) curInput.addEventListener('input', syncSummary);
-    if (recipInput) recipInput.addEventListener('input', syncSummary);
-    syncSummary();
+    });
 })();
 </script>
 <?php bc_app_foot(); ?>

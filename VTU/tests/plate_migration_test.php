@@ -225,7 +225,7 @@ foreach ($editions as $edition) {
 
         // §25 new services are shell-native pages with no pre-migration body:
         // they must use the shell and record provider requests via the shared helper.
-        $newServices = array('ESIM.php', 'Tuition.php', 'POSRequest.php', 'IntlTransfer.php', 'Referral.php');
+        $newServices = array('ESIM.php', 'Tuition.php', 'POSRequest.php', 'IntlTransfer.php', 'FinPay.php', 'Referral.php');
         if (in_array($name, $newServices, true)) {
             chk(strpos($cur, 'bc_app_sidebar(') !== false, "$label uses the shell sidebar");
             chk(strpos($cur, 'bc-fintech-services.php') !== false, "$label loads the provider service layer");
