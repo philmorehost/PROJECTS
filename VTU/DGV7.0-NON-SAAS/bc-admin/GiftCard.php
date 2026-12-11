@@ -8,39 +8,61 @@ $vid = $get_logged_admin_details['id'];
 
 // AJAX: Update Markup
 if (isset($_POST['action']) && $_POST['action'] == 'update_markup') {
+    header('Content-Type: application/json');
     $pid = (int)$_POST['product_id'];
     $markup = (float)$_POST['markup'];
     $sql = "UPDATE `sas_vendor_giftcard_products` SET vendor_markup='$markup' WHERE vendor_id='$vid' AND reloadly_product_id='$pid'";
     if (mysqli_query($connection_server, $sql)) {
-        echo json_encode(['status' => 'success', 'message' => 'Markup updated successfully!']);
+        echo json_encode(['status' => 'success', 'message' => 'Markup updated successfully!', 'product_id' => $pid, 'markup' => $markup]);
     } else {
         echo json_encode(['status' => 'error', 'message' => mysqli_error($connection_server)]);
     }
     exit;
 }
 
+// AJAX: Toggle Product Status
+if (isset($_POST['action']) && $_POST['action'] == 'toggle_status') {
+    header('Content-Type: application/json');
+    $pid = (int)($_POST['product_id'] ?? 0);
+    $new_status = ((int)($_POST['status'] ?? 0) === 1) ? 1 : 0;
+    if ($pid > 0 && mysqli_query($connection_server, "UPDATE `sas_vendor_giftcard_products` SET status=$new_status WHERE vendor_id='$vid' AND reloadly_product_id='$pid'")) {
+        echo json_encode(['status' => 'success', 'product_id' => $pid, 'new_status' => $new_status]);
+    } else {
+        echo json_encode(['status' => 'error', 'message' => mysqli_error($connection_server) ?: 'Invalid product ID']);
+    }
+    exit;
+}
+
+// AJAX: Delete Product
+if (isset($_POST['action']) && $_POST['action'] == 'delete_product') {
+    header('Content-Type: application/json');
+    $pid = (int)($_POST['product_id'] ?? 0);
+    if ($pid > 0 && mysqli_query($connection_server, "DELETE FROM `sas_vendor_giftcard_products` WHERE vendor_id='$vid' AND reloadly_product_id='$pid'")) {
+        echo json_encode(['status' => 'success', 'product_id' => $pid]);
+    } else {
+        echo json_encode(['status' => 'error', 'message' => mysqli_error($connection_server) ?: 'Invalid product ID']);
+    }
+    exit;
+}
+
 // AJAX: Bulk Update Markup
 if (isset($_POST['action']) && $_POST['action'] == 'bulk_update_markups') {
+    header('Content-Type: application/json');
     $markup = (float)$_POST['markup'];
     $country = mysqli_real_escape_string($connection_server, $_POST['country'] ?? '');
 
     if (!empty($country)) {
-        // Using TRIM and CAST for robust matching to avoid Join failures on misaligned data types
-        $sql = "UPDATE `sas_vendor_giftcard_products`
-                SET vendor_markup='$markup'
-                WHERE vendor_id='$vid'
-                AND TRIM(CAST(reloadly_product_id AS CHAR)) IN (
-                    SELECT TRIM(CAST(reloadly_product_id AS CHAR))
-                    FROM `sas_global_giftcard_products`
-                    WHERE UPPER(TRIM(country_code)) = UPPER(TRIM('$country'))
-                )";
+        $sql = "UPDATE `sas_vendor_giftcard_products` v
+                INNER JOIN `sas_global_giftcard_products` g ON v.reloadly_product_id = g.reloadly_product_id
+                SET v.vendor_markup='$markup'
+                WHERE v.vendor_id='$vid' AND UPPER(TRIM(g.country_code)) = UPPER(TRIM('$country'))";
     } else {
         $sql = "UPDATE `sas_vendor_giftcard_products` SET vendor_markup='$markup' WHERE vendor_id='$vid'";
     }
 
     if (mysqli_query($connection_server, $sql)) {
         $affected = mysqli_affected_rows($connection_server);
-        echo json_encode(['status' => 'success', 'message' => "Successfully updated $affected products."]);
+        echo json_encode(['status' => 'success', 'message' => "Successfully updated $affected products.", 'markup' => $markup, 'country' => strtoupper(trim((string)($_POST['country'] ?? '')))]);
     } else {
         $err = mysqli_error($connection_server);
         echo json_encode(['status' => 'error', 'message' => $err]);
@@ -179,11 +201,54 @@ if (isset($_POST["update-key"])) {
     exit();
 }
 
-$q_stats = mysqli_query($connection_server, "SELECT COUNT(*) as total FROM `sas_vendor_giftcard_products` WHERE vendor_id='$vid'");
-$stats = mysqli_fetch_assoc($q_stats);
+$gc_cache_dir = __DIR__ . '/../asset/gift-card/';
+$gc_resolve_adm_img = static function ($pid, $logo, $gLogo = '') use ($gc_cache_dir) {
+    $pid = (int)$pid;
+    if ($pid > 0 && is_file($gc_cache_dir . $pid . '.png')) {
+        return '../asset/gift-card/' . $pid . '.png';
+    }
+    $cand = trim((string)($logo ?: $gLogo));
+    if ($cand !== '' && preg_match('#^https?://#i', $cand)) {
+        return $cand;
+    }
+    return '../asset/dash_unknown.jpg';
+};
 
-$q_global_check = mysqli_query($connection_server, "SELECT COUNT(*) as total FROM `sas_global_giftcard_products` ");
-$global_count = mysqli_fetch_assoc($q_global_check)['total'] ?? 0;
+$q_inv = mysqli_query($connection_server, "SELECT v.id, v.reloadly_product_id, v.product_name, v.logo_url, v.vendor_markup, v.status,
+        COALESCE(NULLIF(v.country_code, ''), g.country_code, '') AS country_code,
+        g.product_name AS g_name, g.logo_url AS g_logo, g.reloadly_product_id AS g_rid
+    FROM `sas_vendor_giftcard_products` v
+    LEFT JOIN `sas_global_giftcard_products` g ON v.reloadly_product_id = g.reloadly_product_id
+    WHERE v.vendor_id='$vid'
+    ORDER BY v.product_name ASC");
+
+$inventory_items = [];
+$countries_map = [];
+if ($q_inv) {
+    while ($r = mysqli_fetch_assoc($q_inv)) {
+        $pid = (int)($r['reloadly_product_id'] ?? 0);
+        $cc = strtoupper(trim((string)($r['country_code'] ?? '')));
+        if ($cc !== '') $countries_map[$cc] = true;
+        $inventory_items[] = [
+            'id' => (int)($r['id'] ?? 0),
+            'pid' => $pid,
+            'name' => (string)(($r['product_name'] ?? '') ?: (($r['g_name'] ?? '') ?: 'Unknown Product')),
+            'img' => $gc_resolve_adm_img($pid, $r['logo_url'] ?? '', $r['g_logo'] ?? ''),
+            'markup' => (float)($r['vendor_markup'] ?? 0),
+            'status' => ((int)($r['status'] ?? 0) === 1) ? 1 : 0,
+            'country' => $cc,
+            'in_global' => !empty($r['g_rid']),
+        ];
+    }
+}
+$installed_countries = array_keys($countries_map);
+sort($installed_countries);
+$stats = ['total' => count($inventory_items)];
+$inv_page_size = 20;
+$inv_initial_slice = array_slice($inventory_items, 0, $inv_page_size);
+
+$q_global_check = mysqli_query($connection_server, "SELECT 1 FROM `sas_global_giftcard_products` LIMIT 1");
+$global_count = ($q_global_check && mysqli_num_rows($q_global_check) > 0) ? 1 : 0;
 
 $q_spread = mysqli_query($connection_server, "SELECT setting_value FROM sas_settings WHERE vendor_id='$vid' AND setting_name='gc_conversion_spread' LIMIT 1");
 $gc_conversion_spread = mysqli_fetch_assoc($q_spread)['setting_value'] ?? '0.00';
@@ -333,7 +398,7 @@ bc_adm_head("Gift Card API Manager | " . ($get_all_super_admin_site_details["sit
                     <div class="col-md-6">
                         <div class="card shadow-sm border-0 rounded-4">
                             <div class="card-body p-4 text-center">
-                                <h1 class="display-5 fw-bold text-primary mb-1"><?php echo $stats['total']; ?></h1>
+                                <h1 class="display-5 fw-bold text-primary mb-1" id="installedProductsCount"><?php echo $stats['total']; ?></h1>
                                 <p class="text-muted mb-3">Installed Products</p>
                                 <a href="GiftCardSetup.php" class="btn btn-outline-primary rounded-pill px-4 btn-sm">Discover Products</a>
                             </div>
@@ -353,21 +418,21 @@ bc_adm_head("Gift Card API Manager | " . ($get_all_super_admin_site_details["sit
 
                     <div class="col-12">
                         <div class="card shadow-sm border-0 rounded-4 overflow-hidden">
-                                <div class="card-header bg-white py-3 border-bottom d-flex justify-content-between align-items-center">
+                            <div class="card-header bg-white py-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
                                 <h6 class="fw-bold mb-0">My Active Inventory</h6>
-                                    <div class="input-group input-group-sm shadow-sm" style="width: 350px;">
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <input type="text" id="invSearchInput" class="form-control form-control-sm" style="width: 190px;" placeholder="Search product or ID...">
+                                    <div class="input-group input-group-sm shadow-sm" style="width: 330px;">
                                         <select id="bulkCountry" class="form-select bg-light border-0">
                                             <option value="">All Countries</option>
-                                            <?php
-                                            $q_countries = mysqli_query($connection_server, "SELECT DISTINCT country_code FROM `sas_global_giftcard_products` WHERE reloadly_product_id IN (SELECT reloadly_product_id FROM `sas_vendor_giftcard_products` WHERE vendor_id='$vid') ORDER BY country_code ASC");
-                                            while($c_row = mysqli_fetch_assoc($q_countries)):
-                                            ?>
-                                                <option value="<?php echo $c_row['country_code']; ?>"><?php echo $c_row['country_code']; ?></option>
-                                            <?php endwhile; ?>
+                                            <?php foreach($installed_countries as $cc_code): ?>
+                                                <option value="<?php echo htmlspecialchars($cc_code, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($cc_code, ENT_QUOTES, 'UTF-8'); ?></option>
+                                            <?php endforeach; ?>
                                         </select>
                                         <input type="number" id="bulkMarkupInput" class="form-control" placeholder="Bulk Fee %" step="any">
                                         <button class="btn btn-warning fw-bold" type="button" id="btnBulkUpdateMarkup">Update All</button>
                                     </div>
+                                </div>
                             </div>
                             <div class="card-body p-0">
                                 <div class="table-responsive">
@@ -377,67 +442,52 @@ bc_adm_head("Gift Card API Manager | " . ($get_all_super_admin_site_details["sit
                                                     <th class="ps-4">Product</th><th>Vendor Markup (%)</th><th>Status</th><th class="pe-4 text-end">Action</th>
                                             </tr>
                                         </thead>
-                                        <tbody>
-                                            <?php
-                                                // Join with global table in admin too, to show if IDs are missing
-                                                $q = mysqli_query($connection_server, "SELECT v.*, g.product_name as g_name, g.reloadly_product_id as g_rid
-                                                    FROM `sas_vendor_giftcard_products` v
-                                                    LEFT JOIN `sas_global_giftcard_products` g ON v.reloadly_product_id = g.reloadly_product_id
-                                                    WHERE v.vendor_id='$vid'
-                                                    ORDER BY v.product_name ASC LIMIT 100");
-                                            if(mysqli_num_rows($q) > 0):
-                                            while($r = mysqli_fetch_assoc($q)):
-                                            ?>
-                                            <tr>
+                                        <tbody id="inventoryTableBody">
+                                            <?php if(!empty($inv_initial_slice)):
+                                            foreach($inv_initial_slice as $r): ?>
+                                            <tr data-pid="<?php echo (int)$r['pid']; ?>">
                                                 <td class="ps-4">
                                                     <div class="d-flex align-items-center">
-                                                        <img src="../web/func/giftcard-image.php?id=<?php echo $r['reloadly_product_id']; ?>"
+                                                        <img src="<?php echo htmlspecialchars($r['img'], ENT_QUOTES, 'UTF-8'); ?>"
+                                                             loading="lazy" decoding="async"
                                                              class="rounded-3 border"
                                                              style="width:50px; height:50px; margin-right:15px; object-fit:contain;"
-                                                             onerror="this.src='<?php echo $r['logo_url'] ?? ''; ?>'; this.onerror=null;">
+                                                             onerror="this.onerror=null;this.src='../asset/dash_unknown.jpg';">
                                                             <div>
-                                                                <span class="fw-bold small text-uppercase d-block"><?php echo $r['product_name'] ?: ($r['g_name'] ?: 'Unknown Product'); ?></span>
-                                                                <?php if(!$r['reloadly_product_id']): ?>
+                                                                <span class="fw-bold small text-uppercase d-block"><?php echo htmlspecialchars($r['name'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                                                <?php if(!$r['pid']): ?>
                                                                     <span class="badge bg-danger text-white text-xs">Missing ID - Reinstall required</span>
                                                                 <?php else: ?>
-                                                                    <small class="text-muted text-xs">ID: <?php echo $r['reloadly_product_id']; ?></small>
-                                                                    <?php if(!$r['g_rid']): ?><span class="badge bg-warning text-dark text-xs">Not in Global Cache</span><?php endif; ?>
+                                                                    <small class="text-muted text-xs">ID: <?php echo (int)$r['pid']; ?><?php echo $r['country'] ? ' · ' . htmlspecialchars($r['country'], ENT_QUOTES, 'UTF-8') : ''; ?></small>
+                                                                    <?php if(!$r['in_global']): ?><span class="badge bg-warning text-dark text-xs">Not in Global Cache</span><?php endif; ?>
                                                                 <?php endif; ?>
                                                             </div>
                                                     </div>
                                                 </td>
-                                                    <td>
-                                                        <div class="input-group input-group-sm" style="width: 140px;">
-                                                            <input type="number" step="any" value="<?php echo $r['vendor_markup']; ?>" class="form-control markup-input" data-id="<?php echo $r['reloadly_product_id']; ?>">
-                                                            <button class="btn btn-outline-success btn-update-markup" type="button"><i class="bi bi-check-lg"></i></button>
-                                                        </div>
-                                                        <small class="text-muted text-xs">Profit margin added to each individual gift card product.</small>
-                                                    </td>
-                                                <td><?php echo $r['status'] ? '<span class="badge bg-success bg-opacity-10 text-success rounded-pill px-3">Active</span>' : '<span class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill px-3">Inactive</span>'; ?></td>
+                                                <td>
+                                                    <div class="input-group input-group-sm" style="width: 140px;">
+                                                        <input type="number" step="any" value="<?php echo (float)$r['markup']; ?>" class="form-control markup-input" data-id="<?php echo (int)$r['pid']; ?>">
+                                                        <button class="btn btn-outline-success btn-update-markup" type="button"><i class="bi bi-check-lg"></i></button>
+                                                    </div>
+                                                    <small class="text-muted text-xs">Profit margin added to each individual gift card product.</small>
+                                                </td>
+                                                <td class="inv-status-cell"><?php echo $r['status'] ? '<span class="badge bg-success bg-opacity-10 text-success rounded-pill px-3">Active</span>' : '<span class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill px-3">Inactive</span>'; ?></td>
                                                 <td class="pe-4 text-end">
                                                     <div class="d-flex gap-2 justify-content-end">
-                                                        <button class="btn btn-sm btn-light border" onclick="openAdminChat(<?php echo $r['id']; ?>)" title="Trade Chat"><i class="bi bi-chat-dots"></i></button>
-                                                        <?php if($r['status']): ?>
-                                                            <a href="GiftCard.php?action=disable&product_id=<?php echo $r['reloadly_product_id']; ?>" class="btn btn-sm btn-light border text-warning" title="Disable"><i class="bi bi-power"></i></a>
-                                                        <?php else: ?>
-                                                            <a href="GiftCard.php?action=enable&product_id=<?php echo $r['reloadly_product_id']; ?>" class="btn btn-sm btn-light border text-primary" title="Enable"><i class="bi bi-power"></i></a>
-                                                        <?php endif; ?>
-                                                        <a href="GiftCard.php?action=delete&product_id=<?php echo $r['reloadly_product_id']; ?>" class="btn btn-sm btn-light border text-danger" title="Delete" onclick="return confirm('Remove this product from your store?')"><i class="bi bi-trash"></i></a>
+                                                        <button class="btn btn-sm btn-light border" onclick="openAdminChat(<?php echo (int)$r['id']; ?>)" title="Trade Chat"><i class="bi bi-chat-dots"></i></button>
+                                                        <button type="button" class="btn btn-sm btn-light border btn-toggle-status <?php echo $r['status'] ? 'text-warning' : 'text-primary'; ?>" data-pid="<?php echo (int)$r['pid']; ?>" data-next-status="<?php echo $r['status'] ? 0 : 1; ?>" title="<?php echo $r['status'] ? 'Disable' : 'Enable'; ?>"><i class="bi bi-power"></i></button>
+                                                        <button type="button" class="btn btn-sm btn-light border text-danger btn-delete-product" data-pid="<?php echo (int)$r['pid']; ?>" title="Delete"><i class="bi bi-trash"></i></button>
                                                     </div>
                                                 </td>
                                             </tr>
-                                            <?php endwhile; else: ?>
+                                            <?php endforeach; else: ?>
                                             <tr><td colspan="4" class="text-center py-4 text-muted">No products installed yet.</td></tr>
                                             <?php endif; ?>
                                         </tbody>
                                     </table>
                                 </div>
                             </div>
-                            <?php if($stats['total'] > 10): ?>
-                            <div class="card-footer bg-white text-center py-3">
-                                <a href="GiftCardSetup.php" class="small fw-bold">View All Products</a>
-                            </div>
-                            <?php endif; ?>
+                            <div class="card-footer bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2" id="inventoryPagination"></div>
                         </div>
                     </div>
                 </div>
@@ -475,7 +525,146 @@ bc_adm_head("Gift Card API Manager | " . ($get_all_super_admin_site_details["sit
         .chat-msg.theirs { background: #f1f5f9; color: #1e293b; margin-right: auto; border-bottom-left-radius: 2px; }
     </style>
 
+    <script id="gcAdminInventoryData" type="application/json"><?php echo json_encode([
+        'items' => $inventory_items,
+        'pageSize' => $inv_page_size,
+    ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES); ?></script>
+
     <script>
+    const INV_BOOT = (() => {
+        try {
+            return JSON.parse(document.getElementById('gcAdminInventoryData').textContent || '{}');
+        } catch (e) {
+            return { items: [], pageSize: 20 };
+        }
+    })();
+
+    let invItems = Array.isArray(INV_BOOT.items) ? INV_BOOT.items : [];
+    const INV_PAGE_SIZE = Math.max(1, Number(INV_BOOT.pageSize || 20));
+    let invCurrentPage = 1;
+
+    function invEsc(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function invPrefetchImages(items) {
+        if (!items || !items.length) return;
+        const run = () => items.forEach(r => {
+            if (r && r.img && !r.img.endsWith('dash_unknown.jpg')) {
+                const im = new Image();
+                im.decoding = 'async';
+                im.src = r.img;
+            }
+        });
+        if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run, { timeout: 600 });
+        else setTimeout(run, 40);
+    }
+
+    function invGetFiltered() {
+        const searchEl = document.getElementById('invSearchInput');
+        const countryEl = document.getElementById('bulkCountry');
+        const q = (searchEl ? searchEl.value : '').toLowerCase().trim();
+        const cc = (countryEl ? countryEl.value : '').toUpperCase().trim();
+        return invItems.filter(r => {
+            if (cc && (r.country || '').toUpperCase() !== cc) return false;
+            if (!q) return true;
+            return (r.name || '').toLowerCase().indexOf(q) !== -1 || String(r.pid || '').indexOf(q) !== -1;
+        });
+    }
+
+    function renderInventory(options = {}) {
+        const { resetPage = false, renderRows = true } = options;
+        const filtered = invGetFiltered();
+        const totalCount = filtered.length;
+        const totalPages = Math.max(1, Math.ceil(totalCount / INV_PAGE_SIZE));
+        if (resetPage) invCurrentPage = 1;
+        if (invCurrentPage > totalPages) invCurrentPage = totalPages;
+
+        const startIdx = (invCurrentPage - 1) * INV_PAGE_SIZE;
+        const pageRows = filtered.slice(startIdx, startIdx + INV_PAGE_SIZE);
+        invPrefetchImages(filtered.slice(startIdx + INV_PAGE_SIZE, startIdx + (INV_PAGE_SIZE * 2)));
+
+        if (renderRows) {
+            const tbody = document.getElementById('inventoryTableBody');
+            if (tbody) {
+                if (!pageRows.length) {
+                    tbody.innerHTML = '<tr><td colspan="4" class="text-center py-4 text-muted">No matching products found.</td></tr>';
+                } else {
+                    tbody.innerHTML = pageRows.map(r => {
+                        const pid = Number(r.pid || 0);
+                        const isActive = Number(r.status) === 1;
+                        return `
+                        <tr data-pid="${pid}">
+                            <td class="ps-4">
+                                <div class="d-flex align-items-center">
+                                    <img src="${invEsc(r.img || '../asset/dash_unknown.jpg')}" loading="lazy" decoding="async"
+                                         class="rounded-3 border" style="width:50px; height:50px; margin-right:15px; object-fit:contain;"
+                                         onerror="this.onerror=null;this.src='../asset/dash_unknown.jpg';">
+                                    <div>
+                                        <span class="fw-bold small text-uppercase d-block">${invEsc(r.name)}</span>
+                                        ${!pid
+                                            ? '<span class="badge bg-danger text-white text-xs">Missing ID - Reinstall required</span>'
+                                            : `<small class="text-muted text-xs">ID: ${pid}${r.country ? ' · ' + invEsc(r.country) : ''}</small>${!r.in_global ? ' <span class="badge bg-warning text-dark text-xs">Not in Global Cache</span>' : ''}`}
+                                    </div>
+                                </div>
+                            </td>
+                            <td>
+                                <div class="input-group input-group-sm" style="width: 140px;">
+                                    <input type="number" step="any" value="${Number(r.markup || 0)}" class="form-control markup-input" data-id="${pid}">
+                                    <button class="btn btn-outline-success btn-update-markup" type="button"><i class="bi bi-check-lg"></i></button>
+                                </div>
+                                <small class="text-muted text-xs">Profit margin added to each individual gift card product.</small>
+                            </td>
+                            <td class="inv-status-cell">${isActive ? '<span class="badge bg-success bg-opacity-10 text-success rounded-pill px-3">Active</span>' : '<span class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill px-3">Inactive</span>'}</td>
+                            <td class="pe-4 text-end">
+                                <div class="d-flex gap-2 justify-content-end">
+                                    <button class="btn btn-sm btn-light border" onclick="openAdminChat(${Number(r.id)})" title="Trade Chat"><i class="bi bi-chat-dots"></i></button>
+                                    <button type="button" class="btn btn-sm btn-light border btn-toggle-status ${isActive ? 'text-warning' : 'text-primary'}" data-pid="${pid}" data-next-status="${isActive ? 0 : 1}" title="${isActive ? 'Disable' : 'Enable'}"><i class="bi bi-power"></i></button>
+                                    <button type="button" class="btn btn-sm btn-light border text-danger btn-delete-product" data-pid="${pid}" title="Delete"><i class="bi bi-trash"></i></button>
+                                </div>
+                            </td>
+                        </tr>`;
+                    }).join('');
+                }
+            }
+        }
+
+        const countEl = document.getElementById('installedProductsCount');
+        if (countEl) countEl.textContent = String(invItems.length);
+
+        const pager = document.getElementById('inventoryPagination');
+        if (pager) {
+            const start = totalCount ? (startIdx + 1) : 0;
+            const end = Math.min(totalCount, startIdx + INV_PAGE_SIZE);
+            let btns = '';
+            if (totalPages > 1) {
+                btns += `<button type="button" class="btn btn-sm btn-outline-secondary" ${invCurrentPage <= 1 ? 'disabled' : ''} onclick="goInventoryPage(${invCurrentPage - 1})">&laquo; Prev</button>`;
+                const pages = new Set([1, totalPages]);
+                for (let i = Math.max(1, invCurrentPage - 2); i <= Math.min(totalPages, invCurrentPage + 2); i++) pages.add(i);
+                const sorted = Array.from(pages).sort((a, b) => a - b);
+                let prev = 0;
+                for (const pg of sorted) {
+                    if (prev && pg - prev > 1) btns += '<span class="px-1 text-muted">&hellip;</span>';
+                    const active = pg === invCurrentPage;
+                    btns += `<button type="button" class="btn btn-sm ${active ? 'btn-primary' : 'btn-outline-secondary'}" ${active ? 'disabled' : ''} onclick="goInventoryPage(${pg})">${pg}</button>`;
+                    prev = pg;
+                }
+                btns += `<button type="button" class="btn btn-sm btn-outline-secondary" ${invCurrentPage >= totalPages ? 'disabled' : ''} onclick="goInventoryPage(${invCurrentPage + 1})">Next &raquo;</button>`;
+            }
+            pager.innerHTML = `
+                <div class="small text-muted fw-semibold">Showing ${start}&ndash;${end} of ${totalCount} products</div>
+                <div class="d-flex flex-wrap align-items-center gap-1">${btns} <a href="GiftCardSetup.php" class="btn btn-sm btn-link fw-bold text-decoration-none">Discover More</a></div>
+            `;
+        }
+    }
+
+    function goInventoryPage(pg) {
+        invCurrentPage = Math.max(1, Number(pg) || 1);
+        renderInventory({ renderRows: true });
+    }
+
     let adminChatInterval = null;
     function openAdminChat(tradeId) {
         document.getElementById('admin_chat_trade_id').value = tradeId;
@@ -508,35 +697,101 @@ bc_adm_head("Gift Card API Manager | " . ($get_all_super_admin_site_details["sit
         });
     }
 
-    document.querySelectorAll('.btn-update-markup').forEach(btn => {
-        btn.onclick = function() {
-            const input = this.parentElement.querySelector('.markup-input');
-            const pid = input.getAttribute('data-id');
+    document.getElementById('inventoryTableBody').addEventListener('click', function(e) {
+        const markupBtn = e.target.closest('.btn-update-markup');
+        if (markupBtn) {
+            const input = markupBtn.parentElement.querySelector('.markup-input');
+            const pid = Number(input.getAttribute('data-id'));
             const markup = input.value;
-
-            this.disabled = true;
+            markupBtn.disabled = true;
 
             const fd = new FormData();
             fd.append('action', 'update_markup');
             fd.append('product_id', pid);
             fd.append('markup', markup);
 
-            fetch('GiftCard.php', {
-                method: 'POST',
-                body: fd
-            }).then(r => r.json()).then(res => {
-                this.disabled = false;
-                if(res.status === 'success') {
-                    alert(res.message || 'Markup updated!');
-                } else {
-                    alert('Error: ' + (res.message || 'Unknown error'));
-                }
-            }).catch(err => {
-                this.disabled = false;
-                alert('A network error occurred.');
-            });
-        };
+            fetch('GiftCard.php', { method: 'POST', body: fd })
+                .then(r => r.json())
+                .then(res => {
+                    markupBtn.disabled = false;
+                    if (res.status === 'success') {
+                        const found = invItems.find(item => Number(item.pid) === pid);
+                        if (found) found.markup = Number(markup);
+                        alert(res.message || 'Markup updated!');
+                    } else {
+                        alert('Error: ' + (res.message || 'Unknown error'));
+                    }
+                }).catch(() => {
+                    markupBtn.disabled = false;
+                    alert('A network error occurred.');
+                });
+            return;
+        }
+
+        const toggleBtn = e.target.closest('.btn-toggle-status');
+        if (toggleBtn) {
+            const pid = Number(toggleBtn.getAttribute('data-pid'));
+            const nextStatus = Number(toggleBtn.getAttribute('data-next-status'));
+            toggleBtn.disabled = true;
+
+            const fd = new FormData();
+            fd.append('action', 'toggle_status');
+            fd.append('product_id', pid);
+            fd.append('status', nextStatus);
+
+            fetch('GiftCard.php', { method: 'POST', body: fd })
+                .then(r => r.json())
+                .then(res => {
+                    toggleBtn.disabled = false;
+                    if (res.status === 'success') {
+                        const found = invItems.find(item => Number(item.pid) === pid);
+                        if (found) found.status = Number(res.new_status);
+                        renderInventory({ renderRows: true });
+                    } else {
+                        alert('Error: ' + (res.message || 'Failed to update status'));
+                    }
+                }).catch(() => {
+                    toggleBtn.disabled = false;
+                    alert('A network error occurred.');
+                });
+            return;
+        }
+
+        const deleteBtn = e.target.closest('.btn-delete-product');
+        if (deleteBtn) {
+            const pid = Number(deleteBtn.getAttribute('data-pid'));
+            if (!confirm('Remove this product from your store?')) return;
+            deleteBtn.disabled = true;
+
+            const fd = new FormData();
+            fd.append('action', 'delete_product');
+            fd.append('product_id', pid);
+
+            fetch('GiftCard.php', { method: 'POST', body: fd })
+                .then(r => r.json())
+                .then(res => {
+                    if (res.status === 'success') {
+                        invItems = invItems.filter(item => Number(item.pid) !== pid);
+                        renderInventory({ renderRows: true });
+                    } else {
+                        deleteBtn.disabled = false;
+                        alert('Error: ' + (res.message || 'Failed to delete product'));
+                    }
+                }).catch(() => {
+                    deleteBtn.disabled = false;
+                    alert('A network error occurred.');
+                });
+        }
     });
+
+    const invSearchEl = document.getElementById('invSearchInput');
+    if (invSearchEl) {
+        invSearchEl.addEventListener('input', () => renderInventory({ resetPage: true, renderRows: true }));
+    }
+    const bulkCountryEl = document.getElementById('bulkCountry');
+    if (bulkCountryEl) {
+        bulkCountryEl.addEventListener('change', () => renderInventory({ resetPage: true, renderRows: true }));
+    }
 
     const btnSync = document.getElementById('btnSyncGlobal');
     if(btnSync) {
@@ -564,7 +819,7 @@ bc_adm_head("Gift Card API Manager | " . ($get_all_super_admin_site_details["sit
         const country = document.getElementById('bulkCountry').value;
 
         if(markup === '') { alert('Please enter a markup percentage'); return; }
-        if(!confirm('Update markup for all ' + country + ' installed gift cards to ' + markup + '%?')) return;
+        if(!confirm('Update markup for all ' + (country || 'all countries') + ' installed gift cards to ' + markup + '%?')) return;
 
         const btn = this;
         btn.disabled = true;
@@ -577,8 +832,14 @@ bc_adm_head("Gift Card API Manager | " . ($get_all_super_admin_site_details["sit
         .then(r => r.json()).then(res => {
             btn.disabled = false;
             if(res.status === 'success') {
+                const targetCountry = (country || '').toUpperCase().trim();
+                invItems.forEach(item => {
+                    if (!targetCountry || (item.country || '').toUpperCase() === targetCountry) {
+                        item.markup = Number(markup);
+                    }
+                });
+                renderInventory({ renderRows: true });
                 alert(res.message || 'All markups updated successfully!');
-                location.reload();
             } else {
                 alert('Error: ' + (res.message || 'Unknown error occurred'));
             }
@@ -603,6 +864,8 @@ bc_adm_head("Gift Card API Manager | " . ($get_all_super_admin_site_details["sit
         }
         document.getElementById('api-status').value = status || '1';
     }
+
+    renderInventory({ renderRows: false });
     </script>
 
 

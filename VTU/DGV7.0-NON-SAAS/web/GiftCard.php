@@ -109,27 +109,72 @@ if (isset($_POST['action'])) {
 }
 
 // Fetch Data for UI
-$selected_category = $_GET['category'] ?? 'all';
-$category_filter = "";
-if ($selected_category !== 'all') {
-    $cat_name = mysqli_real_escape_string($connection_server, $selected_category);
-    if ($cat_name === 'General') {
-        $category_filter = " AND (v.category_name = 'General' OR v.category_name IS NULL OR v.category_name = '')";
-    } else {
-        $category_filter = " AND v.category_name = '$cat_name'";
-    }
-}
+$selected_category = trim((string)($_GET['category'] ?? 'all'));
+if ($selected_category === '') $selected_category = 'all';
+$current_page = max(1, (int)($_GET['page'] ?? 1));
+$page_size = 24;
+$gc_exec_enabled = bc_giftcard_execution_enabled();
 
-$sql_products = "SELECT v.*, g.min_value, g.max_value, g.denomination_type, g.fixed_values, g.logo_url as global_logo, g.country_code, g.description as global_desc
+$gc_cache_dir = __DIR__ . '/../asset/gift-card/';
+$gc_resolve_img = static function ($pid, $logo, $globalLogo = '') use ($gc_cache_dir) {
+    $pid = (int)$pid;
+    if ($pid > 0 && is_file($gc_cache_dir . $pid . '.png')) {
+        return '../asset/gift-card/' . $pid . '.png';
+    }
+    $cand = trim((string)($logo ?: $globalLogo));
+    if ($cand !== '' && preg_match('#^https?://#i', $cand)) {
+        return $cand;
+    }
+    return '../asset/dash_unknown.jpg';
+};
+
+$sql_products = "SELECT v.reloadly_product_id, v.product_name, v.logo_url, v.category_name, v.currency_code, v.vendor_markup,
+        g.min_value, g.max_value, g.denomination_type, g.fixed_values, g.logo_url AS global_logo, g.country_code
     FROM `sas_vendor_giftcard_products` v
-    LEFT JOIN `sas_global_giftcard_products` g ON TRIM(v.reloadly_product_id) = TRIM(g.reloadly_product_id)
-    WHERE v.vendor_id='$vid' AND v.status=1 $category_filter
+    LEFT JOIN `sas_global_giftcard_products` g ON v.reloadly_product_id = g.reloadly_product_id
+    WHERE v.vendor_id='$vid' AND v.status=1
     ORDER BY v.product_name ASC";
 $installed_products = mysqli_query($connection_server, $sql_products);
 
+$all_catalog = [];
+$categories_map = [];
+if ($installed_products) {
+    while ($p = mysqli_fetch_assoc($installed_products)) {
+        $pid = (int)($p['reloadly_product_id'] ?? 0);
+        $cat = trim((string)($p['category_name'] ?? ''));
+        if ($cat === '') $cat = 'General';
+        $categories_map[$cat] = true;
+        $c_name = getCountryNameByCode($p['country_code'] ?? '');
+        $all_catalog[] = [
+            'id' => $pid,
+            'name' => (string)($p['product_name'] ?? ''),
+            'country' => (string)$c_name,
+            'currency' => (string)(($p['currency_code'] ?? '') ?: 'USD'),
+            'markup' => (float)($p['vendor_markup'] ?? 0),
+            'category' => $cat,
+            'img' => $gc_resolve_img($pid, $p['logo_url'] ?? '', $p['global_logo'] ?? ''),
+            'min_value' => (float)($p['min_value'] ?? 0),
+            'max_value' => (float)($p['max_value'] ?? 999999),
+            'denomination_type' => (string)(($p['denomination_type'] ?? '') ?: 'FIXED'),
+            'fixed_values' => $p['fixed_values'] ?? '[]',
+        ];
+    }
+}
+$categories_list = array_keys($categories_map);
+sort($categories_list, SORT_NATURAL | SORT_FLAG_CASE);
+
+$initial_filtered = ($selected_category === 'all')
+    ? $all_catalog
+    : array_values(array_filter($all_catalog, static function ($item) use ($selected_category) {
+        return $item['category'] === $selected_category;
+    }));
+$total_filtered = count($initial_filtered);
+$total_pages = max(1, (int)ceil($total_filtered / $page_size));
+if ($current_page > $total_pages) $current_page = $total_pages;
+$initial_slice = array_slice($initial_filtered, ($current_page - 1) * $page_size, $page_size);
+
 $my_cards = mysqli_query($connection_server, "SELECT * FROM `sas_giftcard_inventory` WHERE vendor_id='$vid' AND current_owner_id='$user_id' ORDER BY id DESC");
 $p2p_listings = mysqli_query($connection_server, "SELECT i.*, u.username as seller_name FROM `sas_giftcard_inventory` i JOIN sas_users u ON i.current_owner_id = u.id WHERE i.vendor_id='$vid' AND i.is_for_sale=1 AND i.current_owner_id != '$user_id'");
-?>
 ?>
 <?php
 // Plate app shell: one shared chrome for the signed-in console.
@@ -177,7 +222,7 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
 
         .category-chip {
             padding: 0.5rem 1.2rem; border-radius: 2rem; background: #fff; color: #64748b;
-            text-decoration: none; font-weight: 500; border: 1px solid #e2e8f0; transition: 0.2s; white-space: nowrap;
+            text-decoration: none; font-weight: 500; border: 1px solid #e2e8f0; transition: 0.2s; white-space: nowrap; cursor: pointer;
         }
         .category-chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
 
@@ -186,10 +231,13 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
 
         .asset-card { border-left: 5px solid var(--primary); }
         .code-box { background: #f8fafc; border: 1px dashed #cbd5e1; padding: 1rem; border-radius: 1rem; font-family: monospace; position: relative; }
+        .gc-pager .btn { border-radius: 0.9rem; font-weight: 600; min-width: 40px; }
 
         @media (max-width: 768px) { .balance-hero { padding: 2rem 1.5rem; } }
     </style>
+<?php if (!$gc_exec_enabled): ?>
 <div class="alert alert-warning m-3" role="status">Gift-card purchases and P2P settlement are temporarily paused for safety. Existing cards and history remain available. Do not retry or manually refund existing trades.</div>
+<?php endif; ?>
 <?php bc_app_sidebar(); ?>
 <?php bc_app_topbar(array("title" => "GIFT CARD HUB", "crumb" => "Home / Gift Card")); ?>
 
@@ -239,49 +287,48 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
                         </div>
                     </div>
                     <div class="col-lg-6">
-                        <div class="d-flex gap-2 overflow-auto pb-2 px-1 no-scrollbar">
-                            <a href="GiftCard.php?category=all" class="category-chip <?php echo ($selected_category == 'all') ? 'active' : ''; ?>">All Brands</a>
-                            <?php
-                            $q_cats = mysqli_query($connection_server, "SELECT DISTINCT category_name FROM `sas_vendor_giftcard_products` WHERE vendor_id='$vid' AND status=1");
-                            while($cat = mysqli_fetch_assoc($q_cats)):
-                                $c_name = trim($cat['category_name'] ?: 'General');
-                            ?>
-                                <a href="GiftCard.php?category=<?php echo urlencode($c_name); ?>" class="category-chip <?php echo ($selected_category == $c_name) ? 'active' : ''; ?>"><?php echo $c_name; ?></a>
-                            <?php endwhile; ?>
+                        <div class="d-flex gap-2 overflow-auto pb-2 px-1 no-scrollbar" id="gcCategoryChips">
+                            <a href="GiftCard.php?category=all" data-category="all" onclick="return selectGcCategory(event, 'all')" class="category-chip <?php echo ($selected_category == 'all') ? 'active' : ''; ?>">All Brands</a>
+                            <?php foreach ($categories_list as $c_name): ?>
+                                <a href="GiftCard.php?category=<?php echo urlencode($c_name); ?>" data-category="<?php echo htmlspecialchars($c_name, ENT_QUOTES, 'UTF-8'); ?>" onclick="return selectGcCategory(event, this.getAttribute('data-category'))" class="category-chip <?php echo ($selected_category == $c_name) ? 'active' : ''; ?>"><?php echo htmlspecialchars($c_name, ENT_QUOTES, 'UTF-8'); ?></a>
+                            <?php endforeach; ?>
                         </div>
                     </div>
                 </div>
 
                 <div class="row g-4" id="productGrid">
-                    <?php while($p = mysqli_fetch_assoc($installed_products)):
-                        $c_name = getCountryNameByCode($p['country_code'] ?? '');
-                    ?>
-                    <div class="col-xl-3 col-lg-4 col-md-6 gc-item"
-                         data-name="<?php echo htmlspecialchars(strtolower($p['product_name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>"
-                         data-country="<?php echo htmlspecialchars(strtolower($c_name), ENT_QUOTES, 'UTF-8'); ?>"
-                         data-currency="<?php echo htmlspecialchars(strtolower($p['currency_code'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
-                        <div class="card card-modern h-100 shadow-sm border-0 p-3" title="Purchases are paused">
-                            <div class="text-center mb-3">
-                                <img src="func/giftcard-image.php?id=<?php echo $p['reloadly_product_id']; ?>"
-                                     class="img-fluid rounded-4" style="height: 140px; object-fit: contain;"
-                                     onerror="this.src='<?php echo htmlspecialchars($p['logo_url'] ?: ($p['global_logo'] ?: '../asset/dash_unknown.jpg'), ENT_QUOTES, 'UTF-8'); ?>'">
-                            </div>
-                            <div class="card-body p-0">
-                                <h6 class="fw-bold text-dark mb-1"><?php echo htmlspecialchars($p['product_name']); ?></h6>
-                                <div class="d-flex justify-content-between align-items-center mb-3">
-                                    <span class="badge bg-light text-dark border"><?php echo $p['currency_code'] ?: 'USD'; ?></span>
-                                    <small class="text-muted fw-bold">Fee: <?php echo (float)$p['vendor_markup']; ?>%</small>
-                                </div>
-                                <button class="btn btn-primary btn-modern w-100 rounded-pill" data-no-lock disabled>Purchases paused</button>
-                            </div>
-                        </div>
-                    </div>
-                    <?php endwhile; ?>
-                    <div id="noResults" class="col-12 text-center py-5" style="display:none;">
+                    <?php if (empty($initial_slice)): ?>
+                    <div id="noResults" class="col-12 text-center py-5">
                         <i class="bi bi-search display-1 text-muted opacity-25"></i>
                         <p class="mt-3 text-muted lead">No matching gift cards found.</p>
                     </div>
+                    <?php else: foreach ($initial_slice as $p): ?>
+                    <div class="col-xl-3 col-lg-4 col-md-6 gc-item">
+                        <div class="card card-modern h-100 shadow-sm border-0 p-3"<?php echo $gc_exec_enabled ? '' : ' title="Purchases are paused"'; ?>>
+                            <div class="text-center mb-3">
+                                <img src="<?php echo htmlspecialchars($p['img'], ENT_QUOTES, 'UTF-8'); ?>"
+                                     loading="lazy" decoding="async"
+                                     class="img-fluid rounded-4" style="height: 140px; object-fit: contain;"
+                                     onerror="this.onerror=null;this.src='../asset/dash_unknown.jpg'">
+                            </div>
+                            <div class="card-body p-0">
+                                <h6 class="fw-bold text-dark mb-1"><?php echo htmlspecialchars($p['name'], ENT_QUOTES, 'UTF-8'); ?></h6>
+                                <div class="d-flex justify-content-between align-items-center mb-3">
+                                    <span class="badge bg-light text-dark border"><?php echo htmlspecialchars($p['currency'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <small class="text-muted fw-bold">Fee: <?php echo (float)$p['markup']; ?>%</small>
+                                </div>
+                                <?php if ($gc_exec_enabled): ?>
+                                <button type="button" class="btn btn-primary btn-modern w-100 rounded-pill" onclick="openPurchaseModalById(<?php echo (int)$p['id']; ?>)">Buy Gift Card</button>
+                                <?php else: ?>
+                                <button class="btn btn-primary btn-modern w-100 rounded-pill" data-no-lock disabled>Purchases paused</button>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    </div>
+                    <?php endforeach; endif; ?>
                 </div>
+
+                <div id="gcPagination" class="gc-pager d-flex flex-wrap justify-content-between align-items-center gap-3 mt-4"></div>
             </div>
 
             <!-- My Assets -->
@@ -293,7 +340,7 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
                             <div class="card-body p-4">
                                 <div class="d-flex justify-content-between mb-4">
                                     <div class="d-flex align-items-center">
-                                        <img src="func/giftcard-image.php?id=<?php echo $c['reloadly_product_id']; ?>" class="rounded-3 me-3" width="50" height="50" style="object-fit: contain;">
+                                        <img src="<?php echo htmlspecialchars($gc_resolve_img($c['reloadly_product_id'], '', ''), ENT_QUOTES, 'UTF-8'); ?>" loading="lazy" decoding="async" class="rounded-3 me-3" width="50" height="50" style="object-fit: contain;" onerror="this.onerror=null;this.src='../asset/dash_unknown.jpg'">
                                         <div>
                                             <h6 class="fw-bold mb-0"><?php echo $c['product_name']; ?></h6>
                                             <small class="text-muted"><?php echo date('d M Y', strtotime($c['created_at'])); ?></small>
@@ -352,14 +399,14 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
                                     <td class="px-4"><div class="d-flex align-items-center"><div class="avatar-sm me-2 bg-primary-soft text-primary rounded-circle p-2 fw-bold"><?php echo strtoupper($l['seller_name'][0]); ?></div> @<?php echo $l['seller_name']; ?></div></td>
                                     <td>
                                         <div class="d-flex align-items-center">
-                                            <img src="func/giftcard-image.php?id=<?php echo $l['reloadly_product_id']; ?>" class="rounded me-2" width="30" height="30" style="object-fit: contain;">
+                                            <img src="<?php echo htmlspecialchars($gc_resolve_img($l['reloadly_product_id'], '', ''), ENT_QUOTES, 'UTF-8'); ?>" loading="lazy" decoding="async" class="rounded me-2" width="30" height="30" style="object-fit: contain;" onerror="this.onerror=null;this.src='../asset/dash_unknown.jpg'">
                                             <span class="fw-600"><?php echo $l['product_name']; ?></span>
                                         </div>
                                     </td>
                                     <td class="text-center fw-bold"><?php echo $l['currency_code'] . ' ' . (float)$l['face_value']; ?></td>
                                     <td class="text-end fw-bold text-success">₦<?php echo number_format($l['sale_price_ngn'], 2); ?></td>
                                     <td class="px-4 text-end">
-                                        <?php if (bc_giftcard_execution_enabled()): ?>
+                                        <?php if ($gc_exec_enabled): ?>
                                         <button class="btn btn-primary btn-sm rounded-pill px-4 fw-bold" onclick="buyP2PCard(<?php echo (int)$l['id']; ?>, <?php echo (float)$l['sale_price_ngn']; ?>)">Buy Now</button>
                                         <?php else: ?>
                                         <button class="btn btn-primary btn-sm rounded-pill px-4 fw-bold" data-no-lock disabled title="P2P settlement is paused">P2P paused</button>
@@ -387,6 +434,7 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
                 </div>
                 <div class="modal-body p-4">
                     <form id="purchaseForm"><?php echo bc_csrf_field(); ?>
+                        <input type="hidden" name="action" value="purchase_card">
                         <input type="hidden" id="p_id" name="product_id">
                         <div class="mb-4">
                             <label class="form-label small fw-bold text-muted text-uppercase">Select Denomination</label>
@@ -401,12 +449,12 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
                                 <label class="form-label small fw-bold text-muted text-uppercase">Email OTP</label>
                                 <div class="input-group">
                                     <input type="text" name="otp" class="form-control form-control-lg rounded-start-4 border-2 text-center" placeholder="6-digit" required>
-                                    <button type="button" class="btn btn-outline-primary rounded-end-4 border-2" <?php echo bc_giftcard_execution_enabled() ? '' : 'disabled title="Gift-card purchases are paused"'; ?> data-feature-otp="giftcard" data-otp-endpoint="GiftCard.php" data-csrf="<?php echo htmlspecialchars(bc_generate_csrf_token(),ENT_QUOTES,'UTF-8'); ?>">Get</button>
+                                    <button type="button" class="btn btn-outline-primary rounded-end-4 border-2" <?php echo $gc_exec_enabled ? '' : 'disabled title="Gift-card purchases are paused"'; ?> data-feature-otp="giftcard" data-otp-endpoint="GiftCard.php" data-csrf="<?php echo htmlspecialchars(bc_generate_csrf_token(),ENT_QUOTES,'UTF-8'); ?>">Get</button>
                                 </div>
                             </div>
                         </div>
                         <div id="calcDisplay"></div>
-                        <?php if (bc_giftcard_execution_enabled()): ?>
+                        <?php if ($gc_exec_enabled): ?>
                         <button type="submit" class="btn btn-primary w-100 btn-modern py-3 shadow-sm mt-4">Complete Purchase</button>
                         <?php else: ?>
                         <button type="submit" class="btn btn-primary w-100 btn-modern py-3 shadow-sm mt-4" data-no-lock disabled>Purchase paused</button>
@@ -444,6 +492,13 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
 
     <?php bc_app_foot(); ?>
 
+    <script id="gcCatalogData" type="application/json"><?php echo json_encode([
+        'items' => $all_catalog,
+        'pageSize' => $page_size,
+        'page' => $current_page,
+        'category' => $selected_category,
+        'execEnabled' => $gc_exec_enabled,
+    ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES); ?></script>
     <meta name="feature-action-csrf" content="<?php echo htmlspecialchars(bc_generate_csrf_token(),ENT_QUOTES,'UTF-8'); ?>">
 <script src="../asset/bc-feature-action.js" defer></script>
 <script>
@@ -451,49 +506,200 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
     let currentRate = 1.0;
     let currentCurrency = 'USD';
 
-    // Real-time Search Logic
-    (function() {
-        const initSearch = () => {
-            const searchInput = document.getElementById('gcSearch');
-            const noResults = document.getElementById('noResults');
-            if(!searchInput) return;
-
-            const filterItems = () => {
-                const query = searchInput.value.toLowerCase().trim();
-                const items = document.querySelectorAll('#productGrid .gc-item');
-                let visibleCount = 0;
-
-                items.forEach(item => {
-                    const name = (item.getAttribute('data-name') || '').toLowerCase();
-                    const country = (item.getAttribute('data-country') || '').toLowerCase();
-                    const currency = (item.getAttribute('data-currency') || '').toLowerCase();
-
-                    if(query === "" || name.indexOf(query) !== -1 || country.indexOf(query) !== -1 || currency.indexOf(query) !== -1) {
-                        item.style.setProperty('display', 'block', 'important');
-                        visibleCount++;
-                    } else {
-                        item.style.setProperty('display', 'none', 'important');
-                    }
-                });
-
-                if(noResults) {
-                    noResults.style.setProperty('display', (visibleCount === 0 ? 'block' : 'none'), 'important');
-                }
-            };
-
-            searchInput.addEventListener('input', filterItems);
-            // Also support "keyup" for some browsers
-            searchInput.addEventListener('keyup', filterItems);
-
-            if(searchInput.value) filterItems();
-        };
-
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', initSearch);
-        } else {
-            initSearch();
+    const GC_CATALOG = (() => {
+        try {
+            const el = document.getElementById('gcCatalogData');
+            return el ? JSON.parse(el.textContent || '{}') : { items: [], pageSize: 24, page: 1, category: 'all', execEnabled: false };
+        } catch (e) {
+            return { items: [], pageSize: 24, page: 1, category: 'all', execEnabled: false };
         }
     })();
+
+    const GC_BY_ID = new Map();
+    (GC_CATALOG.items || []).forEach(p => GC_BY_ID.set(Number(p.id), p));
+    let gcActiveCategory = GC_CATALOG.category || 'all';
+    let gcCurrentPage = Math.max(1, Number(GC_CATALOG.page || 1));
+    const GC_PAGE_SIZE = Math.max(1, Number(GC_CATALOG.pageSize || 24));
+    let gcFilteredCache = [];
+
+    function gcEscapeHtml(str) {
+        return String(str == null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function gcPrefetchImages(items) {
+        if (!items || !items.length) return;
+        const run = () => {
+            items.forEach(item => {
+                if (item && item.img && !item.img.endsWith('dash_unknown.jpg')) {
+                    const im = new Image();
+                    im.decoding = 'async';
+                    im.src = item.img;
+                }
+            });
+        };
+        if (typeof window.requestIdleCallback === 'function') {
+            window.requestIdleCallback(run, { timeout: 600 });
+        } else {
+            setTimeout(run, 40);
+        }
+    }
+
+    function gcGetFiltered() {
+        const searchInput = document.getElementById('gcSearch');
+        const query = (searchInput ? searchInput.value : '').toLowerCase().trim();
+        const items = GC_CATALOG.items || [];
+        return items.filter(p => {
+            if (gcActiveCategory !== 'all' && p.category !== gcActiveCategory) return false;
+            if (!query) return true;
+            return (p.name || '').toLowerCase().indexOf(query) !== -1
+                || (p.country || '').toLowerCase().indexOf(query) !== -1
+                || (p.currency || '').toLowerCase().indexOf(query) !== -1
+                || (p.category || '').toLowerCase().indexOf(query) !== -1;
+        });
+    }
+
+    function renderGcPagination(totalCount, totalPages) {
+        const pager = document.getElementById('gcPagination');
+        if (!pager) return;
+        if (totalCount === 0) {
+            pager.innerHTML = '';
+            return;
+        }
+        const start = ((gcCurrentPage - 1) * GC_PAGE_SIZE) + 1;
+        const end = Math.min(totalCount, gcCurrentPage * GC_PAGE_SIZE);
+        let btns = '';
+        if (totalPages > 1) {
+            btns += `<button type="button" class="btn btn-sm btn-outline-secondary" ${gcCurrentPage <= 1 ? 'disabled' : ''} onclick="goGcPage(${gcCurrentPage - 1})">&laquo; Prev</button>`;
+            const pages = new Set([1, totalPages]);
+            for (let i = Math.max(1, gcCurrentPage - 2); i <= Math.min(totalPages, gcCurrentPage + 2); i++) pages.add(i);
+            const sorted = Array.from(pages).sort((a, b) => a - b);
+            let prev = 0;
+            for (const pg of sorted) {
+                if (prev && pg - prev > 1) btns += '<span class="px-1 text-muted">&hellip;</span>';
+                const active = pg === gcCurrentPage;
+                btns += `<button type="button" class="btn btn-sm ${active ? 'btn-primary' : 'btn-outline-secondary'}" ${active ? 'disabled' : ''} onclick="goGcPage(${pg})">${pg}</button>`;
+                prev = pg;
+            }
+            btns += `<button type="button" class="btn btn-sm btn-outline-secondary" ${gcCurrentPage >= totalPages ? 'disabled' : ''} onclick="goGcPage(${gcCurrentPage + 1})">Next &raquo;</button>`;
+        }
+        pager.innerHTML = `
+            <div class="small text-muted fw-semibold">Showing ${start}&ndash;${end} of ${totalCount} gift cards</div>
+            <div class="d-flex flex-wrap align-items-center gap-1">${btns}</div>
+        `;
+    }
+
+    function renderGcCatalog(options = {}) {
+        const { resetPage = false, renderGrid = true, scrollTop = false } = options;
+        gcFilteredCache = gcGetFiltered();
+        const totalCount = gcFilteredCache.length;
+        const totalPages = Math.max(1, Math.ceil(totalCount / GC_PAGE_SIZE));
+        if (resetPage) gcCurrentPage = 1;
+        if (gcCurrentPage > totalPages) gcCurrentPage = totalPages;
+
+        const startIdx = (gcCurrentPage - 1) * GC_PAGE_SIZE;
+        const pageItems = gcFilteredCache.slice(startIdx, startIdx + GC_PAGE_SIZE);
+        const nextPageItems = gcFilteredCache.slice(startIdx + GC_PAGE_SIZE, startIdx + (GC_PAGE_SIZE * 2));
+
+        if (renderGrid) {
+            const grid = document.getElementById('productGrid');
+            if (grid) {
+                if (!pageItems.length) {
+                    grid.innerHTML = `
+                        <div id="noResults" class="col-12 text-center py-5">
+                            <i class="bi bi-search display-1 text-muted opacity-25"></i>
+                            <p class="mt-3 text-muted lead">No matching gift cards found.</p>
+                        </div>`;
+                } else {
+                    const execEnabled = !!GC_CATALOG.execEnabled;
+                    grid.innerHTML = pageItems.map(p => `
+                        <div class="col-xl-3 col-lg-4 col-md-6 gc-item">
+                            <div class="card card-modern h-100 shadow-sm border-0 p-3"${execEnabled ? '' : ' title="Purchases are paused"'}>
+                                <div class="text-center mb-3">
+                                    <img src="${gcEscapeHtml(p.img)}" loading="lazy" decoding="async"
+                                         class="img-fluid rounded-4" style="height: 140px; object-fit: contain;"
+                                         onerror="this.onerror=null;this.src='../asset/dash_unknown.jpg'">
+                                </div>
+                                <div class="card-body p-0">
+                                    <h6 class="fw-bold text-dark mb-1">${gcEscapeHtml(p.name)}</h6>
+                                    <div class="d-flex justify-content-between align-items-center mb-3">
+                                        <span class="badge bg-light text-dark border">${gcEscapeHtml(p.currency || 'USD')}</span>
+                                        <small class="text-muted fw-bold">Fee: ${Number(p.markup || 0)}%</small>
+                                    </div>
+                                    ${execEnabled
+                                        ? `<button type="button" class="btn btn-primary btn-modern w-100 rounded-pill" onclick="openPurchaseModalById(${Number(p.id)})">Buy Gift Card</button>`
+                                        : `<button class="btn btn-primary btn-modern w-100 rounded-pill" data-no-lock disabled>Purchases paused</button>`}
+                                </div>
+                            </div>
+                        </div>
+                    `).join('');
+                }
+            }
+            if (scrollTop) {
+                const pane = document.getElementById('buy-pane');
+                if (pane) pane.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        }
+
+        renderGcPagination(totalCount, totalPages);
+        gcPrefetchImages(nextPageItems);
+
+        if (window.history && window.history.replaceState) {
+            const qs = '?category=' + encodeURIComponent(gcActiveCategory) + (gcCurrentPage > 1 ? '&page=' + gcCurrentPage : '');
+            window.history.replaceState(null, '', 'GiftCard.php' + qs);
+        }
+    }
+
+    function goGcPage(page) {
+        gcCurrentPage = Math.max(1, Number(page) || 1);
+        renderGcCatalog({ renderGrid: true, scrollTop: true });
+    }
+
+    function selectGcCategory(ev, cat) {
+        if (ev) ev.preventDefault();
+        gcActiveCategory = cat || 'all';
+        document.querySelectorAll('#gcCategoryChips .category-chip').forEach(chip => {
+            chip.classList.toggle('active', chip.getAttribute('data-category') === gcActiveCategory);
+        });
+        renderGcCatalog({ resetPage: true, renderGrid: true });
+        return false;
+    }
+
+    (function() {
+        const initCatalog = () => {
+            const searchInput = document.getElementById('gcSearch');
+            if (searchInput) {
+                const onFilter = () => renderGcCatalog({ resetPage: true, renderGrid: true });
+                searchInput.addEventListener('input', onFilter);
+                searchInput.addEventListener('keyup', onFilter);
+            }
+            renderGcCatalog({ renderGrid: false });
+        };
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initCatalog);
+        } else {
+            initCatalog();
+        }
+    })();
+
+    function openPurchaseModalById(pid) {
+        const p = GC_BY_ID.get(Number(pid));
+        if (!p) return;
+        openPurchaseModal({
+            reloadly_product_id: p.id,
+            product_name: p.name,
+            currency_code: p.currency,
+            vendor_markup: p.markup,
+            min_value: p.min_value,
+            max_value: p.max_value,
+            denomination_type: p.denomination_type,
+            fixed_values: p.fixed_values
+        });
+    }
 
     async function openPurchaseModal(p) {
         document.getElementById('p_id').value = p.reloadly_product_id;
@@ -516,7 +722,8 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
                 const fixed = (typeof p.fixed_values === 'string') ? JSON.parse(p.fixed_values) : p.fixed_values;
                 const minV = parseFloat(p.min_value || 0);
                 const maxV = parseFloat(p.max_value || 999999);
-                amounts = (p.denomination_type === 'FIXED' && Array.isArray(fixed)) ? fixed : [10, 25, 50, 100, 200, 500].filter(v => v >= minV && v <= maxV);
+                amounts = (p.denomination_type === 'FIXED' && Array.isArray(fixed) && fixed.length) ? fixed : [10, 25, 50, 100, 200, 500].filter(v => v >= minV && v <= maxV);
+                if (!amounts.length) amounts = [10, 25, 50, 100];
             } catch(e) { amounts = [10, 25, 50, 100]; }
 
             select.innerHTML = '';
@@ -560,13 +767,18 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
         fetch('GiftCard.php', { method: 'POST', body: fd }).then(r => r.json()).then(res => { alert(res.message); if(res.status=='success') location.reload(); });
     }
 
-    function buyP2P(id, price, name) {
-        if(!confirm(`Confirm P2P Purchase of ${name} for ₦${price.toLocaleString()}?`)) return;
+    function buyP2PCard(id, price, name) {
+        const label = name ? ` of ${name}` : '';
+        if(!confirm(`Confirm P2P Purchase${label} for ₦${Number(price).toLocaleString()}?`)) return;
         const pin = prompt("Enter Transaction PIN:");
         if(pin) {
             const fd = bcFeatureActionBody(); fd.append('action', 'buy_p2p'); fd.append('card_id', id); fd.append('pin', pin);
             fetch('GiftCard.php', { method: 'POST', body: fd }).then(r => r.json()).then(res => { alert(res.message); if(res.status=='success') location.reload(); });
         }
+    }
+
+    function buyP2P(id, price, name) {
+        return buyP2PCard(id, price, name);
     }
 
     function openTransferModal(id, name) {
@@ -576,9 +788,16 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
 
     document.getElementById('purchaseForm').onsubmit = function(e) {
         e.preventDefault();
-        const btn = this.querySelector('button[type="submit"]'); btn.disabled = true; btn.innerText = 'Processing...';
+        const btn = this.querySelector('button[type="submit"]');
+        const prevText = btn.innerText;
+        btn.disabled = true; btn.innerText = 'Processing...';
         fetch('GiftCard.php', { method: 'POST', body: new FormData(this) }).then(r => r.json()).then(res => {
-            alert(res.message); if(res.status === 'success') location.reload(); else { btn.disabled = false; btn.innerText = 'Process Purchase'; }
+            alert(res.message);
+            if(res.status === 'success') location.reload();
+            else { btn.disabled = false; btn.innerText = prevText; }
+        }).catch(() => {
+            btn.disabled = false; btn.innerText = prevText;
+            alert('Network error occurred.');
         });
     };
 
