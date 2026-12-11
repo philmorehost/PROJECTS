@@ -22,7 +22,8 @@ if (!function_exists('lm_github_available')) {
     /** @return bool */
     function lm_github_available()
     {
-        return function_exists('curl_init');
+        return function_exists('curl_init')
+            || (isset($GLOBALS['lm_github_api_transport']) && is_callable($GLOBALS['lm_github_api_transport']));
     }
 }
 
@@ -36,6 +37,33 @@ if (!function_exists('lm_github_api_base')) {
             $base = 'https://api.github.com';
         }
         return $base;
+    }
+}
+
+if (!function_exists('lm_github_web_base')) {
+    /**
+     * Web host for GitHub OAuth & Device Flow endpoints.
+     *
+     * Maps `https://api.github.com` to `https://github.com`, and strips
+     * `/api/v3` or `/api` for GitHub Enterprise installations.
+     *
+     * @return string
+     */
+    function lm_github_web_base()
+    {
+        $explicit = rtrim(trim((string) lm_setting('github_web_base', '')), '/');
+        if ($explicit !== '' && preg_match('#^https?://#i', $explicit)) {
+            return $explicit;
+        }
+
+        $api = lm_github_api_base();
+        $host = strtolower((string) parse_url($api, PHP_URL_HOST));
+        if ($host === '' || $host === 'api.github.com') {
+            return 'https://github.com';
+        }
+
+        $stripped = preg_replace('#/api(?:/v\d+)?$#i', '', $api);
+        return $stripped !== '' ? $stripped : 'https://github.com';
     }
 }
 
@@ -242,12 +270,19 @@ if (!function_exists('lm_github_token_probe')) {
     function lm_github_token_probe($token)
     {
         $token = trim((string) $token);
+        $tokenKind = 'classic';
+        if (strpos($token, 'github_pat_') === 0) {
+            $tokenKind = 'fine-grained';
+        } elseif (strpos($token, 'gho_') === 0 || strpos($token, 'ghu_') === 0) {
+            $tokenKind = 'oauth';
+        }
+
         $out = array(
             'ok' => false,
             'error' => '',
             'login' => '',
             'name' => '',
-            'kind' => strpos($token, 'github_pat_') === 0 ? 'fine-grained' : 'classic',
+            'kind' => $tokenKind,
             'scopes' => array(),
             'repositories' => null,
             'private_repositories' => null,
@@ -296,6 +331,841 @@ if (!function_exists('lm_github_token_probe')) {
 
         $out['ok'] = true;
         return $out;
+    }
+}
+
+if (!function_exists('lm_github_purge_repo_cache')) {
+    /**
+     * Drop cached repository lists and short-lived API responses after the
+     * GitHub connection changes so private repositories appear immediately.
+     *
+     * @return void
+     */
+    function lm_github_purge_repo_cache()
+    {
+        if (function_exists('lm_github_cache_forget')) {
+            lm_github_cache_forget();
+        }
+        $cacheDir = lm_storage_dir() . DIRECTORY_SEPARATOR . 'cache';
+        if (is_dir($cacheDir)) {
+            foreach ((array) @glob($cacheDir . DIRECTORY_SEPARATOR . 'github-repos-*.json') as $file) {
+                if (is_file($file)) {
+                    @unlink($file);
+                }
+            }
+        }
+    }
+}
+
+if (!function_exists('lm_github_oauth_return_target')) {
+    /**
+     * Allowlist the post-OAuth return target inside `admin/` so open redirects
+     * are impossible even if a request parameter is tampered with.
+     *
+     * @param string $raw
+     * @return string
+     */
+    function lm_github_oauth_return_target($raw)
+    {
+        $raw = trim((string) $raw);
+        if ($raw === 'github-updates.php') {
+            return 'github-updates.php';
+        }
+        return 'settings.php#github';
+    }
+}
+
+if (!function_exists('lm_github_oauth_config')) {
+    /**
+     * Read and decrypt the GitHub OAuth App settings and active connection metadata.
+     *
+     * @return array
+     */
+    function lm_github_oauth_config()
+    {
+        $clientId = trim((string) lm_setting('github_oauth_client_id', ''));
+        $rawSecret = trim((string) lm_setting('github_oauth_client_secret', ''));
+        $secret = '';
+        $secretState = 'none';
+
+        if ($rawSecret !== '') {
+            $secret = trim((string) lm_decrypt($rawSecret));
+            if ($secret === '') {
+                $secretState = 'unreadable';
+            } else {
+                $secretState = 'ok';
+                if (function_exists('lm_secret_used_for') && function_exists('lm_app_secret')) {
+                    $usedKey = lm_secret_used_for();
+                    $currentKey = lm_app_secret();
+                    if ($usedKey !== '' && $usedKey !== $currentKey) {
+                        $reencrypted = lm_encrypt($secret);
+                        if ($reencrypted !== '' && lm_decrypt_with_key($reencrypted, $currentKey) === $secret) {
+                            lm_update_setting(array('github_oauth_client_secret' => $reencrypted));
+                        }
+                    }
+                }
+            }
+        }
+
+        $mode = 'unconfigured';
+        if ($clientId !== '' && $secret !== '') {
+            $mode = 'redirect';
+        } elseif ($clientId !== '') {
+            $mode = 'device';
+        }
+
+        $callbackUrl = function_exists('lm_site_url')
+            ? lm_site_url('admin/github-oauth.php')
+            : 'admin/github-oauth.php';
+
+        return array(
+            'client_id' => $clientId,
+            'client_secret' => $secret,
+            'has_client_id' => $clientId !== '',
+            'has_secret' => $secret !== '',
+            'secret_state' => $secretState,
+            'mode' => $mode,
+            'callback_url' => $callbackUrl,
+            'auth_method' => (string) lm_setting('github_auth_method', ''),
+            'connected_login' => (string) lm_setting('github_connected_login', ''),
+            'connected_scopes' => (string) lm_setting('github_connected_scopes', ''),
+        );
+    }
+}
+
+if (!function_exists('lm_github_oauth_save_credentials')) {
+    /**
+     * Validate and save the GitHub OAuth App Client ID and optional Client Secret
+     * (encrypted at rest via lm_encrypt()).
+     *
+     * @param string      $clientId
+     * @param string|null $clientSecret Null or '' keeps any existing secret unless $clearSecret is true
+     * @param bool        $clearSecret
+     * @return array{ok:bool,error:string,config:array}
+     */
+    function lm_github_oauth_save_credentials($clientId, $clientSecret = null, $clearSecret = false)
+    {
+        $clientId = trim((string) $clientId);
+        if ($clientId !== '' && !preg_match('/^[A-Za-z0-9._\-]{8,128}$/', $clientId)) {
+            return array(
+                'ok' => false,
+                'error' => 'That Client ID does not look valid. Copy the Client ID from GitHub → Developer settings → OAuth Apps (e.g. Ov23li… or Iv1.…).',
+                'config' => lm_github_oauth_config(),
+            );
+        }
+
+        $updates = array('github_oauth_client_id' => $clientId);
+
+        if ($clearSecret || $clientId === '') {
+            $updates['github_oauth_client_secret'] = '';
+        } elseif ($clientSecret !== null && trim((string) $clientSecret) !== '') {
+            $secret = trim((string) $clientSecret);
+            if (preg_match('/\s/', $secret) || strlen($secret) < 16) {
+                return array(
+                    'ok' => false,
+                    'error' => 'That Client Secret does not look valid. Copy the full Client Secret from GitHub without spaces.',
+                    'config' => lm_github_oauth_config(),
+                );
+            }
+
+            if (function_exists('lm_secret_health')) {
+                $health = lm_secret_health();
+                if (empty($health['ok'])) {
+                    return array(
+                        'ok' => false,
+                        'error' => (string) ($health['message'] ?? 'Encryption key is not healthy.'),
+                        'config' => lm_github_oauth_config(),
+                    );
+                }
+            }
+
+            $cipher = lm_encrypt($secret);
+            if ($cipher === '' || lm_decrypt($cipher) !== $secret) {
+                return array(
+                    'ok' => false,
+                    'error' => 'Could not encrypt the Client Secret consistently. Ensure LM/storage and LM/storage/app_secret.key are writable by PHP.',
+                    'config' => lm_github_oauth_config(),
+                );
+            }
+            $updates['github_oauth_client_secret'] = $cipher;
+        }
+
+        if (!lm_update_setting($updates)) {
+            return array(
+                'ok' => false,
+                'error' => 'Could not save to LM/settings.json. Verify file write permissions on the LM folder.',
+                'config' => lm_github_oauth_config(),
+            );
+        }
+
+        return array(
+            'ok' => true,
+            'error' => '',
+            'config' => lm_github_oauth_config(),
+        );
+    }
+}
+
+if (!function_exists('lm_github_oauth_http_post')) {
+    /**
+     * Hardened HTTPS POST helper for GitHub's OAuth and Device Flow endpoints.
+     *
+     * Never follows redirects (so credentials/codes cannot leak off-host) and
+     * enforces TLS certificate verification on all non-loopback hosts.
+     *
+     * @param string $url
+     * @param array  $params
+     * @return array{ok:bool,status:int,data:array|null,error:string}
+     */
+    function lm_github_oauth_http_post($url, array $params)
+    {
+        if (isset($GLOBALS['lm_github_oauth_transport']) && is_callable($GLOBALS['lm_github_oauth_transport'])) {
+            return call_user_func($GLOBALS['lm_github_oauth_transport'], $url, $params);
+        }
+
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        $isLoopback = ($host === '127.0.0.1' || $host === 'localhost' || $host === '::1');
+
+        if ($scheme !== 'https' && !($scheme === 'http' && $isLoopback)) {
+            return array(
+                'ok' => false,
+                'status' => 0,
+                'data' => null,
+                'error' => 'Refused to send GitHub OAuth credentials over an unencrypted URL.',
+            );
+        }
+
+        if (!lm_github_available()) {
+            return array(
+                'ok' => false,
+                'status' => 0,
+                'data' => null,
+                'error' => 'The PHP cURL extension is required to connect to GitHub.',
+            );
+        }
+
+        $version = defined('LM_VERSION') ? LM_VERSION : '9.6.1';
+        $ch = curl_init($url);
+        curl_setopt_array($ch, array(
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => http_build_query($params, '', '&'),
+            CURLOPT_HTTPHEADER => array(
+                'Accept: application/json',
+                'Content-Type: application/x-www-form-urlencoded',
+                'User-Agent: Philmore-License-Manager/' . $version,
+            ),
+            CURLOPT_CONNECTTIMEOUT => 20,
+            CURLOPT_TIMEOUT => 30,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+        ));
+
+        $body = curl_exec($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlError = curl_error($ch);
+        curl_close($ch);
+
+        if ($body === false) {
+            return array(
+                'ok' => false,
+                'status' => $status,
+                'data' => null,
+                'error' => 'Could not reach GitHub OAuth endpoint: ' . ($curlError !== '' ? $curlError : 'network error'),
+            );
+        }
+
+        $decoded = json_decode((string) $body, true);
+        if (!is_array($decoded)) {
+            return array(
+                'ok' => false,
+                'status' => $status,
+                'data' => null,
+                'error' => 'GitHub returned an unexpected OAuth response (HTTP ' . $status . ').',
+            );
+        }
+
+        return array(
+            'ok' => ($status >= 200 && $status < 300),
+            'status' => $status,
+            'data' => $decoded,
+            'error' => isset($decoded['error_description'])
+                ? (string) $decoded['error_description']
+                : (isset($decoded['error']) ? (string) $decoded['error'] : ''),
+        );
+    }
+}
+
+if (!function_exists('lm_github_store_connected_token')) {
+    /**
+     * Probe a GitHub OAuth/PAT token, verify encryption round-trip, persist it
+     * as the shared connection, and clear stale repository caches.
+     *
+     * @param string $token
+     * @param string $method oauth|device|pat
+     * @return array{ok:bool,error:string,probe:array|null,state:array|null,warnings:array}
+     */
+    function lm_github_store_connected_token($token, $method = 'oauth')
+    {
+        $token = trim((string) $token);
+        if ($token === '' || strlen($token) < 20 || preg_match('/\s/', $token)) {
+            return array(
+                'ok' => false,
+                'error' => 'GitHub did not return a valid access token.',
+                'probe' => null,
+                'state' => null,
+                'warnings' => array(),
+            );
+        }
+
+        if (function_exists('lm_secret_health')) {
+            $health = lm_secret_health();
+            if (empty($health['ok'])) {
+                return array(
+                    'ok' => false,
+                    'error' => (string) ($health['message'] ?? 'Encryption key is not healthy.'),
+                    'probe' => null,
+                    'state' => null,
+                    'warnings' => array(),
+                );
+            }
+        }
+
+        $probe = lm_github_token_probe($token);
+        if (!$probe['ok']) {
+            return array(
+                'ok' => false,
+                'error' => $probe['error'] !== '' ? $probe['error'] : 'GitHub rejected the access token.',
+                'probe' => null,
+                'state' => null,
+                'warnings' => array(),
+            );
+        }
+
+        $warnings = array();
+        if (($probe['kind'] === 'classic' || $probe['kind'] === 'oauth') && !empty($probe['scopes'])) {
+            $hasRepoScope = in_array('repo', $probe['scopes'], true);
+            $hasPublicScope = in_array('public_repo', $probe['scopes'], true);
+            if (!$hasRepoScope && !$hasPublicScope) {
+                $warnings[] = 'This connection does not carry the "repo" scope, so private repositories will not be accessible.';
+            } elseif (!$hasRepoScope) {
+                $warnings[] = 'This connection only carries "public_repo" — reconnect with full "repo" access to pull private repositories.';
+            }
+        }
+
+        $cipher = lm_encrypt($token);
+        if ($cipher === '' || lm_decrypt($cipher) !== $token) {
+            return array(
+                'ok' => false,
+                'error' => 'The token could not be encrypted consistently. Check that LM/storage and LM/storage/app_secret.key are readable and writable by PHP.',
+                'probe' => null,
+                'state' => null,
+                'warnings' => array(),
+            );
+        }
+
+        $allowedMethods = array('oauth', 'device', 'pat');
+        if (!in_array($method, $allowedMethods, true)) {
+            $method = 'pat';
+        }
+
+        $saved = lm_update_setting(array(
+            'github_token' => $cipher,
+            'github_token_saved_at' => gmdate('c'),
+            'github_auth_method' => $method,
+            'github_connected_login' => (string) ($probe['login'] ?? ''),
+            'github_connected_scopes' => implode(', ', (array) ($probe['scopes'] ?? array())),
+        ));
+
+        if (!$saved) {
+            return array(
+                'ok' => false,
+                'error' => 'Could not write LM/settings.json. Verify write permissions on the LM folder.',
+                'probe' => null,
+                'state' => null,
+                'warnings' => array(),
+            );
+        }
+
+        lm_github_purge_repo_cache();
+        lm_log('github', 'GitHub connected via ' . $method . ' as @' . ($probe['login'] ?? 'unknown'));
+
+        return array(
+            'ok' => true,
+            'error' => '',
+            'probe' => $probe,
+            'state' => lm_github_default_token_state(),
+            'warnings' => $warnings,
+        );
+    }
+}
+
+if (!function_exists('lm_github_disconnect')) {
+    /**
+     * Remove the stored shared GitHub connection and clear OAuth session state.
+     *
+     * @return bool
+     */
+    function lm_github_disconnect()
+    {
+        unset($_SESSION['lm_github_oauth'], $_SESSION['lm_github_device']);
+        $ok = lm_update_setting(array(
+            'github_token' => '',
+            'github_token_saved_at' => '',
+            'github_auth_method' => '',
+            'github_connected_login' => '',
+            'github_connected_scopes' => '',
+        ));
+        if ($ok) {
+            lm_github_purge_repo_cache();
+            lm_log('github', 'Shared GitHub connection removed by admin.');
+        }
+        return (bool) $ok;
+    }
+}
+
+if (!function_exists('lm_github_oauth_begin')) {
+    /**
+     * Start a hardened one-time GitHub OAuth authorization code + PKCE (S256)
+     * flow with `scope=repo` (covering both private and public repositories).
+     *
+     * @param string $returnTo
+     * @return array{ok:bool,error:string,authorize_url:string}
+     */
+    function lm_github_oauth_begin($returnTo = 'settings.php#github')
+    {
+        $cfg = lm_github_oauth_config();
+        if ($cfg['client_id'] === '') {
+            return array(
+                'ok' => false,
+                'error' => 'Enter your GitHub OAuth App Client ID first.',
+                'authorize_url' => '',
+            );
+        }
+        if ($cfg['client_secret'] === '') {
+            $reason = $cfg['secret_state'] === 'unreadable'
+                ? 'The stored Client Secret could not be decrypted because app_secret.key changed. Paste the Client Secret again, or connect via Device Flow.'
+                : 'Add your GitHub OAuth Client Secret for one-click redirect, or use Device Flow when connecting with a Client ID only.';
+            return array(
+                'ok' => false,
+                'error' => $reason,
+                'authorize_url' => '',
+            );
+        }
+
+        try {
+            $state = bin2hex(random_bytes(32));
+            $verifierBytes = random_bytes(32);
+        } catch (Exception $e) {
+            $state = hash('sha256', uniqid('gh_state_', true) . mt_rand());
+            $verifierBytes = hash('sha256', uniqid('gh_pkce_', true) . mt_rand(), true);
+        }
+
+        $verifier = rtrim(strtr(base64_encode($verifierBytes), '+/', '-_'), '=');
+        $challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
+        $safeReturn = lm_github_oauth_return_target($returnTo);
+
+        $_SESSION['lm_github_oauth'] = array(
+            'state' => $state,
+            'verifier' => $verifier,
+            'created_at' => time(),
+            'return_to' => $safeReturn,
+            'admin' => (string) ($_SESSION['admin_username'] ?? 'admin'),
+        );
+
+        $authorizeUrl = lm_github_web_base() . '/login/oauth/authorize?' . http_build_query(array(
+            'client_id' => $cfg['client_id'],
+            'redirect_uri' => $cfg['callback_url'],
+            'scope' => 'repo',
+            'state' => $state,
+            'code_challenge' => $challenge,
+            'code_challenge_method' => 'S256',
+            'allow_signup' => 'false',
+        ), '', '&', PHP_QUERY_RFC3986);
+
+        return array(
+            'ok' => true,
+            'error' => '',
+            'authorize_url' => $authorizeUrl,
+        );
+    }
+}
+
+if (!function_exists('lm_github_oauth_complete')) {
+    /**
+     * Validate the OAuth callback state + TTL + admin session, exchange the
+     * one-time code + PKCE verifier for an access token, and store it encrypted.
+     *
+     * @param array $query Typically $_GET
+     * @return array{ok:bool,cancelled:bool,error:string,return_to:string,login:string,warnings:array}
+     */
+    function lm_github_oauth_complete(array $query)
+    {
+        $session = isset($_SESSION['lm_github_oauth']) && is_array($_SESSION['lm_github_oauth'])
+            ? $_SESSION['lm_github_oauth']
+            : null;
+
+        // Single-use state: consume immediately before any network call.
+        unset($_SESSION['lm_github_oauth']);
+
+        $returnTo = $session && isset($session['return_to'])
+            ? lm_github_oauth_return_target($session['return_to'])
+            : 'settings.php#github';
+
+        if (!empty($query['error'])) {
+            $errCode = (string) $query['error'];
+            if ($errCode === 'access_denied') {
+                return array(
+                    'ok' => false,
+                    'cancelled' => true,
+                    'error' => 'GitHub authorization was cancelled. Existing connection settings were left untouched.',
+                    'return_to' => $returnTo,
+                    'login' => '',
+                    'warnings' => array(),
+                );
+            }
+            $desc = trim((string) ($query['error_description'] ?? $errCode));
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => 'GitHub refused the OAuth request: ' . $desc,
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        if ($session === null || empty($session['state'])) {
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => 'OAuth security state was missing or already used. Start the GitHub connection again from License Manager.',
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        $age = time() - (int) ($session['created_at'] ?? 0);
+        if ($age < 0 || $age > 600) {
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => 'The GitHub authorization link expired (10-minute limit). Click Connect with GitHub to try again.',
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        $currentAdmin = (string) ($_SESSION['admin_username'] ?? 'admin');
+        if (isset($session['admin']) && (string) $session['admin'] !== $currentAdmin) {
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => 'The admin session changed during GitHub authorization. Sign in and try again.',
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        $givenState = (string) ($query['state'] ?? '');
+        if ($givenState === '' || !hash_equals((string) $session['state'], $givenState)) {
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => 'OAuth state verification failed (possible CSRF or stale tab). Nothing was saved.',
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        $code = trim((string) ($query['code'] ?? ''));
+        if ($code === '') {
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => 'GitHub did not include an authorization code in the callback.',
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        $cfg = lm_github_oauth_config();
+        if ($cfg['client_id'] === '' || $cfg['client_secret'] === '') {
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => 'GitHub OAuth Client ID or Client Secret is missing in Settings.',
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        $exchangeParams = array(
+            'client_id' => $cfg['client_id'],
+            'client_secret' => $cfg['client_secret'],
+            'code' => $code,
+            'redirect_uri' => $cfg['callback_url'],
+        );
+        if (!empty($session['verifier'])) {
+            $exchangeParams['code_verifier'] = (string) $session['verifier'];
+        }
+
+        $exchange = lm_github_oauth_http_post(lm_github_web_base() . '/login/oauth/access_token', $exchangeParams);
+        if (!$exchange['ok'] || !is_array($exchange['data'])) {
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => $exchange['error'] !== '' ? $exchange['error'] : 'Could not exchange the GitHub authorization code.',
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        if (!empty($exchange['data']['error'])) {
+            $desc = (string) ($exchange['data']['error_description'] ?? $exchange['data']['error']);
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => 'GitHub rejected the code exchange: ' . $desc,
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        $accessToken = trim((string) ($exchange['data']['access_token'] ?? ''));
+        $stored = lm_github_store_connected_token($accessToken, 'oauth');
+        if (!$stored['ok']) {
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => $stored['error'],
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        return array(
+            'ok' => true,
+            'cancelled' => false,
+            'error' => '',
+            'return_to' => $returnTo,
+            'login' => (string) ($stored['probe']['login'] ?? ''),
+            'warnings' => $stored['warnings'],
+        );
+    }
+}
+
+if (!function_exists('lm_github_device_start')) {
+    /**
+     * Start a GitHub OAuth Device Flow (`scope=repo`). Only requires a Client ID
+     * (no Client Secret and no callback URL needed); keeps `device_code` inside
+     * the server-side admin session.
+     *
+     * @return array{ok:bool,error:string,user_code:string,verification_uri:string,expires_in:int,interval:int}
+     */
+    function lm_github_device_start()
+    {
+        $cfg = lm_github_oauth_config();
+        if ($cfg['client_id'] === '') {
+            return array(
+                'ok' => false,
+                'error' => 'Enter your GitHub OAuth App Client ID first.',
+                'user_code' => '',
+                'verification_uri' => '',
+                'expires_in' => 0,
+                'interval' => 5,
+            );
+        }
+
+        $res = lm_github_oauth_http_post(lm_github_web_base() . '/login/device/code', array(
+            'client_id' => $cfg['client_id'],
+            'scope' => 'repo',
+        ));
+
+        if (!$res['ok'] || !is_array($res['data']) || !empty($res['data']['error'])) {
+            $err = $res['error'] !== ''
+                ? $res['error']
+                : 'GitHub refused to start Device Flow. Enable "Device Flow" in your GitHub OAuth App settings, or add a Client Secret to use standard redirect OAuth.';
+            if (isset($res['data']['error']) && $res['data']['error'] === 'device_flow_disabled') {
+                $err = 'Device Flow is not ticked on this GitHub OAuth App yet. Open your OAuth App on GitHub and tick "Enable Device Flow", or paste your Client Secret above to use one-click Redirect OAuth.';
+            }
+            return array(
+                'ok' => false,
+                'error' => $err,
+                'user_code' => '',
+                'verification_uri' => '',
+                'expires_in' => 0,
+                'interval' => 5,
+            );
+        }
+
+        $deviceCode = trim((string) ($res['data']['device_code'] ?? ''));
+        $userCode = trim((string) ($res['data']['user_code'] ?? ''));
+        $verifyUri = trim((string) ($res['data']['verification_uri'] ?? (lm_github_web_base() . '/login/device')));
+        $expiresIn = max(60, (int) ($res['data']['expires_in'] ?? 900));
+        $interval = max(5, (int) ($res['data']['interval'] ?? 5));
+
+        if ($deviceCode === '' || $userCode === '') {
+            return array(
+                'ok' => false,
+                'error' => 'GitHub did not return a device verification code.',
+                'user_code' => '',
+                'verification_uri' => '',
+                'expires_in' => 0,
+                'interval' => 5,
+            );
+        }
+
+        $_SESSION['lm_github_device'] = array(
+            'client_id' => $cfg['client_id'],
+            'device_code' => $deviceCode,
+            'user_code' => $userCode,
+            'verification_uri' => $verifyUri,
+            'expires_at' => time() + $expiresIn,
+            'interval' => $interval,
+            'next_poll_at' => time() + $interval,
+        );
+
+        return array(
+            'ok' => true,
+            'error' => '',
+            'user_code' => $userCode,
+            'verification_uri' => $verifyUri,
+            'expires_in' => $expiresIn,
+            'interval' => $interval,
+        );
+    }
+}
+
+if (!function_exists('lm_github_device_poll')) {
+    /**
+     * Poll GitHub for completion of the active Device Flow session and persist
+     * the resulting access token encrypted once authorized.
+     *
+     * @return array
+     */
+    function lm_github_device_poll()
+    {
+        $flow = isset($_SESSION['lm_github_device']) && is_array($_SESSION['lm_github_device'])
+            ? $_SESSION['lm_github_device']
+            : null;
+
+        if ($flow === null || empty($flow['device_code']) || empty($flow['client_id'])) {
+            return array(
+                'ok' => false,
+                'state' => 'none',
+                'error' => 'No GitHub device authorization is in progress. Click Connect with GitHub to start.',
+            );
+        }
+
+        $now = time();
+        if ($now >= (int) ($flow['expires_at'] ?? 0)) {
+            unset($_SESSION['lm_github_device']);
+            return array(
+                'ok' => false,
+                'state' => 'expired',
+                'error' => 'The verification code expired. Click Connect with GitHub for a fresh code.',
+            );
+        }
+
+        $interval = max(5, (int) ($flow['interval'] ?? 5));
+        if ($now < (int) ($flow['next_poll_at'] ?? 0)) {
+            return array(
+                'ok' => true,
+                'state' => 'pending',
+                'interval' => $interval,
+                'error' => '',
+            );
+        }
+
+        $_SESSION['lm_github_device']['next_poll_at'] = $now + $interval;
+
+        $res = lm_github_oauth_http_post(lm_github_web_base() . '/login/oauth/access_token', array(
+            'client_id' => (string) $flow['client_id'],
+            'device_code' => (string) $flow['device_code'],
+            'grant_type' => 'urn:ietf:params:oauth:grant-type:device_code',
+        ));
+
+        if (!is_array($res['data'])) {
+            return array(
+                'ok' => false,
+                'state' => 'error',
+                'error' => $res['error'] !== '' ? $res['error'] : 'Could not reach GitHub while checking authorization.',
+            );
+        }
+
+        $errCode = isset($res['data']['error']) ? (string) $res['data']['error'] : '';
+        if ($errCode === 'authorization_pending') {
+            return array(
+                'ok' => true,
+                'state' => 'pending',
+                'interval' => $interval,
+                'error' => '',
+            );
+        }
+
+        if ($errCode === 'slow_down') {
+            $newInterval = isset($res['data']['interval']) ? max($interval + 5, (int) $res['data']['interval']) : ($interval + 5);
+            $_SESSION['lm_github_device']['interval'] = $newInterval;
+            $_SESSION['lm_github_device']['next_poll_at'] = $now + $newInterval;
+            return array(
+                'ok' => true,
+                'state' => 'pending',
+                'interval' => $newInterval,
+                'error' => '',
+            );
+        }
+
+        if ($errCode !== '') {
+            unset($_SESSION['lm_github_device']);
+            $msg = $errCode === 'access_denied'
+                ? 'Authorization was cancelled on GitHub.'
+                : ($errCode === 'expired_token'
+                    ? 'The verification code expired. Click Connect with GitHub to try again.'
+                    : ((string) ($res['data']['error_description'] ?? $errCode)));
+            return array(
+                'ok' => false,
+                'state' => $errCode === 'access_denied' ? 'cancelled' : 'error',
+                'error' => $msg,
+            );
+        }
+
+        $accessToken = trim((string) ($res['data']['access_token'] ?? ''));
+        unset($_SESSION['lm_github_device']);
+
+        $stored = lm_github_store_connected_token($accessToken, 'device');
+        if (!$stored['ok']) {
+            return array(
+                'ok' => false,
+                'state' => 'error',
+                'error' => $stored['error'],
+            );
+        }
+
+        return array(
+            'ok' => true,
+            'state' => 'connected',
+            'error' => '',
+            'login' => (string) ($stored['probe']['login'] ?? ''),
+            'repositories' => $stored['probe']['repositories'],
+            'limit' => $stored['probe']['limit'],
+            'remaining' => $stored['probe']['remaining'],
+            'scopes' => $stored['probe']['scopes'],
+            'masked' => (string) ($stored['state']['masked'] ?? ''),
+            'saved_at' => (string) ($stored['state']['saved_at'] ?? ''),
+            'warnings' => $stored['warnings'],
+        );
     }
 }
 
@@ -792,6 +1662,10 @@ if (!function_exists('lm_github_request')) {
             'rate_limit' => array('remaining' => null, 'limit' => null),
             'cached' => false,
         );
+
+        if (isset($GLOBALS['lm_github_api_transport']) && is_callable($GLOBALS['lm_github_api_transport'])) {
+            return call_user_func($GLOBALS['lm_github_api_transport'], $path, $token, $options, $out);
+        }
 
         if (!lm_github_available()) {
             $out['error'] = 'The PHP cURL extension is required for GitHub integration.';

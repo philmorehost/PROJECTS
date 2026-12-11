@@ -17,10 +17,16 @@ lm_session_start();
 lm_security_headers();
 
 $pdo = lm_app_boot();
+require_once __DIR__ . '/../includes/github.php';
 
 $settings = lm_settings();
 $notice = '';
 $problem = '';
+$ghFlash = null;
+if (isset($_SESSION['lm_github_oauth_flash']) && is_array($_SESSION['lm_github_oauth_flash'])) {
+    $ghFlash = $_SESSION['lm_github_oauth_flash'];
+    unset($_SESSION['lm_github_oauth_flash']);
+}
 
 /* ------------------------------------------------------------------ write */
 
@@ -127,15 +133,40 @@ if ($secret !== '') {
     $cronUrl .= (strpos($cronUrl, '?') === false ? '?' : '&') . 'secret=' . rawurlencode($secret);
 }
 
-$actionsHtml = '<a class="lm-btn lm-btn--ghost" href="system-check.php">' . lm_icon('shield') . ' System check</a>'
+$ghTokenState = lm_github_default_token_state();
+$ghOAuthCfg = lm_github_oauth_config();
+$ghMethodLabels = array(
+    'oauth'  => 'GitHub OAuth (One-Click)',
+    'device' => 'GitHub OAuth (Device Flow)',
+    'pat'    => 'Personal Access Token',
+);
+$ghMethodText = isset($ghMethodLabels[$ghOAuthCfg['auth_method']])
+    ? $ghMethodLabels[$ghOAuthCfg['auth_method']]
+    : 'Shared GitHub Token';
+
+$actionsHtml = '<a class="lm-btn lm-btn--ghost" href="#github">' . lm_icon('github') . ' GitHub connection</a>'
+    . '<a class="lm-btn lm-btn--ghost" href="system-check.php">' . lm_icon('shield') . ' System check</a>'
     . '<a class="lm-btn lm-btn--ghost" href="guide.php">' . lm_icon('book') . ' Admin guide</a>';
 
 lm_app_start('Settings', array(
-    'subtitle' => 'Site identity, payments, SMTP and the update pipeline. Every value here is read live.',
+    'subtitle' => 'Site identity, GitHub connection, payments, SMTP and the update pipeline. Every value here is read live.',
     'active'   => 'settings',
     'actions'  => $actionsHtml,
 ));
 ?>
+
+<?php if ($ghFlash !== null && !empty($ghFlash['message'])): ?>
+    <?php if (($ghFlash['type'] ?? '') === 'ok'): ?>
+        <?php lm_alert('ok', (string) $ghFlash['message']); ?>
+    <?php elseif (($ghFlash['type'] ?? '') === 'warn'): ?>
+        <div class="lm-note lm-note--warn" role="status">
+            <?= lm_icon('alert') ?>
+            <span><?= lm_e((string) $ghFlash['message']) ?></span>
+        </div>
+    <?php else: ?>
+        <?php lm_alert('error', (string) $ghFlash['message']); ?>
+    <?php endif; ?>
+<?php endif; ?>
 
 <?php if ($notice !== ''): ?>
     <?php lm_alert('ok', $notice); ?>
@@ -146,9 +177,175 @@ lm_app_start('Settings', array(
 
 <div class="lm-note">
     <?= lm_icon('shield') ?>
-    <span><strong>This page holds secrets.</strong> The Paystack secret key, SMTP password and cron secret are stored
-        in <code>settings.json</code>. Keep that file out of git and out of any ZIP you hand to a customer.</span>
+    <span><strong>This page holds secrets.</strong> Your GitHub connection, OAuth client secret, Paystack secret key,
+        SMTP password and cron secret are stored in <code>settings.json</code> (with GitHub credentials encrypted via
+        <code>storage/app_secret.key</code>). Keep those files out of git and out of any customer ZIP.</span>
 </div>
+
+<section class="lm-panel" id="github">
+    <div class="lm-panel__head">
+        <div>
+            <h2><?= lm_icon('github') ?> GitHub connection</h2>
+            <p>Connect once with GitHub so every project can pull from both <strong>private and public</strong>
+                repositories and run unattended <code>cron.php</code> automated pulls.</p>
+        </div>
+        <?php if ($ghTokenState['state'] === 'ok'): ?>
+            <span class="lm-badge lm-badge--ok" id="ghConnBadge">
+                Connected<?= $ghOAuthCfg['connected_login'] !== '' ? ' · @' . lm_e($ghOAuthCfg['connected_login']) : '' ?>
+            </span>
+        <?php elseif ($ghTokenState['state'] === 'unreadable'): ?>
+            <span class="lm-badge lm-badge--bad" id="ghConnBadge">Key mismatch — reconnect</span>
+        <?php else: ?>
+            <span class="lm-badge lm-badge--info" id="ghConnBadge">Not connected</span>
+        <?php endif; ?>
+    </div>
+    <div class="lm-panel__body">
+        <div id="ghFeedback" hidden style="margin-bottom:16px"></div>
+
+        <?php if ($ghTokenState['state'] === 'unreadable'): ?>
+            <div class="lm-note lm-note--bad" id="ghUnreadableBanner" style="margin-bottom:16px">
+                <?= lm_icon('alert') ?>
+                <span><strong>Stored GitHub credential cannot be decrypted.</strong>
+                    <code>storage/app_secret.key</code> changed after it was saved. Click <strong>Connect with GitHub</strong>
+                    below to issue a fresh encrypted connection.</span>
+            </div>
+        <?php endif; ?>
+
+        <div id="ghConnectedCard" <?= $ghTokenState['state'] === 'ok' ? '' : 'hidden' ?>
+             style="border:1px solid rgba(16,185,129,.28);background:rgba(16,185,129,.06);border-radius:14px;padding:16px 18px;margin-bottom:18px">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap">
+                <div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                        <strong style="font-size:14.5px" id="ghConnectedWho">
+                            <?= $ghOAuthCfg['connected_login'] !== '' ? 'Connected as @' . lm_e($ghOAuthCfg['connected_login']) : 'GitHub account connected' ?>
+                        </strong>
+                        <span class="lm-badge lm-badge--cyan" id="ghConnectedMethod"><?= lm_e($ghMethodText) ?></span>
+                    </div>
+                    <p class="lm-help" style="margin:6px 0 0" id="ghConnectedMeta">
+                        Encrypted credential: <code id="ghConnectedMask"><?= lm_e($ghTokenState['masked']) ?></code>
+                        <?php if ($ghOAuthCfg['connected_scopes'] !== ''): ?>
+                            · Scopes: <code id="ghConnectedScopes"><?= lm_e($ghOAuthCfg['connected_scopes']) ?></code>
+                        <?php else: ?>
+                            <span id="ghConnectedScopesWrap" hidden>· Scopes: <code id="ghConnectedScopes"></code></span>
+                        <?php endif; ?>
+                        · Covers <strong>private + public</strong> repos &amp; <code>cron.php</code> auto-pulls.
+                    </p>
+                </div>
+                <div class="lm-btnrow" style="margin:0">
+                    <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghVerifyBtn">
+                        <?= lm_icon('check') ?> Verify connection
+                    </button>
+                    <a class="lm-btn lm-btn--ghost lm-btn--sm" href="github-updates.php">
+                        <?= lm_icon('github') ?> Open GitHub Pull
+                    </a>
+                    <button type="button" class="lm-btn lm-btn--danger lm-btn--sm" id="ghDisconnectBtn">
+                        <?= lm_icon('trash') ?> Disconnect
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <form method="POST" action="github-oauth.php" id="ghOAuthForm"
+              data-has-secret="<?= $ghOAuthCfg['has_secret'] ? '1' : '0' ?>"
+              style="border:1px solid var(--lm-line,rgba(148,163,184,.22));border-radius:14px;padding:18px;margin-bottom:14px">
+            <?= lm_csrf_field() ?>
+            <input type="hidden" name="return_to" value="settings.php#github">
+
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+                <div>
+                    <strong style="font-size:14px;display:block">One-Time GitHub OAuth App</strong>
+                    <span class="lm-help">Create an OAuth App once on
+                        <a href="https://github.com/settings/applications/new" target="_blank" rel="noopener" style="font-weight:600;text-decoration:underline">GitHub → Developer settings → OAuth Apps</a>,
+                        then click <strong>Connect with GitHub</strong> to authorize <code>repo</code> access (private + public) with PKCE &amp; encrypted storage.</span>
+                </div>
+            </div>
+
+            <div class="lm-field" style="margin-bottom:14px">
+                <span class="lm-label">Authorization callback URL <small style="font-weight:400;opacity:.75">(paste into your GitHub OAuth App)</small></span>
+                <div class="lm-keyrow">
+                    <code class="lm-key" id="ghCallbackUrl"><?= lm_e($ghOAuthCfg['callback_url']) ?></code>
+                    <?= lm_app_copy($ghOAuthCfg['callback_url'], 'Copy') ?>
+                </div>
+            </div>
+
+            <div class="lm-formgrid" style="margin-bottom:14px">
+                <div class="lm-field" style="margin-bottom:0">
+                    <label for="ghClientId">OAuth Client ID</label>
+                    <input class="lm-input lm-mono" type="text" id="ghClientId" name="client_id"
+                           value="<?= lm_e($ghOAuthCfg['client_id']) ?>"
+                           placeholder="Ov23li… or Iv1.…" autocomplete="off" spellcheck="false">
+                    <p class="lm-help">Required once. Works with both Redirect OAuth and Device Flow.</p>
+                </div>
+                <div class="lm-field" style="margin-bottom:0">
+                    <label for="ghClientSecret">OAuth Client Secret</label>
+                    <input class="lm-input lm-mono" type="password" id="ghClientSecret" name="client_secret"
+                           value=""
+                           placeholder="<?= $ghOAuthCfg['has_secret'] ? 'Encrypted secret stored — leave blank to keep' : 'Paste for 1-click redirect (or leave blank for Device Flow)' ?>"
+                           autocomplete="new-password">
+                    <p class="lm-help" id="ghSecretHelp">
+                        <?php if ($ghOAuthCfg['secret_state'] === 'ok'): ?>
+                            Encrypted with <code>app_secret.key</code>. Leave blank to keep it.
+                        <?php elseif ($ghOAuthCfg['secret_state'] === 'unreadable'): ?>
+                            Stored secret could not be decrypted — paste it again or use Device Flow.
+                        <?php else: ?>
+                            Stored encrypted. Optional if <em>Enable Device Flow</em> is ticked on your GitHub OAuth App.
+                        <?php endif; ?>
+                    </p>
+                </div>
+            </div>
+
+            <div class="lm-btnrow" style="margin:0">
+                <button type="submit" class="lm-btn lm-btn--glow" id="ghConnectBtn">
+                    <?= lm_icon('github') ?>
+                    <span id="ghConnectBtnLabel"><?= $ghTokenState['state'] === 'ok' ? 'Reconnect with GitHub' : 'Connect with GitHub' ?></span>
+                </button>
+                <button type="button" class="lm-btn lm-btn--ghost" id="ghSaveOAuthBtn">
+                    <?= lm_icon('check') ?> Save OAuth App
+                </button>
+            </div>
+        </form>
+
+        <div id="ghDeviceBox" hidden
+             style="border:1px solid rgba(59,130,246,.35);background:rgba(59,130,246,.06);border-radius:14px;padding:18px;margin-bottom:14px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+                <div>
+                    <strong style="font-size:14px;display:block">Authorize on GitHub (Device Flow)</strong>
+                    <span class="lm-help">Copy this one-time code, open GitHub, and approve access. This page connects automatically as soon as you approve.</span>
+                </div>
+                <span class="lm-badge lm-badge--info" id="ghDeviceStatusBadge">Waiting for approval…</span>
+            </div>
+            <div class="lm-keyrow" style="margin:12px 0">
+                <code class="lm-key" id="ghDeviceUserCode" style="font-size:20px;font-weight:800;letter-spacing:2px">—</code>
+                <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghCopyDeviceCodeBtn">Copy code</button>
+                <a class="lm-btn lm-btn--glow lm-btn--sm" id="ghDeviceOpenLink" href="https://github.com/login/device" target="_blank" rel="noopener">
+                    <?= lm_icon('external') ?> Open GitHub &amp; authorize
+                </a>
+                <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghDeviceCancelBtn">Cancel</button>
+            </div>
+        </div>
+
+        <details id="ghPatDetails" style="margin-top:8px">
+            <summary style="cursor:pointer;font-weight:600;font-size:13px;user-select:none">
+                Use a Personal Access Token manually instead (fallback)
+            </summary>
+            <div style="padding-top:14px">
+                <div class="lm-field" style="margin-bottom:10px">
+                    <label for="ghManualToken">GitHub Personal Access Token</label>
+                    <input class="lm-input lm-mono" type="password" id="ghManualToken"
+                           placeholder="ghp_… (classic with repo scope) or github_pat_… (fine-grained Contents: Read)"
+                           autocomplete="new-password" spellcheck="false">
+                    <p class="lm-help">Encrypted at rest via <code>storage/app_secret.key</code> and shared by every project without a per-project token.</p>
+                </div>
+                <div class="lm-btnrow" style="margin:0">
+                    <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghPatSaveBtn"><?= lm_icon('check') ?> Save token</button>
+                    <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghPatTestBtn">Test token</button>
+                    <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghPatRevealBtn"
+                        <?= in_array($ghOAuthCfg['auth_method'], array('oauth', 'device'), true) ? 'hidden' : '' ?>>Reveal saved token</button>
+                </div>
+            </div>
+        </details>
+    </div>
+</section>
 
 <form method="POST" enctype="multipart/form-data" class="lm-form" style="display:block">
     <?= lm_csrf_field() ?>
@@ -503,5 +700,287 @@ lm_app_start('Settings', array(
         <a class="lm-btn lm-btn--ghost" href="settings.php">Discard changes</a>
     </div>
 </form>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    var oauthForm = document.getElementById('ghOAuthForm');
+    if (!oauthForm) return;
+
+    var pollTimer = null;
+    var methodLabels = {
+        oauth: 'GitHub OAuth (One-Click)',
+        device: 'GitHub OAuth (Device Flow)',
+        pat: 'Personal Access Token'
+    };
+
+    function byId(id) { return document.getElementById(id); }
+
+    function showFeedback(message, kind) {
+        var box = byId('ghFeedback');
+        if (!box) return;
+        if (!message) {
+            box.hidden = true;
+            box.innerHTML = '';
+            return;
+        }
+        var cls = 'lm-note';
+        if (kind === 'ok') cls += ' lm-note--ok';
+        else if (kind === 'warn') cls += ' lm-note--warn';
+        else if (kind === 'err') cls += ' lm-note--bad';
+        var esc = window.escapeHtml ? window.escapeHtml(String(message)) : String(message).replace(/[&<>"]/g, '');
+        box.className = cls;
+        box.innerHTML = '<span>' + esc + '</span>';
+        box.hidden = false;
+    }
+
+    function markConnected(payload) {
+        var badge = byId('ghConnBadge');
+        var login = payload.login ? '@' + payload.login : '';
+        if (badge) {
+            badge.className = 'lm-badge lm-badge--ok';
+            badge.textContent = 'Connected' + (login ? ' · ' + login : '');
+        }
+        var unreadable = byId('ghUnreadableBanner');
+        if (unreadable) unreadable.hidden = true;
+
+        var card = byId('ghConnectedCard');
+        if (card) card.hidden = false;
+
+        var who = byId('ghConnectedWho');
+        if (who) who.textContent = login ? ('Connected as ' + login) : 'GitHub account connected';
+
+        var methodEl = byId('ghConnectedMethod');
+        if (methodEl && payload.auth_method) {
+            methodEl.textContent = methodLabels[payload.auth_method] || 'Shared GitHub Token';
+        }
+        var maskEl = byId('ghConnectedMask');
+        if (maskEl && payload.masked) {
+            maskEl.textContent = payload.masked;
+        }
+        var scopesEl = byId('ghConnectedScopes');
+        var scopesWrap = byId('ghConnectedScopesWrap');
+        if (scopesEl && Array.isArray(payload.scopes) && payload.scopes.length > 0) {
+            scopesEl.textContent = payload.scopes.join(', ');
+            if (scopesWrap) scopesWrap.hidden = false;
+        }
+        var label = byId('ghConnectBtnLabel');
+        if (label) label.textContent = 'Reconnect with GitHub';
+
+        var revealBtn = byId('ghPatRevealBtn');
+        if (revealBtn) {
+            revealBtn.hidden = (payload.auth_method === 'oauth' || payload.auth_method === 'device');
+        }
+    }
+
+    function stopDevicePolling() {
+        if (pollTimer) {
+            window.clearTimeout(pollTimer);
+            pollTimer = null;
+        }
+    }
+
+    async function pollDevice(intervalSec) {
+        stopDevicePolling();
+        var waitMs = Math.max(5, Number(intervalSec || 5)) * 1000;
+        pollTimer = window.setTimeout(async function () {
+            var res = await window.lmPost('ajax_github_token.php', { action: 'device_poll' });
+            if (!res) return;
+            if (res.status === 'success' && res.state === 'connected') {
+                stopDevicePolling();
+                byId('ghDeviceBox').hidden = true;
+                markConnected(res);
+                var msg = res.message || 'Connected to GitHub.';
+                if (Array.isArray(res.warnings) && res.warnings.length > 0) {
+                    msg += ' ' + res.warnings.join(' ');
+                    showFeedback(msg, 'warn');
+                } else {
+                    showFeedback(msg, 'ok');
+                }
+                if (window.toast) window.toast('GitHub connected!', 'ok');
+                return;
+            }
+            if (res.status === 'success' && res.state === 'pending') {
+                pollDevice(res.interval || intervalSec);
+                return;
+            }
+            stopDevicePolling();
+            byId('ghDeviceBox').hidden = true;
+            showFeedback(res.message || 'Device authorization ended.', 'err');
+        }, waitMs);
+    }
+
+    oauthForm.addEventListener('submit', async function (ev) {
+        var clientId = (byId('ghClientId').value || '').trim();
+        var typedSecret = (byId('ghClientSecret').value || '').trim();
+        var hasStoredSecret = oauthForm.getAttribute('data-has-secret') === '1';
+
+        if (!clientId) {
+            ev.preventDefault();
+            showFeedback('Paste your GitHub OAuth App Client ID first (or use a Personal Access Token below).', 'err');
+            byId('ghClientId').focus();
+            return;
+        }
+
+        // Redirect OAuth when a Client Secret is stored or just entered: let POST navigate cleanly.
+        if (hasStoredSecret || typedSecret !== '') {
+            stopDevicePolling();
+            return;
+        }
+
+        // Client ID only: run GitHub Device Flow without needing a Client Secret or callback redirect.
+        ev.preventDefault();
+        stopDevicePolling();
+        showFeedback('', 'ok');
+        var connectBtn = byId('ghConnectBtn');
+        connectBtn.disabled = true;
+        var res = await window.lmPost('ajax_github_token.php', {
+            action: 'device_start',
+            client_id: clientId
+        });
+        connectBtn.disabled = false;
+
+        if (!res || res.status !== 'success') {
+            showFeedback((res && res.message) ? res.message : 'Could not start GitHub Device Flow.', 'err');
+            return;
+        }
+
+        byId('ghDeviceUserCode').textContent = res.user_code;
+        byId('ghDeviceOpenLink').href = res.verification_uri || 'https://github.com/login/device';
+        byId('ghDeviceBox').hidden = false;
+        pollDevice(res.interval || 5);
+    });
+
+    byId('ghSaveOAuthBtn').addEventListener('click', async function () {
+        var clientId = (byId('ghClientId').value || '').trim();
+        var clientSecret = (byId('ghClientSecret').value || '').trim();
+        var btn = byId('ghSaveOAuthBtn');
+        btn.disabled = true;
+        var res = await window.lmPost('ajax_github_token.php', {
+            action: 'save_oauth',
+            client_id: clientId,
+            client_secret: clientSecret
+        });
+        btn.disabled = false;
+        if (!res || res.status !== 'success') {
+            showFeedback((res && res.message) ? res.message : 'Could not save OAuth App credentials.', 'err');
+            return;
+        }
+        oauthForm.setAttribute('data-has-secret', res.has_secret ? '1' : '0');
+        byId('ghClientSecret').value = '';
+        if (res.has_secret) {
+            byId('ghClientSecret').placeholder = 'Encrypted secret stored — leave blank to keep';
+            byId('ghSecretHelp').innerHTML = 'Encrypted with <code>app_secret.key</code>. Leave blank to keep it.';
+        }
+        showFeedback(res.message, 'ok');
+        if (window.toast) window.toast('OAuth App settings saved.', 'ok');
+    });
+
+    byId('ghCopyDeviceCodeBtn').addEventListener('click', function () {
+        var code = (byId('ghDeviceUserCode').textContent || '').trim();
+        if (!code || code === '—') return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(code);
+            if (window.toast) window.toast('Verification code copied!', 'ok');
+        }
+    });
+
+    byId('ghDeviceCancelBtn').addEventListener('click', async function () {
+        stopDevicePolling();
+        byId('ghDeviceBox').hidden = true;
+        await window.lmPost('ajax_github_token.php', { action: 'device_cancel' });
+    });
+
+    byId('ghVerifyBtn').addEventListener('click', async function () {
+        var btn = byId('ghVerifyBtn');
+        btn.disabled = true;
+        var res = await window.lmPost('ajax_github_token.php', { action: 'test' });
+        btn.disabled = false;
+        if (!res || res.status !== 'success') {
+            showFeedback((res && res.message) ? res.message : 'Connection verification failed.', 'err');
+            return;
+        }
+        var extra = '';
+        if (typeof res.repositories === 'number') {
+            extra += ' Accessible repositories (private + public): ' + res.repositories + '.';
+        }
+        if (typeof res.remaining === 'number' && typeof res.limit === 'number') {
+            extra += ' API quota: ' + res.remaining + '/' + res.limit + '.';
+        }
+        if (Array.isArray(res.warnings) && res.warnings.length > 0) {
+            showFeedback(res.message + extra + ' ' + res.warnings.join(' '), 'warn');
+        } else {
+            showFeedback(res.message + extra, 'ok');
+        }
+        markConnected({ login: res.login, scopes: res.scopes });
+    });
+
+    byId('ghDisconnectBtn').addEventListener('click', async function () {
+        if (!window.confirm('Disconnect this GitHub account from License Manager? Projects without their own token will stop pulling until you reconnect.')) {
+            return;
+        }
+        stopDevicePolling();
+        var res = await window.lmPost('ajax_github_token.php', { action: 'clear' });
+        if (!res || res.status !== 'success') {
+            showFeedback((res && res.message) ? res.message : 'Could not disconnect GitHub.', 'err');
+            return;
+        }
+        byId('ghConnectedCard').hidden = true;
+        var badge = byId('ghConnBadge');
+        if (badge) {
+            badge.className = 'lm-badge lm-badge--info';
+            badge.textContent = 'Not connected';
+        }
+        var label = byId('ghConnectBtnLabel');
+        if (label) label.textContent = 'Connect with GitHub';
+        showFeedback(res.message, 'ok');
+        if (window.toast) window.toast('GitHub disconnected.', 'ok');
+    });
+
+    byId('ghPatSaveBtn').addEventListener('click', async function () {
+        var token = (byId('ghManualToken').value || '').trim();
+        var res = await window.lmPost('ajax_github_token.php', { action: 'save', token: token });
+        if (!res || res.status !== 'success') {
+            showFeedback((res && res.message) ? res.message : 'Could not save token.', 'err');
+            return;
+        }
+        byId('ghManualToken').value = '';
+        markConnected(res);
+        showFeedback(res.message, 'ok');
+        if (window.toast) window.toast('Token saved encrypted.', 'ok');
+    });
+
+    byId('ghPatTestBtn').addEventListener('click', async function () {
+        var token = (byId('ghManualToken').value || '').trim();
+        var res = await window.lmPost('ajax_github_token.php', { action: 'test', token: token });
+        if (!res || res.status !== 'success') {
+            showFeedback((res && res.message) ? res.message : 'Token test failed.', 'err');
+            return;
+        }
+        var kind = (Array.isArray(res.warnings) && res.warnings.length > 0) ? 'warn' : 'ok';
+        showFeedback(res.message + (res.warnings && res.warnings.length ? ' ' + res.warnings.join(' ') : ''), kind);
+    });
+
+    var revealBtn = byId('ghPatRevealBtn');
+    if (revealBtn) {
+        revealBtn.addEventListener('click', async function () {
+            var input = byId('ghManualToken');
+            if (input.type === 'text' && input.value !== '') {
+                input.type = 'password';
+                input.value = '';
+                revealBtn.textContent = 'Reveal saved token';
+                return;
+            }
+            var res = await window.lmPost('ajax_github_token.php', { action: 'reveal' });
+            if (!res || res.status !== 'success') {
+                showFeedback((res && res.message) ? res.message : 'Could not reveal token.', 'err');
+                return;
+            }
+            input.type = 'text';
+            input.value = res.token || '';
+            revealBtn.textContent = 'Hide token';
+        });
+    }
+});
+</script>
 
 <?php lm_app_end(); ?>
