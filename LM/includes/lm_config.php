@@ -14,7 +14,7 @@
  */
 
 if (!defined('LM_VERSION')) {
-    define('LM_VERSION', '9.6.2');
+    define('LM_VERSION', '9.6.3');
 }
 
 require_once __DIR__ . '/security.php';

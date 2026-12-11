@@ -298,6 +298,31 @@ if ($action === 'save_config') {
     $previousRepo = trim((string) ($tier['github_repo'] ?? ''));
     $clearLastSha = ($branch !== $previousBranch || $repoInput !== $previousRepo);
 
+    $pickerLoaded = ((string) ($_POST['picker_loaded'] ?? '1')) !== '0';
+    $includesToStore = null;
+    if (!empty($cleanIncludes)) {
+        $includesToStore = json_encode($cleanIncludes, JSON_UNESCAPED_SLASHES);
+    } elseif (!$pickerLoaded && $repoInput === $previousRepo && !empty($tier['github_includes'])) {
+        // Tree had not finished loading when Save was clicked: keep saved folder selection intact.
+        $includesToStore = (string) $tier['github_includes'];
+    }
+
+    $effectiveSubdir = $subdir !== ''
+        ? (rtrim($subdir, '/') . '/')
+        : ($rootFromSelection !== '' ? ($rootFromSelection . '/') : null);
+
+    if ($repoInput !== '' && function_exists('lm_github_monorepo_scope_violation')) {
+        $candidateTier = $tier;
+        $candidateTier['github_repo'] = $repoInput;
+        $candidateTier['github_subdir'] = (string) ($effectiveSubdir ?? '');
+        $candidateTier['github_includes'] = (string) ($includesToStore ?? '');
+        $candidateScopes = lm_github_tier_includes($candidateTier);
+        $scopeErr = lm_github_monorepo_scope_violation($pdo, $candidateTier, $candidateScopes);
+        if ($scopeErr !== '' && ($autoPull === 1 || !empty($candidateScopes))) {
+            lm_github_json(array('status' => 'error', 'message' => $scopeErr));
+        }
+    }
+
     $sql = "UPDATE script_tiers
             SET github_repo = ?, github_branch = ?, github_subdir = ?, github_includes = ?,
                 github_version_source = ?, github_increment = ?,
@@ -308,8 +333,8 @@ if ($action === 'save_config') {
     $params = array_merge(array(
         $repoInput !== '' ? $repoInput : null,
         $branch !== '' ? $branch : null,
-        $subdir !== '' ? rtrim($subdir, '/') . '/' : ($rootFromSelection !== '' ? $rootFromSelection . '/' : null),
-        !empty($cleanIncludes) ? json_encode($cleanIncludes, JSON_UNESCAPED_SLASHES) : null,
+        $effectiveSubdir,
+        $includesToStore,
         $versionSource,
         $increment,
         $changelogFormat,
