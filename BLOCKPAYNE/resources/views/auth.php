@@ -64,7 +64,12 @@ ob_start();
       </div>
 
       <div class="bp-field">
-        <label class="bp-label">Password</label>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+          <label class="bp-label" style="margin-bottom:0;">Password</label>
+          <?php if (!$isRegister): ?>
+            <a href="<?= bp_e(bp_url('forgot-password')) ?>" style="color:#34d399;font-size:12.5px;font-weight:600;text-decoration:none;">Forgot?</a>
+          <?php endif; ?>
+        </div>
         <input type="password" name="password" class="bp-input" placeholder="<?= $isRegister ? 'At least 8 characters' : '••••••••' ?>" minlength="<?= $isRegister ? '8' : '1' ?>" required>
       </div>
 

@@ -5,7 +5,10 @@ namespace App\Http\Controllers;
 
 use App\Http\Middleware\BruteForceProtection;
 use App\Services\AccountSecurity;
+use App\Services\NotificationService;
 use App\Support\Database;
+use App\Support\DynamicBrand;
+use App\Support\PrivateCrypto;
 use App\Support\Security;
 use App\Support\Settings;
 use App\Support\WebhookTarget;
@@ -381,10 +384,370 @@ final class AuthController
     }
 
     /**
+     * Request a secure, time-limited password reset link via email.
+     * Enforces rate limiting, anti-enumeration, and cryptographically secure 256-bit tokens.
+     *
+     * @return array{ok:bool,message?:string,error?:string}
+     */
+    public function requestPasswordReset(string $email): array
+    {
+        $email = strtolower(trim($email));
+        $ip = Security::clientIp();
+        $country = Security::clientCountry();
+        $pdo = Database::connection();
+        Database::ensureSecuritySchema($pdo);
+
+        // 1. Rate limiting: max 5 requests per 15 minutes per IP or email
+        $windowStart = gmdate('Y-m-d H:i:s', time() - 900);
+        $rateStmt = $pdo->prepare(
+            "SELECT COUNT(*) FROM security_logs
+             WHERE details LIKE 'password_reset_request:%'
+               AND (ip_address = ? OR username_attempted = ?)
+               AND created_at >= ?"
+        );
+        $rateStmt->execute([$ip, $email, $windowStart]);
+        $recentAttempts = (int) $rateStmt->fetchColumn();
+
+        if ($recentAttempts >= 5) {
+            return [
+                'ok'    => false,
+                'error' => 'Too many password reset requests. Please wait 15 minutes before requesting another link.',
+            ];
+        }
+
+        // Always log the request attempt for rate limiting and audit trail
+        BruteForceProtection::logEvent(
+            $ip,
+            $email !== '' ? $email : null,
+            'admin_alert',
+            'password_reset_request: Password reset link requested',
+            $country ?: null
+        );
+
+        $genericSuccess = 'If an account exists with this email address, a password reset link has been sent. Please check your inbox and spam folder.';
+
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return ['ok' => true, 'message' => $genericSuccess];
+        }
+
+        // 2. Look up user by email
+        $stmt = $pdo->prepare('SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1');
+        $stmt->execute([$email]);
+        $user = $stmt->fetch();
+
+        if (!is_array($user)) {
+            return ['ok' => true, 'message' => $genericSuccess];
+        }
+
+        // Sub-accounts cannot reset master password directly; suspended/pending deletion cannot reset
+        if (!empty($user['parent_user_id']) || in_array($user['status'] ?? '', ['suspended', 'pending_deletion'], true)) {
+            return ['ok' => true, 'message' => $genericSuccess];
+        }
+
+        $userId = (int) $user['id'];
+
+        // 3. Invalidate prior active tokens for this user
+        if (Database::isPostgres($pdo)) {
+            $invStmt = $pdo->prepare('UPDATE password_reset_tokens SET used = TRUE WHERE user_id = ? AND used = FALSE');
+        } else {
+            $invStmt = $pdo->prepare('UPDATE password_reset_tokens SET used = 1 WHERE user_id = ? AND used = 0');
+        }
+        $invStmt->execute([$userId]);
+
+        // 4. Generate cryptographically secure 256-bit token
+        $rawToken = bin2hex(random_bytes(32));
+        $tokenHash = hash('sha256', $rawToken);
+        $expiresAt = gmdate('Y-m-d H:i:s', time() + 1800); // 30 minutes validity
+
+        $ins = $pdo->prepare(
+            'INSERT INTO password_reset_tokens (user_id, token_hash, ip_address, expires_at, used, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)'
+        );
+        $ins->execute([
+            $userId,
+            $tokenHash,
+            $ip,
+            $expiresAt,
+            Database::boolVal(false, $pdo),
+            bp_now(),
+        ]);
+
+        // 5. Compose branded email
+        $siteTitle = Settings::get('site_title', 'BlockPayne');
+        $resetUrl = function_exists('bp_abs_url')
+            ? bp_abs_url('reset-password?token=' . rawurlencode($rawToken))
+            : (Settings::get('site_url', '') . '/reset-password?token=' . rawurlencode($rawToken));
+
+        $userName = !empty($user['name']) ? (string) $user['name'] : 'Merchant';
+        $accent = DynamicBrand::accentColor();
+
+        $emailBody = "
+            <p style=\"margin-top:0;\">Hello <strong>" . htmlspecialchars($userName, ENT_QUOTES, 'UTF-8') . "</strong>,</p>
+            <p>We received a request to reset the password for your <strong>" . htmlspecialchars($siteTitle, ENT_QUOTES, 'UTF-8') . "</strong> account (<em>" . htmlspecialchars($email, ENT_QUOTES, 'UTF-8') . "</em>).</p>
+            <p>To securely choose a new password, click the button below. This link is valid for <strong>30 minutes</strong>:</p>
+            <div style=\"text-align:center;margin:28px 0;\">
+                <a href=\"" . htmlspecialchars($resetUrl, ENT_QUOTES, 'UTF-8') . "\" style=\"display:inline-block;padding:14px 28px;background:{$accent};color:#ffffff;font-weight:700;font-size:15px;text-decoration:none;border-radius:10px;letter-spacing:0.3px;box-shadow:0 4px 14px rgba(16,185,129,0.35);\">Reset My Password</a>
+            </div>
+            <p style=\"font-size:13px;color:#94a3b8;word-break:break-all;\">If the button does not work, copy and paste this link into your browser:<br><a href=\"" . htmlspecialchars($resetUrl, ENT_QUOTES, 'UTF-8') . "\" style=\"color:{$accent};\">" . htmlspecialchars($resetUrl, ENT_QUOTES, 'UTF-8') . "</a></p>
+            <p style=\"margin-top:24px;padding-top:16px;border-top:1px solid #1e293b;font-size:12.5px;color:#94a3b8;\">
+                <strong>Did not request this?</strong> If you did not make this request, you can safely disregard this email. Your password will remain unchanged and your account is secure.
+            </p>
+        ";
+
+        NotificationService::queue(
+            $userId,
+            $email,
+            "Password Reset Request — {$siteTitle}",
+            $emailBody,
+            'password_reset'
+        );
+
+        return ['ok' => true, 'message' => $genericSuccess];
+    }
+
+    /**
+     * Validate a raw password reset token against the database.
+     *
+     * @return array<string, mixed>|null Returns array containing token and user info, or null if invalid/expired.
+     */
+    public function validateResetToken(string $rawToken): ?array
+    {
+        $rawToken = trim($rawToken);
+        if ($rawToken === '' || !preg_match('/^[a-f0-9]{64}$/i', $rawToken)) {
+            return null;
+        }
+
+        $tokenHash = hash('sha256', $rawToken);
+        $pdo = Database::connection();
+        Database::ensureSecuritySchema($pdo);
+
+        $now = gmdate('Y-m-d H:i:s');
+        $usedCondition = Database::isPostgres($pdo) ? 'prt.used = FALSE' : 'prt.used = 0';
+
+        $stmt = $pdo->prepare(
+            "SELECT prt.*, u.id AS user_id, u.name, u.email, u.role, u.status
+             FROM password_reset_tokens prt
+             JOIN users u ON u.id = prt.user_id
+             WHERE prt.token_hash = ?
+               AND {$usedCondition}
+               AND prt.expires_at > ?
+             LIMIT 1"
+        );
+        $stmt->execute([$tokenHash, $now]);
+        $row = $stmt->fetch();
+
+        if (!is_array($row)) {
+            return null;
+        }
+
+        // Don't allow reset for suspended or pending deletion accounts
+        if (in_array(($row['status'] ?? ''), ['suspended', 'pending_deletion'], true)) {
+            return null;
+        }
+
+        // Check if multi-factor or security PIN is enrolled/required for this user
+        $userSec = AccountSecurity::record((int) $row['user_id']);
+        $targetUser = [
+            'id'   => (int) $row['user_id'],
+            'role' => (string) ($row['role'] ?? 'merchant'),
+        ];
+        $row['requires_pin'] = is_array($userSec)
+            && !empty($userSec['pin_hash'])
+            && AccountSecurity::isSecurityEnabled('sec_pin', $targetUser);
+
+        $row['requires_totp'] = is_array($userSec)
+            && ($userSec['mfa_method'] ?? '') === 'totp'
+            && !empty($userSec['totp_secret'])
+            && AccountSecurity::isSecurityEnabled('sec_google_auth', $targetUser);
+
+        return $row;
+    }
+
+    /**
+     * Complete the password reset securely with password validation, PIN/TOTP multi-factor verification,
+     * session invalidation, and security notifications.
+     *
+     * @return array{ok:bool,message?:string,error?:string}
+     */
+    public function resetPassword(
+        string $rawToken,
+        string $newPassword,
+        string $confirmPassword,
+        ?string $pin = null,
+        ?string $totpCode = null
+    ): array {
+        $ip = Security::clientIp();
+        $country = Security::clientCountry();
+        $pdo = Database::connection();
+        Database::ensureSecuritySchema($pdo);
+
+        // 1. Rate limiting: max 5 failed reset attempts per 15 minutes per IP
+        $windowStart = gmdate('Y-m-d H:i:s', time() - 900);
+        $rateStmt = $pdo->prepare(
+            "SELECT COUNT(*) FROM security_logs
+             WHERE details LIKE 'password_reset_failed:%'
+               AND ip_address = ?
+               AND created_at >= ?"
+        );
+        $rateStmt->execute([$ip, $windowStart]);
+        $recentFails = (int) $rateStmt->fetchColumn();
+
+        if ($recentFails >= 5) {
+            return [
+                'ok'    => false,
+                'error' => 'Too many failed password reset attempts. Please wait 15 minutes before trying again.',
+            ];
+        }
+
+        // 2. Validate token
+        $tokenRow = $this->validateResetToken($rawToken);
+        if (!$tokenRow) {
+            BruteForceProtection::logEvent($ip, null, 'failed_login', 'password_reset_failed: Attempt with invalid or expired reset token', $country);
+            return [
+                'ok'    => false,
+                'error' => 'This password reset link is invalid, expired, or has already been used. Please request a new link.',
+            ];
+        }
+
+        $userId = (int) $tokenRow['user_id'];
+        $email = (string) $tokenRow['email'];
+
+        // 3. Password validations
+        if (strlen($newPassword) < 8) {
+            return ['ok' => false, 'error' => 'New password must be at least 8 characters long.'];
+        }
+        if ($newPassword !== $confirmPassword) {
+            return ['ok' => false, 'error' => 'Passwords do not match.'];
+        }
+
+        // 4. Verify Multi-Factor Security PIN if required
+        $userSec = AccountSecurity::record($userId);
+        $pinRequired = !empty($tokenRow['requires_pin']);
+        if ($pinRequired) {
+            $pin = trim((string) $pin);
+            if ($pin === '' || !password_verify($pin, (string) ($userSec['pin_hash'] ?? ''))) {
+                BruteForceProtection::logEvent($ip, $email, 'failed_login', 'password_reset_failed: Failed Security PIN verification during password reset', $country);
+                return [
+                    'ok'    => false,
+                    'error' => 'Invalid Security PIN. Please enter your Master PIN to authorize password reset.',
+                ];
+            }
+        }
+
+        // 5. Verify TOTP if required
+        $totpRequired = !empty($tokenRow['requires_totp']);
+        if ($totpRequired) {
+            $totpCode = preg_replace('/\s+/', '', (string) $totpCode);
+            $totpValid = false;
+            try {
+                $secret = PrivateCrypto::decrypt((string) ($userSec['totp_secret'] ?? ''), 'totp:' . $userId);
+                $step = AccountSecurity::matchingTotpStep($secret, $totpCode);
+                if ($step !== null) {
+                    $totpValid = true;
+                }
+            } catch (\Throwable) {}
+
+            if (!$totpValid) {
+                BruteForceProtection::logEvent($ip, $email, 'failed_login', 'password_reset_failed: Failed TOTP Authenticator code during password reset', $country);
+                return [
+                    'ok'    => false,
+                    'error' => 'Invalid 6-digit Google Authenticator code.',
+                ];
+            }
+        }
+
+        // 6. Atomically update password and consume token
+        $pdo->beginTransaction();
+        try {
+            // Consume this token
+            if (Database::isPostgres($pdo)) {
+                $consume = $pdo->prepare('UPDATE password_reset_tokens SET used = TRUE WHERE id = ? AND used = FALSE');
+            } else {
+                $consume = $pdo->prepare('UPDATE password_reset_tokens SET used = 1 WHERE id = ? AND used = 0');
+            }
+            $consume->execute([(int) $tokenRow['id']]);
+            if ($consume->rowCount() !== 1) {
+                throw new \RuntimeException('Reset token has already been consumed.');
+            }
+
+            // Invalidate all other reset tokens for this user
+            if (Database::isPostgres($pdo)) {
+                $inv = $pdo->prepare('UPDATE password_reset_tokens SET used = TRUE WHERE user_id = ?');
+            } else {
+                $inv = $pdo->prepare('UPDATE password_reset_tokens SET used = 1 WHERE user_id = ?');
+            }
+            $inv->execute([$userId]);
+
+            // Update user password and restore status if locked
+            $newHash = Security::hashPassword($newPassword);
+            $uUpd = $pdo->prepare(
+                "UPDATE users
+                 SET password = ?,
+                     failed_login_attempts = 0,
+                     last_failed_login = NULL,
+                     remember_token = NULL,
+                     status = CASE WHEN status = 'locked' THEN 'active' ELSE status END,
+                     updated_at = ?
+                 WHERE id = ?"
+            );
+            $uUpd->execute([$newHash, bp_now(), $userId]);
+
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return [
+                'ok'    => false,
+                'error' => 'This reset token has already been used or expired. Please request a new link.',
+            ];
+        }
+
+        // 7. Security Invalidation: clear active session
+        Security::startSession();
+        unset($_SESSION['bp_user_id'], $_SESSION['bp_active_sub_id'], $_SESSION['bp_impersonator_admin_id']);
+        AccountSecurity::clearUnlock();
+
+        // 8. Log successful reset
+        BruteForceProtection::logEvent(
+            $ip,
+            $email,
+            'whitelisted_success',
+            "password_reset_completed: Password reset successfully completed for user #{$userId}; all sessions invalidated",
+            $country ?: null
+        );
+
+        // 9. Send immediate security alert email
+        $siteTitle = Settings::get('site_title', 'BlockPayne');
+        NotificationService::queue(
+            $userId,
+            $email,
+            "Security Alert: Your {$siteTitle} Password Was Reset",
+            "<p>Your <strong>" . htmlspecialchars($siteTitle, ENT_QUOTES, 'UTF-8') . "</strong> password was just successfully reset.</p>
+             <p>If you made this change, no further action is required. All existing active sessions have been signed out for your protection.</p>
+             <p style=\"color:#f87171;\"><strong>If you did NOT perform this password reset</strong>, your account may be compromised. Please contact support immediately.</p>",
+            'security_alert'
+        );
+
+        if (($tokenRow['role'] ?? '') === 'admin') {
+            NotificationService::notifyAdmins(
+                "Security Alert: Administrator Password Reset ({$email})",
+                "The administrator account {$email} had its password reset successfully from IP {$ip}."
+            );
+        }
+
+        return [
+            'ok'      => true,
+            'message' => 'Your password has been successfully updated! You can now sign in with your new credentials.',
+        ];
+    }
+
+    /**
      * @param array<string, mixed> $user
      * @return array<string, mixed>
      */
     public static function sanitizeUser(array $user): array
+
     {
         return [
             'id'                         => (int) ($user['id'] ?? 0),

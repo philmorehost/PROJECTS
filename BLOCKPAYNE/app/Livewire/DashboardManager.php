@@ -722,12 +722,12 @@ final class DashboardManager
             if (strlen($newPass) < 8) {
                 return ['ok' => false, 'error' => 'New password must be at least 8 characters.'];
             }
-            $row = $pdo->query("SELECT password_hash FROM users WHERE id = {$adminId}")->fetch();
-            if (!is_array($row) || !password_verify($currentPass, (string) $row['password_hash'])) {
+            $row = $pdo->query("SELECT password FROM users WHERE id = {$adminId}")->fetch();
+            if (!is_array($row) || !password_verify($currentPass, (string) $row['password'])) {
                 return ['ok' => false, 'error' => 'Current administrator password is incorrect.'];
             }
-            $pUpd = $pdo->prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?');
-            $pUpd->execute([password_hash($newPass, PASSWORD_DEFAULT), bp_now(), $adminId]);
+            $pUpd = $pdo->prepare('UPDATE users SET password = ?, updated_at = ? WHERE id = ?');
+            $pUpd->execute([Security::hashPassword($newPass), bp_now(), $adminId]);
         }
 
         // Change Master Security PIN if requested

@@ -131,7 +131,7 @@ $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
 $user = AuthController::user();
 
 // Maintenance mode guard (allows admins through)
-if (Settings::bool('maintenance_mode') && ($user === null || ($user['role'] ?? '') !== 'admin') && !in_array($route, ['login', 'login/verify', 'register', 'onboarding', 'security/unlock'], true)) {
+if (Settings::bool('maintenance_mode') && ($user === null || ($user['role'] ?? '') !== 'admin') && !in_array($route, ['login', 'login/verify', 'register', 'onboarding', 'security/unlock', 'forgot-password', 'reset-password'], true)) {
     http_response_code(503);
     $bodyContent = '<main class="bp-container" style="max-width:440px;padding-top:72px;"><div class="bp-card" style="text-align:center;">'
         . '<h1 style="margin:0 0 8px;font-size:21px;">Scheduled Maintenance</h1>'
@@ -367,6 +367,58 @@ if ($route === 'login' || $route === 'register') {
         $error = $res['error'] ?? 'Authentication failed.';
     }
     require __DIR__ . '/resources/views/auth.php';
+    bp_halt();
+}
+
+// Public Secure Password Reset Requests (Anti-enumeration & Rate Limited)
+if ($route === 'forgot-password') {
+    if ($user !== null) {
+        bp_redirect(bp_url(AccountSecurity::needsOnboarding($user) ? 'onboarding' : 'dashboard'));
+    }
+    $error = null;
+    $success = null;
+    if ($method === 'POST') {
+        Security::requireCsrf();
+        $auth = new AuthController();
+        $res = $auth->requestPasswordReset((string) ($_POST['email'] ?? ''));
+        if ($res['ok']) {
+            $success = $res['message'] ?? 'Password reset link sent.';
+        } else {
+            $error = $res['error'] ?? 'Unable to process password reset request.';
+        }
+    }
+    require __DIR__ . '/resources/views/forgot-password.php';
+    bp_halt();
+}
+
+// Public Secure Password Reset Completion (Token Verification, Multi-Factor PIN/TOTP Step-Up)
+if ($route === 'reset-password') {
+    if ($user !== null) {
+        bp_redirect(bp_url(AccountSecurity::needsOnboarding($user) ? 'onboarding' : 'dashboard'));
+    }
+    $rawToken = trim((string) ($_GET['token'] ?? ($_POST['token'] ?? '')));
+    $auth = new AuthController();
+    $tokenRow = $auth->validateResetToken($rawToken);
+    $error = null;
+    $success = null;
+
+    if ($method === 'POST') {
+        Security::requireCsrf();
+        $res = $auth->resetPassword(
+            $rawToken,
+            (string) ($_POST['password'] ?? ''),
+            (string) ($_POST['confirm_password'] ?? ''),
+            isset($_POST['security_pin']) ? (string) $_POST['security_pin'] : null,
+            isset($_POST['totp_code']) ? (string) $_POST['totp_code'] : null
+        );
+        if ($res['ok']) {
+            $success = $res['message'] ?? 'Password reset successfully.';
+            $tokenRow = null; // Do not show form after successful update
+        } else {
+            $error = $res['error'] ?? 'Unable to reset password.';
+        }
+    }
+    require __DIR__ . '/resources/views/reset-password.php';
     bp_halt();
 }
 

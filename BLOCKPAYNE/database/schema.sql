@@ -390,4 +390,18 @@ CREATE TABLE IF NOT EXISTS `antimalware_findings` (
   INDEX `idx_am_sha` (`sha256`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Cryptographically Secure Password Reset Tokens (Self-Service Reset)
+CREATE TABLE IF NOT EXISTS `password_reset_tokens` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `user_id` BIGINT NOT NULL,
+  `token_hash` VARCHAR(64) NOT NULL,
+  `ip_address` VARCHAR(64) NULL,
+  `expires_at` TIMESTAMP NOT NULL,
+  `used` BOOLEAN NOT NULL DEFAULT FALSE,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_pwd_reset_token` (`token_hash`),
+  INDEX `idx_pwd_reset_user` (`user_id`, `used`),
+  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
