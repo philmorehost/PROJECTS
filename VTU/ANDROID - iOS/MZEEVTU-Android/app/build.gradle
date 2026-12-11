@@ -18,8 +18,8 @@ android {
         minSdk 24
         targetSdk 36
         // Must stay strictly greater than the highest versionCode already uploaded to Play.
-        versionCode 22
-        versionName "1.0.21"
+        versionCode 29
+        versionName "1.0.28"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
