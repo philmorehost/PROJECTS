@@ -24,6 +24,8 @@ struct DashboardView: View {
     @State private var services: [MobileService] = []
     @State private var selectedCurrency = "NGN"
     @State private var balanceVisible = true
+    @State private var profileBalance: Double = UserDefaults.standard.double(forKey: "cached_ngn_balance")
+    @State private var hasAuthoritativeWallets = false
     @State private var recent: [[String: Any]] = []
     @State private var error = ""
     @State private var portal: MobileService?
@@ -158,11 +160,26 @@ struct DashboardView: View {
         .background(brandTheme.primary)
         .cornerRadius(32)
     }
+    private func parseBalance(_ raw: Any?) -> Double? {
+        if let num = raw as? NSNumber { return num.doubleValue }
+        if let str = raw as? String {
+            let cleaned = str.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if cleaned.isEmpty { return nil }
+            return Double(cleaned)
+        }
+        return nil
+    }
     private var balanceText: String {
         if !balanceVisible { return "••••••" }
-        guard let wallet = wallets.first(where: { $0.code == selectedCurrency }), let value = Double(wallet.balance) else { return "Unavailable" }
+        let value: Double = {
+            if let wallet = wallets.first(where: { $0.code == selectedCurrency }),
+               let parsed = parseBalance(wallet.balance) {
+                return parsed
+            }
+            return selectedCurrency == "NGN" ? profileBalance : 0.0
+        }()
         let fmt = NumberFormatter(); fmt.numberStyle = .decimal; fmt.minimumFractionDigits = 2; fmt.maximumFractionDigits = 2
-        return "\(selectedCurrency) \(fmt.string(from: NSNumber(value: value)) ?? wallet.balance)"
+        return "\(selectedCurrency) \(fmt.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value))"
     }
     private func quick(_ title: String, _ icon: String) -> some View {
         VStack(spacing: 8) { Image(systemName: icon).font(.title2).frame(width: 52, height: 52).background(brandTheme.primary).clipShape(Circle()); Text(title).font(.caption) }
@@ -262,15 +279,46 @@ struct DashboardView: View {
         portal = item
     }
     private func reload() {
+        AppNetworkService.shared.requestObject("profile.php", params: [:]) { result in
+            if case .success(let body) = result,
+               body["status"] as? String == "success",
+               let data = body["data"] as? [String: Any] {
+                if name.isEmpty { name = data["firstname"] as? String ?? "" }
+                if let bal = parseBalance(data["balance"]) {
+                    profileBalance = bal
+                    UserDefaults.standard.set(bal, forKey: "cached_ngn_balance")
+                    if !hasAuthoritativeWallets || !wallets.contains(where: { $0.code == "NGN" }) {
+                        wallets.removeAll { $0.code == "NGN" }
+                        wallets.insert(MobileWallet(code: "NGN", balance: String(bal)), at: 0)
+                    }
+                }
+            }
+        }
         AppNetworkService.shared.requestObject("mobile-home.php", params: [:]) { result in
             switch result {
             case .success(let body):
-                guard body["status"] as? String == "success" else { wallets = []; services = []; error = body["message"] as? String ?? "Account data unavailable"; return }
+                guard body["status"] as? String == "success" else {
+                    hasAuthoritativeWallets = false
+                    if wallets.isEmpty { wallets = [MobileWallet(code: "NGN", balance: String(profileBalance))] }
+                    services = []; error = body["message"] as? String ?? "Account data unavailable"; return
+                }
                 name = body["name"] as? String ?? ""; error = ""
-                wallets = (body["wallets"] as? [[String: Any]] ?? []).compactMap { row in guard let code=row["code"] as? String, let balance=row["balance"] as? String else { return nil }; return MobileWallet(code: code, balance: balance) }
+                let parsed = (body["wallets"] as? [[String: Any]] ?? []).compactMap { row -> MobileWallet? in
+                    guard let code = row["code"] as? String, let val = parseBalance(row["balance"]) else { return nil }
+                    return MobileWallet(code: code, balance: String(val))
+                }
+                hasAuthoritativeWallets = !parsed.isEmpty
+                wallets = parsed.isEmpty ? [MobileWallet(code: "NGN", balance: String(profileBalance))] : parsed
+                if let ngn = wallets.first(where: { $0.code == "NGN" }), let ngnVal = parseBalance(ngn.balance) {
+                    profileBalance = ngnVal
+                    UserDefaults.standard.set(ngnVal, forKey: "cached_ngn_balance")
+                }
                 services = (body["services"] as? [[String: String]] ?? []).compactMap { row in guard let id=row["id"], let title=row["title"], let group=row["group"] else { return nil }; return MobileService(id: id, title: title, group: group) }
                 if !wallets.contains(where: { $0.code == selectedCurrency }) { selectedCurrency = wallets.first?.code ?? "NGN" }
-            case .failure: error = "Unable to refresh. Check your connection."; wallets = []
+            case .failure:
+                hasAuthoritativeWallets = false
+                error = "Unable to refresh. Check your connection."
+                if wallets.isEmpty { wallets = [MobileWallet(code: "NGN", balance: String(profileBalance))] }
             }
         }
         AppNetworkService.shared.requestObject("transactions.php", params: ["limit": 5]) { result in

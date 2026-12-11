@@ -31,7 +31,11 @@ if(($input['action']??'')==='handoff') {
 $wallets=array();
 foreach(bc_fintech_ledger_currencies() as $currency) {
     $balance=bc_fintech_ledger_balance($vid,$u['username'],$currency);
-    if($balance!==null)$wallets[]=array('code'=>$currency,'balance'=>(string)$balance);
+    if($balance!==null) {
+        $formatted = rtrim(rtrim(sprintf('%.8F', (float)$balance), '0'), '.');
+        if ($formatted === '' || $formatted === '-0') $formatted = '0';
+        $wallets[]=array('code'=>$currency,'balance'=>$formatted);
+    }
 }
 $directory=array();
 foreach(bc_mobile_catalogue() as $slug=>$s) if(bc_mobile_destination($slug,$vid)) $directory[]=array('id'=>$slug,'group'=>$s[0],'title'=>$s[1]);
