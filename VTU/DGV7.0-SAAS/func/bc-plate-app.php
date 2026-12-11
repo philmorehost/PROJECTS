@@ -180,7 +180,7 @@ if (!function_exists('bc_app_menu')) {
             ),
             array(
                 'label' => 'Wallet & Transfers', 'icon' => 'wallet2', 'id' => 'wallet-transfers',
-                'match' => array('Fund.php', 'VirtualBanks.php', 'SendFund.php', 'ShareFund.php', 'CoinConversion.php', 'VirtualCard.php', 'GiftCard.php', 'CryptoHub.php', 'IntlTransfer.php', 'Tuition.php', 'ESIM.php', 'POSRequest.php'),
+                'match' => array('Fund.php', 'VirtualBanks.php', 'SendFund.php', 'ShareFund.php', 'CoinConversion.php', 'VirtualCard.php', 'GiftCard.php', 'CryptoHub.php', 'FinPay.php', 'IntlTransfer.php', 'Tuition.php', 'ESIM.php', 'POSRequest.php'),
                 'items' => array(
                     array('label' => 'Fund with ATM Card', 'href' => 'Fund.php', 'icon' => 'credit-card-2-front'),
                     array('label' => 'Fund via Bank Transfer', 'href' => 'VirtualBanks.php', 'icon' => 'bank', 'service' => 'virtual_bank_display'),
@@ -191,6 +191,7 @@ if (!function_exists('bc_app_menu')) {
                     array('label' => 'Gift Card', 'href' => 'GiftCard.php', 'icon' => 'gift', 'service' => 'gift_card'),
                     array('label' => 'Crypto overview', 'href' => 'CryptoOverview.php', 'icon' => 'shield-check', 'service' => 'crypto_hub'),
                     array('label' => 'Crypto', 'href' => 'CryptoHub.php', 'icon' => 'currency-bitcoin', 'service' => 'crypto_hub'),
+                    array('label' => 'FinPay (Klasha Multi-Currency)', 'href' => 'FinPay.php', 'icon' => 'currency-exchange', 'service' => 'intl_transfer'),
                     array('label' => 'Send Money Abroad', 'href' => 'IntlTransfer.php', 'icon' => 'globe', 'service' => 'intl_transfer'),
                     array('label' => 'Pay Tuition Worldwide', 'href' => 'Tuition.php', 'icon' => 'mortarboard', 'service' => 'tuition'),
                     array('label' => 'eSIM', 'href' => 'ESIM.php', 'icon' => 'sim', 'service' => 'esim'),

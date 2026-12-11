@@ -88,9 +88,6 @@ if ($q_va_tx) {
     }
 }
 
-$ngn_balance = (float)($get_logged_user_details['balance'] ?? 0);
-$intl_enabled = isServiceEnabled('intl_transfer', $vendor_id);
-
 // Plate app shell: one shared chrome for the signed-in console.
 include_once(__DIR__ . "/../func/bc-plate-app.php");
 bc_app_head("Virtual Accounts | " . ($get_all_site_details["site_title"]));
@@ -102,19 +99,6 @@ bc_app_head("Virtual Accounts | " . ($get_all_site_details["site_title"]));
     }
     .kl-title { font-size: 1.15rem; font-weight: 800; color: #0f172a; margin: 0; }
     .kl-sub { font-size: .84rem; color: #64748b; margin: 2px 0 0; }
-    .kl-bal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
-    .kl-bal-card {
-        background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px;
-        box-shadow: 0 4px 16px rgba(15, 23, 42, .04);
-    }
-    .kl-bal-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
-    .kl-bal-cur { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: .88rem; color: #334155; }
-    .kl-flag {
-        width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
-        font-size: .74rem; font-weight: 800;
-    }
-    .kl-bal-val { font-size: 1.5rem; font-weight: 800; color: #0f172a; letter-spacing: -.02em; }
-    .kl-bal-note { font-size: .76rem; color: #64748b; margin-top: 4px; }
 
     .kl-va-card {
         background: #fff; border: 1px solid #e2e8f0; border-radius: 18px; padding: 20px;
@@ -183,63 +167,18 @@ bc_app_head("Virtual Accounts | " . ($get_all_site_details["site_title"]));
         </div>
         <?php endif; ?>
 
-        <!-- Klasha-style Virtual Account Balance Section -->
         <div class="kl-header">
             <div>
-                <h5 class="kl-title">Virtual account balance</h5>
+                <h5 class="kl-title">Dedicated Virtual Bank Accounts</h5>
                 <p class="kl-sub">Fund your wallet by transferring to any dedicated virtual account below — copy details in one click.</p>
             </div>
             <div class="d-flex align-items-center gap-2 flex-wrap">
-                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-bold" onclick="klToggleBalances()" id="klEyeBtn">
-                    <i class="bi bi-eye-slash me-1" id="klEyeIcon"></i><span id="klEyeText">Hide balances</span>
-                </button>
+                <a href="FinPay.php" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold">
+                    <i class="bi bi-globe2 me-1"></i> FinPay Multi-Currency Balances
+                </a>
                 <button id="syncBtn" class="btn btn-sm btn-primary rounded-pill px-3 fw-bold" onclick="triggerManualSync()">
                     <i class="bi bi-arrow-repeat me-1"></i> RE-SYNC ACCOUNTS
                 </button>
-            </div>
-        </div>
-
-        <div class="kl-bal-grid">
-            <div class="kl-bal-card">
-                <div class="kl-bal-top">
-                    <div class="kl-bal-cur">
-                        <span class="kl-flag" style="background:#ecfdf5;color:#047857;">NG</span>
-                        <span>NG Naira</span>
-                    </div>
-                    <span class="badge bg-success bg-opacity-10 text-success rounded-pill">Active</span>
-                </div>
-                <div class="kl-bal-val" data-kl-bal="1" data-kl-real="NGN <?php echo number_format($ngn_balance, 2); ?>" data-kl-mask="NGN ••••••">
-                    NGN <?php echo number_format($ngn_balance, 2); ?>
-                </div>
-                <div class="kl-bal-note">Auto-credited via dedicated Nigerian bank virtual accounts</div>
-            </div>
-
-            <div class="kl-bal-card">
-                <div class="kl-bal-top">
-                    <div class="kl-bal-cur">
-                        <span class="kl-flag" style="background:#fefce8;color:#a16207;">GH</span>
-                        <span>Ghanaian Cedi</span>
-                    </div>
-                    <span class="badge bg-light text-secondary border rounded-pill">Klasha VA</span>
-                </div>
-                <div class="kl-bal-val text-muted" data-kl-bal="1" data-kl-real="GHS 0.00" data-kl-mask="GHS ••••••">
-                    GHS 0.00
-                </div>
-                <div class="kl-bal-note">Multi-currency collection account · <a href="IntlTransfer.php" class="text-decoration-none fw-semibold">Request access</a></div>
-            </div>
-
-            <div class="kl-bal-card">
-                <div class="kl-bal-top">
-                    <div class="kl-bal-cur">
-                        <span class="kl-flag" style="background:#eff6ff;color:#1d4ed8;">US</span>
-                        <span>US Dollar</span>
-                    </div>
-                    <span class="badge bg-light text-secondary border rounded-pill"><?php echo $intl_enabled ? 'Global Rail' : 'Unavailable'; ?></span>
-                </div>
-                <div class="kl-bal-val text-muted" data-kl-bal="1" data-kl-real="USD 0.00" data-kl-mask="USD ••••••">
-                    USD 0.00
-                </div>
-                <div class="kl-bal-note">Cross-border &amp; virtual card settlement · <a href="IntlTransfer.php" class="text-decoration-none fw-semibold">Open desk</a></div>
             </div>
         </div>
 

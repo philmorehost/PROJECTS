@@ -281,6 +281,9 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                         </a>
                     <?php endif; ?>
                     <?php if (isServiceEnabled('intl_transfer')): ?>
+                        <a href="FinPay.php" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold">
+                            <i class="bi bi-currency-exchange me-1"></i>FinPay (Klasha)
+                        </a>
                         <a href="IntlTransfer.php" class="btn btn-sm btn-primary rounded-pill px-3 fw-bold">
                             <i class="bi bi-send me-1"></i>Send Abroad
                         </a>
@@ -296,9 +299,26 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                             <div class="flex-grow-1">
                                 <div class="d-flex align-items-center justify-content-between gap-2">
                                     <span class="svc-name">Virtual Accounts</span>
-                                    <span class="badge bg-success bg-opacity-10 text-success" style="font-size:.66rem;">NGN / GHS</span>
+                                    <span class="badge bg-success bg-opacity-10 text-success" style="font-size:.66rem;">NGN Banks</span>
                                 </div>
                                 <div class="svc-sub">Copyable bank details &amp; live inflow table</div>
+                            </div>
+                            <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                    </a>
+                </div>
+                <?php endif; ?>
+                <?php if(isServiceEnabled('intl_transfer') || isServiceEnabled('virtual_bank_display')): ?>
+                <div class="col-md-6 col-xl-4">
+                    <a href="FinPay.php" class="text-decoration-none">
+                        <div class="db-feature h-100">
+                            <div class="svc-ic ic-green mb-0"><i class="bi bi-currency-exchange"></i></div>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="svc-name">FinPay (Klasha)</span>
+                                    <span class="badge bg-success bg-opacity-10 text-success" style="font-size:.66rem;">GHS / USD / China</span>
+                                </div>
+                                <div class="svc-sub">GHS &amp; USD virtual accounts, Wire &amp; Pay to China</div>
                             </div>
                             <i class="bi bi-chevron-right chev"></i>
                         </div>
@@ -313,9 +333,9 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                             <div class="flex-grow-1">
                                 <div class="d-flex align-items-center justify-content-between gap-2">
                                     <span class="svc-name">Send Money Abroad</span>
-                                    <span class="badge bg-primary bg-opacity-10 text-primary" style="font-size:.66rem;">FX &amp; China</span>
+                                    <span class="badge bg-primary bg-opacity-10 text-primary" style="font-size:.66rem;">Flutterwave</span>
                                 </div>
-                                <div class="svc-sub">China payout, wire &amp; multi-currency transfers</div>
+                                <div class="svc-sub">Transfers, invoices, payment links &amp; global VA</div>
                             </div>
                             <i class="bi bi-chevron-right chev"></i>
                         </div>
