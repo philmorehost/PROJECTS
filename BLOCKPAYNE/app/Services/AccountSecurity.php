@@ -282,8 +282,8 @@ final class AccountSecurity
             'hour_count' => $hourCount,
         ], ['user_id', 'purpose'], ['code_hash', 'attempts', 'sent_at', 'expires_at', 'hour_started', 'hour_count'], $pdo);
 
-        $body = "Your BlockPayne security code is {$code}.\nIt expires in 5 minutes.\nIf you did not request this code, ignore this email.";
-        $sent = NotificationService::sendImmediate($email, 'BlockPayne security code', $body, $fromOverride);
+        $body = "A login attempt requires verification.\n\nEnter this verification code on the challenge page to continue:\n{$code}\n\nThis code expires in 5 minutes.\nIf you did not request this code, you can safely ignore this email.";
+        $sent = NotificationService::sendImmediate($email, 'Your login verification code', $body, $fromOverride);
         if (!$sent) {
             $del = $pdo->prepare('DELETE FROM security_challenges WHERE user_id = ? AND purpose = ? AND code_hash = ?');
             $del->execute([$id, $purpose, $hash]);
