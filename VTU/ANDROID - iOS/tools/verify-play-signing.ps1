@@ -117,9 +117,12 @@ $SHA1_LABEL   = '(?i)sha-?1\b|certificate sha-1 digest'
 function Get-DigestFromText {
     param([string] $Text, [string] $LabelPattern, [int] $HexDigits)
 
+    # HexDigits is the number of hex characters (64 for SHA-256, 40 for SHA-1), so the
+    # colon-separated form has HexDigits/2 byte pairs.
+    $pairs = [int]($HexDigits / 2)
     foreach ($line in ($Text -split "`r?`n")) {
         if ($line -notmatch $LabelPattern) { continue }
-        $m = [regex]::Match($line, "(?i)(?:[0-9a-f]{2}:){$($HexDigits - 1)}[0-9a-f]{2}\b")
+        $m = [regex]::Match($line, "(?i)(?:[0-9a-f]{2}:){$($pairs - 1)}[0-9a-f]{2}\b")
         if (-not $m.Success) { $m = [regex]::Match($line, "(?i)\b[0-9a-f]{$HexDigits}\b") }
         if ($m.Success) { return (Normalize-Hex $m.Value) }
     }
