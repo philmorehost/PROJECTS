@@ -26,6 +26,8 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
 .pk-app__wrap .badge{padding:.4rem .7rem}
 .pk-app__wrap .text-primary{color:var(--brand)!important}
 .pk-app__wrap .d-inline-flex.align-items-center.gap-1{font-weight:700}
+#pricingAccordion .accordion-collapse{display:none}
+#pricingAccordion .accordion-collapse.show{display:block}
 </style>
 
 <?php bc_app_sidebar(); ?>
@@ -44,7 +46,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
             <!-- AIRTIME SECTION -->
             <div class="accordion-item shadow-sm">
                 <h2 class="accordion-header">
-                    <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#airtimeCollapse" aria-expanded="true" aria-controls="airtimeCollapse" data-no-lock>
+                    <button class="accordion-button" type="button" data-pricing-target="#airtimeCollapse" onclick="return window.pkPricingToggle ? window.pkPricingToggle(this) : false;" aria-expanded="true" aria-controls="airtimeCollapse" data-no-lock>
                         <i class="bi bi-telephone-fill me-3 text-success"></i> Airtime Top-up Discounts
                     </button>
                 </h2>
@@ -98,7 +100,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
             <!-- DATA PLANS SECTION -->
             <div class="accordion-item shadow-sm">
                 <h2 class="accordion-header">
-                    <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#dataCollapse" aria-expanded="false" aria-controls="dataCollapse" data-no-lock>
+                    <button class="accordion-button collapsed" type="button" data-pricing-target="#dataCollapse" onclick="return window.pkPricingToggle ? window.pkPricingToggle(this) : false;" aria-expanded="false" aria-controls="dataCollapse" data-no-lock>
                         <i class="bi bi-wifi me-3 text-primary"></i> Mobile Data Bundle Prices
                     </button>
                 </h2>
@@ -162,7 +164,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
             <!-- CABLE TV SECTION -->
             <div class="accordion-item shadow-sm">
                 <h2 class="accordion-header">
-                    <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#cableCollapse" aria-expanded="false" aria-controls="cableCollapse" data-no-lock>
+                    <button class="accordion-button collapsed" type="button" data-pricing-target="#cableCollapse" onclick="return window.pkPricingToggle ? window.pkPricingToggle(this) : false;" aria-expanded="false" aria-controls="cableCollapse" data-no-lock>
                         <i class="bi bi-tv me-3 text-danger"></i> Cable TV Subscriptions
                     </button>
                 </h2>
@@ -217,7 +219,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
             <!-- UTILITY SECTION -->
             <div class="accordion-item shadow-sm">
                 <h2 class="accordion-header">
-                    <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#utilityCollapse" aria-expanded="false" aria-controls="utilityCollapse" data-no-lock>
+                    <button class="accordion-button collapsed" type="button" data-pricing-target="#utilityCollapse" onclick="return window.pkPricingToggle ? window.pkPricingToggle(this) : false;" aria-expanded="false" aria-controls="utilityCollapse" data-no-lock>
                         <i class="bi bi-lightning-charge-fill me-3 text-warning"></i> Utility Bill Commissions
                     </button>
                 </h2>
@@ -285,4 +287,35 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                 </div>
             </div>
         </div>
+        <script>
+        (function () {
+            window.pkPricingToggle = function (btn) {
+                if (!btn) return false;
+                var sel = btn.getAttribute('data-pricing-target');
+                var pane = sel ? document.querySelector(sel) : null;
+                var acc = document.getElementById('pricingAccordion');
+                if (!pane) return false;
+                var willShow = !pane.classList.contains('show');
+                if (acc && willShow) {
+                    acc.querySelectorAll('.accordion-collapse').forEach(function (p) {
+                        if (p !== pane) {
+                            p.classList.remove('show');
+                            p.style.display = 'none';
+                        }
+                    });
+                    acc.querySelectorAll('[data-pricing-target]').forEach(function (b) {
+                        if (b !== btn) {
+                            b.classList.add('collapsed');
+                            b.setAttribute('aria-expanded', 'false');
+                        }
+                    });
+                }
+                pane.classList.toggle('show', willShow);
+                pane.style.display = willShow ? 'block' : 'none';
+                btn.classList.toggle('collapsed', !willShow);
+                btn.setAttribute('aria-expanded', willShow ? 'true' : 'false');
+                return false;
+            };
+        })();
+        </script>
 	<?php bc_app_foot(); ?>
