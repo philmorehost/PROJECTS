@@ -282,6 +282,8 @@ bc_adm_head("Service Control Center | " . ($get_all_super_admin_site_details["si
                                     <span class="small text-muted">ID: <?php echo $key; ?></span>
                                     <?php if ($key === 'festive_celebrations'): ?>
                                         <div class="mt-1"><a href="FestiveCelebrations.php" class="btn btn-outline-primary btn-sm py-0 px-2"><i class="bi bi-stars me-1"></i>Configure Festive Designs</a></div>
+                                    <?php elseif ($key === 'esim'): ?>
+                                        <div class="mt-1"><a href="ESIM.php" class="btn btn-outline-primary btn-sm py-0 px-2"><i class="bi bi-sim me-1"></i>Configure eSIM API</a></div>
                                     <?php endif; ?>
                                 </div>
                                 <form method="post" action="">

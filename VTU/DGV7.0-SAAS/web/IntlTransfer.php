@@ -235,6 +235,7 @@ bc_app_topbar(array("title" => "SEND MONEY ABROAD", "crumb" => "Home / Send Mone
 </style>
 
 <section class="section dashboard">
+    <?php include(__DIR__ . "/../func/bc-dashboard-accounts.php"); ?>
     <!-- Fintech Hero Banner -->
     <div class="ft-hero mb-4">
         <div class="row align-items-center g-4">

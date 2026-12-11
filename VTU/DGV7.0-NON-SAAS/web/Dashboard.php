@@ -261,42 +261,136 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
             <?php endif; ?>
         </div>
 
-        <!-- New Fintech Services -->
-        <div class="row g-3 mb-4">
-            <?php if(isServiceEnabled('intl_transfer')): ?>
-            <div class="col-md-4">
-                <a href="IntlTransfer.php" class="text-decoration-none">
-                    <div class="db-feature">
-                        <div class="svc-ic ic-teal mb-0"><i class="bi bi-globe"></i></div>
-                        <div><div class="svc-name">Send Money Abroad</div><div class="svc-sub">China payout, wire &amp; global transfers</div></div>
-                        <i class="bi bi-chevron-right chev"></i>
-                    </div>
-                </a>
+        <!-- Global & Fintech Services (Flutterwave, Klasha, Platnova & eSIM) -->
+        <?php
+            $dash_has_fintech = isServiceEnabled('intl_transfer') || isServiceEnabled('tuition') || isServiceEnabled('esim') || isServiceEnabled('virtual_bank_display') || isServiceEnabled('pos_request');
+            if ($dash_has_fintech):
+        ?>
+        <div class="db-card mb-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <div>
+                    <div class="db-card__title mb-0">Global &amp; Fintech Services</div>
+                    <p class="db-card__sub mb-0">Cross-border payouts, multi-currency accounts, worldwide tuition, and Travel eSIM.</p>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <?php if (isServiceEnabled('virtual_bank_display')): ?>
+                        <a href="VirtualBanks.php" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold">
+                            <i class="bi bi-bank me-1"></i>Virtual Accounts
+                        </a>
+                    <?php endif; ?>
+                    <?php if (isServiceEnabled('intl_transfer')): ?>
+                        <a href="IntlTransfer.php" class="btn btn-sm btn-primary rounded-pill px-3 fw-bold">
+                            <i class="bi bi-send me-1"></i>Send Abroad
+                        </a>
+                    <?php endif; ?>
+                </div>
             </div>
-            <?php endif; ?>
-            <?php if(isServiceEnabled('tuition')): ?>
-            <div class="col-md-4">
-                <a href="Tuition.php" class="text-decoration-none">
-                    <div class="db-feature">
-                        <div class="svc-ic ic-sky mb-0"><i class="bi bi-mortarboard"></i></div>
-                        <div><div class="svc-name">Pay Tuition Worldwide</div><div class="svc-sub">160+ universities, ID validated</div></div>
-                        <i class="bi bi-chevron-right chev"></i>
-                    </div>
-                </a>
+            <div class="row g-3">
+                <?php if(isServiceEnabled('virtual_bank_display')): ?>
+                <div class="col-md-6 col-xl-4">
+                    <a href="VirtualBanks.php" class="text-decoration-none">
+                        <div class="db-feature h-100">
+                            <div class="svc-ic ic-blue mb-0"><i class="bi bi-bank2"></i></div>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="svc-name">Virtual Accounts</span>
+                                    <span class="badge bg-success bg-opacity-10 text-success" style="font-size:.66rem;">NGN / GHS</span>
+                                </div>
+                                <div class="svc-sub">Copyable bank details &amp; live inflow table</div>
+                            </div>
+                            <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                    </a>
+                </div>
+                <?php endif; ?>
+                <?php if(isServiceEnabled('intl_transfer')): ?>
+                <div class="col-md-6 col-xl-4">
+                    <a href="IntlTransfer.php" class="text-decoration-none">
+                        <div class="db-feature h-100">
+                            <div class="svc-ic ic-teal mb-0"><i class="bi bi-globe"></i></div>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="svc-name">Send Money Abroad</span>
+                                    <span class="badge bg-primary bg-opacity-10 text-primary" style="font-size:.66rem;">FX &amp; China</span>
+                                </div>
+                                <div class="svc-sub">China payout, wire &amp; multi-currency transfers</div>
+                            </div>
+                            <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                    </a>
+                </div>
+                <?php endif; ?>
+                <?php if(isServiceEnabled('tuition')): ?>
+                <div class="col-md-6 col-xl-4">
+                    <a href="Tuition.php" class="text-decoration-none">
+                        <div class="db-feature h-100">
+                            <div class="svc-ic ic-sky mb-0"><i class="bi bi-mortarboard"></i></div>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="svc-name">Pay Tuition Worldwide</span>
+                                    <span class="badge bg-info bg-opacity-10 text-info" style="font-size:.66rem;">160+ Univ</span>
+                                </div>
+                                <div class="svc-sub">Global university fees with ID pre-validation</div>
+                            </div>
+                            <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                    </a>
+                </div>
+                <?php endif; ?>
+                <?php if(isServiceEnabled('esim')): ?>
+                <div class="col-md-6 col-xl-4">
+                    <a href="ESIM.php" class="text-decoration-none">
+                        <div class="db-feature h-100">
+                            <div class="svc-ic ic-violet mb-0"><i class="bi bi-sim"></i></div>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="svc-name">Travel eSIM</span>
+                                    <span class="badge bg-purple bg-opacity-10 text-primary" style="font-size:.66rem;">190+ Countries</span>
+                                </div>
+                                <div class="svc-sub">Instant global data plans &amp; QR activation</div>
+                            </div>
+                            <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                    </a>
+                </div>
+                <?php endif; ?>
+                <?php if(isServiceEnabled('intl_transfer') || isServiceEnabled('virtual_bank_display')): ?>
+                <div class="col-md-6 col-xl-4">
+                    <a href="Receive.php" class="text-decoration-none">
+                        <div class="db-feature h-100">
+                            <div class="svc-ic ic-amber mb-0"><i class="bi bi-link-45deg"></i></div>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="svc-name">Payment Links</span>
+                                    <span class="badge bg-warning bg-opacity-10 text-warning" style="font-size:.66rem;">Instant</span>
+                                </div>
+                                <div class="svc-sub">Create shareable checkout &amp; invoice links</div>
+                            </div>
+                            <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                    </a>
+                </div>
+                <?php endif; ?>
+                <?php if(isServiceEnabled('pos_request')): ?>
+                <div class="col-md-6 col-xl-4">
+                    <a href="POSRequest.php" class="text-decoration-none">
+                        <div class="db-feature h-100">
+                            <div class="svc-ic ic-indigo mb-0"><i class="bi bi-credit-card"></i></div>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="svc-name">POS Terminals</span>
+                                    <span class="badge bg-secondary bg-opacity-10 text-secondary" style="font-size:.66rem;">Merchant</span>
+                                </div>
+                                <div class="svc-sub">Request a business point-of-sale terminal</div>
+                            </div>
+                            <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                    </a>
+                </div>
+                <?php endif; ?>
             </div>
-            <?php endif; ?>
-            <?php if(isServiceEnabled('esim')): ?>
-            <div class="col-md-4">
-                <a href="ESIM.php" class="text-decoration-none">
-                    <div class="db-feature">
-                        <div class="svc-ic ic-violet mb-0"><i class="bi bi-sim"></i></div>
-                        <div><div class="svc-name">Travel eSIM</div><div class="svc-sub">Data in 190+ countries, QR activation</div></div>
-                        <i class="bi bi-chevron-right chev"></i>
-                    </div>
-                </a>
-            </div>
-            <?php endif; ?>
         </div>
+        <?php endif; ?>
         <div class="row g-4">
             <!-- Services Grid -->
             <div class="col-lg-8">
