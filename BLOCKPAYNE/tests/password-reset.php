@@ -235,6 +235,63 @@ pr_assert('Admin profile password update succeeds with correct current password'
 $aCheckAfter = $pdo->query("SELECT password FROM users WHERE id = {$adminId}")->fetch();
 pr_assert('Admin password updated via DashboardManager verifies with newest password', password_verify('UpdatedAdminPass2026!', (string) $aCheckAfter['password']));
 
+// Test 15: NotificationService sender resolution & immediate dispatch
+Settings::set('mail_from_address', '');
+$resolvedBlank = NotificationService::resolveFromAddress();
+pr_assert('resolveFromAddress provides fallback domain when setting is blank', filter_var($resolvedBlank, FILTER_VALIDATE_EMAIL) !== false);
+
+Settings::set('mail_from_address', 'test@blockpayne.local');
+$resolvedLocal = NotificationService::resolveFromAddress();
+pr_assert('resolveFromAddress sanitizes .local domains for public deliverability', !str_ends_with($resolvedLocal, '.local'));
+
+// Test 16: Immediate notification transport delivery and logging
+$deliveredMails = [];
+NotificationService::setImmediateTransport(static function (string $to, string $subject, string $body) use (&$deliveredMails): bool {
+    $deliveredMails[] = ['to' => $to, 'subject' => $subject, 'body' => $body];
+    return true;
+});
+
+$sendRes = NotificationService::sendAndLog(
+    $merchantId,
+    'merchant@acme.test',
+    'Test Immediate Dispatch',
+    'Testing immediate delivery pipeline',
+    'test_event'
+);
+pr_assert('sendAndLog reports true with active transport', $sendRes === true);
+pr_assert('Immediate transport received the message', count($deliveredMails) === 1 && $deliveredMails[0]['to'] === 'merchant@acme.test');
+
+$testLog = $pdo->query("SELECT status FROM notification_logs WHERE event_type = 'test_event' ORDER BY id DESC LIMIT 1")->fetch();
+pr_assert('notification_logs records status as sent when delivered', ($testLog['status'] ?? '') === 'sent');
+
+// Test 17: Request password reset with immediate transport delivers email with token
+$_SERVER['REMOTE_ADDR'] = '198.51.100.55';
+$deliveredMails = [];
+$resWithTransport = $auth->requestPasswordReset('merchant@acme.test');
+pr_assert('requestPasswordReset succeeds with transport', !empty($resWithTransport['ok']));
+pr_assert('requestPasswordReset dispatches reset email immediately', count($deliveredMails) >= 1 && str_contains($deliveredMails[0]['subject'], 'Password Reset Request'));
+pr_assert('Dispatched email body contains valid reset-password URL', str_contains($deliveredMails[0]['body'], 'reset-password?token='));
+
+// Reset immediate transport
+NotificationService::setImmediateTransport(null);
+
+// Test 18: SMTP settings persistence via SecurityController
+$secCtrl = new \App\Http\Controllers\SecurityController();
+$adminUserFull = $pdo->query("SELECT * FROM users WHERE id = {$adminId}")->fetch();
+$updateSmtpRes = $secCtrl->savePlatformSettings($adminUserFull, [
+    'smtp_host'   => 'smtp.sendgrid.net',
+    'smtp_port'   => '587',
+    'smtp_user'   => 'apikey',
+    'smtp_pass'   => 'SG.fixture_key_placeholder',
+    'smtp_secure' => 'tls',
+    'smtp_from'   => 'noreply@example.com',
+]);
+pr_assert('SMTP settings update succeeds', !empty($updateSmtpRes['ok']));
+pr_assert('smtp_host stored in settings', Settings::get('smtp_host') === 'smtp.sendgrid.net');
+pr_assert('smtp_port stored in settings', Settings::get('smtp_port') === '587');
+pr_assert('smtp_secure stored in settings', Settings::get('smtp_secure') === 'tls');
+pr_assert('smtp_from stored in settings', Settings::get('smtp_from') === 'noreply@example.com');
+
 echo "\nPassword Reset Summary: {$passed} passed, {$failed} failed\n";
 if ($failed > 0) {
     exit(1);

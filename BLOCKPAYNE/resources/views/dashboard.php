@@ -2388,7 +2388,36 @@ print(res["checkout_url"])</code></pre>
             </div>
           </div>
 
-          <button type="submit" class="bp-btn bp-btn-primary">Save Live Gateway Settings</button>
+          <h3 style="font-size:14px;margin:20px 0 10px;color:var(--bp-text-primary, #fff);">SMTP Outbound Email Server (Optional)</h3>
+          <p class="bp-subtle" style="font-size:12px;margin:0 0 12px;">Configure direct SMTP to reliably deliver password reset links and security alerts without relying on server PHP mail().</p>
+          <div class="bp-grid-2">
+            <div class="bp-field">
+              <label class="bp-label">SMTP Host</label>
+              <input type="text" name="smtp_host" class="bp-input bp-mono" value="<?= bp_e($admSettings['smtp_host'] ?? '') ?>" placeholder="smtp.gmail.com or mail.yourdomain.com">
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">SMTP Port</label>
+              <input type="number" name="smtp_port" class="bp-input bp-mono" value="<?= bp_e($admSettings['smtp_port'] ?? '587') ?>" placeholder="587">
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">SMTP Username</label>
+              <input type="text" name="smtp_user" class="bp-input bp-mono" value="<?= bp_e($admSettings['smtp_user'] ?? '') ?>" placeholder="user@yourdomain.com">
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">SMTP Password</label>
+              <input type="password" name="smtp_pass" class="bp-input bp-mono" value="" placeholder="Leave blank to keep current password">
+            </div>
+            <div class="bp-field">
+              <label class="bp-label">Encryption (TLS / SSL / None)</label>
+              <select name="smtp_secure" class="bp-input">
+                <option value="tls" <?= ($admSettings['smtp_secure'] ?? 'tls') === 'tls' ? 'selected' : '' ?>>TLS (STARTTLS - Port 587)</option>
+                <option value="ssl" <?= ($admSettings['smtp_secure'] ?? '') === 'ssl' ? 'selected' : '' ?>>SSL (Port 465)</option>
+                <option value="none" <?= ($admSettings['smtp_secure'] ?? '') === 'none' ? 'selected' : '' ?>>None (Plain - Port 25)</option>
+              </select>
+            </div>
+          </div>
+
+          <button type="submit" class="bp-btn bp-btn-primary" style="margin-top:16px;">Save Live Gateway Settings</button>
         </form>
       </section>
 
