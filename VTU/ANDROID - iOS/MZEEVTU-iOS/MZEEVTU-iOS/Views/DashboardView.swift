@@ -25,6 +25,7 @@ struct DashboardView: View {
     @State private var selectedCurrency = "NGN"
     @State private var balanceVisible = true
     @State private var profileBalance: Double = UserDefaults.standard.double(forKey: "cached_ngn_balance")
+    @State private var hasAuthoritativeWallets = false
     @State private var recent: [[String: Any]] = []
     @State private var error = ""
     @State private var portal: MobileService?
