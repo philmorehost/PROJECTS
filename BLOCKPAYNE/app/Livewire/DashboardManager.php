@@ -34,6 +34,7 @@ final class DashboardManager
     public function buildState(array $user, bool $includeCountries = false): array
     {
         $pdo = Database::connection();
+        GatewayController::processIncompleteAndExpiredInvoices($pdo);
         $userId = (int) $user['id'];
         $isAdmin = (($user['role'] ?? '') === 'admin');
 

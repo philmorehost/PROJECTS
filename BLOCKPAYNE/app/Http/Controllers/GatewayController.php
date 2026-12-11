@@ -1192,8 +1192,16 @@ final class GatewayController
      */
     public function formatInvoice(array $inv): array
     {
-        $expTs = !empty($inv['expires_at']) ? strtotime((string) $inv['expires_at'] . ' UTC') : 0;
+        $createdTs = strtotime((string) ($inv['created_at'] ?? 'now') . ' UTC');
+        if ($createdTs <= 0) {
+            $createdTs = time();
+        }
+        $expTs = !empty($inv['expires_at']) ? strtotime((string) $inv['expires_at'] . ' UTC') : ($createdTs + 1800);
         $remSec = $expTs > 0 ? max(0, $expTs - time()) : 0;
+        $status = (string) $inv['status'];
+        if ($status === 'pending' && $remSec <= 0) {
+            $status = 'expired';
+        }
         $txHash = (string) ($inv['tx_hash'] ?? '');
         $addr = (string) $inv['deposit_address'];
         $coin = (string) $inv['currency'];
@@ -1224,7 +1232,7 @@ final class GatewayController
             'rail'              => (string) ($inv['rail'] ?? 'direct'),
             'provider'          => (string) ($inv['provider'] ?? ''),
             'manual_review'     => $this->requiresManualReview($inv, Database::connection()),
-            'status'            => (string) $inv['status'],
+            'status'            => $status,
             'confirmations'     => (int) ($inv['confirmations'] ?? 0),
             'remaining_seconds' => $remSec,
             'expires_at'        => (string) ($inv['expires_at'] ?? ''),
@@ -1235,5 +1243,179 @@ final class GatewayController
             'checkout_url'      => bp_abs_url('pay/' . $inv['invoice_id']),
             'checkout_path'     => bp_url('pay/' . $inv['invoice_id']),
         ];
+    }
+
+    /**
+     * Sweep pending invoices:
+     * 1. Expire stale pending invoices after 30 minutes.
+     * 2. Send incomplete transaction notifications to merchant and admin every 10 minutes (at 10m and 20m) till expiry.
+     *
+     * @param \PDO|null $pdo
+     * @return array{expired: int, reminded: int}
+     */
+    public static function processIncompleteAndExpiredInvoices(?\PDO $pdo = null): array
+    {
+        $pdo = $pdo ?? Database::connection();
+        $now = time();
+        $nowSql = bp_now();
+
+        try {
+            $stmt = $pdo->query("SELECT i.*, u.email as merchant_email, u.name as merchant_name
+                                 FROM invoices i
+                                 JOIN users u ON u.id = i.user_id
+                                 WHERE i.status = 'pending'");
+            $pendingInvoices = $stmt->fetchAll();
+        } catch (\Throwable) {
+            return ['expired' => 0, 'reminded' => 0];
+        }
+
+        $expiredCount = 0;
+        $remindedCount = 0;
+
+        foreach ($pendingInvoices as $inv) {
+            $createdTs = strtotime((string) ($inv['created_at'] ?? 'now') . ' UTC');
+            if ($createdTs <= 0) {
+                $createdTs = $now;
+            }
+            $expTs = !empty($inv['expires_at']) ? strtotime((string) $inv['expires_at'] . ' UTC') : ($createdTs + 1800);
+            $elapsedSec = $now - $createdTs;
+            $remSec = $expTs - $now;
+            $notifyCount = (int) ($inv['notify_count'] ?? 0);
+
+            // 1. Expire after 30 minutes (or past expires_at)
+            if ($remSec <= 0 || $elapsedSec >= 1800) {
+                try {
+                    $upd = $pdo->prepare("UPDATE invoices SET status = 'expired', notify_count = 3, last_notified_at = ? WHERE id = ? AND status = 'pending'");
+                    $upd->execute([$nowSql, (int) $inv['id']]);
+                    if ($upd->rowCount() > 0) {
+                        $expiredCount++;
+                        self::sendInvoiceExpirationNotice($inv, $pdo);
+                    }
+                } catch (\Throwable) {}
+                continue;
+            }
+
+            // 2. Incomplete transaction reminder at 20 minutes (10 minutes remaining)
+            if ($elapsedSec >= 1200 && $notifyCount < 2) {
+                self::sendIncompleteTransactionReminder($inv, 20, max(1, (int) round($remSec / 60)), $pdo);
+                try {
+                    $upd = $pdo->prepare("UPDATE invoices SET notify_count = 2, last_notified_at = ? WHERE id = ?");
+                    $upd->execute([$nowSql, (int) $inv['id']]);
+                    $remindedCount++;
+                } catch (\Throwable) {}
+                continue;
+            }
+
+            // 3. Incomplete transaction reminder at 10 minutes (20 minutes remaining)
+            if ($elapsedSec >= 600 && $notifyCount < 1) {
+                self::sendIncompleteTransactionReminder($inv, 10, max(1, (int) round($remSec / 60)), $pdo);
+                try {
+                    $upd = $pdo->prepare("UPDATE invoices SET notify_count = 1, last_notified_at = ? WHERE id = ?");
+                    $upd->execute([$nowSql, (int) $inv['id']]);
+                    $remindedCount++;
+                } catch (\Throwable) {}
+                continue;
+            }
+        }
+
+        return [
+            'expired'  => $expiredCount,
+            'reminded' => $remindedCount,
+        ];
+    }
+
+    /**
+     * Dispatch incomplete transaction reminder to merchant, admin, and buyer (if email present).
+     *
+     * @param array<string, mixed> $inv
+     * @param int $minutesElapsed
+     * @param int $minutesRemaining
+     * @param \PDO $pdo
+     */
+    public static function sendIncompleteTransactionReminder(array $inv, int $minutesElapsed, int $minutesRemaining, \PDO $pdo): void
+    {
+        $invId = (string) $inv['invoice_id'];
+        $fiatAmount = number_format((float) ($inv['fiat_amount'] ?? 0), 2);
+        $fiatCur = (string) ($inv['fiat_currency'] ?? 'USD');
+        $cryptoAmt = (string) ($inv['crypto_amount'] ?? '');
+        $coin = (string) ($inv['currency'] ?? '');
+        $orderId = (string) ($inv['order_id'] ?? '');
+        $depositAddress = (string) ($inv['deposit_address'] ?? '');
+        $checkoutUrl = bp_abs_url('pay/' . $invId);
+
+        $subject = sprintf(
+            'Incomplete Transaction Alert: %s (%s %s — %d mins remaining)',
+            $invId,
+            $fiatAmount,
+            $fiatCur,
+            $minutesRemaining
+        );
+
+        $orderInfo = $orderId !== '' ? "• Order Reference: {$orderId}\n" : '';
+        $body = "An incomplete transaction was triggered on your website/account and is awaiting blockchain payment:\n\n"
+            . "• Invoice ID: {$invId}\n"
+            . $orderInfo
+            . "• Amount Due: \${$fiatAmount} {$fiatCur} ({$cryptoAmt} {$coin})\n"
+            . "• Deposit Address: {$depositAddress}\n"
+            . "• Time Elapsed: {$minutesElapsed} minutes\n"
+            . "• Time Remaining: ~{$minutesRemaining} minutes before expiration\n\n"
+            . "Merchants and buyers must complete their transaction within the 30-minute window before the rate lock and deposit address automatically expire.\n\n"
+            . "View / Complete Payment: {$checkoutUrl}";
+
+        // Notify Merchant
+        $merchantEmail = (string) ($inv['merchant_email'] ?? '');
+        if ($merchantEmail !== '' && filter_var($merchantEmail, FILTER_VALIDATE_EMAIL)) {
+            NotificationService::queue((int) $inv['user_id'], $merchantEmail, $subject, $body, 'incomplete_transaction');
+        }
+
+        // Notify Buyer (if provided)
+        $buyerEmail = (string) ($inv['buyer_email'] ?? '');
+        if ($buyerEmail !== '' && filter_var($buyerEmail, FILTER_VALIDATE_EMAIL) && strcasecmp($buyerEmail, $merchantEmail) !== 0) {
+            NotificationService::queue(null, $buyerEmail, $subject, $body, 'incomplete_transaction');
+        }
+
+        // Notify Admin
+        NotificationService::notifyAdmins($subject, $body, 'incomplete_transaction');
+    }
+
+    /**
+     * Dispatch invoice expiration notice to merchant, admin, and buyer (if email present).
+     *
+     * @param array<string, mixed> $inv
+     * @param \PDO $pdo
+     */
+    public static function sendInvoiceExpirationNotice(array $inv, \PDO $pdo): void
+    {
+        $invId = (string) $inv['invoice_id'];
+        $fiatAmount = number_format((float) ($inv['fiat_amount'] ?? 0), 2);
+        $fiatCur = (string) ($inv['fiat_currency'] ?? 'USD');
+        $cryptoAmt = (string) ($inv['crypto_amount'] ?? '');
+        $coin = (string) ($inv['currency'] ?? '');
+        $orderId = (string) ($inv['order_id'] ?? '');
+
+        $subject = sprintf('Transaction Expired: %s (%s %s)', $invId, $fiatAmount, $fiatCur);
+
+        $orderInfo = $orderId !== '' ? "• Order Reference: {$orderId}\n" : '';
+        $body = "Notice: The 30-minute transaction completion window has elapsed without confirmed blockchain payment.\n\n"
+            . "• Invoice ID: {$invId}\n"
+            . $orderInfo
+            . "• Amount: \${$fiatAmount} {$fiatCur} ({$cryptoAmt} {$coin})\n"
+            . "• Status: Expired (30-minute window elapsed)\n\n"
+            . "This transaction is now expired and its locked exchange rate has been released. If the customer transfers cryptocurrency after expiration, manual reconciliation with the transaction hash will be required.";
+
+        // Notify Merchant
+        $merchantEmail = (string) ($inv['merchant_email'] ?? '');
+        if ($merchantEmail !== '' && filter_var($merchantEmail, FILTER_VALIDATE_EMAIL)) {
+            NotificationService::queue((int) $inv['user_id'], $merchantEmail, $subject, $body, 'incomplete_transaction');
+        }
+
+        // Notify Buyer (if provided)
+        $buyerEmail = (string) ($inv['buyer_email'] ?? '');
+        if ($buyerEmail !== '' && filter_var($buyerEmail, FILTER_VALIDATE_EMAIL) && strcasecmp($buyerEmail, $merchantEmail) !== 0) {
+            NotificationService::queue(null, $buyerEmail, $subject, $body, 'incomplete_transaction');
+        }
+
+        // Notify Admin
+        NotificationService::notifyAdmins($subject, $body, 'incomplete_transaction');
     }
 }

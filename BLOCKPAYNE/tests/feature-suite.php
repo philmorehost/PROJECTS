@@ -1751,6 +1751,151 @@ $check('Approved merchant gateway is ready and API credentials active',
 @unlink($tmpPdfPath);
 @unlink($tmpSelfiePath);
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 30-Minute Transaction Expiration & 10-Minute Reminder Alerts Test Suite
+// ─────────────────────────────────────────────────────────────────────────────
+
+$gw = new \App\Http\Controllers\GatewayController();
+
+// 1. Create a test merchant and an active pending invoice
+$testMerchantEmail = 'trader-expiry@blockpayne.com';
+$pwdHashTest = Security::hashPassword('SecureExpiryPass123!');
+$pdo->prepare("INSERT INTO users (name, email, password, role, status, api_key, webhook_secret, created_at, updated_at) VALUES (?, ?, ?, 'merchant', 'active', 'bp_live_exp_merch', 'whsec_exp_merch', ?, ?)")
+    ->execute(['Expiry Merchant', $testMerchantEmail, $pwdHashTest, bp_now(), bp_now()]);
+$expMerchId = (int) $pdo->lastInsertId();
+
+$nowTs = time();
+$createdAt5m = date('Y-m-d H:i:s', $nowTs - 300);
+$expiresAt5m = date('Y-m-d H:i:s', $nowTs + 1500);
+
+$insInvStmt = $pdo->prepare("
+    INSERT INTO invoices (
+        user_id, invoice_id, order_id, title, crypto_amount, received_amount,
+        fiat_amount, fiat_currency, currency, deposit_address, derivation_index,
+        is_prefund, fee_deducted, status, confirmations, expires_at, created_at, notify_count
+    ) VALUES (?, ?, ?, ?, ?, '0', ?, 'USD', 'BTC', 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu', 0, FALSE, FALSE, 'pending', 0, ?, ?, 0)
+");
+$insInvStmt->execute([$expMerchId, 'INV-EXP-30M-001', 'ORD-EXP-1', 'Test Order 1', '0.00150000', '100.00', $expiresAt5m, $createdAt5m]);
+$invRowId = (int) $pdo->lastInsertId();
+
+// Sweep at 5 minutes: should neither remind nor expire
+$sweep1 = \App\Http\Controllers\GatewayController::processIncompleteAndExpiredInvoices($pdo);
+$check('5-minute old invoice is not expired and no reminders dispatched',
+    $sweep1['expired'] === 0 && $sweep1['reminded'] === 0
+);
+
+// Fast-forward invoice to 11 minutes old (19 minutes remaining)
+$createdAt11m = date('Y-m-d H:i:s', $nowTs - 660);
+$expiresAt11m = date('Y-m-d H:i:s', $nowTs + 1140);
+$pdo->exec("UPDATE invoices SET created_at = '{$createdAt11m}', expires_at = '{$expiresAt11m}' WHERE id = {$invRowId}");
+
+$sweep2 = \App\Http\Controllers\GatewayController::processIncompleteAndExpiredInvoices($pdo);
+$check('10-minute recurring reminder dispatched for incomplete transaction',
+    $sweep2['reminded'] === 1 && $sweep2['expired'] === 0
+);
+
+$invAfter10m = $pdo->query("SELECT status, notify_count, last_notified_at FROM invoices WHERE id = {$invRowId}")->fetch();
+$check('Invoice notify_count incremented to 1 and last_notified_at updated',
+    $invAfter10m['status'] === 'pending' &&
+    (int) $invAfter10m['notify_count'] === 1 &&
+    !empty($invAfter10m['last_notified_at'])
+);
+
+// Verify notification log entries for 10-minute alert
+$alert10mLogs = $pdo->query("SELECT * FROM notification_logs WHERE event_type = 'incomplete_transaction' AND recipient_email = '{$testMerchantEmail}' ORDER BY id DESC LIMIT 1")->fetch();
+$check('Merchant received 10-minute incomplete transaction notification with correct subject and body',
+    !empty($alert10mLogs) &&
+    str_contains($alert10mLogs['subject'], 'Incomplete Transaction Alert: INV-EXP-30M-001') &&
+    str_contains($alert10mLogs['body'], 'Time Elapsed: 10 minutes') &&
+    str_contains($alert10mLogs['body'], '30-minute window')
+);
+
+// Idempotency: Immediate re-run must not send duplicate notifications within the same 10-minute window
+$sweep2Duplicate = \App\Http\Controllers\GatewayController::processIncompleteAndExpiredInvoices($pdo);
+$check('Sweep does not send duplicate 10-minute reminder before reaching 20-minute mark',
+    $sweep2Duplicate['reminded'] === 0 && $sweep2Duplicate['expired'] === 0
+);
+
+// Fast-forward invoice to 21 minutes old (9 minutes remaining)
+$createdAt21m = date('Y-m-d H:i:s', $nowTs - 1260);
+$expiresAt21m = date('Y-m-d H:i:s', $nowTs + 540);
+$pdo->exec("UPDATE invoices SET created_at = '{$createdAt21m}', expires_at = '{$expiresAt21m}' WHERE id = {$invRowId}");
+
+$sweep3 = \App\Http\Controllers\GatewayController::processIncompleteAndExpiredInvoices($pdo);
+$check('20-minute recurring reminder dispatched for incomplete transaction',
+    $sweep3['reminded'] === 1 && $sweep3['expired'] === 0
+);
+
+$invAfter20m = $pdo->query("SELECT status, notify_count FROM invoices WHERE id = {$invRowId}")->fetch();
+$check('Invoice notify_count incremented to 2 for second reminder',
+    $invAfter20m['status'] === 'pending' &&
+    (int) $invAfter20m['notify_count'] === 2
+);
+
+// Fast-forward invoice to 31 minutes old (expired)
+$createdAt31m = date('Y-m-d H:i:s', $nowTs - 1860);
+$expiresAt31m = date('Y-m-d H:i:s', $nowTs - 60);
+$pdo->exec("UPDATE invoices SET created_at = '{$createdAt31m}', expires_at = '{$expiresAt31m}' WHERE id = {$invRowId}");
+
+$sweep4 = \App\Http\Controllers\GatewayController::processIncompleteAndExpiredInvoices($pdo);
+$check('Invoice automatically expired after 30 minutes window',
+    $sweep4['expired'] === 1
+);
+
+$invExpired = $pdo->query("SELECT status, notify_count FROM invoices WHERE id = {$invRowId}")->fetch();
+$check('Invoice status set to expired in database and final notify_count marked',
+    $invExpired['status'] === 'expired' &&
+    (int) $invExpired['notify_count'] === 3
+);
+
+// Verify expiration notice logged
+$expNotice = $pdo->query("SELECT * FROM notification_logs WHERE event_type = 'incomplete_transaction' AND recipient_email = '{$testMerchantEmail}' AND subject LIKE 'Transaction Expired:%' ORDER BY id DESC LIMIT 1")->fetch();
+$check('Transaction expired notice delivered to merchant and admin',
+    !empty($expNotice) &&
+    str_contains($expNotice['subject'], 'Transaction Expired: INV-EXP-30M-001') &&
+    str_contains($expNotice['body'], '30-minute transaction completion window has elapsed')
+);
+
+// Format invoice helper returns expired status when remaining_seconds <= 0
+$formattedExp = $gw->formatInvoice([
+    'id' => $invRowId,
+    'invoice_id' => 'INV-EXP-30M-001',
+    'status' => 'pending',
+    'deposit_address' => 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu',
+    'currency' => 'BTC',
+    'fiat_amount' => '100.00',
+    'crypto_amount' => '0.00150000',
+    'expires_at' => date('Y-m-d H:i:s', $nowTs - 10),
+    'created_at' => date('Y-m-d H:i:s', $nowTs - 1810),
+]);
+$check('GatewayController formatInvoice dynamically marks stale pending invoice as expired',
+    $formattedExp['status'] === 'expired' && $formattedExp['remaining_seconds'] === 0
+);
+
+// Prefund topup invoice generation sets 30-minute (1800s) expiry
+$prefundCtrl = new \App\Http\Controllers\PrefundController();
+$treasuryAddr = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
+$pdo->prepare("INSERT INTO merchant_wallets (user_id, coin_symbol, wallet_label, derivation_mode, xpub_key, status, created_at) VALUES (?, 'BTC', 'Admin BTC Treasury', 'address', ?, 'active', ?)")
+    ->execute([$admUser['id'], $treasuryAddr, bp_now()]);
+$topupRes = $prefundCtrl->createCryptoTopUp($approvedSmoothUser, ['usd_amount' => 50.00, 'coin_symbol' => 'BTC']);
+$topupInvRow = !empty($topupRes['invoice_id']) ? $pdo->query("SELECT * FROM invoices WHERE invoice_id = '{$topupRes['invoice_id']}'")->fetch() : null;
+$check('Prefund topup invoice created with 30-minute expiration window',
+    !empty($topupRes['ok']) &&
+    !empty($topupInvRow) &&
+    !empty($topupInvRow['expires_at']) &&
+    (strtotime($topupInvRow['expires_at'] . ' UTC') - time()) <= 1805 &&
+    (strtotime($topupInvRow['expires_at'] . ' UTC') - time()) >= 1790
+);
+
+// DashboardManager buildState sweeps expired transactions on page load
+$staleTopupInv = $topupRes['invoice_id'];
+$pdo->exec("UPDATE invoices SET status = 'pending', created_at = '{$createdAt31m}', expires_at = '{$expiresAt31m}' WHERE invoice_id = '{$staleTopupInv}'");
+$dashState = $dash->buildState($approvedSmoothUser);
+$topupAfterSweep = $pdo->query("SELECT status FROM invoices WHERE invoice_id = '{$staleTopupInv}'")->fetch();
+$check('DashboardManager buildState sweeps and marks stale pending invoices as expired',
+    $topupAfterSweep['status'] === 'expired'
+);
+
 $failures = 0;
 foreach ($checks as [$label, $ok]) {
     if (!$ok) $failures++;

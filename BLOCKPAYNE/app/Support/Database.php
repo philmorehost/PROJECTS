@@ -270,6 +270,8 @@ final class Database
                 $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS metadata TEXT NULL');
                 $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS callback_token_hash VARCHAR(64) NULL');
                 $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS manual_review BOOLEAN NOT NULL DEFAULT TRUE');
+                $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS last_notified_at TIMESTAMP NULL');
+                $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS notify_count INT DEFAULT 0');
                 $conn->exec('ALTER TABLE transactions ADD COLUMN IF NOT EXISTS gateway_amount_minor BIGINT NULL');
                 $conn->exec('ALTER TABLE transactions ADD COLUMN IF NOT EXISTS gateway_currency VARCHAR(8) NULL');
                 foreach (self::providerPostgresDdls() as $sql) {
@@ -481,6 +483,17 @@ final class Database
             $conn->exec("UPDATE settings SET key_value = '100000.00' WHERE key_name = 'max_prefund_deposit_usd' AND key_value IN ('100001.00', '100001')");
         } catch (\Throwable) {}
 
+        // Ensure incomplete transaction notification columns exist on invoices
+        try {
+            if (self::isPostgres($conn)) {
+                $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS last_notified_at TIMESTAMP NULL');
+                $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS notify_count INT DEFAULT 0');
+            } else {
+                try { $conn->exec('ALTER TABLE `invoices` ADD COLUMN `last_notified_at` TIMESTAMP NULL'); } catch (\Throwable) {}
+                try { $conn->exec('ALTER TABLE `invoices` ADD COLUMN `notify_count` INT DEFAULT 0'); } catch (\Throwable) {}
+            }
+        } catch (\Throwable) {}
+
         self::$securitySchemaChecked = true;
     }
 
@@ -653,6 +666,8 @@ final class Database
                 redirect_url TEXT NULL,
                 metadata TEXT NULL,
                 expires_at TIMESTAMP NULL,
+                last_notified_at TIMESTAMP NULL,
+                notify_count INT DEFAULT 0,
                 confirmed_at TIMESTAMP NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )",

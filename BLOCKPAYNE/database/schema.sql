@@ -153,6 +153,8 @@ CREATE TABLE IF NOT EXISTS `invoices` (
   `provider_account_id` BIGINT NULL,
   `idempotency_key` VARCHAR(120) NULL,
   `expires_at` TIMESTAMP NULL,
+  `last_notified_at` TIMESTAMP NULL,
+  `notify_count` INT DEFAULT 0,
   `confirmed_at` TIMESTAMP NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   INDEX `idx_inv_user_status` (`user_id`, `status`),

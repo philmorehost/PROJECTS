@@ -253,7 +253,7 @@ final class NotificationService
             }
             $admins = $pdo->query("SELECT id, email, enable_login_notifications FROM users WHERE role = 'admin' AND status = 'active'")->fetchAll();
             foreach ($admins as $admin) {
-                if (!empty($admin['enable_login_notifications'])) {
+                if (!empty($admin['enable_login_notifications']) || $eventType !== 'security') {
                     self::queue((int) $admin['id'], (string) $admin['email'], $subject, $body, $eventType);
                 }
             }
