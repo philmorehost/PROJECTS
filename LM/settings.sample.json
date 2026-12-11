@@ -33,5 +33,7 @@
     "max_update_size_mb": 128,
     "cron_secret": "",
     "github_api_base": "https://api.github.com",
-    "github_token": ""
+    "github_token": "",
+    "github_oauth_client_id": "",
+    "github_oauth_client_secret": ""
 }

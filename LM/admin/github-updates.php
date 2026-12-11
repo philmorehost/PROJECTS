@@ -46,12 +46,20 @@ foreach ($tiers as $tier) {
 }
 
 $cronUrl = lm_site_url('cron.php?key=' . rawurlencode(lm_get_cron_secret()));
+$ghTokenState = lm_github_default_token_state();
+$ghOAuthCfg = lm_github_oauth_config();
+$ghFlash = null;
+if (isset($_SESSION['lm_github_oauth_flash']) && is_array($_SESSION['lm_github_oauth_flash'])) {
+    $ghFlash = $_SESSION['lm_github_oauth_flash'];
+    unset($_SESSION['lm_github_oauth_flash']);
+}
 
 // What GitHub last told us about the quota, so the page can warn before a pull
 // is refused rather than after. Free to read: it is a setting, not a request.
 $quota = function_exists('lm_github_quota_report') ? lm_github_quota_report() : array();
 
 $actionsHtml = lm_guide_help_button('github')
+    . '<a class="lm-btn lm-btn--ghost" href="settings.php#github">' . lm_icon('github') . ($ghTokenState['state'] === 'ok' ? ' GitHub connected' : ' Connect GitHub') . '</a>'
     . '<a class="lm-btn lm-btn--ghost" href="updates.php">' . lm_icon('rocket') . ' Manual upload</a>'
     . '<a class="lm-btn lm-btn--glow" href="projects.php">' . lm_icon('layers') . ' Projects</a>';
 
@@ -61,6 +69,70 @@ lm_app_start('GitHub pull', array(
     'actions'  => $actionsHtml,
 ));
 ?>
+
+<?php if ($ghFlash !== null && !empty($ghFlash['message'])): ?>
+    <?php if (($ghFlash['type'] ?? '') === 'ok'): ?>
+        <?php lm_alert('ok', (string) $ghFlash['message']); ?>
+    <?php elseif (($ghFlash['type'] ?? '') === 'warn'): ?>
+        <div class="lm-note lm-note--warn" role="status" style="margin-bottom:16px">
+            <?= lm_icon('alert') ?>
+            <span><?= lm_e((string) $ghFlash['message']) ?></span>
+        </div>
+    <?php else: ?>
+        <?php lm_alert('error', (string) $ghFlash['message']); ?>
+    <?php endif; ?>
+<?php endif; ?>
+
+<div class="card" id="ghSharedConnCard" style="margin-bottom:16px">
+    <div class="card-body" style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 18px">
+        <?php if ($ghTokenState['state'] === 'ok'): ?>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <span class="badge badge-green" id="ghSharedConnBadge">
+                    Connected<?= $ghOAuthCfg['connected_login'] !== '' ? ' · @' . lm_e($ghOAuthCfg['connected_login']) : '' ?>
+                </span>
+                <span class="tiny" style="color:#334155">
+                    Shared connection active (<code><?= lm_e($ghTokenState['masked']) ?></code>) — covers <strong>private &amp; public</strong> repositories and <code>cron.php</code> automated pulls.
+                </span>
+            </div>
+            <a class="btn btn-ghost btn-sm" href="settings.php#github">Manage connection</a>
+        <?php else: ?>
+            <div>
+                <strong style="font-size:13.5px;display:block;color:#0f172a">Connect GitHub once for private &amp; public repositories</strong>
+                <span class="tiny muted">One encrypted connection powers the repository picker, manual pulls, and <code>cron.php</code> automated pulls.</span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <?php if ($ghOAuthCfg['mode'] === 'redirect'): ?>
+                    <form method="POST" action="github-oauth.php" style="margin:0">
+                        <?= lm_csrf_field() ?>
+                        <input type="hidden" name="return_to" value="github-updates.php">
+                        <button type="submit" class="btn btn-primary btn-sm">
+                            <?= lm_icon('github') ?> Connect with GitHub
+                        </button>
+                    </form>
+                    <a class="btn btn-ghost btn-sm" href="settings.php#github">Settings</a>
+                <?php elseif ($ghOAuthCfg['mode'] === 'device' && !empty($projects)): ?>
+                    <button type="button" class="btn btn-primary btn-sm" id="ghQuickDeviceBtn">
+                        <?= lm_icon('github') ?> Connect with GitHub
+                    </button>
+                    <a class="btn btn-ghost btn-sm" href="settings.php#github">Settings</a>
+                <?php else: ?>
+                    <a class="btn btn-primary btn-sm" href="settings.php#github">
+                        <?= lm_icon('github') ?> Connect with GitHub
+                    </a>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
+    </div>
+    <div id="ghQuickDeviceBox" hidden style="border-top:1px solid #e2e8f0;padding:12px 18px;background:#f8fafc">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <span class="tiny">Enter code <strong class="mono" id="ghQuickDeviceCode" style="font-size:15px;letter-spacing:1.5px">—</strong> on GitHub to authorize private &amp; public repo access:</span>
+            <div style="display:flex;gap:8px;align-items:center">
+                <a class="btn btn-primary btn-sm" id="ghQuickDeviceLink" href="https://github.com/login/device" target="_blank" rel="noopener">Open GitHub</a>
+                <span class="badge badge-indigo" id="ghQuickDeviceStatus">Waiting…</span>
+            </div>
+        </div>
+    </div>
+</div>
 
 <?php if (empty($projects)): ?>
     <section class="lm-panel">
@@ -143,12 +215,40 @@ lm_app_start('GitHub pull', array(
                     </div>
                 </div>
                 <div class="field">
-                    <label for="githubToken">Personal access token</label>
-                    <input class="input mono" type="password" id="githubToken" name="github_token" autocomplete="new-password" placeholder="ghp_… or github_pat_…">
-                    <div class="hint" style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;">
-                        <span>Leave blank to keep this project on the <a href="settings.php#github" style="color:#4f46e5;font-weight:700;">shared token from Settings</a>.</span>
-                        <button class="btn btn-ghost btn-sm" type="button" id="clearTokenBtn">Remove project token</button>
-                    </div>
+                    <label>GitHub authentication</label>
+                    <?php if ($ghTokenState['state'] === 'ok'): ?>
+                        <div style="border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                            <span class="tiny" style="color:#166534;font-weight:600">
+                                ✓ Connected<?= $ghOAuthCfg['connected_login'] !== '' ? ' as @' . lm_e($ghOAuthCfg['connected_login']) : '' ?> (private &amp; public + cron)
+                            </span>
+                            <a href="settings.php#github" class="tiny" style="color:#4f46e5;font-weight:700">Manage</a>
+                        </div>
+                    <?php else: ?>
+                        <div style="border:1px solid #e2e8f0;background:#f8fafc;border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                            <span class="tiny muted">No manual token needed — connect once for all repos.</span>
+                            <?php if ($ghOAuthCfg['mode'] === 'redirect'): ?>
+                                <button class="btn btn-primary btn-sm" type="button" data-gh-redirect-connect>
+                                    <?= lm_icon('github') ?> Connect with GitHub
+                                </button>
+                            <?php else: ?>
+                                <button class="btn btn-primary btn-sm" type="button" data-gh-quick-connect>
+                                    <?= lm_icon('github') ?> Connect with GitHub
+                                </button>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
+                    <details style="margin-top:8px">
+                        <summary class="tiny muted" style="cursor:pointer;user-select:none;font-weight:600">
+                            Override token for this project only (optional)
+                        </summary>
+                        <div style="padding-top:8px">
+                            <input class="input mono" type="password" id="githubToken" name="github_token" autocomplete="new-password" placeholder="Leave blank to use shared GitHub connection">
+                            <div class="hint" style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;">
+                                <span>Leave blank to use your <a href="settings.php#github" style="color:#4f46e5;font-weight:700;">connected GitHub account</a>.</span>
+                                <button class="btn btn-ghost btn-sm" type="button" id="clearTokenBtn">Remove project token</button>
+                            </div>
+                        </div>
+                    </details>
                 </div>
                 <div class="grid-2">
                     <div class="field">
@@ -997,14 +1097,16 @@ lm_app_start('GitHub pull', array(
         renderQuotaBanner(QUOTA);
     }
 
+    const GH_CONNECTED_LOGIN = <?= json_encode((string) $ghOAuthCfg['connected_login']) ?>;
+
     function tokenBadge(project) {
         const badge = el('tokenBadge');
         if (project.token_source === 'project') {
             badge.textContent = 'Project token';
             badge.className = 'badge badge-green';
         } else if (project.token_source === 'default' || project.token_source === 'default_after_save') {
-            badge.textContent = 'Shared token';
-            badge.className = 'badge badge-indigo';
+            badge.textContent = GH_CONNECTED_LOGIN ? ('Connected · @' + GH_CONNECTED_LOGIN) : 'GitHub connected';
+            badge.className = 'badge badge-green';
         } else if (project.has_token) {
             badge.textContent = 'Token saved';
             badge.className = 'badge badge-green';
@@ -1830,6 +1932,79 @@ lm_app_start('GitHub pull', array(
 
     selectProject(el('tierSelect').value);
     loadRepos(false);
+
+    let quickDeviceTimer = null;
+    let quickAuthPopup = null;
+
+    function pollQuickDevice(sec) {
+        clearTimeout(quickDeviceTimer);
+        quickDeviceTimer = setTimeout(async function () {
+            const poll = await post('ajax_github_token.php', { action: 'device_poll' });
+            if (poll && poll.status === 'success' && poll.state === 'connected') {
+                if (quickAuthPopup && !quickAuthPopup.closed) {
+                    try { quickAuthPopup.close(); } catch (e) {}
+                }
+                quickAuthPopup = null;
+                toast(poll.message || 'GitHub connected!', 'ok');
+                window.location.reload();
+                return;
+            }
+            if (poll && poll.status === 'success' && poll.state === 'pending') {
+                pollQuickDevice(poll.interval || sec);
+                return;
+            }
+            el('ghQuickDeviceBox').hidden = true;
+            toast((poll && poll.message) ? poll.message : 'GitHub authorization ended.', 'err');
+        }, Math.max(5, Number(sec || 5)) * 1000);
+    }
+
+    async function startQuickDeviceFlow(triggerBtn) {
+        try {
+            quickAuthPopup = window.open('about:blank', 'lm_github_auth', 'width=620,height=720,menubar=no,toolbar=no');
+        } catch (e) {
+            quickAuthPopup = null;
+        }
+        if (triggerBtn) triggerBtn.disabled = true;
+        const start = await post('ajax_github_token.php', { action: 'device_start' });
+        if (triggerBtn) triggerBtn.disabled = false;
+        if (!start || start.status !== 'success') {
+            if (quickAuthPopup && !quickAuthPopup.closed) {
+                try { quickAuthPopup.close(); } catch (e) {}
+            }
+            quickAuthPopup = null;
+            toast((start && start.message) ? start.message : 'Could not start GitHub authorization.', 'err');
+            return;
+        }
+        const verifyUrl = start.verification_uri || 'https://github.com/login/device';
+        el('ghQuickDeviceCode').textContent = start.user_code;
+        el('ghQuickDeviceLink').href = verifyUrl;
+        el('ghQuickDeviceBox').hidden = false;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(start.user_code).catch(function () {});
+        }
+        if (quickAuthPopup && !quickAuthPopup.closed) {
+            try { quickAuthPopup.location.href = verifyUrl; quickAuthPopup.focus(); } catch (e) {}
+        }
+        pollQuickDevice(start.interval || 5);
+    }
+
+    const quickDeviceBtn = el('ghQuickDeviceBtn');
+    if (quickDeviceBtn) {
+        quickDeviceBtn.addEventListener('click', function () {
+            startQuickDeviceFlow(quickDeviceBtn);
+        });
+    }
+    document.querySelectorAll('[data-gh-quick-connect]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            startQuickDeviceFlow(btn);
+        });
+    });
+    document.querySelectorAll('[data-gh-redirect-connect]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const topForm = document.querySelector('#ghSharedConnCard form[action="github-oauth.php"]');
+            if (topForm) topForm.submit();
+        });
+    });
 </script>
 
 <?php endif; ?>

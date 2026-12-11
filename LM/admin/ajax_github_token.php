@@ -2,45 +2,146 @@
 /**
  * admin/ajax_github_token.php
  *
- * Shared GitHub token: save, reveal, copy support, remove and test.
- *
- * POST fields:
- *   action      save | reveal | clear | test   (default: test)
- *   token       the PAT — required for save, optional for test
- *   csrf_token
- *
- * Saving verifies the encryption round-trip before writing, so a host with an
- * unwritable storage/ folder fails loudly instead of storing a token that can
- * never be decrypted.
+ * Manage the shared GitHub connection (Settings → GitHub Connection):
+ *   ping         — lightweight CSRF/WAF self-check used by window.lmPost()
+ *   save_oauth   — store OAuth App Client ID + encrypted Client Secret
+ *   device_start — begin GitHub OAuth Device Flow (`scope=repo`, Client ID only)
+ *   device_poll  — poll active Device Flow session and store encrypted token
+ *   device_cancel— cancel active Device Flow session
+ *   save         — encrypt and persist a manual PAT fallback, then verify round-trip
+ *   test         — verify the saved connection (or a typed PAT) against GitHub
+ *   reveal       — return the decrypted manual PAT (blocked for OAuth connections)
+ *   clear        — disconnect and remove the stored shared token
  */
 
-require_once __DIR__ . '/../includes/security.php';
+require_once __DIR__ . '/../includes/lm_config.php';
 lm_session_start();
 lm_security_headers();
-
-// A host-level WAF can block a POST before PHP sees it; the console retries
-// with encoded values, and this turns them back into ordinary fields.
 lm_request_decode();
-header('Content-Type: application/json; charset=utf-8');
 
-// A PHP warning printed into the body turns a valid JSON response into
-// "Unexpected server response". Keep warnings in the error log instead.
 @ini_set('display_errors', '0');
-
-require_once __DIR__ . '/../db.php';
-require_once __DIR__ . '/../includes/github.php';
 
 lm_require_admin(true);
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+require_once __DIR__ . '/../includes/github.php';
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     lm_json(array('status' => 'error', 'message' => 'Invalid request method.'), 405);
 }
-if (!lm_verify_csrf()) {
-    lm_json(array('status' => 'error', 'message' => 'Session not saved — reload and try again. If it repeats, open System Check → PHP & sessions.'), 419);
+if (!lm_verify_csrf($_POST['csrf_token'] ?? '')) {
+    lm_json(array(
+        'status' => 'error',
+        'message' => 'Your session expired before the request was sent. Reload the page and try again.',
+    ), 419);
 }
 
 $action = (string) ($_POST['action'] ?? 'test');
 $typed = trim((string) ($_POST['token'] ?? ''));
+
+/* ------------------------------------------------------------------ ping */
+if ($action === 'ping') {
+    lm_json(array('status' => 'ok', 'pong' => true));
+}
+
+/* ------------------------------------------------------------ save_oauth */
+if ($action === 'save_oauth') {
+    $clientId = trim((string) ($_POST['client_id'] ?? ''));
+    $clientSecret = isset($_POST['client_secret']) ? (string) $_POST['client_secret'] : null;
+    $clearSecret = !empty($_POST['clear_secret']);
+
+    $res = lm_github_oauth_save_credentials($clientId, $clientSecret, $clearSecret);
+    if (!$res['ok']) {
+        lm_json(array('status' => 'error', 'message' => $res['error']));
+    }
+
+    $cfg = $res['config'];
+    $modeNote = 'Using the built-in automated GitHub connector. Click Connect with GitHub to authorize.';
+    if ($cfg['mode'] === 'redirect') {
+        $modeNote = 'Custom OAuth App saved (Client Secret encrypted). Click Connect with GitHub to authorize in one click.';
+    } elseif (!empty($cfg['has_custom_client_id'])) {
+        $modeNote = 'Custom Client ID saved. Click Connect with GitHub to authorize (or add a Client Secret for direct redirect).';
+    }
+
+    lm_json(array(
+        'status' => 'success',
+        'message' => $modeNote,
+        'mode' => $cfg['mode'],
+        'client_id' => $cfg['client_id'],
+        'using_builtin_client' => $cfg['using_builtin_client'],
+        'has_client_id' => $cfg['has_client_id'],
+        'has_secret' => $cfg['has_secret'],
+        'secret_state' => $cfg['secret_state'],
+        'callback_url' => $cfg['callback_url'],
+    ));
+}
+
+/* ---------------------------------------------------------- device_start */
+if ($action === 'device_start') {
+    $postedClientId = trim((string) ($_POST['client_id'] ?? ''));
+    if ($postedClientId !== '') {
+        $savedCreds = lm_github_oauth_save_credentials($postedClientId, null, false);
+        if (!$savedCreds['ok']) {
+            lm_json(array('status' => 'error', 'message' => $savedCreds['error']));
+        }
+    }
+
+    $flow = lm_github_device_start();
+    if (!$flow['ok']) {
+        lm_json(array('status' => 'error', 'message' => $flow['error']));
+    }
+
+    lm_json(array(
+        'status' => 'success',
+        'message' => 'Enter the 8-character code on GitHub to authorize private and public repository access.',
+        'user_code' => $flow['user_code'],
+        'verification_uri' => $flow['verification_uri'],
+        'expires_in' => $flow['expires_in'],
+        'interval' => $flow['interval'],
+    ));
+}
+
+/* ----------------------------------------------------------- device_poll */
+if ($action === 'device_poll') {
+    $poll = lm_github_device_poll();
+    if (!$poll['ok']) {
+        lm_json(array(
+            'status' => 'error',
+            'state' => $poll['state'] ?? 'error',
+            'message' => $poll['error'] ?? 'GitHub authorization failed.',
+        ));
+    }
+
+    if (($poll['state'] ?? '') === 'connected') {
+        $who = !empty($poll['login']) ? '@' . $poll['login'] : 'your GitHub account';
+        $msg = 'Connected to GitHub as ' . $who . '. Private and public repositories plus automated cron pulls are ready.';
+        lm_json(array(
+            'status' => 'success',
+            'state' => 'connected',
+            'message' => $msg,
+            'auth_method' => 'device',
+            'login' => $poll['login'],
+            'repositories' => $poll['repositories'],
+            'remaining' => $poll['remaining'],
+            'limit' => $poll['limit'],
+            'scopes' => $poll['scopes'],
+            'masked' => $poll['masked'],
+            'saved_at' => $poll['saved_at'],
+            'warnings' => $poll['warnings'],
+        ));
+    }
+
+    lm_json(array(
+        'status' => 'success',
+        'state' => 'pending',
+        'interval' => (int) ($poll['interval'] ?? 5),
+    ));
+}
+
+/* --------------------------------------------------------- device_cancel */
+if ($action === 'device_cancel') {
+    unset($_SESSION['lm_github_device']);
+    lm_json(array('status' => 'success', 'message' => 'Device authorization cancelled.'));
+}
 
 /* ------------------------------------------------------------------ save */
 if ($action === 'save') {
@@ -71,27 +172,46 @@ if ($action === 'save') {
         ));
     }
 
+    $connectedLogin = '';
+    $connectedScopes = '';
+    if (lm_github_available()) {
+        $probeCheck = lm_github_token_probe($typed);
+        if ($probeCheck['ok']) {
+            $connectedLogin = (string) ($probeCheck['login'] ?? '');
+            $connectedScopes = implode(', ', (array) ($probeCheck['scopes'] ?? array()));
+        }
+    }
+
     $saved = lm_update_setting(array(
         'github_token' => $cipher,
         'github_token_saved_at' => date('c'),
+        'github_auth_method' => 'pat',
+        'github_connected_login' => $connectedLogin,
+        'github_connected_scopes' => $connectedScopes,
     ));
 
     if (!$saved) {
         lm_json(array(
             'status' => 'error',
-            'message' => 'Could not write LM/settings.json. Check the file permissions (0640) on the LM folder.',
+            'message' => 'Could not write LM/settings.json. Verify write permissions (0640) on the LM folder.',
         ));
     }
 
+    lm_github_purge_repo_cache();
     $state = lm_github_default_token_state();
 
     lm_json(array(
         'status' => 'success',
-        'message' => 'Token saved and verified — it is stored encrypted and will survive a page reload.',
+        'message' => ($connectedLogin !== ''
+            ? 'Token saved & verified as @' . $connectedLogin . ' — stored encrypted for private/public repos and cron pulls.'
+            : 'Token saved and verified — it is stored encrypted and will survive a page reload.'),
         'token_state' => $state['state'],
         'masked' => $state['masked'],
         'saved_at' => $state['saved_at'],
         'length' => $state['length'],
+        'auth_method' => 'pat',
+        'login' => $connectedLogin,
+        'scopes' => $connectedScopes !== '' ? array_map('trim', explode(',', $connectedScopes)) : array(),
     ));
 }
 
@@ -106,7 +226,16 @@ if ($action === 'reveal') {
         lm_json(array(
             'status' => 'error',
             'message' => 'A token is stored but cannot be decrypted — LM/storage/app_secret.key has changed since it was saved. '
-                . 'Paste the token again and press Save token.',
+                . 'Reconnect GitHub or paste a new token.',
+        ));
+    }
+
+    $authMethod = (string) lm_setting('github_auth_method', '');
+    if ($authMethod === 'oauth' || $authMethod === 'device') {
+        lm_json(array(
+            'status' => 'error',
+            'message' => 'OAuth connections stay encrypted on the server and are never exported to the browser. '
+                . 'Use Verify connection to test access, or Disconnect to revoke it.',
         ));
     }
 
@@ -119,19 +248,14 @@ if ($action === 'reveal') {
 }
 
 /* ----------------------------------------------------------------- clear */
-if ($action === 'clear') {
-    $saved = lm_update_setting(array(
-        'github_token' => '',
-        'github_token_saved_at' => '',
-    ));
-
-    if (!$saved) {
+if ($action === 'clear' || $action === 'disconnect') {
+    if (!lm_github_disconnect()) {
         lm_json(array('status' => 'error', 'message' => 'Could not write LM/settings.json.'));
     }
 
     lm_json(array(
         'status' => 'success',
-        'message' => 'Shared token removed. Projects with their own token keep working.',
+        'message' => 'GitHub disconnected. Projects with their own token keep working.',
         'token_state' => 'none',
     ));
 }
@@ -143,35 +267,42 @@ $token = $typed !== '' ? $typed : lm_github_default_token();
 if ($token === '') {
     $state = lm_github_default_token_state();
     $message = $state['state'] === 'unreadable'
-        ? 'A token is stored but cannot be decrypted. Paste it again and press Save token.'
-        : 'There is no saved token yet. Paste one and press Test token.';
+        ? 'A GitHub credential is stored but cannot be decrypted. Reconnect with GitHub or paste a fresh token.'
+        : 'GitHub is not connected yet. Click Connect with GitHub or paste a token to test.';
     lm_json(array('status' => 'error', 'message' => $message));
 }
 
-if (!lm_github_available()) {
+if (!lm_github_available() && !isset($GLOBALS['lm_github_api_transport'])) {
     lm_json(array('status' => 'error', 'message' => 'The PHP cURL extension is required to reach GitHub.'));
 }
 
 $probe = lm_github_token_probe($token);
 
 if (!$probe['ok']) {
-    lm_json(array('status' => 'error', 'message' => $probe['error'] !== '' ? $probe['error'] : 'GitHub rejected this token.'));
+    lm_json(array('status' => 'error', 'message' => $probe['error'] !== '' ? $probe['error'] : 'GitHub rejected this connection.'));
 }
 
 $warnings = array();
-if ($probe['kind'] === 'classic' && !empty($probe['scopes'])) {
+if (($probe['kind'] === 'classic' || $probe['kind'] === 'oauth') && !empty($probe['scopes'])) {
     $hasRepoScope = in_array('repo', $probe['scopes'], true);
     $hasPublicScope = in_array('public_repo', $probe['scopes'], true);
     if (!$hasRepoScope && !$hasPublicScope) {
-        $warnings[] = 'This token has neither the "repo" nor "public_repo" scope, so private repositories will return 404.';
+        $warnings[] = 'This connection has neither the "repo" nor "public_repo" scope, so private repositories will return 404.';
     } elseif (!$hasRepoScope) {
-        $warnings[] = 'This token only has "public_repo" — private repositories will not be visible.';
+        $warnings[] = 'This connection only has "public_repo" — private repositories will not be visible.';
     }
 }
 
-$message = 'Token works — signed in as @' . $probe['login'] . '.';
 if ($source === 'saved') {
-    $message .= ' Every project without its own token can use it.';
+    lm_update_setting(array(
+        'github_connected_login' => (string) ($probe['login'] ?? ''),
+        'github_connected_scopes' => implode(', ', (array) ($probe['scopes'] ?? array())),
+    ));
+}
+
+$message = 'Connection verified — signed in as @' . $probe['login'] . '.';
+if ($source === 'saved') {
+    $message .= ' Shared across private & public repositories and automated cron pulls.';
 } else {
     $message .= ' Press Save token to keep it.';
 }

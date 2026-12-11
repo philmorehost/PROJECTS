@@ -22,7 +22,8 @@ if (!function_exists('lm_github_available')) {
     /** @return bool */
     function lm_github_available()
     {
-        return function_exists('curl_init');
+        return function_exists('curl_init')
+            || (isset($GLOBALS['lm_github_api_transport']) && is_callable($GLOBALS['lm_github_api_transport']));
     }
 }
 
@@ -36,6 +37,33 @@ if (!function_exists('lm_github_api_base')) {
             $base = 'https://api.github.com';
         }
         return $base;
+    }
+}
+
+if (!function_exists('lm_github_web_base')) {
+    /**
+     * Web host for GitHub OAuth & Device Flow endpoints.
+     *
+     * Maps `https://api.github.com` to `https://github.com`, and strips
+     * `/api/v3` or `/api` for GitHub Enterprise installations.
+     *
+     * @return string
+     */
+    function lm_github_web_base()
+    {
+        $explicit = rtrim(trim((string) lm_setting('github_web_base', '')), '/');
+        if ($explicit !== '' && preg_match('#^https?://#i', $explicit)) {
+            return $explicit;
+        }
+
+        $api = lm_github_api_base();
+        $host = strtolower((string) parse_url($api, PHP_URL_HOST));
+        if ($host === '' || $host === 'api.github.com') {
+            return 'https://github.com';
+        }
+
+        $stripped = preg_replace('#/api(?:/v\d+)?$#i', '', $api);
+        return $stripped !== '' ? $stripped : 'https://github.com';
     }
 }
 
@@ -242,12 +270,19 @@ if (!function_exists('lm_github_token_probe')) {
     function lm_github_token_probe($token)
     {
         $token = trim((string) $token);
+        $tokenKind = 'classic';
+        if (strpos($token, 'github_pat_') === 0) {
+            $tokenKind = 'fine-grained';
+        } elseif (strpos($token, 'gho_') === 0 || strpos($token, 'ghu_') === 0) {
+            $tokenKind = 'oauth';
+        }
+
         $out = array(
             'ok' => false,
             'error' => '',
             'login' => '',
             'name' => '',
-            'kind' => strpos($token, 'github_pat_') === 0 ? 'fine-grained' : 'classic',
+            'kind' => $tokenKind,
             'scopes' => array(),
             'repositories' => null,
             'private_repositories' => null,
@@ -296,6 +331,852 @@ if (!function_exists('lm_github_token_probe')) {
 
         $out['ok'] = true;
         return $out;
+    }
+}
+
+if (!function_exists('lm_github_purge_repo_cache')) {
+    /**
+     * Drop cached repository lists and short-lived API responses after the
+     * GitHub connection changes so private repositories appear immediately.
+     *
+     * @return void
+     */
+    function lm_github_purge_repo_cache()
+    {
+        if (function_exists('lm_github_cache_forget')) {
+            lm_github_cache_forget();
+        }
+        $cacheDir = lm_storage_dir() . DIRECTORY_SEPARATOR . 'cache';
+        if (is_dir($cacheDir)) {
+            foreach ((array) @glob($cacheDir . DIRECTORY_SEPARATOR . 'github-repos-*.json') as $file) {
+                if (is_file($file)) {
+                    @unlink($file);
+                }
+            }
+        }
+    }
+}
+
+if (!function_exists('lm_github_oauth_return_target')) {
+    /**
+     * Allowlist the post-OAuth return target inside `admin/` so open redirects
+     * are impossible even if a request parameter is tampered with.
+     *
+     * @param string $raw
+     * @return string
+     */
+    function lm_github_oauth_return_target($raw)
+    {
+        $raw = trim((string) $raw);
+        if ($raw === 'github-updates.php') {
+            return 'github-updates.php';
+        }
+        return 'settings.php#github';
+    }
+}
+
+if (!defined('LM_GITHUB_DEFAULT_CLIENT_ID')) {
+    // Public GitHub OAuth Device Flow Client ID used out-of-the-box when no
+    // custom OAuth App is configured in Settings, enabling zero-setup automated
+    // authorization on any self-hosted domain without callback registration.
+    define('LM_GITHUB_DEFAULT_CLIENT_ID', '178c6fc778ccc68e1d6a');
+}
+
+if (!function_exists('lm_github_oauth_config')) {
+    /**
+     * Read and decrypt the GitHub OAuth App settings and active connection metadata.
+     *
+     * Falls back automatically to `LM_GITHUB_DEFAULT_CLIENT_ID` in Device Flow
+     * mode when no custom OAuth App is configured, so admins can connect with
+     * one click immediately after installation.
+     *
+     * @return array
+     */
+    function lm_github_oauth_config()
+    {
+        $clientId = trim((string) lm_setting('github_oauth_client_id', ''));
+        $rawSecret = trim((string) lm_setting('github_oauth_client_secret', ''));
+        $secret = '';
+        $secretState = 'none';
+
+        if ($rawSecret !== '') {
+            $secret = trim((string) lm_decrypt($rawSecret));
+            if ($secret === '') {
+                $secretState = 'unreadable';
+            } else {
+                $secretState = 'ok';
+                if (function_exists('lm_secret_used_for') && function_exists('lm_app_secret')) {
+                    $usedKey = lm_secret_used_for();
+                    $currentKey = lm_app_secret();
+                    if ($usedKey !== '' && $usedKey !== $currentKey) {
+                        $reencrypted = lm_encrypt($secret);
+                        if ($reencrypted !== '' && lm_decrypt_with_key($reencrypted, $currentKey) === $secret) {
+                            lm_update_setting(array('github_oauth_client_secret' => $reencrypted));
+                        }
+                    }
+                }
+            }
+        }
+
+        $effectiveClientId = $clientId !== '' ? $clientId : LM_GITHUB_DEFAULT_CLIENT_ID;
+        $mode = ($clientId !== '' && $secret !== '') ? 'redirect' : 'device';
+
+        $callbackUrl = function_exists('lm_site_url')
+            ? lm_site_url('admin/github-oauth.php')
+            : 'admin/github-oauth.php';
+
+        return array(
+            'client_id' => $clientId,
+            'effective_client_id' => $effectiveClientId,
+            'using_builtin_client' => ($clientId === ''),
+            'client_secret' => $secret,
+            'has_client_id' => $effectiveClientId !== '',
+            'has_custom_client_id' => $clientId !== '',
+            'has_secret' => $secret !== '',
+            'secret_state' => $secretState,
+            'mode' => $mode,
+            'callback_url' => $callbackUrl,
+            'auth_method' => (string) lm_setting('github_auth_method', ''),
+            'connected_login' => (string) lm_setting('github_connected_login', ''),
+            'connected_scopes' => (string) lm_setting('github_connected_scopes', ''),
+        );
+    }
+}
+
+if (!function_exists('lm_github_oauth_save_credentials')) {
+    /**
+     * Validate and save the GitHub OAuth App Client ID and optional Client Secret
+     * (encrypted at rest via lm_encrypt()).
+     *
+     * @param string      $clientId
+     * @param string|null $clientSecret Null or '' keeps any existing secret unless $clearSecret is true
+     * @param bool        $clearSecret
+     * @return array{ok:bool,error:string,config:array}
+     */
+    function lm_github_oauth_save_credentials($clientId, $clientSecret = null, $clearSecret = false)
+    {
+        $clientId = trim((string) $clientId);
+        if ($clientId !== '' && !preg_match('/^[A-Za-z0-9._\-]{8,128}$/', $clientId)) {
+            return array(
+                'ok' => false,
+                'error' => 'That Client ID does not look valid. Copy the Client ID from GitHub → Developer settings → OAuth Apps (e.g. Ov23li… or Iv1.…).',
+                'config' => lm_github_oauth_config(),
+            );
+        }
+
+        $updates = array('github_oauth_client_id' => $clientId);
+
+        if ($clearSecret || $clientId === '') {
+            $updates['github_oauth_client_secret'] = '';
+        } elseif ($clientSecret !== null && trim((string) $clientSecret) !== '') {
+            $secret = trim((string) $clientSecret);
+            if (preg_match('/\s/', $secret) || strlen($secret) < 16) {
+                return array(
+                    'ok' => false,
+                    'error' => 'That Client Secret does not look valid. Copy the full Client Secret from GitHub without spaces.',
+                    'config' => lm_github_oauth_config(),
+                );
+            }
+
+            if (function_exists('lm_secret_health')) {
+                $health = lm_secret_health();
+                if (empty($health['ok'])) {
+                    return array(
+                        'ok' => false,
+                        'error' => (string) ($health['message'] ?? 'Encryption key is not healthy.'),
+                        'config' => lm_github_oauth_config(),
+                    );
+                }
+            }
+
+            $cipher = lm_encrypt($secret);
+            if ($cipher === '' || lm_decrypt($cipher) !== $secret) {
+                return array(
+                    'ok' => false,
+                    'error' => 'Could not encrypt the Client Secret consistently. Ensure LM/storage and LM/storage/app_secret.key are writable by PHP.',
+                    'config' => lm_github_oauth_config(),
+                );
+            }
+            $updates['github_oauth_client_secret'] = $cipher;
+        }
+
+        if (!lm_update_setting($updates)) {
+            return array(
+                'ok' => false,
+                'error' => 'Could not save to LM/settings.json. Verify file write permissions on the LM folder.',
+                'config' => lm_github_oauth_config(),
+            );
+        }
+
+        return array(
+            'ok' => true,
+            'error' => '',
+            'config' => lm_github_oauth_config(),
+        );
+    }
+}
+
+if (!function_exists('lm_github_oauth_http_post')) {
+    /**
+     * Hardened HTTPS POST helper for GitHub's OAuth and Device Flow endpoints.
+     *
+     * Never follows redirects (so credentials/codes cannot leak off-host) and
+     * enforces TLS certificate verification on all non-loopback hosts.
+     *
+     * @param string $url
+     * @param array  $params
+     * @return array{ok:bool,status:int,data:array|null,error:string}
+     */
+    function lm_github_oauth_http_post($url, array $params)
+    {
+        if (isset($GLOBALS['lm_github_oauth_transport']) && is_callable($GLOBALS['lm_github_oauth_transport'])) {
+            return call_user_func($GLOBALS['lm_github_oauth_transport'], $url, $params);
+        }
+
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        $isLoopback = ($host === '127.0.0.1' || $host === 'localhost' || $host === '::1');
+
+        if ($scheme !== 'https' && !($scheme === 'http' && $isLoopback)) {
+            return array(
+                'ok' => false,
+                'status' => 0,
+                'data' => null,
+                'error' => 'Refused to send GitHub OAuth credentials over an unencrypted URL.',
+            );
+        }
+
+        if (!lm_github_available()) {
+            return array(
+                'ok' => false,
+                'status' => 0,
+                'data' => null,
+                'error' => 'The PHP cURL extension is required to connect to GitHub.',
+            );
+        }
+
+        $version = defined('LM_VERSION') ? LM_VERSION : '9.6.1';
+        $ch = curl_init($url);
+        curl_setopt_array($ch, array(
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => http_build_query($params, '', '&'),
+            CURLOPT_HTTPHEADER => array(
+                'Accept: application/json',
+                'Content-Type: application/x-www-form-urlencoded',
+                'User-Agent: Philmore-License-Manager/' . $version,
+            ),
+            CURLOPT_CONNECTTIMEOUT => 20,
+            CURLOPT_TIMEOUT => 30,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
+        ));
+
+        $body = curl_exec($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlError = curl_error($ch);
+        curl_close($ch);
+
+        if ($body === false) {
+            return array(
+                'ok' => false,
+                'status' => $status,
+                'data' => null,
+                'error' => 'Could not reach GitHub OAuth endpoint: ' . ($curlError !== '' ? $curlError : 'network error'),
+            );
+        }
+
+        $decoded = json_decode((string) $body, true);
+        if (!is_array($decoded)) {
+            return array(
+                'ok' => false,
+                'status' => $status,
+                'data' => null,
+                'error' => 'GitHub returned an unexpected OAuth response (HTTP ' . $status . ').',
+            );
+        }
+
+        return array(
+            'ok' => ($status >= 200 && $status < 300),
+            'status' => $status,
+            'data' => $decoded,
+            'error' => isset($decoded['error_description'])
+                ? (string) $decoded['error_description']
+                : (isset($decoded['error']) ? (string) $decoded['error'] : ''),
+        );
+    }
+}
+
+if (!function_exists('lm_github_store_connected_token')) {
+    /**
+     * Probe a GitHub OAuth/PAT token, verify encryption round-trip, persist it
+     * as the shared connection, and clear stale repository caches.
+     *
+     * @param string $token
+     * @param string $method oauth|device|pat
+     * @return array{ok:bool,error:string,probe:array|null,state:array|null,warnings:array}
+     */
+    function lm_github_store_connected_token($token, $method = 'oauth')
+    {
+        $token = trim((string) $token);
+        if ($token === '' || strlen($token) < 20 || preg_match('/\s/', $token)) {
+            return array(
+                'ok' => false,
+                'error' => 'GitHub did not return a valid access token.',
+                'probe' => null,
+                'state' => null,
+                'warnings' => array(),
+            );
+        }
+
+        if (function_exists('lm_secret_health')) {
+            $health = lm_secret_health();
+            if (empty($health['ok'])) {
+                return array(
+                    'ok' => false,
+                    'error' => (string) ($health['message'] ?? 'Encryption key is not healthy.'),
+                    'probe' => null,
+                    'state' => null,
+                    'warnings' => array(),
+                );
+            }
+        }
+
+        $probe = lm_github_token_probe($token);
+        if (!$probe['ok']) {
+            return array(
+                'ok' => false,
+                'error' => $probe['error'] !== '' ? $probe['error'] : 'GitHub rejected the access token.',
+                'probe' => null,
+                'state' => null,
+                'warnings' => array(),
+            );
+        }
+
+        $warnings = array();
+        if (($probe['kind'] === 'classic' || $probe['kind'] === 'oauth') && !empty($probe['scopes'])) {
+            $hasRepoScope = in_array('repo', $probe['scopes'], true);
+            $hasPublicScope = in_array('public_repo', $probe['scopes'], true);
+            if (!$hasRepoScope && !$hasPublicScope) {
+                $warnings[] = 'This connection does not carry the "repo" scope, so private repositories will not be accessible.';
+            } elseif (!$hasRepoScope) {
+                $warnings[] = 'This connection only carries "public_repo" — reconnect with full "repo" access to pull private repositories.';
+            }
+        }
+
+        $cipher = lm_encrypt($token);
+        if ($cipher === '' || lm_decrypt($cipher) !== $token) {
+            return array(
+                'ok' => false,
+                'error' => 'The token could not be encrypted consistently. Check that LM/storage and LM/storage/app_secret.key are readable and writable by PHP.',
+                'probe' => null,
+                'state' => null,
+                'warnings' => array(),
+            );
+        }
+
+        $allowedMethods = array('oauth', 'device', 'pat');
+        if (!in_array($method, $allowedMethods, true)) {
+            $method = 'pat';
+        }
+
+        $saved = lm_update_setting(array(
+            'github_token' => $cipher,
+            'github_token_saved_at' => gmdate('c'),
+            'github_auth_method' => $method,
+            'github_connected_login' => (string) ($probe['login'] ?? ''),
+            'github_connected_scopes' => implode(', ', (array) ($probe['scopes'] ?? array())),
+        ));
+
+        if (!$saved) {
+            return array(
+                'ok' => false,
+                'error' => 'Could not write LM/settings.json. Verify write permissions on the LM folder.',
+                'probe' => null,
+                'state' => null,
+                'warnings' => array(),
+            );
+        }
+
+        lm_github_purge_repo_cache();
+        lm_log('github', 'GitHub connected via ' . $method . ' as @' . ($probe['login'] ?? 'unknown'));
+
+        return array(
+            'ok' => true,
+            'error' => '',
+            'probe' => $probe,
+            'state' => lm_github_default_token_state(),
+            'warnings' => $warnings,
+        );
+    }
+}
+
+if (!function_exists('lm_github_disconnect')) {
+    /**
+     * Remove the stored shared GitHub connection and clear OAuth session state.
+     *
+     * @return bool
+     */
+    function lm_github_disconnect()
+    {
+        unset($_SESSION['lm_github_oauth'], $_SESSION['lm_github_device']);
+        $ok = lm_update_setting(array(
+            'github_token' => '',
+            'github_token_saved_at' => '',
+            'github_auth_method' => '',
+            'github_connected_login' => '',
+            'github_connected_scopes' => '',
+        ));
+        if ($ok) {
+            lm_github_purge_repo_cache();
+            lm_log('github', 'Shared GitHub connection removed by admin.');
+        }
+        return (bool) $ok;
+    }
+}
+
+if (!function_exists('lm_github_oauth_begin')) {
+    /**
+     * Start a hardened one-time GitHub OAuth authorization code + PKCE (S256)
+     * flow with `scope=repo` (covering both private and public repositories).
+     *
+     * @param string $returnTo
+     * @return array{ok:bool,error:string,authorize_url:string}
+     */
+    function lm_github_oauth_begin($returnTo = 'settings.php#github')
+    {
+        $cfg = lm_github_oauth_config();
+        if ($cfg['client_id'] === '') {
+            return array(
+                'ok' => false,
+                'error' => 'Enter your GitHub OAuth App Client ID first.',
+                'authorize_url' => '',
+            );
+        }
+        if ($cfg['client_secret'] === '') {
+            $reason = $cfg['secret_state'] === 'unreadable'
+                ? 'The stored Client Secret could not be decrypted because app_secret.key changed. Paste the Client Secret again, or connect via Device Flow.'
+                : 'Add your GitHub OAuth Client Secret for one-click redirect, or use Device Flow when connecting with a Client ID only.';
+            return array(
+                'ok' => false,
+                'error' => $reason,
+                'authorize_url' => '',
+            );
+        }
+
+        try {
+            $state = bin2hex(random_bytes(32));
+            $verifierBytes = random_bytes(32);
+        } catch (Exception $e) {
+            $state = hash('sha256', uniqid('gh_state_', true) . mt_rand());
+            $verifierBytes = hash('sha256', uniqid('gh_pkce_', true) . mt_rand(), true);
+        }
+
+        $verifier = rtrim(strtr(base64_encode($verifierBytes), '+/', '-_'), '=');
+        $challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
+        $safeReturn = lm_github_oauth_return_target($returnTo);
+
+        $_SESSION['lm_github_oauth'] = array(
+            'state' => $state,
+            'verifier' => $verifier,
+            'created_at' => time(),
+            'return_to' => $safeReturn,
+            'admin' => (string) ($_SESSION['admin_username'] ?? 'admin'),
+        );
+
+        $authorizeUrl = lm_github_web_base() . '/login/oauth/authorize?' . http_build_query(array(
+            'client_id' => $cfg['client_id'],
+            'redirect_uri' => $cfg['callback_url'],
+            'scope' => 'repo',
+            'state' => $state,
+            'code_challenge' => $challenge,
+            'code_challenge_method' => 'S256',
+            'allow_signup' => 'false',
+        ), '', '&', PHP_QUERY_RFC3986);
+
+        return array(
+            'ok' => true,
+            'error' => '',
+            'authorize_url' => $authorizeUrl,
+        );
+    }
+}
+
+if (!function_exists('lm_github_oauth_complete')) {
+    /**
+     * Validate the OAuth callback state + TTL + admin session, exchange the
+     * one-time code + PKCE verifier for an access token, and store it encrypted.
+     *
+     * @param array $query Typically $_GET
+     * @return array{ok:bool,cancelled:bool,error:string,return_to:string,login:string,warnings:array}
+     */
+    function lm_github_oauth_complete(array $query)
+    {
+        $session = isset($_SESSION['lm_github_oauth']) && is_array($_SESSION['lm_github_oauth'])
+            ? $_SESSION['lm_github_oauth']
+            : null;
+
+        // Single-use state: consume immediately before any network call.
+        unset($_SESSION['lm_github_oauth']);
+
+        $returnTo = $session && isset($session['return_to'])
+            ? lm_github_oauth_return_target($session['return_to'])
+            : 'settings.php#github';
+
+        if (!empty($query['error'])) {
+            $errCode = (string) $query['error'];
+            if ($errCode === 'access_denied') {
+                return array(
+                    'ok' => false,
+                    'cancelled' => true,
+                    'error' => 'GitHub authorization was cancelled. Existing connection settings were left untouched.',
+                    'return_to' => $returnTo,
+                    'login' => '',
+                    'warnings' => array(),
+                );
+            }
+            $desc = trim((string) ($query['error_description'] ?? $errCode));
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => 'GitHub refused the OAuth request: ' . $desc,
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        if ($session === null || empty($session['state'])) {
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => 'OAuth security state was missing or already used. Start the GitHub connection again from License Manager.',
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        $age = time() - (int) ($session['created_at'] ?? 0);
+        if ($age < 0 || $age > 600) {
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => 'The GitHub authorization link expired (10-minute limit). Click Connect with GitHub to try again.',
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        $currentAdmin = (string) ($_SESSION['admin_username'] ?? 'admin');
+        if (isset($session['admin']) && (string) $session['admin'] !== $currentAdmin) {
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => 'The admin session changed during GitHub authorization. Sign in and try again.',
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        $givenState = (string) ($query['state'] ?? '');
+        if ($givenState === '' || !hash_equals((string) $session['state'], $givenState)) {
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => 'OAuth state verification failed (possible CSRF or stale tab). Nothing was saved.',
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        $code = trim((string) ($query['code'] ?? ''));
+        if ($code === '') {
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => 'GitHub did not include an authorization code in the callback.',
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        $cfg = lm_github_oauth_config();
+        if ($cfg['client_id'] === '' || $cfg['client_secret'] === '') {
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => 'GitHub OAuth Client ID or Client Secret is missing in Settings.',
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        $exchangeParams = array(
+            'client_id' => $cfg['client_id'],
+            'client_secret' => $cfg['client_secret'],
+            'code' => $code,
+            'redirect_uri' => $cfg['callback_url'],
+        );
+        if (!empty($session['verifier'])) {
+            $exchangeParams['code_verifier'] = (string) $session['verifier'];
+        }
+
+        $exchange = lm_github_oauth_http_post(lm_github_web_base() . '/login/oauth/access_token', $exchangeParams);
+        if (!$exchange['ok'] || !is_array($exchange['data'])) {
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => $exchange['error'] !== '' ? $exchange['error'] : 'Could not exchange the GitHub authorization code.',
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        if (!empty($exchange['data']['error'])) {
+            $desc = (string) ($exchange['data']['error_description'] ?? $exchange['data']['error']);
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => 'GitHub rejected the code exchange: ' . $desc,
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        $accessToken = trim((string) ($exchange['data']['access_token'] ?? ''));
+        $stored = lm_github_store_connected_token($accessToken, 'oauth');
+        if (!$stored['ok']) {
+            return array(
+                'ok' => false,
+                'cancelled' => false,
+                'error' => $stored['error'],
+                'return_to' => $returnTo,
+                'login' => '',
+                'warnings' => array(),
+            );
+        }
+
+        return array(
+            'ok' => true,
+            'cancelled' => false,
+            'error' => '',
+            'return_to' => $returnTo,
+            'login' => (string) ($stored['probe']['login'] ?? ''),
+            'warnings' => $stored['warnings'],
+        );
+    }
+}
+
+if (!function_exists('lm_github_device_start')) {
+    /**
+     * Start a GitHub OAuth Device Flow (`scope=repo`). Only requires a Client ID
+     * (no Client Secret and no callback URL needed); keeps `device_code` inside
+     * the server-side admin session.
+     *
+     * @return array{ok:bool,error:string,user_code:string,verification_uri:string,expires_in:int,interval:int}
+     */
+    function lm_github_device_start()
+    {
+        $cfg = lm_github_oauth_config();
+        $activeClientId = (string) ($cfg['effective_client_id'] ?? '');
+        if ($activeClientId === '') {
+            return array(
+                'ok' => false,
+                'error' => 'GitHub OAuth Client ID is missing.',
+                'user_code' => '',
+                'verification_uri' => '',
+                'expires_in' => 0,
+                'interval' => 5,
+            );
+        }
+
+        $res = lm_github_oauth_http_post(lm_github_web_base() . '/login/device/code', array(
+            'client_id' => $activeClientId,
+            'scope' => 'repo',
+        ));
+
+        if (!$res['ok'] || !is_array($res['data']) || !empty($res['data']['error'])) {
+            $err = $res['error'] !== ''
+                ? $res['error']
+                : 'GitHub refused to start authorization. Try again in a moment.';
+            if (isset($res['data']['error']) && $res['data']['error'] === 'device_flow_disabled') {
+                $err = 'Device Flow is not ticked on your custom GitHub OAuth App. Tick "Enable Device Flow" on GitHub, clear the custom Client ID to use the built-in automated connector, or add your Client Secret.';
+            }
+            return array(
+                'ok' => false,
+                'error' => $err,
+                'user_code' => '',
+                'verification_uri' => '',
+                'expires_in' => 0,
+                'interval' => 5,
+            );
+        }
+
+        $deviceCode = trim((string) ($res['data']['device_code'] ?? ''));
+        $userCode = trim((string) ($res['data']['user_code'] ?? ''));
+        $verifyUri = trim((string) ($res['data']['verification_uri'] ?? (lm_github_web_base() . '/login/device')));
+        $expiresIn = max(60, (int) ($res['data']['expires_in'] ?? 900));
+        $interval = max(5, (int) ($res['data']['interval'] ?? 5));
+
+        if ($deviceCode === '' || $userCode === '') {
+            return array(
+                'ok' => false,
+                'error' => 'GitHub did not return a device verification code.',
+                'user_code' => '',
+                'verification_uri' => '',
+                'expires_in' => 0,
+                'interval' => 5,
+            );
+        }
+
+        $_SESSION['lm_github_device'] = array(
+            'client_id' => $activeClientId,
+            'device_code' => $deviceCode,
+            'user_code' => $userCode,
+            'verification_uri' => $verifyUri,
+            'expires_at' => time() + $expiresIn,
+            'interval' => $interval,
+            'next_poll_at' => time() + $interval,
+        );
+
+        return array(
+            'ok' => true,
+            'error' => '',
+            'user_code' => $userCode,
+            'verification_uri' => $verifyUri,
+            'expires_in' => $expiresIn,
+            'interval' => $interval,
+        );
+    }
+}
+
+if (!function_exists('lm_github_device_poll')) {
+    /**
+     * Poll GitHub for completion of the active Device Flow session and persist
+     * the resulting access token encrypted once authorized.
+     *
+     * @return array
+     */
+    function lm_github_device_poll()
+    {
+        $flow = isset($_SESSION['lm_github_device']) && is_array($_SESSION['lm_github_device'])
+            ? $_SESSION['lm_github_device']
+            : null;
+
+        if ($flow === null || empty($flow['device_code']) || empty($flow['client_id'])) {
+            return array(
+                'ok' => false,
+                'state' => 'none',
+                'error' => 'No GitHub device authorization is in progress. Click Connect with GitHub to start.',
+            );
+        }
+
+        $now = time();
+        if ($now >= (int) ($flow['expires_at'] ?? 0)) {
+            unset($_SESSION['lm_github_device']);
+            return array(
+                'ok' => false,
+                'state' => 'expired',
+                'error' => 'The verification code expired. Click Connect with GitHub for a fresh code.',
+            );
+        }
+
+        $interval = max(5, (int) ($flow['interval'] ?? 5));
+        if ($now < (int) ($flow['next_poll_at'] ?? 0)) {
+            return array(
+                'ok' => true,
+                'state' => 'pending',
+                'interval' => $interval,
+                'error' => '',
+            );
+        }
+
+        $_SESSION['lm_github_device']['next_poll_at'] = $now + $interval;
+
+        $res = lm_github_oauth_http_post(lm_github_web_base() . '/login/oauth/access_token', array(
+            'client_id' => (string) $flow['client_id'],
+            'device_code' => (string) $flow['device_code'],
+            'grant_type' => 'urn:ietf:params:oauth:grant-type:device_code',
+        ));
+
+        if (!is_array($res['data'])) {
+            return array(
+                'ok' => false,
+                'state' => 'error',
+                'error' => $res['error'] !== '' ? $res['error'] : 'Could not reach GitHub while checking authorization.',
+            );
+        }
+
+        $errCode = isset($res['data']['error']) ? (string) $res['data']['error'] : '';
+        if ($errCode === 'authorization_pending') {
+            return array(
+                'ok' => true,
+                'state' => 'pending',
+                'interval' => $interval,
+                'error' => '',
+            );
+        }
+
+        if ($errCode === 'slow_down') {
+            $newInterval = isset($res['data']['interval']) ? max($interval + 5, (int) $res['data']['interval']) : ($interval + 5);
+            $_SESSION['lm_github_device']['interval'] = $newInterval;
+            $_SESSION['lm_github_device']['next_poll_at'] = $now + $newInterval;
+            return array(
+                'ok' => true,
+                'state' => 'pending',
+                'interval' => $newInterval,
+                'error' => '',
+            );
+        }
+
+        if ($errCode !== '') {
+            unset($_SESSION['lm_github_device']);
+            $msg = $errCode === 'access_denied'
+                ? 'Authorization was cancelled on GitHub.'
+                : ($errCode === 'expired_token'
+                    ? 'The verification code expired. Click Connect with GitHub to try again.'
+                    : ((string) ($res['data']['error_description'] ?? $errCode)));
+            return array(
+                'ok' => false,
+                'state' => $errCode === 'access_denied' ? 'cancelled' : 'error',
+                'error' => $msg,
+            );
+        }
+
+        $accessToken = trim((string) ($res['data']['access_token'] ?? ''));
+        unset($_SESSION['lm_github_device']);
+
+        $stored = lm_github_store_connected_token($accessToken, 'device');
+        if (!$stored['ok']) {
+            return array(
+                'ok' => false,
+                'state' => 'error',
+                'error' => $stored['error'],
+            );
+        }
+
+        return array(
+            'ok' => true,
+            'state' => 'connected',
+            'error' => '',
+            'login' => (string) ($stored['probe']['login'] ?? ''),
+            'repositories' => $stored['probe']['repositories'],
+            'limit' => $stored['probe']['limit'],
+            'remaining' => $stored['probe']['remaining'],
+            'scopes' => $stored['probe']['scopes'],
+            'masked' => (string) ($stored['state']['masked'] ?? ''),
+            'saved_at' => (string) ($stored['state']['saved_at'] ?? ''),
+            'warnings' => $stored['warnings'],
+        );
     }
 }
 
@@ -793,6 +1674,10 @@ if (!function_exists('lm_github_request')) {
             'cached' => false,
         );
 
+        if (isset($GLOBALS['lm_github_api_transport']) && is_callable($GLOBALS['lm_github_api_transport'])) {
+            return call_user_func($GLOBALS['lm_github_api_transport'], $path, $token, $options, $out);
+        }
+
         if (!lm_github_available()) {
             $out['error'] = 'The PHP cURL extension is required for GitHub integration.';
             return $out;
@@ -1229,7 +2114,15 @@ if (!function_exists('lm_github_recent_commits')) {
     {
         $limit = max(1, min(100, (int) $limit));
         $path = '/repos/' . rawurlencode($owner) . '/' . rawurlencode($repo) . '/commits?sha=' . rawurlencode($branch) . '&per_page=' . $limit;
-        $res = lm_github_request($path, $token);
+        if (isset($options['path'])) {
+            $selectorPath = trim(str_replace('\\', '/', (string) $options['path']), '/');
+            if ($selectorPath !== '') {
+                $path .= '&path=' . rawurlencode($selectorPath);
+            }
+        }
+        $reqOptions = $options;
+        unset($reqOptions['path']);
+        $res = lm_github_request($path, $token, $reqOptions);
 
         if (!$res['ok'] || !is_array($res['data'])) {
             return array('ok' => false, 'error' => $res['error'], 'commits' => array());
@@ -1261,7 +2154,7 @@ if (!function_exists('lm_github_compare')) {
     {
         $path = '/repos/' . rawurlencode($owner) . '/' . rawurlencode($repo) . '/compare/'
             . rawurlencode($base) . '...' . rawurlencode($head);
-        $res = lm_github_request($path, $token);
+        $res = lm_github_request($path, $token, $options);
 
         if (!$res['ok'] || !is_array($res['data'])) {
             return array('ok' => false, 'error' => $res['error'], 'commits' => array(), 'files' => array(), 'ahead_by' => 0);
@@ -1636,6 +2529,387 @@ if (!function_exists('lm_github_filter_changelog_files')) {
             }
         }
         return $kept;
+    }
+}
+
+if (!function_exists('lm_github_selector_commit_paths')) {
+    /**
+     * Collapse a project's selectors into a compact, ancestor-deduplicated set
+     * of repository paths for `/commits?path=…` without blowing GitHub API rate
+     * limits.
+     *
+     * - Selectors already covered by an ancestor selector are dropped.
+     * - When `compare` already resolved `$matchedFiles`, only selectors with at
+     *   least one changed file need a commit lookup.
+     * - When a fine-grained picker selection still exceeds `$maxQueries` (e.g.
+     *   after unticking one file inside a large directory), deepest leaf paths
+     *   are rolled up to their parent directories until within budget, never
+     *   collapsing to the repository root `''`.
+     *
+     * @param array $selectors
+     * @param array $matchedFiles
+     * @param int   $maxQueries
+     * @return array
+     */
+    function lm_github_selector_commit_paths(array $selectors, array $matchedFiles = array(), $maxQueries = 5)
+    {
+        $maxQueries = max(1, (int) $maxQueries);
+        $clean = array();
+        foreach ($selectors as $selector) {
+            $path = trim(str_replace('\\', '/', (string) $selector), '/');
+            if ($path === '' || strpos($path, '..') !== false) {
+                continue;
+            }
+            $clean[$path] = true;
+        }
+        if (empty($clean)) {
+            return array();
+        }
+
+        $dedupe = function (array $list) {
+            usort($list, function ($a, $b) {
+                $lenDiff = strlen($a) - strlen($b);
+                return $lenDiff !== 0 ? $lenDiff : strcmp($a, $b);
+            });
+            $kept = array();
+            foreach ($list as $candidate) {
+                $covered = false;
+                foreach ($kept as $parent) {
+                    if ($candidate === $parent || strpos($candidate, $parent . '/') === 0) {
+                        $covered = true;
+                        break;
+                    }
+                }
+                if (!$covered) {
+                    $kept[] = $candidate;
+                }
+            }
+            return $kept;
+        };
+
+        $paths = $dedupe(array_keys($clean));
+
+        if (!empty($matchedFiles) && count($paths) > 1) {
+            $active = array();
+            foreach ($paths as $sel) {
+                foreach ($matchedFiles as $file) {
+                    $fname = isset($file['filename']) ? trim(str_replace('\\', '/', (string) $file['filename']), '/') : '';
+                    if ($fname !== '' && ($fname === $sel || strpos($fname, $sel . '/') === 0)) {
+                        $active[] = $sel;
+                        break;
+                    }
+                }
+            }
+            if (!empty($active)) {
+                $paths = $active;
+            }
+        }
+
+        while (count($paths) > $maxQueries) {
+            $maxDepth = 0;
+            foreach ($paths as $p) {
+                $depth = substr_count($p, '/');
+                if ($depth > $maxDepth) {
+                    $maxDepth = $depth;
+                }
+            }
+            if ($maxDepth <= 0) {
+                $paths = array_slice($paths, 0, $maxQueries);
+                break;
+            }
+            $rolled = array();
+            foreach ($paths as $p) {
+                if (substr_count($p, '/') === $maxDepth) {
+                    $slash = strrpos($p, '/');
+                    $parent = $slash !== false ? substr($p, 0, $slash) : $p;
+                    if ($parent !== '') {
+                        $rolled[$parent] = true;
+                        continue;
+                    }
+                }
+                $rolled[$p] = true;
+            }
+            $paths = $dedupe(array_keys($rolled));
+        }
+
+        sort($paths);
+        return $paths;
+    }
+}
+
+if (!function_exists('lm_github_filter_changelog_commits')) {
+    /**
+     * Scope a `compare` commit list to commits that touched `$selectors`.
+     *
+     * Intersects `$commits` (`last_sha..headSha`) by SHA with `$selectorCommits`
+     * returned for `$selectors`, keeping the order of `$commits`.
+     *
+     * Fallbacks:
+     * - Empty `$selectors`: returns `$commits` unchanged (whole-repository tier).
+     * - Empty intersection while `$matchedFiles` is non-empty (e.g. GitHub path
+     *   history simplification on merge/rename or transient path-query miss):
+     *   falls back to `$commits` so a release with matched files keeps commits.
+     * - Empty intersection and empty `$matchedFiles`: returns `array()` so
+     *   commits from sibling monorepo projects never appear in this changelog.
+     *
+     * @param array $commits
+     * @param array $selectors
+     * @param array $selectorCommits
+     * @param array $matchedFiles
+     * @return array
+     */
+    function lm_github_filter_changelog_commits(array $commits, array $selectors, array $selectorCommits, array $matchedFiles = array())
+    {
+        $hasSelector = false;
+        foreach ($selectors as $selector) {
+            if (trim(str_replace('\\', '/', (string) $selector), '/') !== '') {
+                $hasSelector = true;
+                break;
+            }
+        }
+        if (!$hasSelector) {
+            return $commits;
+        }
+        if (empty($commits)) {
+            return array();
+        }
+
+        $allowed = array();
+        foreach ($selectorCommits as $item) {
+            $sha = is_array($item) ? (string) ($item['sha'] ?? '') : (string) $item;
+            $sha = strtolower(trim($sha));
+            if ($sha !== '') {
+                $allowed[$sha] = true;
+            }
+        }
+
+        $kept = array();
+        $seen = array();
+        foreach ($commits as $commit) {
+            $sha = strtolower(trim((string) ($commit['sha'] ?? '')));
+            if ($sha !== '' && isset($allowed[$sha]) && !isset($seen[$sha])) {
+                $seen[$sha] = true;
+                $kept[] = $commit;
+            }
+        }
+
+        if (!empty($kept)) {
+            return $kept;
+        }
+
+        if (!empty($matchedFiles)) {
+            return $commits;
+        }
+
+        return array();
+    }
+}
+
+if (!function_exists('lm_github_commits_for_selectors')) {
+    /**
+     * Query `/repos/{owner}/{repo}/commits?sha={ref}&path={selector}` across a
+     * bounded set of collapsed selector paths and merge unique commits.
+     *
+     * @param string $owner
+     * @param string $repo
+     * @param string $ref
+     * @param array  $selectors
+     * @param string $token
+     * @param int    $limit
+     * @param array  $options
+     * @param array  $matchedFiles
+     * @return array{ok:bool,error:string,commits:array,all_commits:array,queries:int,paths:array}
+     */
+    function lm_github_commits_for_selectors($owner, $repo, $ref, array $selectors, $token = '', $limit = 30, array $options = array(), array $matchedFiles = array())
+    {
+        $maxQueries = isset($options['max_queries']) ? max(1, (int) $options['max_queries']) : 5;
+        $reqBase = $options;
+        unset($reqBase['max_queries'], $reqBase['path']);
+
+        $paths = lm_github_selector_commit_paths($selectors, $matchedFiles, $maxQueries);
+        if (empty($paths)) {
+            return array(
+                'ok' => true,
+                'error' => '',
+                'commits' => array(),
+                'all_commits' => array(),
+                'queries' => 0,
+                'paths' => array(),
+            );
+        }
+
+        $perPage = max(1, min(100, (int) $limit));
+        $bySha = array();
+        $order = 0;
+        $anyOk = false;
+        $lastError = '';
+        $queries = 0;
+
+        foreach ($paths as $selectorPath) {
+            $queries++;
+            $res = lm_github_recent_commits(
+                $owner,
+                $repo,
+                $ref,
+                $token,
+                $perPage,
+                array_merge($reqBase, array('path' => $selectorPath))
+            );
+
+            if (!$res['ok']) {
+                $lastError = (string) $res['error'];
+                if (stripos($lastError, 'rate limit') !== false || strpos($lastError, '(401)') !== false || strpos($lastError, '(403)') !== false) {
+                    break;
+                }
+                continue;
+            }
+
+            $anyOk = true;
+            foreach ($res['commits'] as $commit) {
+                $sha = isset($commit['sha']) ? strtolower(trim((string) $commit['sha'])) : '';
+                if ($sha === '') {
+                    continue;
+                }
+                if (!isset($bySha[$sha])) {
+                    $bySha[$sha] = array(
+                        'commit' => $commit,
+                        'ts' => isset($commit['date']) && $commit['date'] !== '' ? (int) @strtotime((string) $commit['date']) : 0,
+                        'idx' => $order++,
+                    );
+                }
+            }
+        }
+
+        if (!$anyOk) {
+            return array(
+                'ok' => false,
+                'error' => $lastError,
+                'commits' => array(),
+                'all_commits' => array(),
+                'queries' => $queries,
+                'paths' => $paths,
+            );
+        }
+
+        $entries = array_values($bySha);
+        if (count($paths) > 1 && count($entries) > 1) {
+            usort($entries, function ($a, $b) {
+                if ($a['ts'] !== $b['ts']) {
+                    return $b['ts'] - $a['ts'];
+                }
+                return $a['idx'] - $b['idx'];
+            });
+        }
+
+        $allCommits = array();
+        foreach ($entries as $entry) {
+            $allCommits[] = $entry['commit'];
+        }
+        $commits = ($limit > 0 && count($allCommits) > $limit)
+            ? array_slice($allCommits, 0, (int) $limit)
+            : $allCommits;
+
+        return array(
+            'ok' => true,
+            'error' => '',
+            'commits' => $commits,
+            'all_commits' => $allCommits,
+            'queries' => $queries,
+            'paths' => $paths,
+        );
+    }
+}
+
+if (!function_exists('lm_github_collect_changes')) {
+    /**
+     * Resolve changelog `$commits` and `$files` for preview and pull, filtering
+     * both to the tier's `$selectors` in a monorepo with clean fallbacks when
+     * `$selectors` is empty or when a selector commit query yields no match
+     * despite `$files` matching.
+     *
+     * @param string $owner
+     * @param string $repo
+     * @param string $lastSha
+     * @param string $headRef
+     * @param array  $selectors
+     * @param string $token
+     * @param array  $options
+     * @return array{commits:array,files:array,compared:bool}
+     */
+    function lm_github_collect_changes($owner, $repo, $lastSha, $headRef, array $selectors, $token = '', array $options = array())
+    {
+        $commits = array();
+        $files = array();
+        $compared = false;
+
+        if ($lastSha !== '' && $lastSha !== $headRef) {
+            $compare = lm_github_compare($owner, $repo, $lastSha, $headRef, $token, $options);
+            if ($compare['ok']) {
+                $compared = true;
+                $commits = $compare['commits'];
+                $files = $compare['files'];
+            }
+        }
+
+        // The changelog must describe this project's package, not the whole
+        // monorepo (see lm_github_filter_changelog_files).
+        if (!empty($selectors) && !empty($files)) {
+            $files = lm_github_filter_changelog_files($files, $selectors);
+        }
+
+        if ($compared) {
+            if (!empty($selectors) && !empty($commits)) {
+                $scoped = lm_github_commits_for_selectors(
+                    $owner,
+                    $repo,
+                    $headRef,
+                    $selectors,
+                    $token,
+                    100,
+                    $options,
+                    $files
+                );
+                $selectorCommits = isset($scoped['all_commits']) ? $scoped['all_commits'] : $scoped['commits'];
+                $commits = lm_github_filter_changelog_commits($commits, $selectors, $selectorCommits, $files);
+            }
+
+            if (empty($commits) && (empty($selectors) || !empty($files))) {
+                if (empty($selectors)) {
+                    $recent = lm_github_recent_commits($owner, $repo, $headRef, $token, 15, $options);
+                    if ($recent['ok']) {
+                        $commits = $recent['commits'];
+                    }
+                } else {
+                    $scopedRecent = lm_github_commits_for_selectors($owner, $repo, $headRef, $selectors, $token, 15, $options, $files);
+                    if ($scopedRecent['ok'] && !empty($scopedRecent['commits'])) {
+                        $commits = $scopedRecent['commits'];
+                    } else {
+                        $fallbackRecent = lm_github_recent_commits($owner, $repo, $headRef, $token, 15, $options);
+                        if ($fallbackRecent['ok']) {
+                            $commits = $fallbackRecent['commits'];
+                        }
+                    }
+                }
+            }
+        } else {
+            if (empty($selectors)) {
+                $recent = lm_github_recent_commits($owner, $repo, $headRef, $token, 15, $options);
+                if ($recent['ok']) {
+                    $commits = $recent['commits'];
+                }
+            } else {
+                $scoped = lm_github_commits_for_selectors($owner, $repo, $headRef, $selectors, $token, 15, $options);
+                if ($scoped['ok']) {
+                    $commits = $scoped['commits'];
+                }
+            }
+        }
+
+        return array(
+            'commits' => $commits,
+            'files' => $files,
+            'compared' => $compared,
+        );
     }
 }
 
@@ -2233,8 +3507,14 @@ if (!function_exists('lm_github_preview')) {
         // "Up to date" only when the commit AND the ticked folders match the
         // last pull — changing the selection republishes the package.
         $previewSelectors = $config['includes'];
-        if (isset($options['paths']) && is_array($options['paths'])) {
-            $previewSelectors = $options['paths'];
+        if (isset($options['paths'])) {
+            $previewSelectors = is_array($options['paths'])
+                ? $options['paths']
+                : preg_split('/[\r\n,]+/', (string) $options['paths']);
+        } elseif (array_key_exists('includes', $options) && $options['includes'] !== null) {
+            $previewSelectors = is_array($options['includes'])
+                ? $options['includes']
+                : array($options['includes']);
         }
         $previewClean = array();
         foreach ((array) $previewSelectors as $selector) {
@@ -2249,31 +3529,28 @@ if (!function_exists('lm_github_preview')) {
         $previewSignature = empty($previewClean) ? '' : json_encode($previewClean, JSON_UNESCAPED_SLASHES);
         $previewLast = lm_github_signature((string) ($tier['github_pulled_includes'] ?? ''));
 
+        $headSha = (string) ($head['commit']['sha'] ?? '');
+        $compareRef = $headSha !== '' ? $headSha : $branch;
+
         $preview['up_to_date'] = ($config['last_sha'] !== ''
-            && $config['last_sha'] === $head['commit']['sha']
+            && $config['last_sha'] === $headSha
             && $previewLast === $previewSignature);
         $preview['selection'] = $previewClean;
         $preview['selection_changed'] = ($config['last_sha'] !== ''
-            && $config['last_sha'] === $head['commit']['sha']
+            && $config['last_sha'] === $headSha
             && $previewLast !== $previewSignature);
 
-        $commits = array();
-        $files = array();
-
-        if ($config['last_sha'] !== '' && $config['last_sha'] !== $head['commit']['sha']) {
-            $compare = lm_github_compare($config['owner'], $config['repo'], $config['last_sha'], $branch, $config['token'], $cache);
-            if ($compare['ok']) {
-                $commits = $compare['commits'];
-                $files = $compare['files'];
-            }
-        }
-
-        if (empty($commits)) {
-            $recent = lm_github_recent_commits($config['owner'], $config['repo'], $branch, $config['token'], 15, $cache);
-            if ($recent['ok']) {
-                $commits = $recent['commits'];
-            }
-        }
+        $changes = lm_github_collect_changes(
+            $config['owner'],
+            $config['repo'],
+            $config['last_sha'],
+            $compareRef,
+            $previewClean,
+            $config['token'],
+            $cache
+        );
+        $commits = $changes['commits'];
+        $files = $changes['files'];
 
         $latestLocal = lm_latest_update_for_tier($pdo, (int) $tier['id'], false);
         $preview['previous_version'] = $latestLocal ? $latestLocal['version_number'] : '';
@@ -2488,28 +3765,17 @@ if (!function_exists('lm_github_pull')) {
             return $result;
         }
 
-        $commits = array();
-        $files = array();
-
-        if ($config['last_sha'] !== '') {
-            $compare = lm_github_compare($config['owner'], $config['repo'], $config['last_sha'], $headSha, $config['token']);
-            if ($compare['ok']) {
-                $commits = $compare['commits'];
-                $files = $compare['files'];
-            }
-        }
-        if (empty($commits)) {
-            $recent = lm_github_recent_commits($config['owner'], $config['repo'], $ref, $config['token'], 15);
-            if ($recent['ok']) {
-                $commits = $recent['commits'];
-            }
-        }
-
-        // The changelog must describe this project's package, not the whole
-        // monorepo (see lm_github_filter_changelog_files).
-        if (!empty($selectors) && !empty($files)) {
-            $files = lm_github_filter_changelog_files($files, $selectors);
-        }
+        $compareRef = $headSha !== '' ? $headSha : $ref;
+        $changes = lm_github_collect_changes(
+            $config['owner'],
+            $config['repo'],
+            $config['last_sha'],
+            $compareRef,
+            $selectors,
+            $config['token']
+        );
+        $commits = $changes['commits'];
+        $files = $changes['files'];
 
         $latestLocal = lm_latest_update_for_tier($pdo, (int) $tier['id'], false);
         $result['previous_version'] = $latestLocal ? $latestLocal['version_number'] : '';
