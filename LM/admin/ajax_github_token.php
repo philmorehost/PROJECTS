@@ -55,11 +55,11 @@ if ($action === 'save_oauth') {
     }
 
     $cfg = $res['config'];
-    $modeNote = 'Enter a GitHub OAuth Client ID to enable Connect with GitHub.';
+    $modeNote = 'Using the built-in automated GitHub connector. Click Connect with GitHub to authorize.';
     if ($cfg['mode'] === 'redirect') {
-        $modeNote = 'OAuth App saved (Client Secret encrypted). Click Connect with GitHub to authorize in one click.';
-    } elseif ($cfg['mode'] === 'device') {
-        $modeNote = 'Client ID saved. Click Connect with GitHub to authorize via GitHub Device Flow (or add a Client Secret for direct redirect).';
+        $modeNote = 'Custom OAuth App saved (Client Secret encrypted). Click Connect with GitHub to authorize in one click.';
+    } elseif (!empty($cfg['has_custom_client_id'])) {
+        $modeNote = 'Custom Client ID saved. Click Connect with GitHub to authorize (or add a Client Secret for direct redirect).';
     }
 
     lm_json(array(
@@ -67,6 +67,7 @@ if ($action === 'save_oauth') {
         'message' => $modeNote,
         'mode' => $cfg['mode'],
         'client_id' => $cfg['client_id'],
+        'using_builtin_client' => $cfg['using_builtin_client'],
         'has_client_id' => $cfg['has_client_id'],
         'has_secret' => $cfg['has_secret'],
         'secret_state' => $cfg['secret_state'],

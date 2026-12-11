@@ -108,6 +108,43 @@ check(
 );
 
 /* --------------------------------------------------------------------------
+ * 1b. Zero-setup automated connection out of the box (no manual Client ID)
+ * -------------------------------------------------------------------------- */
+$zeroCfg = lm_github_oauth_config();
+check(
+    'fresh install uses built-in automated Device Flow connector with zero manual setup',
+    $zeroCfg['mode'] === 'device'
+        && $zeroCfg['using_builtin_client'] === true
+        && $zeroCfg['effective_client_id'] === LM_GITHUB_DEFAULT_CLIENT_ID
+        && $zeroCfg['client_id'] === ''
+);
+
+$zeroCapturedClientId = '';
+$GLOBALS['lm_github_oauth_transport'] = function ($url, array $params) use (&$zeroCapturedClientId) {
+    $zeroCapturedClientId = (string) ($params['client_id'] ?? '');
+    return array(
+        'ok' => true,
+        'status' => 200,
+        'data' => array(
+            'device_code' => 'zero_cfg_device_code',
+            'user_code' => 'AUTO-1234',
+            'verification_uri' => 'https://github.com/login/device',
+            'expires_in' => 900,
+            'interval' => 5,
+        ),
+        'error' => '',
+    );
+};
+$zeroStart = lm_github_device_start();
+check(
+    'lm_github_device_start works immediately out of the box without manual OAuth setup',
+    $zeroStart['ok'] === true
+        && $zeroStart['user_code'] === 'AUTO-1234'
+        && $zeroCapturedClientId === LM_GITHUB_DEFAULT_CLIENT_ID
+);
+unset($_SESSION['lm_github_device'], $GLOBALS['lm_github_oauth_transport']);
+
+/* --------------------------------------------------------------------------
  * 2. Encrypted OAuth App credentials
  * -------------------------------------------------------------------------- */
 $badClient = lm_github_oauth_save_credentials('not a valid client id!', null, false);

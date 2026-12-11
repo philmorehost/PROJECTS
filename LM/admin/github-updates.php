@@ -215,12 +215,40 @@ lm_app_start('GitHub pull', array(
                     </div>
                 </div>
                 <div class="field">
-                    <label for="githubToken">Personal access token</label>
-                    <input class="input mono" type="password" id="githubToken" name="github_token" autocomplete="new-password" placeholder="ghp_… or github_pat_…">
-                    <div class="hint" style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;">
-                        <span>Leave blank to keep this project on the <a href="settings.php#github" style="color:#4f46e5;font-weight:700;">shared token from Settings</a>.</span>
-                        <button class="btn btn-ghost btn-sm" type="button" id="clearTokenBtn">Remove project token</button>
-                    </div>
+                    <label>GitHub authentication</label>
+                    <?php if ($ghTokenState['state'] === 'ok'): ?>
+                        <div style="border:1px solid #bbf7d0;background:#f0fdf4;border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                            <span class="tiny" style="color:#166534;font-weight:600">
+                                ✓ Connected<?= $ghOAuthCfg['connected_login'] !== '' ? ' as @' . lm_e($ghOAuthCfg['connected_login']) : '' ?> (private &amp; public + cron)
+                            </span>
+                            <a href="settings.php#github" class="tiny" style="color:#4f46e5;font-weight:700">Manage</a>
+                        </div>
+                    <?php else: ?>
+                        <div style="border:1px solid #e2e8f0;background:#f8fafc;border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                            <span class="tiny muted">No manual token needed — connect once for all repos.</span>
+                            <?php if ($ghOAuthCfg['mode'] === 'redirect'): ?>
+                                <button class="btn btn-primary btn-sm" type="button" data-gh-redirect-connect>
+                                    <?= lm_icon('github') ?> Connect with GitHub
+                                </button>
+                            <?php else: ?>
+                                <button class="btn btn-primary btn-sm" type="button" data-gh-quick-connect>
+                                    <?= lm_icon('github') ?> Connect with GitHub
+                                </button>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
+                    <details style="margin-top:8px">
+                        <summary class="tiny muted" style="cursor:pointer;user-select:none;font-weight:600">
+                            Override token for this project only (optional)
+                        </summary>
+                        <div style="padding-top:8px">
+                            <input class="input mono" type="password" id="githubToken" name="github_token" autocomplete="new-password" placeholder="Leave blank to use shared GitHub connection">
+                            <div class="hint" style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap;">
+                                <span>Leave blank to use your <a href="settings.php#github" style="color:#4f46e5;font-weight:700;">connected GitHub account</a>.</span>
+                                <button class="btn btn-ghost btn-sm" type="button" id="clearTokenBtn">Remove project token</button>
+                            </div>
+                        </div>
+                    </details>
                 </div>
                 <div class="grid-2">
                     <div class="field">
@@ -1905,41 +1933,78 @@ lm_app_start('GitHub pull', array(
     selectProject(el('tierSelect').value);
     loadRepos(false);
 
-    const quickDeviceBtn = el('ghQuickDeviceBtn');
-    if (quickDeviceBtn) {
-        let quickDeviceTimer = null;
-        const pollQuickDevice = function (sec) {
-            clearTimeout(quickDeviceTimer);
-            quickDeviceTimer = setTimeout(async function () {
-                const poll = await post('ajax_github_token.php', { action: 'device_poll' });
-                if (poll && poll.status === 'success' && poll.state === 'connected') {
-                    toast(poll.message || 'GitHub connected!', 'ok');
-                    window.location.reload();
-                    return;
-                }
-                if (poll && poll.status === 'success' && poll.state === 'pending') {
-                    pollQuickDevice(poll.interval || sec);
-                    return;
-                }
-                el('ghQuickDeviceBox').hidden = true;
-                toast((poll && poll.message) ? poll.message : 'Device authorization ended.', 'err');
-            }, Math.max(5, Number(sec || 5)) * 1000);
-        };
+    let quickDeviceTimer = null;
+    let quickAuthPopup = null;
 
-        quickDeviceBtn.addEventListener('click', async function () {
-            quickDeviceBtn.disabled = true;
-            const start = await post('ajax_github_token.php', { action: 'device_start' });
-            quickDeviceBtn.disabled = false;
-            if (!start || start.status !== 'success') {
-                toast((start && start.message) ? start.message : 'Could not start GitHub Device Flow.', 'err');
+    function pollQuickDevice(sec) {
+        clearTimeout(quickDeviceTimer);
+        quickDeviceTimer = setTimeout(async function () {
+            const poll = await post('ajax_github_token.php', { action: 'device_poll' });
+            if (poll && poll.status === 'success' && poll.state === 'connected') {
+                if (quickAuthPopup && !quickAuthPopup.closed) {
+                    try { quickAuthPopup.close(); } catch (e) {}
+                }
+                quickAuthPopup = null;
+                toast(poll.message || 'GitHub connected!', 'ok');
+                window.location.reload();
                 return;
             }
-            el('ghQuickDeviceCode').textContent = start.user_code;
-            el('ghQuickDeviceLink').href = start.verification_uri || 'https://github.com/login/device';
-            el('ghQuickDeviceBox').hidden = false;
-            pollQuickDevice(start.interval || 5);
+            if (poll && poll.status === 'success' && poll.state === 'pending') {
+                pollQuickDevice(poll.interval || sec);
+                return;
+            }
+            el('ghQuickDeviceBox').hidden = true;
+            toast((poll && poll.message) ? poll.message : 'GitHub authorization ended.', 'err');
+        }, Math.max(5, Number(sec || 5)) * 1000);
+    }
+
+    async function startQuickDeviceFlow(triggerBtn) {
+        try {
+            quickAuthPopup = window.open('about:blank', 'lm_github_auth', 'width=620,height=720,menubar=no,toolbar=no');
+        } catch (e) {
+            quickAuthPopup = null;
+        }
+        if (triggerBtn) triggerBtn.disabled = true;
+        const start = await post('ajax_github_token.php', { action: 'device_start' });
+        if (triggerBtn) triggerBtn.disabled = false;
+        if (!start || start.status !== 'success') {
+            if (quickAuthPopup && !quickAuthPopup.closed) {
+                try { quickAuthPopup.close(); } catch (e) {}
+            }
+            quickAuthPopup = null;
+            toast((start && start.message) ? start.message : 'Could not start GitHub authorization.', 'err');
+            return;
+        }
+        const verifyUrl = start.verification_uri || 'https://github.com/login/device';
+        el('ghQuickDeviceCode').textContent = start.user_code;
+        el('ghQuickDeviceLink').href = verifyUrl;
+        el('ghQuickDeviceBox').hidden = false;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(start.user_code).catch(function () {});
+        }
+        if (quickAuthPopup && !quickAuthPopup.closed) {
+            try { quickAuthPopup.location.href = verifyUrl; quickAuthPopup.focus(); } catch (e) {}
+        }
+        pollQuickDevice(start.interval || 5);
+    }
+
+    const quickDeviceBtn = el('ghQuickDeviceBtn');
+    if (quickDeviceBtn) {
+        quickDeviceBtn.addEventListener('click', function () {
+            startQuickDeviceFlow(quickDeviceBtn);
         });
     }
+    document.querySelectorAll('[data-gh-quick-connect]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            startQuickDeviceFlow(btn);
+        });
+    });
+    document.querySelectorAll('[data-gh-redirect-connect]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const topForm = document.querySelector('#ghSharedConnCard form[action="github-oauth.php"]');
+            if (topForm) topForm.submit();
+        });
+    });
 </script>
 
 <?php endif; ?>

@@ -375,9 +375,20 @@ if (!function_exists('lm_github_oauth_return_target')) {
     }
 }
 
+if (!defined('LM_GITHUB_DEFAULT_CLIENT_ID')) {
+    // Public GitHub OAuth Device Flow Client ID used out-of-the-box when no
+    // custom OAuth App is configured in Settings, enabling zero-setup automated
+    // authorization on any self-hosted domain without callback registration.
+    define('LM_GITHUB_DEFAULT_CLIENT_ID', '178c6fc778ccc68e1d6a');
+}
+
 if (!function_exists('lm_github_oauth_config')) {
     /**
      * Read and decrypt the GitHub OAuth App settings and active connection metadata.
+     *
+     * Falls back automatically to `LM_GITHUB_DEFAULT_CLIENT_ID` in Device Flow
+     * mode when no custom OAuth App is configured, so admins can connect with
+     * one click immediately after installation.
      *
      * @return array
      */
@@ -407,12 +418,8 @@ if (!function_exists('lm_github_oauth_config')) {
             }
         }
 
-        $mode = 'unconfigured';
-        if ($clientId !== '' && $secret !== '') {
-            $mode = 'redirect';
-        } elseif ($clientId !== '') {
-            $mode = 'device';
-        }
+        $effectiveClientId = $clientId !== '' ? $clientId : LM_GITHUB_DEFAULT_CLIENT_ID;
+        $mode = ($clientId !== '' && $secret !== '') ? 'redirect' : 'device';
 
         $callbackUrl = function_exists('lm_site_url')
             ? lm_site_url('admin/github-oauth.php')
@@ -420,8 +427,11 @@ if (!function_exists('lm_github_oauth_config')) {
 
         return array(
             'client_id' => $clientId,
+            'effective_client_id' => $effectiveClientId,
+            'using_builtin_client' => ($clientId === ''),
             'client_secret' => $secret,
-            'has_client_id' => $clientId !== '',
+            'has_client_id' => $effectiveClientId !== '',
+            'has_custom_client_id' => $clientId !== '',
             'has_secret' => $secret !== '',
             'secret_state' => $secretState,
             'mode' => $mode,
@@ -977,10 +987,11 @@ if (!function_exists('lm_github_device_start')) {
     function lm_github_device_start()
     {
         $cfg = lm_github_oauth_config();
-        if ($cfg['client_id'] === '') {
+        $activeClientId = (string) ($cfg['effective_client_id'] ?? '');
+        if ($activeClientId === '') {
             return array(
                 'ok' => false,
-                'error' => 'Enter your GitHub OAuth App Client ID first.',
+                'error' => 'GitHub OAuth Client ID is missing.',
                 'user_code' => '',
                 'verification_uri' => '',
                 'expires_in' => 0,
@@ -989,16 +1000,16 @@ if (!function_exists('lm_github_device_start')) {
         }
 
         $res = lm_github_oauth_http_post(lm_github_web_base() . '/login/device/code', array(
-            'client_id' => $cfg['client_id'],
+            'client_id' => $activeClientId,
             'scope' => 'repo',
         ));
 
         if (!$res['ok'] || !is_array($res['data']) || !empty($res['data']['error'])) {
             $err = $res['error'] !== ''
                 ? $res['error']
-                : 'GitHub refused to start Device Flow. Enable "Device Flow" in your GitHub OAuth App settings, or add a Client Secret to use standard redirect OAuth.';
+                : 'GitHub refused to start authorization. Try again in a moment.';
             if (isset($res['data']['error']) && $res['data']['error'] === 'device_flow_disabled') {
-                $err = 'Device Flow is not ticked on this GitHub OAuth App yet. Open your OAuth App on GitHub and tick "Enable Device Flow", or paste your Client Secret above to use one-click Redirect OAuth.';
+                $err = 'Device Flow is not ticked on your custom GitHub OAuth App. Tick "Enable Device Flow" on GitHub, clear the custom Client ID to use the built-in automated connector, or add your Client Secret.';
             }
             return array(
                 'ok' => false,
@@ -1028,7 +1039,7 @@ if (!function_exists('lm_github_device_start')) {
         }
 
         $_SESSION['lm_github_device'] = array(
-            'client_id' => $cfg['client_id'],
+            'client_id' => $activeClientId,
             'device_code' => $deviceCode,
             'user_code' => $userCode,
             'verification_uri' => $verifyUri,

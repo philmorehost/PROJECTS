@@ -251,99 +251,107 @@ lm_app_start('Settings', array(
             <?= lm_csrf_field() ?>
             <input type="hidden" name="return_to" value="settings.php#github">
 
-            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px">
-                <div>
-                    <strong style="font-size:14px;display:block">One-Time GitHub OAuth App</strong>
-                    <span class="lm-help">Create an OAuth App once on
-                        <a href="https://github.com/settings/applications/new" target="_blank" rel="noopener" style="font-weight:600;text-decoration:underline">GitHub → Developer settings → OAuth Apps</a>,
-                        then click <strong>Connect with GitHub</strong> to authorize <code>repo</code> access (private + public) with PKCE &amp; encrypted storage.</span>
-                </div>
-            </div>
-
-            <div class="lm-field" style="margin-bottom:14px">
-                <span class="lm-label">Authorization callback URL <small style="font-weight:400;opacity:.75">(paste into your GitHub OAuth App)</small></span>
-                <div class="lm-keyrow">
-                    <code class="lm-key" id="ghCallbackUrl"><?= lm_e($ghOAuthCfg['callback_url']) ?></code>
-                    <?= lm_app_copy($ghOAuthCfg['callback_url'], 'Copy') ?>
-                </div>
-            </div>
-
-            <div class="lm-formgrid" style="margin-bottom:14px">
-                <div class="lm-field" style="margin-bottom:0">
-                    <label for="ghClientId">OAuth Client ID</label>
-                    <input class="lm-input lm-mono" type="text" id="ghClientId" name="client_id"
-                           value="<?= lm_e($ghOAuthCfg['client_id']) ?>"
-                           placeholder="Ov23li… or Iv1.…" autocomplete="off" spellcheck="false">
-                    <p class="lm-help">Required once. Works with both Redirect OAuth and Device Flow.</p>
-                </div>
-                <div class="lm-field" style="margin-bottom:0">
-                    <label for="ghClientSecret">OAuth Client Secret</label>
-                    <input class="lm-input lm-mono" type="password" id="ghClientSecret" name="client_secret"
-                           value=""
-                           placeholder="<?= $ghOAuthCfg['has_secret'] ? 'Encrypted secret stored — leave blank to keep' : 'Paste for 1-click redirect (or leave blank for Device Flow)' ?>"
-                           autocomplete="new-password">
-                    <p class="lm-help" id="ghSecretHelp">
-                        <?php if ($ghOAuthCfg['secret_state'] === 'ok'): ?>
-                            Encrypted with <code>app_secret.key</code>. Leave blank to keep it.
-                        <?php elseif ($ghOAuthCfg['secret_state'] === 'unreadable'): ?>
-                            Stored secret could not be decrypted — paste it again or use Device Flow.
-                        <?php else: ?>
-                            Stored encrypted. Optional if <em>Enable Device Flow</em> is ticked on your GitHub OAuth App.
-                        <?php endif; ?>
-                    </p>
-                </div>
-            </div>
-
-            <div class="lm-btnrow" style="margin:0">
-                <button type="submit" class="lm-btn lm-btn--glow" id="ghConnectBtn">
-                    <?= lm_icon('github') ?>
-                    <span id="ghConnectBtnLabel"><?= $ghTokenState['state'] === 'ok' ? 'Reconnect with GitHub' : 'Connect with GitHub' ?></span>
-                </button>
-                <button type="button" class="lm-btn lm-btn--ghost" id="ghSaveOAuthBtn">
-                    <?= lm_icon('check') ?> Save OAuth App
-                </button>
-            </div>
-        </form>
-
-        <div id="ghDeviceBox" hidden
-             style="border:1px solid rgba(59,130,246,.35);background:rgba(59,130,246,.06);border-radius:14px;padding:18px;margin-bottom:14px">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-                <div>
-                    <strong style="font-size:14px;display:block">Authorize on GitHub (Device Flow)</strong>
-                    <span class="lm-help">Copy this one-time code, open GitHub, and approve access. This page connects automatically as soon as you approve.</span>
-                </div>
-                <span class="lm-badge lm-badge--info" id="ghDeviceStatusBadge">Waiting for approval…</span>
-            </div>
-            <div class="lm-keyrow" style="margin:12px 0">
-                <code class="lm-key" id="ghDeviceUserCode" style="font-size:20px;font-weight:800;letter-spacing:2px">—</code>
-                <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghCopyDeviceCodeBtn">Copy code</button>
-                <a class="lm-btn lm-btn--glow lm-btn--sm" id="ghDeviceOpenLink" href="https://github.com/login/device" target="_blank" rel="noopener">
-                    <?= lm_icon('external') ?> Open GitHub &amp; authorize
-                </a>
-                <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghDeviceCancelBtn">Cancel</button>
-            </div>
-        </div>
-
-        <details id="ghPatDetails" style="margin-top:8px">
-            <summary style="cursor:pointer;font-weight:600;font-size:13px;user-select:none">
-                Use a Personal Access Token manually instead (fallback)
-            </summary>
-            <div style="padding-top:14px">
-                <div class="lm-field" style="margin-bottom:10px">
-                    <label for="ghManualToken">GitHub Personal Access Token</label>
-                    <input class="lm-input lm-mono" type="password" id="ghManualToken"
-                           placeholder="ghp_… (classic with repo scope) or github_pat_… (fine-grained Contents: Read)"
-                           autocomplete="new-password" spellcheck="false">
-                    <p class="lm-help">Encrypted at rest via <code>storage/app_secret.key</code> and shared by every project without a per-project token.</p>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap">
+                <div style="max-width:620px">
+                    <strong style="font-size:14.5px;display:block">One-Click Automated GitHub Authorization</strong>
+                    <span class="lm-help">Click <strong><?= $ghTokenState['state'] === 'ok' ? 'Reconnect with GitHub' : 'Connect with GitHub' ?></strong>
+                        and approve in the GitHub window. No manual token creation or OAuth App setup required — one encrypted connection covers
+                        <strong>private &amp; public</strong> repositories and unattended <code>cron.php</code> automated pulls.</span>
                 </div>
                 <div class="lm-btnrow" style="margin:0">
-                    <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghPatSaveBtn"><?= lm_icon('check') ?> Save token</button>
-                    <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghPatTestBtn">Test token</button>
-                    <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghPatRevealBtn"
-                        <?= in_array($ghOAuthCfg['auth_method'], array('oauth', 'device'), true) ? 'hidden' : '' ?>>Reveal saved token</button>
+                    <button type="submit" class="lm-btn lm-btn--glow" id="ghConnectBtn">
+                        <?= lm_icon('github') ?>
+                        <span id="ghConnectBtnLabel"><?= $ghTokenState['state'] === 'ok' ? 'Reconnect with GitHub' : 'Connect with GitHub' ?></span>
+                    </button>
                 </div>
             </div>
-        </details>
+
+            <div id="ghDeviceBox" hidden
+                 style="border:1px solid rgba(59,130,246,.35);background:rgba(59,130,246,.06);border-radius:12px;padding:16px;margin-top:16px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+                    <div>
+                        <strong style="font-size:14px;display:block">Approve in GitHub</strong>
+                        <span class="lm-help">Your one-time code was copied automatically. Paste or confirm this code in the GitHub window — this page connects automatically the moment you click Authorize.</span>
+                    </div>
+                    <span class="lm-badge lm-badge--info" id="ghDeviceStatusBadge">Waiting for GitHub…</span>
+                </div>
+                <div class="lm-keyrow" style="margin:12px 0 0">
+                    <code class="lm-key" id="ghDeviceUserCode" style="font-size:20px;font-weight:800;letter-spacing:2px">—</code>
+                    <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghCopyDeviceCodeBtn">Copy code</button>
+                    <a class="lm-btn lm-btn--glow lm-btn--sm" id="ghDeviceOpenLink" href="https://github.com/login/device" target="_blank" rel="noopener">
+                        <?= lm_icon('external') ?> Open GitHub window
+                    </a>
+                    <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghDeviceCancelBtn">Cancel</button>
+                </div>
+            </div>
+
+            <details id="ghAdvancedDetails" style="margin-top:16px;padding-top:12px;border-top:1px solid var(--lm-line,rgba(148,163,184,.18))">
+                <summary style="cursor:pointer;font-weight:600;font-size:13px;user-select:none">
+                    Advanced options — custom GitHub OAuth App or manual Personal Access Token (optional)
+                </summary>
+                <div style="padding-top:14px">
+                    <p class="lm-help" style="margin:0 0 12px">
+                        Leave blank to use the built-in automated GitHub connector. Only fill these in if your organization requires a self-registered OAuth App on
+                        <a href="https://github.com/settings/applications/new" target="_blank" rel="noopener" style="font-weight:600;text-decoration:underline">GitHub → Developer settings</a>
+                        or a manual Personal Access Token.
+                    </p>
+
+                    <div class="lm-field" style="margin-bottom:14px">
+                        <span class="lm-label">Authorization callback URL <small style="font-weight:400;opacity:.75">(only for custom Redirect OAuth Apps)</small></span>
+                        <div class="lm-keyrow">
+                            <code class="lm-key" id="ghCallbackUrl"><?= lm_e($ghOAuthCfg['callback_url']) ?></code>
+                            <?= lm_app_copy($ghOAuthCfg['callback_url'], 'Copy') ?>
+                        </div>
+                    </div>
+
+                    <div class="lm-formgrid" style="margin-bottom:14px">
+                        <div class="lm-field" style="margin-bottom:0">
+                            <label for="ghClientId">Custom OAuth Client ID <small style="font-weight:400;opacity:.75">(optional)</small></label>
+                            <input class="lm-input lm-mono" type="text" id="ghClientId" name="client_id"
+                                   value="<?= lm_e($ghOAuthCfg['client_id']) ?>"
+                                   placeholder="Leave blank for built-in automated connector" autocomplete="off" spellcheck="false">
+                        </div>
+                        <div class="lm-field" style="margin-bottom:0">
+                            <label for="ghClientSecret">Custom OAuth Client Secret <small style="font-weight:400;opacity:.75">(optional)</small></label>
+                            <input class="lm-input lm-mono" type="password" id="ghClientSecret" name="client_secret"
+                                   value=""
+                                   placeholder="<?= $ghOAuthCfg['has_secret'] ? 'Encrypted secret stored — leave blank to keep' : 'Optional — enables direct 1-click redirect' ?>"
+                                   autocomplete="new-password">
+                            <p class="lm-help" id="ghSecretHelp">
+                                <?php if ($ghOAuthCfg['secret_state'] === 'ok'): ?>
+                                    Encrypted with <code>app_secret.key</code>. Leave blank to keep it.
+                                <?php elseif ($ghOAuthCfg['secret_state'] === 'unreadable'): ?>
+                                    Stored secret could not be decrypted — paste it again or leave blank for Device Flow.
+                                <?php else: ?>
+                                    Encrypted at rest when provided.
+                                <?php endif; ?>
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="lm-btnrow" style="margin:0 0 18px">
+                        <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghSaveOAuthBtn">
+                            <?= lm_icon('check') ?> Save custom OAuth App
+                        </button>
+                    </div>
+
+                    <div style="padding-top:14px;border-top:1px dashed var(--lm-line,rgba(148,163,184,.22))">
+                        <div class="lm-field" style="margin-bottom:10px">
+                            <label for="ghManualToken">Manual GitHub Personal Access Token <small style="font-weight:400;opacity:.75">(fallback)</small></label>
+                            <input class="lm-input lm-mono" type="password" id="ghManualToken"
+                                   placeholder="ghp_… (classic with repo scope) or github_pat_… (fine-grained Contents: Read)"
+                                   autocomplete="new-password" spellcheck="false">
+                        </div>
+                        <div class="lm-btnrow" style="margin:0">
+                            <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghPatSaveBtn"><?= lm_icon('check') ?> Save token</button>
+                            <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghPatTestBtn">Test token</button>
+                            <button type="button" class="lm-btn lm-btn--ghost lm-btn--sm" id="ghPatRevealBtn"
+                                <?= in_array($ghOAuthCfg['auth_method'], array('oauth', 'device'), true) ? 'hidden' : '' ?>>Reveal saved token</button>
+                        </div>
+                    </div>
+                </div>
+            </details>
+        </form>
     </div>
 </section>
 
@@ -668,7 +676,8 @@ lm_app_start('Settings', array(
                     <label for="github_api_base">GitHub API base</label>
                     <input class="lm-input lm-mono" type="url" id="github_api_base" name="github_api_base"
                            value="<?= lm_e((string) ($settings['github_api_base'] ?? 'https://api.github.com')) ?>">
-                    <p class="lm-help">Only change this for GitHub Enterprise.</p>
+                    <p class="lm-help">Only change this for GitHub Enterprise. Account authorization is in
+                        <a href="#github" style="font-weight:600;text-decoration:underline">GitHub connection ↑</a>.</p>
                 </div>
             </div>
 
@@ -707,9 +716,10 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!oauthForm) return;
 
     var pollTimer = null;
+    var authPopup = null;
     var methodLabels = {
         oauth: 'GitHub OAuth (One-Click)',
-        device: 'GitHub OAuth (Device Flow)',
+        device: 'GitHub OAuth (Automated)',
         pat: 'Personal Access Token'
     };
 
@@ -787,6 +797,10 @@ document.addEventListener('DOMContentLoaded', function () {
             if (!res) return;
             if (res.status === 'success' && res.state === 'connected') {
                 stopDevicePolling();
+                if (authPopup && !authPopup.closed) {
+                    try { authPopup.close(); } catch (e) {}
+                }
+                authPopup = null;
                 byId('ghDeviceBox').hidden = true;
                 markConnected(res);
                 var msg = res.message || 'Connected to GitHub.';
@@ -814,23 +828,25 @@ document.addEventListener('DOMContentLoaded', function () {
         var typedSecret = (byId('ghClientSecret').value || '').trim();
         var hasStoredSecret = oauthForm.getAttribute('data-has-secret') === '1';
 
-        if (!clientId) {
-            ev.preventDefault();
-            showFeedback('Paste your GitHub OAuth App Client ID first (or use a Personal Access Token below).', 'err');
-            byId('ghClientId').focus();
-            return;
-        }
-
-        // Redirect OAuth when a Client Secret is stored or just entered: let POST navigate cleanly.
-        if (hasStoredSecret || typedSecret !== '') {
+        // Custom Redirect OAuth App (Client ID + Secret configured): navigate directly.
+        if (clientId !== '' && (hasStoredSecret || typedSecret !== '')) {
             stopDevicePolling();
             return;
         }
 
-        // Client ID only: run GitHub Device Flow without needing a Client Secret or callback redirect.
+        // Default zero-setup automated connection (built-in or custom Client ID):
+        // open GitHub approval popup synchronously so browsers do not block it,
+        // auto-copy the one-time code, and poll until authorized.
         ev.preventDefault();
         stopDevicePolling();
         showFeedback('', 'ok');
+
+        try {
+            authPopup = window.open('about:blank', 'lm_github_auth', 'width=620,height=720,menubar=no,toolbar=no');
+        } catch (e) {
+            authPopup = null;
+        }
+
         var connectBtn = byId('ghConnectBtn');
         connectBtn.disabled = true;
         var res = await window.lmPost('ajax_github_token.php', {
@@ -840,13 +856,25 @@ document.addEventListener('DOMContentLoaded', function () {
         connectBtn.disabled = false;
 
         if (!res || res.status !== 'success') {
-            showFeedback((res && res.message) ? res.message : 'Could not start GitHub Device Flow.', 'err');
+            if (authPopup && !authPopup.closed) {
+                try { authPopup.close(); } catch (e) {}
+            }
+            authPopup = null;
+            showFeedback((res && res.message) ? res.message : 'Could not start GitHub authorization.', 'err');
             return;
         }
 
+        var verifyUrl = res.verification_uri || 'https://github.com/login/device';
         byId('ghDeviceUserCode').textContent = res.user_code;
-        byId('ghDeviceOpenLink').href = res.verification_uri || 'https://github.com/login/device';
+        byId('ghDeviceOpenLink').href = verifyUrl;
         byId('ghDeviceBox').hidden = false;
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(res.user_code).catch(function () {});
+        }
+        if (authPopup && !authPopup.closed) {
+            try { authPopup.location.href = verifyUrl; authPopup.focus(); } catch (e) {}
+        }
         pollDevice(res.interval || 5);
     });
 
