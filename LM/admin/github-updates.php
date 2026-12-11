@@ -1175,6 +1175,7 @@ lm_app_start('GitHub pull', array(
         data.github_auto_pull = el('githubAutoPull').checked ? '1' : '0';
 
         // Persist the ticked folders/files (cron auto-pull repeats them).
+        data.picker_loaded = PICKER.loaded ? '1' : '0';
         const summary = selectionSummary();
         summary.selectors.forEach(selector => {
             if (!Array.isArray(data['github_includes[]'])) data['github_includes[]'] = [];
@@ -1445,13 +1446,23 @@ lm_app_start('GitHub pull', array(
 
     function renderPreview(data) {
         const head = data.head || {};
+        const scopedHead = data.scoped_head || null;
         const commits = Array.isArray(data.commits) ? data.commits : [];
         const files = Array.isArray(data.files) ? data.files : [];
+        const scopes = Array.isArray(data.selection) ? data.selection : [];
         el('previewSubtitle').textContent = data.repo.full_name + ' · ' + data.branch;
 
         let html = '';
 
-        if (data.up_to_date) {
+        if (data.scope_warning) {
+            html += '<div class="banner banner-err" style="margin-bottom:16px;">⚠ '
+                + escapeHtml(data.scope_warning) + '</div>';
+        } else if (data.unchanged_in_scope) {
+            html += '<div class="banner banner-ok" style="margin-bottom:16px;">✓ No new changes in <strong>'
+                + escapeHtml(scopes.slice(0, 3).join(', ') + (scopes.length > 3 ? '…' : 'this project\'s folder'))
+                + '</strong>. <span class="tiny">Newer commits on ' + escapeHtml(data.branch || 'main')
+                + ' only touched other projects in this repository — nothing will be pulled or displayed to customers.</span></div>';
+        } else if (data.up_to_date) {
             html += '<div class="banner banner-ok" style="margin-bottom:16px;">✓ Branch is already published at this commit. '
                 + '<span class="tiny">Nothing to pull.</span></div>';
         } else if (data.selection_changed) {
@@ -1459,16 +1470,23 @@ lm_app_start('GitHub pull', array(
                 + 'pulling publishes a new package with the current selection.</div>';
         }
 
+        const scopePill = scopes.length
+            ? '<span class="badge badge-green mono" title="Isolated folder scope">📁 ' + escapeHtml(scopes.slice(0, 2).join(', ') + (scopes.length > 2 ? ' +' + (scopes.length - 2) : '')) + '</span>'
+            : '<span class="badge badge-slate">Whole repository</span>';
+
         html += '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">'
             + '<span class="badge badge-indigo">' + escapeHtml((data.previous_version ? 'v' + data.previous_version + ' → ' : '') + 'v' + data.next_version) + '</span>'
+            + scopePill
             + '<span class="badge badge-slate">' + commits.length + ' commit(s)</span>'
             + '<span class="badge badge-slate">' + (data.files_count || files.length) + ' file(s)</span>'
             + '<span class="badge badge-cyan mono">' + escapeHtml(String(head.sha || '').slice(0, 7)) + '</span>'
             + '</div>';
 
-        html += '<div class="field"><label>HEAD commit</label><div class="tiny" style="line-height:1.6;">'
-            + '<strong>' + escapeHtml(head.title || '') + '</strong><br>'
-            + '<span class="muted">' + escapeHtml(head.author || '') + ' · ' + escapeHtml(formatDate(head.date || '')) + '</span>'
+        const displayCommit = scopedHead || head;
+        const commitLabel = scopedHead ? 'Latest commit in this project\'s folder' : 'Repository HEAD commit';
+        html += '<div class="field"><label>' + commitLabel + '</label><div class="tiny" style="line-height:1.6;">'
+            + '<strong>' + escapeHtml(displayCommit.title || '') + '</strong><br>'
+            + '<span class="muted">' + escapeHtml(displayCommit.author || '') + ' · ' + escapeHtml(formatDate(displayCommit.date || '')) + '</span>'
             + '</div></div>';
 
         if (commits.length) {
@@ -1523,9 +1541,12 @@ lm_app_start('GitHub pull', array(
 
         html += packageLine;
 
+        const blockPull = !!data.scope_warning;
+        const disableStandardPull = blockPull || !!data.up_to_date;
+
         html += '<div style="display:flex;gap:10px;flex-wrap:wrap;">'
-            + '<button class="btn btn-primary" type="button" id="pullBtn">🚀 Pull &amp; publish v' + escapeHtml(data.next_version) + '</button>'
-            + '<button class="btn btn-ghost" type="button" id="forcePullBtn">Force re-publish</button>'
+            + '<button class="btn btn-primary" type="button" id="pullBtn"' + (disableStandardPull ? ' disabled' : '') + '>🚀 Pull &amp; publish v' + escapeHtml(data.next_version) + '</button>'
+            + '<button class="btn btn-ghost" type="button" id="forcePullBtn"' + (blockPull ? ' disabled' : '') + '>Force re-publish</button>'
             + '</div>'
             + '<div class="hint" style="margin-top:9px;">Runs in the background — you can close this page. '
             + 'You get an e-mail when it finishes, and customers get the update e-mail automatically.</div>';

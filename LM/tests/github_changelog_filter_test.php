@@ -152,8 +152,10 @@ class LmChangelogTestStmt
             $id = (int) end($this->params);
             if (isset($GLOBALS['lm_tiers_db'][$id])) {
                 $GLOBALS['lm_tiers_db'][$id]['github_last_sha'] = $this->params[0];
-                $GLOBALS['lm_tiers_db'][$id]['github_includes'] = $this->params[1];
-                $GLOBALS['lm_tiers_db'][$id]['github_pulled_includes'] = $this->params[2];
+                if (count($this->params) >= 4) {
+                    $GLOBALS['lm_tiers_db'][$id]['github_includes'] = $this->params[1];
+                    $GLOBALS['lm_tiers_db'][$id]['github_pulled_includes'] = $this->params[2];
+                }
             }
         }
         return true;
@@ -166,6 +168,21 @@ class LmChangelogTestStmt
             return isset($GLOBALS['lm_tiers_db'][$id]) ? $GLOBALS['lm_tiers_db'][$id] : false;
         }
         return false;
+    }
+
+    public function fetchAll($mode = null)
+    {
+        if (stripos($this->sql, 'FROM script_tiers') !== false && stripos($this->sql, 'WHERE id <>') !== false) {
+            $excludeId = !empty($this->params) ? (int) $this->params[0] : 0;
+            $out = array();
+            foreach ($GLOBALS['lm_tiers_db'] as $rowId => $row) {
+                if ((int) $rowId !== $excludeId) {
+                    $out[] = $row;
+                }
+            }
+            return $out;
+        }
+        return array();
     }
 }
 
@@ -526,6 +543,7 @@ install_monorepo_routes(array(
 $siblingOnlyPreview = lm_github_preview($pdo, $saasTier);
 check('preview reports 0 commits and 0 files when only LM/Payhub changed', count($siblingOnlyPreview['commits']) === 0 && count($siblingOnlyPreview['files']) === 0);
 check('preview changelog does not list LM/Payhub when nothing in SAAS changed', strpos($siblingOnlyPreview['changelog_html'], 'Payhub') === false && strpos($siblingOnlyPreview['changelog_html'], 'GitHub allowance') === false);
+check('preview marks project up_to_date and unchanged_in_scope when only sibling folders changed', !empty($siblingOnlyPreview['up_to_date']) && !empty($siblingOnlyPreview['unchanged_in_scope']));
 
 /* --------- 4. end-to-end lm_github_pull() + ZIP packaging + edition guard */
 
@@ -616,6 +634,104 @@ check(
     'ajax_github preview honours selection_cleared for empty-selector fallback',
     preg_match('/\$action === \'preview\'.*?selection_cleared/s', $ajaxSrc) === 1
 );
+check(
+    'ajax_github save_config preserves stored github_includes when picker_loaded is 0',
+    strpos($ajaxSrc, 'picker_loaded') !== false && strpos($ajaxSrc, 'lm_github_monorepo_scope_violation') !== false
+);
+
+/* --------- 5. strict monorepo sibling-project isolation & cron skip */
+
+// 5a. When only LM / Payhub changed on main, lm_github_pull (cron auto-pull) MUST NOT
+// publish a phantom update for SAAS — it advances github_last_sha and returns up_to_date.
+install_monorepo_routes(array(
+    '#^/repos/org/mono/compare/#' => array(
+        'ok' => true,
+        'status' => 200,
+        'error' => '',
+        'data' => array(
+            'ahead_by' => 2,
+            'commits' => array(
+                gh_commit_payload($shaLm, 'LM 9.6.2: zero-setup automated Connect with GitHub'),
+                gh_commit_payload($shaPayhub, 'Payhub merchant settlement lock'),
+            ),
+            'files' => array(
+                array('filename' => 'LM/includes/github.php', 'status' => 'modified', 'additions' => 5, 'deletions' => 1, 'changes' => 6),
+                array('filename' => 'Payhub/app/Settlement.php', 'status' => 'modified', 'additions' => 4, 'deletions' => 0, 'changes' => 4),
+            ),
+        ),
+    ),
+));
+$GLOBALS['lm_tiers_db'] = array(
+    1 => $saasTier,
+    2 => array(
+        'id' => 2,
+        'tier_name' => 'License Manager',
+        'tier_code' => 'LM',
+        'is_active' => 1,
+        'github_repo' => 'org/mono',
+        'github_branch' => 'main',
+        'github_subdir' => 'LM/',
+        'github_includes' => json_encode(array('LM')),
+    ),
+    3 => array(
+        'id' => 3,
+        'tier_name' => 'DGV7.0 NON-SAAS',
+        'tier_code' => 'NON-SAAS',
+        'is_active' => 1,
+        'github_repo' => 'org/mono',
+        'github_branch' => 'main',
+        'github_subdir' => 'VTU/DGV7.0-NON-SAAS/',
+        'github_includes' => json_encode(array('VTU/DGV7.0-NON-SAAS')),
+    ),
+);
+$publishedBeforeCron = count($GLOBALS['lm_published']);
+$cronSkip = lm_github_pull($pdo, 1, array('actor' => 'cron'));
+check(
+    'cron auto-pull skips publishing SAAS when commits only touched LM and Payhub',
+    $cronSkip['ok'] === true && $cronSkip['status'] === 'up_to_date',
+    $cronSkip['message']
+);
+check(
+    'cron skip does not publish any new script_updates row',
+    count($GLOBALS['lm_published']) === $publishedBeforeCron
+);
+check(
+    'cron skip advances SAAS github_last_sha past sibling-only commits',
+    $GLOBALS['lm_tiers_db'][1]['github_last_sha'] === $shaSaas2
+        && $GLOBALS['lm_tiers_db'][1]['github_includes'] === $saasTier['github_includes']
+);
+
+// 5b. Unscoped whole-repo pull is refused when multiple projects share org/mono.
+$unscopedSaas = $saasTier;
+$unscopedSaas['github_subdir'] = '';
+$unscopedSaas['github_includes'] = '';
+$unscopedSaas['github_pulled_includes'] = '';
+$GLOBALS['lm_tiers_db'][1] = $unscopedSaas;
+install_monorepo_routes();
+$unscopedPull = lm_github_pull($pdo, 1, array('force' => true));
+check(
+    'shared monorepo guard blocks unscoped whole-repo pull when sibling projects exist',
+    $unscopedPull['ok'] === false && strpos($unscopedPull['message'], 'Multiple projects share org/mono') !== false,
+    $unscopedPull['message']
+);
+
+// 5c. Selecting parent folder VTU (encompassing VTU/DGV7.0-NON-SAAS) is refused.
+$GLOBALS['lm_tiers_db'][1] = $saasTier;
+$parentPull = lm_github_pull($pdo, 1, array('force' => true, 'paths' => array('VTU')));
+check(
+    'shared monorepo guard blocks selecting parent folder VTU that encompasses sibling project',
+    $parentPull['ok'] === false && strpos($parentPull['message'], 'encompasses sibling project') !== false,
+    $parentPull['message']
+);
+
+// 5d. Selecting sibling folder LM inside SAAS is refused.
+$crossFolderPull = lm_github_pull($pdo, 1, array('force' => true, 'paths' => array('VTU/DGV7.0-SAAS', 'LM')));
+check(
+    'shared monorepo guard blocks ticking LM folder inside SAAS project',
+    $crossFolderPull['ok'] === false && strpos($crossFolderPull['message'], 'belongs to sibling project') !== false,
+    $crossFolderPull['message']
+);
+check('all blocked monorepo pulls published zero updates', count($GLOBALS['lm_published']) === $publishedBeforeCron);
 
 /* ---------------------------------------------------------------- cleanup */
 

@@ -2967,6 +2967,115 @@ if (!function_exists('lm_github_edition_violation')) {
     }
 }
 
+if (!function_exists('lm_github_monorepo_scope_violation')) {
+    /**
+     * Strict monorepo folder-isolation guard when multiple projects in
+     * `script_tiers` share the same GitHub repository (e.g. `PROJECTS`).
+     *
+     * Ensures:
+     *   1. No project sharing a repository with another project can pull the
+     *      whole repository unscoped (`empty($selectors)`).
+     *   2. No project's folder selection can swallow an ancestor directory of
+     *      another project's folder (e.g. selecting `VTU` when siblings own
+     *      `VTU/DGV7.0-SAAS` and `VTU/DGV7.0-NON-SAAS`) or include paths inside
+     *      a sibling project's folder (e.g. selecting `LM` inside `SAAS`).
+     *
+     * @param PDO   $pdo
+     * @param array $tier
+     * @param array $selectors
+     * @return string Empty string when cleanly isolated, human-readable error otherwise.
+     */
+    function lm_github_monorepo_scope_violation($pdo, array $tier, array $selectors)
+    {
+        if (!($pdo instanceof PDO)) {
+            return '';
+        }
+
+        $parsed = lm_github_parse_repo((string) ($tier['github_repo'] ?? ''));
+        if (!$parsed || $parsed['owner'] === '' || $parsed['repo'] === '') {
+            return '';
+        }
+
+        $targetRepoKey = strtolower($parsed['owner'] . '/' . $parsed['repo']);
+        $targetDisplay = $parsed['owner'] . '/' . $parsed['repo'];
+        $currentId = (int) ($tier['id'] ?? 0);
+
+        $rows = array();
+        try {
+            $stmt = $pdo->prepare(
+                "SELECT id, tier_name, tier_code, is_active, github_repo, github_subdir, github_includes
+                 FROM script_tiers
+                 WHERE id <> ?"
+            );
+            if ($stmt && $stmt->execute(array($currentId)) && method_exists($stmt, 'fetchAll')) {
+                $fetched = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                if (is_array($fetched)) {
+                    $rows = $fetched;
+                }
+            }
+        } catch (Throwable $e) {
+            return '';
+        }
+
+        $siblings = array();
+        foreach ($rows as $row) {
+            if (isset($row['is_active']) && (int) $row['is_active'] === 0) {
+                continue;
+            }
+            $sibParsed = lm_github_parse_repo((string) ($row['github_repo'] ?? ''));
+            if (!$sibParsed) {
+                continue;
+            }
+            $sibKey = strtolower($sibParsed['owner'] . '/' . $sibParsed['repo']);
+            if ($sibKey === $targetRepoKey) {
+                $siblings[] = $row;
+            }
+        }
+
+        if (empty($siblings)) {
+            return '';
+        }
+
+        $cleanSelectors = array();
+        foreach ($selectors as $sel) {
+            $c = trim(str_replace('\\', '/', (string) $sel), '/');
+            if ($c !== '' && strpos($c, '..') === false) {
+                $cleanSelectors[] = $c;
+            }
+        }
+
+        if (empty($cleanSelectors)) {
+            $firstSibling = (string) ($siblings[0]['tier_name'] ?? $siblings[0]['tier_code'] ?? 'another project');
+            return 'Multiple projects share ' . $targetDisplay . ' (including "' . $firstSibling . '"). '
+                . 'Select this project\'s folder (for example VTU/DGV7.0-SAAS, VTU/DGV7.0-NON-SAAS, LM or PAYHUB) '
+                . 'and save before pulling so other projects\' files and changelogs never appear here.';
+        }
+
+        foreach ($siblings as $sib) {
+            $sibName = (string) ($sib['tier_name'] ?? $sib['tier_code'] ?? ('Project #' . (int) ($sib['id'] ?? 0)));
+            $sibScopes = lm_github_tier_includes($sib);
+            foreach ($cleanSelectors as $myPath) {
+                foreach ($sibScopes as $sibPath) {
+                    $sibPath = trim(str_replace('\\', '/', (string) $sibPath), '/');
+                    if ($sibPath === '') {
+                        continue;
+                    }
+                    if ($myPath === $sibPath || strpos($myPath, $sibPath . '/') === 0) {
+                        return 'Selected path "' . $myPath . '" belongs to sibling project "' . $sibName
+                            . '" (' . $sibPath . '). Keep each project scoped strictly to its own folder.';
+                    }
+                    if (strpos($sibPath, $myPath . '/') === 0) {
+                        return 'Selected folder "' . $myPath . '" encompasses sibling project "' . $sibName
+                            . '" (' . $sibPath . '). Tick only this project\'s specific subfolder instead of the parent directory.';
+                    }
+                }
+            }
+        }
+
+        return '';
+    }
+}
+
 if (!function_exists('lm_github_expand_selection')) {
     /**
      * Turn the admin's ticked folders/files into an exact list of files.
@@ -3552,6 +3661,22 @@ if (!function_exists('lm_github_preview')) {
         $commits = $changes['commits'];
         $files = $changes['files'];
 
+        $scopeViolation = lm_github_monorepo_scope_violation($pdo, $tier, $previewClean);
+        $unchangedInScope = (
+            $config['last_sha'] !== ''
+            && $previewLast === $previewSignature
+            && !empty($previewClean)
+            && !empty($changes['compared'])
+            && empty($files)
+            && empty($commits)
+        );
+        if ($unchangedInScope) {
+            $preview['up_to_date'] = true;
+        }
+        $preview['unchanged_in_scope'] = $unchangedInScope;
+        $preview['scope_warning'] = $scopeViolation;
+        $preview['scoped_head'] = !empty($commits) ? $commits[0] : null;
+
         $latestLocal = lm_latest_update_for_tier($pdo, (int) $tier['id'], false);
         $preview['previous_version'] = $latestLocal ? $latestLocal['version_number'] : '';
 
@@ -3753,6 +3878,13 @@ if (!function_exists('lm_github_pull')) {
         $selectionSignature = empty($selectors) ? '' : json_encode($selectors, JSON_UNESCAPED_SLASHES);
         $lastSignature = lm_github_signature((string) ($tier['github_pulled_includes'] ?? ''));
 
+        // Enforce strict folder isolation when multiple projects share one monorepo.
+        $monorepoViolation = lm_github_monorepo_scope_violation($pdo, $tier, $selectors);
+        if ($monorepoViolation !== '') {
+            $result['message'] = 'Refused to pull: ' . $monorepoViolation;
+            return $result;
+        }
+
         // Same commit AND same file selection → nothing to do. A different
         // selection must still re-publish the package.
         if (!$force && $config['last_sha'] !== '' && $config['last_sha'] === $headSha && $lastSignature === $selectionSignature) {
@@ -3776,6 +3908,39 @@ if (!function_exists('lm_github_pull')) {
         );
         $commits = $changes['commits'];
         $files = $changes['files'];
+
+        // In a shared monorepo, commits to sibling folders (e.g. LM/ or PAYHUB/)
+        // advance the branch HEAD without changing any file in this project's
+        // selected folder(s). Do NOT publish a phantom release or bump the
+        // version unless $force was explicitly requested or the selection changed.
+        if (
+            !$force
+            && !empty($selectors)
+            && $config['last_sha'] !== ''
+            && $lastSignature === $selectionSignature
+            && !empty($changes['compared'])
+            && empty($files)
+            && empty($commits)
+        ) {
+            try {
+                $pdo->prepare(
+                    "UPDATE script_tiers
+                     SET github_last_sha = ?, github_last_pull_at = NOW()
+                     WHERE id = ?"
+                )->execute(array($headSha, (int) $tier['id']));
+            } catch (Throwable $e) {
+                lm_log('github', 'Could not advance monorepo SHA checkpoint — ' . $e->getMessage());
+            }
+
+            $scopeLabel = implode(', ', array_slice($selectors, 0, 3)) . (count($selectors) > 3 ? '…' : '');
+            $result['ok'] = true;
+            $result['status'] = 'up_to_date';
+            $result['message'] = 'No changes in ' . $scopeLabel . ' — recent commits on ' . $branch . ' only touched other projects in this repository.';
+            $result['commit'] = $head['commit']['short'];
+            $result['commit_title'] = $head['commit']['title'];
+            lm_github_pull_stage($options, 'done', 100, 'No changes in this project\'s folder.');
+            return $result;
+        }
 
         $latestLocal = lm_latest_update_for_tier($pdo, (int) $tier['id'], false);
         $result['previous_version'] = $latestLocal ? $latestLocal['version_number'] : '';
@@ -3881,6 +4046,22 @@ if (!function_exists('lm_github_pull')) {
                 $result['message'] = 'Refused to publish a cross-edition package: ' . $editionViolation
                     . '. Fix this project\'s folder selection (Projects > GitHub) so it contains only its own edition, then pull again.';
                 return $result;
+            }
+        } elseif (!empty($tier['tier_code'])) {
+            $treeCheck = lm_github_tree($config['owner'], $config['repo'], $headSha, $config['token']);
+            if ($treeCheck['ok']) {
+                $repoPaths = array();
+                foreach ((array) $treeCheck['files'] as $blobItem) {
+                    if (!empty($blobItem['path'])) {
+                        $repoPaths[] = (string) $blobItem['path'];
+                    }
+                }
+                $editionViolation = lm_github_edition_violation($tier['tier_code'], $repoPaths, $repoPaths);
+                if ($editionViolation !== '') {
+                    $result['message'] = 'Refused to publish an unscoped monorepo package: ' . $editionViolation
+                        . '. Select this project\'s folder (for example VTU/DGV7.0-SAAS or VTU/DGV7.0-NON-SAAS) before pulling.';
+                    return $result;
+                }
             }
         }
 
