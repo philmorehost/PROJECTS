@@ -32,7 +32,6 @@ import com.datagifting.app.R
 import com.datagifting.app.api.RetrofitClient
 import com.datagifting.app.api.TransactionPin
 import com.datagifting.app.databinding.FragmentCryptoBinding
-import com.datagifting.app.ui.dashboard.ServicePortalActivity
 import com.datagifting.app.util.BrandTheme
 import com.datagifting.app.util.Constants
 import com.datagifting.app.util.LoadingOverlay
@@ -83,9 +82,7 @@ class CryptoFragment : Fragment(R.layout.fragment_crypto) {
 
         binding.btnCompleteKyc.setOnClickListener { findNavController().safeNavigate(R.id.nav_kyc) }
         binding.btnWithdrawLocal.setOnClickListener { findNavController().safeNavigate(R.id.nav_withdraw) }
-        binding.btnWithdrawIntl.setOnClickListener {
-            startActivity(Intent(requireContext(), ServicePortalActivity::class.java).putExtra("service", "international"))
-        }
+        binding.btnWithdrawIntl.setOnClickListener { findNavController().safeNavigate(R.id.nav_intl_transfer) }
         binding.btnCopyAdminAddress.setOnClickListener {
             if (currentAdminAddress.isNotBlank()) {
                 requireContext().copyToClipboard("Admin Wallet Address", currentAdminAddress)

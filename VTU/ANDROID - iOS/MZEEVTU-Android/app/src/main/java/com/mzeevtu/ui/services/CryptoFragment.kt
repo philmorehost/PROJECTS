@@ -32,7 +32,6 @@ import com.mzeevtu.R
 import com.mzeevtu.api.RetrofitClient
 import com.mzeevtu.api.TransactionPin
 import com.mzeevtu.databinding.FragmentCryptoBinding
-import com.mzeevtu.ui.dashboard.ServicePortalActivity
 import com.mzeevtu.util.BrandTheme
 import com.mzeevtu.util.Constants
 import com.mzeevtu.util.LoadingOverlay
@@ -83,9 +82,7 @@ class CryptoFragment : Fragment(R.layout.fragment_crypto) {
 
         binding.btnCompleteKyc.setOnClickListener { findNavController().safeNavigate(R.id.nav_kyc) }
         binding.btnWithdrawLocal.setOnClickListener { findNavController().safeNavigate(R.id.nav_withdraw) }
-        binding.btnWithdrawIntl.setOnClickListener {
-            startActivity(Intent(requireContext(), ServicePortalActivity::class.java).putExtra("service", "international"))
-        }
+        binding.btnWithdrawIntl.setOnClickListener { findNavController().safeNavigate(R.id.nav_intl_transfer) }
         binding.btnCopyAdminAddress.setOnClickListener {
             if (currentAdminAddress.isNotBlank()) {
                 requireContext().copyToClipboard("Admin Wallet Address", currentAdminAddress)

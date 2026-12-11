@@ -32,7 +32,6 @@ import com.jikabiz.app.R
 import com.jikabiz.app.api.RetrofitClient
 import com.jikabiz.app.api.TransactionPin
 import com.jikabiz.app.databinding.FragmentCryptoBinding
-import com.jikabiz.app.ui.dashboard.ServicePortalActivity
 import com.jikabiz.app.util.BrandTheme
 import com.jikabiz.app.util.Constants
 import com.jikabiz.app.util.LoadingOverlay
@@ -83,9 +82,7 @@ class CryptoFragment : Fragment(R.layout.fragment_crypto) {
 
         binding.btnCompleteKyc.setOnClickListener { findNavController().safeNavigate(R.id.nav_kyc) }
         binding.btnWithdrawLocal.setOnClickListener { findNavController().safeNavigate(R.id.nav_withdraw) }
-        binding.btnWithdrawIntl.setOnClickListener {
-            startActivity(Intent(requireContext(), ServicePortalActivity::class.java).putExtra("service", "international"))
-        }
+        binding.btnWithdrawIntl.setOnClickListener { findNavController().safeNavigate(R.id.nav_intl_transfer) }
         binding.btnCopyAdminAddress.setOnClickListener {
             if (currentAdminAddress.isNotBlank()) {
                 requireContext().copyToClipboard("Admin Wallet Address", currentAdminAddress)
