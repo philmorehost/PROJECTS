@@ -21,7 +21,7 @@ class ServicesRepository(private val context: Context) {
                     @Suppress("UNCHECKED_CAST")
                     val data = body["data"] as? Map<String, Any> ?: emptyMap()
                     // Refresh balance in prefs
-                    val bal = data["balance"]?.toString()?.toDoubleOrNull()
+                    val bal = data["balance"]?.toString()?.replace(",", "")?.trim()?.toDoubleOrNull()
                     if (bal != null) prefs.saveDouble(com.jikabiz.app.util.Constants.KEY_BALANCE, bal)
                     ApiResult.Success(data)
                 } else {

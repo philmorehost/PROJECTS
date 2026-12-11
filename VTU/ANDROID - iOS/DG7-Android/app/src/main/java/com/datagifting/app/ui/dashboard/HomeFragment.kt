@@ -40,7 +40,9 @@ class HomeFragment : Fragment() {
     private var selected = "NGN"
     private var wallets = listOf<Pair<String, String>>()
     private var directory = listOf<Map<String, String>>()
-    private var balanceAvailable = false
+    private var balanceAvailable = true
+    private var hasAuthoritativeWallets = false
+    private var profileBalance: java.math.BigDecimal = java.math.BigDecimal.ZERO
     private val orange get() = com.datagifting.app.util.BrandTheme.primary(requireContext())
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun rounded(color: Int, radius: Int = 24) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
@@ -102,7 +104,19 @@ class HomeFragment : Fragment() {
         return refresh
     }
     override fun onViewCreated(view: View, state: Bundle?) {
-        model.profile.observe(viewLifecycleOwner) { result -> if(result is ApiResult.Success) greeting.text="Hello, ${result.data.firstname}" }
+        profileBalance = java.math.BigDecimal.valueOf(prefs.getDouble(Constants.KEY_BALANCE))
+        renderBalance()
+        model.profile.observe(viewLifecycleOwner) { result ->
+            if(result is ApiResult.Success) {
+                greeting.text="Hello, ${result.data.firstname}"
+                profileBalance = java.math.BigDecimal.valueOf(result.data.balance)
+                if (!hasAuthoritativeWallets || wallets.none { it.first == "NGN" }) {
+                    wallets = listOf("NGN" to profileBalance.toPlainString()) + wallets.filterNot { it.first == "NGN" }
+                }
+                balanceAvailable = true
+                renderBalance()
+            }
+        }
         model.transactions.observe(viewLifecycleOwner) { result ->
             if(result is ApiResult.Success) {
                 trend.values=result.data.filter { it.status==1 }.reversed().map { it.balanceAfter }; trend.invalidate()
@@ -128,21 +142,32 @@ class HomeFragment : Fragment() {
                 val body=response.body()
                 if(response.isSuccessful && body?.get("status")=="success") {
                     @Suppress("UNCHECKED_CAST") val items=body["wallets"] as? List<Map<String, Any>> ?: emptyList()
-                    wallets=items.mapNotNull { w -> val code=w["code"] as? String; val amount=w["balance"]?.toString(); if(code!=null && amount!=null) code to amount else null }
+                    val parsedWallets=items.mapNotNull { w -> val code=w["code"] as? String; val amount=w["balance"]?.toString()?.replace(",", "")?.trim(); if(code!=null && !amount.isNullOrEmpty()) code to amount else null }
+                    hasAuthoritativeWallets = parsedWallets.isNotEmpty()
+                    wallets=if(parsedWallets.isNotEmpty()) parsedWallets else listOf("NGN" to profileBalance.toPlainString())
                     @Suppress("UNCHECKED_CAST") val services=body["services"] as? List<Map<String,String>> ?: emptyList()
-                    directory=services; balanceAvailable=wallets.isNotEmpty()
+                    directory=services; balanceAvailable=true
                     if(wallets.none { it.first==selected })selected=wallets.firstOrNull()?.first ?: "NGN"
-                } else { balanceAvailable=false; directory=emptyList() }
-            } catch(_: Exception) { balanceAvailable=false }
+                } else {
+                    hasAuthoritativeWallets = false
+                    if(wallets.isEmpty()) wallets=listOf("NGN" to profileBalance.toPlainString())
+                    balanceAvailable=true; directory=emptyList()
+                }
+            } catch(_: Exception) {
+                hasAuthoritativeWallets = false
+                if(wallets.isEmpty()) wallets=listOf("NGN" to profileBalance.toPlainString())
+                balanceAvailable=true
+            }
             if(view!=null) { renderBalance(); refresh.isRefreshing=false }
         }
     }
     private fun renderBalance() {
         currencyButton.text="$selected ⌄"
         trend.visibility=if(visible && selected=="NGN") View.VISIBLE else View.GONE
-        balanceLabel.text=when { !visible -> "••••••"; !balanceAvailable -> "Unavailable"; else -> {
-            val amount=wallets.firstOrNull { it.first==selected }?.second?.toBigDecimalOrNull()
-            if(amount==null) "Unavailable" else "$selected ${java.text.DecimalFormat("#,##0.00").format(amount)}"
+        balanceLabel.text=when { !visible -> "••••••"; else -> {
+            val amount=wallets.firstOrNull { it.first==selected }?.second?.replace(",", "")?.trim()?.toBigDecimalOrNull()
+                ?: if(selected=="NGN") profileBalance else java.math.BigDecimal.ZERO
+            "$selected ${java.text.DecimalFormat("#,##0.00").format(amount)}"
         } }
     }
     private fun chooseWallet() {

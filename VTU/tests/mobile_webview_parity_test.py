@@ -56,6 +56,9 @@ for name, pkg_path, pkg in android_apps:
     crypto = (main / f"java/{pkg_path}/ui/services/CryptoFragment.kt").read_text()
     check('ServicePortalActivity' not in crypto, f"{name} CryptoFragment has no ServicePortalActivity leak")
     check('R.id.nav_intl_transfer' in crypto, f"{name} CryptoFragment routes btnWithdrawIntl natively")
+    home_kt = (main / f"java/{pkg_path}/ui/dashboard/HomeFragment.kt").read_text()
+    check('"Unavailable"' not in home_kt, f"{name} HomeFragment never shows Unavailable for wallet balance")
+    check('profileBalance' in home_kt, f"{name} HomeFragment falls back to profileBalance")
     for xml_name in ["fragment_live_rates.xml", "fragment_receive.xml", "fragment_account_settings.xml"]:
         ET.parse(main / "res/layout" / xml_name)
         checks += 1
@@ -85,11 +88,19 @@ for name, sub in ios_apps:
     app_root = mobile / name / sub
     check((app_root / "banks.json").exists(), f"{name} bundles banks.json")
     dash = (app_root / "Views/DashboardView.swift").read_text()
+    check('"Unavailable"' not in dash, f"{name} DashboardView never shows Unavailable for wallet balance")
+    check('"profile.php"' in dash and 'profileBalance' in dash, f"{name} DashboardView falls back to profile.php balance")
     for slug in sorted(slugs):
         check(f'"{slug}"' in dash, f"{name} DashboardView routes {slug} natively")
     for vw in ios_views:
         src = (app_root / "Views" / vw).read_text()
         check("@ObservedObject private var brandTheme = BrandTheme.shared" in src, f"{name} {vw} observes BrandTheme")
         check("Color.blue" not in src, f"{name} {vw} avoids Color.blue")
+
+for edition in ["DGV7.0-SAAS", "DGV7.0-NON-SAAS"]:
+    ledger = (root / edition / "func/bc-fintech-ledger.php").read_text()
+    mhome = (root / edition / "web/api/mobile-home.php").read_text()
+    check("catch (Throwable $e)" in ledger, f"{edition} bc-fintech-ledger guards crypto wallet query")
+    check("sprintf('%.8F'" in mhome, f"{edition} mobile-home formats balances without scientific notation")
 
 print(f"{checks} mobile WebView-to-native parity checks passed")

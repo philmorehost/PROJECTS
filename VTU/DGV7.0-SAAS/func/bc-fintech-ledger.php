@@ -80,10 +80,14 @@ if (!function_exists('bc_fintech_ledger_balance')) {
 
         $curr = mysqli_real_escape_string($connection_server, $currency);
         $user = mysqli_real_escape_string($connection_server, $username);
-        $q = mysqli_query($connection_server, "SELECT balance FROM sas_user_crypto_wallets
-            WHERE vendor_id='$vendor_id' AND username='$user' AND currency_code='$curr' LIMIT 1");
-        if (!$q || mysqli_num_rows($q) !== 1) return null;
-        return (float)mysqli_fetch_assoc($q)['balance'];
+        try {
+            $q = mysqli_query($connection_server, "SELECT balance FROM sas_user_crypto_wallets
+                WHERE vendor_id='$vendor_id' AND username='$user' AND currency_code='$curr' LIMIT 1");
+            if (!$q || mysqli_num_rows($q) !== 1) return null;
+            return (float)mysqli_fetch_assoc($q)['balance'];
+        } catch (Throwable $e) {
+            return null;
+        }
     }
 }
 
