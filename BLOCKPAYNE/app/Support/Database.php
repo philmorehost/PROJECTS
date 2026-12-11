@@ -348,6 +348,17 @@ final class Database
                     quarantine_path VARCHAR(500) NULL,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )");
+                $conn->exec("CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    token_hash VARCHAR(64) NOT NULL,
+                    ip_address VARCHAR(64) NULL,
+                    expires_at TIMESTAMP NOT NULL,
+                    used BOOLEAN NOT NULL DEFAULT FALSE,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )");
+                $conn->exec("CREATE INDEX IF NOT EXISTS idx_pwd_reset_token ON password_reset_tokens (token_hash)");
+                $conn->exec("CREATE INDEX IF NOT EXISTS idx_pwd_reset_user ON password_reset_tokens (user_id, used)");
             } else {
                 if (!$conn->query("SHOW COLUMNS FROM `invoices` LIKE 'metadata'")->fetch()) {
                     $conn->exec('ALTER TABLE `invoices` ADD COLUMN `metadata` TEXT NULL AFTER `redirect_url`');
@@ -466,6 +477,18 @@ final class Database
                   INDEX `idx_am_user` (`user_id`),
                   INDEX `idx_am_sha` (`sha256`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                $conn->exec("CREATE TABLE IF NOT EXISTS `password_reset_tokens` (
+                  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+                  `user_id` BIGINT NOT NULL,
+                  `token_hash` VARCHAR(64) NOT NULL,
+                  `ip_address` VARCHAR(64) NULL,
+                  `expires_at` TIMESTAMP NOT NULL,
+                  `used` BOOLEAN NOT NULL DEFAULT FALSE,
+                  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  INDEX `idx_pwd_reset_token` (`token_hash`),
+                  INDEX `idx_pwd_reset_user` (`user_id`, `used`),
+                  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             }
             self::upsert('settings', [
                 'key_name' => 'security_schema_version',
@@ -491,6 +514,35 @@ final class Database
             } else {
                 try { $conn->exec('ALTER TABLE `invoices` ADD COLUMN `last_notified_at` TIMESTAMP NULL'); } catch (\Throwable) {}
                 try { $conn->exec('ALTER TABLE `invoices` ADD COLUMN `notify_count` INT DEFAULT 0'); } catch (\Throwable) {}
+            }
+        } catch (\Throwable) {}
+
+        // Ensure password_reset_tokens table exists for secure password recovery
+        try {
+            if (self::isPostgres($conn)) {
+                $conn->exec("CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    token_hash VARCHAR(64) NOT NULL,
+                    ip_address VARCHAR(64) NULL,
+                    expires_at TIMESTAMP NOT NULL,
+                    used BOOLEAN NOT NULL DEFAULT FALSE,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )");
+                $conn->exec("CREATE INDEX IF NOT EXISTS idx_pwd_reset_token ON password_reset_tokens (token_hash)");
+                $conn->exec("CREATE INDEX IF NOT EXISTS idx_pwd_reset_user ON password_reset_tokens (user_id, used)");
+            } else {
+                $conn->exec("CREATE TABLE IF NOT EXISTS `password_reset_tokens` (
+                    `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+                    `user_id` BIGINT NOT NULL,
+                    `token_hash` VARCHAR(64) NOT NULL,
+                    `ip_address` VARCHAR(64) NULL,
+                    `expires_at` TIMESTAMP NOT NULL,
+                    `used` BOOLEAN NOT NULL DEFAULT FALSE,
+                    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX `idx_pwd_reset_token` (`token_hash`),
+                    INDEX `idx_pwd_reset_user` (`user_id`, `used`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             }
         } catch (\Throwable) {}
 
@@ -773,6 +825,15 @@ final class Database
                 sha256 VARCHAR(64) NOT NULL,
                 status VARCHAR(20) NOT NULL DEFAULT 'quarantined',
                 quarantine_path VARCHAR(500) NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )",
+            "CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                token_hash VARCHAR(64) NOT NULL,
+                ip_address VARCHAR(64) NULL,
+                expires_at TIMESTAMP NOT NULL,
+                used BOOLEAN NOT NULL DEFAULT FALSE,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )",
         ];

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Middleware\BruteForceProtection;
 use App\Services\AccountSecurity;
+use App\Services\NotificationService;
 use App\Support\Database;
 use App\Support\DynamicBrand;
 use App\Support\Security;
@@ -318,10 +319,19 @@ final class SecurityController
         $hashed = Security::hashPassword($newPassword);
         $upd = $pdo->prepare(
             "UPDATE users
-             SET password = ?, failed_login_attempts = 0, last_failed_login = NULL, remember_token = NULL, updated_at = ?
+             SET password = ?, failed_login_attempts = 0, last_failed_login = NULL, remember_token = NULL,
+                 status = CASE WHEN status = 'locked' THEN 'active' ELSE status END, updated_at = ?
              WHERE id = ? AND role != 'admin'"
         );
         $upd->execute([$hashed, bp_now(), $targetId]);
+
+        NotificationService::queue(
+            $targetId,
+            (string) $target['email'],
+            'Security Alert: Your Password Was Reset by Administrator',
+            "<p>Your merchant password was reset by an administrator.</p><p>Please log in with your updated credentials and change your password in account settings.</p>",
+            'security'
+        );
 
         $ip = Security::clientIp();
         $adminEmail = (string) ($admin['email'] ?? 'admin@blockpayne.com');

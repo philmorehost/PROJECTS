@@ -1,0 +1,241 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/app/bootstrap.php';
+
+use App\Http\Controllers\AuthController;
+use App\Livewire\DashboardManager;
+use App\Services\AccountSecurity;
+use App\Services\NotificationService;
+use App\Services\SecurityPolicyService;
+use App\Support\Database;
+use App\Support\DynamicBrand;
+use App\Support\Env;
+use App\Support\Security;
+use App\Support\Settings;
+
+$passed = 0;
+$failed = 0;
+function pr_assert(string $name, bool $condition): void
+{
+    global $passed, $failed;
+    echo ($condition ? 'PASS' : 'FAIL') . " [password-reset] {$name}\n";
+    $condition ? $passed++ : $failed++;
+}
+
+Env::setRuntime('DB_CONNECTION', 'pglite');
+Env::setRuntime('DB_DATABASE', 'memory://');
+$pdo = new PDO('pgsql:memory://', 'postgres', 'postgres', [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+]);
+Database::setConnection($pdo);
+Database::migrate($pdo);
+
+// Seed settings
+Settings::set('site_title', 'BlockPayne Test Gateway');
+Settings::set('firewall_enabled', '1');
+
+// Test 1: Table exists
+$tCheck = $pdo->query("SELECT to_regclass('password_reset_tokens')")->fetchColumn();
+pr_assert('password_reset_tokens table exists', !empty($tCheck));
+
+// Seed an active merchant
+$mPass = Security::hashPassword('OldMerchantPass123!');
+$pdo->prepare("INSERT INTO users (name, email, password, role, status, created_at, updated_at) VALUES (?, ?, ?, 'merchant', 'active', ?, ?)")
+    ->execute(['Acme Merchant', 'merchant@acme.test', $mPass, bp_now(), bp_now()]);
+$merchantId = (int) $pdo->lastInsertId();
+
+// Seed an administrator
+$aPass = Security::hashPassword('OldAdminPass123!');
+$pdo->prepare("INSERT INTO users (name, email, password, role, status, created_at, updated_at) VALUES (?, ?, ?, 'admin', 'active', ?, ?)")
+    ->execute(['Super Admin', 'admin@blockpayne.test', $aPass, bp_now(), bp_now()]);
+$adminId = (int) $pdo->lastInsertId();
+
+$auth = new AuthController();
+
+// Test 2: Merchant requests password reset
+$res1 = $auth->requestPasswordReset('merchant@acme.test');
+pr_assert('Merchant password reset request returns ok', !empty($res1['ok']));
+pr_assert('Merchant password reset request has reassuring message', str_contains((string) $res1['message'], 'If an account exists'));
+
+// Check notification log for queued email
+$nStmt = $pdo->prepare("SELECT * FROM notification_logs WHERE recipient_email = 'merchant@acme.test' ORDER BY id DESC LIMIT 1");
+$nStmt->execute();
+$nRow = $nStmt->fetch();
+pr_assert('Reset email queued in notification_logs', is_array($nRow) && str_contains((string) $nRow['subject'], 'Password Reset Request'));
+pr_assert('Reset email body contains reset URL', is_array($nRow) && str_contains((string) $nRow['body'], 'reset-password?token='));
+
+// Test 3: Token properties in database
+$tokStmt = $pdo->prepare("SELECT * FROM password_reset_tokens WHERE user_id = ? ORDER BY id DESC LIMIT 1");
+$tokStmt->execute([$merchantId]);
+$tokRow = $tokStmt->fetch();
+pr_assert('Reset token record stored in password_reset_tokens', is_array($tokRow));
+pr_assert('Token hash is 64 hex characters (SHA-256)', strlen((string) $tokRow['token_hash']) === 64);
+pr_assert('Token is initially unused', empty($tokRow['used']));
+$expTs = strtotime((string) $tokRow['expires_at']);
+$nowTs = time();
+pr_assert('Token expiration set to ~30 minutes', ($expTs - $nowTs) >= 1700 && ($expTs - $nowTs) <= 1850);
+
+// Extract raw token from the notification email body
+preg_match('/reset-password\?token=([a-f0-9]{64})/i', (string) $nRow['body'], $tm);
+$rawToken = $tm[1] ?? '';
+pr_assert('Extracted raw token is 64 hex characters', strlen($rawToken) === 64);
+pr_assert('Token in db is SHA-256 hash of raw token, never raw token itself', hash('sha256', $rawToken) === $tokRow['token_hash']);
+
+// Test 4: Anti-enumeration for non-existent email
+$resNon = $auth->requestPasswordReset('nonexistent_user_999@acme.test');
+pr_assert('Non-existent email returns same success response', !empty($resNon['ok']) && $resNon['message'] === $res1['message']);
+
+// Test 5: Invalidate previous token on new request
+$res2 = $auth->requestPasswordReset('merchant@acme.test');
+$oldTokCheck = $pdo->prepare("SELECT used FROM password_reset_tokens WHERE id = ?");
+$oldTokCheck->execute([(int) $tokRow['id']]);
+pr_assert('Previous unused token is marked used/invalidated when new token requested', (bool) $oldTokCheck->fetchColumn() === true);
+
+// Extract second token
+$nStmt->execute();
+$nRow2 = $nStmt->fetch();
+preg_match('/reset-password\?token=([a-f0-9]{64})/i', (string) $nRow2['body'], $tm2);
+$rawToken2 = $tm2[1] ?? '';
+pr_assert('Second raw token generated uniquely', $rawToken2 !== $rawToken && strlen($rawToken2) === 64);
+
+// Test 6: Validate valid token
+$vRow = $auth->validateResetToken($rawToken2);
+pr_assert('Valid token passes validation', is_array($vRow) && (int) $vRow['user_id'] === $merchantId);
+
+// Test 7: Validate invalid token
+pr_assert('Invalid token format rejected', $auth->validateResetToken('invalid_short_token') === null);
+pr_assert('Tampered token rejected', $auth->validateResetToken(str_repeat('a', 64)) === null);
+
+// Test 8: Validate expired token
+$pdo->prepare("UPDATE password_reset_tokens SET expires_at = ? WHERE token_hash = ?")
+    ->execute([gmdate('Y-m-d H:i:s', time() - 60), hash('sha256', $rawToken2)]);
+pr_assert('Expired token rejected', $auth->validateResetToken($rawToken2) === null);
+
+// Reset expiry back for further testing
+$pdo->prepare("UPDATE password_reset_tokens SET expires_at = ? WHERE token_hash = ?")
+    ->execute([gmdate('Y-m-d H:i:s', time() + 1800), hash('sha256', $rawToken2)]);
+
+// Test 9: Password validation checks
+$failShort = $auth->resetPassword($rawToken2, 'short', 'short');
+pr_assert('Password < 8 characters rejected', !$failShort['ok'] && str_contains((string) $failShort['error'], '8 characters'));
+
+$failMismatch = $auth->resetPassword($rawToken2, 'NewStrongPass1!', 'DifferentPass2!');
+pr_assert('Mismatched passwords rejected', !$failMismatch['ok'] && str_contains((string) $failMismatch['error'], 'match'));
+
+// Test 10: Multi-Factor PIN verification during password reset
+// Enroll Master PIN for merchant
+$pin = '839201';
+$pdo->prepare("INSERT INTO user_security (user_id, pin_hash, mfa_method, created_at, updated_at) VALUES (?, ?, 'email', ?, ?)")
+    ->execute([$merchantId, Security::hashPassword($pin), bp_now(), bp_now()]);
+
+$vRowSec = $auth->validateResetToken($rawToken2);
+pr_assert('validateResetToken detects enrolled Security PIN requirement', !empty($vRowSec['requires_pin']));
+
+// Attempt reset without PIN or with wrong PIN
+$failNoPin = $auth->resetPassword($rawToken2, 'BrandNewPass123!', 'BrandNewPass123!', '');
+pr_assert('Reset rejected when required Master PIN is missing', !$failNoPin['ok'] && str_contains((string) $failNoPin['error'], 'PIN'));
+
+$failWrongPin = $auth->resetPassword($rawToken2, 'BrandNewPass123!', 'BrandNewPass123!', '111111');
+pr_assert('Reset rejected when Master PIN is incorrect', !$failWrongPin['ok'] && str_contains((string) $failWrongPin['error'], 'PIN'));
+
+// Attempt reset with correct PIN
+$succReset = $auth->resetPassword($rawToken2, 'BrandNewPass123!', 'BrandNewPass123!', $pin);
+pr_assert('Reset succeeds with correct credentials and Master PIN', !empty($succReset['ok']));
+
+// Verify password updated in users table
+$uCheck = $pdo->prepare("SELECT password, failed_login_attempts FROM users WHERE id = ?");
+$uCheck->execute([$merchantId]);
+$mUser = $uCheck->fetch();
+pr_assert('Password in database updated and verifies with new password', password_verify('BrandNewPass123!', (string) $mUser['password']));
+pr_assert('Old password no longer valid', !password_verify('OldMerchantPass123!', (string) $mUser['password']));
+
+// Test 11: Token consumed and cannot be reused
+$reused = $auth->resetPassword($rawToken2, 'AnotherNewPass123!', 'AnotherNewPass123!', $pin);
+pr_assert('Consumed reset token cannot be reused', !$reused['ok']);
+
+// Check security alert notification queued
+$alertStmt = $pdo->prepare("SELECT * FROM notification_logs WHERE recipient_email = 'merchant@acme.test' AND event_type = 'security_alert' ORDER BY id DESC LIMIT 1");
+$alertStmt->execute();
+$alertRow = $alertStmt->fetch();
+pr_assert('Security alert email queued after successful reset', is_array($alertRow) && str_contains((string) $alertRow['subject'], 'Password Was Reset'));
+
+// Check audit trail in security_logs
+$logStmt = $pdo->prepare("SELECT * FROM security_logs WHERE username_attempted = 'merchant@acme.test' AND details LIKE 'password_reset_completed:%' LIMIT 1");
+$logStmt->execute();
+$logRow = $logStmt->fetch();
+pr_assert('Audit event logged in security_logs', is_array($logRow));
+
+// Test 12: Account lockout resolution on reset
+// Lock the merchant account
+$pdo->prepare("UPDATE users SET status = 'locked', failed_login_attempts = 5 WHERE id = ?")->execute([$merchantId]);
+$auth->requestPasswordReset('merchant@acme.test');
+$nStmt->execute();
+$nRow3 = $nStmt->fetch();
+preg_match('/reset-password\?token=([a-f0-9]{64})/i', (string) $nRow3['body'], $tm3);
+$rawToken3 = $tm3[1] ?? '';
+
+$resUnlock = $auth->resetPassword($rawToken3, 'RestoredAccountPass99!', 'RestoredAccountPass99!', $pin);
+pr_assert('Reset succeeds for locked account', !empty($resUnlock['ok']));
+
+$uCheck->execute([$merchantId]);
+$mUserRestored = $uCheck->fetch();
+$statusCheck = $pdo->query("SELECT status FROM users WHERE id = {$merchantId}")->fetchColumn();
+pr_assert('Account status restored to active after password reset', $statusCheck === 'active');
+pr_assert('failed_login_attempts reset to 0', (int) $mUserRestored['failed_login_attempts'] === 0);
+
+// Test 13: Administrator password reset
+$adminPin = '948201';
+$pdo->prepare("INSERT INTO user_security (user_id, pin_hash, mfa_method, created_at, updated_at) VALUES (?, ?, 'email', ?, ?)")
+    ->execute([$adminId, Security::hashPassword($adminPin), bp_now(), bp_now()]);
+
+$resAdmin = $auth->requestPasswordReset('admin@blockpayne.test');
+pr_assert('Admin password reset request succeeds', !empty($resAdmin['ok']));
+
+$aLogStmt = $pdo->prepare("SELECT * FROM notification_logs WHERE recipient_email = 'admin@blockpayne.test' ORDER BY id DESC LIMIT 1");
+$aLogStmt->execute();
+$aLogRow = $aLogStmt->fetch();
+preg_match('/reset-password\?token=([a-f0-9]{64})/i', (string) $aLogRow['body'], $tmAdmin);
+$rawAdminToken = $tmAdmin[1] ?? '';
+
+$vAdmin = $auth->validateResetToken($rawAdminToken);
+pr_assert('Admin token validated with requires_pin flag', is_array($vAdmin) && !empty($vAdmin['requires_pin']));
+
+$resAdminReset = $auth->resetPassword($rawAdminToken, 'SuperSecretAdmin2026#', 'SuperSecretAdmin2026#', $adminPin);
+pr_assert('Admin password reset completed successfully', !empty($resAdminReset['ok']));
+
+$aCheck = $pdo->query("SELECT password FROM users WHERE id = {$adminId}")->fetch();
+pr_assert('Admin password in database updated and verifies with new password', password_verify('SuperSecretAdmin2026#', (string) $aCheck['password']));
+
+// Test 14: In-Dashboard Admin Profile Password Update (Verifying DashboardManager fix)
+$_SESSION['bp_user_id'] = $adminId;
+AccountSecurity::markUnlocked($adminId);
+$dm = new DashboardManager();
+$adminUser = $pdo->query("SELECT * FROM users WHERE id = {$adminId}")->fetch();
+
+// Wrong current password
+$saveFail = $dm->dispatch($adminUser, 'admin.profile_save', [
+    'name'             => 'Super Admin',
+    'email'            => 'admin@blockpayne.test',
+    'current_password' => 'WrongCurrentPass!',
+    'new_password'     => 'UpdatedAdminPass2026!',
+]);
+pr_assert('Admin profile password update fails with incorrect current password', !$saveFail['ok'] && str_contains((string) $saveFail['error'], 'Current administrator password'));
+
+// Correct current password
+$saveSuccess = $dm->dispatch($adminUser, 'admin.profile_save', [
+    'name'             => 'Super Admin',
+    'email'            => 'admin@blockpayne.test',
+    'current_password' => 'SuperSecretAdmin2026#',
+    'new_password'     => 'UpdatedAdminPass2026!',
+]);
+pr_assert('Admin profile password update succeeds with correct current password', !empty($saveSuccess['ok']));
+
+$aCheckAfter = $pdo->query("SELECT password FROM users WHERE id = {$adminId}")->fetch();
+pr_assert('Admin password updated via DashboardManager verifies with newest password', password_verify('UpdatedAdminPass2026!', (string) $aCheckAfter['password']));
+
+echo "\nPassword Reset Summary: {$passed} passed, {$failed} failed\n";
+if ($failed > 0) {
+    exit(1);
+}
