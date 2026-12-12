@@ -224,6 +224,7 @@ if (!empty($pillar_security['items'])) {
 <html lang="en">
 <head>
 <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <?php seo_render_head_tags(array_merge(array('site_title' => $home_name), $home_details), $vendor_account_details ?? array(), $home_name . ' — Home'); ?>
 <link rel="preconnect" href="https://fonts.googleapis.com/">
 <style>
@@ -278,7 +279,7 @@ section{scroll-margin-top:20px}
 .mz-fade{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 12%,#000 88%,transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 12%,#000 88%,transparent 100%)}
 @media (prefers-reduced-motion:reduce){.mz-up,.mz-down,.mz-slide-l,.mz-slide-r,.mz-tilt-a,.mz-tilt-b,.mz-spin3d,.mz-ticker,.mz-feed,.mz-orbit,.mz-upright,.mz-flash,.mz-blink,.mz-ring,.mz-glow1,.mz-glow2,.mz-glow3,.mz-glow4{animation:none}}
 </style>
-<link rel="stylesheet" href="/cssfile/template/bc-style-template-1.css?v=globe-coverage-1">
+<link rel="stylesheet" href="/cssfile/template/bc-style-template-1.css?v=responsive-uni-1">
 <link rel="stylesheet" href="/asset/bc-public-navigation.css?v=1">
 </head>
 <body>
@@ -1077,35 +1078,35 @@ $coverage_chip_classes = array('t1-corridor-code--brand', '', 't1-corridor-code-
       <?php
       $uni_cols = array(
           array('offset' => false, 'cls' => 'mz-up', 'bg' => 'linear-gradient(#6FB7F2,#CFE8FB)', 'items' => array(
-              array('University of Oxford', 'Oxford, United Kingdom', 'GBP'),
-              array('University of Melbourne', 'Melbourne, Australia', 'AUD'),
-              array('University of Manchester', 'Manchester, United Kingdom', 'GBP'),
+              array('University of Oxford', 'Oxford, United Kingdom', 'GBP', '/asset/universities/oxford.jpg'),
+              array('University of Melbourne', 'Melbourne, Australia', 'AUD', '/asset/universities/melbourne.jpg'),
+              array('University of Manchester', 'Manchester, United Kingdom', 'GBP', '/asset/universities/manchester.jpg'),
           )),
           array('offset' => true, 'cls' => 'mz-down', 'bg' => 'linear-gradient(#3D8FE0,#A9D4F7)', 'items' => array(
-              array('Harvard University', 'Cambridge, MA, USA', 'USD'),
-              array('University of Cape Town', 'Cape Town, South Africa', 'ZAR'),
-              array('McGill University', 'Montréal, Canada', 'CAD'),
+              array('Harvard University', 'Cambridge, MA, USA', 'USD', '/asset/universities/harvard.jpg'),
+              array('University of Cape Town', 'Cape Town, South Africa', 'ZAR', '/asset/universities/cape-town.jpg'),
+              array('McGill University', 'Montréal, Canada', 'CAD', '/asset/universities/mcgill.jpg'),
           )),
           array('offset' => false, 'cls' => 'mz-up', 'bg' => 'linear-gradient(#FFB199,#FFE3D6)', 'items' => array(
-              array('University of Toronto', 'Toronto, Canada', 'CAD'),
-              array('Technical University of Munich', 'Munich, Germany', 'EUR'),
-              array('University of Nairobi', 'Nairobi, Kenya', 'KES'),
+              array('University of Toronto', 'Toronto, Canada', 'CAD', '/asset/universities/toronto.jpg'),
+              array('Technical University of Munich', 'Munich, Germany', 'EUR', '/asset/universities/tum-munich.jpg'),
+              array('University of Nairobi', 'Nairobi, Kenya', 'KES', '/asset/universities/nairobi.jpg'),
           )),
       );
       foreach ($uni_cols as $col):
       ?>
-        <div class="<?php echo $col['offset'] ? 't1-tuition-col--offset' : ''; ?>">
-          <div class="<?php echo $col['cls']; ?>" style="display:flex;flex-direction:column;">
+        <div class="t1-tuition-col<?php echo $col['offset'] ? ' t1-tuition-col--offset' : ''; ?>">
+          <div class="t1-tuition-track <?php echo $col['cls']; ?>">
             <?php for ($loop = 0; $loop < 2; $loop++): foreach ($col['items'] as $uni): ?>
-              <div style="margin-bottom:18px;height:260px;border-radius:22px;overflow:hidden;position:relative;background:<?php echo $col['bg']; ?>;box-shadow:var(--t1-shadow-md);">
-                <svg aria-hidden="true" viewBox="0 0 240 160" preserveAspectRatio="xMidYMax meet" style="position:absolute;left:0;right:0;bottom:64px;width:100%;height:140px;">
-                  <rect x="30" y="65" width="180" height="95" fill="#94A3B8"/><polygon points="20,65 120,25 220,65" fill="#64748B"/><rect x="108" y="108" width="24" height="52" fill="#334155"/>
-                </svg>
-                <div style="position:absolute;left:0;right:0;bottom:0;height:68px;background:#fff;padding:12px 16px;display:flex;flex-direction:column;justify-content:center;gap:2px;">
-                  <span style="font-size:14.5px;font-weight:700;color:#0F172A;"><?php echo bc_landing_e($uni[0]); ?></span>
-                  <span style="font-size:12px;color:#475569;"><?php echo bc_landing_e($uni[1]); ?></span>
+              <div class="t1-tuition-card<?php echo $loop === 1 ? ' t1-tuition-card--dup' : ''; ?>"<?php echo $loop === 1 ? ' aria-hidden="true"' : ''; ?>>
+                <div class="t1-tuition-media" style="background:<?php echo $col['bg']; ?>;">
+                  <img src="<?php echo bc_landing_e($uni[3]); ?>" alt="<?php echo $loop === 1 ? '' : bc_landing_e($uni[0] . ' campus'); ?>" loading="lazy" decoding="async">
+                  <span class="t1-tuition-badge"><?php echo bc_landing_e($uni[2]); ?></span>
                 </div>
-                <span style="position:absolute;top:12px;left:12px;font-size:11px;font-weight:700;color:#fff;background:rgba(15,23,42,0.65);padding:5px 10px;border-radius:999px;"><?php echo bc_landing_e($uni[2]); ?></span>
+                <div class="t1-tuition-meta">
+                  <span class="t1-tuition-name"><?php echo bc_landing_e($uni[0]); ?></span>
+                  <span class="t1-tuition-loc"><?php echo bc_landing_e($uni[1]); ?></span>
+                </div>
               </div>
             <?php endforeach; endfor; ?>
           </div>
