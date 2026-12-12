@@ -128,8 +128,7 @@
                 android:id="@+id/spinner_service"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
-                android:layout_marginBottom="12dp"
-                android:background="@drawable/bg_spinner" />
+                android:layout_marginBottom="12dp" />
 
             <!-- Fixed Virtual Accounts Panel -->
             <LinearLayout
@@ -160,8 +159,7 @@
                     android:id="@+id/spinner_va_currency"
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
-                    android:layout_marginBottom="10dp"
-                    android:background="@drawable/bg_spinner" />
+                    android:layout_marginBottom="10dp" />
 
                 <com.google.android.material.textfield.TextInputLayout
                     style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
@@ -209,8 +207,7 @@
                     android:id="@+id/spinner_currency"
                     android:layout_width="match_parent"
                     android:layout_height="48dp"
-                    android:layout_marginBottom="12dp"
-                    android:background="@drawable/bg_spinner" />
+                    android:layout_marginBottom="12dp" />
 
                 <LinearLayout
                     android:id="@+id/ll_network_wrap"
@@ -233,8 +230,7 @@
                         android:id="@+id/spinner_network"
                         android:layout_width="match_parent"
                         android:layout_height="48dp"
-                        android:layout_marginBottom="12dp"
-                        android:background="@drawable/bg_spinner" />
+                        android:layout_marginBottom="12dp" />
                 </LinearLayout>
 
                 <com.google.android.material.textfield.TextInputLayout
