@@ -188,7 +188,7 @@ e2e_assert('Invoice creation is blocked until KYC approval', $unverifiedInvoice[
 $balStmt = $pdo->prepare("SELECT balance FROM merchant_balances WHERE user_id = ? AND currency = 'USD'");
 $balStmt->execute([$merchantId]);
 $initBal = (float) $balStmt->fetchColumn();
-e2e_assert('Merchant receives $2.00 starter prefund credit', abs($initBal - 2.00) < 0.0001, "balance={$initBal}");
+e2e_assert('Merchant balance is $0.00 upon registration before admin approval', abs($initBal - 0.00) < 0.0001, "balance={$initBal}");
 
 // KYC must require a current user-bound camera nonce, consent and real uploaded files.
 $_SESSION['bp_user_id'] = $merchantId;
@@ -231,6 +231,9 @@ e2e_assert('Admin cannot approve a corrupted or missing identity file', !$corrup
 file_put_contents($blobPath, $originalBlob);
 $approval = KycService::review($adminFull, $merchantId, 'approved', '');
 e2e_assert('Unlocked admin approves valid KYC and enables merchant gateway access', $approval['ok'] === true && KycService::status($merchantId) === 'approved', json_encode($approval));
+$balStmt->execute([$merchantId]);
+$approvedBal = (float) $balStmt->fetchColumn();
+e2e_assert('Merchant receives $2.00 starter prefund credit after admin approval', abs($approvedBal - 2.00) < 0.0001, "balance={$approvedBal}");
 $_SESSION['bp_user_id'] = $merchantId;
 AccountSecurity::markUnlocked($merchantId);
 $mStmt->execute([$merchantId]);

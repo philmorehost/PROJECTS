@@ -44,6 +44,23 @@ ob_start();
     </p>
   </div>
 
+  <?php if (isset($_GET['pending_alert'])): ?>
+    <div class="bp-card-compact bp-mb-4" role="alert" style="border:1.5px solid #f59e0b;background:#fffbeb;color:#92400e;padding:18px;border-radius:12px;">
+      <div style="display:flex;align-items:flex-start;gap:12px;">
+        <span style="font-size:24px;line-height:1;">⚠️</span>
+        <div>
+          <strong style="display:block;font-size:14.5px;margin-bottom:4px;color:#78350f;">Notice: Account Pending Administrator Approval</strong>
+          <p style="font-size:13px;line-height:1.5;margin:0 0 6px;color:#92400e;">
+            Your merchant account is pending verification. Access to internal pages (dashboard, wallets, API keys, invoices) is restricted until an administrator approves your account.
+          </p>
+          <p style="font-size:12px;line-height:1.4;margin:0;color:#b45309;font-weight:600;">
+            Security Policy: Repeated unauthorized attempts to access internal platform pages will automatically place your account, device, and network pool on the security watch list.
+          </p>
+        </div>
+      </div>
+    </div>
+  <?php endif; ?>
+
   <?php if (!empty($error)): ?><div class="bp-card-compact bp-mb-4" role="alert" style="border-color:#ef4444;color:#fca5a5;"><?= bp_e($error) ?></div><?php endif; ?>
   <?php if (!empty($message)): ?><div class="bp-card-compact bp-mb-4" role="status" style="border-color:#10b981;color:#6ee7b7;"><?= bp_e($message) ?></div><?php endif; ?>
 

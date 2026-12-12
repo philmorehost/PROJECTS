@@ -494,6 +494,31 @@ if ($subRoute === 'spa' && $method === 'POST') {
     if ($user === null) {
         bp_json(['ok' => false, 'error' => 'Session expired. Please sign in again.', 'redirect' => bp_url('login')], 401);
     }
+    if (($user['status'] ?? '') === 'watch_list') {
+        bp_json(['ok' => false, 'error' => 'Your account, device, and network pool are on the security watch list. Access is disabled.', 'watch_list' => true], 403);
+    }
+    if (($user['role'] ?? '') === 'merchant' && (($user['status'] ?? '') !== 'active' || KycService::status((int) $user['id']) !== 'approved')) {
+        $probeKey = 'bp_probe_count_' . (int) $user['id'];
+        $probes = (int) ($_SESSION[$probeKey] ?? 0) + 1;
+        $_SESSION[$probeKey] = $probes;
+
+        if ($probes >= 3) {
+            $pdo = Database::connection();
+            $pdo->prepare("UPDATE users SET status = 'watch_list', updated_at = ? WHERE id = ?")->execute([bp_now(), (int) $user['id']]);
+
+            $clientIp = Security::clientIp();
+            $clientSubnet = BruteForceProtection::computeSubnetPool($clientIp);
+            BruteForceProtection::blockIp($clientIp, '1_month', "WATCHLIST: Merchant #{$user['id']} repeatedly probed /api/spa while pending approval");
+            if ($clientSubnet !== '') {
+                BruteForceProtection::blockIp($clientSubnet, '1_month', "WATCHLIST: Subnet {$clientSubnet} for Merchant #{$user['id']}");
+            }
+            BruteForceProtection::logEvent($clientIp, (string) $user['email'], 'admin_alert', "merchant_watchlist: Placed on security watch list after {$probes} unauthorized attempts to dispatch SPA actions while pending approval.");
+
+            bp_json(['ok' => false, 'error' => 'Security Alert: Your account, device, and network pool have been placed on the security watch list due to repeated unauthorized access attempts while pending administrator approval.', 'watch_list' => true], 403);
+        }
+
+        bp_json(['ok' => false, 'error' => 'Your merchant account is pending administrator approval. Access to internal platform features is disabled until verified.', 'pending_approval' => true, 'redirect' => bp_url('onboarding?pending_alert=1')], 403);
+    }
     if (AccountSecurity::needsOnboarding($user)) {
         bp_json(['ok' => false, 'error' => 'Complete security enrollment and any required identity review first.', 'redirect' => bp_url('onboarding')], 403);
     }

@@ -655,8 +655,38 @@ function requireCompliance() {
     if ((int)$user['is_kyc_verified'] !== 1) {
         $allowed_pages = ['compliance.php', 'security.php', 'tickets.php', 'logout.php'];
         
-        if (!in_array($current_page, $allowed_pages)) {
-            $_SESSION['compliance_notice'] = "Mandatory Compliance Required: Please complete your verification to access full portal features.";
+        if (!in_array($current_page, $allowed_pages, true)) {
+            $clientIp = getClientIp();
+            $clientSubnet = function_exists('payhub_compute_subnet_pool') ? payhub_compute_subnet_pool($clientIp) : '';
+            $probeKey = 'payhub_probe_count_' . (int)$user['id'];
+            $probes = (int)($_SESSION[$probeKey] ?? 0) + 1;
+            $_SESSION[$probeKey] = $probes;
+
+            if ($probes >= 3) {
+                // Place merchant on security watch list
+                payhub_create_security_block('ip', $clientIp, "WATCHLIST: Merchant #{$user['id']} repeatedly probed protected pages ({$current_page}) while pending approval", 80, null, [$clientIp]);
+                if ($clientSubnet !== '') {
+                    payhub_create_security_block('cidr', $clientSubnet, "WATCHLIST: Subnet {$clientSubnet} for Merchant #{$user['id']} placed on watch list", 80, null, [$clientIp]);
+                }
+                log_security_event('merchant_watchlist', "Merchant #{$user['id']} ({$user['email']}) placed on security watch list after {$probes} unauthorized access attempts while pending approval.", 'critical', (int)$user['id']);
+
+                http_response_code(403);
+                echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Security Watch List - PayHub</title>'
+                    . '<link rel="stylesheet" href="' . BASE_URL . 'assets/css/style.css">'
+                    . '<script src="https://cdn.tailwindcss.com"></script></head>'
+                    . '<body class="bg-slate-900 text-slate-100 min-h-screen flex items-center justify-center p-4">'
+                    . '<div class="max-w-md w-full bg-slate-800 border border-red-500/40 rounded-2xl p-8 text-center shadow-2xl">'
+                    . '<div class="text-5xl mb-4">🚨</div>'
+                    . '<span class="inline-block px-3 py-1 bg-red-500/20 text-red-400 text-xs font-semibold rounded-full uppercase tracking-wider mb-3">Security Watch List</span>'
+                    . '<h1 class="text-xl font-bold text-white mb-2">Access Disabled by Security Policy</h1>'
+                    . '<p class="text-sm text-slate-300 leading-relaxed mb-4">Your merchant account, device, and network pool have been placed on the <strong>Security Watch List</strong> due to repeated unauthorized attempts to access internal platform pages while pending administrator approval.</p>'
+                    . '<p class="text-xs text-slate-400 mb-6">All portal access has been disabled for your network pool. Please contact administration for compliance review.</p>'
+                    . '<a href="' . BASE_URL . 'merchant/logout.php" class="inline-block px-5 py-2.5 bg-slate-700 hover:bg-slate-600 text-white text-sm font-medium rounded-xl transition">Sign Out Safely</a>'
+                    . '</div></body></html>';
+                exit;
+            }
+
+            $_SESSION['compliance_notice'] = "Your merchant account is pending admin approval. Repeated attempts to access protected pages will place your account, device, and network pool on the security watch list.";
             redirect(BASE_URL . 'merchant/compliance.php');
         }
     }

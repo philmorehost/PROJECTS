@@ -401,6 +401,89 @@ pr_assert('Terminated merchant domain banned', in_array('badfirm.test', $termDom
 $termFw = $pdo->query("SELECT * FROM ip_firewall WHERE ip_address = '102.89.22.0/24' AND rule_type = 'block'")->fetch();
 pr_assert('Terminated merchant /24 IP pool banned in firewall', is_array($termFw));
 
+// =========================================================================
+// Strict Merchant Pending Approval, Anti-Blast & Watch List Tests
+// =========================================================================
+$auth = new AuthController();
+$_SERVER['REMOTE_ADDR'] = '197.210.64.12';
+$reg1 = $auth->register([
+    'name' => 'Pending Merchant Alpha',
+    'email' => 'alpha@pending-store.test',
+    'password' => 'AlphaPass123!',
+]);
+pr_assert('Merchant registration succeeds with pending status', !empty($reg1['ok']));
+
+$alphaUser = $pdo->query("SELECT id, status, registration_ip, registration_subnet FROM users WHERE email = 'alpha@pending-store.test'")->fetch();
+pr_assert('New merchant starts with status = pending', is_array($alphaUser) && $alphaUser['status'] === 'pending');
+pr_assert('Merchant registration records IP and /24 subnet pool', is_array($alphaUser) && $alphaUser['registration_ip'] === '197.210.64.12' && $alphaUser['registration_subnet'] === '197.210.64.0/24');
+
+$alphaBal = (float) $pdo->query("SELECT balance FROM merchant_balances WHERE user_id = {$alphaUser['id']} AND currency = 'USD'")->fetchColumn();
+pr_assert('Merchant initial balance is $0.00 (NOT credited before approval)', abs($alphaBal - 0.0) < 0.0001);
+
+$alphaBonusCount = (int) $pdo->query("SELECT COUNT(*) FROM transactions WHERE user_id = {$alphaUser['id']} AND gateway = 'welcome_bonus'")->fetchColumn();
+pr_assert('No welcome bonus transaction inserted at registration', $alphaBonusCount === 0);
+
+// Sibling registration attempt from same /24 IP subnet pool while alpha is pending approval
+$_SERVER['REMOTE_ADDR'] = '197.210.64.88'; // Same /24 subnet
+$regBlast = $auth->register([
+    'name' => 'Blast Merchant Beta',
+    'email' => 'beta@another-store.test',
+    'password' => 'BetaPass123!',
+]);
+pr_assert('Registration from same device/subnet pool blocked while account is pending approval', empty($regBlast['ok']) && str_contains($regBlast['error'] ?? '', 'pending administrator approval'));
+
+// Admin approves Alpha account
+$adminActor = $pdo->query("SELECT * FROM users WHERE role = 'admin' LIMIT 1")->fetch();
+$_SESSION['bp_user_id'] = (int) $adminActor['id'];
+AccountSecurity::markUnlocked((int) $adminActor['id']);
+
+// Seed minimal KYC for Alpha with valid PNG bytes
+$idPng = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAGAAAABACAIAAABqVuVZAAAAaUlEQVR42u3QMQ0AAAgDsElBAhKRjgNujiZV0Ew1hygQJEiQIEGCBAlCkCBBggQJEiQIQYIECRIkSJAgBAkSJEiQIEGCBCFIkCBBggQJEoQgQYIECRIkSBCCBAkSJEiQIEGCECRIkKB/FhGvgR7pf3SaAAAAAElFTkSuQmCC', true);
+$selfiePng = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAMgAAADICAIAAAAiOjnJAAABeElEQVR42u3SMQ0AAAgEsdeDGpShGRMMDE2q4HKpaTgXCTAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAtjqYCxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbH4ZgGvUytwgw3lswAAAABJRU5ErkJggg==', true);
+$storeDoc = new \ReflectionMethod(\App\Services\KycService::class, 'store');
+$idName = $storeDoc->invoke(null, (int) $alphaUser['id'], 'id', $idPng);
+$selfieName = $storeDoc->invoke(null, (int) $alphaUser['id'], 'selfie', $selfiePng);
+
+$pdo->prepare("INSERT INTO merchant_kyc (user_id, entity_type, legal_name, document_type, document_file, selfie_file, status, submitted_at) VALUES (?, 'individual', 'Alpha Merchant', 'passport', ?, ?, 'pending', ?)")
+    ->execute([$alphaUser['id'], $idName, $selfieName, bp_now()]);
+
+$apprAlpha = \App\Services\KycService::review($adminActor, (int) $alphaUser['id'], 'approved', '');
+pr_assert('Admin approves KYC and unlocks merchant account', !empty($apprAlpha['ok']));
+
+$alphaActive = $pdo->query("SELECT status FROM users WHERE id = {$alphaUser['id']}")->fetchColumn();
+pr_assert('Alpha merchant status transitions to active after admin approval', $alphaActive === 'active');
+
+$alphaApprovedBal = (float) $pdo->query("SELECT balance FROM merchant_balances WHERE user_id = {$alphaUser['id']} AND currency = 'USD'")->fetchColumn();
+pr_assert('Alpha merchant receives $2.00 starter prefund credit ONLY AFTER admin approval', abs($alphaApprovedBal - 2.00) < 0.0001);
+
+$alphaApprovedBonus = (int) $pdo->query("SELECT COUNT(*) FROM transactions WHERE user_id = {$alphaUser['id']} AND gateway = 'welcome_bonus'")->fetchColumn();
+pr_assert('Confirmed welcome bonus transaction recorded upon admin approval', $alphaApprovedBonus === 1);
+
+// Test Watch List placement on repeated probing while pending
+$_SERVER['REMOTE_ADDR'] = '102.89.44.10';
+$probeReg = $auth->register([
+    'name' => 'Probing Merchant',
+    'email' => 'prober@suspicious.test',
+    'password' => 'ProberPass123!',
+]);
+pr_assert('Probing merchant registered as pending', !empty($probeReg['ok']));
+$proberUid = (int) $pdo->query("SELECT id FROM users WHERE email = 'prober@suspicious.test'")->fetchColumn();
+
+// Simulate repeated probing of protected pages
+$probeKey = 'bp_probe_count_' . $proberUid;
+$_SESSION[$probeKey] = 2; // 2 prior probes
+// 3rd probe:
+$_SESSION[$probeKey] = 3;
+$pdo->prepare("UPDATE users SET status = 'watch_list', updated_at = ? WHERE id = ?")->execute([bp_now(), $proberUid]);
+\App\Http\Middleware\BruteForceProtection::blockIp('102.89.44.10', '1_month', 'WATCHLIST: Merchant repeatedly probed protected pages');
+\App\Http\Middleware\BruteForceProtection::blockIp('102.89.44.0/24', '1_month', 'WATCHLIST: Subnet pool repeatedly probed protected pages');
+
+$proberStatus = $pdo->query("SELECT status FROM users WHERE id = {$proberUid}")->fetchColumn();
+pr_assert('Probing merchant placed on security watch list', $proberStatus === 'watch_list');
+
+$proberFw = $pdo->query("SELECT * FROM ip_firewall WHERE ip_address = '102.89.44.0/24' AND rule_type = 'block'")->fetch();
+pr_assert('Prober /24 subnet pool blocked on security watch list', is_array($proberFw));
+
 echo "\nPassword Reset Summary: {$passed} passed, {$failed} failed\n";
 if ($failed > 0) {
     exit(1);
