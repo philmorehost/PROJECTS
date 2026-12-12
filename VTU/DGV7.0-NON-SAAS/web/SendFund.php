@@ -504,9 +504,9 @@ if ($sf_result !== null) unset($_SESSION["transfer_result"]);
         </div>
     </section>
 
-    <?php if ($sf_result !== null) { ?>
     <meta name="feature-action-csrf" content="<?php echo htmlspecialchars(bc_generate_csrf_token(),ENT_QUOTES,'UTF-8'); ?>">
-<script src="../asset/bc-feature-action.js" defer></script>
+    <script src="../asset/bc-feature-action.js" defer></script>
+    <?php if ($sf_result !== null) { ?>
 <script>
         document.addEventListener('DOMContentLoaded', function() {
             if (typeof Swal === 'undefined') {
@@ -842,7 +842,14 @@ if ($sf_result !== null) unset($_SESSION["transfer_result"]);
 
                     clearTimeout(debounceTimer);
                     debounceTimer = setTimeout(() => {
-                        const formData = bcFeatureActionParams();
+                        const formData = (typeof bcFeatureActionParams === 'function')
+                            ? bcFeatureActionParams()
+                            : (() => {
+                                const d = new URLSearchParams();
+                                const m = document.querySelector('meta[name="feature-action-csrf"]');
+                                if (m) d.set('_csrf_token', m.content);
+                                return d;
+                            })();
                         formData.append('resolve_account', '1');
                         formData.append('bank_code', bankCode);
                         formData.append('account_number', accountNo);
@@ -900,7 +907,14 @@ if ($sf_result !== null) unset($_SESSION["transfer_result"]);
             row.style.pointerEvents = 'none';
         }
 
-        const formData = bcFeatureActionParams();
+        const formData = (typeof bcFeatureActionParams === 'function')
+            ? bcFeatureActionParams()
+            : (() => {
+                const d = new URLSearchParams();
+                const m = document.querySelector('meta[name="feature-action-csrf"]');
+                if (m) d.set('_csrf_token', m.content);
+                return d;
+            })();
         formData.append('delete_beneficiary', id);
 
         fetch('SendFund.php', {

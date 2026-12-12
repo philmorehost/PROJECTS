@@ -1,6 +1,7 @@
 <?php
 // Provider timeouts must not become automatic refunds/retries of an unknown payout.
-if (getenv('BC_PAYOUT_WORKER_ENABLED') !== '1') {
+// Allow read-only bank account verification ($action_function == 3); fail closed on payout mutations unless worker is enabled.
+if ((int)($action_function ?? 0) !== 3 && getenv('BC_PAYOUT_WORKER_ENABLED') !== '1') {
     $json_response_encode = json_encode(array('status'=>'failed','code'=>'PAYOUT_SECURITY_HOLD','desc'=>'Payouts remain paused pending verified provider reconciliation. No debit, payout or refund was attempted.'));
     return;
 }
@@ -11,26 +12,26 @@ $purchase_method_array = array("API", "WEB", "APP");
 if (in_array($purchase_method, $purchase_method_array)) {
     if ($purchase_method === "WEB") {
         if (isset($_SESSION["transfer_enquiry_id"])) {
-            $transfer_enquiry_id = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_SESSION["transfer_enquiry_id"]))));
-            $bank_code = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_SESSION["bank_code"]))));
-            $amount = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($_SESSION["amount"]))));
-            $account_number = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($_SESSION["account_number"]))));
-            $narration = mysqli_real_escape_string($connection_server, trim(strip_tags($_SESSION["narration"])));
+            $transfer_enquiry_id = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower((string)($_SESSION["transfer_enquiry_id"] ?? '')))));
+            $bank_code = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower((string)($_SESSION["bank_code"] ?? '')))));
+            $amount = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags((string)($_SESSION["amount"] ?? '')))));
+            $account_number = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags((string)($_SESSION["account_number"] ?? '')))));
+            $narration = mysqli_real_escape_string($connection_server, trim(strip_tags((string)($_SESSION["narration"] ?? ''))));
         } else {
-            $bank_code = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["bank-code"]))));
-            $amount = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($_POST["amount"]))));
-            $account_number = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($_POST["account-number"]))));
-            $narration = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["narration"])));
+            $bank_code = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower((string)($_POST["bank-code"] ?? '')))));
+            $amount = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags((string)($_POST["amount"] ?? '')))));
+            $account_number = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags((string)($_POST["account-number"] ?? '')))));
+            $narration = mysqli_real_escape_string($connection_server, trim(strip_tags((string)($_POST["narration"] ?? ''))));
         }
 
     }
 
     if (in_array($purchase_method, array("API", "APP"))) {
-        $transfer_enquiry_id = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($get_api_post_info["enquiry_id"]))));
-        $bank_code = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($get_api_post_info["bank_code"]))));
-        $amount = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($get_api_post_info["amount"]))));
-        $account_number = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($get_api_post_info["account_number"]))));
-        $narration = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($get_api_post_info["narration"]))));
+        $transfer_enquiry_id = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower((string)($get_api_post_info["enquiry_id"] ?? '')))));
+        $bank_code = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower((string)($get_api_post_info["bank_code"] ?? '')))));
+        $amount = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags((string)($get_api_post_info["amount"] ?? '')))));
+        $account_number = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags((string)($get_api_post_info["account_number"] ?? '')))));
+        $narration = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower((string)($get_api_post_info["narration"] ?? '')))));
         //$requery_reference = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/","",trim(strip_tags($get_api_post_info["reference"]))));
 
     }
@@ -328,8 +329,10 @@ if (in_array($purchase_method, $purchase_method_array)) {
                     $json_response_encode = json_encode([
                         "status" => "success",
                         "customer_name" => $res['account_name'],
+                        "name" => $res['account_name'],
                         "bank_name" => $bank_name_to_use,
                         "bank_code" => $bank_code,
+                        "mapped_bank_code" => $bank_code,
                         "account_name" => $res['account_name'],
                         "account_number" => $account_number,
                         "enquiry_id" => $enquiry_id,
@@ -337,10 +340,10 @@ if (in_array($purchase_method, $purchase_method_array)) {
                         "narration" => $narration
                     ]);
                 } else {
-                    $json_response_encode = json_encode(["status" => "failed", "desc" => $res['message']]);
+                    $json_response_encode = json_encode(["status" => "failed", "desc" => $res['message'], "message" => $res['message']]);
                 }
             } else {
-                $json_response_encode = json_encode(["status" => "failed", "desc" => "Invalid account details"]);
+                $json_response_encode = json_encode(["status" => "failed", "desc" => "Invalid account details", "message" => "Invalid account details"]);
             }
         }
     } else {
