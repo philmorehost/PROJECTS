@@ -107,6 +107,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 'bulk_soft_delete',
                 'permanent_delete',
                 'bulk_permanent_delete',
+                'terminate_merchant',
+                'bulk_terminate_merchant',
                 'restore_merchant',
                 'bulk_restore_merchants',
                 'block_registration_domain',
@@ -300,7 +302,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     );
                     $success_msg = "{$restoredCount} merchant account(s) restored.";
                 }
-            } elseif ($actionName === 'permanent_delete' || $actionName === 'bulk_permanent_delete') {
+            } elseif ($actionName === 'permanent_delete' || $actionName === 'bulk_permanent_delete' || $actionName === 'terminate_merchant' || $actionName === 'bulk_terminate_merchant') {
                 $targetIds = $parseSelectedMerchantIds($_POST);
                 $targetIds = array_values(array_filter($targetIds, static function (int $id) use ($user): bool {
                     return $id > 0 && $id !== (int)$user['id'];
@@ -1020,7 +1022,7 @@ include '../includes/dashboard-head.php';
                                                         <button type="button"
                                                                 @click="openDeleteModal('permanent', [m.id], true)"
                                                                 class="p-2 bg-slate-50 text-slate-400 hover:text-rose-700 hover:bg-rose-100 rounded-lg transition-all"
-                                                                title="Permanently Delete & Ban Domain, Device & IP Pool (/24)">
+                                                                title="Securely Permanently Terminate Merchant Account (Wipe Everything) & Ban Domain, Device & IP Pool (/24)">
                                                             <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-rose-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
                                                         </button>
                                                     </div>
@@ -1191,7 +1193,7 @@ include '../includes/dashboard-head.php';
                                             </button>
                                             <button type="button"
                                                     @click="openDeleteModal('permanent', [m.id], true)"
-                                                    title="Permanently Delete &amp; Ban Domain, Device &amp; IP Pool (/24)"
+                                                    title="Securely Permanently Terminate Merchant Account (Wipe Everything) &amp; Ban Domain, Device &amp; IP Pool (/24)"
                                                     class="px-2.5 py-1.5 bg-slate-900 text-white border border-rose-500/50 rounded-xl text-xs font-bold flex items-center gap-1">
                                                 <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-3 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>
                                                 Ban All
@@ -1355,8 +1357,8 @@ include '../includes/dashboard-head.php';
                         </div>
                         <div>
                             <h3 class="font-bold text-base leading-tight"
-                                x-text="deleteMode === 'permanent' ? ('Permanently Purge ' + deleteTargetMerchants.length + ' Merchant Account(s)') : ('Delete ' + deleteTargetMerchants.length + ' Merchant Account(s)')"></h3>
-                            <p class="text-[11px] text-slate-300">Protected by Admin 4-Digit Security PIN + 2FA Step-Up</p>
+                                x-text="deleteMode === 'permanent' ? ('Permanently Terminate & Wipe ' + deleteTargetMerchants.length + ' Merchant Account(s)') : ('Delete ' + deleteTargetMerchants.length + ' Merchant Account(s)')"></h3>
+                            <p class="text-[11px] text-slate-300">Protected by Admin 4-Digit Security PIN + 2FA Step-Up &bull; Wipes all data, files &amp; sub-accounts</p>
                         </div>
                     </div>
                     <button type="button" @click="showDeleteModal = false" class="p-2 text-slate-300 hover:text-white rounded-lg">
@@ -1381,7 +1383,7 @@ include '../includes/dashboard-head.php';
                                         class="px-2.5 py-1 rounded-md transition-all">Soft Delete</button>
                                 <button type="button" @click="deleteMode = 'permanent'"
                                         :class="deleteMode === 'permanent' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-600'"
-                                        class="px-2.5 py-1 rounded-md transition-all">Permanent Purge</button>
+                                        class="px-2.5 py-1 rounded-md transition-all">Permanent Terminate &amp; Wipe</button>
                             </div>
                         </div>
                         <div class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">

@@ -4418,19 +4418,23 @@ function payhub_enforce_portal_security_guard(): void {
 }
 
 /**
- * Permanently and atomically purges a merchant account (`role = 'merchant'`) and all dependent child records.
+ * Permanently, securely, and atomically purges a merchant account (`role = 'merchant'`) and all dependent child records and files.
+ * Completely wipes everything about the merchant: sub-accounts, transactions, invoices, payouts, tickets, disputes,
+ * KYC documents and uploaded files on disk, authentication tokens, and rate-limit records.
  * Never touches `role = 'admin'` accounts.
  */
 function payhub_permanently_delete_merchant(PDO $db, int $merchantId): bool {
     if ($merchantId <= 0) {
         return false;
     }
-    $chk = $db->prepare("SELECT id, role FROM users WHERE id = ? LIMIT 1");
+    $chk = $db->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
     $chk->execute([$merchantId]);
     $row = $chk->fetch(PDO::FETCH_ASSOC);
     if (!$row || ($row['role'] ?? '') !== 'merchant') {
         return false;
     }
+
+    $merchantEmail = (string)($row['email'] ?? '');
 
     $ownTx = !$db->inTransaction();
     if ($ownTx) {
@@ -4438,19 +4442,53 @@ function payhub_permanently_delete_merchant(PDO $db, int $merchantId): bool {
     }
 
     try {
-        // Detach any sub-accounts whose parent was this merchant (in case sub-account wasn't selected for deletion)
+        // 1. Recursively wipe any sub-accounts belonging to this merchant
         try {
+            $subStmt = $db->prepare("SELECT id FROM users WHERE parent_id = ? AND role = 'merchant'");
+            $subStmt->execute([$merchantId]);
+            $subIds = array_map('intval', $subStmt->fetchAll(PDO::FETCH_COLUMN, 0) ?: []);
+            foreach ($subIds as $sId) {
+                if ($sId > 0 && $sId !== $merchantId) {
+                    payhub_permanently_delete_merchant($db, $sId);
+                }
+            }
             $db->prepare("UPDATE users SET parent_id = NULL WHERE parent_id = ?")->execute([$merchantId]);
         } catch (\Throwable $e) {}
 
-        // Clean up transaction-dependent records first so foreign keys never block transaction cleanup
+        // 2. Wipe uploaded KYC and dispute files on disk
+        $uploadsDir = dirname(__DIR__) . '/uploads';
+        $fileCols = ['certificate_path', 'id_card_path', 'business_address_proof_path', 'liveliness_path'];
+        foreach ($fileCols as $fc) {
+            $fn = basename((string)($row[$fc] ?? ''));
+            if ($fn !== '' && !in_array($fn, ['logo.png', 'payhub-logo.png', 'payhub-logo-transparent.png', 'payhub-logo-white.png', '.htaccess'], true)) {
+                $filePath = $uploadsDir . '/' . $fn;
+                if (is_file($filePath)) {
+                    @unlink($filePath);
+                }
+            }
+        }
+        try {
+            $dspStmt = $db->prepare("SELECT evidence_path FROM disputes WHERE user_id = ?");
+            $dspStmt->execute([$merchantId]);
+            foreach ($dspStmt->fetchAll(PDO::FETCH_COLUMN, 0) ?: [] as $evPath) {
+                $fn = basename((string)$evPath);
+                if ($fn !== '' && !in_array($fn, ['logo.png', 'payhub-logo.png', '.htaccess'], true)) {
+                    $filePath = $uploadsDir . '/' . $fn;
+                    if (is_file($filePath)) {
+                        @unlink($filePath);
+                    }
+                }
+            }
+        } catch (\Throwable $e) {}
+
+        // 3. Clean up transaction-dependent records first so foreign keys never block transaction cleanup
         try {
             $txStmt = $db->prepare("SELECT id FROM transactions WHERE user_id = ?");
             $txStmt->execute([$merchantId]);
             $txIds = array_map('intval', $txStmt->fetchAll(PDO::FETCH_COLUMN, 0) ?: []);
             if (!empty($txIds)) {
                 $txPh = implode(',', array_fill(0, count($txIds), '?'));
-                foreach (['transaction_timeline', 'disputes', 'webhook_retry_claims', 'webhook_initial_claims'] as $txChildTbl) {
+                foreach (['transaction_timeline', 'disputes', 'webhook_retry_claims', 'webhook_initial_claims', 'transaction_reversals'] as $txChildTbl) {
                     try {
                         $db->prepare("DELETE FROM {$txChildTbl} WHERE transaction_id IN ({$txPh})")->execute($txIds);
                     } catch (\Throwable $e) {}
@@ -4462,7 +4500,7 @@ function payhub_permanently_delete_merchant(PDO $db, int $merchantId): bool {
             }
         } catch (\Throwable $e) {}
 
-        // Clean up ticket messages for merchant's tickets
+        // 4. Clean up ticket messages for merchant's tickets
         try {
             $tkStmt = $db->prepare("SELECT id FROM tickets WHERE user_id = ?");
             $tkStmt->execute([$merchantId]);
@@ -4473,7 +4511,18 @@ function payhub_permanently_delete_merchant(PDO $db, int $merchantId): bool {
             }
         } catch (\Throwable $e) {}
 
-        // Clean up direct user_id child tables
+        // 5. Clean up staff users associated with merchant's staff roles
+        try {
+            $stfStmt = $db->prepare("SELECT id FROM staff_roles WHERE user_id = ?");
+            $stfStmt->execute([$merchantId]);
+            $stfRoleIds = array_map('intval', $stfStmt->fetchAll(PDO::FETCH_COLUMN, 0) ?: []);
+            if (!empty($stfRoleIds)) {
+                $stfPh = implode(',', array_fill(0, count($stfRoleIds), '?'));
+                $db->prepare("DELETE FROM staff_users WHERE role_id IN ({$stfPh})")->execute($stfRoleIds);
+            }
+        } catch (\Throwable $e) {}
+
+        // 6. Clean up direct user_id child tables
         foreach ([
             'virtual_accounts',
             'customers',
@@ -4492,6 +4541,17 @@ function payhub_permanently_delete_merchant(PDO $db, int $merchantId): bool {
         ] as $childTbl) {
             try {
                 $db->prepare("DELETE FROM {$childTbl} WHERE user_id = ?")->execute([$merchantId]);
+            } catch (\Throwable $e) {}
+        }
+
+        // 7. Clean up email-based authentication and rate limit records
+        if ($merchantEmail !== '') {
+            try {
+                $db->prepare("DELETE FROM otp_codes WHERE email = ?")->execute([$merchantEmail]);
+            } catch (\Throwable $e) {}
+            try {
+                $db->prepare("DELETE FROM security_rate_limits WHERE identifier = ? OR identifier = ?")
+                   ->execute([$merchantEmail, (string)$merchantId]);
             } catch (\Throwable $e) {}
         }
 

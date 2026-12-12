@@ -351,10 +351,12 @@ final class DashboardManager
             'admin.kyc_review'      => KycService::review($user, (int) ($payload['user_id'] ?? 0), (string) ($payload['decision'] ?? ''), (string) ($payload['reason'] ?? '')),
             'admin.kyc_scan_merchant_files',
             'admin.kyc_scan'        => KycService::scanMerchantFiles($user, (int) ($payload['user_id'] ?? 0)),
+            'admin.terminate_merchant',
+            'admin.permanently_delete_merchant' => self::terminateMerchantPermanently($user, (int) ($payload['merchant_id'] ?? $payload['user_id'] ?? 0), $payload),
             'admin.approve_delete',
-            'admin.approve_delete_merchant' => self::approveDeleteMerchant($user, (int) ($payload['merchant_id'] ?? 0)),
+            'admin.approve_delete_merchant' => self::terminateMerchantPermanently($user, (int) ($payload['merchant_id'] ?? $payload['user_id'] ?? 0), $payload),
             'admin.reject_delete',
-            'admin.reject_delete_merchant'  => self::rejectDeleteMerchant($user, (int) ($payload['merchant_id'] ?? 0)),
+            'admin.reject_delete_merchant'  => self::rejectDeleteMerchant($user, (int) ($payload['merchant_id'] ?? $payload['user_id'] ?? 0)),
             'admin.security_policy_toggle'  => \App\Services\SecurityPolicyService::requestToggle($user, $payload),
             'admin.security_policy_otp'     => \App\Services\SecurityPolicyService::sendToggleOtp($user),
             'admin.security_policy_confirm' => \App\Services\SecurityPolicyService::confirmToggle((string) ($payload['token'] ?? ''), $user),
@@ -535,6 +537,185 @@ final class DashboardManager
     }
 
     /**
+     * Super Admin securely and permanently terminates a merchant account, completely wiping everything.
+     * Wipes KYC documents on disk, financial transactions, invoices, claims, wallets, balances,
+     * provider accounts, outbox, credentials, and all sub-accounts.
+     *
+     * @param array<string,mixed> $admin
+     * @param int $merchantId
+     * @param array<string,mixed> $options
+     * @return array<string,mixed>
+     */
+    public static function terminateMerchantPermanently(array $admin, int $merchantId, array $options = []): array
+    {
+        if (($admin['role'] ?? '') !== 'admin') {
+            return ['ok' => false, 'error' => 'Only administrators can permanently terminate merchant accounts.'];
+        }
+        if ($merchantId <= 0) {
+            return ['ok' => false, 'error' => 'Invalid merchant account specified.'];
+        }
+
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare("SELECT * FROM users WHERE id = ? AND role = 'merchant' LIMIT 1");
+        $stmt->execute([$merchantId]);
+        $target = $stmt->fetch();
+        if (!is_array($target)) {
+            return ['ok' => false, 'error' => 'Target merchant account was not found.'];
+        }
+
+        $mEmail = (string) ($target['email'] ?? '');
+        $mName = (string) ($target['name'] ?? 'Merchant');
+        $mIp = (string) ($target['registration_ip'] ?? $target['last_login_ip'] ?? '');
+        $domain = '';
+        if (strpos($mEmail, '@') !== false) {
+            $domain = strtolower(substr(strrchr($mEmail, '@') ?: '', 1));
+        }
+
+        // Find sub-accounts
+        $subStmt = $pdo->prepare("SELECT id FROM users WHERE parent_user_id = ?");
+        $subStmt->execute([$merchantId]);
+        $subIds = array_map('intval', $subStmt->fetchAll(\PDO::FETCH_COLUMN, 0) ?: []);
+        $allTargetIds = array_merge([$merchantId], $subIds);
+
+        $pdo->beginTransaction();
+        try {
+            foreach ($allTargetIds as $uid) {
+                // 1. Delete encrypted KYC documents from disk
+                $kStmt = $pdo->prepare('SELECT document_file, selfie_file, business_file FROM merchant_kyc WHERE user_id = ?');
+                $kStmt->execute([$uid]);
+                $kycRow = $kStmt->fetch();
+                if (is_array($kycRow)) {
+                    KycService::remove($kycRow['document_file'] ?? null);
+                    KycService::remove($kycRow['selfie_file'] ?? null);
+                    KycService::remove($kycRow['business_file'] ?? null);
+                }
+                $pdo->prepare('DELETE FROM merchant_kyc WHERE user_id = ?')->execute([$uid]);
+
+                // 2. Delete transactions
+                $pdo->prepare('DELETE FROM transactions WHERE user_id = ?')->execute([$uid]);
+
+                // 3. Delete invoices and dependent claims / provider attempts / events
+                $invStmt = $pdo->prepare('SELECT id FROM invoices WHERE user_id = ?');
+                $invStmt->execute([$uid]);
+                $invIds = array_map('intval', $invStmt->fetchAll(\PDO::FETCH_COLUMN, 0) ?: []);
+                if (!empty($invIds)) {
+                    $invPh = implode(',', array_fill(0, count($invIds), '?'));
+                    $pdo->prepare("DELETE FROM chain_tx_claims WHERE invoice_id IN ({$invPh})")->execute($invIds);
+                    $pdo->prepare("DELETE FROM provider_payment_events WHERE attempt_id IN (SELECT id FROM provider_payment_attempts WHERE invoice_id IN ({$invPh}))")->execute($invIds);
+                    $pdo->prepare("DELETE FROM provider_payment_attempts WHERE invoice_id IN ({$invPh})")->execute($invIds);
+                }
+                $pdo->prepare('DELETE FROM invoices WHERE user_id = ?')->execute([$uid]);
+
+                // 4. Delete payment links
+                $pdo->prepare('DELETE FROM payment_links WHERE user_id = ?')->execute([$uid]);
+
+                // 5. Delete merchant wallets and balances
+                $pdo->prepare('DELETE FROM merchant_wallets WHERE user_id = ?')->execute([$uid]);
+                $pdo->prepare('DELETE FROM merchant_balances WHERE user_id = ?')->execute([$uid]);
+
+                // 6. Delete provider accounts & outbox
+                $pdo->prepare('DELETE FROM provider_accounts WHERE user_id = ?')->execute([$uid]);
+                $pdo->prepare('DELETE FROM merchant_outbox WHERE user_id = ?')->execute([$uid]);
+
+                // 7. Delete security entries, challenges, toggle requests & password reset tokens
+                $pdo->prepare('DELETE FROM security_challenges WHERE user_id = ?')->execute([$uid]);
+                $pdo->prepare('DELETE FROM user_security WHERE user_id = ?')->execute([$uid]);
+                $pdo->prepare('DELETE FROM security_toggle_requests WHERE target_user_id = ?')->execute([$uid]);
+                $pdo->prepare('DELETE FROM antimalware_findings WHERE user_id = ?')->execute([$uid]);
+                $pdo->prepare('DELETE FROM password_reset_tokens WHERE user_id = ?')->execute([$uid]);
+                $pdo->prepare('DELETE FROM referrals WHERE user_id = ? OR source_user_id = ?')->execute([$uid, $uid]);
+                $pdo->prepare('DELETE FROM notification_logs WHERE user_id = ?')->execute([$uid]);
+
+                // If sub-account, delete from users
+                if ($uid !== $merchantId) {
+                    $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$uid]);
+                }
+            }
+
+            // Wipe notification logs by merchant email
+            if ($mEmail !== '') {
+                try {
+                    $pdo->prepare('DELETE FROM notification_logs WHERE recipient_email = ?')->execute([$mEmail]);
+                } catch (\Throwable) {}
+            }
+
+            // Delete the primary merchant account
+            $pdo->prepare("DELETE FROM users WHERE id = ? AND role = 'merchant'")->execute([$merchantId]);
+
+            // Automatic domain & IP pool bans if requested (default true)
+            $banDomain = !empty($options['ban_domain'] ?? true);
+            $banIpPool = !empty($options['ban_ip_pool'] ?? true);
+            $banDetails = [];
+
+            $publicDoms = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com', 'proton.me', 'protonmail.com', 'mail.com', 'aol.com'];
+            if ($banDomain && $domain !== '' && !in_array($domain, $publicDoms, true)) {
+                $cur = array_filter(array_map('trim', explode(',', Settings::get('blocked_registration_domains', ''))));
+                if (!in_array($domain, $cur, true)) {
+                    $cur[] = $domain;
+                    Settings::set('blocked_registration_domains', implode(',', array_unique($cur)));
+                }
+                $banDetails[] = "domain @{$domain} banned";
+            }
+
+            if ($banIpPool) {
+                // Collect IPs
+                $ipList = [];
+                if ($mIp !== '' && !in_array($mIp, ['127.0.0.1', '::1', '0.0.0.0'], true)) {
+                    $ipList[] = $mIp;
+                }
+                try {
+                    $sStmt = $pdo->prepare("SELECT DISTINCT ip_address FROM security_logs WHERE username_attempted = ? AND ip_address IS NOT NULL AND ip_address <> ''");
+                    $sStmt->execute([$mEmail]);
+                    foreach ($sStmt->fetchAll() as $sr) {
+                        $cand = trim((string) $sr['ip_address']);
+                        if ($cand !== '' && !in_array($cand, ['127.0.0.1', '::1', '0.0.0.0'], true)) {
+                            $ipList[] = $cand;
+                        }
+                    }
+                } catch (\Throwable) {}
+                $ipList = array_values(array_unique($ipList));
+
+                foreach ($ipList as $tgtIp) {
+                    \App\Http\Middleware\BruteForceProtection::blockIp($tgtIp, 'permanent', "Merchant #{$merchantId} ({$mEmail}) permanently terminated & banned");
+                    $pool = \App\Http\Middleware\BruteForceProtection::computeSubnetPool($tgtIp);
+                    if ($pool !== '') {
+                        \App\Http\Middleware\BruteForceProtection::blockIp($pool, 'permanent', "Merchant #{$merchantId} ({$mEmail}) subnet pool permanently terminated & banned");
+                        $banDetails[] = "IP pool {$pool} banned";
+                    }
+                }
+            }
+
+            $banSuffix = !empty($banDetails) ? ' (' . implode(', ', array_unique($banDetails)) . ')' : '';
+
+            // Security audit log
+            try {
+                $pdo->prepare(
+                    'INSERT INTO security_logs (ip_address, username_attempted, event_type, details, created_at)
+                     VALUES (?, ?, ?, ?, ?)'
+                )->execute([
+                    Security::clientIp(),
+                    (string) ($admin['email'] ?? ($admin['name'] ?? 'admin')),
+                    'admin_alert',
+                    "merchant_terminated_permanently: Admin permanently terminated merchant {$mName} (#{$merchantId}, {$mEmail}). All records, KYC documents, transactions, and sub-accounts were completely wiped.{$banSuffix}",
+                    bp_now(),
+                ]);
+            } catch (\Throwable) {}
+
+            $pdo->commit();
+
+            return [
+                'ok'      => true,
+                'message' => "Merchant {$mName} ({$mEmail}) has been securely and permanently terminated. All merchant records, files, wallets, and transactions have been completely wiped.{$banSuffix}",
+            ];
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return ['ok' => false, 'error' => 'Failed to permanently terminate merchant: ' . $e->getMessage()];
+        }
+    }
+
+    /**
      * Super Admin approves permanent deletion of a merchant account.
      *
      * @param array<string,mixed> $admin
@@ -543,26 +724,7 @@ final class DashboardManager
      */
     private static function approveDeleteMerchant(array $admin, int $merchantId): array
     {
-        if (($admin['role'] ?? '') !== 'admin') {
-            return ['ok' => false, 'error' => 'Only administrators can approve account deletions.'];
-        }
-        $pdo = Database::connection();
-        $stmt = $pdo->prepare("SELECT id, name, email, status FROM users WHERE id = ? AND role = 'merchant' AND status = 'pending_deletion' LIMIT 1");
-        $stmt->execute([$merchantId]);
-        $target = $stmt->fetch();
-        if (!is_array($target)) {
-            return ['ok' => false, 'error' => 'Target merchant is not found or is not pending deletion.'];
-        }
-
-        $del = $pdo->prepare('DELETE FROM users WHERE id = ?');
-        $del->execute([$merchantId]);
-
-        try {
-            $pdo->prepare("INSERT INTO security_logs (ip_address, username_attempted, event_type, details, created_at) VALUES (?, ?, 'admin_alert', ?, ?)")
-                ->execute([Security::clientIp(), (string) ($admin['email'] ?? ($admin['name'] ?? 'admin')), "merchant_deleted_permanently: Admin approved permanent deletion of merchant {$target['name']} ({$target['email']})", bp_now()]);
-        } catch (\Throwable) {}
-
-        return ['ok' => true, 'message' => "Merchant {$target['name']} ({$target['email']}) has been permanently deleted from the platform."];
+        return self::terminateMerchantPermanently($admin, $merchantId, ['ban_domain' => true, 'ban_ip_pool' => true]);
     }
 
     /**
