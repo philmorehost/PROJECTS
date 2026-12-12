@@ -19,8 +19,8 @@ android {
         targetSdk 36
         // Version codes are permanent once uploaded to Play; always increment before a new release.
         // Keep this above every code already uploaded.
-        versionCode 24
-        versionName "1.0.23"
+        versionCode 25
+        versionName "1.0.24"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
