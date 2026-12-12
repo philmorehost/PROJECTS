@@ -3,6 +3,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 bc_secure_session_start();
 include("../func/bc-config.php");
 include_once(__DIR__ . "/../func/bc-fintech-services.php");
+include_once(__DIR__ . "/../func/bc-fintech-ledger.php");
 
 if (!isset($_SESSION["user_session"]) || !isset($get_logged_user_details)) {
     header("Location: Login.php");
@@ -10,6 +11,7 @@ if (!isset($_SESSION["user_session"]) || !isset($get_logged_user_details)) {
 }
 $vid = (int)$get_logged_user_details['vendor_id'];
 $svc_user = $get_logged_user_details;
+$username = (string)($svc_user['username'] ?? '');
 require_once __DIR__ . '/../func/bc-service-request-idempotency.php';
 require_once __DIR__ . '/../func/bc-service-intake-bridge.php';
 $svc_form_key = bc_svc_form_key($_POST['request_key'] ?? null);
@@ -20,18 +22,63 @@ if (!isServiceEnabled('tuition')) {
     header("Location: Dashboard.php");
     exit();
 }
-$universities = [
-    'University of Oxford (United Kingdom)', 'University of Cambridge (United Kingdom)',
-    'University of Manchester (United Kingdom)', 'University of Toronto (Canada)',
-    'University of British Columbia (Canada)', 'McGill University (Canada)',
-    'Harvard University (USA)', 'Stanford University (USA)', 'MIT (USA)',
-    'University of Melbourne (Australia)', 'University of Sydney (Australia)',
-    'University of Auckland (New Zealand)', 'Trinity College Dublin (Ireland)',
-    'University of Amsterdam (Netherlands)', 'TU Munich (Germany)',
-    'University of Cape Town (South Africa)', 'University of Ghana (Ghana)',
-    'HIT — Harbin Institute of Technology (China)', 'Tsinghua University (China)',
-    'University of Malaya (Malaysia)', 'University of Dubai (UAE)',
+
+$universities_by_region = [
+    'United Kingdom' => [
+        'University of Oxford (United Kingdom)',
+        'University of Cambridge (United Kingdom)',
+        'Imperial College London (United Kingdom)',
+        'University College London — UCL (United Kingdom)',
+        'University of Manchester (United Kingdom)',
+        'University of Edinburgh (United Kingdom)',
+        'King\'s College London (United Kingdom)',
+        'University of Birmingham (United Kingdom)',
+    ],
+    'Canada' => [
+        'University of Toronto (Canada)',
+        'University of British Columbia (Canada)',
+        'McGill University (Canada)',
+        'University of Waterloo (Canada)',
+        'University of Alberta (Canada)',
+        'York University (Canada)',
+    ],
+    'United States' => [
+        'Harvard University (USA)',
+        'Stanford University (USA)',
+        'MIT — Massachusetts Institute of Technology (USA)',
+        'Columbia University (USA)',
+        'New York University — NYU (USA)',
+        'University of Texas at Austin (USA)',
+    ],
+    'Europe' => [
+        'Trinity College Dublin (Ireland)',
+        'University of Amsterdam (Netherlands)',
+        'TU Munich (Germany)',
+        'ETH Zurich (Switzerland)',
+        'KU Leuven (Belgium)',
+    ],
+    'Australia & New Zealand' => [
+        'University of Melbourne (Australia)',
+        'University of Sydney (Australia)',
+        'UNSW Sydney (Australia)',
+        'University of Auckland (New Zealand)',
+    ],
+    'Asia & Middle East' => [
+        'HIT — Harbin Institute of Technology (China)',
+        'Tsinghua University (China)',
+        'Peking University (China)',
+        'University of Malaya (Malaysia)',
+        'University of Dubai (UAE)',
+        'American University in Dubai (UAE)',
+    ],
+    'Africa' => [
+        'University of Cape Town (South Africa)',
+        'University of the Witwatersrand (South Africa)',
+        'University of Ghana (Ghana)',
+        'Covenant University (Nigeria)',
+    ],
 ];
+
 $notice = '';
 $notice_type = 'info';
 
@@ -41,14 +88,22 @@ if (isset($_POST['pay_tuition'])) {
         http_response_code(409);
         exit('Service routing changed. Reload this page before submitting a new request.');
     }
+    $selected_uni = trim(strip_tags((string)($_POST['university_select'] ?? '')));
+    $custom_uni = trim(strip_tags((string)($_POST['university_custom'] ?? '')));
+    $final_uni = ($selected_uni === '__OTHER__')
+        ? $custom_uni
+        : ($selected_uni !== '' ? $selected_uni : trim(strip_tags((string)($_POST['university'] ?? ''))));
+
     $payload = [
-        'university' => trim(strip_tags($_POST['university'] ?? '')),
-        'student_name' => trim(strip_tags($_POST['student_name'] ?? '')),
-        'student_id' => trim(strip_tags($_POST['student_id'] ?? '')),
+        'university' => $final_uni,
+        'student_name' => trim(strip_tags((string)($_POST['student_name'] ?? ''))),
+        'student_id' => trim(strip_tags((string)($_POST['student_id'] ?? ''))),
+        'fee_type' => trim(strip_tags((string)($_POST['fee_type'] ?? 'Tuition Fee'))),
+        'settlement_currency' => strtoupper(trim(strip_tags((string)($_POST['settlement_currency'] ?? 'USD')))),
         'amount_usd' => (float)($_POST['amount_usd'] ?? 0),
     ];
     if ($payload['university'] === '' || $payload['student_id'] === '' || $payload['amount_usd'] <= 0) {
-        $notice = 'Choose a university, enter the student ID and a valid amount. The student ID is validated before settlement.';
+        $notice = 'Select a university from the dropdown, enter the student ID and a valid amount. The student ID is validated before settlement.';
         $notice_type = 'danger';
     } else {
         $svc_result = bc_svc_request_once($vid, $svc_user, 'tuition', $route_provider, $payload, $_POST['request_key'] ?? null);
@@ -65,7 +120,12 @@ if (isset($svc_result) && $svc_result['ok'] && $svc_result['replayed']) {
 }
 $my_requests = bc_svc_requests_for_user($vid, (int)$svc_user['id'], 'tuition');
 
-// Stats calculation
+// Wallet & stats calculation
+$bal_ngn = (float)($svc_user['balance'] ?? 0);
+$bal_usd = function_exists('bc_fintech_ledger_balance') ? (float)(bc_fintech_ledger_balance($vid, $username, 'USD') ?? 0) : 0.0;
+$bal_ghs = function_exists('bc_fintech_ledger_balance') ? (float)(bc_fintech_ledger_balance($vid, $username, 'GHS') ?? 0) : 0.0;
+$bal_usdc = function_exists('bc_fintech_ledger_balance') ? (float)(bc_fintech_ledger_balance($vid, $username, 'USDC') ?? 0) : 0.0;
+
 $total_tuition_req = count($my_requests);
 $total_tuition_usd = 0.0;
 $settled_tuition = 0;
@@ -82,13 +142,13 @@ if ($vendor_brand === '') {
 }
 
 include_once(__DIR__ . "/../func/bc-plate-app.php");
-bc_app_head("Pay Tuition Worldwide | " . ($get_all_site_details["site_title"] ?? 'Platform'));
+bc_app_head("Pay Tuition Worldwide | " . $vendor_brand);
 bc_app_sidebar();
-bc_app_topbar(array("title" => "PAY TUITION WORLDWIDE", "crumb" => "Home / Tuition"));
+bc_app_topbar(array("title" => "PAY TUITION WORLDWIDE", "crumb" => "Global & Fintech / Tuition"));
 ?>
 <style>
     .ft-hero {
-        position: relative; overflow: hidden; border-radius: 20px; padding: 28px; color: #fff;
+        position: relative; overflow: hidden; border-radius: 22px; padding: 28px; color: #fff;
         background: linear-gradient(135deg, #0b1220 0%, #172554 48%, var(--brand-dark, #0f766e) 100%);
         box-shadow: 0 20px 44px -22px rgba(11, 18, 32, 0.55);
     }
@@ -96,32 +156,41 @@ bc_app_topbar(array("title" => "PAY TUITION WORLDWIDE", "crumb" => "Home / Tuiti
         display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px;
         background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.22); font-size: 12px; font-weight: 700;
     }
+    .ft-new-badge {
+        display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+        background: #10b981; color: #fff; font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
+    }
     .ft-dot { width: 7px; height: 7px; border-radius: 50%; background: #34d399; }
+    .ft-wallet-grid {
+        display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px;
+    }
+    .ft-wallet-card {
+        background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 18px;
+        box-shadow: 0 6px 18px rgba(15, 23, 42, .04); position: relative; overflow: hidden;
+        transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+    }
+    .ft-wallet-card:hover {
+        transform: translateY(-2px); border-color: rgba(var(--bs-primary-rgb), .35);
+        box-shadow: 0 12px 26px rgba(15, 23, 42, .07);
+    }
+    .ft-wallet-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .ft-cur-pill { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; color: var(--ink); }
+    .ft-cur-ico {
+        width: 32px; height: 32px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center;
+        font-size: 12px; font-weight: 800;
+    }
+    .ft-wallet-bal { font-size: 1.38rem; font-weight: 800; color: var(--ink); letter-spacing: -.02em; }
+    .ft-wallet-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
     .ft-stat {
         background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 18px; height: 100%;
-        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03); transition: transform .18s ease, box-shadow .18s ease;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
     }
-    .ft-stat:hover { transform: translateY(-2px); box-shadow: 0 12px 24px rgba(15, 23, 42, 0.06); }
-    .ft-stat-ico {
-        width: 40px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center;
-        background: rgba(var(--bs-primary-rgb), .10); color: var(--brand-ink); margin-bottom: 12px;
-    }
-    .ft-stat-val { font-size: 1.45rem; font-weight: 800; color: var(--ink); line-height: 1.15; }
+    .ft-stat-val { font-size: 1.4rem; font-weight: 800; color: var(--ink); line-height: 1.15; }
     .ft-stat-lbl { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
-    .ft-feat-card {
-        border: 1px solid var(--line); border-radius: 16px; padding: 16px; background: #fff; height: 100%;
-    }
-    .ft-uni-chip {
-        border: 1px solid var(--line); background: rgba(var(--wash-rgb), .7); color: var(--ink);
-        padding: 7px 12px; border-radius: 12px; font-size: 12px; font-weight: 600; cursor: pointer;
-        transition: all .15s ease; text-align: left;
-    }
-    .ft-uni-chip:hover, .ft-uni-chip.is-on {
-        border-color: var(--brand); background: rgba(var(--bs-primary-rgb), .10); color: var(--brand-ink);
-    }
     .ft-amt-chip {
         border: 1px solid var(--line); background: #fff; color: var(--ink);
-        padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
+        padding: 7px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 700; cursor: pointer;
+        transition: all .15s ease;
     }
     .ft-amt-chip:hover, .ft-amt-chip.is-on {
         border-color: var(--brand); background: var(--brand); color: var(--brand-fg);
@@ -146,127 +215,164 @@ bc_app_topbar(array("title" => "PAY TUITION WORLDWIDE", "crumb" => "Home / Tuiti
     .ft-status-pill.muted { background: rgba(var(--muted-rgb), .14); color: var(--muted); }
     .ft-table th { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border-bottom: 1px solid var(--line); padding: 10px 12px; }
     .ft-table td { padding: 12px; border-bottom: 1px solid var(--line); font-size: 13.5px; vertical-align: middle; }
+    @media (max-width: 1100px) { .ft-wallet-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 576px) { .ft-wallet-grid { grid-template-columns: 1fr; } }
 </style>
 
 <section class="section dashboard">
     <?php include(__DIR__ . "/../func/bc-dashboard-accounts.php"); ?>
-    <!-- Hero -->
+
+    <!-- Tuition Settlement Wallet Cards -->
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <div>
+            <h6 class="fw-bold mb-0">Tuition Settlement Wallets <span class="ft-new-badge ms-2">NEW</span></h6>
+            <span class="small text-muted">Fund in Naira, US Dollar, Ghanaian Cedi or USDC to settle institutional tuition invoices</span>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="Fund.php" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold">Fund Wallet</a>
+            <a href="FinPay.php" class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-bold">Multi-Currency Desk</a>
+        </div>
+    </div>
+
+    <div class="ft-wallet-grid mb-4">
+        <div class="ft-wallet-card">
+            <div class="ft-wallet-top">
+                <span class="ft-cur-pill"><span class="ft-cur-ico" style="background:#ecfdf5;color:#047857;">₦</span> Naira Wallet</span>
+                <span class="badge bg-success bg-opacity-10 text-success rounded-pill">Primary</span>
+            </div>
+            <div class="ft-wallet-bal">₦<?php echo number_format($bal_ngn, 2); ?></div>
+            <div class="ft-wallet-sub">Auto-converts at live desk FX</div>
+        </div>
+        <div class="ft-wallet-card">
+            <div class="ft-wallet-top">
+                <span class="ft-cur-pill"><span class="ft-cur-ico" style="background:#eff6ff;color:#1d4ed8;">$</span> USD Wallet</span>
+                <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill">Direct USD</span>
+            </div>
+            <div class="ft-wallet-bal">$<?php echo number_format($bal_usd, 2); ?></div>
+            <div class="ft-wallet-sub">Zero FX spread for US tuition</div>
+        </div>
+        <div class="ft-wallet-card">
+            <div class="ft-wallet-top">
+                <span class="ft-cur-pill"><span class="ft-cur-ico" style="background:#fefce8;color:#a16207;">₵</span> GHS Wallet</span>
+                <span class="badge bg-warning bg-opacity-10 text-dark rounded-pill">Cedi</span>
+            </div>
+            <div class="ft-wallet-bal">₵<?php echo number_format($bal_ghs, 2); ?></div>
+            <div class="ft-wallet-sub">Supported for Ghana &amp; global rails</div>
+        </div>
+        <div class="ft-wallet-card">
+            <div class="ft-wallet-top">
+                <span class="ft-cur-pill"><span class="ft-cur-ico" style="background:#f0fdf4;color:#15803d;">UC</span> USDC Wallet</span>
+                <span class="ft-new-badge">NEW</span>
+            </div>
+            <div class="ft-wallet-bal"><?php echo number_format($bal_usdc, 2); ?> USDC</div>
+            <div class="ft-wallet-sub">1:1 USD-pegged stablecoin reserve</div>
+        </div>
+    </div>
+
+    <!-- Hero Banner -->
     <div class="ft-hero mb-4">
         <div class="row align-items-center g-4">
             <div class="col-lg-8">
-                <div class="d-flex flex-wrap gap-2 mb-3">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                     <span class="ft-pill"><span class="ft-dot"></span> Global Tuition Payments</span>
+                    <span class="ft-new-badge">NEW</span>
                     <span class="ft-pill">160+ Partner Universities</span>
                     <span class="ft-pill">Student ID Pre-Validation</span>
                 </div>
                 <h3 class="fw-bold mb-2">Pay tuition to 160+ universities worldwide</h3>
-                <p class="opacity-75 mb-0" style="max-width:62ch">Search your institution, validate the student ID, and settle tuition or accommodation fees in the school's expected currency without correspondent-bank delays.</p>
+                <p class="opacity-75 mb-0" style="max-width:62ch">Pick your university from the dropdown, validate the student ID, and settle tuition or housing charges in the institution's local currency with verifiable bursar receipts.</p>
             </div>
             <div class="col-lg-4 text-lg-end">
-                <button type="button" class="btn btn-light rounded-pill px-4 fw-bold" onclick="var f=document.getElementById('tuition-request-form');if(f){f.scrollIntoView({behavior:'smooth',block:'start'});}var u=document.getElementById('tuitionUniInput');if(u){setTimeout(function(){u.focus({preventScroll:true});},350);}return false;">Start Tuition Payment</button>
+                <button type="button" class="btn btn-light rounded-pill px-4 fw-bold" onclick="var f=document.getElementById('tuition-request-form');if(f){f.scrollIntoView({behavior:'smooth',block:'start'});}var u=document.getElementById('tuitionUniSelect');if(u){setTimeout(function(){u.focus({preventScroll:true});},350);}return false;">Start Tuition Payment</button>
             </div>
         </div>
     </div>
 
-    <!-- 4 Stats Cards -->
+    <!-- 4 Compact Metrics -->
     <div class="row g-3 mb-4">
         <div class="col-6 col-xl-3">
             <div class="ft-stat">
-                <div class="ft-stat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/></svg></div>
                 <div class="ft-stat-val">160+</div>
-                <div class="ft-stat-lbl">Supported universities globally</div>
+                <div class="ft-stat-lbl">Verified universities worldwide</div>
             </div>
         </div>
         <div class="col-6 col-xl-3">
             <div class="ft-stat">
-                <div class="ft-stat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 7H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
                 <div class="ft-stat-val">$<?php echo number_format($total_tuition_usd, 2); ?></div>
                 <div class="ft-stat-lbl">Total tuition requested</div>
             </div>
         </div>
         <div class="col-6 col-xl-3">
             <div class="ft-stat">
-                <div class="ft-stat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8"/></svg></div>
                 <div class="ft-stat-val"><?php echo (int)$total_tuition_req; ?></div>
                 <div class="ft-stat-lbl">Requests (<?php echo (int)$settled_tuition; ?> settled)</div>
             </div>
         </div>
         <div class="col-6 col-xl-3">
             <div class="ft-stat">
-                <div class="ft-stat-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 4 6v6c0 5 3.5 9 8 10c4.5-1 8-5 8-10V6z"/></svg></div>
                 <div class="ft-stat-val"><?php echo htmlspecialchars($route_provider !== '' ? $vendor_brand : 'Paused'); ?></div>
-                <div class="ft-stat-lbl">Verified institutional rail</div>
+                <div class="ft-stat-lbl">Institutional settlement desk</div>
             </div>
         </div>
     </div>
 
-    <!-- 4 Feature & Function Cards -->
-    <div class="row g-3 mb-4">
-        <div class="col-sm-6 col-xl-3">
-            <div class="ft-feat-card">
-                <span class="badge bg-primary bg-opacity-10 text-primary mb-2">Direct Settlement</span>
-                <strong class="d-block mb-1">Zero Intermediary Delays</strong>
-                <span class="small text-muted">Avoid hidden correspondent wire fees—schools receive the exact fee invoiced.</span>
-            </div>
-        </div>
-        <div class="col-sm-6 col-xl-3">
-            <div class="ft-feat-card">
-                <span class="badge bg-success bg-opacity-10 text-success mb-2">Verification</span>
-                <strong class="d-block mb-1">Student ID Pre-Check</strong>
-                <span class="small text-muted">Every student ID and institution pair is verified before funds are released.</span>
-            </div>
-        </div>
-        <div class="col-sm-6 col-xl-3">
-            <div class="ft-feat-card">
-                <span class="badge bg-info bg-opacity-10 text-info mb-2">Multi-Currency</span>
-                <strong class="d-block mb-1">USD · GBP · EUR · CAD · CNY</strong>
-                <span class="small text-muted">Settle tuition, housing deposits and application charges in local institutional currency.</span>
-            </div>
-        </div>
-        <div class="col-sm-6 col-xl-3">
-            <div class="ft-feat-card">
-                <span class="badge bg-secondary bg-opacity-10 text-dark mb-2">Audit Trail</span>
-                <strong class="d-block mb-1">Verifiable Payment Receipts</strong>
-                <span class="small text-muted">Every request gets an immutable reference for bursar and visa confirmation.</span>
-            </div>
-        </div>
-    </div>
-
-    <!-- Main Form + Timeline & Quick Pick -->
+    <!-- Main Form + Live Preview -->
     <div class="row g-4" id="tuition-request-form">
         <div class="col-lg-7">
             <div class="card border-0 shadow-sm rounded-4 h-100">
                 <div class="card-body p-4">
                     <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h6 class="fw-bold mb-0">Tuition payment request</h6>
+                        <h6 class="fw-bold mb-0">Tuition payment request <span class="ft-new-badge ms-1">NEW</span></h6>
                         <a href="Tuition.php" class="small fw-semibold">New request</a>
                     </div>
                     <?php if ($notice !== ''): ?><div class="alert alert-<?php echo $notice_type; ?> rounded-3 small"><?php echo htmlspecialchars($notice); ?></div><?php endif; ?>
                     <?php if ($route_provider === ''): ?><p class="alert alert-warning small">Request routing is disabled or unavailable. No request can be submitted.</p><?php endif; ?>
-                    <p class="small text-muted mb-3">Submitting records a request for review only. It does not debit a wallet, execute a payment or confirm provider acceptance.</p>
+                    <p class="small text-muted mb-3">Submitting records a request for review only. Student ID validation and rate confirmation run before funds are debited.</p>
 
                     <form method="post">
                         <input type="hidden" name="request_key" value="<?php echo htmlspecialchars($svc_form_key, ENT_QUOTES, 'UTF-8'); ?>">
                         <?php echo bc_csrf_field(); ?>
                         <input type="hidden" name="route_snapshot" value="<?php echo htmlspecialchars($route_provider, ENT_QUOTES, 'UTF-8'); ?>">
-                        <p class="small text-muted">Keep this form unchanged when retrying an unconfirmed submission. <a href="Tuition.php">Start a new request</a> only for a separate request.</p>
 
                         <div class="mb-3">
-                            <label class="form-label small fw-bold">University / Institution</label>
-                            <input type="text" name="university" id="tuitionUniInput" class="form-control" list="uniList" placeholder="Start typing to search 160+ institutions" required>
-                            <datalist id="uniList"><?php foreach ($universities as $u): ?><option value="<?php echo htmlspecialchars($u); ?>"><?php endforeach; ?></datalist>
+                            <label class="form-label small fw-bold" for="tuitionUniSelect">University / Institution</label>
+                            <select name="university_select" id="tuitionUniSelect" class="form-select form-select-lg rounded-3" required>
+                                <option value="">— Select university or institution —</option>
+                                <?php foreach ($universities_by_region as $region => $unis): ?>
+                                    <optgroup label="<?php echo htmlspecialchars($region, ENT_QUOTES, 'UTF-8'); ?>">
+                                        <?php foreach ($unis as $u): ?>
+                                            <option value="<?php echo htmlspecialchars($u, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($u); ?></option>
+                                        <?php endforeach; ?>
+                                    </optgroup>
+                                <?php endforeach; ?>
+                                <option value="__OTHER__">Other Institution (Type Name Below)</option>
+                            </select>
                         </div>
 
-                        <div class="mb-3">
-                            <span class="d-block small fw-bold mb-2">Popular Institutions (Click to Select)</span>
-                            <div class="d-flex flex-wrap gap-2" id="tuitionUniChips">
-                                <?php foreach (array_slice($universities, 0, 6) as $u): ?>
-                                    <button type="button" class="ft-uni-chip" data-uni="<?php echo htmlspecialchars($u, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($u); ?></button>
-                                <?php endforeach; ?>
-                            </div>
+                        <div class="mb-3 d-none" id="tuitionCustomUniWrap">
+                            <label class="form-label small fw-bold" for="tuitionUniInput">Custom Institution Name</label>
+                            <input type="text" name="university_custom" id="tuitionUniInput" class="form-control" placeholder="Enter full accredited university name & country">
                         </div>
 
                         <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold">Fee Category</label>
+                                <select name="fee_type" id="tuitionFeeType" class="form-select">
+                                    <option value="Tuition Fee">Tuition Fee</option>
+                                    <option value="Accommodation / Housing">Accommodation / Housing</option>
+                                    <option value="Application / Acceptance Deposit">Application / Acceptance Deposit</option>
+                                    <option value="Health Insurance / SEVIS">Health Insurance / Student Levy</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold">Source Settlement Wallet</label>
+                                <select name="settlement_currency" id="tuitionWalletCur" class="form-select">
+                                    <option value="USD">USD Wallet ($<?php echo number_format($bal_usd, 2); ?>)</option>
+                                    <option value="NGN">NGN Wallet (₦<?php echo number_format($bal_ngn, 2); ?>)</option>
+                                    <option value="GHS">GHS Wallet (₵<?php echo number_format($bal_ghs, 2); ?>)</option>
+                                    <option value="USDC">USDC Wallet (<?php echo number_format($bal_usdc, 2); ?>)</option>
+                                </select>
+                            </div>
                             <div class="col-md-6">
                                 <label class="form-label small fw-bold">Student full name</label>
                                 <input type="text" name="student_name" id="tuitionStudentName" class="form-control" placeholder="Name on admission letter" required>
@@ -276,7 +382,7 @@ bc_app_topbar(array("title" => "PAY TUITION WORLDWIDE", "crumb" => "Home / Tuiti
                                 <input type="text" name="student_id" id="tuitionStudentId" class="form-control" placeholder="e.g. STU-2026-9041" required>
                             </div>
                             <div class="col-md-12">
-                                <label class="form-label small fw-bold">Amount (USD)</label>
+                                <label class="form-label small fw-bold">Amount (USD Equivalent)</label>
                                 <div class="d-flex flex-wrap gap-2 mb-2" id="tuitionAmtChips">
                                     <button type="button" class="ft-amt-chip" data-amt="500">$500</button>
                                     <button type="button" class="ft-amt-chip" data-amt="1500">$1,500</button>
@@ -299,27 +405,29 @@ bc_app_topbar(array("title" => "PAY TUITION WORLDWIDE", "crumb" => "Home / Tuiti
                         <h6 class="fw-bold mb-3">How tuition settlement works</h6>
                         <div class="ft-timeline-item">
                             <span class="ft-num">01</span>
-                            <div><strong class="d-block small">Select Institution</strong><span class="small text-muted">Search and choose from 160+ supported universities globally.</span></div>
+                            <div><strong class="d-block small">Choose University</strong><span class="small text-muted">Pick from 160+ supported universities in the dropdown or specify your institution.</span></div>
                         </div>
                         <div class="ft-timeline-item">
                             <span class="ft-num">02</span>
-                            <div><strong class="d-block small">Validate Student ID</strong><span class="small text-muted">The student ID is matched against institutional records before money moves.</span></div>
+                            <div><strong class="d-block small">Validate Student ID</strong><span class="small text-muted">The student ID is matched against institutional records before settlement.</span></div>
                         </div>
                         <div class="ft-timeline-item">
                             <span class="ft-num">03</span>
-                            <div><strong class="d-block small">Confirm Live FX</strong><span class="small text-muted">Review locked FX rates and settle from your wallet balance.</span></div>
+                            <div><strong class="d-block small">Select Settlement Wallet</strong><span class="small text-muted">Use your NGN, USD, GHS or USDC wallet card balance seamlessly.</span></div>
                         </div>
                         <div class="ft-timeline-item">
                             <span class="ft-num">04</span>
-                            <div><strong class="d-block small">Track &amp; Download Receipt</strong><span class="small text-muted">Monitor institutional settlement in your request history below.</span></div>
+                            <div><strong class="d-block small">Download Bursar Receipt</strong><span class="small text-muted">Track approval and settlement in your tuition history table below.</span></div>
                         </div>
                     </div>
 
                     <div class="p-3 rounded-4 bg-light border">
                         <div class="small fw-bold mb-2">Live Request Preview</div>
-                        <div class="d-flex justify-content-between small py-1"><span class="text-muted">Institution</span><strong id="sumUni">—</strong></div>
+                        <div class="d-flex justify-content-between small py-1"><span class="text-muted">Institution</span><strong id="sumUni" class="text-end">—</strong></div>
+                        <div class="d-flex justify-content-between small py-1"><span class="text-muted">Fee Type</span><strong id="sumFee">Tuition Fee</strong></div>
                         <div class="d-flex justify-content-between small py-1"><span class="text-muted">Student ID</span><strong id="sumSid">—</strong></div>
-                        <div class="d-flex justify-content-between small py-1"><span class="text-muted">Amount</span><strong id="sumTuitAmt">$0.00</strong></div>
+                        <div class="d-flex justify-content-between small py-1"><span class="text-muted">Wallet</span><strong id="sumWallet">USD</strong></div>
+                        <div class="d-flex justify-content-between small py-1 border-top mt-1 pt-2"><span class="text-muted">Amount</span><strong id="sumTuitAmt">$0.00</strong></div>
                     </div>
                 </div>
             </div>
@@ -368,7 +476,7 @@ bc_app_topbar(array("title" => "PAY TUITION WORLDWIDE", "crumb" => "Home / Tuiti
                 </table>
             </div>
             <?php else: ?>
-                <div class="p-4 text-center rounded-4 bg-light small text-muted">No tuition payment requests yet. Select an institution above to begin.</div>
+                <div class="p-4 text-center rounded-4 bg-light small text-muted">No tuition payment requests yet. Select an institution from the dropdown above to begin.</div>
             <?php endif; ?>
         </div>
     </div>
@@ -376,17 +484,30 @@ bc_app_topbar(array("title" => "PAY TUITION WORLDWIDE", "crumb" => "Home / Tuiti
 
 <script>
 (function () {
-    var uniInput = document.getElementById('tuitionUniInput');
+    var uniSelect = document.getElementById('tuitionUniSelect');
+    var customWrap = document.getElementById('tuitionCustomUniWrap');
+    var customInput = document.getElementById('tuitionUniInput');
+    var feeSelect = document.getElementById('tuitionFeeType');
+    var walletSelect = document.getElementById('tuitionWalletCur');
     var sidInput = document.getElementById('tuitionStudentId');
     var amtInput = document.getElementById('tuitionAmtInput');
-    var uniChips = document.querySelectorAll('#tuitionUniChips [data-uni]');
     var amtChips = document.querySelectorAll('#tuitionAmtChips [data-amt]');
     var sumUni = document.getElementById('sumUni');
+    var sumFee = document.getElementById('sumFee');
     var sumSid = document.getElementById('sumSid');
+    var sumWallet = document.getElementById('sumWallet');
     var sumAmt = document.getElementById('sumTuitAmt');
 
     function syncPreview() {
-        if (sumUni && uniInput) sumUni.textContent = uniInput.value.trim() || '—';
+        var isOther = uniSelect && uniSelect.value === '__OTHER__';
+        if (customWrap) customWrap.classList.toggle('d-none', !isOther);
+        if (customInput) customInput.required = !!isOther;
+        var uniVal = isOther
+            ? (customInput ? customInput.value.trim() : '')
+            : (uniSelect ? uniSelect.value.trim() : '');
+        if (sumUni) sumUni.textContent = uniVal || '—';
+        if (sumFee && feeSelect) sumFee.textContent = feeSelect.value || 'Tuition Fee';
+        if (sumWallet && walletSelect) sumWallet.textContent = walletSelect.value || 'USD';
         if (sumSid && sidInput) sumSid.textContent = sidInput.value.trim() || '—';
         if (sumAmt && amtInput) {
             var v = parseFloat(amtInput.value) || 0;
@@ -394,13 +515,6 @@ bc_app_topbar(array("title" => "PAY TUITION WORLDWIDE", "crumb" => "Home / Tuiti
         }
     }
 
-    for (var i = 0; i < uniChips.length; i++) {
-        uniChips[i].addEventListener('click', function () {
-            if (uniInput) uniInput.value = this.getAttribute('data-uni');
-            for (var k = 0; k < uniChips.length; k++) uniChips[k].classList.toggle('is-on', uniChips[k] === this);
-            syncPreview();
-        });
-    }
     for (var j = 0; j < amtChips.length; j++) {
         amtChips[j].addEventListener('click', function () {
             if (amtInput) amtInput.value = this.getAttribute('data-amt');
@@ -408,7 +522,10 @@ bc_app_topbar(array("title" => "PAY TUITION WORLDWIDE", "crumb" => "Home / Tuiti
             syncPreview();
         });
     }
-    if (uniInput) uniInput.addEventListener('input', syncPreview);
+    if (uniSelect) uniSelect.addEventListener('change', syncPreview);
+    if (customInput) customInput.addEventListener('input', syncPreview);
+    if (feeSelect) feeSelect.addEventListener('change', syncPreview);
+    if (walletSelect) walletSelect.addEventListener('change', syncPreview);
     if (sidInput) sidInput.addEventListener('input', syncPreview);
     if (amtInput) amtInput.addEventListener('input', syncPreview);
     syncPreview();

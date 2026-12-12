@@ -299,9 +299,8 @@ if (!function_exists('bc_fintech_ledger_post')) {
                     VALUES ('$vendor_id', '$provider', 'Wallet', '$ref_esc', '$event_id', '$user_esc', '$sql_amount', '$sql_amount', '$before_sql', '$after_sql', '$description', 'API', 'provider', 1)");
                 if (!$mirror) throw new Exception('history_mirror_failed');
             } elseif (in_array($currency, ['USD', 'GHS', 'ZAR'], true)) {
-                $prov_label = (string)($context['provider'] ?? 'klasha');
                 $va_type = mysqli_real_escape_string($connection_server, 'FinPay (' . $currency . ')');
-                $va_desc = mysqli_real_escape_string($connection_server, 'Virtual Account ' . $direction . ' (' . $currency . ' · ' . $prov_label . ')');
+                $va_desc = mysqli_real_escape_string($connection_server, 'Virtual Account ' . $direction . ' (' . $currency . ' · FinPay)');
                 $mirror = mysqli_query($connection_server, "INSERT INTO sas_transactions
                     (vendor_id, product_unique_id, type_alternative, reference, api_reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status)
                     VALUES ('$vendor_id', '$provider', '$va_type', '$ref_esc', '$event_id', '$user_esc', '$sql_amount', '$sql_amount', '$before_sql', '$after_sql', '$va_desc', 'API', 'provider', 1)");
