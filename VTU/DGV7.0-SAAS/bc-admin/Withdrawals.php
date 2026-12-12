@@ -103,6 +103,12 @@ if (isset($_POST['withdrawal_action']) || isset($_POST['send_stepup_code'])) {
             if ((int)$tx['status'] !== 2) $guard_error = 'Only a pending withdrawal can be cancelled.';
         } elseif ($action === 'pending') {
             if ((int)$tx['status'] !== 4) $guard_error = 'Only a cancelled withdrawal can be moved back to pending.';
+        } elseif ($action === 'delete') {
+            if (($tx['type_alternative'] ?? '') !== 'Bank Transfer') {
+                $guard_error = 'Only bank transfer withdrawal requests can be deleted here.';
+            } elseif ((int)$tx['status'] === 6) {
+                $guard_error = 'Cannot delete a withdrawal currently in processing/reconciliation.';
+            }
         } else {
             $guard_error = 'Unknown action.';
         }
@@ -116,7 +122,7 @@ if (isset($_POST['withdrawal_action']) || isset($_POST['send_stepup_code'])) {
         $account_number = $tx['product_unique_id'];
         $bank_code_display = $tx['type_alternative']; // Standardly "Bank Transfer" or code
 
-        if (getenv('BC_PAYOUT_WORKER_ENABLED') === '1') {
+        if (getenv('BC_PAYOUT_WORKER_ENABLED') === '1' && in_array($action, ['approve', 'reject', 'cancel'], true)) {
             $durable_res = bc_payout_admin_action(
                 (int)$admin_vid,
                 (string)($get_logged_admin_details['email'] ?? ''),
@@ -285,6 +291,29 @@ if (isset($_POST['withdrawal_action']) || isset($_POST['send_stepup_code'])) {
             alterTransaction($ref, "status", 2);
             alterTransaction($ref, "description", str_replace("Cancelled:", "Pending Review:", $tx['description']));
             $_SESSION["product_purchase_response"] = "Withdrawal moved back to Pending";
+        } else if ($action == 'delete') {
+            $tx_ref_raw = (string)$tx['reference'];
+            $del_hist = mysqli_prepare($connection_server, "DELETE FROM sas_bank_transfer_history WHERE vendor_id=? AND reference=?");
+            if ($del_hist) {
+                mysqli_stmt_bind_param($del_hist, "is", $admin_vid, $tx_ref_raw);
+                @mysqli_stmt_execute($del_hist);
+                mysqli_stmt_close($del_hist);
+            }
+            $deleted_tx = false;
+            $del_tx = mysqli_prepare($connection_server, "DELETE FROM sas_transactions WHERE vendor_id=? AND reference=? AND type_alternative='Bank Transfer' LIMIT 1");
+            if ($del_tx) {
+                mysqli_stmt_bind_param($del_tx, "is", $admin_vid, $tx_ref_raw);
+                if (mysqli_stmt_execute($del_tx) && mysqli_stmt_affected_rows($del_tx) === 1) {
+                    $deleted_tx = true;
+                }
+                mysqli_stmt_close($del_tx);
+            }
+            if ($deleted_tx) {
+                if (function_exists('bc_sec_audit')) bc_sec_audit($admin_vid, 'admin', (string)$get_logged_admin_details['email'], 'withdrawal_delete', $tx_ref_raw, 'Deleted withdrawal without refund (status ' . (int)$tx['status'] . ', amount ' . $amount . ')');
+                $_SESSION["product_purchase_response"] = "Withdrawal deleted from history without refund";
+            } else {
+                $_SESSION["product_purchase_response"] = "Error: Failed to delete withdrawal record";
+            }
         }
     }
     // §29: an approval that did not reach a terminal state releases its claim
@@ -361,17 +390,20 @@ bc_adm_head("Withdrawal Approvals | " . ($get_all_super_admin_site_details["site
                                     </td>
                                     <td><span class="badge <?php echo $status_class; ?> rounded-pill" style="font-size: 10px;"><?php echo $status_label; ?></span></td>
                                     <td class="text-end">
+                                        <?php $safe_ref_js = htmlspecialchars((string)$row['reference'], ENT_QUOTES, 'UTF-8'); $safe_user_js = htmlspecialchars((string)$row['username'], ENT_QUOTES, 'UTF-8'); $safe_amt_js = number_format((float)$row['amount'], 2); ?>
                                         <?php if ($row['status'] == 2) { ?>
-                                        <button class="btn btn-success btn-sm rounded-3 px-3" onclick="confirmApproval('<?php echo $row['reference']; ?>', '<?php echo $row['amount']; ?>')">Approve</button>
-                                        <button class="btn btn-danger btn-sm rounded-3" onclick="openReasonModal('reject', '<?php echo $row['reference']; ?>')">Reject</button>
-                                        <button class="btn btn-outline-danger btn-sm rounded-3" onclick="openReasonModal('cancel', '<?php echo $row['reference']; ?>')">Cancel</button>
+                                        <button class="btn btn-success btn-sm rounded-3 px-3" onclick="confirmApproval('<?php echo $safe_ref_js; ?>', '<?php echo $row['amount']; ?>')">Approve</button>
+                                        <button class="btn btn-danger btn-sm rounded-3" onclick="openReasonModal('reject', '<?php echo $safe_ref_js; ?>')">Reject</button>
+                                        <button class="btn btn-outline-danger btn-sm rounded-3" onclick="openReasonModal('cancel', '<?php echo $safe_ref_js; ?>')">Cancel</button>
+                                        <button class="btn btn-outline-secondary btn-sm rounded-3" onclick="confirmDeleteWithdrawal('<?php echo $safe_ref_js; ?>', '<?php echo $safe_amt_js; ?>', '<?php echo $safe_user_js; ?>')">Delete</button>
                                         <?php } else if ($row['status'] == 4) { ?>
                                         <form method="post" action="" style="display:inline;">
                                             <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
-                                            <input type="hidden" name="reference" value="<?php echo $row['reference']; ?>">
+                                            <input type="hidden" name="reference" value="<?php echo $safe_ref_js; ?>">
                                             <input type="hidden" name="action_type" value="pending">
                                             <button type="submit" name="withdrawal_action" class="btn btn-outline-primary btn-sm rounded-3">Set Pending</button>
                                         </form>
+                                        <button class="btn btn-outline-secondary btn-sm rounded-3" onclick="confirmDeleteWithdrawal('<?php echo $safe_ref_js; ?>', '<?php echo $safe_amt_js; ?>', '<?php echo $safe_user_js; ?>')">Delete</button>
                                         <?php } ?>
                                     </td>
                                 </tr>
@@ -402,6 +434,7 @@ bc_adm_head("Withdrawal Approvals | " . ($get_all_super_admin_site_details["site
                                     <th class="border-0 small fw-bold">Amount</th>
                                     <th class="border-0 small fw-bold">Status</th>
                                     <th class="border-0 small fw-bold">Description</th>
+                                    <th class="border-0 small fw-bold text-end">Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -410,6 +443,9 @@ bc_adm_head("Withdrawal Approvals | " . ($get_all_super_admin_site_details["site
                                 while ($h = mysqli_fetch_assoc($get_history)) {
                                     $h_status = tranStatus($h['status']);
                                     $h_class = ($h['status'] == 1) ? 'bg-success' : 'bg-danger';
+                                    $h_ref_js = htmlspecialchars((string)$h['reference'], ENT_QUOTES, 'UTF-8');
+                                    $h_user_js = htmlspecialchars((string)$h['username'], ENT_QUOTES, 'UTF-8');
+                                    $h_amt_js = number_format((float)$h['amount'], 2);
                                 ?>
                                 <tr>
                                     <td class="small"><?php echo date('M d, Y', strtotime($h['date'])); ?></td>
@@ -417,6 +453,9 @@ bc_adm_head("Withdrawal Approvals | " . ($get_all_super_admin_site_details["site
                                     <td class="small fw-bold">₦<?php echo number_format($h['amount'], 2); ?></td>
                                     <td><span class="badge <?php echo $h_class; ?> rounded-pill" style="font-size: 10px;"><?php echo $h_status; ?></span></td>
                                     <td class="small text-muted"><?php echo $h['description']; ?></td>
+                                    <td class="text-end">
+                                        <button type="button" class="btn btn-outline-danger btn-sm rounded-3" onclick="confirmDeleteWithdrawal('<?php echo $h_ref_js; ?>', '<?php echo $h_amt_js; ?>', '<?php echo $h_user_js; ?>')">Delete</button>
+                                    </td>
                                 </tr>
                                 <?php } ?>
                             </tbody>
@@ -507,6 +546,31 @@ bc_adm_head("Withdrawal Approvals | " . ($get_all_super_admin_site_details["site
 
     
 
+    <!-- Delete Withdrawal (No Refund) Modal -->
+    <div class="modal fade" id="deleteWithdrawalModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content rounded-4 shadow border-0">
+                <form method="post" action="">
+                    <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
+                    <div class="modal-header border-0">
+                        <h5 class="modal-title fw-bold text-danger">Delete Withdrawal Request</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="small text-muted mb-2">Are you sure you want to delete withdrawal request <b id="deleteRefLabel"></b> for <b id="deleteUserLabel"></b> (<b id="deleteAmountLabel">₦0</b>)?</p>
+                        <p class="small text-danger fw-bold mb-0">No wallet refund will be issued and this record will be permanently removed from history.</p>
+                        <input type="hidden" name="reference" id="deleteRef">
+                        <input type="hidden" name="action_type" value="delete">
+                    </div>
+                    <div class="modal-footer border-0">
+                        <button type="button" class="btn btn-light rounded-3" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" name="withdrawal_action" value="1" class="btn btn-danger rounded-3 px-4 fw-bold">Delete Without Refund</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
     <script>
         function openReasonModal(type, ref) {
             document.getElementById('modalRef').value = ref;
@@ -519,6 +583,14 @@ bc_adm_head("Withdrawal Approvals | " . ($get_all_super_admin_site_details["site
             document.getElementById('approveRef').value = ref;
             document.getElementById('approveAmountLabel').textContent = '₦' + amount;
             new bootstrap.Modal(document.getElementById('approveModal')).show();
+        }
+
+        function confirmDeleteWithdrawal(ref, amount, username) {
+            document.getElementById('deleteRef').value = ref;
+            document.getElementById('deleteRefLabel').textContent = ref;
+            document.getElementById('deleteUserLabel').textContent = username;
+            document.getElementById('deleteAmountLabel').textContent = '₦' + amount;
+            new bootstrap.Modal(document.getElementById('deleteWithdrawalModal')).show();
         }
     </script>
 
