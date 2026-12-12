@@ -105,13 +105,27 @@ function bc_ph_ensure_deposit_schema($db) {
             }
         }
         foreach (['sas_user_banks', 'sas_vendor_banks'] as $bTbl) {
-            $bcCol = @$db->query("SHOW COLUMNS FROM `$bTbl` LIKE 'bank_code'");
-            if ($bcCol instanceof mysqli_result) {
-                $hasBc = $bcCol->num_rows > 0;
-                $bcCol->free();
-                if ($hasBc) {
-                    @$db->query("UPDATE `$bTbl` SET gateway_name='payhub' WHERE (LOWER(TRIM(bank_code))='payhub' OR UPPER(TRIM(COALESCE(account_name,''))) LIKE 'PAYHUB/%') AND LOWER(TRIM(COALESCE(gateway_name,''))) NOT IN ('payhub')");
+            $cols = [];
+            $cRes = @$db->query("SHOW COLUMNS FROM `$bTbl`");
+            if ($cRes instanceof mysqli_result) {
+                while ($cRow = $cRes->fetch_assoc()) {
+                    $cols[strtolower((string)($cRow['Field'] ?? ''))] = true;
                 }
+                $cRes->free();
+            }
+            $conds = [];
+            if (!empty($cols['bank_code'])) $conds[] = "LOWER(TRIM(COALESCE(bank_code,'')))='payhub'";
+            if (!empty($cols['account_name'])) $conds[] = "UPPER(TRIM(COALESCE(account_name,''))) LIKE 'PAYHUB/%'";
+            if (!empty($cols['bank_name'])) $conds[] = "UPPER(COALESCE(bank_name,'')) LIKE '%PAYHUB%'";
+            if (!empty($cols['reference'])) {
+                $conds[] = "UPPER(TRIM(COALESCE(reference,''))) LIKE 'PH\\_%'";
+                $conds[] = "UPPER(COALESCE(reference,'')) LIKE '%PAYHUB%'";
+            }
+            if ($conds && !empty($cols['gateway_name'])) {
+                @$db->query("UPDATE `$bTbl` SET gateway_name='payhub' WHERE (" . implode(' OR ', $conds) . ") AND LOWER(TRIM(COALESCE(gateway_name,''))) NOT IN ('payhub')");
+            }
+            if (!empty($cols['status']) && !empty($cols['gateway_name'])) {
+                @$db->query("UPDATE `$bTbl` SET status=1 WHERE status IS NULL AND LOWER(TRIM(COALESCE(gateway_name,'')))='payhub'");
             }
         }
     } catch (Throwable $e) {
@@ -140,7 +154,13 @@ function bc_ph_parse($raw) {
     $d = is_array($e) ? ($e['data'] ?? null) : null;
     if (($e['event'] ?? '') !== 'charge.success' || !is_array($d) || !is_string($d['reference'] ?? null) || !preg_match('/\A[A-Za-z0-9_.:-]{1,128}\z/D', $d['reference'])) throw new RuntimeException('invalid_event');
     // Only a routing hint until signature and independent verification succeed.
-    $account = $d['receiving_account_number'] ?? ($d['dedicated_account']['account_number'] ?? ($d['authorization']['receiver_bank_account_number'] ?? ($d['metadata']['receiver_account_number'] ?? '')));
+    $account = $d['receiving_account_number']
+        ?? ($d['dedicated_account']['account_number']
+        ?? ($d['dedicated_combined_account']['account_number']
+        ?? ($d['authorization']['receiver_bank_account_number']
+        ?? ($d['virtual_account']['account_number']
+        ?? ($d['customer']['dedicated_account']['account_number']
+        ?? ($d['metadata']['receiver_account_number'] ?? ''))))));
     if (!is_string($account) || !preg_match('/\A[0-9]{10}\z/D', $account)) throw new RuntimeException('account_evidence_missing');
     return ['reference'=>$d['reference'], 'account'=>$account];
 }
@@ -150,7 +170,8 @@ function bc_ph_binding($db, $account, $lock = false) {
     foreach (['user'=>'sas_user_banks','vendor'=>'sas_vendor_banks'] as $target=>$table) {
         $q = bc_ph_query($db, "SELECT * FROM $table WHERE account_number=? AND LOWER(TRIM(gateway_name))='payhub' LIMIT 10".$suffix, [$account]);
         while ($r = $q->fetch_assoc()) {
-            if ((int)($r['status'] ?? 0) !== 1) continue;
+            if ($r['status'] !== null && (int)$r['status'] !== 1) continue;
+            if ($r['status'] === null) $r['status'] = 1;
             $r['target'] = $target;
             $ownerKey = $target . '|' . (int)($r['vendor_id'] ?? 0) . '|' . strtolower(trim((string)($r['username'] ?? '')));
             if (!isset($active[$ownerKey])) {
@@ -185,6 +206,39 @@ function bc_ph_keys($db, $b, $lock = false) {
     if (count($distinct) !== 1) throw new RuntimeException('merchant_configuration_requires_review');
     return $distinct[0];
 }
+function bc_ph_hmac_secrets($db, $b, $primarySecret) {
+    $secrets = [$primarySecret => true];
+    $table = ($b['target'] === 'vendor') ? 'sas_super_admin_payment_gateways' : 'sas_payment_gateways';
+    try {
+        $colRes = @$db->query("SHOW COLUMNS FROM `$table`");
+        if ($colRes instanceof mysqli_result) {
+            $cols = [];
+            while ($cRow = $colRes->fetch_assoc()) {
+                $cols[strtolower((string)($cRow['Field'] ?? ''))] = true;
+            }
+            $colRes->free();
+            $extraCols = array_values(array_filter(['webhook_secret', 'encrypt_key'], static fn($c) => !empty($cols[$c])));
+            if ($extraCols) {
+                $sel = implode(',', $extraCols);
+                if ($b['target'] === 'vendor') {
+                    $q = bc_ph_query($db, "SELECT $sel,status FROM $table WHERE LOWER(TRIM(gateway_name))='payhub' LIMIT 10", []);
+                } else {
+                    $q = bc_ph_query($db, "SELECT $sel,status FROM $table WHERE vendor_id=? AND LOWER(TRIM(gateway_name))='payhub' LIMIT 10", [(string)$b['vendor_id']]);
+                }
+                foreach ($q->fetch_all(MYSQLI_ASSOC) as $row) {
+                    if ((int)($row['status'] ?? 0) !== 1) continue;
+                    foreach ($extraCols as $col) {
+                        $cand = trim((string)($row[$col] ?? ''));
+                        if ($cand !== '') $secrets[$cand] = true;
+                    }
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        // Minimal schemas without webhook_secret/encrypt_key fall back to $primarySecret.
+    }
+    return array_keys($secrets);
+}
 function bc_ph_verified($v, $hint) {
     $d = is_array($v) ? ($v['data'] ?? null) : null;
     if (($v['status'] ?? null) !== true || ($v['paid'] ?? null) !== true || !is_array($d) || ($d['status'] ?? '') !== 'success' || ($d['paid'] ?? null) !== true || ($d['domain'] ?? '') !== 'live' || ($d['currency'] ?? '') !== 'NGN' || ($d['reference'] ?? null) !== $hint['reference'] || ($d['receiving_account_number'] ?? null) !== $hint['account'] || ($d['deposit_evidence_version'] ?? null) !== 1) throw new RuntimeException('payment_evidence_requires_review');
@@ -198,17 +252,30 @@ function bc_ph_verified($v, $hint) {
 function bc_ph_fetch($base, $secret, $reference) {
     // The audited PayHub host only. Do not send merchant credentials to arbitrary config URLs.
     if (!is_string($base) || !preg_match('~\Ahttps://(?:merchant\.|www\.)?payhub\.com\.ng/?\z~D', $base)) throw new RuntimeException('provider_endpoint_requires_review');
-    $ch = curl_init(rtrim($base,'/').'/api/transaction/verify/'.rawurlencode($reference));
-    if (!$ch) throw new RuntimeException('verification_unavailable');
-    $body='';
-    try {
-        curl_setopt_array($ch, [CURLOPT_HTTPHEADER=>['Authorization: Bearer '.$secret,'Accept: application/json','User-Agent: PayHub-VTU-DepositVerifier/1.0'], CURLOPT_FOLLOWLOCATION=>false, CURLOPT_CONNECTTIMEOUT=>5, CURLOPT_TIMEOUT=>15, CURLOPT_SSL_VERIFYPEER=>true, CURLOPT_SSL_VERIFYHOST=>2, CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS, CURLOPT_WRITEFUNCTION=>function($c,$chunk)use(&$body){if(strlen($body)+strlen($chunk)>131072)return 0;$body.=$chunk;return strlen($chunk);}]);
-        $ok = curl_exec($ch);
-        if ($ok === false || (int)curl_getinfo($ch,CURLINFO_HTTP_CODE) !== 200) throw new RuntimeException('verification_unavailable');
-    } finally { curl_close($ch); }
-    $v=json_decode($body,true,32);
-    if (!is_array($v)) throw new RuntimeException('verification_unavailable');
-    return $v;
+    $baseTrim = rtrim($base, '/');
+    $encRef = rawurlencode($reference);
+    $urls = [
+        $baseTrim . '/api/transaction/verify/' . $encRef,
+        $baseTrim . '/api/transaction/verify?reference=' . $encRef,
+        $baseTrim . '/api/transaction/verify.php?reference=' . $encRef,
+    ];
+    foreach ($urls as $url) {
+        $ch = curl_init($url);
+        if (!$ch) continue;
+        $body = '';
+        $ok = false;
+        $httpCode = 0;
+        try {
+            curl_setopt_array($ch, [CURLOPT_HTTPHEADER=>['Authorization: Bearer '.$secret,'Accept: application/json','User-Agent: PayHub-VTU-DepositVerifier/1.0'], CURLOPT_FOLLOWLOCATION=>false, CURLOPT_CONNECTTIMEOUT=>5, CURLOPT_TIMEOUT=>15, CURLOPT_SSL_VERIFYPEER=>true, CURLOPT_SSL_VERIFYHOST=>2, CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS, CURLOPT_WRITEFUNCTION=>function($c,$chunk)use(&$body){if(strlen($body)+strlen($chunk)>131072)return 0;$body.=$chunk;return strlen($chunk);}]);
+            $ok = curl_exec($ch);
+            $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        } finally { curl_close($ch); }
+        if ($ok !== false && $httpCode === 200) {
+            $v = json_decode($body, true, 32);
+            if (is_array($v)) return $v;
+        }
+    }
+    throw new RuntimeException('verification_unavailable');
 }
 function bc_ph_storage_ready($db) {
     $tables=['sas_payhub_deposits','sas_users','sas_vendors','sas_user_banks','sas_vendor_banks','sas_transactions','sas_vendor_transactions','sas_wallet_mutation_events','sas_payment_gateways','sas_super_admin_payment_gateways'];
@@ -279,7 +346,15 @@ function bc_ph_receive($db, $raw, $signature, $route, $verify = null) {
     $hint=bc_ph_parse($raw);$b=bc_ph_binding($db,$hint['account']);
     if($b['target']!==$route)throw new RuntimeException('wrong_receiver');
     $secret=bc_ph_keys($db,$b);
-    if(!is_string($signature) || !preg_match('/\A[a-f0-9]{64}\z/D',$signature) || !hash_equals(hash_hmac('sha256',$raw,$secret),$signature))throw new RuntimeException('invalid_signature');
+    if(!is_string($signature) || !preg_match('/\A[a-f0-9]{64}\z/D',$signature))throw new RuntimeException('invalid_signature');
+    $sigMatched = false;
+    foreach (bc_ph_hmac_secrets($db, $b, $secret) as $candSecret) {
+        if (hash_equals(hash_hmac('sha256', $raw, $candSecret), $signature)) {
+            $sigMatched = true;
+            break;
+        }
+    }
+    if(!$sigMatched)throw new RuntimeException('invalid_signature');
     if($verify===null){
         $q=bc_ph_query($db,"SELECT option_value FROM sas_super_admin_options WHERE option_name='payhub_base_url' LIMIT 2");$options=$q->fetch_all(MYSQLI_ASSOC);
         if(count($options)>1)throw new RuntimeException('provider_endpoint_requires_review');

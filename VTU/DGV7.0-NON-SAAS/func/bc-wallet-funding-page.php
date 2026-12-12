@@ -73,7 +73,7 @@ function bc_fund_instructions($db, $actor) {
     if (!$tenant || (int)$tenant['status'] !== 1 || !empty($tenant['is_blocked'])) {
         throw new RuntimeException('Funding is unavailable for this vendor. Contact support.');
     }
-    $q = bc_ph_query($db, "SELECT * FROM sas_user_banks WHERE vendor_id=? AND username=? AND LOWER(TRIM(gateway_name))='payhub' AND status=1 LIMIT 2", [(string)$vid, $u]);
+    $q = bc_ph_query($db, "SELECT * FROM sas_user_banks WHERE vendor_id=? AND username=? AND LOWER(TRIM(gateway_name))='payhub' AND (status=1 OR status IS NULL) LIMIT 2", [(string)$vid, $u]);
     $banks = $q->fetch_all(MYSQLI_ASSOC);
     if (count($banks) !== 1 || !preg_match('/\A[0-9]{10}\z/D', (string)$banks[0]['account_number'])) {
         throw new RuntimeException('A unique approved PayHub account is not available. Contact support; do not reuse old bank details.');

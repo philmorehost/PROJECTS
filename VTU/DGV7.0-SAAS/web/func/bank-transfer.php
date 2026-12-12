@@ -1,9 +1,34 @@
 <?php
 // Provider timeouts must not become automatic refunds/retries of an unknown payout.
-// Allow read-only bank account verification ($action_function == 3); fail closed on payout mutations unless worker is enabled.
+// Allow read-only bank account verification ($action_function == 3); fail closed on payout mutations unless worker is enabled or DB payout is explicitly activated.
+$bc_payout_worker_env = getenv('BC_PAYOUT_WORKER_ENABLED');
+$bc_payout_direct_enabled = false;
 if ((int)($action_function ?? 0) !== 3 && getenv('BC_PAYOUT_WORKER_ENABLED') !== '1') {
-    $json_response_encode = json_encode(array('status'=>'failed','code'=>'PAYOUT_SECURITY_HOLD','desc'=>'Payouts remain paused pending verified provider reconciliation. No debit, payout or refund was attempted.'));
-    return;
+    $bc_payout_explicit_off = ($bc_payout_worker_env !== false && trim((string)$bc_payout_worker_env) !== '');
+    $bc_payout_hold_opt = false;
+    if (!$bc_payout_explicit_off && isset($connection_server) && ($connection_server instanceof mysqli)) {
+        $bc_opt_q = @mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='payout_security_hold' LIMIT 1");
+        if ($bc_opt_q && ($bc_opt_r = mysqli_fetch_assoc($bc_opt_q))) {
+            $bc_opt_v = strtolower(trim((string)($bc_opt_r['option_value'] ?? '')));
+            if (in_array($bc_opt_v, ['1', 'true', 'on', 'yes'], true)) {
+                $bc_payout_hold_opt = true;
+            }
+        }
+        $bc_vid = (int)($get_logged_user_details['vendor_id'] ?? 0);
+        if (!$bc_payout_hold_opt && $bc_vid > 0 && function_exists('isServiceEnabled') && isServiceEnabled('payout', $bc_vid) && isServiceEnabled('withdraw', $bc_vid) && function_exists('getWithdrawalGatewayDetails')) {
+            $bc_vq = @mysqli_query($connection_server, "SELECT payout_provider, payout_activated FROM sas_vendors WHERE id='$bc_vid' LIMIT 1");
+            $bc_vr = $bc_vq ? mysqli_fetch_assoc($bc_vq) : null;
+            $bc_prov = trim((string)($bc_vr['payout_provider'] ?? ''));
+            $bc_gw = ($bc_prov !== '') ? getWithdrawalGatewayDetails($bc_prov, $bc_vid) : null;
+            if ((int)($bc_vr['payout_activated'] ?? 0) === 1 && $bc_gw && ($bc_gw['status'] === null || (int)$bc_gw['status'] === 1)) {
+                $bc_payout_direct_enabled = true;
+            }
+        }
+    }
+    if (!$bc_payout_direct_enabled) {
+        $json_response_encode = json_encode(array('status'=>'failed','code'=>'PAYOUT_SECURITY_HOLD','desc'=>'Payouts remain paused pending verified provider reconciliation. No debit, payout or refund was attempted.'));
+        return;
+    }
 }
 require_once __DIR__ . '/../../func/bc-payout-execution.php';
 
@@ -138,41 +163,43 @@ if (in_array($purchase_method, $purchase_method_array)) {
                         return;
                     }
 
-                    $req_key_raw = (string)($_POST['request_key'] ?? ($get_api_post_info['request_key'] ?? ''));
-                    $req_key = preg_match('/\A[a-f0-9]{64}\z/D', $req_key_raw) ? $req_key_raw : hash('sha256', json_encode([(int)$vid, (int)$get_logged_user_details['id'], $account_number, $bank_code, (string)$amount, $narration, $transfer_enquiry_id ?: date('YmdHi')]));
-                    $account_name = (string)($_SESSION["account_name"] ?? ($get_api_post_info["account_name"] ?? ''));
-                    $bank_name_db = $bank_code_name_array[$bank_code] ?? $bank_code;
-                    $narration_db = $narration;
-                    $session_id_db = $transfer_enquiry_id;
+                    if (getenv('BC_PAYOUT_WORKER_ENABLED') === '1') {
+                        $req_key_raw = (string)($_POST['request_key'] ?? ($get_api_post_info['request_key'] ?? ''));
+                        $req_key = preg_match('/\A[a-f0-9]{64}\z/D', $req_key_raw) ? $req_key_raw : hash('sha256', json_encode([(int)$vid, (int)$get_logged_user_details['id'], $account_number, $bank_code, (string)$amount, $narration, $transfer_enquiry_id ?: date('YmdHi')]));
+                        $account_name = (string)($_SESSION["account_name"] ?? ($get_api_post_info["account_name"] ?? ''));
+                        $bank_name_db = $bank_code_name_array[$bank_code] ?? $bank_code;
+                        $narration_db = $narration;
+                        $session_id_db = $transfer_enquiry_id;
 
-                    $res_out = bc_payout_execute_user_request(
-                        (int)$vid,
-                        $get_logged_user_details,
-                        $payout_provider,
-                        $bank_code,
-                        $account_number,
-                        $amount,
-                        $transfer_fee,
-                        $narration_db,
-                        $req_key,
-                        $bank_name_db,
-                        $account_name,
-                        $session_id_db
-                    );
+                        $res_out = bc_payout_execute_user_request(
+                            (int)$vid,
+                            $get_logged_user_details,
+                            $payout_provider,
+                            $bank_code,
+                            $account_number,
+                            $amount,
+                            $transfer_fee,
+                            $narration_db,
+                            $req_key,
+                            $bank_name_db,
+                            $account_name,
+                            $session_id_db
+                        );
 
-                    if (!empty($res_out['ok'])) {
-                        $res_ref = (string)$res_out['reference'];
-                        $u_email = $get_logged_user_details["email"];
-                        $u_name = $get_logged_user_details["username"];
-                        $subject = "Withdrawal Request Received - ₦" . number_format($amount, 2);
-                        $body = "Dear $u_name,<br><br>Your withdrawal request of <b>₦" . number_format($amount, 2) . "</b> to <b>$bank_name_db ($account_number)</b> has been reserved for processing.<br><br>Transaction Reference: $res_ref";
-                        sendVendorEmail($u_email, $subject, $body, true);
-                        $json_response_encode = json_encode(["status" => "success", "desc" => "Withdrawal reservation queued (" . $res_ref . ").", "ref" => $res_ref, "state" => $res_out['state'] ?? 'held']);
-                    } else {
-                        $err_code = (string)($res_out['code'] ?? 'unavailable');
-                        $json_response_encode = json_encode(["status" => "failed", "code" => strtoupper($err_code), "desc" => "Unable to reserve payout ($err_code)."]);
+                        if (!empty($res_out['ok'])) {
+                            $res_ref = (string)$res_out['reference'];
+                            $u_email = $get_logged_user_details["email"];
+                            $u_name = $get_logged_user_details["username"];
+                            $subject = "Withdrawal Request Received - ₦" . number_format($amount, 2);
+                            $body = "Dear $u_name,<br><br>Your withdrawal request of <b>₦" . number_format($amount, 2) . "</b> to <b>$bank_name_db ($account_number)</b> has been reserved for processing.<br><br>Transaction Reference: $res_ref";
+                            sendVendorEmail($u_email, $subject, $body, true);
+                            $json_response_encode = json_encode(["status" => "success", "desc" => "Withdrawal reservation queued (" . $res_ref . ").", "ref" => $res_ref, "state" => $res_out['state'] ?? 'held']);
+                        } else {
+                            $err_code = (string)($res_out['code'] ?? 'unavailable');
+                            $json_response_encode = json_encode(["status" => "failed", "code" => strtoupper($err_code), "desc" => "Unable to reserve payout ($err_code)."]);
+                        }
+                        return;
                     }
-                    return;
 
                     $initial_status = 2; // Keep as pending (2) during initiation
                     $debit_user = chargeUser("debit", $account_number, $bank_code_alternative, $reference, "", $amount, $total_debit, $withdrawal_desc, $purchase_method, strtoupper($payout_provider), $initial_status);
@@ -228,18 +255,23 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                     $recipient_code = $transfer_enquiry_id;
                                     $ps_res = paystackInitiateTransfer($amount * 100, $recipient_code, $narration, $vid);
                                     $ps_inner = json_decode($ps_res['json_result'] ?? '{}', true);
+                                    $ps_http = (int)($ps_res['http_code'] ?? 0);
                                     if (($ps_inner['status'] ?? false) === true) {
                                         $res = ['status' => 'success', 'data' => ['reference' => $ps_inner['data']['reference'] ?? ($ps_inner['data']['transfer_code'] ?? 'N/A')]];
                                     } else {
                                         $ps_err = $ps_inner['message'] ?? ($ps_res['message'] ?? 'Aggregator (Provider) initiation failed');
-                                        $res = ['status' => 'failed', 'message' => function_exists('bc_mask_provider_names') ? bc_mask_provider_names((string)$ps_err) : $ps_err];
+                                        $is_ambiguous_ps = ($ps_http === 0 || $ps_http >= 500 || preg_match('/^HTTP (0|5\d\d)\b|cURL Error/i', (string)$ps_err));
+                                        $res = ['status' => 'failed', 'ambiguous' => $is_ambiguous_ps, 'http_code' => $ps_http, 'message' => function_exists('bc_mask_provider_names') ? bc_mask_provider_names((string)$ps_err) : $ps_err];
                                     }
                                 }
+                            } else {
+                                $res['confirmed_failure'] = true;
                             }
 
                             $bt_log("Initiation Result for Ref $reference: " . json_encode($res));
 
-                            if (($res['status'] ?? '') == 'success') {
+                            $is_payout_success = (($res['status'] ?? '') === 'success' || ($res['status'] ?? false) === true);
+                            if ($is_payout_success) {
                                 $api_ref = $res['data']['reference'] ?? ($res['reference'] ?? ($res['data']['data']['reference'] ?? 'N/A'));
                                 alterTransaction($reference, "status", 1);
                                 alterTransaction($reference, "api_reference", $api_ref);
@@ -267,12 +299,24 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                 $log_msg .= "Response: " . json_encode($res) . "\n------------------------------------------------\n";
                                 @file_put_contents($log_file, $log_msg, FILE_APPEND);
 
-                                // Refund
-                                chargeUser("credit", $account_number, "Refund", "RFD".time(), "", $amount, $total_debit, "Refund for failed withdrawal $reference", $purchase_method, "SYSTEM", 1);
-                                alterTransaction($reference, "status", 3);
-                                alterTransaction($reference, "description", "Withdrawal Failed: " . ($res['message'] ?? 'API Error'));
-                                $bt_fail_desc = $res['message'] ?? "Transfer Failed";
-                                $json_response_encode = json_encode(["status" => "failed", "desc" => function_exists('bc_mask_provider_names') ? bc_mask_provider_names((string)$bt_fail_desc) : $bt_fail_desc]);
+                                $res_http = (int)($res['http_code'] ?? 0);
+                                $res_msg_raw = (string)($res['message'] ?? '');
+                                $is_ambiguous = !empty($res['ambiguous']) || (empty($res['confirmed_failure']) && ($res_http === 0 || $res_http >= 500 || preg_match('/^HTTP (0|5\d\d)\b|cURL Error/i', $res_msg_raw)));
+                                $is_deterministic_rejection = !empty($res['confirmed_failure']) || ($res_http >= 400 && $res_http < 500) || (is_array($res) && array_key_exists('status', $res) && $res['status'] === false && !$is_ambiguous);
+
+                                if ($is_deterministic_rejection && !$is_ambiguous) {
+                                    // Confirmed failure before or at provider (4xx): safe to refund
+                                    chargeUser("credit", $account_number, "Refund", "RFD".time(), "", $amount, $total_debit, "Refund for failed withdrawal $reference", $purchase_method, "SYSTEM", 1);
+                                    alterTransaction($reference, "status", 3);
+                                    alterTransaction($reference, "description", "Withdrawal Failed: " . ($res['message'] ?? 'API Error'));
+                                    $bt_fail_desc = $res['message'] ?? "Transfer Failed";
+                                    $json_response_encode = json_encode(["status" => "failed", "desc" => function_exists('bc_mask_provider_names') ? bc_mask_provider_names((string)$bt_fail_desc) : $bt_fail_desc]);
+                                } else {
+                                    // Ambiguous/timeout outcome: hold at status 6 for reconciliation, never auto-refund
+                                    alterTransaction($reference, "status", 6);
+                                    alterTransaction($reference, "description", "$withdrawal_desc - Pending Provider Reconciliation");
+                                    $json_response_encode = json_encode(["status" => "pending", "code" => "PAYOUT_PENDING_RECONCILIATION", "desc" => "Transfer submitted and awaiting provider confirmation. Do not retry; check transaction status shortly.", "ref" => $reference]);
+                                }
                             }
                         }
                     } else {

@@ -1047,9 +1047,17 @@ function addUserVirtualBank($reference, $bank_code, $bank_name, $account_number,
         $v_id = $get_logged_user_det["vendor_id"];
         $u_name = $get_logged_user_det["username"];
 
-		$select_banks = mysqli_query($connection_server, "SELECT 1 FROM sas_user_banks WHERE vendor_id='$v_id' AND username='$u_name' AND account_number='$account_number' LIMIT 1");
+		$select_banks = mysqli_query($connection_server, "SELECT id, gateway_name, status FROM sas_user_banks WHERE vendor_id='$v_id' AND username='$u_name' AND account_number='$account_number' LIMIT 1");
 		if (($select_banks !== false) && (mysqli_num_rows($select_banks) == 0)) {
 			mysqli_query($connection_server, "INSERT INTO sas_user_banks (vendor_id, username, reference, gateway_name, bank_code, bank_name, account_number, account_name, status) VALUES ('$v_id', '$u_name', '$reference', '$gateway_name', '$bank_code', '$bank_name', '$account_number', '$account_name', 1)");
+		} elseif (($select_banks !== false) && ($existing_bank = mysqli_fetch_assoc($select_banks))) {
+			$existing_id = (int)($existing_bank['id'] ?? 0);
+			$existing_gw = strtolower(trim((string)($existing_bank['gateway_name'] ?? '')));
+			if ($existing_id > 0 && $gateway_name === 'payhub' && ($existing_gw === '' || $existing_gw === 'monnify' || $existing_gw === 'paystack')) {
+				mysqli_query($connection_server, "UPDATE sas_user_banks SET gateway_name='payhub', status=1 WHERE id='$existing_id'");
+			} elseif ($existing_id > 0 && $existing_bank['status'] === null) {
+				mysqli_query($connection_server, "UPDATE sas_user_banks SET status=1 WHERE id='$existing_id'");
+			}
 		}
 	}
 }
@@ -3733,11 +3741,12 @@ function makePaystackRequest($req_method, $parameter_url, $req_body, $vid = null
     }
 
     $msg = "HTTP $http_code - Paystack Error";
+    if (!empty($err)) $msg .= " (cURL Error: $err)";
     if (!empty($result)) {
         $json_err = json_decode($result, true);
         $msg .= ": " . ($json_err['message'] ?? substr(strip_tags($result), 0, 100));
     }
-    return json_encode(["status" => "failed", "message" => $msg]);
+    return json_encode(["status" => "failed", "http_code" => (int)$http_code, "message" => $msg]);
 }
 
 /**
@@ -4124,7 +4133,7 @@ function makePayhubRequest($req_method, $parameter_url, $req_body, $vid = null, 
               . "copy the current LIVE Secret Key from your PayHub dashboard (API Keys) and save it there.";
     }
 
-    return json_encode(["status" => "failed", "message" => $msg]);
+    return json_encode(["status" => "failed", "http_code" => (int)$http_code, "message" => $msg]);
 }
 
 function processPayhubSuccess($vendor_id, $transaction_ref, $data, $payhub_keys, $username = "") {
@@ -4851,11 +4860,24 @@ function payhubInitiatePayout($amount, $bank_code, $account_number, $account_nam
     ];
     $res_json = makePayhubRequest("POST", "api/payout/initialize", $payload, $vid, null, true);
     $res = json_decode($res_json, true);
-    if (($res['status'] ?? '') == 'success') {
+    if (($res['status'] ?? '') === 'success') {
         $inner = json_decode($res['json_result'] ?? '{}', true);
-        if (!empty($inner)) return $inner;
+        if (is_array($inner) && !empty($inner)) {
+            if (($inner['status'] ?? false) === true || strtolower((string)($inner['status'] ?? '')) === 'success') {
+                $inner['status'] = 'success';
+            }
+            return $inner;
+        }
     }
-    return $res;
+    if (is_array($res)) {
+        $http_code = (int)($res['http_code'] ?? 0);
+        $msg = (string)($res['message'] ?? '');
+        if ($http_code === 0 || $http_code >= 500 || preg_match('/^HTTP (0|5\d\d)\b|cURL Error/i', $msg)) {
+            $res['ambiguous'] = true;
+        }
+        return $res;
+    }
+    return ['status' => 'failed', 'ambiguous' => true, 'http_code' => 0, 'message' => 'Empty or malformed PayHub payout response'];
 }
 
 function syncPayhubVirtualAccounts($vendor_id, $email, $is_vendor = false, $target_username = "", $is_manual = false) {
