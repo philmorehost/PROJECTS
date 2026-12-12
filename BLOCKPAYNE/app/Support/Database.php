@@ -409,8 +409,17 @@ final class Database
                 if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'deletion_requested_at'")->fetch()) {
                     $conn->exec('ALTER TABLE `users` ADD COLUMN `deletion_requested_at` TIMESTAMP NULL AFTER `referred_by_id`');
                 }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'registration_ip'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `registration_ip` VARCHAR(64) NULL AFTER `deletion_requested_at`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'registration_subnet'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `registration_subnet` VARCHAR(64) NULL AFTER `registration_ip`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'device_hash'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `device_hash` VARCHAR(64) NULL AFTER `registration_subnet`');
+                }
                 try {
-                    $conn->exec("ALTER TABLE `users` MODIFY COLUMN `status` ENUM('active', 'suspended', 'locked', 'pending_deletion') DEFAULT 'active'");
+                    $conn->exec("ALTER TABLE `users` MODIFY COLUMN `status` ENUM('active', 'suspended', 'locked', 'pending_deletion', 'pending', 'pending_approval', 'watch_list') DEFAULT 'pending'");
                 } catch (\Throwable) {}
                 $conn->exec("CREATE TABLE IF NOT EXISTS `referrals` (
                   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,

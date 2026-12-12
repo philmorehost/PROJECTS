@@ -62,12 +62,14 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                 $desc .= " (+ $bonus_tokens Welcome Bonus)";
             }
 
-            $new_bal = $get_logged_user_details['balance'] - $cost;
-            $new_token_bal = $get_logged_user_details['ai_token_balance'] + $final_tokens;
-            
-            mysqli_query($connection_server, "UPDATE sas_users SET balance='$new_bal', ai_token_balance='$new_token_bal' WHERE id='$uid'");
-            mysqli_query($connection_server, "INSERT INTO sas_transactions (vendor_id, product_unique_id, type_alternative, reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status, date) VALUES ('$vid', 'AI_TOKEN', 'AI Token Purchase', '$ref', '".$get_logged_user_details['username']."', '$token_amount', '$cost', '".$get_logged_user_details['balance']."', '$new_bal', '$desc', 'web', '".$_SERVER['HTTP_HOST']."', 1, NOW())");
-            $_SESSION["product_purchase_response"] = "✅ $token_amount AI Tokens purchased successfully!";
+            $safe_host = mysqli_real_escape_string($connection_server, preg_replace('/[^a-zA-Z0-9.\-]/', '', $_SERVER['HTTP_HOST'] ?? 'localhost'));
+            $upd = mysqli_query($connection_server, "UPDATE sas_users SET balance = balance - $cost, ai_token_balance = ai_token_balance + $final_tokens WHERE id='$uid' AND balance >= $cost");
+            if ($upd && mysqli_affected_rows($connection_server) > 0) {
+                mysqli_query($connection_server, "INSERT INTO sas_transactions (vendor_id, product_unique_id, type_alternative, reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status, date) VALUES ('$vid', 'AI_TOKEN', 'AI Token Purchase', '$ref', '".$get_logged_user_details['username']."', '$token_amount', '$cost', '".$get_logged_user_details['balance']."', '$new_bal', '$desc', 'web', '$safe_host', 1, NOW())");
+                $_SESSION["product_purchase_response"] = "✅ $token_amount AI Tokens purchased successfully!";
+            } else {
+                $_SESSION["product_purchase_response"] = "❌ Insufficient balance or invalid amount.";
+            }
         } else {
             $_SESSION["product_purchase_response"] = "❌ Insufficient balance or invalid amount.";
         }

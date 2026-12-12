@@ -3,19 +3,29 @@
  * Verify payment directly with Paystack API
  * This endpoint checks Paystack to confirm payment and creates license if confirmed
  */
-header('Content-Type: application/json');
+header('Content-Type: application/json; charset=utf-8');
 
-require_once('db.php');
+require_once __DIR__ . '/includes/security.php';
+lm_session_start();
+lm_security_headers();
+require_once __DIR__ . '/db.php';
 
-$ref = $_GET['ref'] ?? '';
+$throttle = lm_rate_limit(lm_rate_limit_ip('verify-payment'), 30, 60, true);
+if (!$throttle['allowed']) {
+    http_response_code(429);
+    echo json_encode(['success' => false, 'message' => 'Too many requests. Please wait a moment.']);
+    exit;
+}
 
-if (empty($ref)) {
+$ref = trim((string) ($_GET['ref'] ?? ''));
+
+if (empty($ref) || !preg_match('/^[A-Za-z0-9._-]{4,100}$/', $ref)) {
     http_response_code(400);
     echo json_encode(['success' => false, 'message' => 'No transaction reference provided']);
     exit;
 }
 
-$settings_file = 'settings.json';
+$settings_file = __DIR__ . '/settings.json';
 if (!file_exists($settings_file)) {
     echo json_encode(['success' => false, 'message' => 'Configuration error']);
     exit;

@@ -298,11 +298,13 @@ if (isset($_POST["buy-user-ai-tokens"])) {
         $new_bal = $get_logged_user_details['balance'] - $cost;
         $new_token_bal = $get_logged_user_details['ai_token_balance'] + $token_amount;
         
-        $upd = mysqli_query($connection_server, "UPDATE sas_users SET balance='$new_bal', ai_token_balance='$new_token_bal' WHERE id='$uid'");
-        if ($upd) {
+        $upd = mysqli_query($connection_server, "UPDATE sas_users SET balance = balance - $cost, ai_token_balance = ai_token_balance + $token_amount WHERE id='$uid' AND balance >= $cost");
+        if ($upd && mysqli_affected_rows($connection_server) > 0) {
             mysqli_query($connection_server, "UPDATE sas_vendors SET ai_token_balance = ai_token_balance - $token_amount WHERE id='$vid'");
             mysqli_query($connection_server, "INSERT INTO sas_transactions (vendor_id, product_unique_id, type_alternative, reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status, date) VALUES ('$vid', 'AI_TOKEN', 'AI Token Purchase', '$ref', '".$get_logged_user_details['username']."', '$token_amount', '$cost', '".$get_logged_user_details['balance']."', '$new_bal', '$desc', 'web', '".bc_safe_host_sql($connection_server)."', 1, NOW())");
             $_SESSION["product_purchase_response"] = "✅ $token_amount AI Tokens purchased successfully!";
+        } else {
+            $_SESSION["product_purchase_response"] = "❌ Insufficient balance or invalid amount.";
         }
     } else {
         $_SESSION["product_purchase_response"] = "❌ Insufficient balance or invalid amount.";
