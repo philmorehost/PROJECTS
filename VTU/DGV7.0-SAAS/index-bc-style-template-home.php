@@ -237,7 +237,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
 section{scroll-margin-top:20px}
 /* Base fallback rules for converter card even when external CSS is blocked */
 #send,#send *{box-sizing:border-box}
-#send{width:100%;max-width:460px;background:#fff;color:#0F172A;border-radius:28px;padding:24px;display:flex;flex-direction:column;gap:16px}
+#send{width:100%;max-width:min(100%,460px);min-width:0;background:#fff;color:#0F172A;border-radius:28px;padding:24px;display:flex;flex-direction:column;gap:16px}
 #send .t1-fx-field{display:flex;border:1.5px solid #D5DAE3;border-radius:16px;overflow:hidden}
 #send input{flex:1 1 auto;min-width:0;border:0;padding:14px;background:transparent}
 #send select{width:136px;max-width:42%;min-width:90px;min-height:52px}
@@ -279,7 +279,7 @@ section{scroll-margin-top:20px}
 .mz-fade{-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 12%,#000 88%,transparent 100%);mask-image:linear-gradient(180deg,transparent 0,#000 12%,#000 88%,transparent 100%)}
 @media (prefers-reduced-motion:reduce){.mz-up,.mz-down,.mz-slide-l,.mz-slide-r,.mz-tilt-a,.mz-tilt-b,.mz-spin3d,.mz-ticker,.mz-feed,.mz-orbit,.mz-upright,.mz-flash,.mz-blink,.mz-ring,.mz-glow1,.mz-glow2,.mz-glow3,.mz-glow4{animation:none}}
 </style>
-<link rel="stylesheet" href="/cssfile/template/bc-style-template-1.css?v=responsive-uni-1">
+<link rel="stylesheet" href="/cssfile/template/bc-style-template-1.css?v=responsive-uni-2">
 <link rel="stylesheet" href="/asset/bc-public-navigation.css?v=1">
 </head>
 <body>

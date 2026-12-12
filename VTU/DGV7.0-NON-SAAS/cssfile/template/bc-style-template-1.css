@@ -467,7 +467,8 @@ body {
 /* Converter Card (#send) */
 #dc-root #send {
 	width: 100%;
-	max-width: 460px;
+	max-width: min(100%, 460px);
+	min-width: 0;
 	justify-self: end;
 	background: #FFFFFF;
 	color: var(--t1-ink);
@@ -519,6 +520,9 @@ body {
 #dc-root .t1-fx-field {
 	display: flex;
 	align-items: stretch;
+	width: 100%;
+	max-width: 100%;
+	min-width: 0;
 	border: 1.5px solid #D5DAE3;
 	border-radius: 16px;
 	overflow: hidden;
@@ -1725,12 +1729,19 @@ body {
 	#dc-root .t1-hero-grid,
 	#dc-root .t1-wallets-layout,
 	#dc-root .t1-pos-layout {
-		grid-template-columns: 1fr;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 32px;
+	}
+	#dc-root .t1-hero-grid > *,
+	#dc-root .t1-wallets-layout > *,
+	#dc-root .t1-pos-layout > * {
+		min-width: 0;
+		max-width: 100%;
 	}
 	#dc-root #send {
 		justify-self: stretch;
-		max-width: 520px;
+		width: 100%;
+		max-width: min(100%, 520px);
 	}
 	#dc-root .t1-tuition-grid {
 		grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1785,18 +1796,30 @@ body {
 		font-size: clamp(32px, 8.5vw, 44px);
 	}
 	#dc-root .t1-hero-actions .t1-btn {
-		flex: 1 1 calc(50% - 6px);
+		flex: 1 1 auto;
 	}
 	#dc-root .t1-hero-actions .t1-btn:first-child {
 		flex: 1 1 100%;
 	}
 	#dc-root .t1-hero-stats {
-		grid-template-columns: 1fr;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 12px;
 	}
 	#dc-root #send {
-		padding: 20px;
+		padding: 18px;
 		border-radius: 22px;
+	}
+	#dc-root #mz-send,
+	#dc-root #mz-get {
+		font-size: 19px;
+		padding: 13px 12px;
+	}
+	#dc-root #mz-from,
+	#dc-root #mz-to {
+		width: 110px;
+		min-width: 82px;
+		font-size: 14px;
+		padding: 0 8px;
 	}
 	#dc-root .t1-personal-sec,
 	#dc-root .t1-wallets-sec,
@@ -1850,6 +1873,14 @@ body {
 }
 
 @media (max-width: 480px) {
+	#dc-root .t1-hero-actions {
+		flex-direction: column;
+		align-items: stretch;
+	}
+	#dc-root .t1-hero-actions .t1-btn {
+		width: 100%;
+		flex: 0 0 auto;
+	}
 	#dc-root .t1-globe-box {
 		border-radius: 24px;
 	}
