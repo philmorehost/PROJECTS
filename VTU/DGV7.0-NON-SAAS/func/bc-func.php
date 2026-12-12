@@ -3959,10 +3959,12 @@ function payhubResolveBank($account_number, $bank_code, $vid = null) {
         ['ep' => 'api/resolve-account', 'method' => 'GET', 'params' => ['account' => $account_number, 'bank' => '']],
         ['ep' => 'api/resolve-account', 'method' => 'GET', 'params' => ['account_number' => $account_number, 'bank_code' => '']],
         ['ep' => 'api/resolve-account', 'method' => 'GET', 'params' => ['accountNumber' => $account_number, 'bankCode' => '']],
+        ['ep' => 'api/resolve-account', 'method' => 'POST', 'params' => ['account_number' => $account_number, 'bank_code' => '']],
 
-        // Strategy 2: verify-account endpoint
+        // Strategy 2: verify-account & bank/resolve endpoints
         ['ep' => 'api/verify-account', 'method' => 'GET', 'params' => ['account' => $account_number, 'bank' => '']],
         ['ep' => 'api/verify-account', 'method' => 'GET', 'params' => ['account_number' => $account_number, 'bank_code' => '']],
+        ['ep' => 'api/bank/resolve', 'method' => 'GET', 'params' => ['account_number' => $account_number, 'bank_code' => '']],
 
         // Strategy 3: resolve endpoint
         ['ep' => 'api/resolve', 'method' => 'GET', 'params' => ['account' => $account_number, 'bank' => '']],
@@ -3978,91 +3980,113 @@ function payhubResolveBank($account_number, $bank_code, $vid = null) {
 
         // Strategy 6: payout endpoints
         ['ep' => 'api/payout/resolve-account', 'method' => 'GET', 'params' => ['account_number' => $account_number, 'bank_code' => '']],
-    ['ep' => 'api/payout/resolve', 'method' => 'GET', 'params' => ['account_number' => $account_number, 'bank_code' => '']],
+        ['ep' => 'api/payout/resolve-account', 'method' => 'POST', 'params' => ['account_number' => $account_number, 'bank_code' => '']],
+        ['ep' => 'api/payout/resolve', 'method' => 'GET', 'params' => ['account_number' => $account_number, 'bank_code' => '']],
     ];
 
+    $wd_cfg = getWithdrawalGatewayDetails('payhub', $vid);
+    $use_withdrawal_keys = !empty($wd_cfg['secret_key']);
+    if (!$use_withdrawal_keys) {
+        $pg_cfg = getGatewayDetails('payhub', $vid);
+        $has_payhub_key = !empty($pg_cfg['secret_key']);
+    } else {
+        $has_payhub_key = true;
+    }
+    $dead_endpoints = [];
 
-    foreach ($try_codes as $code) {
-        $log("Trying Code: $code");
+    if ($has_payhub_key) {
+        foreach ($try_codes as $code) {
+            $log("Trying Code: $code");
 
-        foreach ($strategies as $strategy) {
-            $ep = str_replace('{code}', $code, $strategy['ep']);
-            $method = $strategy['method'];
-            $params = $strategy['params'];
+            foreach ($strategies as $strategy) {
+                $ep = str_replace('{code}', $code, $strategy['ep']);
+                $method = $strategy['method'];
+                $dead_key = $method . ' ' . $strategy['ep'];
+                if (isset($dead_endpoints[$dead_key])) continue;
 
-            // Map the code to the correct key in the strategy
-            if (array_key_exists('bank_code', $params)) $params['bank_code'] = $code;
-            elseif (array_key_exists('bankCode', $params)) $params['bankCode'] = $code;
-            elseif (array_key_exists('bankcode', $params)) $params['bankcode'] = $code;
-            elseif (array_key_exists('bank_id', $params)) $params['bank_id'] = $code;
-            elseif (array_key_exists('bank', $params)) $params['bank'] = $code;
+                $params = $strategy['params'];
 
-            if (array_key_exists('bank_name', $params)) {
-                $retrieve_bank_list = file_get_contents($_SERVER["DOCUMENT_ROOT"] . "/func/banks.json");
-                $banks = json_decode($retrieve_bank_list, true);
-                $found_bank_name = "";
-                if (is_array($banks)) {
-                    foreach($banks as $b) {
-                        if ($b['bankCode'] == $bank_code || $b['bankCode'] == $code) {
-                            $found_bank_name = $b['bankName'];
-                            break;
+                // Map the code to the correct key in the strategy
+                if (array_key_exists('bank_code', $params)) $params['bank_code'] = $code;
+                elseif (array_key_exists('bankCode', $params)) $params['bankCode'] = $code;
+                elseif (array_key_exists('bankcode', $params)) $params['bankcode'] = $code;
+                elseif (array_key_exists('bank_id', $params)) $params['bank_id'] = $code;
+                elseif (array_key_exists('bank', $params)) $params['bank'] = $code;
+
+                if (array_key_exists('bank_name', $params)) {
+                    $retrieve_bank_list = file_get_contents($_SERVER["DOCUMENT_ROOT"] . "/func/banks.json");
+                    $banks = json_decode($retrieve_bank_list, true);
+                    $found_bank_name = "";
+                    if (is_array($banks)) {
+                        foreach($banks as $b) {
+                            if ($b['bankCode'] == $bank_code || $b['bankCode'] == $code) {
+                                $found_bank_name = $b['bankName'];
+                                break;
+                            }
                         }
                     }
+                    $params['bank_name'] = $found_bank_name ?: $code;
                 }
-                $params['bank_name'] = $found_bank_name ?: $code;
-            }
 
-            if (array_key_exists('label', $params)) {
-                 $retrieve_bank_list = file_get_contents($_SERVER["DOCUMENT_ROOT"] . "/func/banks.json");
-                 $banks = json_decode($retrieve_bank_list, true);
-                 $found_bank_name = "";
-                 if (is_array($banks)) {
-                     foreach($banks as $b) {
-                         if ($b['bankCode'] == $bank_code || $b['bankCode'] == $code) {
-                             $found_bank_name = $b['bankName'];
-                             break;
+                if (array_key_exists('label', $params)) {
+                     $retrieve_bank_list = file_get_contents($_SERVER["DOCUMENT_ROOT"] . "/func/banks.json");
+                     $banks = json_decode($retrieve_bank_list, true);
+                     $found_bank_name = "";
+                     if (is_array($banks)) {
+                         foreach($banks as $b) {
+                             if ($b['bankCode'] == $bank_code || $b['bankCode'] == $code) {
+                                 $found_bank_name = $b['bankName'];
+                                 break;
+                             }
                          }
                      }
-                 }
-                 $params['label'] = $found_bank_name ?: $code;
-            }
-
-            if (array_key_exists('key', $params)) {
-                $ghd = getGatewayDetails('payhub', $vid);
-                $params['key'] = $ghd['secret_key'] ?? '';
-            }
-            if (array_key_exists('token', $params)) {
-                $ghd = getGatewayDetails('payhub', $vid);
-                $params['token'] = $ghd['secret_key'] ?? '';
-            }
-
-            $res_json = makePayhubRequest($method, $ep, $params, $vid, null, true);
-            $log("Attempt: $method $ep | Params: ".json_encode($params)." | Res: $res_json");
-            $res = json_decode($res_json, true);
-
-            if (($res['status'] ?? '') == 'success') {
-                $inner = json_decode($res['json_result'] ?? '{}', true);
-                $fallback_res = $inner;
-                // Check if PayHub returned success status in their inner JSON
-                if (isset($inner['status']) && ($inner['status'] === true || $inner['status'] === 'success' || $inner['status'] == 200)) {
-                        // Exhaustive account name extraction from all possible keys
-                        $account_name = extractNameFromResolutionResponse($inner);
-
-                        // Final check before returning success
-                        if (!empty($account_name)) {
-                            $log("Success: Code=$code | EP=$ep | Method=$method | Params=".json_encode($params)." | Name=$account_name");
-                            return [
-                            'status' => 'success',
-                            'account_name' => $account_name,
-                            'data' => $inner['data'] ?? $inner,
-                            'json_result' => $res['json_result'],
-                            'mapped_bank_code' => $code
-                            ];
-                        }
+                     $params['label'] = $found_bank_name ?: $code;
                 }
-                $last_res = $inner;
-            } else {
-                $last_res = $res;
+
+                if (array_key_exists('key', $params)) {
+                    $ghd = getGatewayDetails('payhub', $vid);
+                    $params['key'] = $ghd['secret_key'] ?? '';
+                }
+                if (array_key_exists('token', $params)) {
+                    $ghd = getGatewayDetails('payhub', $vid);
+                    $params['token'] = $ghd['secret_key'] ?? '';
+                }
+
+                $res_json = makePayhubRequest($method, $ep, $params, $vid, null, $use_withdrawal_keys);
+                $log("Attempt: $method $ep | Params: ".json_encode($params)." | Res: $res_json");
+                $res = json_decode($res_json, true);
+
+                if (($res['status'] ?? '') == 'success') {
+                    $inner = json_decode($res['json_result'] ?? '{}', true);
+                    $fallback_res = $inner;
+                    // Check if PayHub returned success status in their inner JSON
+                    if (isset($inner['status']) && ($inner['status'] === true || $inner['status'] === 'success' || $inner['status'] == 200)) {
+                            // Exhaustive account name extraction from all possible keys
+                            $account_name = extractNameFromResolutionResponse($inner);
+
+                            // Final check before returning success
+                            if (!empty($account_name)) {
+                                $log("Success: Code=$code | EP=$ep | Method=$method | Params=".json_encode($params)." | Name=$account_name");
+                                return [
+                                'status' => 'success',
+                                'account_name' => $account_name,
+                                'data' => $inner['data'] ?? $inner,
+                                'json_result' => $res['json_result'],
+                                'mapped_bank_code' => $code
+                                ];
+                            }
+                    }
+                    $last_res = $inner;
+                } else {
+                    $last_res = $res;
+                    $errMsg = (string)($res['message'] ?? '');
+                    if (stripos($errMsg, 'HTTP 401') !== false || stripos($errMsg, 'not configured') !== false || stripos($errMsg, 'Secret Key is empty') !== false) {
+                        break 2;
+                    }
+                    if (stripos($errMsg, 'HTTP 404') !== false || stripos($errMsg, 'HTTP 405') !== false) {
+                        $dead_endpoints[$dead_key] = true;
+                    }
+                }
             }
         }
     }
@@ -4082,6 +4106,31 @@ function payhubResolveBank($account_number, $bank_code, $vid = null) {
             'mapped_bank_code' => $ps_res['mapped_bank_code'] ?? $code,
             'is_fallback' => true
         ];
+    }
+
+    // Read-only NUBAN fallback via vendor payment gateway / super-admin Paystack (never used for payouts)
+    foreach ([['vid' => $vid, 'super' => false], ['vid' => $vid, 'super' => true]] as $ps_scope) {
+        foreach ($try_codes as $c) {
+            $ps_ro = json_decode(makePaystackRequest("GET", "bank/resolve?account_number=$account_number&bank_code=$c", "", $ps_scope['vid'], $ps_scope['super'], false), true);
+            if (($ps_ro['status'] ?? '') === 'success') {
+                $inner = json_decode($ps_ro['json_result'] ?? '{}', true);
+                if (isset($inner['status']) && $inner['status'] === true) {
+                    $account_name = extractNameFromResolutionResponse($inner);
+                    if (!empty($account_name)) {
+                        return [
+                            'status' => 'success',
+                            'account_name' => $account_name,
+                            'data' => $inner['data'] ?? [],
+                            'json_result' => $ps_ro['json_result'],
+                            'mapped_bank_code' => $c,
+                            'is_fallback' => true
+                        ];
+                    }
+                }
+            } elseif (stripos((string)($ps_ro['message'] ?? ''), 'not configured') !== false) {
+                break;
+            }
+        }
     }
 
     $log("✗ All resolution attempts failed.");

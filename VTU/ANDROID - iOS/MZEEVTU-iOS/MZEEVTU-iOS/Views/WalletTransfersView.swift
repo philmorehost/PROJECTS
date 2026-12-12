@@ -134,8 +134,12 @@ struct WithdrawView: View {
     @State private var selectedBankName = ""
     @State private var accountNumber = ""
     @State private var verifiedName = ""
+    @State private var verifiedBankCode = ""
+    @State private var verifiedEnquiryId = ""
     @State private var amount = ""
     @State private var pin = ""
+    @State private var stepUpMode = ""
+    @State private var stepUpCode = ""
     @State private var isVerifying = false
     @State private var isProcessing = false
     @State private var feedback = ""
@@ -157,15 +161,23 @@ struct WithdrawView: View {
                         Text(bank.bankName).tag(bank.bankCode)
                     }
                 }
-                .onChange(of: selectedBankCode) { code in
-                    selectedBankName = banks.first(where: { $0.bankCode == code })?.bankName ?? ""
+                .onChange(of: selectedBankCode) { _ in
+                    selectedBankName = banks.first(where: { $0.bankCode == selectedBankCode })?.bankName ?? ""
                     verifiedName = ""
+                    verifiedBankCode = ""
+                    verifiedEnquiryId = ""
+                    stepUpMode = ""
+                    stepUpCode = ""
                 }
 
                 TextField("10-digit Account Number", text: $accountNumber)
                     .keyboardType(.numberPad)
                     .onChange(of: accountNumber) { val in
                         verifiedName = ""
+                        verifiedBankCode = ""
+                        verifiedEnquiryId = ""
+                        stepUpMode = ""
+                        stepUpCode = ""
                         if val.count == 10 && !selectedBankCode.isEmpty {
                             verifyBank()
                         }
@@ -191,6 +203,10 @@ struct WithdrawView: View {
                     .keyboardType(.decimalPad)
                 SecureField("4-digit Transaction PIN", text: $pin)
                     .keyboardType(.numberPad)
+                if !stepUpMode.isEmpty {
+                    TextField(stepUpMode == "totp" ? "6-digit Authenticator Code" : "6-digit Email OTP", text: $stepUpCode)
+                        .keyboardType(.numberPad)
+                }
             }
 
             Section {
@@ -238,6 +254,9 @@ struct WithdrawView: View {
     private func verifyBank() {
         isVerifying = true
         feedback = ""
+        verifiedName = ""
+        verifiedBankCode = ""
+        verifiedEnquiryId = ""
         AppNetworkService.shared.requestObject("verify-bank.php", params: [
             "bank_code": selectedBankCode,
             "account_number": accountNumber.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -246,13 +265,16 @@ struct WithdrawView: View {
             switch result {
             case .success(let body):
                 let name = bcString(body["account_name"]).isEmpty ? bcString(body["name"]) : bcString(body["account_name"])
-                let mapped = bcString(body["mapped_bank_code"])
-                if !mapped.isEmpty { selectedBankCode = mapped }
+                let mapped = bcString(body["mapped_bank_code"]).isEmpty ? bcString(body["bank_code"]) : bcString(body["mapped_bank_code"])
+                let enqId = bcString(body["enquiry_id"])
                 if !name.isEmpty {
                     verifiedName = name
+                    verifiedBankCode = mapped.isEmpty ? selectedBankCode : mapped
+                    verifiedEnquiryId = enqId
                 } else {
                     isSuccess = false
-                    feedback = bcString(body["message"]).isEmpty ? "Account could not be verified." : bcString(body["message"])
+                    let errMsg = bcString(body["message"]).isEmpty ? bcString(body["desc"]) : bcString(body["message"])
+                    feedback = errMsg.isEmpty ? "Account could not be verified." : errMsg
                 }
             case .failure(let err):
                 isSuccess = false
@@ -269,18 +291,34 @@ struct WithdrawView: View {
         }
         isProcessing = true
         feedback = ""
-        AppNetworkService.shared.requestObject("withdrawal.php", params: [
-            "bank_code": selectedBankCode,
+        var params: [String: String] = [
+            "bank_code": verifiedBankCode.isEmpty ? selectedBankCode : verifiedBankCode,
             "account_number": accountNumber.trimmingCharacters(in: .whitespacesAndNewlines),
+            "account_name": verifiedName,
+            "enquiry_id": verifiedEnquiryId,
+            "narration": "Wallet Withdrawal",
             "amount": String(amt),
             "pin": pin
-        ]) { result in
+        ]
+        let trimmedStepUp = stepUpCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedStepUp.isEmpty {
+            if stepUpMode == "totp" {
+                params["totp_code"] = trimmedStepUp
+            } else {
+                params["otp_code"] = trimmedStepUp
+            }
+        }
+        AppNetworkService.shared.requestObject("withdrawal.php", params: params) { result in
             isProcessing = false
             switch result {
             case .success(let body):
                 let status = bcString(body["status"]).lowercased()
+                let code = bcString(body["code"]).lowercased()
                 let msg = bcString(body["message"]).isEmpty ? bcString(body["desc"]) : bcString(body["message"])
                 isSuccess = status.contains("success")
+                if !isSuccess && (code == "otp_required" || code == "otp_invalid" || code == "totp_required" || code == "totp_invalid") {
+                    stepUpMode = code.hasPrefix("totp") ? "totp" : "otp"
+                }
                 feedback = msg
             case .failure(let err):
                 isSuccess = false
