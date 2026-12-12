@@ -2169,6 +2169,10 @@ function ensure_payment_schema() {
 function ensure_provider_schema() {
     try {
         $db = Database::connect();
+        if ($db->inTransaction()) {
+            error_log('[PayHub] ensure_provider_schema skipped: DDL refused inside an open transaction.');
+            return;
+        }
         // Add gateway_provider to transactions if missing
         $hasProvider = false;
         try {
