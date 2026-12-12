@@ -1572,8 +1572,9 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             }
         }
 
-        // 3. IP Address Blocking
+        // 3. IP Address & IP Pool / Subnet CIDR Blocking (e.g. 10.0.0.0/24)
         if ($blockIp) {
+            $bannedSubnets = [];
             foreach ($targets['ips'] as $mIp) {
                 if (isset($protectedIps[$mIp])) {
                     $result['skipped_notes'][] = "Skipped protected Admin IP ({$mIp}).";
@@ -1585,6 +1586,26 @@ if (!function_exists('payhub_compute_subnet_pool')) {
                 }
                 payhub_create_security_block('ip', $mIp, $baseReason . ' [IP Ban]', 500, null, [$mIp], $targets['devices'][0] ?? null);
                 $result['ips_blocked'][] = $mIp;
+
+                // Automatically detect and ban the merchant's pool of IPs (e.g. 10.0.0.0/24 for IPv4, /64 for IPv6)
+                $subnetPool = payhub_compute_subnet_pool($mIp);
+                if ($subnetPool !== '' && !isset($bannedSubnets[$subnetPool])) {
+                    $bannedSubnets[$subnetPool] = true;
+                    // Safety check: Never ban an IP pool if an active Admin IP or whitelisted IP resides inside it
+                    $adminInPool = false;
+                    foreach (array_keys($protectedIps) as $protIp) {
+                        if (payhub_ip_in_cidr($protIp, $subnetPool)) {
+                            $adminInPool = true;
+                            break;
+                        }
+                    }
+                    if (!$adminInPool) {
+                        payhub_create_security_block('cidr', $subnetPool, $baseReason . ' [IP Pool Subnet Ban ' . $subnetPool . ']', 500, null, [$mIp], $targets['devices'][0] ?? null);
+                        $result['ips_blocked'][] = $subnetPool;
+                    } else {
+                        $result['skipped_notes'][] = "Skipped CIDR subnet pool ({$subnetPool}) because it contains a protected Admin IP.";
+                    }
+                }
             }
         }
 
