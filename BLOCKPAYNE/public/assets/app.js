@@ -1916,6 +1916,7 @@
             statusBtn +
             '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-adm-credit="' + m.id + '" data-adm-name="' + esc(m.name) + '">+ Credit</button>' +
             '<button type="button" class="bp-btn bp-btn-ghost bp-btn-sm" data-adm-tx-history="' + m.id + '" title="View Transaction History">History</button>' +
+            (m.role !== 'admin' ? '<button type="button" class="bp-btn bp-btn-danger bp-btn-sm" style="background:rgba(239,68,68,0.15);color:#ef4444;border-color:rgba(239,68,68,0.3);" data-adm-terminate="' + m.id + '" data-adm-name="' + esc(m.name) + '" title="Securely permanently terminate merchant account (wipe all records & files)">Terminate</button>' : '') +
             '</td></tr>';
         }).join('');
       }
@@ -2650,6 +2651,17 @@
           user_id: Number(mStatus.getAttribute('data-adm-uid')),
           status: mStatus.getAttribute('data-adm-next')
         });
+        return;
+      }
+
+      const admTerminate = e.target.closest('[data-adm-terminate]');
+      if (admTerminate) {
+        const uid = Number(admTerminate.getAttribute('data-adm-terminate'));
+        const mName = admTerminate.getAttribute('data-adm-name') || 'this merchant';
+        if (!window.confirm('PERMANENT TERMINATION: Are you sure you want to securely permanently terminate ' + mName + ' (ID #' + uid + ')?\n\nThis will completely wipe everything about the merchant:\n- All KYC & identity documents on disk\n- All transactions, invoices, and ledger records\n- All wallets, balances, and payment links\n- All sub-accounts and credentials\n- Automatically ban domain and /24 IP subnet pool\n\nThis action is irreversible.')) {
+          return;
+        }
+        await runAction('admin.terminate_merchant', { merchant_id: uid, ban_domain: true, ban_ip_pool: true });
         return;
       }
 

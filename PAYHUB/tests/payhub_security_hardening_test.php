@@ -425,6 +425,30 @@ if (extension_loaded('pdo_sqlite') && !class_exists('Database')) {
     // Verify correlated unblock of a single merchant vector clears ALL sibling vectors (dev, hw, ls, tok)
     payhub_unblock_target_and_correlations('device', 'hw_merch50_gpu_canvas_99887766', 1);
     ph_sec_ok(payhub_check_active_block('41.58.100.9', 'tok_merch50_signed_did_11223344') === null, 'Unblocking one device vector clears all sibling vectors of that device');
+
+    // Verify permanent termination wipes merchant and sub-account records completely
+    Database::connect()->exec("CREATE TABLE IF NOT EXISTS tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, subject TEXT)");
+    Database::connect()->exec("CREATE TABLE IF NOT EXISTS ticket_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER, user_id INTEGER, message TEXT)");
+    Database::connect()->exec("CREATE TABLE IF NOT EXISTS transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, reference TEXT)");
+    Database::connect()->exec("INSERT INTO users (id, email, role, business_address_proof_path) VALUES (88, 'term_merchant@scam.ng', 'merchant', 'kyc_proof_test_88.png')");
+    Database::connect()->exec("INSERT INTO users (id, email, role, parent_id) VALUES (89, 'term_sub@scam.ng', 'merchant', 88)");
+    Database::connect()->exec("INSERT INTO tickets (id, user_id, subject) VALUES (880, 88, 'Test ticket')");
+    Database::connect()->exec("INSERT INTO ticket_messages (ticket_id, user_id, message) VALUES (880, 88, 'Hello')");
+    Database::connect()->exec("INSERT INTO transactions (user_id, reference) VALUES (88, 'TX_TERM_88')");
+
+    $testUploadFile = $root . '/uploads/kyc_proof_test_88.png';
+    @file_put_contents($testUploadFile, 'FAKE_KYC_IMAGE_BYTES');
+    ph_sec_ok(is_file($testUploadFile), 'Test KYC upload file created');
+
+    $termPurged = payhub_permanently_delete_merchant(Database::connect(), 88);
+    ph_sec_ok($termPurged === true, 'payhub_permanently_delete_merchant returns true on permanent termination');
+    $chkTermUser = Database::connect()->query("SELECT id FROM users WHERE id IN (88, 89)")->fetchAll();
+    ph_sec_ok(empty($chkTermUser), 'Merchant and sub-account completely wiped from users table');
+    $chkTermTx = Database::connect()->query("SELECT id FROM transactions WHERE user_id = 88")->fetchAll();
+    ph_sec_ok(empty($chkTermTx), 'Merchant transactions completely wiped');
+    $chkTermTk = Database::connect()->query("SELECT id FROM tickets WHERE user_id = 88")->fetchAll();
+    ph_sec_ok(empty($chkTermTk), 'Merchant tickets completely wiped');
+    ph_sec_ok(!is_file($testUploadFile), 'Merchant uploaded KYC file on disk wiped');
 }
 
 // =========================================================================

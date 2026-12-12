@@ -335,6 +335,72 @@ $blockedReg = $auth->register([
 ]);
 pr_assert('Registration from banned merchant domain is blocked', !$blockedReg['ok'] && str_contains((string) $blockedReg['error'], 'blocked by security policy'));
 
+// Test 21: Admin Securely Permanently Terminates Merchant Account (Wipe Everything)
+$termPass = Security::hashPassword('TermMerchantPass123!');
+$pdo->prepare("INSERT INTO users (name, email, password, role, status, api_key, webhook_secret, created_at, updated_at) VALUES (?, ?, ?, 'merchant', 'active', 'bk_live_test123', 'whsec_test123', ?, ?)")
+    ->execute(['Terminated Merchant Ltd', 'ceo@badfirm.test', $termPass, bp_now(), bp_now()]);
+$termMerchantId = (int) $pdo->lastInsertId();
+
+// Sub-account under this merchant
+$pdo->prepare("INSERT INTO users (name, email, password, role, status, parent_user_id, created_at, updated_at) VALUES (?, ?, ?, 'merchant', 'active', ?, ?, ?)")
+    ->execute(['BadFirm Branch', 'branch@badfirm.test', $termPass, $termMerchantId, bp_now(), bp_now()]);
+$termSubId = (int) $pdo->lastInsertId();
+
+// Child records for primary merchant and sub-account
+$pdo->prepare("INSERT INTO merchant_kyc (user_id, entity_type, legal_name, document_type, document_file, selfie_file, status, submitted_at) VALUES (?, 'corporate', 'Bad Firm', 'cac', '0123456789abcdef0123456789abcdef01234567.bin', 'abcdef0123456789abcdef0123456789abcdef01.bin', 'approved', ?)")
+    ->execute([$termMerchantId, bp_now()]);
+$pdo->prepare("INSERT INTO merchant_kyc (user_id, entity_type, legal_name, document_type, document_file, selfie_file, status, submitted_at) VALUES (?, 'corporate', 'Bad Firm Branch', 'cac', '9876543210fedcba9876543210fedcba98765432.bin', 'fedcba9876543210fedcba9876543210fedcba98.bin', 'approved', ?)")
+    ->execute([$termSubId, bp_now()]);
+
+$pdo->prepare("INSERT INTO merchant_wallets (user_id, coin_symbol, xpub_key, created_at) VALUES (?, 'BTC', 'zpub6rFR7yabb2test', ?)")
+    ->execute([$termMerchantId, bp_now()]);
+$pdo->prepare("INSERT INTO merchant_balances (user_id, currency, balance, updated_at) VALUES (?, 'USD', '150.00', ?)")
+    ->execute([$termMerchantId, bp_now()]);
+$pdo->prepare("INSERT INTO payment_links (user_id, slug, title, fiat_amount, fiat_currency, created_at) VALUES (?, 'term-link', 'Test Link', '50.00', 'USD', ?)")
+    ->execute([$termMerchantId, bp_now()]);
+$pdo->prepare("INSERT INTO transactions (user_id, type, amount, currency, status, created_at) VALUES (?, 'prefund_deposit', '100.00', 'USD', 'confirmed', ?)")
+    ->execute([$termMerchantId, bp_now()]);
+$pdo->prepare("INSERT INTO invoices (user_id, invoice_id, fiat_amount, fiat_currency, currency, crypto_amount, deposit_address, status, created_at) VALUES (?, 'INV-TERM-001', '100.00', 'USD', 'BTC', '0.00250000', 'bc1qtest123', 'confirmed', ?)")
+    ->execute([$termMerchantId, bp_now()]);
+$pdo->prepare("INSERT INTO notification_logs (user_id, recipient_email, subject, body, event_type, status, created_at) VALUES (?, 'ceo@badfirm.test', 'Welcome', 'Welcome body', 'security', 'sent', ?)")
+    ->execute([$termMerchantId, bp_now()]);
+
+// Non-admin cannot permanently terminate
+$nonAdminUser = ['id' => 999, 'role' => 'merchant', 'email' => 'other@merchant.test'];
+$failTerm = \App\Livewire\DashboardManager::terminateMerchantPermanently($nonAdminUser, $termMerchantId);
+pr_assert('Non-admin cannot terminate merchant', empty($failTerm['ok']));
+
+// Admin securely permanently terminates merchant
+\App\Http\Middleware\BruteForceProtection::logEvent('102.89.22.45', 'ceo@badfirm.test', 'whitelisted_success', 'Login', 'NG', false, 0);
+$termRes = \App\Livewire\DashboardManager::terminateMerchantPermanently($adminUserFull, $termMerchantId, ['ban_domain' => true, 'ban_ip_pool' => true]);
+pr_assert('Admin terminateMerchantPermanently succeeds', !empty($termRes['ok']));
+
+// Verify merchant and sub-account are completely wiped from users
+$chkUser = $pdo->query("SELECT id FROM users WHERE id = {$termMerchantId}")->fetch();
+pr_assert('Terminated merchant completely wiped from users table', $chkUser === false);
+$chkSub = $pdo->query("SELECT id FROM users WHERE id = {$termSubId}")->fetch();
+pr_assert('Sub-account completely wiped from users table', $chkSub === false);
+
+// Verify all child tables wiped
+$chkKyc = $pdo->query("SELECT user_id FROM merchant_kyc WHERE user_id IN ({$termMerchantId}, {$termSubId})")->fetchAll();
+pr_assert('Merchant KYC wiped', empty($chkKyc));
+$chkWallets = $pdo->query("SELECT user_id FROM merchant_wallets WHERE user_id = {$termMerchantId}")->fetchAll();
+pr_assert('Merchant wallets wiped', empty($chkWallets));
+$chkBalances = $pdo->query("SELECT user_id FROM merchant_balances WHERE user_id = {$termMerchantId}")->fetchAll();
+pr_assert('Merchant balances wiped', empty($chkBalances));
+$chkTx = $pdo->query("SELECT id FROM transactions WHERE user_id = {$termMerchantId}")->fetchAll();
+pr_assert('Transactions wiped', empty($chkTx));
+$chkInv = $pdo->query("SELECT id FROM invoices WHERE user_id = {$termMerchantId}")->fetchAll();
+pr_assert('Invoices wiped', empty($chkInv));
+$chkLinks = $pdo->query("SELECT id FROM payment_links WHERE user_id = {$termMerchantId}")->fetchAll();
+pr_assert('Payment links wiped', empty($chkLinks));
+
+// Verify domain & IP pool firewall ban
+$termDomains = explode(',', Settings::get('blocked_registration_domains', ''));
+pr_assert('Terminated merchant domain banned', in_array('badfirm.test', $termDomains, true));
+$termFw = $pdo->query("SELECT * FROM ip_firewall WHERE ip_address = '102.89.22.0/24' AND rule_type = 'block'")->fetch();
+pr_assert('Terminated merchant /24 IP pool banned in firewall', is_array($termFw));
+
 echo "\nPassword Reset Summary: {$passed} passed, {$failed} failed\n";
 if ($failed > 0) {
     exit(1);
