@@ -86,8 +86,8 @@ class HomeFragment : Fragment() {
             .forEach { actions.addView(it, LinearLayout.LayoutParams(0,-2,1f)) }
         hero.addView(actions); root.addView(hero)
         val shortcuts = LinearLayout(requireContext()).apply { setPadding(0,dp(18),0,dp(8)) }
-        listOf(Triple("Crypto", "₿", "crypto"), Triple("Virtual card", "▱", "cards"), Triple("Gift card", "♧", "giftcards"), Triple("VTU", "▤", "vtu")).forEach { (title, icon, slug) ->
-            val tile=action(title,icon) { if(slug=="vtu") services("VTU") else openService(slug) }.apply { tag="brand:bg=surface"; background=rounded(com.mzeevtu.util.BrandTheme.color(requireContext(), "surface"),18) }
+        listOf(Triple("Crypto", "₿", "crypto"), Triple("Cards", "▱", "cards_group"), Triple("FinPay", "⇄", "finpay"), Triple("VTU", "▤", "vtu")).forEach { (title, icon, slug) ->
+            val tile=action(title,icon) { when (slug) { "vtu" -> services("VTU"); "cards_group" -> services("Cards"); else -> openService(slug) } }.apply { tag="brand:bg=surface"; background=rounded(com.mzeevtu.util.BrandTheme.color(requireContext(), "surface"),18) }
             for (i in 0 until tile.childCount) { val child=tile.getChildAt(i); if(child is TextView) child.tag="brand:text=on_surface"; if(child is ViewGroup) for(k in 0 until child.childCount) child.getChildAt(k).tag="brand:text=primary_text" }; shortcuts.addView(tile, LinearLayout.LayoutParams(0,dp(108),1f).apply { setMargins(dp(3),0,dp(3),0) })
         }
         root.addView(shortcuts)
@@ -175,7 +175,12 @@ class HomeFragment : Fragment() {
         AlertDialog.Builder(requireContext()).setTitle("Choose an existing wallet").setItems((wallets.map { it.first } + "Live currency conversion").toTypedArray()) { _,i -> if(i==wallets.size) openService("fx") else { selected=wallets[i].first; renderBalance() } }.show()
     }
     private fun services(group: String?) {
-        val items=directory.filter { group==null || it["group"]==group }
+        val items=directory.filter { group==null || it["group"]==group }.ifEmpty {
+            if (group == "Cards") listOf(
+                mapOf("id" to "cards", "group" to "Cards", "title" to "Virtual card"),
+                mapOf("id" to "giftcards", "group" to "Cards", "title" to "Gift cards")
+            ) else emptyList()
+        }
         if(items.isEmpty()) { Toast.makeText(requireContext(),"No available services. Pull to refresh.",Toast.LENGTH_LONG).show(); return }
         AlertDialog.Builder(requireContext()).setTitle(group ?: "All services").setItems(items.map { "${it["group"]} · ${it["title"]}" }.toTypedArray()) { _,i -> openService(items[i]["id"] ?: "") }.show()
     }

@@ -34,6 +34,8 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
     private var usdRate: Double = 0.0
     private var issuanceFeeUsd: Double = 2.0
     private var fundingFeePct: Double = 3.0
+    private var executionEnabled: Boolean = true
+    private var holdMessage: String = ""
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -47,32 +49,35 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         loadData()
     }
 
-    // Ã¢”â¬Ã¢”â¬Ã¢”â¬ Data loading Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬
+    // ─── Data loading ─────────────────────────────────────────────────────────
 
     private fun loadData() {
         binding.swipeRefresh.isRefreshing = true
         lifecycleScope.launch {
             try {
                 val prefs = PreferenceManager(requireContext())
-                val body = RetrofitClient.getService().virtualCardAction(
+                val resp = RetrofitClient.getService().virtualCardInfo(
                     mapOf("api_key" to prefs.getApiKey(), "action" to "list_cards")
-                ).body()
+                )
+                val body = resp.body()
 
-                if ((body?.get("status") as? String) == "success") {
+                if (resp.isSuccessful && (body?.get("status") as? String) == "success") {
                     @Suppress("UNCHECKED_CAST")
                     cards = (body["cards"] as? List<Map<String, Any>>) ?: emptyList()
                     @Suppress("UNCHECKED_CAST")
                     products = (body["available_products"] as? List<Map<String, Any>>) ?: emptyList()
-                    usdRate = (body["rate"] as? Double) ?: 0.0
-                    issuanceFeeUsd = (body["issuance_fee"] as? Double) ?: 2.0
-                    fundingFeePct = (body["funding_fee_pct"] as? Double) ?: 3.0
+                    usdRate = (body["rate"] as? Number)?.toDouble() ?: 0.0
+                    issuanceFeeUsd = (body["issuance_fee"] as? Number)?.toDouble() ?: 2.0
+                    fundingFeePct = (body["funding_fee_pct"] as? Number)?.toDouble() ?: 3.0
+                    executionEnabled = (body["execution_enabled"] as? Boolean) ?: true
+                    holdMessage = (body["hold_message"] as? String) ?: ""
 
                     activity?.runOnUiThread {
                         if (_binding == null) return@runOnUiThread
                         renderData()
                     }
                 } else {
-                    val msg = body?.get("message") as? String ?: "Failed to load data"
+                    val msg = extractErrorMessage(resp, "Failed to load data")
                     activity?.runOnUiThread {
                         if (_binding == null) return@runOnUiThread
                         snack(msg)
@@ -92,11 +97,27 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         }
     }
 
-    // Ã¢”â¬Ã¢”â¬Ã¢”â¬ Rendering Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬
+    private fun extractErrorMessage(resp: retrofit2.Response<Map<String, Any>>, fallback: String): String {
+        val bodyMsg = resp.body()?.get("message") as? String
+        if (!bodyMsg.isNullOrBlank()) return bodyMsg
+        return try {
+            val raw = resp.errorBody()?.string().orEmpty()
+            if (raw.isNotBlank()) {
+                val json = org.json.JSONObject(raw)
+                json.optString("message").ifBlank { fallback }
+            } else {
+                fallback
+            }
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+
+    // ─── Rendering ────────────────────────────────────────────────────────────
 
     private fun renderData() {
         // Rate & fees
-        binding.tvUsdRate.text = if (usdRate > 0) usdRate.toNaira() else "—"
+        binding.tvUsdRate.text = if (usdRate > 0) usdRate.toNaira() else "₦—"
         binding.tvIssuanceFee.text = "$${"%.2f".format(issuanceFeeUsd)}"
         binding.tvFundingFee.text = "${fundingFeePct}%"
 
@@ -104,6 +125,9 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         binding.containerCards.removeAllViews()
         if (cards.isEmpty()) {
             binding.tvNoCards.visibility = View.VISIBLE
+            if (!executionEnabled && holdMessage.isNotBlank()) {
+                binding.tvNoCards.text = holdMessage
+            }
         } else {
             binding.tvNoCards.visibility = View.GONE
             cards.forEach { card -> binding.containerCards.addView(inflateCardItem(card)) }
@@ -151,9 +175,17 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         return item
     }
 
-    // Ã¢”â¬Ã¢”â¬Ã¢”â¬ Issue Card Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬
+    // ─── Issue Card ───────────────────────────────────────────────────────────
 
     private fun showIssueDialog() {
+        if (!executionEnabled) {
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Virtual Card Service Notice")
+                .setMessage(holdMessage.ifBlank { "Virtual card issuance is currently paused." })
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
         if (products.isEmpty()) {
             snack("No card products available at this time")
             return
@@ -175,7 +207,7 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
             if (amountUsd <= 0) { tvFeePreview.visibility = View.GONE; return }
             val totalUsd = amountUsd + issuanceFeeUsd
             val totalNgn = totalUsd * usdRate
-            tvFeePreview.text = "Total: $${"%.2f".format(totalUsd)} USD — ${totalNgn.toNaira()} (incl. $${"%.2f".format(issuanceFeeUsd)} issuance fee)"
+            tvFeePreview.text = "Total: $${"%.2f".format(totalUsd)} USD ≈ ${totalNgn.toNaira()} (incl. $${"%.2f".format(issuanceFeeUsd)} issuance fee)"
             tvFeePreview.visibility = View.VISIBLE
         }
 
@@ -186,7 +218,7 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         })
 
         MaterialAlertDialogBuilder(requireContext())
-            .setTitle("\uD83D\uDCB3 Issue New Virtual Card")
+            .setTitle("💳 Issue New Virtual Card")
             .setView(dv)
             .setPositiveButton("Issue Card") { _, _ ->
                 val idx = productLabels.indexOf(spinnerProduct.text.toString())
@@ -211,7 +243,7 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         lifecycleScope.launch {
             try {
                 val prefs = PreferenceManager(requireContext())
-                val body = RetrofitClient.getService().virtualCardAction(
+                val resp = RetrofitClient.getService().virtualCardAction(
                     mapOf(
                         "api_key" to prefs.getApiKey(),
                         "action" to "issue",
@@ -220,15 +252,16 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
                         "amount_usd" to amountUsd,
                         "pin" to pin
                     )
-                ).body()
+                )
+                val body = resp.body()
                 val status = body?.get("status") as? String ?: "error"
-                val msg = body?.get("message") as? String ?: "Failed to issue card"
+                val msg = extractErrorMessage(resp, "Failed to issue card")
 
                 activity?.runOnUiThread {
                     if (_binding == null) return@runOnUiThread
                     LoadingOverlay.dismiss()
                     if (status == "success") {
-                        showSuccessDialog("Card Issued \u2705", msg)
+                        showSuccessDialog("Card Issued ✅", msg)
                         loadData()
                     } else {
                         snack(msg)
@@ -244,7 +277,7 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         }
     }
 
-    // Ã¢”â¬Ã¢”â¬Ã¢”â¬ Fund Card Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬
+    // ─── Fund Card ────────────────────────────────────────────────────────────
 
     private fun showFundDialog(reference: String) {
         val dv = layoutInflater.inflate(R.layout.dialog_vc_fund, null)
@@ -257,7 +290,7 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
             if (amountUsd <= 0) { tvFeePreview.visibility = View.GONE; return }
             val totalUsdWithFee = amountUsd * (1 + fundingFeePct / 100)
             val totalNgn = totalUsdWithFee * usdRate
-            tvFeePreview.text = "Total: $${"%.2f".format(totalUsdWithFee)} USD Ã¢â°Ë ${totalNgn.toNaira()} (incl. ${fundingFeePct}% fee)"
+            tvFeePreview.text = "Total: $${"%.2f".format(totalUsdWithFee)} USD ≈ ${totalNgn.toNaira()} (incl. ${fundingFeePct}% fee)"
             tvFeePreview.visibility = View.VISIBLE
         }
 
@@ -268,7 +301,7 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         })
 
         MaterialAlertDialogBuilder(requireContext())
-            .setTitle("\uD83D\uDCB0 Fund Virtual Card")
+            .setTitle("💰 Fund Virtual Card")
             .setView(dv)
             .setPositiveButton("Fund") { _, _ ->
                 val amountUsd = etAmount.text?.toString()?.toDoubleOrNull() ?: 0.0
@@ -289,7 +322,7 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         lifecycleScope.launch {
             try {
                 val prefs = PreferenceManager(requireContext())
-                val body = RetrofitClient.getService().virtualCardAction(
+                val resp = RetrofitClient.getService().virtualCardAction(
                     mapOf(
                         "api_key" to prefs.getApiKey(),
                         "action" to "fund",
@@ -297,15 +330,16 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
                         "amount_usd" to amountUsd,
                         "pin" to pin
                     )
-                ).body()
+                )
+                val body = resp.body()
                 val status = body?.get("status") as? String ?: "error"
-                val msg = body?.get("message") as? String ?: "Funding failed"
+                val msg = extractErrorMessage(resp, "Funding failed")
 
                 activity?.runOnUiThread {
                     if (_binding == null) return@runOnUiThread
                     LoadingOverlay.dismiss()
                     if (status == "success") {
-                        showSuccessDialog("Card Funded \u2705", msg)
+                        showSuccessDialog("Card Funded ✅", msg)
                         loadData()
                     } else {
                         snack(msg)
@@ -321,14 +355,14 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         }
     }
 
-    // Ã¢”â¬Ã¢”â¬Ã¢”â¬ Reveal Card Details Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬
+    // ─── Reveal Card Details ──────────────────────────────────────────────────
 
     private fun showRevealDialog(reference: String) {
         val dv = layoutInflater.inflate(R.layout.dialog_vc_reveal, null)
         val etPin = dv.findViewById<TextInputEditText>(R.id.et_pin)
 
         MaterialAlertDialogBuilder(requireContext())
-            .setTitle("\uD83D\uDD0D Reveal Card Details")
+            .setTitle("🔍 Reveal Card Details")
             .setView(dv)
             .setPositiveButton("Reveal") { _, _ ->
                 val pin = etPin.text?.toString() ?: ""
@@ -347,14 +381,15 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         lifecycleScope.launch {
             try {
                 val prefs = PreferenceManager(requireContext())
-                val body = RetrofitClient.getService().virtualCardAction(
+                val resp = RetrofitClient.getService().virtualCardAction(
                     mapOf(
                         "api_key" to prefs.getApiKey(),
                         "action" to "reveal",
                         "card_ref" to reference,
                         "pin" to pin
                     )
-                ).body()
+                )
+                val body = resp.body()
                 val status = body?.get("status") as? String ?: "error"
 
                 activity?.runOnUiThread {
@@ -365,7 +400,7 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
                         val data = body?.get("data") as? Map<String, Any> ?: emptyMap()
                         showCardDetailsDialog(data)
                     } else {
-                        snack(body?.get("message") as? String ?: "Could not reveal card details")
+                        snack(extractErrorMessage(resp, "Could not reveal card details"))
                     }
                 }
             } catch (e: Exception) {
@@ -379,10 +414,10 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
     }
 
     private fun showCardDetailsDialog(data: Map<String, Any>) {
-        val maskedPan = data["masked_pan"] as? String ?: "\u2014"
-        val cvv = data["cvv"] as? String ?: "\u2014"
-        val expMonth = data["expiry_month"] as? String ?: "\u2014"
-        val expYear = data["expiry_year"] as? String ?: "\u2014"
+        val maskedPan = data["masked_pan"] as? String ?: "—"
+        val cvv = data["cvv"] as? String ?: "—"
+        val expMonth = data["expiry_month"] as? String ?: "—"
+        val expYear = data["expiry_year"] as? String ?: "—"
 
         val details = LinearLayout(requireContext()).apply {
             orientation = LinearLayout.VERTICAL
@@ -428,14 +463,14 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
             .show()
     }
 
-    // Ã¢”â¬Ã¢”â¬Ã¢”â¬ Withdraw / Liquidate Card Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬
+    // ─── Withdraw / Liquidate Card ────────────────────────────────────────────
 
     private fun confirmWithdraw(reference: String, balanceUsd: Double) {
         val approxNgn = balanceUsd * usdRate
         MaterialAlertDialogBuilder(requireContext())
             .setTitle("Withdraw Card Funds")
             .setMessage(
-                "This will return ${"%.2f".format(balanceUsd)} USD (\u2248 ${approxNgn.toNaira()}) to your NGN wallet and terminate the card.\n\nAre you sure?"
+                "This will return $${"%.2f".format(balanceUsd)} USD (≈ ${approxNgn.toNaira()}) to your NGN wallet and terminate the card.\n\nAre you sure?"
             )
             .setPositiveButton("Withdraw & Terminate") { _, _ -> withdrawCard(reference) }
             .setNegativeButton("Cancel", null)
@@ -447,21 +482,22 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         lifecycleScope.launch {
             try {
                 val prefs = PreferenceManager(requireContext())
-                val body = RetrofitClient.getService().virtualCardAction(
+                val resp = RetrofitClient.getService().virtualCardAction(
                     mapOf(
                         "api_key" to prefs.getApiKey(),
                         "action" to "withdraw",
                         "card_ref" to reference
                     )
-                ).body()
+                )
+                val body = resp.body()
                 val status = body?.get("status") as? String ?: "error"
-                val msg = body?.get("message") as? String ?: "Withdrawal failed"
+                val msg = extractErrorMessage(resp, "Withdrawal failed")
 
                 activity?.runOnUiThread {
                     if (_binding == null) return@runOnUiThread
                     LoadingOverlay.dismiss()
                     if (status == "success") {
-                        showSuccessDialog("Withdrawal Successful \u2705", msg)
+                        showSuccessDialog("Withdrawal Successful ✅", msg)
                         loadData()
                     } else {
                         snack(msg)
@@ -477,7 +513,7 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         }
     }
 
-    // Ã¢”â¬Ã¢”â¬Ã¢”â¬ Helpers Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬Ã¢”â¬
+    // ─── Helpers ──────────────────────────────────────────────────────────────
 
     private fun showSuccessDialog(title: String, message: String) {
         MaterialAlertDialogBuilder(requireContext())

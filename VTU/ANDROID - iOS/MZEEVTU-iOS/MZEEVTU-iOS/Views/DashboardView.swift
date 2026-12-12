@@ -46,8 +46,8 @@ struct DashboardView: View {
                             NavigationLink(destination: LiveRatesView(), isActive: $showLiveRates) { EmptyView() }
                             HStack(spacing: 8) {
                                 NavigationLink(destination: CryptoView()) { tile("Crypto", "bitcoinsign.circle") }
-                                NavigationLink(destination: VirtualCardView()) { tile("Virtual card", "creditcard") }
-                                NavigationLink(destination: GiftCardView()) { tile("Gift card", "gift") }
+                                NavigationLink(destination: serviceList(group: "Cards")) { tile("Cards", "creditcard") }
+                                NavigationLink(destination: FinPayView()) { tile("FinPay", "arrow.left.arrow.right.circle") }
                                 NavigationLink(destination: serviceList(group: "VTU")) { tile("VTU", "square.grid.2x2") }
                             }
                             HStack(spacing: 8) {
@@ -209,7 +209,14 @@ struct DashboardView: View {
     }
     private func serviceList(group: String?) -> some View {
         List {
-            if services.isEmpty { Text("Services unavailable. Refresh Home to retry.") }
+            if group == "Cards" && services.filter({ $0.group == "Cards" }).isEmpty {
+                Section(header: Text("Cards")) {
+                    NavigationLink("Virtual Cards", destination: VirtualCardView())
+                    NavigationLink("Gift Cards", destination: GiftCardView())
+                }
+            } else if services.isEmpty {
+                Text("Services unavailable. Refresh Home to retry.")
+            }
             ForEach(Array(Set(services.filter { group == nil || $0.group == group }.map { $0.group })).sorted(), id: \.self) { category in
                 Section(header: Text(category)) {
                     ForEach(services.filter { $0.group == category }) { service in
@@ -254,6 +261,7 @@ struct DashboardView: View {
         case "crypto": return AnyView(CryptoView())
         case "cards": return AnyView(VirtualCardView())
         case "giftcards": return AnyView(GiftCardView())
+        case "finpay": return AnyView(FinPayView())
         case "international": return AnyView(IntlTransferView())
         case "tuition": return AnyView(TuitionView())
         case "esim": return AnyView(EsimView())

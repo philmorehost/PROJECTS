@@ -1,12 +1,20 @@
 import SwiftUI
+import UIKit
 
 @MainActor
 struct IntlTransferView: View {
     @ObservedObject private var brandTheme = BrandTheme.shared
     @State private var services: [(slug: String, label: String)] = []
     @State private var selectedService = ""
-    @State private var currencies: [String] = ["USD", "GBP", "EUR", "CNY", "CAD", "AUD", "AED"]
+    @State private var currencies: [String] = ["USD", "GBP", "EUR", "USDC", "RLUSD", "USDT", "CNY", "CAD"]
     @State private var selectedCurrency = "USD"
+    @State private var networks: [String] = ["XRPL", "ERC20", "TRC20", "BEP20", "SOL"]
+    @State private var selectedNetwork = "XRPL"
+    @State private var balances: [String: Double] = [:]
+    @State private var virtualAccounts: [[String: Any]] = []
+    @State private var vaCurrency = "USD"
+    @State private var vaBvn = ""
+
     @State private var amountUsd = ""
     @State private var recipientName = ""
     @State private var recipientCountry = ""
@@ -25,6 +33,10 @@ struct IntlTransferView: View {
     @State private var isSuccess = false
     @State private var requests: [[String: Any]] = []
 
+    private var isStablecoinMode: Bool {
+        selectedService == "stablecoins" || ["USDC", "RLUSD", "USDT"].contains(selectedCurrency)
+    }
+
     var body: some View {
         Form {
             if kycRequired {
@@ -37,6 +49,25 @@ struct IntlTransferView: View {
                 }
             }
 
+            Section(header: Text("Multi-Currency & Digital Dollar Wallets")) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(["NGN", "USD", "GBP", "EUR", "USDC", "RLUSD"], id: \.self) { cur in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(cur).font(.caption2).foregroundColor(.secondary)
+                                Text(String(format: "%.2f", balances[cur] ?? 0.0))
+                                    .font(.subheadline.bold())
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(brandTheme.surface)
+                            .cornerRadius(10)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+
             Section(header: Text("Transfer Corridor"), footer: Text(providerInfo)) {
                 if !services.isEmpty {
                     Picker("Corridor", selection: $selectedService) {
@@ -44,44 +75,104 @@ struct IntlTransferView: View {
                             Text(item.label).tag(item.slug)
                         }
                     }
-                }
-                Picker("Destination Currency", selection: $selectedCurrency) {
-                    ForEach(currencies, id: \.self) { cur in
-                        Text(cur).tag(cur)
+                    .onChange(of: selectedService) { newSlug in
+                        if newSlug == "stablecoins" && !["USDC", "RLUSD", "USDT"].contains(selectedCurrency) {
+                            selectedCurrency = currencies.contains("USDC") ? "USDC" : "RLUSD"
+                        }
                     }
                 }
-                TextField("Amount (USD)", text: $amountUsd)
-                    .keyboardType(.decimalPad)
-                Button("Check Indicative Quote") { fetchQuote() }
-                    .foregroundColor(brandTheme.ink)
-                if !quoteNote.isEmpty {
-                    Text(quoteNote).font(.caption).foregroundColor(.secondary)
-                }
             }
 
-            Section(header: Text("Recipient Details")) {
-                TextField("Recipient Full Name", text: $recipientName)
-                TextField("Recipient Country (e.g. China, UK)", text: $recipientCountry)
-                TextField("Account / IBAN / Alipay / Routing ID", text: $recipientAccount)
-                if pinRequired {
-                    SecureField("4-digit Transaction PIN", text: $pin)
-                        .keyboardType(.numberPad)
-                }
-            }
-
-            Section {
-                Button(action: submit) {
-                    if isSubmitting {
-                        ProgressView().frame(maxWidth: .infinity)
+            if selectedService == "virtual_accounts" {
+                Section(header: Text("Fixed Global Receiving Accounts")) {
+                    if virtualAccounts.isEmpty {
+                        Text("No fixed receiving accounts yet. Provision one below.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
                     } else {
-                        Text("Submit Transfer Request")
+                        ForEach(Array(virtualAccounts.enumerated()), id: \.offset) { _, va in
+                            let cur = va["currency"] as? String ?? ""
+                            let acct = va["account_number"] as? String ?? ""
+                            let bank = va["bank_name"] as? String ?? ""
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(cur) · \(acct)").font(.subheadline.bold())
+                                    Text(bank).font(.caption).foregroundColor(.secondary)
+                                }
+                                Spacer()
+                                Button("Copy") {
+                                    UIPasteboard.general.string = acct
+                                    isSuccess = true
+                                    message = "Copied \(cur) account number"
+                                }
+                                .font(.caption.bold())
+                                .foregroundColor(brandTheme.ink)
+                            }
+                        }
+                    }
+                    Picker("Account Currency", selection: $vaCurrency) {
+                        ForEach(["USD", "GBP", "EUR", "NGN"], id: \.self) { cur in Text(cur).tag(cur) }
+                    }
+                    if vaCurrency == "NGN" {
+                        TextField("11-digit BVN (NGN Only)", text: $vaBvn)
+                            .keyboardType(.numberPad)
+                    }
+                    Button(action: createVirtualAccount) {
+                        Text("Create \(vaCurrency) Virtual Account")
                             .bold()
                             .frame(maxWidth: .infinity)
                             .foregroundColor(brandTheme.onPrimary)
                     }
+                    .listRowBackground(brandTheme.primary)
+                    .disabled(kycRequired || isSubmitting)
                 }
-                .listRowBackground(brandTheme.primary)
-                .disabled(!routingAvailable || kycRequired || isSubmitting)
+            } else {
+                Section(header: Text("Amount & Currency")) {
+                    Picker("Destination Currency", selection: $selectedCurrency) {
+                        ForEach(currencies, id: \.self) { cur in
+                            Text(cur).tag(cur)
+                        }
+                    }
+                    if isStablecoinMode {
+                        Picker("Settlement Network", selection: $selectedNetwork) {
+                            ForEach(networks, id: \.self) { net in
+                                Text(net).tag(net)
+                            }
+                        }
+                    }
+                    TextField("Amount (USD Equivalent)", text: $amountUsd)
+                        .keyboardType(.decimalPad)
+                    Button("Check Indicative Quote") { fetchQuote() }
+                        .foregroundColor(brandTheme.ink)
+                    if !quoteNote.isEmpty {
+                        Text(quoteNote).font(.caption).foregroundColor(.secondary)
+                    }
+                }
+
+                Section(header: Text("Recipient Details")) {
+                    TextField("Recipient Full Name", text: $recipientName)
+                    TextField("Recipient Country (e.g. China, UK, USA)", text: $recipientCountry)
+                    TextField(isStablecoinMode ? "Wallet Address (\(selectedNetwork))" : "Account / IBAN / Routing ID", text: $recipientAccount)
+                    if pinRequired {
+                        SecureField("4-digit Transaction PIN", text: $pin)
+                            .keyboardType(.numberPad)
+                    }
+                }
+
+                Section {
+                    Button(action: submit) {
+                        if isSubmitting {
+                            ProgressView().frame(maxWidth: .infinity)
+                        } else {
+                            Text("Submit Transfer Request")
+                                .bold()
+                                .frame(maxWidth: .infinity)
+                                .foregroundColor(brandTheme.onPrimary)
+                        }
+                    }
+                    .listRowBackground(brandTheme.primary)
+                    .disabled(!routingAvailable || kycRequired || isSubmitting)
+                }
             }
 
             if !message.isEmpty {
@@ -108,7 +199,7 @@ struct IntlTransferView: View {
                 }
             }
         }
-        .navigationTitle("Send Money Abroad")
+        .navigationTitle("Send Abroad & Digital Dollars")
         .onAppear(perform: loadInfo)
         .blockingProgress(isVisible: isLoading, message: "Loading transfer corridors...")
     }
@@ -129,15 +220,25 @@ struct IntlTransferView: View {
                 kycRequired = (body["kyc_required"] as? Bool) ?? false
                 pinRequired = (body["pin_required"] as? Bool) ?? true
                 routingAvailable = (body["routing_available"] as? Bool) ?? false
-                let provider = body["provider_label"] as? String ?? ""
+                let subNote = body["sub_note"] as? String ?? ""
                 providerInfo = routingAvailable
-                    ? "Routed via \(provider). Requests are verified before settlement."
+                    ? (subNote.isEmpty ? "Global transfers, multi-currency receiving accounts & USDC / RLUSD." : subNote)
                     : "Transfer routing is temporarily unavailable."
+
+                if let rawBal = body["balances"] as? [String: Any] {
+                    var parsed: [String: Double] = [:]
+                    for (k, v) in rawBal {
+                        parsed[k] = MobileReceipt.number(v) ?? 0.0
+                    }
+                    balances = parsed
+                }
+                virtualAccounts = body["virtual_accounts"] as? [[String: Any]] ?? []
 
                 let rawServices = body["services"] as? [[String: Any]] ?? []
                 services = rawServices.compactMap { row in
                     guard let slug = row["slug"] as? String, let label = row["label"] as? String else { return nil }
-                    return (slug: slug, label: label)
+                    let badge = row["badge"] as? String ?? ""
+                    return (slug: slug, label: badge.isEmpty ? label : "\(label) · \(badge)")
                 }
                 if selectedService.isEmpty || !services.contains(where: { $0.slug == selectedService }) {
                     selectedService = services.first?.slug ?? ""
@@ -145,10 +246,40 @@ struct IntlTransferView: View {
                 if let rawCur = body["currencies"] as? [String], !rawCur.isEmpty {
                     currencies = rawCur
                 }
+                if let rawNet = body["networks"] as? [String], !rawNet.isEmpty {
+                    networks = rawNet
+                    if !networks.contains(selectedNetwork) { selectedNetwork = networks.first ?? "XRPL" }
+                }
                 requests = body["requests"] as? [[String: Any]] ?? []
             case .failure:
                 providerInfo = "Unable to connect. Please try again."
                 routingAvailable = false
+            }
+        }
+    }
+
+    private func createVirtualAccount() {
+        isSubmitting = true
+        message = ""
+        AppNetworkService.shared.requestObject("intl-transfer.php", params: [
+            "action": "create_va",
+            "currency": vaCurrency,
+            "bvn": vaBvn
+        ]) { result in
+            isSubmitting = false
+            switch result {
+            case .success(let body):
+                if body["status"] as? String == "success" {
+                    isSuccess = true
+                    message = body["message"] as? String ?? "\(vaCurrency) receiving account ready."
+                    loadInfo()
+                } else {
+                    isSuccess = false
+                    message = body["message"] as? String ?? "Could not create virtual account."
+                }
+            case .failure:
+                isSuccess = false
+                message = "Network error. Please retry."
             }
         }
     }
@@ -178,10 +309,13 @@ struct IntlTransferView: View {
             return
         }
         let name = recipientName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let country = recipientCountry.trimmingCharacters(in: .whitespacesAndNewlines)
+        var country = recipientCountry.trimmingCharacters(in: .whitespacesAndNewlines)
+        if country.isEmpty && isStablecoinMode {
+            country = "Digital Dollar (\(selectedNetwork))"
+        }
         let account = recipientAccount.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !selectedService.isEmpty, !name.isEmpty, !country.isEmpty, !account.isEmpty else {
-            isSuccess = false; message = "Fill in all recipient and corridor fields."
+            isSuccess = false; message = "Fill in corridor, recipient name, country, and account/wallet ID."
             return
         }
         if pinRequired && pin.trimmingCharacters(in: .whitespaces).count != 4 {
@@ -202,6 +336,7 @@ struct IntlTransferView: View {
             "recipient_country": country,
             "recipient_account": account
         ]
+        if isStablecoinMode { params["network"] = selectedNetwork }
         if !pin.isEmpty { params["pin"] = pin }
 
         AppNetworkService.shared.requestObject("intl-transfer.php", params: params) { result in

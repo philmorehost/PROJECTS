@@ -233,6 +233,12 @@ interface VtuApiService {
     suspend fun coinConversion(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
 
     // ── Global & Business Services ────────────────────────────────────────
+    @POST("web/api/finpay.php")
+    suspend fun finpay(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
+    @POST("web/api/virtual-card-info.php")
+    suspend fun virtualCardInfo(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
     @POST("web/api/intl-transfer.php")
     suspend fun intlTransfer(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
 
