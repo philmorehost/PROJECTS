@@ -2,9 +2,34 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
 include("../func/bc-admin-config.php");
+$bc_wd_worker_env = getenv('BC_PAYOUT_WORKER_ENABLED');
+$bc_wd_direct_enabled = false;
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET' && getenv('BC_PAYOUT_WORKER_ENABLED') !== '1') {
-    http_response_code(503);
-    exit('Withdrawal mutations are paused. Reconcile existing provider transfers before any approval, rejection or refund.');
+    $bc_wd_explicit_off = ($bc_wd_worker_env !== false && trim((string)$bc_wd_worker_env) !== '');
+    $bc_wd_hold_opt = false;
+    if (!$bc_wd_explicit_off && isset($connection_server) && ($connection_server instanceof mysqli)) {
+        $bc_opt_q = @mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='payout_security_hold' LIMIT 1");
+        if ($bc_opt_q && ($bc_opt_r = mysqli_fetch_assoc($bc_opt_q))) {
+            $bc_opt_v = strtolower(trim((string)($bc_opt_r['option_value'] ?? '')));
+            if (in_array($bc_opt_v, ['1', 'true', 'on', 'yes'], true)) {
+                $bc_wd_hold_opt = true;
+            }
+        }
+        $bc_wd_vid = (int)($get_logged_admin_details['id'] ?? 0);
+        if (!$bc_wd_hold_opt && $bc_wd_vid > 0) {
+            $bc_vq = @mysqli_query($connection_server, "SELECT payout_provider, payout_activated FROM sas_vendors WHERE id='$bc_wd_vid' LIMIT 1");
+            $bc_vr = $bc_vq ? mysqli_fetch_assoc($bc_vq) : null;
+            $bc_prov = trim((string)($bc_vr['payout_provider'] ?? ''));
+            $bc_gw = ($bc_prov !== '' && function_exists('getWithdrawalGatewayDetails')) ? getWithdrawalGatewayDetails($bc_prov, $bc_wd_vid) : null;
+            if ((int)($bc_vr['payout_activated'] ?? 0) === 1 && $bc_gw && ($bc_gw['status'] === null || (int)$bc_gw['status'] === 1) && (!function_exists('isServiceEnabled') || isServiceEnabled('payout', $bc_wd_vid))) {
+                $bc_wd_direct_enabled = true;
+            }
+        }
+    }
+    if (!$bc_wd_direct_enabled) {
+        http_response_code(503);
+        exit('Withdrawal mutations are paused. Reconcile existing provider transfers before any approval, rejection or refund.');
+    }
 }
 require_once __DIR__ . '/../func/bc-payout-execution.php';
 
@@ -91,36 +116,38 @@ if (isset($_POST['withdrawal_action']) || isset($_POST['send_stepup_code'])) {
         $account_number = $tx['product_unique_id'];
         $bank_code_display = $tx['type_alternative']; // Standardly "Bank Transfer" or code
 
-        $durable_res = bc_payout_admin_action(
-            (int)$admin_vid,
-            (string)($get_logged_admin_details['email'] ?? ''),
-            (string)$tx['reference'],
-            (string)$action,
-            (string)($reason ?? '')
-        );
-        if (($durable_res['code'] ?? '') !== 'reservation_not_found') {
-            if (!empty($durable_res['ok'])) {
-                if ($action === 'approve') {
-                    $st = (string)($durable_res['state'] ?? 'unknown');
-                    if ($st === 'confirmed_success') {
-                        alterTransaction($ref, "status", 1);
-                        if (function_exists('bc_sec_audit')) bc_sec_audit($admin_vid, 'admin', (string)$get_logged_admin_details['email'], 'withdrawal_approve', $ref, 'Approved durable payout');
-                        $_SESSION["product_purchase_response"] = "Withdrawal Approved and Processed Successfully";
-                    } elseif ($st === 'confirmed_failure') {
-                        alterTransaction($ref, "status", 3);
-                        $_SESSION["product_purchase_response"] = "Withdrawal failed at provider and funds were safely refunded";
+        if (getenv('BC_PAYOUT_WORKER_ENABLED') === '1') {
+            $durable_res = bc_payout_admin_action(
+                (int)$admin_vid,
+                (string)($get_logged_admin_details['email'] ?? ''),
+                (string)$tx['reference'],
+                (string)$action,
+                (string)($reason ?? '')
+            );
+            if (($durable_res['code'] ?? '') !== 'reservation_not_found') {
+                if (!empty($durable_res['ok'])) {
+                    if ($action === 'approve') {
+                        $st = (string)($durable_res['state'] ?? 'unknown');
+                        if ($st === 'confirmed_success') {
+                            alterTransaction($ref, "status", 1);
+                            if (function_exists('bc_sec_audit')) bc_sec_audit($admin_vid, 'admin', (string)$get_logged_admin_details['email'], 'withdrawal_approve', $ref, 'Approved durable payout');
+                            $_SESSION["product_purchase_response"] = "Withdrawal Approved and Processed Successfully";
+                        } elseif ($st === 'confirmed_failure') {
+                            alterTransaction($ref, "status", 3);
+                            $_SESSION["product_purchase_response"] = "Withdrawal failed at provider and funds were safely refunded";
+                        } else {
+                            $_SESSION["product_purchase_response"] = "Payout outcome is pending reconciliation (state: $st). Do not retry.";
+                        }
                     } else {
-                        $_SESSION["product_purchase_response"] = "Payout outcome is pending reconciliation (state: $st). Do not retry.";
+                        alterTransaction($ref, "status", $action === 'reject' ? 3 : 4);
+                        $_SESSION["product_purchase_response"] = "Withdrawal " . ($action === 'reject' ? 'Rejected and Refunded' : 'Cancelled and Refunded');
                     }
                 } else {
-                    alterTransaction($ref, "status", $action === 'reject' ? 3 : 4);
-                    $_SESSION["product_purchase_response"] = "Withdrawal " . ($action === 'reject' ? 'Rejected and Refunded' : 'Cancelled and Refunded');
+                    $_SESSION["product_purchase_response"] = "Error: " . (string)($durable_res['code'] ?? 'unable_to_process');
                 }
-            } else {
-                $_SESSION["product_purchase_response"] = "Error: " . (string)($durable_res['code'] ?? 'unable_to_process');
+                header("Location: Withdrawals.php");
+                exit();
             }
-            header("Location: Withdrawals.php");
-            exit();
         }
 
         if ($action == 'approve') {
@@ -197,7 +224,7 @@ if (isset($_POST['withdrawal_action']) || isset($_POST['send_stepup_code'])) {
                             }
                         }
 
-                        if (($res['status'] ?? '') == 'success') {
+                        if (($res['status'] ?? '') === 'success' || ($res['status'] ?? false) === true) {
                             $api_ref = $res['data']['reference'] ?? ($res['reference'] ?? ($res['data']['data']['reference'] ?? 'N/A'));
                             alterTransaction($ref, "status", 1);
                             alterTransaction($ref, "api_reference", $api_ref);
