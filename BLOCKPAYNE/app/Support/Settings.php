@@ -37,6 +37,7 @@ final class Settings
             'welcome_credit_usd'          => '2.00',
             'min_prefund_balance_usd'     => '0.00',
             'kyc_enabled'                 => '0', // admin can require approved KYC/KYB for all merchants
+            'blocked_registration_domains'=> '',
             'invoice_expiry_minutes'      => '30',
             'required_confirmations_btc'  => '1',
             'enabled_coins'               => 'BTC,LTC,BCH,ETH,USDT-TRC20,USDT-ERC20',

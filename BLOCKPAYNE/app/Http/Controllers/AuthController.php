@@ -209,6 +209,11 @@ final class AuthController
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             return ['ok' => false, 'error' => 'Enter a valid email address.'];
         }
+        $domain = strtolower(substr(strrchr($email, '@') ?: '', 1));
+        $blockedDoms = array_filter(array_map('trim', explode(',', Settings::get('blocked_registration_domains', ''))));
+        if ($domain !== '' && in_array($domain, $blockedDoms, true)) {
+            return ['ok' => false, 'error' => 'Registrations from this email domain are blocked by security policy.'];
+        }
         if (strlen($password) < 8) {
             return ['ok' => false, 'error' => 'Password must be at least 8 characters.'];
         }

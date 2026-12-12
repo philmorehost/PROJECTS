@@ -292,6 +292,49 @@ pr_assert('smtp_port stored in settings', Settings::get('smtp_port') === '587');
 pr_assert('smtp_secure stored in settings', Settings::get('smtp_secure') === 'tls');
 pr_assert('smtp_from stored in settings', Settings::get('smtp_from') === 'noreply@example.com');
 
+// Test 19: CIDR Subnet Pool Calculation & Matching
+$calcPool = \App\Http\Middleware\BruteForceProtection::computeSubnetPool('10.0.0.42');
+pr_assert('computeSubnetPool calculates canonical /24 IPv4 pool', $calcPool === '10.0.0.0/24');
+pr_assert('ipInCidr correctly matches sibling IP inside /24 pool', \App\Http\Middleware\BruteForceProtection::ipInCidr('10.0.0.199', '10.0.0.0/24'));
+pr_assert('ipInCidr rejects IP outside /24 pool', !\App\Http\Middleware\BruteForceProtection::ipInCidr('10.0.1.42', '10.0.0.0/24'));
+
+// Test 20: Admin Rejection with Automatic Account Termination, Domain Ban & IP Pool Ban
+$badPass = Security::hashPassword('BadMerchantPass123!');
+$pdo->prepare("INSERT INTO users (name, email, password, role, status, created_at, updated_at) VALUES (?, ?, ?, 'merchant', 'active', ?, ?)")
+    ->execute(['Scam Merchant Ltd', 'admin@fraudvtu.test', $badPass, bp_now(), bp_now()]);
+$badMerchantId = (int) $pdo->lastInsertId();
+
+$pdo->prepare("INSERT INTO merchant_kyc (user_id, entity_type, legal_name, document_type, document_file, selfie_file, status, submitted_at) VALUES (?, 'individual', 'Scam Merchant', 'passport', 'doc1.enc', 'selfie1.enc', 'pending', ?)")
+    ->execute([$badMerchantId, bp_now()]);
+
+// Log simulated registration & activity IP
+\App\Http\Middleware\BruteForceProtection::logEvent('197.210.55.15', 'admin@fraudvtu.test', 'whitelisted_success', 'Login', 'NG', false, 0);
+
+AccountSecurity::markUnlocked($adminId);
+$banKycRes = \App\Services\KycService::review($adminUserFull, $badMerchantId, 'reject_and_ban', 'Fraudulent compliance submission and identity forgery');
+pr_assert('review with reject_and_ban succeeds', !empty($banKycRes['ok']));
+
+// Verify merchant account status terminated / locked
+$badUserRow = $pdo->query("SELECT status, api_key, webhook_secret FROM users WHERE id = {$badMerchantId}")->fetch();
+pr_assert('Banned merchant account is terminated/locked', $badUserRow['status'] === 'locked');
+pr_assert('Banned merchant API key revoked', empty($badUserRow['api_key']));
+
+// Verify domain added to blocked_registration_domains
+$bDomains = explode(',', Settings::get('blocked_registration_domains', ''));
+pr_assert('Merchant domain banned in settings', in_array('fraudvtu.test', $bDomains, true));
+
+// Verify IP & /24 subnet pool banned in ip_firewall
+$fwPoolCheck = $pdo->query("SELECT * FROM ip_firewall WHERE ip_address = '197.210.55.0/24' AND rule_type = 'block'")->fetch();
+pr_assert('Merchant /24 IP pool banned in ip_firewall', is_array($fwPoolCheck));
+
+// Verify registration from banned domain is rejected
+$blockedReg = $auth->register([
+    'name'     => 'Another Scammer',
+    'email'    => 'newuser@fraudvtu.test',
+    'password' => 'ValidPassword123!',
+]);
+pr_assert('Registration from banned merchant domain is blocked', !$blockedReg['ok'] && str_contains((string) $blockedReg['error'], 'blocked by security policy'));
+
 echo "\nPassword Reset Summary: {$passed} passed, {$failed} failed\n";
 if ($failed > 0) {
     exit(1);

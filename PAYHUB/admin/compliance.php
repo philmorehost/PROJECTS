@@ -15,7 +15,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         $error_msg = "Invalid security token.";
     } elseif ($_POST['action'] === 'process_kyc') {
         $merchantId = (int)$_POST['merchant_id'];
-        $status = (int)$_POST['status'];
+        $rawStatus = (string)($_POST['status'] ?? '');
+        $isRejectAndBan = ($rawStatus === 'reject_ban' || $rawStatus === '4' || !empty($_POST['reject_and_ban']));
+        $status = $isRejectAndBan ? 3 : (int)$rawStatus;
         $notes = sanitize($_POST['notes']);
         $pin = $_POST['security_pin'] ?? '';
 
@@ -25,6 +27,70 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             $error_msg = "Invalid Security PIN.";
         } else {
 
+        if ($isRejectAndBan) {
+            $selStmt = $db->prepare("SELECT * FROM users WHERE id = ? AND role = 'merchant'");
+            $selStmt->execute([$merchantId]);
+            $targetMerchant = $selStmt->fetch(PDO::FETCH_ASSOC);
+
+            if (!$targetMerchant) {
+                $error_msg = "Merchant not found for rejection and termination.";
+            } else {
+                $banReason = 'Compliance rejection & automatic ban: ' . ($notes !== '' ? $notes : 'Compliance violation / Fraudulent submission');
+                $banResult = payhub_apply_merchant_delete_blocks([$targetMerchant], [
+                    'block_domain'         => true,
+                    'allow_public_domains' => false,
+                    'block_device'         => true,
+                    'block_ip'             => true,
+                    'reason'               => $banReason,
+                ], (int)$user['id']);
+
+                // Terminate and permanently purge the merchant account
+                payhub_permanently_delete_merchant($db, $merchantId);
+
+                $banSummary = [];
+                if (!empty($banResult['domains_blocked'])) {
+                    $banSummary[] = 'Domain(s) banned: ' . implode(', ', $banResult['domains_blocked']);
+                }
+                if ($banResult['devices_blocked'] > 0) {
+                    $banSummary[] = "{$banResult['devices_blocked']} registration device(s) banned";
+                }
+                if (!empty($banResult['ips_blocked'])) {
+                    $banSummary[] = 'IP / Subnet pool(s) banned: ' . implode(', ', $banResult['ips_blocked']);
+                }
+                $summaryText = !empty($banSummary) ? ' (' . implode('; ', $banSummary) . ')' : '';
+
+                log_security_event(
+                    'merchant_compliance_rejected_and_banned',
+                    "Admin #{$user['id']} rejected, terminated, and banned merchant #{$merchantId} ({$targetMerchant['email']}){$summaryText}.",
+                    'critical',
+                    (int)$user['id']
+                );
+
+                // Notify Merchant of rejection & termination
+                try {
+                    if (!empty($targetMerchant['email'])) {
+                        sendEmail($targetMerchant['email'], "Compliance Verification Rejected & Account Terminated", "
+                            <div style='font-family: sans-serif; max-width: 600px;'>
+                                <h2 style='color: #ef4444;'>Compliance Verification Rejected</h2>
+                                <p>Hello <strong>" . htmlspecialchars((string)($targetMerchant['business_name'] ?? 'Merchant'), ENT_QUOTES, 'UTF-8') . "</strong>,</p>
+                                <p>Your business compliance verification has been <strong>rejected</strong> and your account has been terminated due to compliance policy violations.</p>
+                                <div style='background: #fef2f2; border-left: 4px solid #ef4444; padding: 16px; margin: 20px 0;'>
+                                    <p style='margin: 0; font-size: 11px; color: #991b1b; text-transform: uppercase; font-weight: bold;'>Reason for Rejection:</p>
+                                    <p style='margin-top: 8px; color: #7f1d1d;'>" . nl2br(htmlspecialchars($notes ?: 'Compliance violation', ENT_QUOTES, 'UTF-8')) . "</p>
+                                </div>
+                                <p style='color: #64748b; font-size: 13px;'>Your merchant account has been terminated and access to PayHub has been permanently blocked.</p>
+                            </div>
+                        ");
+                    }
+                } catch (\Throwable $emailErr) {
+                    error_log("KYC Email Notification Failure (ID: $merchantId): " . $emailErr->getMessage());
+                }
+
+                $_SESSION['compliance_banner_msg'] = "Merchant {$targetMerchant['business_name']} was rejected and account terminated. {$summaryText}";
+                header("Location: compliance.php?banned=1");
+                exit;
+            }
+        } else {
         $db->beginTransaction();
         try {
             // 1. Update KYC status and notes
@@ -70,6 +136,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             if ($db->inTransaction()) $db->rollBack();
             error_log("KYC Processing Crash (ID: $merchantId): " . $e->getMessage());
             $error_msg = "Critical error during compliance processing. Please check system logs.";
+        }
         }
         }
     } elseif (in_array($_POST['action'], ['bulk_soft_delete', 'bulk_permanent_delete'], true)) {
@@ -147,7 +214,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     }
 }
 
-$success_msg = $bulk_deleted_msg ?? (isset($_GET['success']) ? "Compliance processed successfully." : "");
+if (isset($_GET['banned'])) {
+    $success_msg = $_SESSION['compliance_banner_msg'] ?? "Merchant application rejected, account terminated, and domain, devices & IP pool banned.";
+    unset($_SESSION['compliance_banner_msg']);
+} else {
+    $success_msg = $bulk_deleted_msg ?? (isset($_GET['success']) ? "Compliance processed successfully." : "");
+}
 
 // Pagination
 $limit = 20;
@@ -517,18 +589,28 @@ include '../includes/dashboard-head.php';
                                 <label class="block text-[10px] font-bold text-slate-400 uppercase mb-2 tracking-widest">Admin Decision Notes</label>
                                 <textarea name="notes" placeholder="Enter rejection reason or approval notes..." class="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500/20 outline-none h-20 text-sm"></textarea>
                             </div>
-                            <div class="flex gap-3 shrink-0">
+                            <div class="flex gap-2.5 shrink-0 flex-wrap sm:flex-nowrap">
                                 <button type="button"
                                         :disabled="processing"
                                         @click="submitKYC(3)"
-                                        class="px-8 py-3 bg-red-50 text-red-600 border border-red-200 rounded-xl font-bold hover:bg-red-100 disabled:opacity-50 transition-all text-sm flex items-center gap-2">
+                                        title="Reject compliance submission and request resubmission"
+                                        class="px-4 py-3 bg-red-50 text-red-600 border border-red-200 rounded-xl font-bold hover:bg-red-100 disabled:opacity-50 transition-all text-xs flex items-center gap-1.5">
                                     <span x-show="processing && document.getElementById('kycStatus').value == 3" class="w-3 h-3 border-2 border-red-600 border-t-transparent rounded-full animate-spin"></span>
-                                    Reject Application
+                                    Reject Only
+                                </button>
+                                <button type="button"
+                                        :disabled="processing"
+                                        @click="submitKYC('reject_ban')"
+                                        title="Reject submission, terminate &amp; permanently delete merchant account, ban merchant domain, ban registration computer/phone, and ban /24 IP pool"
+                                        class="px-4 py-3 bg-slate-950 text-white border border-rose-500/60 rounded-xl font-extrabold hover:bg-black hover:border-rose-400 disabled:opacity-50 transition-all text-xs flex items-center gap-1.5 shadow-lg shadow-rose-950/20">
+                                    <span x-show="processing && document.getElementById('kycStatus').value == 'reject_ban'" class="w-3 h-3 border-2 border-rose-400 border-t-transparent rounded-full animate-spin"></span>
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-rose-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+                                    Reject, Terminate &amp; Ban Domain / Device / IP Pool
                                 </button>
                                 <button type="button"
                                         :disabled="processing"
                                         @click="submitKYC(1)"
-                                        class="px-8 py-3 bg-indigo-600 text-white rounded-xl font-bold hover:bg-indigo-700 disabled:opacity-50 transition-all shadow-lg shadow-indigo-100 text-sm flex items-center gap-2">
+                                        class="px-5 py-3 bg-indigo-600 text-white rounded-xl font-bold hover:bg-indigo-700 disabled:opacity-50 transition-all shadow-lg shadow-indigo-100 text-xs flex items-center gap-1.5">
                                     <span x-show="processing && document.getElementById('kycStatus').value == 1" class="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
                                     Approve KYC
                                 </button>
@@ -745,6 +827,12 @@ include '../includes/dashboard-head.php';
                 },
 
                 submitKYC(status) {
+                    if (status === 'reject_ban') {
+                        const mName = this.merchant && this.merchant.business_name ? this.merchant.business_name : 'this merchant';
+                        if (!confirm('Are you sure you want to REJECT, AUTOMATICALLY DELETE & BAN ' + mName + '?\n\n- Merchant account will be terminated and permanently deleted\n- Merchant domain will be banned from registration & access\n- Computer/phone devices used for registration will be banned\n- Pool of IPs (e.g. /24 subnet) will be banned\n\nThis action is irreversible.')) {
+                            return;
+                        }
+                    }
                     this.processing = true;
                     document.getElementById('kycStatus').value = status;
                     const f = document.getElementById('kycForm');

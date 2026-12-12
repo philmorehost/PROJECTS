@@ -1017,6 +1017,12 @@ include '../includes/dashboard-head.php';
                                                                 title="Delete / Block Domain, Device & IP">
                                                             <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
                                                         </button>
+                                                        <button type="button"
+                                                                @click="openDeleteModal('permanent', [m.id], true)"
+                                                                class="p-2 bg-slate-50 text-slate-400 hover:text-rose-700 hover:bg-rose-100 rounded-lg transition-all"
+                                                                title="Permanently Delete & Ban Domain, Device & IP Pool (/24)">
+                                                            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-rose-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+                                                        </button>
                                                     </div>
                                                 </template>
 
@@ -1182,6 +1188,13 @@ include '../includes/dashboard-head.php';
                                                     @click="openDeleteModal('soft', [m.id])"
                                                     class="ml-auto px-3 py-1.5 bg-slate-100 text-rose-600 rounded-xl text-xs font-bold">
                                                 Delete
+                                            </button>
+                                            <button type="button"
+                                                    @click="openDeleteModal('permanent', [m.id], true)"
+                                                    title="Permanently Delete &amp; Ban Domain, Device &amp; IP Pool (/24)"
+                                                    class="px-2.5 py-1.5 bg-slate-900 text-white border border-rose-500/50 rounded-xl text-xs font-bold flex items-center gap-1">
+                                                <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-3 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></svg>
+                                                Ban All
                                             </button>
                                         </div>
                                     </template>
@@ -1458,11 +1471,11 @@ include '../includes/dashboard-head.php';
                                    class="mt-0.5 w-4 h-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500">
                             <div class="flex-1 text-xs space-y-1">
                                 <div class="flex items-center justify-between gap-2">
-                                    <span class="font-bold text-slate-900">Block merchant IP address(es) <span class="text-rose-700 font-extrabold">(system will no longer access website)</span></span>
+                                    <span class="font-bold text-slate-900">Block merchant IP address(es) &amp; Subnet Pool(s) (/24) <span class="text-rose-700 font-extrabold">(system will no longer access website)</span></span>
                                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700"
                                           x-text="deleteTargetSummary.ipCount + ' recorded IP(s)'"></span>
                                 </div>
-                                <p class="text-slate-500">Blocks all recorded signup/login IPs for these merchant(s). Blocked IPs see <strong class="text-slate-900">403 Forbidden — PayHub will not load</strong>. Admin & whitelisted IPs are protected.</p>
+                                <p class="text-slate-500">Blocks all recorded signup/login IPs and their network CIDR pool (e.g. <code class="text-[10px] bg-slate-100 px-1 py-0.5 rounded font-mono">10.0.0.0/24</code> for IPv4, <code class="text-[10px] bg-slate-100 px-1 py-0.5 rounded font-mono">/64</code> for IPv6). Blocked IPs and subnet pools see <strong class="text-slate-900">403 Forbidden — PayHub will not load</strong>. Admin &amp; whitelisted IPs are protected.</p>
                                 <template x-if="deleteTargetSummary.ipsPreview.length > 0">
                                     <div class="pt-1 flex flex-wrap gap-1">
                                         <template x-for="ipItem in deleteTargetSummary.ipsPreview" :key="'mip-' + ipItem">

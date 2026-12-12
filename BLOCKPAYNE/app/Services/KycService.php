@@ -412,10 +412,12 @@ final class KycService
         if (($admin['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($admin)) {
             return ['ok' => false, 'error' => 'Admin security verification is required.'];
         }
-        if (!in_array($decision, ['approved', 'rejected'], true)) {
+        $isBan = in_array($decision, ['reject_and_ban', 'rejected_and_banned', 'reject_ban'], true);
+        $normDecision = ($decision === 'approved') ? 'approved' : 'rejected';
+        if (!in_array($decision, ['approved', 'rejected', 'reject_and_ban', 'rejected_and_banned', 'reject_ban'], true)) {
             return ['ok' => false, 'error' => 'Invalid identity decision.'];
         }
-        if ($decision === 'rejected' && (mb_strlen(trim($reason)) < 5 || mb_strlen($reason) > 500)) {
+        if ($normDecision === 'rejected' && (mb_strlen(trim($reason)) < 5 || mb_strlen($reason) > 500)) {
             return ['ok' => false, 'error' => 'Provide a short rejection reason for the merchant.'];
         }
         $pdo = Database::connection();
@@ -441,7 +443,7 @@ final class KycService
                 }
             }
             $upd = $pdo->prepare("UPDATE merchant_kyc SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = ? WHERE user_id = ? AND status = 'pending'");
-            $upd->execute([$decision, $decision === 'rejected' ? trim($reason) : null, (int) $admin['id'], bp_now(), $merchantId]);
+            $upd->execute([$normDecision, $normDecision === 'rejected' ? trim($reason) : null, (int) $admin['id'], bp_now(), $merchantId]);
             if ($upd->rowCount() !== 1) {
                 $pdo->rollBack();
                 return ['ok' => false, 'error' => 'Only pending submissions can be reviewed.'];
@@ -459,11 +461,65 @@ final class KycService
         if (is_array($merchant)) {
             if ($decision === 'approved') {
                 AccountSecurity::activateCredentials($merchant);
+            } elseif ($isBan) {
+                // Ban domain & IP pool, terminate merchant account
+                $mEmail = (string) ($merchant['email'] ?? '');
+                $domain = '';
+                if (strpos($mEmail, '@') !== false) {
+                    $domain = strtolower(substr(strrchr($mEmail, '@') ?: '', 1));
+                }
+                $publicDoms = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com', 'proton.me', 'protonmail.com', 'mail.com', 'aol.com'];
+                if ($domain !== '' && !in_array($domain, $publicDoms, true)) {
+                    $cur = array_filter(array_map('trim', explode(',', \App\Support\Settings::get('blocked_registration_domains', ''))));
+                    $cur[] = $domain;
+                    \App\Support\Settings::set('blocked_registration_domains', implode(',', array_unique($cur)));
+                }
+
+                // Detect IPs from security_logs or fallback to client IP
+                $ipList = [];
+                try {
+                    $ipStmt = $pdo->prepare("SELECT DISTINCT ip_address FROM security_logs WHERE username_attempted = ? AND ip_address IS NOT NULL AND ip_address <> ''");
+                    $ipStmt->execute([$mEmail]);
+                    foreach ($ipStmt->fetchAll() as $ir) {
+                        $cand = trim((string) $ir['ip_address']);
+                        if ($cand !== '' && !in_array($cand, ['127.0.0.1', '::1', '0.0.0.0'], true)) {
+                            $ipList[] = $cand;
+                        }
+                    }
+                } catch (\Throwable) {}
+
+                $clientIp = \App\Support\Security::clientIp();
+                if ($clientIp !== '' && !in_array($clientIp, ['127.0.0.1', '::1', '0.0.0.0'], true)) {
+                    $ipList[] = $clientIp;
+                }
+                $ipList = array_values(array_unique($ipList));
+
+                foreach ($ipList as $tgtIp) {
+                    \App\Http\Middleware\BruteForceProtection::blockIp($tgtIp, 'permanent', "Banned during compliance rejection of {$mEmail}");
+                    $pool = \App\Http\Middleware\BruteForceProtection::computeSubnetPool($tgtIp);
+                    if ($pool !== '') {
+                        \App\Http\Middleware\BruteForceProtection::blockIp($pool, 'permanent', "Banned subnet pool during compliance rejection of {$mEmail}");
+                    }
+                }
+
+                // Terminate account and revoke credentials
+                $pdo->prepare("UPDATE users SET status = 'locked', api_key = NULL, webhook_secret = NULL, updated_at = ? WHERE id = ?")
+                    ->execute([bp_now(), $merchantId]);
+
+                \App\Http\Middleware\BruteForceProtection::logEvent(
+                    $clientIp ?: '0.0.0.0',
+                    (string) ($admin['email'] ?? 'admin'),
+                    'account_lock',
+                    "merchant_rejected_and_banned: Merchant #{$merchantId} ({$mEmail}) rejected & terminated; domain ({$domain}) and IP pool banned",
+                    null,
+                    false,
+                    0
+                );
             }
-            NotificationService::queue($merchantId, (string) $merchant['email'], 'Identity verification ' . $decision,
-                'Your identity submission was ' . $decision . '.' . ($decision === 'rejected' ? ' Reason: ' . trim($reason) : ' You can now accept payments.'), 'kyc');
+            NotificationService::queue($merchantId, (string) $merchant['email'], 'Identity verification ' . $normDecision,
+                'Your identity submission was ' . $normDecision . '.' . ($normDecision === 'rejected' ? ' Reason: ' . trim($reason) : ' You can now accept payments.'), 'kyc');
         }
-        return ['ok' => true, 'message' => 'Identity ' . $decision . '.'];
+        return ['ok' => true, 'message' => $isBan ? 'Merchant rejected, account terminated, and domain & IP pool banned.' : ('Identity ' . $normDecision . '.')];
     }
 
     /**

@@ -405,6 +405,9 @@ if (extension_loaded('pdo_sqlite') && !class_exists('Database')) {
     ph_sec_ok(!in_array('gmail.com', $banOut['domains_blocked'], true) && payhub_check_blocked_registration_domain('newuser@gmail.com') === null, 'Public email provider gmail.com protected unless explicitly overridden');
     ph_sec_ok($banOut['devices_blocked'] >= 4, 'Blocks all recorded device vectors (dev, hw, ls, tok) of deleted merchant');
     ph_sec_ok(in_array('197.210.55.10', $banOut['ips_blocked'], true) && in_array('197.210.55.12', $banOut['ips_blocked'], true), 'Blocks all recorded merchant IPs');
+    ph_sec_ok(in_array('197.210.55.0/24', $banOut['ips_blocked'], true), 'Automatically bans the merchant pool of IPs (e.g. 197.210.55.0/24)');
+    $poolBlockCheck = payhub_check_active_block('197.210.55.200', null);
+    ph_sec_ok($poolBlockCheck !== null && $poolBlockCheck['block_type'] === 'cidr', 'Any rotating IP inside the merchant /24 subnet pool is actively blocked');
 
     // 5. Verify blocked merchant device is detected even in INCOGNITO (no __ph_did / __ph_ls) AND on a BRAND-NEW VPN IP!
     $_COOKIE = ['__ph_hw' => '99887766554433221100aabbccddeeff0011223344556677'];

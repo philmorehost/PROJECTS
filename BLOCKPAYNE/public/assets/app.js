@@ -2007,9 +2007,10 @@
             const scanBtn = '<button type="button" class="bp-btn bp-btn-secondary bp-btn-sm" data-kyc-scan="' + uid + '" style="font-size:11px;padding:4px 8px;display:inline-flex;align-items:center;gap:4px;" title="Manually scan uploaded files with Antivirus engine">&#128737; Scan Files</button>';
             const approveBtn = '<button type="button" class="bp-btn bp-btn-primary bp-btn-sm" data-kyc-uid="' + uid + '" data-kyc-decision="approved" style="font-size:11px;padding:4px 9px;">Approve</button>';
             const rejectBtn = '<button type="button" class="bp-btn bp-btn-danger bp-btn-sm" data-kyc-uid="' + uid + '" data-kyc-decision="rejected" style="font-size:11px;padding:4px 9px;">Reject</button>';
+            const rejectBanBtn = '<button type="button" class="bp-btn bp-btn-danger bp-btn-sm" data-kyc-uid="' + uid + '" data-kyc-decision="reject_and_ban" style="font-size:11px;padding:4px 9px;background:#7f1d1d;border-color:#991b1b;" title="Reject and automatically terminate merchant, ban domain, and ban /24 IP pool">&#128683; Reject &amp; Ban</button>';
 
             const actionsHtml = pending
-              ? ('<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' + scanBtn + approveBtn + rejectBtn + '</div>')
+              ? ('<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' + scanBtn + approveBtn + rejectBtn + rejectBanBtn + '</div>')
               : ('<div style="display:flex;align-items:center;gap:6px;">' + scanBtn + '<span class="bp-subtle" style="font-size:12px;">' + esc(r.review_note || 'Reviewed') + '</span></div>');
 
             return '<tr><td><strong>' + esc(r.name) + '</strong><div class="bp-subtle">' + esc(r.email) + '</div></td>' +
@@ -2529,9 +2530,15 @@
       if (kycDecision) {
         const decision = kycDecision.getAttribute('data-kyc-decision');
         const uid = Number(kycDecision.getAttribute('data-kyc-uid'));
-        if (!uid || !['approved', 'rejected'].includes(decision)) return;
+        if (!uid || !['approved', 'rejected', 'reject_and_ban'].includes(decision)) return;
         let reason = '';
-        if (decision === 'rejected') {
+        if (decision === 'reject_and_ban') {
+          if (!window.confirm('Are you sure you want to REJECT and AUTOMATICALLY TERMINATE this merchant?\n\n- Merchant account will be terminated immediately\n- Merchant domain will be banned from registration & access\n- Pool of IPs (/24 subnet) will be banned\n\nThis action cannot be undone.')) return;
+          const entered = window.prompt('Reason for rejection & ban (shown to the merchant and logged in audit trail):');
+          if (entered === null) return;
+          reason = entered.trim();
+          if (reason.length < 5) { toast('Provide a clear rejection reason (minimum 5 characters).', 'error'); return; }
+        } else if (decision === 'rejected') {
           const entered = window.prompt('Reason for rejection (shown to the merchant):');
           if (entered === null) return;
           reason = entered.trim();
