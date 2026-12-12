@@ -201,6 +201,17 @@ include '../includes/dashboard-head.php';
                     </div>
                 <?php endif; ?>
 
+                <?php if ((int)$user['is_kyc_verified'] === 2): ?>
+                    <div class="mb-6 p-6 bg-sky-900 text-white rounded-2xl border border-sky-700 shadow-xl flex gap-4 items-start">
+                        <i data-lucide="clock" class="w-8 h-8 text-sky-300 shrink-0 mt-0.5"></i>
+                        <div>
+                            <h3 class="text-base font-bold text-white mb-1">Application Pending Administrator Approval</h3>
+                            <p class="text-sm text-sky-100 leading-relaxed mb-2">Your merchant verification documents have been securely submitted and are currently under compliance review. For platform security, all portal access pages (dashboard, transactions, virtual accounts, API keys, payouts) remain strictly locked until verified by an administrator.</p>
+                            <p class="text-xs text-sky-200">Security Policy: Please do not attempt to bypass this screen or repeatedly probe protected portal pages. Repeated unauthorized access attempts will place your device and network pool on the security watch list.</p>
+                        </div>
+                    </div>
+                <?php endif; ?>
+
                 <?php if ($compliance_notice): ?>
                     <div class="mb-6 p-4 bg-amber-50 text-amber-800 rounded-2xl border border-amber-200 font-medium flex items-center gap-3">
                         <i data-lucide="shield-alert" class="w-5 h-5 text-amber-600 shrink-0"></i>

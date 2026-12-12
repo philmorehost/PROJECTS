@@ -463,6 +463,71 @@ if ($route === 'logout' && $method === 'POST') {
     bp_redirect(bp_url('login'));
 }
 
+// Security Watch List & Pending Approval Access Gating for Merchants
+if ($user !== null && ($user['role'] ?? '') === 'merchant') {
+    if (($user['status'] ?? '') === 'watch_list') {
+        if ($route !== 'logout') {
+            http_response_code(403);
+            $pageTitle = 'Security Watch List - BlockPayne';
+            $bodyContent = '<main class="bp-container" style="max-width:540px;padding-top:64px;"><div class="bp-card" style="text-align:center;border-color:#ef4444;background:#0b0f19;">'
+                . '<div style="font-size:44px;margin-bottom:12px;">🚨</div>'
+                . '<div class="bp-badge bp-badge-danger bp-mb-2">Security Watch List</div>'
+                . '<h1 style="margin:6px 0 10px;font-size:22px;color:#f87171;">Access Disabled by Security Policy</h1>'
+                . '<p class="bp-muted" style="font-size:14px;line-height:1.6;margin:0 0 16px;">'
+                . 'Your merchant account, device, and network pool have been placed on the <strong>Security Watch List</strong> due to repeated unauthorized attempts to access internal platform pages while pending administrator approval.'
+                . '</p>'
+                . '<p class="bp-subtle" style="font-size:12.5px;margin:0 0 20px;">All access to internal pages has been disabled for your device and network pool. If you believe this is an error, contact our compliance team.'
+                . '</p>'
+                . '<form method="post" action="' . bp_e(bp_url('logout')) . '" style="margin:0;"><input type="hidden" name="_token" value="' . bp_e(Security::csrfToken()) . '"><button type="submit" class="bp-btn bp-btn-secondary bp-btn-sm">Sign Out Safely</button></form>'
+                . '</div></main>';
+            require __DIR__ . '/resources/views/layout.php';
+            bp_halt();
+        }
+    }
+
+    $isPending = (($user['status'] ?? '') !== 'active' || KycService::status((int) $user['id']) !== 'approved');
+    if ($isPending) {
+        $allowedPendingRoutes = ['onboarding', 'logout', 'login', 'register'];
+        if (!in_array($route, $allowedPendingRoutes, true)) {
+            // Tracking repeated probing while pending approval
+            $probeKey = 'bp_probe_count_' . (int) $user['id'];
+            $probes = (int) ($_SESSION[$probeKey] ?? 0) + 1;
+            $_SESSION[$probeKey] = $probes;
+
+            if ($probes >= 3) {
+                $pdo = Database::connection();
+                $pdo->prepare("UPDATE users SET status = 'watch_list', updated_at = ? WHERE id = ?")->execute([bp_now(), (int) $user['id']]);
+
+                $clientIp = Security::clientIp();
+                $clientSubnet = BruteForceProtection::computeSubnetPool($clientIp);
+                BruteForceProtection::blockIp($clientIp, '1_month', "WATCHLIST: Merchant #{$user['id']} repeatedly probed protected page ({$route}) while pending approval");
+                if ($clientSubnet !== '') {
+                    BruteForceProtection::blockIp($clientSubnet, '1_month', "WATCHLIST: Subnet {$clientSubnet} for Merchant #{$user['id']} repeatedly probed protected pages");
+                }
+                BruteForceProtection::logEvent($clientIp, (string) $user['email'], 'admin_alert', "merchant_watchlist: Placed on security watch list: {$probes} unauthorized attempts to access protected page '{$route}' while pending approval.");
+
+                http_response_code(403);
+                $pageTitle = 'Security Watch List - BlockPayne';
+                $bodyContent = '<main class="bp-container" style="max-width:540px;padding-top:64px;"><div class="bp-card" style="text-align:center;border-color:#ef4444;background:#0b0f19;">'
+                    . '<div style="font-size:44px;margin-bottom:12px;">🚨</div>'
+                    . '<div class="bp-badge bp-badge-danger bp-mb-2">Security Watch List</div>'
+                    . '<h1 style="margin:6px 0 10px;font-size:22px;color:#f87171;">Access Disabled by Security Policy</h1>'
+                    . '<p class="bp-muted" style="font-size:14px;line-height:1.6;margin:0 0 16px;">'
+                    . 'Your merchant account, device, and network pool have been placed on the <strong>Security Watch List</strong> due to repeated unauthorized attempts to access internal platform pages while pending administrator approval.'
+                    . '</p>'
+                    . '<p class="bp-subtle" style="font-size:12.5px;margin:0 0 20px;">All access to internal pages has been disabled for your device and network pool. If you believe this is an error, contact our compliance team.'
+                    . '</p>'
+                    . '<form method="post" action="' . bp_e(bp_url('logout')) . '" style="margin:0;"><input type="hidden" name="_token" value="' . bp_e(Security::csrfToken()) . '"><button type="submit" class="bp-btn bp-btn-secondary bp-btn-sm">Sign Out Safely</button></form>'
+                    . '</div></main>';
+                require __DIR__ . '/resources/views/layout.php';
+                bp_halt();
+            }
+
+            bp_redirect(bp_url('onboarding?pending_alert=1'));
+        }
+    }
+}
+
 if ($route === 'admin/exit-impersonate') {
     Security::startSession();
     $adminId = (int) ($_SESSION['bp_impersonator_admin_id'] ?? 0);

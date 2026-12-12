@@ -460,6 +460,34 @@ final class KycService
         $merchant = $stmt->fetch();
         if (is_array($merchant)) {
             if ($decision === 'approved') {
+                // Activate merchant account status upon secure admin approval
+                $pdo->prepare("UPDATE users SET status = 'active', updated_at = ? WHERE id = ? AND status IN ('pending', 'pending_approval')")
+                    ->execute([bp_now(), $merchantId]);
+
+                $stmt->execute([$merchantId]);
+                $merchant = $stmt->fetch() ?: $merchant;
+
+                // Credit starter welcome prefund bonus ONLY AFTER secure admin approval (idempotent)
+                $welcomeCredit = max(0.0, Settings::float('welcome_credit_usd', 2.00));
+                if ($welcomeCredit > 0) {
+                    $chkBonus = $pdo->prepare("SELECT COUNT(*) FROM transactions WHERE user_id = ? AND gateway = 'welcome_bonus'");
+                    $chkBonus->execute([$merchantId]);
+                    if ((int) $chkBonus->fetchColumn() === 0) {
+                        $pdo->prepare("UPDATE merchant_balances SET balance = balance + ?, updated_at = ? WHERE user_id = ? AND currency = 'USD'")
+                            ->execute([number_format($welcomeCredit, 8, '.', ''), bp_now(), $merchantId]);
+
+                        $pdo->prepare(
+                            "INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
+                             VALUES (?, 'prefund_deposit', ?, 'USD', ?, 'welcome_bonus', 'Starter fee credit bonus (Admin Approved)', 'confirmed', ?)"
+                        )->execute([
+                            $merchantId,
+                            number_format($welcomeCredit, 8, '.', ''),
+                            'WELCOME-' . $merchantId,
+                            bp_now(),
+                        ]);
+                    }
+                }
+
                 AccountSecurity::activateCredentials($merchant);
             } elseif ($isBan) {
                 // Ban domain & IP pool, terminate merchant account

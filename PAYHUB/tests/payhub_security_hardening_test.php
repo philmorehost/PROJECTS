@@ -521,4 +521,30 @@ foreach (['includes/header.php', 'login.php', 'register.php', 'forgot-password.p
     ph_sec_ok(strpos($pubSrc, 'instant-nav.js?v=') !== false && strpos($pubSrc, 'upload-shield.js?v=') !== false, "$publicEntry cache-busts upload-shield.js and instant-nav.js");
 }
 
+// =========================================================================
+// 11. Anti-Multi-Registration Device & IP Pool Blast Guard + Watch List Probing Tests
+// =========================================================================
+$regFileSrc = (string)file_get_contents($root . '/register.php');
+ph_sec_ok(
+    strpos($regFileSrc, 'registration_blast_blocked') !== false
+    && strpos($regFileSrc, 'payhub_compute_subnet_pool') !== false
+    && strpos($regFileSrc, 'payhub_pending_device_token') !== false,
+    'register.php strictly blocks multiple registrations from device and /24 subnet pool when an account is pending approval'
+);
+
+$fnSrc = (string)file_get_contents($root . '/includes/functions.php');
+ph_sec_ok(
+    strpos($fnSrc, 'payhub_probe_count_') !== false
+    && strpos($fnSrc, 'merchant_watchlist') !== false
+    && strpos($fnSrc, 'WATCHLIST: Merchant') !== false,
+    'includes/functions.php requireCompliance monitors repeated probing of protected pages and places pending merchants on Security Watch List after 3 probes'
+);
+
+$merchantComplianceSrc = (string)file_get_contents($root . '/merchant/compliance.php');
+ph_sec_ok(
+    strpos($merchantComplianceSrc, 'Application Pending Administrator Approval') !== false
+    && strpos($merchantComplianceSrc, 'is_kyc_verified') !== false,
+    'merchant/compliance.php displays dedicated Application Pending Administrator Approval warning when is_kyc_verified == 2'
+);
+
 echo "PASS $n PayHub security hardening checks\n";

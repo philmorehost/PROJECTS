@@ -120,6 +120,9 @@ final class AccountSecurity
         if (($user['role'] ?? '') === 'admin') {
             return true;
         }
+        if (($user['status'] ?? '') !== 'active') {
+            return false;
+        }
         if (!self::emailVerified($user)) {
             return false;
         }
@@ -127,7 +130,7 @@ final class AccountSecurity
         if (!empty($user['parent_user_id'])) {
             return KycService::status((int) $user['id']) === 'approved';
         }
-        return !Settings::bool('kyc_enabled') || KycService::status((int) $user['id']) === 'approved';
+        return KycService::status((int) $user['id']) === 'approved';
     }
 
     public static function needsOnboarding(array $user): bool

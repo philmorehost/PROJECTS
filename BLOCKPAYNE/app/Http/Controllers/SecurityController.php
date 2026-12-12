@@ -167,6 +167,29 @@ final class SecurityController
         $stmt = $pdo->prepare("UPDATE users SET status = ?, failed_login_attempts = 0, last_failed_login = NULL, updated_at = ? WHERE id = ? AND role != 'admin'");
         $stmt->execute([$status, bp_now(), $targetId]);
 
+        if ($status === 'active') {
+            $welcomeCredit = max(0.0, Settings::float('welcome_credit_usd', 2.00));
+            if ($welcomeCredit > 0) {
+                $chkBonus = $pdo->prepare("SELECT COUNT(*) FROM transactions WHERE user_id = ? AND gateway = 'welcome_bonus'");
+                $chkBonus->execute([$targetId]);
+                if ((int) $chkBonus->fetchColumn() === 0) {
+                    $pdo->prepare("UPDATE merchant_balances SET balance = balance + ?, updated_at = ? WHERE user_id = ? AND currency = 'USD'")
+                        ->execute([number_format($welcomeCredit, 8, '.', ''), bp_now(), $targetId]);
+
+                    $pdo->prepare(
+                        "INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
+                         VALUES (?, 'prefund_deposit', ?, 'USD', ?, 'welcome_bonus', 'Starter fee credit bonus (Admin Approved)', 'confirmed', ?)"
+                    )->execute([
+                        $targetId,
+                        number_format($welcomeCredit, 8, '.', ''),
+                        'WELCOME-' . $targetId,
+                        bp_now(),
+                    ]);
+                }
+            }
+            AccountSecurity::activateCredentials($target);
+        }
+
         $ip = Security::clientIp();
         $actionWord = match ($status) {
             'suspended' => 'suspended',

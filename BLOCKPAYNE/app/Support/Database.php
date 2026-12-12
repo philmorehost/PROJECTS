@@ -288,9 +288,12 @@ final class Database
                 $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS parent_cut_percent DECIMAL(5,2) DEFAULT 0.00');
                 $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS parent_cut_amount DECIMAL(18,8) DEFAULT 0.00');
                 $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS deletion_requested_at TIMESTAMP NULL');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS registration_ip VARCHAR(64) NULL');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS registration_subnet VARCHAR(64) NULL');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS device_hash VARCHAR(64) NULL');
                 try {
                     $conn->exec('ALTER TABLE users DROP CONSTRAINT IF EXISTS users_status_check');
-                    $conn->exec("ALTER TABLE users ADD CONSTRAINT users_status_check CHECK (status IN ('active', 'suspended', 'locked', 'pending_deletion'))");
+                    $conn->exec("ALTER TABLE users ADD CONSTRAINT users_status_check CHECK (status IN ('active', 'suspended', 'locked', 'pending_deletion', 'pending', 'pending_approval', 'watch_list'))");
                 } catch (\Throwable) {}
                 $conn->exec("CREATE TABLE IF NOT EXISTS referrals (
                     id BIGSERIAL PRIMARY KEY,
@@ -638,8 +641,11 @@ final class Database
                 email VARCHAR(191) UNIQUE NOT NULL,
                 password VARCHAR(255) NOT NULL,
                 role VARCHAR(20) DEFAULT 'merchant' CHECK (role IN ('admin', 'merchant')),
-                status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'locked', 'pending_deletion')),
+                status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('active', 'suspended', 'locked', 'pending_deletion', 'pending', 'pending_approval', 'watch_list')),
                 enable_login_notifications BOOLEAN DEFAULT TRUE,
+                registration_ip VARCHAR(64) NULL,
+                registration_subnet VARCHAR(64) NULL,
+                device_hash VARCHAR(64) NULL,
                 failed_login_attempts INT DEFAULT 0,
                 last_failed_login TIMESTAMP NULL,
                 remember_token VARCHAR(100) NULL,

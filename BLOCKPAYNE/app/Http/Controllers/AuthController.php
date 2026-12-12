@@ -130,6 +130,10 @@ final class AuthController
             return ['ok' => false, 'error' => 'This account has been suspended by an administrator.'];
         }
 
+        if ($user['status'] === 'watch_list') {
+            return ['ok' => false, 'error' => 'This account, device, and network pool have been placed on the security watch list. Contact an administrator.'];
+        }
+
         if (!password_verify($password, (string) $user['password'])) {
             $bf = BruteForceProtection::recordFailedLogin($email);
             if ($bf['account_locked']) {
@@ -168,11 +172,14 @@ final class AuthController
             unset($_SESSION['bp_pending_user_id'], $_SESSION['bp_pending_at']);
             return ['ok' => false, 'error' => 'Sign-in expired. Enter your password again.'];
         }
-        $stmt = Database::connection()->prepare("SELECT * FROM users WHERE id = ? AND status IN ('active', 'pending_deletion') LIMIT 1");
+        $stmt = Database::connection()->prepare("SELECT * FROM users WHERE id = ? AND status IN ('active', 'pending', 'pending_approval', 'pending_deletion', 'watch_list') LIMIT 1");
         $stmt->execute([$uid]);
         $user = $stmt->fetch();
         if (!is_array($user)) {
             return ['ok' => false, 'error' => 'Account is unavailable.'];
+        }
+        if (($user['status'] ?? '') === 'watch_list') {
+            return ['ok' => false, 'error' => 'This account, device, and network pool have been placed on the security watch list. Contact an administrator.'];
         }
         $res = AccountSecurity::verifyFactor($user, $pin, $code, 'login');
         if (!$res['ok']) {
@@ -226,23 +233,71 @@ final class AuthController
             return ['ok' => false, 'error' => 'An account with this email already exists.'];
         }
 
-        // No live API credentials until security enrollment and any required KYC approval.
+        // Anti-multi-registration blast guard:
+        // Restrict device and /24 IP subnet pool if another merchant account is currently pending approval.
+        $clientIp = Security::clientIp();
+        $clientSubnet = BruteForceProtection::computeSubnetPool($clientIp);
+        $deviceRaw = trim((string) ($_COOKIE['bp_pending_device_token'] ?? ''));
+        $deviceHash = $deviceRaw !== '' ? hash('sha256', $deviceRaw) : null;
+
+        $blastSql = "SELECT id, email FROM users
+                      WHERE role = 'merchant'
+                        AND status IN ('pending', 'pending_approval')
+                        AND (
+                            registration_ip = ?
+                            OR (registration_subnet IS NOT NULL AND registration_subnet != '' AND registration_subnet = ?)
+                            " . ($deviceHash !== null ? "OR device_hash = ?" : "") . "
+                        )
+                      LIMIT 1";
+        $blastParams = [$clientIp, $clientSubnet];
+        if ($deviceHash !== null) {
+            $blastParams[] = $deviceHash;
+        }
+        $pendingBlastChk = $pdo->prepare($blastSql);
+        $pendingBlastChk->execute($blastParams);
+        if ($pendingBlastChk->fetch()) {
+            BruteForceProtection::logEvent($clientIp, $email, 'admin_alert', 'registration_blast_blocked: Blocked multiple registration attempt: another merchant account from this device/IP pool is currently pending administrator approval.');
+            return [
+                'ok' => false,
+                'error' => 'An account from your device or IP pool is currently pending administrator approval. Multiple registrations are restricted while an application is awaiting verification.',
+            ];
+        }
+
+        if ($deviceRaw === '') {
+            $deviceRaw = bin2hex(random_bytes(24));
+            $deviceHash = hash('sha256', $deviceRaw);
+            if (!headers_sent()) {
+                $base = bp_base_path();
+                @setcookie('bp_pending_device_token', $deviceRaw, [
+                    'expires'  => time() + (86400 * 30),
+                    'path'     => $base !== '' ? $base : '/',
+                    'secure'   => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'),
+                    'httponly' => true,
+                    'samesite' => 'Lax',
+                ]);
+            }
+        }
+
+        // Newly registered merchants start as pending approval.
+        // Welcome credit and live API credentials are only awarded upon secure admin approval.
         $hashed = Security::hashPassword($password);
-        $welcomeCredit = max(0.0, Settings::float('welcome_credit_usd', 2.00));
 
         $pdo->beginTransaction();
         try {
             $ins = $pdo->prepare(
-                'INSERT INTO users (name, email, password, role, status, enable_login_notifications, api_key, webhook_secret, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                'INSERT INTO users (name, email, password, role, status, enable_login_notifications, registration_ip, registration_subnet, device_hash, api_key, webhook_secret, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $ins->execute([
                 $name,
                 $email,
                 $hashed,
                 'merchant',
-                'active',
+                'pending',
                 Database::boolVal(true, $pdo),
+                $clientIp,
+                $clientSubnet !== '' ? $clientSubnet : null,
+                $deviceHash,
                 null,
                 null,
                 bp_now(),
@@ -256,28 +311,11 @@ final class AuthController
                 \App\Services\ReferralService::recordReferral($userId, $refInput);
             }
 
+            // Initial balance starts strictly at zero; welcome credit is disbursed only after admin approval.
             $balIns = $pdo->prepare(
                 'INSERT INTO merchant_balances (user_id, currency, balance, updated_at) VALUES (?, ?, ?, ?)'
             );
-            $balIns->execute([$userId, 'USD', number_format($welcomeCredit, 8, '.', ''), bp_now()]);
-
-            if ($welcomeCredit > 0) {
-                $txIns = $pdo->prepare(
-                    'INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-                );
-                $txIns->execute([
-                    $userId,
-                    'prefund_deposit',
-                    number_format($welcomeCredit, 8, '.', ''),
-                    'USD',
-                    'WELCOME-' . $userId,
-                    'welcome_bonus',
-                    'Starter fee credit bonus',
-                    'confirmed',
-                    bp_now(),
-                ]);
-            }
+            $balIns->execute([$userId, 'USD', '0.00000000', bp_now()]);
 
             $pdo->commit();
         } catch (\Throwable $e) {
