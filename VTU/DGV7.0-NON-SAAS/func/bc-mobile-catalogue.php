@@ -16,6 +16,7 @@ function bc_mobile_catalogue() {
         'cards'=>array('Cards & Crypto','Virtual card','VirtualCard.php','virtual_card'),
         'giftcards'=>array('Cards & Crypto','Gift cards','GiftCard.php','gift_card'),
         'local'=>array('Send','Send locally','SendFund.php','bank_transfer'),
+        'finpay'=>array('Send','FinPay Multi-Currency','FinPay.php','intl_transfer'),
         'international'=>array('Send','Send Money Abroad','IntlTransfer.php','intl_transfer'),
         'share'=>array('Send','Send to a user','ShareFund.php',''),
         'invoice'=>array('Wallet','Receive by invoice','Receive.php','flutterwave'),

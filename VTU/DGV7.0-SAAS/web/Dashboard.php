@@ -263,7 +263,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
             <?php endif; ?>
         </div>
 
-        <!-- Global & Fintech Services (Flutterwave, Klasha, Platnova & eSIM) -->
+        <!-- Global & Fintech Services -->
         <?php
             $dash_has_fintech = isServiceEnabled('intl_transfer') || isServiceEnabled('tuition') || isServiceEnabled('esim') || isServiceEnabled('virtual_bank_display') || isServiceEnabled('pos_request');
             if ($dash_has_fintech):
@@ -282,10 +282,10 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                     <?php endif; ?>
                     <?php if (isServiceEnabled('intl_transfer')): ?>
                         <a href="FinPay.php" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold">
-                            <i class="bi bi-currency-exchange me-1"></i>FinPay (Klasha)
+                            <i class="bi bi-currency-exchange me-1"></i>FinPay Multi-Currency <span class="badge bg-success ms-1" style="font-size:.6rem;">NEW</span>
                         </a>
                         <a href="IntlTransfer.php" class="btn btn-sm btn-primary rounded-pill px-3 fw-bold">
-                            <i class="bi bi-send me-1"></i>Send Abroad
+                            <i class="bi bi-send me-1"></i>Send Abroad <span class="badge bg-light text-primary ms-1" style="font-size:.6rem;">NEW</span>
                         </a>
                     <?php endif; ?>
                 </div>
@@ -315,8 +315,8 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                             <div class="svc-ic ic-green mb-0"><i class="bi bi-currency-exchange"></i></div>
                             <div class="flex-grow-1">
                                 <div class="d-flex align-items-center justify-content-between gap-2">
-                                    <span class="svc-name">FinPay (Klasha)</span>
-                                    <span class="badge bg-success bg-opacity-10 text-success" style="font-size:.66rem;">GHS / USD / China</span>
+                                    <span class="svc-name">FinPay Multi-Currency</span>
+                                    <span class="badge bg-success bg-opacity-10 text-success" style="font-size:.66rem;">NEW · GHS / USD / China</span>
                                 </div>
                                 <div class="svc-sub">GHS &amp; USD virtual accounts, Wire &amp; Pay to China</div>
                             </div>
@@ -333,9 +333,9 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                             <div class="flex-grow-1">
                                 <div class="d-flex align-items-center justify-content-between gap-2">
                                     <span class="svc-name">Send Money Abroad</span>
-                                    <span class="badge bg-primary bg-opacity-10 text-primary" style="font-size:.66rem;">Flutterwave</span>
+                                    <span class="badge bg-primary bg-opacity-10 text-primary" style="font-size:.66rem;">NEW · Global &amp; USDC/RLUSD</span>
                                 </div>
-                                <div class="svc-sub">Transfers, invoices, payment links &amp; global VA</div>
+                                <div class="svc-sub">Global transfers, stablecoins, invoices &amp; virtual accounts</div>
                             </div>
                             <i class="bi bi-chevron-right chev"></i>
                         </div>
@@ -350,7 +350,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                             <div class="flex-grow-1">
                                 <div class="d-flex align-items-center justify-content-between gap-2">
                                     <span class="svc-name">Pay Tuition Worldwide</span>
-                                    <span class="badge bg-info bg-opacity-10 text-info" style="font-size:.66rem;">160+ Univ</span>
+                                    <span class="badge bg-info bg-opacity-10 text-info" style="font-size:.66rem;">NEW · 160+ Univ</span>
                                 </div>
                                 <div class="svc-sub">Global university fees with ID pre-validation</div>
                             </div>
@@ -367,7 +367,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                             <div class="flex-grow-1">
                                 <div class="d-flex align-items-center justify-content-between gap-2">
                                     <span class="svc-name">Travel eSIM</span>
-                                    <span class="badge bg-purple bg-opacity-10 text-primary" style="font-size:.66rem;">190+ Countries</span>
+                                    <span class="badge bg-purple bg-opacity-10 text-primary" style="font-size:.66rem;">NEW · 190+ Countries</span>
                                 </div>
                                 <div class="svc-sub">Instant global data plans &amp; QR activation</div>
                             </div>
@@ -384,7 +384,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                             <div class="flex-grow-1">
                                 <div class="d-flex align-items-center justify-content-between gap-2">
                                     <span class="svc-name">Payment Links</span>
-                                    <span class="badge bg-warning bg-opacity-10 text-warning" style="font-size:.66rem;">Instant</span>
+                                    <span class="badge bg-warning bg-opacity-10 text-warning" style="font-size:.66rem;">NEW · Instant</span>
                                 </div>
                                 <div class="svc-sub">Create shareable checkout &amp; invoice links</div>
                             </div>
@@ -401,7 +401,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                             <div class="flex-grow-1">
                                 <div class="d-flex align-items-center justify-content-between gap-2">
                                     <span class="svc-name">POS Terminals</span>
-                                    <span class="badge bg-secondary bg-opacity-10 text-secondary" style="font-size:.66rem;">Merchant</span>
+                                    <span class="badge bg-secondary bg-opacity-10 text-secondary" style="font-size:.66rem;">NEW · Merchant</span>
                                 </div>
                                 <div class="svc-sub">Request a business point-of-sale terminal</div>
                             </div>

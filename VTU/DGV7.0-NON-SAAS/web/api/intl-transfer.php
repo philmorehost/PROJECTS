@@ -12,7 +12,7 @@ $action = $ctx['action'];
 $provider = bc_service_route_provider($vid, 'intl_transfer');
 $providerLabel = $provider !== '' ? (string)$ctx['vendor_brand'] : 'Unavailable';
 $serviceMap = bc_service_route_services($vid, 'intl_transfer', $provider);
-$allowedCurrencies = ['USD', 'GBP', 'EUR', 'CNY', 'CAD', 'AUD', 'AED', 'GHS', 'KES'];
+$allowedCurrencies = ['USD', 'GBP', 'EUR', 'CNY', 'CAD', 'AUD', 'AED', 'GHS', 'KES', 'USDC', 'RLUSD', 'USDT'];
 
 $buildServices = static function () use ($serviceMap): array {
     $list = [];
@@ -60,7 +60,9 @@ if ($action === 'quote') {
         bc_mobile_svc_json_exit(400, ['status' => 'error', 'code' => 'INVALID_QUOTE_INPUT', 'message' => 'Enter a valid USD amount and currency.']);
     }
     $quoteNote = 'Indicative quote is confirmed during settlement review.';
-    if ($provider === 'klasha' && function_exists('bc_klasha_fx_quote')) {
+    if (in_array($currency, ['USDC', 'RLUSD', 'USDT'], true)) {
+        $quoteNote = 'Indicative 1:1 USD stablecoin settlement: $' . number_format($amountUsd, 2) . ' ≈ ' . number_format($amountUsd, 2) . ' ' . $currency;
+    } elseif ($provider === 'klasha' && function_exists('bc_klasha_fx_quote')) {
         $q = bc_klasha_fx_quote($vid, [
             'sourceCurrency' => 'USD',
             'sourceAmount' => number_format($amountUsd, 2, '.', ''),

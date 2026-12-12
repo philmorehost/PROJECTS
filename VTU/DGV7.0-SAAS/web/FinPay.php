@@ -41,7 +41,7 @@ $cny_banks = [];
 $klasha_wallets = [];
 $created_payment_ref = '';
 
-// Ensure local FinPay Klasha virtual accounts table exists safely (for user-provisioned GHS/USD/NGN accounts)
+// Ensure local FinPay multi-currency virtual accounts table exists safely (for user-provisioned GHS/USD/NGN/ZAR accounts)
 @mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_finpay_virtual_accounts (
     id INT AUTO_INCREMENT PRIMARY KEY,
     vendor_id INT NOT NULL,
@@ -56,11 +56,11 @@ $created_payment_ref = '';
     UNIQUE KEY uniq_finpay_va (vendor_id, username, currency, account_number)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
-// ── Handle POST actions on FinPay (Klasha) ─────────────────────────────────────
+// ── Handle White-Label POST actions on FinPay ─────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     bc_validate_csrf();
 
-    // 1. Provision a Klasha Virtual Account (GHS / USD / NGN / ZAR)
+    // 1. Provision a Multi-Currency Virtual Account (GHS / USD / NGN / ZAR)
     if (isset($_POST['create_klasha_va'])) {
         $active_tab = 'virtual_account';
         $va_cur = strtoupper(trim(strip_tags((string)($_POST['va_currency'] ?? 'GHS'))));
@@ -69,7 +69,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $notice = 'Select a supported virtual account currency (GHS, USD, NGN, or ZAR).';
             $notice_type = 'danger';
         } elseif (!$klasha_allowed) {
-            $notice = 'Klasha API access is restricted for this vendor plan.';
+            $notice = 'Multi-currency virtual account access is restricted for this vendor plan.';
             $notice_type = 'warning';
         } else {
             $res = bc_klasha_create_virtual_account($vid, [
@@ -84,8 +84,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $d = $res['json']['data'];
                 $acct_no = trim((string)($d['accountNumber'] ?? $d['account_number'] ?? ''));
                 $acct_name = trim((string)($d['accountName'] ?? $d['account_name'] ?? ($svc_user['firstname'] . ' ' . $svc_user['lastname'])));
-                $bank_name = trim((string)($d['bankName'] ?? $d['bank_name'] ?? ('Klasha ' . $va_cur . ' Virtual Bank')));
-                $pref = trim((string)($d['reference'] ?? $d['accountReference'] ?? ('KLVA-' . strtoupper(bin2hex(random_bytes(5))))));
+                $bank_name = trim((string)($d['bankName'] ?? $d['bank_name'] ?? ('FinPay ' . $va_cur . ' Virtual Bank')));
+                $pref = trim((string)($d['reference'] ?? $d['accountReference'] ?? ('FPVA-' . strtoupper(bin2hex(random_bytes(5))))));
                 if ($acct_no !== '') {
                     $c_esc = mysqli_real_escape_string($connection_server, $va_cur);
                     $an_esc = mysqli_real_escape_string($connection_server, $acct_name);
@@ -97,18 +97,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $notice = "$va_cur virtual account provisioned: $bank_name — $acct_no.";
                     $notice_type = 'success';
                 } else {
-                    $notice = 'Klasha returned an empty virtual account number. Check API configuration or KYC status.';
+                    $notice = 'Virtual account could not be issued right now. Check platform configuration or KYC status.';
                     $notice_type = 'warning';
                 }
             } else {
-                $err_msg = (string)($res['json']['message'] ?? $res['error'] ?? 'Unable to provision Klasha virtual account right now.');
+                $err_msg = (string)($res['json']['message'] ?? $res['error'] ?? 'Unable to provision virtual account right now.');
                 $notice = 'Virtual account request response: ' . $err_msg;
                 $notice_type = 'warning';
             }
         }
     }
 
-    // 2. Verify & settle an incoming Klasha collection / virtual account reference (GHS / USD / NGN / ZAR)
+    // 2. Verify & settle an incoming multi-currency collection reference (GHS / USD / NGN / ZAR)
     elseif (isset($_POST['verify_klasha_collection'])) {
         $active_tab = 'virtual_account';
         $ref = trim(strip_tags((string)($_POST['collection_reference'] ?? '')));
@@ -117,7 +117,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $notice_type = !empty($sync['ok']) ? 'success' : 'warning';
     }
 
-    // 3. Klasha Wire (Create beneficiary + Wire Quote + Held Intake Request)
+    // 3. Global Wire (Create beneficiary + Wire Quote + Held Intake Request)
     elseif (isset($_POST['submit_klasha_wire'])) {
         $active_tab = 'klasha_wire';
         $ben_name = trim(strip_tags((string)($_POST['wire_recipient_name'] ?? '')));
@@ -151,7 +151,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 bc_svc_enqueue_held_attempt($vid, $ref);
             }
             $notice = $ref !== ''
-                ? "Klasha Wire request queued ($ref). Funds move only after settlement desk approval."
+                ? "Global Wire request queued ($ref). Funds move only after settlement desk approval."
                 : bc_svc_retry_message($svc_result);
             $notice_type = $ref !== '' ? 'success' : 'danger';
         }
@@ -198,7 +198,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // 5. Klasha Pay (Stablecoin USDC/USDT Payout Request)
+    // 5. Stablecoin Pay (USDC / USDT Payout Request)
     elseif (isset($_POST['submit_klasha_pay'])) {
         $active_tab = 'klasha_pay';
         $coin = strtoupper(trim(strip_tags((string)($_POST['stablecoin_currency'] ?? 'USDC'))));
@@ -223,7 +223,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 bc_svc_enqueue_held_attempt($vid, $ref);
             }
             $notice = $ref !== ''
-                ? "Klasha Pay ($coin/$net) request recorded ($ref)."
+                ? "Stablecoin Pay ($coin/$net) request recorded ($ref)."
                 : bc_svc_retry_message($svc_result);
             $notice_type = $ref !== '' ? 'success' : 'danger';
         }
@@ -239,7 +239,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $notice = 'Select a valid currency (NGN, GHS, USD, ZAR) and amount greater than zero.';
             $notice_type = 'danger';
         } else {
-            $created_payment_ref = 'KLP-' . strtoupper(bin2hex(random_bytes(8)));
+            $created_payment_ref = 'FPL-' . strtoupper(bin2hex(random_bytes(8)));
             $ref_esc = mysqli_real_escape_string($connection_server, $created_payment_ref);
             $cur_esc = mysqli_real_escape_string($connection_server, $pl_cur);
             $amt_sql = number_format($pl_amt, 2, '.', '');
@@ -248,7 +248,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ? (bc_q("INSERT INTO sas_secure_payment_intents (reference, vendor_id, username, provider, currency, amount) VALUES (?,?,?,'klasha',?,?)", [$created_payment_ref, $vid, $username, $pl_cur, $amt_sql]) === true)
                 : @mysqli_query($connection_server, "INSERT INTO sas_secure_payment_intents (reference, vendor_id, username, provider, currency, amount) VALUES ('$ref_esc', $vid, '$username_esc', 'klasha', '$cur_esc', '$amt_sql')");
             if ($saved_c || $saved_i) {
-                $notice = "Collection reference created ($created_payment_ref) for $pl_cur " . number_format($pl_amt, 2) . ". Once paid via Klasha, verify it under Virtual Account to credit your balance.";
+                $notice = "Collection reference created ($created_payment_ref) for $pl_cur " . number_format($pl_amt, 2) . ". Once paid, verify it under Virtual Account to credit your balance.";
                 $notice_type = 'success';
             } else {
                 $notice = 'Could not register collection reference. Please try again.';
@@ -279,7 +279,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'error' => (string)($q['json']['message'] ?? $q['error'] ?? ''),
             ];
             if (empty($fx_preview['ok'])) {
-                $notice = 'Live Klasha FX quote unavailable: ' . ($fx_preview['error'] !== '' ? $fx_preview['error'] : 'Verify Klasha API credentials.');
+                $notice = 'Live FX quote unavailable: ' . ($fx_preview['error'] !== '' ? $fx_preview['error'] : 'Verify platform gateway configuration.');
                 $notice_type = 'warning';
             }
         }
@@ -287,14 +287,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 // Fetch live multi-currency balances from single atomic ledger reader
-$bal_ngn  = bc_fintech_ledger_balance($vid, $username, 'NGN');
-$bal_ghs  = bc_fintech_ledger_balance($vid, $username, 'GHS');
-$bal_usd  = bc_fintech_ledger_balance($vid, $username, 'USD');
-$bal_zar  = bc_fintech_ledger_balance($vid, $username, 'ZAR');
-$bal_usdc = bc_fintech_ledger_balance($vid, $username, 'USDC');
-$bal_usdt = bc_fintech_ledger_balance($vid, $username, 'USDT');
+$bal_ngn  = (float)(bc_fintech_ledger_balance($vid, $username, 'NGN') ?? 0);
+$bal_ghs  = (float)(bc_fintech_ledger_balance($vid, $username, 'GHS') ?? 0);
+$bal_usd  = (float)(bc_fintech_ledger_balance($vid, $username, 'USD') ?? 0);
+$bal_zar  = (float)(bc_fintech_ledger_balance($vid, $username, 'ZAR') ?? 0);
+$bal_usdc = (float)(bc_fintech_ledger_balance($vid, $username, 'USDC') ?? 0);
+$bal_usdt = (float)(bc_fintech_ledger_balance($vid, $username, 'USDT') ?? 0);
 
-// Fetch user's FinPay Klasha Virtual Accounts
+// Fetch user's FinPay Virtual Accounts
 $finpay_vas = [];
 $q_va = @mysqli_query($connection_server, "SELECT currency, account_name, account_number, bank_name, provider_ref, status, created_at FROM sas_finpay_virtual_accounts WHERE vendor_id='$vid' AND username='$username_esc' ORDER BY id DESC");
 if ($q_va) {
@@ -303,7 +303,7 @@ if ($q_va) {
     }
 }
 
-// Fetch FinPay ledger history (NGN/GHS/USD/ZAR/USDC/USDT from sas_fintech_ledger) + Klasha intl requests
+// Fetch FinPay ledger history (NGN/GHS/USD/ZAR/USDC/USDT from sas_fintech_ledger) + submitted payout requests
 $finpay_history = [];
 $q_led = @mysqli_query($connection_server, "SELECT currency_code, direction, amount, balance_before, balance_after, provider, reference, created_at FROM sas_fintech_ledger WHERE vendor_id='$vid' AND username='$username_esc' ORDER BY id DESC LIMIT 60");
 if ($q_led) {
@@ -313,7 +313,7 @@ if ($q_led) {
 }
 $klasha_requests = bc_svc_requests_for_user($vid, (int)$svc_user['id'], 'intl_transfer');
 
-// Optional read-only China bank list & Klasha stablecoin wallets when tab open
+// Optional read-only China bank list & stablecoin wallets when tab open
 if ($active_tab === 'pay_to_china' && $klasha_ready && function_exists('bc_klasha_cny_banks')) {
     $cb = bc_klasha_cny_banks($vid);
     if (!empty($cb['ok']) && is_array($cb['json']['data'] ?? null)) {
@@ -327,28 +327,49 @@ if ($active_tab === 'klasha_pay' && $klasha_ready && function_exists('bc_klasha_
     }
 }
 
+$vendor_brand = trim((string)($get_all_site_details['site_title'] ?? ''));
+if ($vendor_brand === '') {
+    $vendor_brand = 'Platform';
+}
+
+$fp_service_labels = [
+    'klasha_wire' => 'Global Wire',
+    'china_payout' => 'Pay to China',
+    'klasha_pay_stablecoin' => 'Stablecoin Pay',
+    'global_transfer' => 'Global Transfer',
+    'stablecoins' => 'Stablecoin Transfer',
+];
+
 include_once(__DIR__ . "/../func/bc-plate-app.php");
-bc_app_head("FinPay (Klasha) | " . ($get_all_site_details["site_title"] ?? 'Platform'));
+bc_app_head("FinPay Multi-Currency | " . $vendor_brand);
 bc_app_sidebar();
-bc_app_topbar(array("title" => "FINPAY (KLASHA)", "crumb" => "Wallet & Transfers / FinPay"));
+bc_app_topbar(array("title" => "FINPAY MULTI-CURRENCY", "crumb" => "Wallet & Transfers / FinPay"));
 ?>
 <style>
-    .fp-shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 20px; align-items: start; }
+    .fp-shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 20px; align-items: start; }
     .fp-nav {
         background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 14px;
         box-shadow: 0 4px 16px rgba(15, 23, 42, .04); position: sticky; top: 82px;
     }
     .fp-nav-sec { font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; color: #94a3b8; padding: 10px 10px 6px; }
     .fp-nav-btn {
-        display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left;
         padding: 9px 12px; border-radius: 10px; border: 0; background: transparent;
-        color: #334155; font-size: .86rem; font-weight: 600; text-decoration: none;
+        color: #334155; font-size: .85rem; font-weight: 600; text-decoration: none;
         transition: all .15s ease; margin-bottom: 2px;
     }
     .fp-nav-btn:hover { background: #f8fafc; color: #0f172a; }
     .fp-nav-btn.is-active {
         background: rgba(var(--bs-primary-rgb), .12);
         color: var(--brand, #0f766e); font-weight: 800;
+    }
+    .fp-new-badge {
+        display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px;
+        font-size: .62rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase;
+        background: rgba(var(--bs-primary-rgb), .14); color: var(--brand, #0f766e); flex: none;
+    }
+    .fp-pill-btn.is-active .fp-new-badge {
+        background: rgba(255, 255, 255, .24); color: #fff;
     }
     .fp-board-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
     .fp-pill-btn {
@@ -393,42 +414,58 @@ bc_app_topbar(array("title" => "FINPAY (KLASHA)", "crumb" => "Wallet & Transfers
 
 <section class="section dashboard">
     <div class="fp-shell">
-        <!-- Klasha-style FinPay Left Service Menu -->
+        <!-- White-Label FinPay Left Service Menu -->
         <aside class="fp-nav">
             <div class="d-flex align-items-center justify-content-between px-2 pb-2 border-bottom mb-2">
                 <div>
                     <strong class="d-block" style="font-size:.95rem;">FinPay Desk</strong>
-                    <span class="small text-muted">Klasha Multi-Currency API</span>
+                    <span class="small text-muted"><?php echo htmlspecialchars($vendor_brand, ENT_QUOTES, 'UTF-8'); ?> Multi-Currency</span>
                 </div>
                 <span class="badge <?php echo $klasha_ready ? 'bg-success bg-opacity-10 text-success' : 'bg-warning bg-opacity-10 text-warning'; ?> rounded-pill">
-                    <?php echo $klasha_ready ? 'Live' : 'Setup'; ?>
+                    <?php echo $klasha_ready ? 'Active' : 'Setup'; ?>
                 </span>
             </div>
 
             <div class="fp-nav-sec">Make Payments</div>
-            <a href="FinPay.php?tab=klasha_wire" class="fp-nav-btn <?php echo $active_tab === 'klasha_wire' ? 'is-active' : ''; ?>"><i class="bi bi-bank"></i> Klasha wire</a>
-            <a href="FinPay.php?tab=pay_to_china" class="fp-nav-btn <?php echo $active_tab === 'pay_to_china' ? 'is-active' : ''; ?>"><i class="bi bi-globe-asia-australia"></i> Pay to China</a>
+            <a href="FinPay.php?tab=klasha_wire" class="fp-nav-btn <?php echo $active_tab === 'klasha_wire' ? 'is-active' : ''; ?>">
+                <span><i class="bi bi-bank me-2"></i>Global Wire</span><span class="fp-new-badge">NEW</span>
+            </a>
+            <a href="FinPay.php?tab=pay_to_china" class="fp-nav-btn <?php echo $active_tab === 'pay_to_china' ? 'is-active' : ''; ?>">
+                <span><i class="bi bi-globe-asia-australia me-2"></i>Pay to China</span><span class="fp-new-badge">NEW</span>
+            </a>
 
             <div class="fp-nav-sec">Send Payments</div>
-            <a href="FinPay.php?tab=klasha_pay" class="fp-nav-btn <?php echo $active_tab === 'klasha_pay' ? 'is-active' : ''; ?>"><i class="bi bi-coin"></i> Klasha pay</a>
-            <a href="FinPay.php?tab=payment_link" class="fp-nav-btn <?php echo $active_tab === 'payment_link' ? 'is-active' : ''; ?>"><i class="bi bi-link-45deg"></i> Payment link</a>
-            <a href="FinPay.php?tab=virtual_account" class="fp-nav-btn <?php echo $active_tab === 'virtual_account' ? 'is-active' : ''; ?>"><i class="bi bi-wallet2"></i> Virtual account</a>
-            <a href="FinPay.php?tab=settlements" class="fp-nav-btn <?php echo $active_tab === 'settlements' ? 'is-active' : ''; ?>"><i class="bi bi-receipt"></i> Settlements &amp; History</a>
-            <a href="FinPay.php?tab=exchange_rates" class="fp-nav-btn <?php echo $active_tab === 'exchange_rates' ? 'is-active' : ''; ?>"><i class="bi bi-currency-exchange"></i> Exchange rates</a>
+            <a href="FinPay.php?tab=klasha_pay" class="fp-nav-btn <?php echo $active_tab === 'klasha_pay' ? 'is-active' : ''; ?>">
+                <span><i class="bi bi-coin me-2"></i>Stablecoin Pay</span><span class="fp-new-badge">NEW</span>
+            </a>
+            <a href="FinPay.php?tab=payment_link" class="fp-nav-btn <?php echo $active_tab === 'payment_link' ? 'is-active' : ''; ?>">
+                <span><i class="bi bi-link-45deg me-2"></i>Payment link</span><span class="fp-new-badge">NEW</span>
+            </a>
+            <a href="FinPay.php?tab=virtual_account" class="fp-nav-btn <?php echo $active_tab === 'virtual_account' ? 'is-active' : ''; ?>">
+                <span><i class="bi bi-wallet2 me-2"></i>Virtual account</span><span class="fp-new-badge">NEW</span>
+            </a>
+            <a href="FinPay.php?tab=settlements" class="fp-nav-btn <?php echo $active_tab === 'settlements' ? 'is-active' : ''; ?>">
+                <span><i class="bi bi-receipt me-2"></i>Settlements &amp; History</span>
+            </a>
+            <a href="FinPay.php?tab=exchange_rates" class="fp-nav-btn <?php echo $active_tab === 'exchange_rates' ? 'is-active' : ''; ?>">
+                <span><i class="bi bi-currency-exchange me-2"></i>Exchange rates</span><span class="fp-new-badge">NEW</span>
+            </a>
 
-            <div class="fp-nav-sec">Simultaneous Rail</div>
-            <a href="IntlTransfer.php" class="fp-nav-btn"><i class="bi bi-arrow-left-right"></i> Flutterwave Desk</a>
+            <div class="fp-nav-sec">Global Desk</div>
+            <a href="IntlTransfer.php" class="fp-nav-btn">
+                <span><i class="bi bi-arrow-left-right me-2"></i>International Payments</span><span class="fp-new-badge">NEW</span>
+            </a>
         </aside>
 
         <div>
-            <!-- Service Board Action Buttons (visible across all screen sizes) -->
+            <!-- Service Board Action Buttons -->
             <div class="fp-board-pills">
-                <a href="FinPay.php?tab=virtual_account" class="fp-pill-btn <?php echo $active_tab === 'virtual_account' ? 'is-active' : ''; ?>"><i class="bi bi-wallet2"></i> Virtual account</a>
-                <a href="FinPay.php?tab=klasha_wire" class="fp-pill-btn <?php echo $active_tab === 'klasha_wire' ? 'is-active' : ''; ?>"><i class="bi bi-bank"></i> Klasha wire</a>
-                <a href="FinPay.php?tab=pay_to_china" class="fp-pill-btn <?php echo $active_tab === 'pay_to_china' ? 'is-active' : ''; ?>"><i class="bi bi-globe-asia-australia"></i> Pay to China</a>
-                <a href="FinPay.php?tab=klasha_pay" class="fp-pill-btn <?php echo $active_tab === 'klasha_pay' ? 'is-active' : ''; ?>"><i class="bi bi-coin"></i> Klasha pay (USDC/USDT)</a>
-                <a href="FinPay.php?tab=payment_link" class="fp-pill-btn <?php echo $active_tab === 'payment_link' ? 'is-active' : ''; ?>"><i class="bi bi-link-45deg"></i> Payment link</a>
-                <a href="FinPay.php?tab=exchange_rates" class="fp-pill-btn <?php echo $active_tab === 'exchange_rates' ? 'is-active' : ''; ?>"><i class="bi bi-currency-exchange"></i> Exchange rates</a>
+                <a href="FinPay.php?tab=virtual_account" class="fp-pill-btn <?php echo $active_tab === 'virtual_account' ? 'is-active' : ''; ?>"><i class="bi bi-wallet2"></i> Virtual account <span class="fp-new-badge">NEW</span></a>
+                <a href="FinPay.php?tab=klasha_wire" class="fp-pill-btn <?php echo $active_tab === 'klasha_wire' ? 'is-active' : ''; ?>"><i class="bi bi-bank"></i> Global wire <span class="fp-new-badge">NEW</span></a>
+                <a href="FinPay.php?tab=pay_to_china" class="fp-pill-btn <?php echo $active_tab === 'pay_to_china' ? 'is-active' : ''; ?>"><i class="bi bi-globe-asia-australia"></i> Pay to China <span class="fp-new-badge">NEW</span></a>
+                <a href="FinPay.php?tab=klasha_pay" class="fp-pill-btn <?php echo $active_tab === 'klasha_pay' ? 'is-active' : ''; ?>"><i class="bi bi-coin"></i> Stablecoin pay (USDC/USDT) <span class="fp-new-badge">NEW</span></a>
+                <a href="FinPay.php?tab=payment_link" class="fp-pill-btn <?php echo $active_tab === 'payment_link' ? 'is-active' : ''; ?>"><i class="bi bi-link-45deg"></i> Payment link <span class="fp-new-badge">NEW</span></a>
+                <a href="FinPay.php?tab=exchange_rates" class="fp-pill-btn <?php echo $active_tab === 'exchange_rates' ? 'is-active' : ''; ?>"><i class="bi bi-currency-exchange"></i> Exchange rates <span class="fp-new-badge">NEW</span></a>
                 <a href="FinPay.php?tab=settlements" class="fp-pill-btn <?php echo $active_tab === 'settlements' ? 'is-active' : ''; ?>"><i class="bi bi-clock-history"></i> Settlements &amp; History</a>
             </div>
 
@@ -438,11 +475,11 @@ bc_app_topbar(array("title" => "FINPAY (KLASHA)", "crumb" => "Wallet & Transfers
                 </div>
             <?php endif; ?>
 
-            <!-- Virtual Account Balance Cards (moved from VirtualBanks.php onto FinPay) -->
+            <!-- Virtual Account Balance Cards -->
             <div class="kl-header">
                 <div>
                     <h5 class="kl-title">Virtual account balance</h5>
-                    <p class="kl-sub">Receive Naira, Ghanaian Cedi &amp; US Dollar via Klasha virtual accounts — funds reflect here &amp; in general transaction history.</p>
+                    <p class="kl-sub">Receive Naira, Ghanaian Cedi &amp; US Dollar via multi-currency virtual accounts — funds reflect here &amp; in general transaction history.</p>
                 </div>
                 <div class="d-flex align-items-center gap-2 flex-wrap">
                     <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3 fw-bold" onclick="fpToggleBalances()" id="fpEyeBtn">
@@ -475,7 +512,7 @@ bc_app_topbar(array("title" => "FINPAY (KLASHA)", "crumb" => "Wallet & Transfers
                             <span class="kl-flag" style="background:#fefce8;color:#a16207;">GH</span>
                             <span>Ghanaian Cedi</span>
                         </div>
-                        <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill">Klasha VA</span>
+                        <span class="fp-new-badge">NEW</span>
                     </div>
                     <div class="kl-bal-val" data-fp-bal="1" data-fp-real="GHS <?php echo number_format($bal_ghs, 2); ?>" data-fp-mask="GHS ••••••">
                         GHS <?php echo number_format($bal_ghs, 2); ?>
@@ -502,8 +539,8 @@ bc_app_topbar(array("title" => "FINPAY (KLASHA)", "crumb" => "Wallet & Transfers
             <div class="row g-4 mb-4">
                 <div class="col-lg-6">
                     <div class="fp-card h-100 mb-0">
-                        <h6 class="fw-bold mb-1">Open Ghanaian Cedi, USD, NGN or ZAR Virtual Account</h6>
-                        <p class="small text-muted mb-3">Provision a Klasha multi-currency virtual bank account tied to your profile.</p>
+                        <h6 class="fw-bold mb-1">Open Ghanaian Cedi, USD, NGN or ZAR Virtual Account <span class="fp-new-badge ms-1">NEW</span></h6>
+                        <p class="small text-muted mb-3">Provision a multi-currency virtual bank account tied to your profile.</p>
                         <form method="post" class="row g-3">
                             <?php echo bc_csrf_field(); ?>
                             <div class="col-md-6">
@@ -529,13 +566,13 @@ bc_app_topbar(array("title" => "FINPAY (KLASHA)", "crumb" => "Wallet & Transfers
                 </div>
                 <div class="col-lg-6">
                     <div class="fp-card h-100 mb-0">
-                        <h6 class="fw-bold mb-1">Verify &amp; Credit GHS / USD Receipt</h6>
-                        <p class="small text-muted mb-3">Confirm a settled Klasha collection reference to reflect funds in your balance, FinPay history, and general transaction history.</p>
+                        <h6 class="fw-bold mb-1">Verify &amp; Credit GHS / USD Receipt <span class="fp-new-badge ms-1">NEW</span></h6>
+                        <p class="small text-muted mb-3">Confirm a settled collection reference to reflect funds in your balance, FinPay history, and general transaction history.</p>
                         <form method="post" class="row g-3">
                             <?php echo bc_csrf_field(); ?>
                             <div class="col-12">
-                                <label class="form-label small fw-bold">Klasha Collection / Gate Reference</label>
-                                <input type="text" name="collection_reference" class="form-control" placeholder="e.g. KLP-..." required>
+                                <label class="form-label small fw-bold">Collection / Gate Reference</label>
+                                <input type="text" name="collection_reference" class="form-control" placeholder="e.g. FPL-..." required>
                             </div>
                             <div class="col-12">
                                 <button type="submit" name="verify_klasha_collection" class="btn btn-outline-primary rounded-pill px-4 fw-bold">
@@ -581,8 +618,8 @@ bc_app_topbar(array("title" => "FINPAY (KLASHA)", "crumb" => "Wallet & Transfers
 
             <?php if ($active_tab === 'klasha_wire'): ?>
             <div class="fp-card">
-                <h6 class="fw-bold mb-1">Klasha Wire — International Bank Transfers</h6>
-                <p class="small text-muted mb-3">Send cross-border wires to USD, GBP, EUR, CAD and global bank accounts via Klasha Wire.</p>
+                <h6 class="fw-bold mb-1">Global Wire — International Bank Transfers <span class="fp-new-badge ms-1">NEW</span></h6>
+                <p class="small text-muted mb-3">Send cross-border wires to USD, GBP, EUR, CAD and global bank accounts.</p>
                 <form method="post" class="row g-3">
                     <?php echo bc_csrf_field(); ?>
                     <input type="hidden" name="request_key" value="<?php echo htmlspecialchars($svc_form_key, ENT_QUOTES, 'UTF-8'); ?>">
@@ -593,15 +630,15 @@ bc_app_topbar(array("title" => "FINPAY (KLASHA)", "crumb" => "Wallet & Transfers
                         <select name="wire_currency" class="form-select"><option value="USD">USD</option><option value="GBP">GBP</option><option value="EUR">EUR</option><option value="CAD">CAD</option></select>
                     </div>
                     <div class="col-md-4"><label class="form-label small fw-bold">Amount</label><input type="number" step="0.01" min="1" name="wire_amount" class="form-control" required></div>
-                    <div class="col-12"><button type="submit" name="submit_klasha_wire" class="btn btn-primary rounded-pill px-4 fw-bold">Submit Klasha Wire Request</button></div>
+                    <div class="col-12"><button type="submit" name="submit_klasha_wire" class="btn btn-primary rounded-pill px-4 fw-bold">Submit Global Wire Request</button></div>
                 </form>
             </div>
             <?php endif; ?>
 
             <?php if ($active_tab === 'pay_to_china'): ?>
             <div class="fp-card">
-                <h6 class="fw-bold mb-1">Pay to China in 3 Steps (CNY / RMB)</h6>
-                <p class="small text-muted mb-3">Send RMB/CNY payouts directly to Alipay, WeChat Pay, and Chinese bank accounts at live Klasha FX.</p>
+                <h6 class="fw-bold mb-1">Pay to China in 3 Steps (CNY / RMB) <span class="fp-new-badge ms-1">NEW</span></h6>
+                <p class="small text-muted mb-3">Send RMB/CNY payouts directly to Alipay, WeChat Pay, and Chinese bank accounts at live FX.</p>
                 <form method="post" class="row g-3">
                     <?php echo bc_csrf_field(); ?>
                     <input type="hidden" name="request_key" value="<?php echo htmlspecialchars($svc_form_key, ENT_QUOTES, 'UTF-8'); ?>">
@@ -630,7 +667,7 @@ bc_app_topbar(array("title" => "FINPAY (KLASHA)", "crumb" => "Wallet & Transfers
             <div class="fp-card">
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                     <div>
-                        <h6 class="fw-bold mb-0">Klasha Pay — USDC &amp; USDT Multi-Currency Wallets</h6>
+                        <h6 class="fw-bold mb-0">Stablecoin Pay — USDC &amp; USDT Multi-Currency Wallets <span class="fp-new-badge ms-1">NEW</span></h6>
                         <span class="small text-muted">Hold USDC (<?php echo number_format($bal_usdc, 2); ?>) &amp; USDT (<?php echo number_format($bal_usdt, 2); ?>) or submit stablecoin payouts</span>
                     </div>
                 </div>
@@ -648,14 +685,14 @@ bc_app_topbar(array("title" => "FINPAY (KLASHA)", "crumb" => "Wallet & Transfers
 
             <?php if ($active_tab === 'payment_link'): ?>
             <div class="fp-card">
-                <h6 class="fw-bold mb-1">Klasha Payment Link &amp; Collection Reference</h6>
+                <h6 class="fw-bold mb-1">FinPay Payment Link &amp; Collection Reference <span class="fp-new-badge ms-1">NEW</span></h6>
                 <p class="small text-muted mb-3">Generate a tracked GHS, USD, NGN, or ZAR payment reference to collect funds and verify settlement on FinPay.</p>
                 <form method="post" class="row g-3">
                     <?php echo bc_csrf_field(); ?>
                     <div class="col-md-4"><label class="form-label small fw-bold">Currency</label><select name="pl_currency" class="form-select"><option value="GHS">GHS</option><option value="USD">USD</option><option value="NGN">NGN</option><option value="ZAR">ZAR</option></select></div>
                     <div class="col-md-4"><label class="form-label small fw-bold">Amount</label><input type="number" step="0.01" min="1" name="pl_amount" class="form-control" required></div>
                     <div class="col-md-4"><label class="form-label small fw-bold">Description</label><input type="text" name="pl_description" class="form-control" placeholder="Invoice / Order"></div>
-                    <div class="col-12"><button type="submit" name="create_klasha_payment_link" class="btn btn-primary rounded-pill px-4 fw-bold">Generate Klasha Reference</button></div>
+                    <div class="col-12"><button type="submit" name="create_klasha_payment_link" class="btn btn-primary rounded-pill px-4 fw-bold">Generate Collection Reference</button></div>
                 </form>
                 <?php if ($created_payment_ref !== ''): ?>
                     <div class="alert alert-success mt-3 mb-0 small">Reference: <strong><?php echo htmlspecialchars($created_payment_ref, ENT_QUOTES, 'UTF-8'); ?></strong></div>
@@ -665,14 +702,14 @@ bc_app_topbar(array("title" => "FINPAY (KLASHA)", "crumb" => "Wallet & Transfers
 
             <?php if ($active_tab === 'exchange_rates'): ?>
             <div class="fp-card">
-                <h6 class="fw-bold mb-1">Klasha Live Exchange Rates</h6>
+                <h6 class="fw-bold mb-1">Live Exchange Rates <span class="fp-new-badge ms-1">NEW</span></h6>
                 <p class="small text-muted mb-3">Fetch live read-only FX conversion quotes across NGN, GHS, USD, ZAR, and CNY.</p>
                 <form method="post" class="row g-3">
                     <?php echo bc_csrf_field(); ?>
                     <div class="col-md-4"><label class="form-label small fw-bold">From Currency</label><select name="fx_source" class="form-select"><option value="NGN">NGN</option><option value="GHS">GHS</option><option value="USD">USD</option><option value="ZAR">ZAR</option></select></div>
                     <div class="col-md-4"><label class="form-label small fw-bold">To Currency</label><select name="fx_destination" class="form-select"><option value="GHS">GHS</option><option value="USD">USD</option><option value="CNY">CNY</option><option value="NGN">NGN</option></select></div>
                     <div class="col-md-4"><label class="form-label small fw-bold">Amount</label><input type="number" step="0.01" min="1" name="fx_amount" class="form-control" value="100"></div>
-                    <div class="col-12"><button type="submit" name="check_klasha_fx" class="btn btn-primary rounded-pill px-4 fw-bold">Get Live Klasha Rate</button></div>
+                    <div class="col-12"><button type="submit" name="check_klasha_fx" class="btn btn-primary rounded-pill px-4 fw-bold">Get Live FX Rate</button></div>
                 </form>
                 <?php if (is_array($fx_preview) && !empty($fx_preview['ok'])): ?>
                     <div class="alert alert-success mt-3 mb-0 small">
@@ -684,7 +721,7 @@ bc_app_topbar(array("title" => "FINPAY (KLASHA)", "crumb" => "Wallet & Transfers
             </div>
             <?php endif; ?>
 
-            <!-- FinPay History & Settlements (Always visible at bottom so GHS/USD receipts are immediately clear) -->
+            <!-- FinPay History & Settlements -->
             <div class="fp-card">
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
                     <div>
@@ -712,7 +749,7 @@ bc_app_topbar(array("title" => "FINPAY (KLASHA)", "crumb" => "Wallet & Transfers
                             <?php if ($finpay_history): foreach ($finpay_history as $h):
                                 $c = strtoupper((string)($h['currency_code'] ?? 'NGN'));
                                 $dir = strtolower((string)($h['direction'] ?? 'credit'));
-                                $row_txt = strtolower(($h['reference'] ?? '') . ' ' . $c . ' ' . ($h['provider'] ?? '') . ' ' . $dir);
+                                $row_txt = strtolower(($h['reference'] ?? '') . ' ' . $c . ' ' . $dir);
                             ?>
                             <tr data-fp-row="1" data-fp-text="<?php echo htmlspecialchars($row_txt, ENT_QUOTES, 'UTF-8'); ?>">
                                 <td class="fw-bold font-monospace"><?php echo htmlspecialchars((string)$h['reference'], ENT_QUOTES, 'UTF-8'); ?></td>
@@ -720,7 +757,7 @@ bc_app_topbar(array("title" => "FINPAY (KLASHA)", "crumb" => "Wallet & Transfers
                                     <span class="badge <?php echo $dir === 'credit' ? 'bg-success bg-opacity-10 text-success' : 'bg-danger bg-opacity-10 text-danger'; ?>">
                                         <?php echo strtoupper($dir); ?>
                                     </span>
-                                    <span class="small text-muted ms-1"><?php echo htmlspecialchars((string)$h['provider'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <span class="small text-muted ms-1">FinPay Rail</span>
                                 </td>
                                 <td class="fw-bold"><?php echo htmlspecialchars($c, ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td class="fw-bold"><?php echo htmlspecialchars($c) . ' ' . number_format((float)$h['amount'], 2); ?></td>
@@ -743,10 +780,12 @@ bc_app_topbar(array("title" => "FINPAY (KLASHA)", "crumb" => "Wallet & Transfers
                         <tbody>
                             <?php foreach ($klasha_requests as $kr):
                                 $kp = json_decode($kr['payload'] ?? '{}', true) ?: [];
+                                $raw_svc = (string)($kp['service'] ?? 'global_transfer');
+                                $lbl_svc = $fp_service_labels[$raw_svc] ?? ucwords(str_replace('_', ' ', $raw_svc));
                             ?>
                             <tr>
                                 <td class="font-monospace fw-bold"><?php echo htmlspecialchars((string)$kr['reference'], ENT_QUOTES, 'UTF-8'); ?></td>
-                                <td><?php echo htmlspecialchars((string)($kp['service'] ?? 'klasha'), ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php echo htmlspecialchars($lbl_svc, ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td><?php echo htmlspecialchars((string)($kp['recipient_name'] ?? '—'), ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td><?php echo htmlspecialchars((string)($kp['currency'] ?? 'USD')) . ' ' . number_format((float)($kp['amount_usd'] ?? 0), 2); ?></td>
                                 <td><span class="badge bg-warning bg-opacity-10 text-dark"><?php echo htmlspecialchars((string)($kr['status'] ?? 'pending'), ENT_QUOTES, 'UTF-8'); ?></span></td>
