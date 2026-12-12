@@ -225,6 +225,11 @@
         android:label="Points History"
         tools:layout="@layout/fragment_points_history" />
 
+    <fragment android:id="@+id/nav_finpay"
+        android:name="com.mzeevtu.ui.services.FinPayFragment"
+        android:label="FinPay Multi-Currency"
+        tools:layout="@layout/fragment_finpay" />
+
     <fragment android:id="@+id/nav_intl_transfer"
         android:name="com.mzeevtu.ui.services.IntlTransferFragment"
         android:label="Send Money Abroad"

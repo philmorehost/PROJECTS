@@ -61,24 +61,33 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="12dp">
+                    android:padding="14dp">
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="KYC verification is required before submitting tuition payments."
-                        android:textColor="#8D6E00"
-                        android:textSize="13sp"
+                        android:text="KYC Verification Required"
+                        android:textColor="#6D4C00"
+                        android:textSize="14sp"
                         android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_kyc_detail"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Complete your identity verification before paying international tuition."
+                        android:textColor="#6D4C00"
+                        android:textSize="12sp" />
 
                     <Button
                         android:id="@+id/btn_go_kyc"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
                         android:layout_height="38dp"
                         android:layout_marginTop="8dp"
                         android:text="Complete KYC"
-                        android:textSize="12sp"
-                        android:tag="brand:bg=primary;button=fill" />
+                        android:textSize="12sp" />
                 </LinearLayout>
             </androidx.cardview.widget.CardView>
 
@@ -86,16 +95,30 @@
                 android:id="@+id/tv_provider_info"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                android:text="Settle tuition and school fees across 160+ institutions."
+                android:layout_marginBottom="8dp"
+                android:text="Loading tuition settlement wallets..."
                 android:textColor="@color/text_secondary"
-                android:textSize="13sp"
+                android:textSize="12sp"
                 android:tag="brand:text=on_surface" />
 
-            <TextView
-                android:layout_width="wrap_content"
+            <HorizontalScrollView
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Quick Institution Select"
+                android:layout_marginBottom="14dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/ll_balances"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="University / Institution"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold"
@@ -108,11 +131,12 @@
                 android:layout_marginBottom="10dp" />
 
             <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/til_university"
                 style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="10dp"
-                android:hint="Institution Name">
+                android:hint="Institution Name (e.g. University of Toronto)">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/et_university"
@@ -121,12 +145,44 @@
                     android:inputType="textCapWords" />
             </com.google.android.material.textfield.TextInputLayout>
 
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="Fee Category"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:tag="brand:text=on_surface" />
+
+            <Spinner
+                android:id="@+id/spinner_fee_type"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginBottom="10dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:text="Settlement Wallet"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:tag="brand:text=on_surface" />
+
+            <Spinner
+                android:id="@+id/spinner_settlement_currency"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginBottom="10dp" />
+
             <com.google.android.material.textfield.TextInputLayout
                 style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="10dp"
-                android:hint="Student Full Name (as on Admission Letter)">
+                android:hint="Student Full Name (as on admission letter)">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/et_student_name"
@@ -140,7 +196,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="10dp"
-                android:hint="Student ID / Matric No.">
+                android:hint="Student / Application ID">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/et_student_id"
@@ -154,7 +210,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="16dp"
-                android:hint="Tuition Amount (USD)">
+                android:hint="Tuition Amount (USD Equivalent)">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/et_amount_usd"
@@ -169,7 +225,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
                 android:backgroundTint="@color/primary"
-                android:text="Submit Tuition Request"
+                android:text="Submit Tuition Payment Request"
                 android:textSize="15sp"
                 android:textStyle="bold"
                 android:tag="brand:bg=primary;button=fill" />
@@ -179,7 +235,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
                 android:layout_marginBottom="8dp"
-                android:text="My Tuition Requests"
+                android:text="Recent Tuition Requests"
                 android:textColor="@color/text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold"
