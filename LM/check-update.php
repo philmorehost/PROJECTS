@@ -2,21 +2,23 @@
 // check-update.php
 // API endpoint for Over-The-Air (OTA) updates validation on central License Manager
 
-header('Content-Type: application/json');
+header('Content-Type: application/json; charset=utf-8');
 
-require_once('db.php');
+require_once __DIR__ . '/includes/security.php';
+require_once __DIR__ . '/includes/lm_config.php';
+require_once __DIR__ . '/db.php';
 
 // Helper to log actions
 function check_update_log($message) {
-    file_put_contents('api_check_update.log', date('[Y-m-d H:i:s] ') . $message . "\n", FILE_APPEND);
+    $logDir = __DIR__ . '/storage/logs';
+    if (!is_dir($logDir)) {
+        @mkdir($logDir, 0750, true);
+    }
+    file_put_contents($logDir . '/api_check_update.log', date('[Y-m-d H:i:s] ') . $message . "\n", FILE_APPEND);
 }
 
 // 1. IP Whitelisting Check (for unlicensed internal platform)
-$requester_ip = $_SERVER['REMOTE_ADDR'];
-if (isset($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-    $ips = explode(',', $_SERVER['HTTP_X_FORWARDED_FOR']);
-    $requester_ip = trim($ips[0]);
-}
+$requester_ip = function_exists('lm_client_ip') ? lm_client_ip() : (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
 
 $settings_file = 'settings.json';
 $settings = [];

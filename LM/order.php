@@ -54,6 +54,7 @@ $signedIn = lm_public_user() !== '';
                     <?php endif; ?>
 
                     <form id="requestForm" class="lm-form" method="POST" action="<?= lm_e(lm_public_url('request_license.php')) ?>">
+                        <?= lm_csrf_field() ?>
                         <div class="lm-field">
                             <label for="email">Email address</label>
                             <input class="lm-input" type="email" id="email" name="email" autocomplete="email"
