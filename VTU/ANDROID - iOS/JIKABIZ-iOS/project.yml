@@ -32,9 +32,9 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait"
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
-        # Kept in step with JIKABIZ-Android (versionName 1.0.16 / versionCode 17).
-        MARKETING_VERSION: "1.0.16"
-        CURRENT_PROJECT_VERSION: "17"
+        # Kept in step with JIKABIZ-Android (versionName 1.0.17 / versionCode 18).
+        MARKETING_VERSION: "1.0.17"
+        CURRENT_PROJECT_VERSION: "18"
         CODE_SIGN_STYLE: Automatic
         ENABLE_USER_SCRIPT_SANDBOXING: YES
         # AIChatView drives SFSpeechRecognizer + AVAudioEngine. iOS KILLS the app on the first
