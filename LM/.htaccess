@@ -1,4 +1,26 @@
+# Harden License Manager webroot against direct access to configs, logs, storage, and sensitive files
+Options -Indexes
 
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+<FilesMatch "(^error_log$|\.(json|log|sql|env|ini|bak|old|orig|swp|sh|phar|key|lock|md)$)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(storage|includes|migrations|tests|node_modules)(/|$) - [F,L]
+    RewriteRule ^(settings\.json|build\.json|app_secret\.key) - [F,L]
+</IfModule>
 
 # php -- BEGIN cPanel-generated handler, do not edit
 # Set the “ea-php74” package as the default “PHP” programming language.

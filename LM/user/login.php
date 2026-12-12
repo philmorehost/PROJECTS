@@ -60,32 +60,36 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $autoLink = ($method === 'GET' && isset($_GET['email'], $_GET['license_key']));
 
 if ($autoLink || $method === 'POST') {
-    $email = trim((string) ($autoLink ? $_GET['email'] : ($_POST['email'] ?? '')));
-    $key = trim((string) ($autoLink ? $_GET['license_key'] : ($_POST['license_key'] ?? '')));
-
-    if ($email === '' || $key === '') {
-        $error = 'Enter the email address on the licence and the key or request reference.';
+    if ($method === 'POST' && !lm_verify_csrf()) {
+        $error = 'Your session expired. Please reload and try again.';
     } else {
-        require_once __DIR__ . '/../db.php';
+        $email = trim((string) ($autoLink ? $_GET['email'] : ($_POST['email'] ?? '')));
+        $key = trim((string) ($autoLink ? $_GET['license_key'] : ($_POST['license_key'] ?? '')));
 
-        // Same bucket for both routes: an auto-login link is a login attempt.
-        $throttle = lm_rate_limit(lm_rate_limit_ip('user-login'), 12, 600, true);
-        if (!$throttle['allowed']) {
-            $error = 'Too many sign-in attempts. Wait a few minutes and try again.';
+        if ($email === '' || $key === '') {
+            $error = 'Enter the email address on the licence and the key or request reference.';
         } else {
-            try {
-                if (lm_user_login_attempt($pdo, $email, $key)) {
-                    lm_session_start(true);
-                    lm_safe_redirect('index.php');
-                }
+            require_once __DIR__ . '/../db.php';
 
-                if (!$autoLink) {
-                    $error = 'That email and key do not match a licence or a pending request.';
-                } else {
-                    $error = 'That link is no longer valid. Sign in with your key below.';
+            // Same bucket for both routes: an auto-login link is a login attempt.
+            $throttle = lm_rate_limit(lm_rate_limit_ip('user-login'), 12, 600, true);
+            if (!$throttle['allowed']) {
+                $error = 'Too many sign-in attempts. Wait a few minutes and try again.';
+            } else {
+                try {
+                    if (lm_user_login_attempt($pdo, $email, $key)) {
+                        lm_session_start(true);
+                        lm_safe_redirect('index.php');
+                    }
+
+                    if (!$autoLink) {
+                        $error = 'That email and key do not match a licence or a pending request.';
+                    } else {
+                        $error = 'That link is no longer valid. Sign in with your key below.';
+                    }
+                } catch (PDOException $e) {
+                    $error = 'The database is not answering right now. Please try again in a moment.';
                 }
-            } catch (PDOException $e) {
-                $error = 'The database is not answering right now. Please try again in a moment.';
             }
         }
     }
@@ -109,6 +113,7 @@ if ($autoLink || $method === 'POST') {
                     <?php endif; ?>
 
                     <form class="lm-form" method="POST" action="<?= lm_e(lm_public_url('user/login.php')) ?>">
+                        <?= lm_csrf_field() ?>
                         <div class="lm-field">
                             <label for="email">Email address</label>
                             <input class="lm-input" type="email" id="email" name="email" autocomplete="email"
