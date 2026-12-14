@@ -103,6 +103,10 @@ foreach($plans as $plan){
     $count++;
 }
 
+if ($service_type === 'dd-data' && (isset($data['smart_disc']) || isset($data['api_disc'])) && function_exists('bc_dd_save_fetch_discounts')) {
+    bc_dd_save_fetch_discounts($connection_server, (int)$vid, $network, $data['smart_disc'] ?? 0, $data['api_disc'] ?? 0);
+}
+
 $target_label = !empty($saved_boards) ? implode(', ', $saved_boards) : strtoupper($network);
 echo json_encode(["success" => true, "message" => "Successfully saved $count plan(s) for $target_label"]);
 ?>

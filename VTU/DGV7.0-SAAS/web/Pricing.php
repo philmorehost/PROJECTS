@@ -116,7 +116,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                     $product_names = array("mtn", "airtel", "9mobile", "glo");
                                     foreach($product_names as $pname) {
                                         $api_ids = [];
-                                        $types = ['shared', 'sme', 'cg', 'dd'];
+                                        $types = ['shared', 'sme', 'cg'];
                                         foreach($types as $t) {
                                             $res = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT api_id FROM sas_{$t}_data_status WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1"));
                                             if($res) $api_ids[] = $res['api_id'];
@@ -149,6 +149,63 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                         }
                                     }
                                     if(!$has_data) echo '<tr><td colspan="5" class="empty-state"><i class="bi bi-exclamation-circle"></i><br>Data pricing not yet configured. Please contact admin.</td></tr>';
+                                    ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- DIRECT DATA PLANS SECTION -->
+            <div class="accordion-item shadow-sm">
+                <h2 class="accordion-header">
+                    <button class="accordion-button collapsed" type="button" data-pricing-target="#directDataCollapse" onclick="return window.pkPricingToggle ? window.pkPricingToggle(this) : false;" aria-expanded="false" aria-controls="directDataCollapse" data-no-lock>
+                        <i class="bi bi-lightning-charge me-3 text-info"></i> Direct Data Bundle Prices
+                    </button>
+                </h2>
+                <div id="directDataCollapse" class="accordion-collapse collapse" data-bs-parent="#pricingAccordion">
+                    <div class="accordion-body p-0">
+                        <?php if (function_exists('bc_render_dd_discount_strip')) echo bc_render_dd_discount_strip($connection_server, (int)$vendor_id); ?>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Network</th><th>Plan</th><th>Personal</th><th>Business</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php
+                                    $has_dd_data = false;
+                                    $product_names = array("mtn", "airtel", "9mobile", "glo");
+                                    foreach($product_names as $pname) {
+                                        $dd_res = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT api_id FROM sas_dd_data_status WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1"));
+                                        if(!$dd_res) continue;
+                                        $dd_api_id = $dd_res['api_id'];
+
+                                        $prod_res = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1"));
+                                        if(!$prod_res) continue;
+                                        $pid = $prod_res['id'];
+
+                                        $q = mysqli_query($connection_server, "SELECT s.val_1, s.val_2 as p1, s.val_4, i.val_2 as p3
+                                            FROM sas_smart_parameter_values s
+                                            LEFT JOIN sas_api_parameter_values i ON s.vendor_id=i.vendor_id AND s.product_id=i.product_id AND s.val_1=i.val_1 AND s.api_id=i.api_id
+                                            WHERE s.vendor_id='$vendor_id' AND s.product_id='$pid' AND s.api_id='$dd_api_id' AND s.status=1
+                                            ORDER BY CAST(s.val_2 AS UNSIGNED) ASC");
+
+                                        while($q && ($row = mysqli_fetch_assoc($q))) {
+                                            $has_dd_data = true;
+                                            $name = !empty($row['val_4']) ? $row['val_4'] : $row['val_1'];
+                                            $p3 = ($row['p3'] !== null && $row['p3'] !== '') ? $row['p3'] : $row['p1'];
+                                            echo '<tr>
+                                                <td><small class="fw-bold">'.strtoupper($pname).'</small></td>
+                                                <td>'.htmlspecialchars((string)$name, ENT_QUOTES, 'UTF-8').'</td>
+                                                <td class="fw-bold">₦'.number_format((float)$row['p1']).'</td>
+                                                <td class="fw-bold">₦'.number_format((float)$p3).'</td>
+                                            </tr>';
+                                        }
+                                    }
+                                    if(!$has_dd_data) echo '<tr><td colspan="4" class="empty-state"><i class="bi bi-exclamation-circle"></i><br>Direct data pricing not yet configured. Please contact admin.</td></tr>';
                                     ?>
                                 </tbody>
                             </table>
