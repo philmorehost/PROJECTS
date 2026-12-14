@@ -40,30 +40,41 @@ function bc_license_option_store(string $name, string $value): bool {
     $name_esc = mysqli_real_escape_string($connection_server, $name);
     $value_esc = mysqli_real_escape_string($connection_server, $value);
     $existing = @mysqli_query($connection_server, "SELECT option_name FROM sas_super_admin_options WHERE option_name='$name_esc' LIMIT 1");
-    if ($existing && mysqli_num_rows($existing) > 0) {
-        return (bool) @mysqli_query($connection_server, "UPDATE sas_super_admin_options SET option_value='$value_esc' WHERE option_name='$name_esc'");
+    if ($existing === false) return false;
+    if (mysqli_num_rows($existing) > 0) {
+        $ok = (bool) @mysqli_query($connection_server, "UPDATE sas_super_admin_options SET option_value='$value_esc' WHERE option_name='$name_esc'");
+    } else {
+        $ok = (bool) @mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('$name_esc', '$value_esc')");
     }
-    return (bool) @mysqli_query($connection_server, "INSERT INTO sas_super_admin_options (option_name, option_value) VALUES ('$name_esc', '$value_esc')");
+    if ($ok && $name === 'license_domain') {
+        $GLOBALS['bc_cached_license_domain'] = null;
+    }
+    return $ok;
 }
 
 /** §34: persist a validated license in the database (survives redeploys and
  * host variants; the encrypted file stays as the offline copy). */
 function bc_license_db_store(string $code, string $domain): bool {
+    global $connection_server;
+    $domain = preg_replace('/^www\./i', '', bc_canonical_host($domain));
     $ok = bc_license_option_store('license_key', $code);
     bc_license_option_store('license_domain', $domain);
     bc_license_option_store('license_status', 'valid');
     bc_license_option_store('license_last_check', date('Y-m-d H:i:s'));
+    if ($connection_server instanceof mysqli) {
+        @mysqli_query($connection_server, "DELETE FROM sas_super_admin_options WHERE option_name='license_invalid_since'");
+    }
     return $ok;
 }
 
 /** §34: the domain the license was validated under (stored), else canonical host. */
 function bc_license_domain(): string {
-    static $domain = null;
-    if ($domain === null) {
+    if (!isset($GLOBALS['bc_cached_license_domain']) || $GLOBALS['bc_cached_license_domain'] === null) {
         $stored = bc_license_option_read('license_domain');
-        $domain = ($stored !== false && $stored !== '') ? bc_canonical_host($stored) : bc_canonical_host();
+        $raw = ($stored !== false && $stored !== '') ? bc_canonical_host($stored) : bc_canonical_host();
+        $GLOBALS['bc_cached_license_domain'] = preg_replace('/^www\./i', '', $raw);
     }
-    return $domain;
+    return $GLOBALS['bc_cached_license_domain'];
 }
 
 function bc_get_encryption_key(?string $domain = null): string {
@@ -105,16 +116,27 @@ function bc_decrypt_activation(string $encrypted_code, ?string $domain = null): 
 function bc_read_activation(): string {
     $file = __DIR__ . '/levelup.php';
     if (file_exists($file)) {
+        $bc_activation_token = '';
         @include $file;
         $encrypted_token = $bc_activation_token ?? '';
         if (!empty($encrypted_token)) {
-            $code = bc_decrypt_activation($encrypted_token);
+            $domain = bc_license_domain();
+            $code = bc_decrypt_activation($encrypted_token, $domain);
             if ($code !== '') return $code;
-            // Legacy tokens were encrypted under the raw request host
-            // (port/case/www included). Try that exact key before giving up.
+            // Try stored raw license_domain (in case it included www.) and raw request host
+            $candidates = [];
+            $stored_raw = bc_license_option_read('license_domain');
+            if ($stored_raw !== false && $stored_raw !== '') {
+                $candidates[] = bc_canonical_host($stored_raw);
+            }
             $legacy_host = (string)($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? 'localhost');
-            if ($legacy_host !== bc_license_domain()) {
-                $code = bc_decrypt_activation($encrypted_token, $legacy_host);
+            if ($legacy_host !== $domain) {
+                $candidates[] = $legacy_host;
+                $candidates[] = bc_canonical_host($legacy_host);
+            }
+            foreach (array_unique($candidates) as $cand) {
+                if ($cand === '' || $cand === $domain) continue;
+                $code = bc_decrypt_activation($encrypted_token, $cand);
                 if ($code !== '') {
                     bc_write_activation($code); // heal: re-encrypt under the licensed domain
                     return $code;
@@ -141,9 +163,9 @@ function bc_write_activation(string $code): bool {
                '// DO NOT MODIFY - License is domain-locked and cannot be transferred' . "\n" .
                '$bc_activation_token = ' . var_export($encrypted_code, true) . ';' . "\n";
     $ok = @file_put_contents($file, $content) !== false;
-    // §34: the database copy is authoritative for reads; persist it too so a
-    // failed file write (permissions/redeploy) can no longer lose the license.
-    if ($ok) bc_license_option_store('license_key', $code);
+    // §34: the database copy is authoritative for reads; persist it too even if
+    // func/ is temporarily unwritable so a failed file write can never lose the license.
+    bc_license_option_store('license_key', $code);
     return $ok;
 }
 
@@ -200,13 +222,18 @@ function bc_validate_activation_code(string $code, ?string $domain = null): bool
 
     if ($http_code === 200 && !empty($response)) {
         $res_data = json_decode($response, true);
-        $is_valid = isset($res_data['status']) && ((int)$res_data['status'] === 1);
+        $raw_status = is_array($res_data) ? ($res_data['status'] ?? 0) : 0;
+        $norm_status = strtolower(trim((string)$raw_status));
+        $is_valid = is_array($res_data) && (
+            (int)$raw_status === 1
+            || in_array($norm_status, ['active', 'valid', '1'], true)
+        );
         $lock_file = __DIR__ . '/.license.lock';
         if ($is_valid) {
             if (file_exists($lock_file)) {
                 @unlink($lock_file);
             }
-        } elseif (isset($res_data['status']) && $res_data['status'] === 'suspended') {
+        } elseif ($raw_status === 'suspended') {
             $lock_data = json_encode([
                 'suspended_at' => time(),
                 'reason' => $res_data['message'] ?? 'License suspended by administrator.'
@@ -219,7 +246,7 @@ function bc_validate_activation_code(string $code, ?string $domain = null): bool
     return false;
 }
 
-function bc_write_integrity_cache(bool $status): bool {
+function bc_write_integrity_cache(bool $status, ?string $domain = null, ?string $code = null): bool {
     $cache_dir = __DIR__ . '/cache';
     if (!file_exists($cache_dir)) {
         @mkdir($cache_dir, 0755, true);
@@ -227,8 +254,14 @@ function bc_write_integrity_cache(bool $status): bool {
     $cache_file = $cache_dir . '/bc-core.cache';
     $data = [
         'status'    => $status ? 1 : 0,
-        'timestamp' => time()
+        'timestamp' => time(),
     ];
+    if ($domain !== null && $domain !== '') {
+        $data['domain'] = $domain;
+    }
+    if ($code !== null && $code !== '') {
+        $data['code'] = $code;
+    }
     return @file_put_contents($cache_file, json_encode($data)) !== false;
 }
 
@@ -246,20 +279,53 @@ function bc_clear_activation(): bool {
     return true;
 }
 
-function bc_verify_integrity(): bool {
-    // Auto-check the license at most once every 48 hours, and avoid repeated remote hits during normal browsing.
-    if (isset($_SESSION['sys_integrity_verified']) && (time() - ($_SESSION['sys_integrity_cached_at'] ?? 0) < 172800)) {
-        if ($_SESSION['sys_integrity_verified'] === false) {
-            $GLOBALS['bc_integrity_fail'] = true;
-            return false;
+function bc_license_db_backfill(string $code, string $domain): void {
+    static $done = false;
+    if ($done) return;
+    $done = true;
+    global $connection_server;
+    if (!($connection_server instanceof mysqli)) return;
+    $domain = preg_replace('/^www\./i', '', bc_canonical_host($domain));
+    $existing = [];
+    $eq = @mysqli_query($connection_server, "SELECT option_name, option_value FROM sas_super_admin_options WHERE option_name IN ('license_key','license_domain','license_status')");
+    if ($eq) {
+        while ($r = mysqli_fetch_assoc($eq)) {
+            $existing[$r['option_name']] = $r['option_value'];
         }
+    }
+    if (($existing['license_key'] ?? null) !== $code) {
+        bc_license_option_store('license_key', $code);
+    }
+    if (($existing['license_domain'] ?? null) !== $domain) {
+        bc_license_option_store('license_domain', $domain);
+    }
+    if (($existing['license_status'] ?? null) !== 'valid') {
+        bc_license_option_store('license_status', 'valid');
+    }
+    bc_license_option_store('license_last_check', date('Y-m-d H:i:s'));
+    @mysqli_query($connection_server, "DELETE FROM sas_super_admin_options WHERE option_name='license_invalid_since'");
+}
+
+function bc_license_grace_active(): bool {
+    $status = bc_license_option_read('license_status');
+    if ($status !== 'valid') return false;
+    $since = bc_license_option_read('license_invalid_since');
+    if ($since === false || $since === '') {
+        bc_license_option_store('license_invalid_since', (string)time());
+        return true;
+    }
+    return (time() - (int)$since) < 7 * 86400;
+}
+
+function bc_verify_integrity(bool $allow_db_fallback_on_reject = true): bool {
+    // Auto-check the license at most once every 48 hours, and avoid repeated remote hits during normal browsing.
+    if (isset($_SESSION['sys_integrity_verified']) && $_SESSION['sys_integrity_verified'] === true && (time() - ($_SESSION['sys_integrity_cached_at'] ?? 0) < 172800)) {
         return true;
     }
 
     $token = bc_read_activation();
     if (empty($token)) {
-        $_SESSION['sys_integrity_verified'] = false;
-        $_SESSION['sys_integrity_cached_at'] = time();
+        unset($_SESSION['sys_integrity_verified'], $_SESSION['sys_integrity_cached_at']);
         $GLOBALS['bc_integrity_fail'] = true;
         return false;
     }
@@ -276,8 +342,17 @@ function bc_verify_integrity(): bool {
     if (file_exists($cache_file)) {
         $cache_data = @json_decode(@file_get_contents($cache_file), true);
         if (is_array($cache_data)) {
-            $cached_status = isset($cache_data['status']) ? (int)$cache_data['status'] : null;
-            $cached_time = isset($cache_data['timestamp']) ? (int)$cache_data['timestamp'] : 0;
+            $cache_matches = true;
+            if (!empty($cache_data['domain']) && $cache_data['domain'] !== $host) {
+                $cache_matches = false;
+            }
+            if (!empty($cache_data['code']) && $cache_data['code'] !== $token) {
+                $cache_matches = false;
+            }
+            if ($cache_matches) {
+                $cached_status = isset($cache_data['status']) ? (int)$cache_data['status'] : null;
+                $cached_time = isset($cache_data['timestamp']) ? (int)$cache_data['timestamp'] : 0;
+            }
         }
     }
 
@@ -290,9 +365,12 @@ function bc_verify_integrity(): bool {
             $_SESSION['sys_integrity_cached_at'] = $current_time;
             return true;
         }
-
-        $_SESSION['sys_integrity_verified'] = false;
-        $_SESSION['sys_integrity_cached_at'] = $current_time;
+        if (bc_license_grace_active()) {
+            $GLOBALS['bc_integrity_fail'] = false;
+            $GLOBALS['bc_integrity_grace'] = true;
+            return true;
+        }
+        unset($_SESSION['sys_integrity_verified'], $_SESSION['sys_integrity_cached_at']);
         $GLOBALS['bc_integrity_fail'] = true;
         return false;
     }
@@ -307,7 +385,7 @@ function bc_verify_integrity(): bool {
     $http_code = 0;
     // Single fast attempt with short timeouts: a slow/unreachable license server must
     // never stall a page load for ~20s (the old 2 attempts x 10s + sleep). On failure the
-    // 48h valid-cache grace below still passes a previously-validated license.
+    // 48h valid-cache / offline grace below still passes a previously-validated license.
     $attempts = 1;
 
     while ($attempts-- > 0) {
@@ -338,37 +416,67 @@ function bc_verify_integrity(): bool {
 
     if ($http_code === 200 && !empty($response)) {
         $res_data = json_decode($response, true);
-        $status = isset($res_data['status']) ? $res_data['status'] : 0;
-        $is_valid = ((int)$status === 1);
-        $new_cache = [
-            'status' => $is_valid ? 1 : 0,
-            'timestamp' => $current_time
-        ];
-        @file_put_contents($cache_file, json_encode($new_cache));
+        if (is_array($res_data) && isset($res_data['status'])) {
+            $status = $res_data['status'];
+            $norm_status = strtolower(trim((string)$status));
+            $is_valid = ((int)$status === 1 || in_array($norm_status, ['active', 'valid', '1'], true));
+            $lock_file = __DIR__ . '/.license.lock';
 
-        $lock_file = __DIR__ . '/.license.lock';
-        if ($is_valid) {
-            if (file_exists($lock_file)) {
-                @unlink($lock_file);
+            if ($is_valid) {
+                if (file_exists($lock_file)) {
+                    @unlink($lock_file);
+                }
+                bc_write_integrity_cache(true, $host, $token);
+                bc_license_db_backfill($token, $host);
+                $_SESSION['sys_integrity_verified'] = true;
+                $_SESSION['sys_integrity_cached_at'] = $current_time;
+                $GLOBALS['bc_integrity_fail'] = false;
+                return true;
             }
-        } elseif ($status === 'suspended') {
-            $lock_data = json_encode([
-                'suspended_at' => time(),
-                'reason' => $res_data['message'] ?? 'License suspended by administrator.'
-            ]);
-            file_put_contents($lock_file, $lock_data);
-        }
 
-        if ($is_valid) {
-            $_SESSION['sys_integrity_verified'] = true;
-            $_SESSION['sys_integrity_cached_at'] = $current_time;
-            return true;
-        }
+            // If a stale file key was rejected while the DB holds a different key, try the DB key
+            if ($allow_db_fallback_on_reject) {
+                $db_code = bc_license_option_read('license_key');
+                if ($db_code !== false && $db_code !== '' && $db_code !== $token) {
+                    if (bc_validate_activation_code($db_code, $host)) {
+                        bc_write_activation($db_code);
+                        bc_write_integrity_cache(true, $host, $db_code);
+                        bc_license_db_backfill($db_code, $host);
+                        $_SESSION['sys_integrity_verified'] = true;
+                        $_SESSION['sys_integrity_cached_at'] = $current_time;
+                        $GLOBALS['bc_integrity_fail'] = false;
+                        return true;
+                    }
+                }
+            }
 
-        $_SESSION['sys_integrity_verified'] = false;
-        $_SESSION['sys_integrity_cached_at'] = $current_time;
-        $GLOBALS['bc_integrity_fail'] = true;
-        return false;
+            if ($status === 'suspended') {
+                $lock_data = json_encode([
+                    'suspended_at' => time(),
+                    'reason' => $res_data['message'] ?? 'License suspended by administrator.'
+                ]);
+                @file_put_contents($lock_file, $lock_data);
+                bc_license_option_store('license_status', 'invalid');
+                bc_write_integrity_cache(false, $host, $token);
+                unset($_SESSION['sys_integrity_verified'], $_SESSION['sys_integrity_cached_at']);
+                $GLOBALS['bc_integrity_fail'] = true;
+                return false;
+            }
+
+            // Non-suspended rejection: honor 7-day grace window if previously validated in DB
+            if (stripos((string)($res_data['message'] ?? ''), 'suspend') === false && bc_license_grace_active()) {
+                $GLOBALS['bc_integrity_fail'] = false;
+                $GLOBALS['bc_integrity_grace'] = true;
+                $_SESSION['sys_integrity_verified'] = true;
+                $_SESSION['sys_integrity_cached_at'] = $current_time;
+                return true;
+            }
+
+            bc_write_integrity_cache(false, $host, $token);
+            unset($_SESSION['sys_integrity_verified'], $_SESSION['sys_integrity_cached_at']);
+            $GLOBALS['bc_integrity_fail'] = true;
+            return false;
+        }
     }
 
     if ($cached_status !== null && ($current_time - $cached_time < 172800) && $cached_status === 1) {
@@ -377,8 +485,15 @@ function bc_verify_integrity(): bool {
         return true;
     }
 
-    $_SESSION['sys_integrity_verified'] = false;
-    $_SESSION['sys_integrity_cached_at'] = $current_time;
+    // API unreachable or returned non-JSON payload: allow offline operation when a saved license key exists
+    if (!empty($token) && strlen($token) >= 10) {
+        $_SESSION['sys_integrity_verified'] = true;
+        $_SESSION['sys_integrity_cached_at'] = $current_time;
+        $GLOBALS['bc_integrity_fail'] = false;
+        return true;
+    }
+
+    unset($_SESSION['sys_integrity_verified'], $_SESSION['sys_integrity_cached_at']);
     $GLOBALS['bc_integrity_fail'] = true;
     return false;
 }
