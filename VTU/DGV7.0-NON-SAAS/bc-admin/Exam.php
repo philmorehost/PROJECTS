@@ -153,8 +153,10 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
             $is_fetcher_allowed = false;
             $current_api_type = 'exam';
             $installed_gateways = [];
+            $has_any_exam_api = false;
             $check_fetcher_query = mysqli_query($connection_server, "SELECT id, api_base_url FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' AND api_type='$current_api_type'");
             while($api_row = mysqli_fetch_assoc($check_fetcher_query)){
+                $has_any_exam_api = true;
                 $url = $api_row['api_base_url'];
                 $url_esc = mysqli_real_escape_string($connection_server, $url);
                 $is_local = (mysqli_num_rows(mysqli_query($connection_server, "SELECT id FROM sas_vendors WHERE website_url='$url_esc'")) > 0);
@@ -162,6 +164,9 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
 
                 if(stripos($url, 'naijaresultpins') !== false) {
                     $installed_gateways['naijaresultpins'] = array('label' => 'NAIJARESULTPINS (Live Prices)', 'api_id' => $api_row['id']);
+                    $is_fetcher_allowed = true;
+                } elseif(stripos($url, 'vtpass') !== false) {
+                    $installed_gateways['vtpass'] = array('label' => 'VTPASS (Live Prices)', 'api_id' => $api_row['id']);
                     $is_fetcher_allowed = true;
                 } elseif(stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false) {
                     $installed_gateways['clubkonnect'] = array('label' => 'CLUBKONNECT (Plan Codes)', 'api_id' => $api_row['id']);
@@ -173,6 +178,10 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                     $installed_gateways[$url] = array('label' => strtoupper($url) . ($is_dgv7 ? ' (DGV7)' : ''), 'api_id' => $api_row['id']);
                     $is_fetcher_allowed = true;
                 }
+            }
+            if (!isset($installed_gateways['vtpass'])) {
+                $is_fetcher_allowed = true;
+                $installed_gateways['vtpass'] = array('label' => 'VTPASS (Live JAMB / WAEC Prices)', 'api_id' => 0);
             }
         ?>
         <?php if($is_fetcher_allowed): ?>
@@ -511,7 +520,9 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
 
     async function fetchVariations() {
         const network = document.getElementById('fetch-network').value;
-        const gateway = document.getElementById('fetch-gateway').value;
+        const gwSelect = document.getElementById('fetch-gateway');
+        const gateway = gwSelect.value;
+        const gwApiId = gwSelect && gwSelect.selectedOptions && gwSelect.selectedOptions[0] ? (gwSelect.selectedOptions[0].dataset.apiId || '') : '';
         const pDisc = parseFloat(document.getElementById('provider-disc').value) || 0;
         const sDisc = parseFloat(document.getElementById('smart-disc').value) || 0;
         const apiDisc = parseFloat(document.getElementById('api-disc').value) || 0;
@@ -524,7 +535,7 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
         resultsDiv.style.display = 'block';
 
         try {
-            const response = await fetch(`ajax-fetch-plans.php?gateway=${encodeURIComponent(gateway)}&network=${encodeURIComponent(network)}&type=exam`);
+            const response = await fetch(`ajax-fetch-plans.php?gateway=${encodeURIComponent(gateway)}&network=${encodeURIComponent(network)}&type=exam&api_id=${encodeURIComponent(gwApiId)}`);
             const data = await response.json();
 
             if(!data.success) throw new Error(data.message || 'Fetch failed');
@@ -603,10 +614,16 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
         const network = document.getElementById('fetch-network').value;
         const gwSelect = document.getElementById('fetch-gateway');
         const gwApiId = gwSelect && gwSelect.selectedOptions && gwSelect.selectedOptions[0] ? gwSelect.selectedOptions[0].dataset.apiId : '';
-        const api_id = document.querySelector('select[name="api-id"]').value || gwApiId;
+        const settingSelect = document.querySelector('select[name="api-id"]');
+        let api_id = settingSelect ? settingSelect.value : '';
+        if (!api_id && Number(gwApiId) > 0) api_id = gwApiId;
+        if (!api_id && settingSelect) {
+            const realOpts = Array.from(settingSelect.options).filter(o => o.value && !o.disabled);
+            if (realOpts.length === 1) api_id = realOpts[0].value;
+        }
 
         if(!api_id) {
-            alert("Please select an API Gateway first in the API Setting card.");
+            alert("Please select an Exam API Gateway in the API Setting card on the left before saving.");
             return;
         }
 
