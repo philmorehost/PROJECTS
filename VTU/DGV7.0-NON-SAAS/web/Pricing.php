@@ -507,6 +507,14 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                     <td class="fw-bold text-success">₦' . number_format((float)$gq['business_ngn'], 2) . ' <small class="text-success d-block fw-normal">' . htmlspecialchars(bc_intl_airtime_format_discount_label((float)$gq['business_discount_pct'], 'Business'), ENT_QUOTES, 'UTF-8') . '</small></td>
                 </tr>';
             }
+            $global_airtime_html .= '<tr>
+                <td class="fw-bold"><i class="bi bi-braces text-primary me-2"></i>Global Airtime API</td>
+                <td><span class="badge bg-dark">API</span></td>
+                <td class="small fw-semibold text-muted">Countries, Operators, Rates &amp; Purchase</td>
+                <td><code>POST /web/api/global-airtime.php</code></td>
+                <td class="text-muted small">Web / App</td>
+                <td class="fw-bold text-success">Business Tier Active</td>
+            </tr>';
         }
 
         // Empty state check

@@ -425,6 +425,11 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                         <td class="text-primary fw-bold">₦<?php echo number_format((float)$ga_sample_25k['personal_ngn'], 2); ?></td>
                                         <td class="text-indigo fw-bold">₦<?php echo number_format((float)$ga_sample_25k['business_ngn'], 2); ?></td>
                                     </tr>
+                                    <tr>
+                                        <td class="fw-bold">Developer &amp; Mobile API</td>
+                                        <td><small class="text-muted">Automated country, operator, rate &amp; top-up endpoints</small></td>
+                                        <td colspan="2"><code class="small">POST /web/api/global-airtime.php</code> <span class="badge bg-light text-dark border ms-1">Business Tier Discount</span></td>
+                                    </tr>
                                 </tbody>
                             </table>
                         </div>

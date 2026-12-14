@@ -39,6 +39,7 @@ if ($get_vendor) {
     $services['registration'] = (!function_exists('bc_registration_enabled') || bc_registration_enabled($vendor_id)) ? 1 : 0;
     $services['password_reset'] = (!function_exists('isServiceEnabled') || isServiceEnabled('password_reset', $vendor_id)) ? 1 : 0;
     // New Services
+    $services['intl_airtime'] = isServiceEnabled('intl_airtime', $vendor_id) ? 1 : 0;
     $services['gift_card'] = isServiceEnabled('gift_card', $vendor_id) ? 1 : 0;
     $services['virtual_card'] = isServiceEnabled('virtual_card', $vendor_id) ? 1 : 0;
     $services['crypto_hub'] = isServiceEnabled('crypto_hub', $vendor_id) ? 1 : 0;

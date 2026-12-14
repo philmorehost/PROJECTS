@@ -19,7 +19,7 @@ object MobileServiceNavigator {
             "sms" -> R.id.nav_sms; "print" -> R.id.nav_print_hub; "nin" -> R.id.nav_nin_card; "bvn" -> R.id.nav_bvn_verify
             "crypto" -> R.id.nav_crypto; "cards" -> R.id.nav_vcard; "giftcards" -> R.id.nav_giftcard
             "finpay" -> R.id.nav_finpay; "international" -> R.id.nav_intl_transfer; "tuition" -> R.id.nav_tuition
-            "esim" -> R.id.nav_esim; "pos" -> R.id.nav_pos_request
+            "esim" -> R.id.nav_esim; "intl_airtime" -> R.id.nav_global_airtime; "pos" -> R.id.nav_pos_request
             "kyc" -> R.id.nav_kyc; "pin" -> R.id.nav_set_pin; "history" -> R.id.nav_transactions
             "fund" -> R.id.nav_fund_wallet; "accounts" -> R.id.nav_fund_wallet; "local" -> R.id.nav_withdraw; "share" -> R.id.nav_share_fund
             "coins" -> R.id.nav_coins; "points" -> R.id.nav_points_history; "referral" -> R.id.nav_referral
