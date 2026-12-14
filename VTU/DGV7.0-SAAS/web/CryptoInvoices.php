@@ -30,7 +30,7 @@ bc_app_head("Invoice History | " . ($get_all_site_details["site_title"]));
 <?php bc_app_sidebar(); ?>
 <?php bc_app_topbar(array("title" => "INVOICE HISTORY", "crumb" => "Home / Crypto / Invoices")); ?>
 
-    <section class="section p-4">
+    <section class="section p-0 p-md-4">
         <!-- Temporary Debug Info (Request by user) -->
         <!-- SQL Debug: <?php echo htmlspecialchars($sql); ?> -->
         <div class="alert alert-secondary border-0 rounded-4 mb-3 small py-2 px-3">

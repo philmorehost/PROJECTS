@@ -252,10 +252,11 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
     pointer-events: none;
 }
 .pk-app__wrap .ch-hero__bal {
-    font-size: clamp(1.65rem, 4vw, 2.25rem);
+    font-size: clamp(1.55rem, 4vw, 2.25rem);
     font-weight: 800;
     letter-spacing: -.02em;
     line-height: 1.15;
+    overflow-wrap: anywhere;
 }
 .pk-app__wrap .ch-hero__pill {
     display: inline-flex;
@@ -288,7 +289,7 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
 }
 .pk-app__wrap .ch-wallet-strip {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(155px, 100%), 1fr));
     gap: 12px;
 }
 .pk-app__wrap .cw-card {
@@ -500,7 +501,10 @@ bc_app_head("CryptoHub | " . ($get_all_site_details["site_title"]));
 }
 @media (max-width: 575.98px) {
     .pk-app__wrap .ch-hero { padding: 1.2rem; border-radius: 18px; }
+    .pk-app__wrap .ch-tabs { flex: 1 0 100%; width: 100%; }
     .pk-app__wrap .ch-tab { font-size: .8rem; padding: 9px 4px; }
+    .pk-app__wrap .ch-guide-toggle { width: 100%; justify-content: center; }
+    .pk-app__wrap .ch-addr-box { padding: .95rem; }
 }
 </style>
 <?php bc_app_sidebar(); ?>

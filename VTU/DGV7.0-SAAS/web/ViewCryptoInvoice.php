@@ -98,7 +98,7 @@ bc_app_head("Crypto Invoice | " . ($get_all_site_details["site_title"]));
 <?php bc_app_sidebar(); ?>
 <?php bc_app_topbar(array("title" => "CRYPTO INVOICE", "crumb" => "Home / Crypto / Invoice")); ?>
 
-    <section class="section p-4">
+    <section class="section p-0 p-md-4">
         <div class="row justify-content-center">
             <div class="col-lg-6">
                 <div class="card invoice-card shadow-sm">
@@ -107,20 +107,20 @@ bc_app_head("Crypto Invoice | " . ($get_all_site_details["site_title"]));
                             <i class="bi <?php echo $st[2]; ?> me-1"></i> <?php echo $st[0]; ?>
                         </span>
                     </div>
-                    <div class="card-body p-5 text-center">
+                    <div class="card-body p-3 p-md-5 text-center">
                         <?php if($tx['status'] == 2): ?>
                         <div id="expiry-timer" class="badge bg-dark rounded-pill p-2 px-3 mb-4">
                             Expiring in: <span id="timer-val">30:00</span>
                         </div>
                         <?php endif; ?>
 
-                        <div class="mb-4 p-4 border-0 rounded-4 shadow-sm" style="background: linear-gradient(145deg, #fffcf0, #fff); border: 1px solid #ffeeba !important;">
+                        <div class="mb-4 p-3 p-md-4 border-0 rounded-4 shadow-sm" style="background: linear-gradient(145deg, #fffcf0, #fff); border: 1px solid #ffeeba !important;">
                             <p class="text-danger small mb-2 text-uppercase fw-bold"><i class="bi bi-exclamation-triangle-fill me-1"></i> IMPORTANT: SEND EXACT AMOUNT</p>
-                            <div class="amount-val text-primary d-flex align-items-center justify-content-center" style="font-size: 2.5rem; border-bottom: 2px dashed #ffeeba; padding-bottom: 15px; margin-bottom: 15px; letter-spacing: -1px;">
-                                <img src="../asset/crypto/<?php echo strtolower(str_replace('_', '-', $tx['currency_code'])); ?>.png" style="width:48px; height:48px; vertical-align:middle; margin-right:15px;">
+                            <div class="amount-val text-primary d-flex flex-wrap align-items-center justify-content-center gap-2" style="font-size: clamp(1.4rem, 6vw, 2.35rem); border-bottom: 2px dashed #ffeeba; padding-bottom: 15px; margin-bottom: 15px; letter-spacing: -0.5px; overflow-wrap: anywhere;">
+                                <img src="../asset/crypto/<?php echo strtolower(str_replace('_', '-', $tx['currency_code'])); ?>.png" style="width:40px; height:40px; vertical-align:middle;">
                                 <span id="exactAmount"><?php echo $live_amount; ?></span>
-                                <span class="ms-2 opacity-50" style="font-size: 1.25rem;"><?php echo $tx['currency_code']; ?></span>
-                                <i class="bi bi-clipboard-plus ms-3 fs-3 text-muted" onclick="copyValText('exactAmount')" style="cursor: pointer;" title="Copy Amount"></i>
+                                <span class="opacity-50" style="font-size: clamp(.95rem, 3.5vw, 1.25rem);"><?php echo $tx['currency_code']; ?></span>
+                                <i class="bi bi-clipboard-plus fs-4 text-muted" onclick="copyValText('exactAmount')" style="cursor: pointer;" title="Copy Amount"></i>
                             </div>
                             <?php if($cur_info): ?>
                                 <p class="small text-muted mt-1 fw-bold"><i class="bi bi-hdd-network me-1"></i> Network: <?php echo $cur_info['name']; ?> (<?php echo $tx['currency_code']; ?>)</p>
@@ -167,12 +167,12 @@ bc_app_head("Crypto Invoice | " . ($get_all_site_details["site_title"]));
                         </div>
                         <?php endif; ?>
 
-                        <div class="d-flex justify-content-between text-start border-top pt-4">
-                            <div>
+                        <div class="d-flex justify-content-between flex-wrap gap-2 text-start border-top pt-4">
+                            <div style="min-width:0;overflow-wrap:anywhere;">
                                 <p class="text-muted small mb-0">Reference</p>
                                 <p class="fw-bold mb-0"><?php echo $tx['reference']; ?></p>
                             </div>
-                            <div class="text-end">
+                            <div class="text-md-end">
                                 <p class="text-muted small mb-0">Created At</p>
                                 <p class="fw-bold mb-0">
                                     <?php
@@ -183,18 +183,18 @@ bc_app_head("Crypto Invoice | " . ($get_all_site_details["site_title"]));
                             </div>
                         </div>
 
-                        <div class="mt-4">
+                        <div class="mt-4 d-flex flex-wrap justify-content-center gap-2">
                             <?php if($tx['status'] == 2): ?>
                                 <?php if($isBpInvoice && $bpInvoiceId !== ''): ?>
-                                    <button id="btnBpOpen" type="button" class="btn btn-primary rounded-pill px-4 me-2" onclick="openBpCheckoutModal()">
+                                    <button id="btnBpOpen" type="button" class="btn btn-primary rounded-pill px-4" onclick="openBpCheckoutModal()">
                                         <i class="bi bi-lightning-charge-fill me-1"></i> Open BlockPayne Checkout
                                     </button>
                                 <?php endif; ?>
-                                <button id="btnSync" class="btn btn-info rounded-pill px-4 me-2" onclick="syncStatus()">
+                                <button id="btnSync" class="btn btn-info rounded-pill px-4" onclick="syncStatus()">
                                     <i class="bi bi-arrow-repeat me-1"></i> Update Status
                                 </button>
                             <?php elseif($tx['status'] == 3 && !$isBpInvoice): ?>
-                                <button class="btn btn-warning rounded-pill px-4 me-2" onclick="regenerateInvoice()">
+                                <button class="btn btn-warning rounded-pill px-4" onclick="regenerateInvoice()">
                                     <i class="bi bi-arrow-clockwise me-1"></i> Restart Timer & Invoice
                                 </button>
                             <?php endif; ?>

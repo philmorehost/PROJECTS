@@ -347,9 +347,15 @@ bc_app_topbar(array("title" => "FINPAY MULTI-CURRENCY", "crumb" => "Wallet & Tra
 ?>
 <style>
     .fp-shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 20px; align-items: start; }
+    .fp-shell > * { min-width: 0; }
     .fp-nav {
         background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 14px;
         box-shadow: 0 4px 16px rgba(15, 23, 42, .04); position: sticky; top: 82px;
+    }
+    .fp-mobile-bar {
+        display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+        background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 10px 14px;
+        margin-bottom: 12px; box-shadow: 0 4px 12px rgba(15, 23, 42, .04);
     }
     .fp-nav-sec { font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; color: #94a3b8; padding: 10px 10px 6px; }
     .fp-nav-btn {
@@ -381,34 +387,63 @@ bc_app_topbar(array("title" => "FINPAY MULTI-CURRENCY", "crumb" => "Wallet & Tra
     .fp-pill-btn:hover { border-color: var(--brand, #0f766e); color: var(--brand, #0f766e); }
     .fp-pill-btn.is-active { background: var(--brand, #0f766e); border-color: var(--brand, #0f766e); color: #fff; }
     .kl-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+    .kl-header > div { min-width: 0; }
     .kl-title { font-size: 1.15rem; font-weight: 800; color: #0f172a; margin: 0; }
     .kl-sub { font-size: .84rem; color: #64748b; margin: 2px 0 0; }
     .kl-bal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 22px; }
     .kl-bal-card {
         background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 18px;
-        box-shadow: 0 4px 16px rgba(15, 23, 42, .04);
+        box-shadow: 0 4px 16px rgba(15, 23, 42, .04); min-width: 0;
     }
-    .kl-bal-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-    .kl-bal-cur { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: .88rem; color: #334155; }
+    .kl-bal-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+    .kl-bal-cur { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: .88rem; color: #334155; min-width: 0; }
     .kl-flag {
-        width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+        width: 32px; height: 32px; flex: 0 0 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
         font-size: .74rem; font-weight: 800;
     }
-    .kl-bal-val { font-size: 1.45rem; font-weight: 800; color: #0f172a; letter-spacing: -.02em; }
+    .kl-bal-val { font-size: clamp(1.15rem, 2.8vw, 1.45rem); font-weight: 800; color: #0f172a; letter-spacing: -.02em; overflow-wrap: anywhere; }
     .kl-bal-note { font-size: .76rem; color: #64748b; margin-top: 4px; }
     .fp-card {
         background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px;
-        box-shadow: 0 4px 16px rgba(15, 23, 42, .04); margin-bottom: 20px;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, .04); margin-bottom: 20px; min-width: 0;
     }
+    .fp-va-numbox {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px;
+    }
+    .fp-va-num {
+        font-weight: 800; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: clamp(1rem, 4vw, 1.25rem); min-width: 0; overflow-wrap: anywhere; word-break: break-all;
+    }
+    .fp-tx-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .fp-tx-search { width: 210px; max-width: 100%; }
     .kl-tx-table th {
         font-size: .73rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
-        color: #64748b; background: #f8fafc; padding: 12px 14px; border-bottom: 1px solid #e2e8f0;
+        color: #64748b; background: #f8fafc; padding: 12px 14px; border-bottom: 1px solid #e2e8f0; white-space: nowrap;
     }
     .kl-tx-table td { padding: 12px 14px; border-bottom: 1px solid #f1f5f9; font-size: .84rem; vertical-align: middle; }
+    @media (max-width: 1200px) {
+        .kl-bal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     @media (max-width: 992px) {
         .fp-shell { grid-template-columns: 1fr; }
         .fp-nav { position: static; display: none; }
-        .kl-bal-grid { grid-template-columns: 1fr; }
+        .fp-mobile-bar { display: flex; }
+        .fp-board-pills {
+            flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+            scrollbar-width: none; padding-bottom: 4px; margin-bottom: 14px;
+        }
+        .fp-board-pills::-webkit-scrollbar { display: none; }
+        .fp-pill-btn { flex: 0 0 auto; white-space: nowrap; }
+    }
+    @media (max-width: 640px) {
+        .kl-bal-grid { grid-template-columns: 1fr; gap: 12px; }
+        .kl-bal-card { padding: 15px; }
+        .fp-card { padding: 15px; border-radius: 14px; }
+        .fp-tx-tools { width: 100%; }
+        .fp-tx-search { flex: 1 1 160px; width: 100%; }
+        .kl-tx-table th, .kl-tx-table td { padding: 10px 10px; font-size: .8rem; }
+        .fp-card form button[type="submit"] { width: 100%; }
     }
 </style>
 
@@ -458,6 +493,17 @@ bc_app_topbar(array("title" => "FINPAY MULTI-CURRENCY", "crumb" => "Wallet & Tra
         </aside>
 
         <div>
+            <div class="fp-mobile-bar">
+                <div class="d-flex align-items-center gap-2 min-w-0">
+                    <strong style="font-size:.92rem;">FinPay Desk</strong>
+                    <span class="badge <?php echo $klasha_ready ? 'bg-success bg-opacity-10 text-success' : 'bg-warning bg-opacity-10 text-warning'; ?> rounded-pill">
+                        <?php echo $klasha_ready ? 'Active' : 'Setup'; ?>
+                    </span>
+                </div>
+                <a href="IntlTransfer.php" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold">
+                    <i class="bi bi-arrow-left-right me-1"></i>Intl Payments
+                </a>
+            </div>
             <!-- Service Board Action Buttons -->
             <div class="fp-board-pills">
                 <a href="FinPay.php?tab=virtual_account" class="fp-pill-btn <?php echo $active_tab === 'virtual_account' ? 'is-active' : ''; ?>"><i class="bi bi-wallet2"></i> Virtual account <span class="fp-new-badge">NEW</span></a>
@@ -597,13 +643,13 @@ bc_app_topbar(array("title" => "FINPAY MULTI-CURRENCY", "crumb" => "Wallet & Tra
                     <?php foreach ($finpay_vas as $va): ?>
                     <div class="col-md-6">
                         <div class="border rounded-4 p-3 bg-light">
-                            <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-2">
                                 <strong><?php echo htmlspecialchars($va['bank_name'], ENT_QUOTES, 'UTF-8'); ?></strong>
                                 <span class="badge bg-primary bg-opacity-10 text-primary"><?php echo htmlspecialchars($va['currency'], ENT_QUOTES, 'UTF-8'); ?></span>
                             </div>
-                            <div class="d-flex align-items-center justify-content-between bg-white border rounded-3 px-3 py-2 mb-2">
-                                <span class="fw-bold font-monospace fs-5"><?php echo htmlspecialchars($va['account_number'], ENT_QUOTES, 'UTF-8'); ?></span>
-                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill" onclick="fpCopy('<?php echo htmlspecialchars($va['account_number'], ENT_QUOTES, 'UTF-8'); ?>', this)">Copy</button>
+                            <div class="fp-va-numbox">
+                                <span class="fp-va-num"><?php echo htmlspecialchars($va['account_number'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill flex-shrink-0" onclick="fpCopy('<?php echo htmlspecialchars($va['account_number'], ENT_QUOTES, 'UTF-8'); ?>', this)">Copy</button>
                             </div>
                             <div class="small text-muted">Account Name: <strong class="text-dark"><?php echo htmlspecialchars($va['account_name'], ENT_QUOTES, 'UTF-8'); ?></strong></div>
                         </div>
@@ -728,9 +774,9 @@ bc_app_topbar(array("title" => "FINPAY MULTI-CURRENCY", "crumb" => "Wallet & Tra
                         <h6 class="fw-bold mb-0">FinPay Multi-Currency History &amp; Settlements</h6>
                         <span class="small text-muted">All GHS, USD, ZAR, NGN &amp; stablecoin virtual bank movements (also mirrored to <a href="Transactions.php">General Transaction History</a>)</span>
                     </div>
-                    <div class="d-flex gap-2 flex-wrap">
-                        <input type="text" id="fpTxSearch" class="form-control form-control-sm" style="width:200px;" placeholder="Search reference / currency...">
-                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="fpExportCsv()"><i class="bi bi-download me-1"></i> Export</button>
+                    <div class="fp-tx-tools">
+                        <input type="text" id="fpTxSearch" class="form-control form-control-sm fp-tx-search" placeholder="Search reference / currency...">
+                        <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" onclick="fpExportCsv()"><i class="bi bi-download me-1"></i> Export</button>
                     </div>
                 </div>
                 <div class="table-responsive">
@@ -852,6 +898,10 @@ bc_app_topbar(array("title" => "FINPAY MULTI-CURRENCY", "crumb" => "Wallet & Tra
         a.download = 'finpay-history.csv';
         a.click();
     };
+    var activePill = document.querySelector('.fp-board-pills .fp-pill-btn.is-active');
+    if (activePill && typeof activePill.scrollIntoView === 'function') {
+        activePill.scrollIntoView({ inline: 'center', block: 'nearest' });
+    }
 })();
 </script>
 <?php bc_app_foot(); ?>

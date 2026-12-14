@@ -292,9 +292,15 @@ bc_app_topbar(array("title" => "INTERNATIONAL PAYMENTS", "crumb" => "Wallet & Tr
 ?>
 <style>
     .flw-shell { display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 20px; align-items: start; }
+    .flw-shell > * { min-width: 0; }
     .flw-nav {
         background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 14px;
         box-shadow: 0 4px 16px rgba(15, 23, 42, .04); position: sticky; top: 82px;
+    }
+    .flw-mobile-bar {
+        display: none; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+        background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 10px 14px;
+        margin-bottom: 12px; box-shadow: 0 4px 12px rgba(15, 23, 42, .04);
     }
     .flw-nav-head { font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; color: #94a3b8; padding: 8px 10px 6px; }
     .flw-nav-link {
@@ -334,29 +340,49 @@ bc_app_topbar(array("title" => "INTERNATIONAL PAYMENTS", "crumb" => "Wallet & Tr
     .flw-acct-card {
         background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 16px;
         box-shadow: 0 4px 16px rgba(15, 23, 42, .04); display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+        min-width: 0;
     }
-    .flw-cur-pill { display: inline-flex; align-items: center; justify-content: space-between; width: 100%; font-weight: 800; font-size: .84rem; color: #334155; }
-    .flw-cur-left { display: inline-flex; align-items: center; gap: 8px; }
+    .flw-cur-pill { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; font-weight: 800; font-size: .84rem; color: #334155; }
+    .flw-cur-left { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
     .flw-flag {
-        width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+        width: 28px; height: 28px; flex: 0 0 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
         font-size: .72rem; font-weight: 800;
     }
-    .flw-bal { font-size: 1.3rem; font-weight: 800; color: #0f172a; letter-spacing: -.02em; }
+    .flw-bal { font-size: clamp(1.1rem, 2.6vw, 1.3rem); font-weight: 800; color: #0f172a; letter-spacing: -.02em; overflow-wrap: anywhere; }
     .flw-card {
         background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px;
-        box-shadow: 0 4px 16px rgba(15, 23, 42, .04); margin-bottom: 20px;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, .04); margin-bottom: 20px; min-width: 0;
     }
+    .flw-va-num {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 800;
+        font-size: clamp(1rem, 4vw, 1.25rem); overflow-wrap: anywhere; word-break: break-all;
+    }
+    .flw-tx-search { width: 220px; max-width: 100%; }
     .flw-table th {
         font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
-        color: #64748b; background: #f8fafc; padding: 11px 14px; border-bottom: 1px solid #e2e8f0;
+        color: #64748b; background: #f8fafc; padding: 11px 14px; border-bottom: 1px solid #e2e8f0; white-space: nowrap;
     }
     .flw-table td { padding: 12px 14px; border-bottom: 1px solid #f1f5f9; font-size: .84rem; vertical-align: middle; }
     @media (max-width: 1199px) { .flw-acct-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     @media (max-width: 992px) {
         .flw-shell { grid-template-columns: 1fr; }
         .flw-nav { position: static; display: none; }
+        .flw-mobile-bar { display: flex; }
+        .flw-board-pills {
+            flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+            scrollbar-width: none; padding-bottom: 4px; margin-bottom: 14px;
+        }
+        .flw-board-pills::-webkit-scrollbar { display: none; }
+        .flw-pill-btn { flex: 0 0 auto; white-space: nowrap; }
     }
-    @media (max-width: 576px) { .flw-acct-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 576px) {
+        .flw-acct-grid { grid-template-columns: 1fr; gap: 12px; }
+        .flw-acct-card { padding: 14px; }
+        .flw-card { padding: 15px; border-radius: 14px; }
+        .flw-tx-search { width: 100%; }
+        .flw-table th, .flw-table td { padding: 10px 10px; font-size: .8rem; }
+        .flw-card form button[type="submit"] { width: 100%; }
+    }
 </style>
 
 <section class="section dashboard">
@@ -418,6 +444,17 @@ bc_app_topbar(array("title" => "INTERNATIONAL PAYMENTS", "crumb" => "Wallet & Tr
         </aside>
 
         <div>
+            <div class="flw-mobile-bar">
+                <div class="d-flex align-items-center gap-2 min-w-0">
+                    <strong style="font-size:.92rem;">Global Payments</strong>
+                    <span class="badge <?php echo $flw_configured ? 'bg-success bg-opacity-10 text-success' : 'bg-warning bg-opacity-10 text-warning'; ?> rounded-pill">
+                        <?php echo $flw_configured ? 'Active' : 'Setup'; ?>
+                    </span>
+                </div>
+                <a href="FinPay.php" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold">
+                    <i class="bi bi-globe2 me-1"></i>FinPay Desk
+                </a>
+            </div>
             <!-- Service Board Action Pills -->
             <div class="flw-board-pills">
                 <a href="IntlTransfer.php?tab=transfers" class="flw-pill-btn <?php echo $active_flw_tab === 'transfers' ? 'is-active' : ''; ?>"><i class="bi bi-arrow-left-right"></i> Transfers <span class="wl-new-badge">NEW</span></a>
@@ -712,8 +749,8 @@ bc_app_topbar(array("title" => "INTERNATIONAL PAYMENTS", "crumb" => "Wallet & Tr
                         <?php foreach ($flw_vas as $va): ?>
                         <div class="col-md-6">
                             <div class="border rounded-4 p-3 bg-light">
-                                <div class="d-flex justify-content-between mb-1"><strong><?php echo htmlspecialchars($va['bank_name'], ENT_QUOTES, 'UTF-8'); ?></strong><span class="badge bg-primary bg-opacity-10 text-primary"><?php echo htmlspecialchars($va['currency'], ENT_QUOTES, 'UTF-8'); ?></span></div>
-                                <div class="font-monospace fw-bold fs-5"><?php echo htmlspecialchars($va['account_number'], ENT_QUOTES, 'UTF-8'); ?></div>
+                                <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-1"><strong><?php echo htmlspecialchars($va['bank_name'], ENT_QUOTES, 'UTF-8'); ?></strong><span class="badge bg-primary bg-opacity-10 text-primary"><?php echo htmlspecialchars($va['currency'], ENT_QUOTES, 'UTF-8'); ?></span></div>
+                                <div class="flw-va-num"><?php echo htmlspecialchars($va['account_number'], ENT_QUOTES, 'UTF-8'); ?></div>
                                 <div class="small text-muted"><?php echo htmlspecialchars($va['account_name'], ENT_QUOTES, 'UTF-8'); ?></div>
                             </div>
                         </div>
@@ -721,8 +758,8 @@ bc_app_topbar(array("title" => "INTERNATIONAL PAYMENTS", "crumb" => "Wallet & Tr
                         <?php foreach ($local_ngn_banks as $bj): $b = json_decode($bj, true); if (!is_array($b) || empty($b['account_number'])) continue; ?>
                         <div class="col-md-6">
                             <div class="border rounded-4 p-3 bg-light">
-                                <div class="d-flex justify-content-between mb-1"><strong><?php echo htmlspecialchars((string)($b['bank_name'] ?? 'NGN Bank'), ENT_QUOTES, 'UTF-8'); ?></strong><span class="badge bg-success bg-opacity-10 text-success">NGN</span></div>
-                                <div class="font-monospace fw-bold fs-5"><?php echo htmlspecialchars((string)$b['account_number'], ENT_QUOTES, 'UTF-8'); ?></div>
+                                <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-1"><strong><?php echo htmlspecialchars((string)($b['bank_name'] ?? 'NGN Bank'), ENT_QUOTES, 'UTF-8'); ?></strong><span class="badge bg-success bg-opacity-10 text-success">NGN</span></div>
+                                <div class="flw-va-num"><?php echo htmlspecialchars((string)$b['account_number'], ENT_QUOTES, 'UTF-8'); ?></div>
                                 <div class="small text-muted"><?php echo htmlspecialchars((string)($b['account_name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
                             </div>
                         </div>
@@ -756,7 +793,7 @@ bc_app_topbar(array("title" => "INTERNATIONAL PAYMENTS", "crumb" => "Wallet & Tr
                         <h6 class="fw-bold mb-0">International Payments &amp; Transfer History</h6>
                         <span class="small text-muted">International transfer requests and verified multi-currency ledger settlements</span>
                     </div>
-                    <input type="text" id="flwTxSearch" class="form-control form-control-sm" style="width:220px;" placeholder="Search reference / recipient...">
+                    <input type="text" id="flwTxSearch" class="form-control form-control-sm flw-tx-search" placeholder="Search reference / recipient...">
                 </div>
                 <div class="table-responsive">
                     <table class="table flw-table mb-0" id="flwTxTable">
@@ -840,6 +877,10 @@ bc_app_topbar(array("title" => "INTERNATIONAL PAYMENTS", "crumb" => "Wallet & Tr
             tr.style.display = (!q || (tr.getAttribute('data-flw-text') || '').indexOf(q) !== -1) ? '' : 'none';
         });
     });
+    var activePill = document.querySelector('.flw-board-pills .flw-pill-btn.is-active');
+    if (activePill && typeof activePill.scrollIntoView === 'function') {
+        activePill.scrollIntoView({ inline: 'center', block: 'nearest' });
+    }
 })();
 </script>
 <?php bc_app_foot(); ?>

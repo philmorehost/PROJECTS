@@ -109,7 +109,7 @@ bc_app_topbar(array("title" => "ESIM", "crumb" => "Home / eSIM"));
         width: 40px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center;
         background: rgba(var(--bs-primary-rgb), .10); color: var(--brand-ink); margin-bottom: 12px;
     }
-    .ft-stat-val { font-size: 1.45rem; font-weight: 800; color: var(--ink); line-height: 1.15; }
+    .ft-stat-val { font-size: clamp(1.1rem, 3.6vw, 1.45rem); font-weight: 800; color: var(--ink); line-height: 1.15; overflow-wrap: anywhere; }
     .ft-stat-lbl { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
     .ft-step-card {
         border: 1px solid var(--line); border-radius: 16px; padding: 18px; background: #fff; height: 100%;
@@ -140,8 +140,16 @@ bc_app_topbar(array("title" => "ESIM", "crumb" => "Home / eSIM"));
     .ft-status-pill.ok { background: rgba(var(--ok-rgb), .12); color: var(--ok); }
     .ft-status-pill.warn { background: rgba(var(--warn-rgb), .14); color: #92400e; }
     .ft-status-pill.muted { background: rgba(var(--muted-rgb), .14); color: var(--muted); }
-    .ft-table th { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border-bottom: 1px solid var(--line); padding: 10px 12px; }
+    .ft-table th { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border-bottom: 1px solid var(--line); padding: 10px 12px; white-space: nowrap; }
     .ft-table td { padding: 12px; border-bottom: 1px solid var(--line); font-size: 13.5px; vertical-align: middle; }
+    .esim-plan-filter { max-width: 240px; width: 100%; }
+    @media (max-width: 576px) {
+        .ft-hero { padding: 20px 18px; border-radius: 16px; }
+        .ft-hero .btn { width: 100%; }
+        .ft-stat { padding: 14px; }
+        .esim-plan-filter { max-width: 100%; }
+        #esim-order-form button[type="submit"] { width: 100%; }
+    }
 </style>
 
 <section class="section dashboard">
@@ -219,7 +227,7 @@ bc_app_topbar(array("title" => "ESIM", "crumb" => "Home / eSIM"));
                     <span class="small text-muted">Select your travel data package and confirm your QR delivery email</span>
                 </div>
                 <?php if ($live_plans): ?>
-                    <input type="search" id="esimPlanFilter" class="form-control form-control-sm" style="max-width:240px" placeholder="Filter plans or countries...">
+                    <input type="search" id="esimPlanFilter" class="form-control form-control-sm esim-plan-filter" placeholder="Filter plans or countries...">
                 <?php endif; ?>
             </div>
             <?php if ($notice !== ''): ?><div class="alert alert-<?php echo $notice_type; ?> rounded-3 small"><?php echo htmlspecialchars($notice); ?></div><?php endif; ?>
