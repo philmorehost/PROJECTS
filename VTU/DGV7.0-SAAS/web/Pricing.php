@@ -223,6 +223,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                 </h2>
                 <div id="cableCollapse" class="accordion-collapse collapse" data-bs-parent="#pricingAccordion">
                     <div class="accordion-body p-0">
+                        <?php if (function_exists('bc_render_cable_discount_strip')) echo bc_render_cable_discount_strip($connection_server, (int)$vendor_id); ?>
                         <div class="table-responsive">
                             <table class="table table-hover align-middle mb-0">
                                 <thead>
