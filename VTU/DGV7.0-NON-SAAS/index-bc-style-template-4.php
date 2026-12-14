@@ -286,7 +286,11 @@ if (sscanf($t4_primary, '#%02x%02x%02x', $r4, $g4, $b4) === 3 && strtolower($t4_
             <ul class="nav-links">
                 <li><a href="/">Home</a></li>
                 <li><a href="/web/Pricing.php">Pricing</a></li>
+                <?php if (isset($get_logged_user_details) && (int)($get_logged_user_details['account_level'] ?? 1) === 3): ?>
                 <li><a href="/web/APIDocs.php">Developers</a></li>
+                <?php else: ?>
+                <li><a href="/web/BusinessUpgrade.php">Business</a></li>
+                <?php endif; ?>
                 <?php $t4_dash = function_exists('bc_public_dashboard_url') ? bc_public_dashboard_url() : ''; ?>
                 <li><a href="<?php echo htmlspecialchars($t4_dash !== '' ? $t4_dash : '/web/Login.php'); ?>" class="nav-cta"><?php echo $t4_dash !== '' ? 'Dashboard' : 'Log In'; ?></a></li>
             </ul>
@@ -361,10 +365,15 @@ if (sscanf($t4_primary, '#%02x%02x%02x', $r4, $g4, $b4) === 3 && strtolower($t4_
                 </ul>
             </div>
             <div class="footer-col">
-                <h4>API</h4>
+                <h4>Business &amp; API</h4>
                 <ul>
+                    <?php if (isset($get_logged_user_details) && (int)($get_logged_user_details['account_level'] ?? 1) === 3): ?>
                     <li><a href="/web/APIDocs.php">Documentation</a></li>
                     <li><a href="/web/APIDocs.php">Webhooks Integration</a></li>
+                    <?php else: ?>
+                    <li><a href="/web/BusinessUpgrade.php">Upgrade to Business</a></li>
+                    <li><a href="/web/Pricing.php">Business Pricing</a></li>
+                    <?php endif; ?>
                 </ul>
             </div>
         </div>

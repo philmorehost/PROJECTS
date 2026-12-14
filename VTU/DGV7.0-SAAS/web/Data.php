@@ -86,7 +86,7 @@ bc_app_head("Shared Data, SME Data, Direct Data, Corporate Data | " . ($get_all_
                     <select style="text-align: center;" id="product-amount" name="quantity" onchange="tickDataCarrier();" class="form-select form-control-lg" required>
                         <option product-category="" value="" default hidden selected>Select Plan</option>
                     <?php
-                        $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values");
+                        $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values");
                         $acc_level_table_name = $account_level_table_name_arrays[$get_logged_user_details["account_level"]] ?? "sas_smart_parameter_values";
                         $vid = $get_logged_user_details["vendor_id"];
 

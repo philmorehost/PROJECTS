@@ -127,6 +127,12 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
     			if(mysqli_num_rows($check_user_password_details) == 1){
     				while($user_detail = mysqli_fetch_assoc($check_user_password_details)){
     					if($user_detail["status"] == 1){
+                            if (function_exists('bc_mod_is_domain_blocked') && ($domBlk = bc_mod_is_domain_blocked($connection_server, (string)($user_detail['email'] ?? ''), (int)$vendor_id, 'user'))) {
+                                recordLoginAttempt($user, $ip, 0, $vendor_id);
+                                $json_response_array = array("desc" => "Access Denied: Email domain @" . ($domBlk['domain'] ?? '') . " is blocked.");
+                                $json_response_encode = json_encode($json_response_array,true);
+                                continue;
+                            }
                             recordLoginAttempt($user, $ip, 1, $vendor_id);
 
 

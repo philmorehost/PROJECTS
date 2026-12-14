@@ -67,7 +67,11 @@ if (json_last_error() === JSON_ERROR_NONE) {
                 exit;
             }
             $account_type = '1';
-            $token = bin2hex(random_bytes(25));
+            $token = function_exists('bc_api_key_generate_personal_stored')
+                ? bc_api_key_generate_personal_stored()
+                : (function_exists('bc_stepup_seal_secret') ? bc_stepup_seal_secret(bin2hex(random_bytes(25))) : bin2hex(random_bytes(25)));
+            $token_sql = mysqli_real_escape_string($connection_server, $token);
+            $personal_key_secs = defined('BC_PERSONAL_API_KEY_ROTATE_SECONDS') ? max(60, (int)BC_PERSONAL_API_KEY_ROTATE_SECONDS) : 300;
             $status = '1';
             $balance = "0";
             $checkuser = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id = '" . $select_vendor_table["id"] . "' AND (username = '" . $username . "' OR email='" . $email . "')");
@@ -103,8 +107,8 @@ if (json_last_error() === JSON_ERROR_NONE) {
                     $country_col_sql = $has_country_col ? ", `country`" : "";
                     $country_val_sql = $has_country_col ? ", '$country'" : "";
                     mysqli_query($connection_server, "INSERT INTO sas_users 
-                (vendor_id, username, `password`, phone_number, email, balance, firstname, lastname, othername, account_level, api_key, last_login, api_status,`status`, `home_address`{$country_col_sql}, `referral_id`)
-                VALUES ('" . $select_vendor_table["id"] . "', '$username', '$password', '$phone', '$email', '$balance', '$firstname', '$lastname', '$othername', '$account_type', '$token', '$last_login', '2', '$status' , '$address'{$country_val_sql}, '$refined_referral') ");
+                (vendor_id, username, `password`, phone_number, email, balance, firstname, lastname, othername, account_level, api_key, api_key_created_at, api_key_expires_at, last_login, api_status,`status`, `home_address`{$country_col_sql}, `referral_id`)
+                VALUES ('" . $select_vendor_table["id"] . "', '$username', '$password', '$phone', '$email', '$balance', '$firstname', '$lastname', '$othername', '$account_type', '$token_sql', NOW(), DATE_ADD(NOW(), INTERVAL $personal_key_secs SECOND), '$last_login', '2', '$status' , '$address'{$country_val_sql}, '$refined_referral') ");
 
                     // Email Beginning
                     $registration_template_encoded_text_array = array("{firstname}" => $firstname, "{lastname}" => $lastname, "{username}" => $username, "{email}" => $email, "{phone}" => $phone, "{address}" => $address);

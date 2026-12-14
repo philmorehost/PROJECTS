@@ -73,7 +73,7 @@ function bc_ensure_mail_queue_schema($connection_server)
  * "Select User" option was separately broken by a strtolower() on the mailto value).
  *
  * $status_cohort: 'all' | 'active' | 'blocked' | 'deleted' | '' (skip internal users entirely)
- * $account_level: 0 (any) | 1 (smart) | 2 (agent) | 3 (api)
+ * $account_level: 0 (any) | 1 (personal, including legacy 2) | 3 (business)
  * $external: array of raw strings (from a textarea/CSV upload) — split, validated, de-duped
  *
  * Returns array of ['email','name','firstname','lastname','username','phone','balance','address'].
@@ -93,7 +93,9 @@ function bc_resolve_campaign_recipients($connection_server, $vendor_id, $status_
             'deleted' => "status='3'",
         ];
         $where = $status_map[$status_cohort] ?? $status_map['all'];
-        if ((int)$account_level > 0) {
+        if ((int)$account_level === 1 || (int)$account_level === 2) {
+            $where .= " AND account_level IN ('1','2')";
+        } elseif ((int)$account_level > 0) {
             $where .= " AND account_level='" . (int)$account_level . "'";
         }
         $q = mysqli_query($connection_server, "SELECT firstname, lastname, username, email, phone_number, home_address, balance FROM sas_users WHERE vendor_id='$vendor_id_esc' AND $where AND email != ''");

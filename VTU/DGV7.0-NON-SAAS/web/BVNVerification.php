@@ -16,7 +16,7 @@ $bvn_vendor = mysqli_fetch_array(mysqli_query($connection_server, "SELECT bvn_ve
 // Determine fee by account level
 $acc_level = $get_logged_user_details["account_level"];
 if ($acc_level == 3) $service_fee = (float)$bvn_vendor['bvn_verify_fee_api'];
-elseif ($acc_level == 2) $service_fee = (float)$bvn_vendor['bvn_verify_fee_agent'];
+elseif ($acc_level == 2) $service_fee = (float)$bvn_vendor['bvn_verify_fee'];
 else $service_fee = (float)$bvn_vendor['bvn_verify_fee'];
 
 if (isset($_POST["request-bvn-verify"])) {

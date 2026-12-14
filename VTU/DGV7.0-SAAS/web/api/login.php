@@ -55,6 +55,11 @@ if (mysqli_num_rows($check_user) == 1) {
             }
 
         if ($user_detail["status"] == 1) {
+            if (function_exists('bc_mod_is_domain_blocked') && ($domBlk = bc_mod_is_domain_blocked($connection_server, (string)($user_detail['email'] ?? ''), (int)$vendor_id, 'user'))) {
+                recordLoginAttempt($user, $ip, 0, $vendor_id);
+                echo json_encode(["status" => "error", "message" => "Access Denied: Email domain @" . ($domBlk['domain'] ?? '') . " is blocked."]);
+                exit;
+            }
             // ── DGV7: mobile apps are personal-account only ──────────────────────
             // Business accounts are web-only. Check after valid credentials, before sending
             // an OTP; login-otp.php re-checks policy in case it changes mid-challenge.
@@ -66,7 +71,7 @@ if (mysqli_num_rows($check_user) == 1) {
 
             // ── Login OTP gate ──────────────────────────────────────────────────
             // The password is correct, but that is no longer the whole story when the
-            // vendor has switched user login OTP on. Nothing sensitive (api_key, balance)
+            // vendor has switched user login OTP on. Nothing sensitive (app_token, balance)
             // is returned until the emailed code is confirmed by login-otp.php.
             if (bc_user_login_otp_required($get_vendor)) {
                 if (bc_is_rate_limited('app_login_otp', $vendor_id . ':' . strtolower($user_detail['username']), 6, 900)) {
@@ -96,8 +101,8 @@ if (mysqli_num_rows($check_user) == 1) {
 
             recordLoginAttempt($user, $ip, 1, $vendor_id);
             $bc_login_payload = bc_user_login_payload($user_detail, $get_vendor);
-            // Issue a revocable first-party app session alongside the legacy payload. api_key is
-            // still returned for existing app builds; it is NOT the app session going forward.
+            // Issue a revocable first-party app session. api_key is always blank in the
+            // response and remains encrypted in the database only.
             $bc_app_session = bc_app_token_issue($user_detail, $vendor_id, $input['platform'] ?? 'android', $input['device_label'] ?? null);
             if ($bc_app_session) {
                 $bc_login_payload['data']['app_token'] = $bc_app_session['token'];

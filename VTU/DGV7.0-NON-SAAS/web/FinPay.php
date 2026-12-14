@@ -19,7 +19,7 @@ $svc_user = $get_logged_user_details;
 $username = (string)($svc_user['username'] ?? '');
 $username_esc = mysqli_real_escape_string($connection_server, $username);
 
-if (!isServiceEnabled('intl_transfer', $vid) && !isServiceEnabled('virtual_bank_display', $vid)) {
+if (!isServiceEnabled('finpay', $vid) || (!isServiceEnabled('intl_transfer', $vid) && !isServiceEnabled('virtual_bank_display', $vid))) {
     header("Location: Dashboard.php");
     exit();
 }

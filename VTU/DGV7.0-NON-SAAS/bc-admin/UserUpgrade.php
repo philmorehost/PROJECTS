@@ -67,7 +67,7 @@ bc_adm_head("Upgrade User | " . ($get_all_super_admin_site_details["site_title"]
                             </span>
                         </div>
                         <h4 class="fw-bold mb-1"><?php echo strtoupper($get_user_details['username']); ?></h4>
-                        <p class="small text-muted mb-0">Current Pricing Level: <span class="badge bg-light text-dark fw-bold border"><?php echo htmlspecialchars(([1=>'Smart Earner',2=>'Agent Vendor',3=>'API Vendor'][$get_user_details['account_level']] ?? 'Unknown').' (pricing level '.(int)$get_user_details['account_level'].')', ENT_QUOTES, 'UTF-8'); ?></span></p>
+                        <p class="small text-muted mb-0">Current Pricing Level: <span class="badge bg-light text-dark fw-bold border"><?php echo htmlspecialchars(([1=>'Personal',2=>'Personal',3=>'Business'][$get_user_details['account_level']] ?? 'Personal').' (level '.((int)$get_user_details['account_level'] === 3 ? 3 : 1).')', ENT_QUOTES, 'UTF-8'); ?></span></p>
                     </div>
                     <div class="card-body p-4 p-md-5">
                         <form method="post" action="" data-paid-save>
@@ -79,26 +79,30 @@ bc_adm_head("Upgrade User | " . ($get_all_super_admin_site_details["site_title"]
                                 <select onchange="this.form.elements.paid_quote.value=this.selectedOptions[0].dataset.quote" name="upgrade-type" class="form-select form-select-lg bg-light border-0 py-3 rounded-3" required>
                                     <option value="" default hidden selected>Select new level...</option>
                                     <?php
-                                        $account_level_upgrade_array = array(1 => "smart", 2 => "agent", 3 => "api");
+                                        $account_level_upgrade_array = array(1 => "smart", 3 => "api");
+                                        $cur_lvl_norm = ((int)$get_user_details['account_level'] === 3) ? 3 : 1;
                                         foreach($account_level_upgrade_array as $index => $account_levels){
                                             $get_upgrade_price = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_user_upgrade_price WHERE vendor_id='".$get_logged_admin_details["id"]."' && account_type='".$index."' LIMIT 1"));
                                             $available=true;
-                                            try{$price=($index===1 || $index<=(int)$get_user_details['account_level'])?'0.00':bc_paid_money((string)($get_upgrade_price['price']??''));}catch(Throwable $e){$price='0.00';$available=false;}
-                                            $selected = ($index == $get_user_details['account_level']) ? 'selected' : '';
+                                            try{
+                                                $raw_p = trim((string)($get_upgrade_price['price'] ?? ''));
+                                                $price = ($index === 1 || $index <= (int)$get_user_details['account_level'] || $raw_p === '') ? '0.00' : bc_paid_money($raw_p);
+                                            }catch(Throwable $e){$price='0.00';$available=false;}
+                                            $selected = ($index == $cur_lvl_norm) ? 'selected' : '';
 
-                                            echo '<option data-quote="'.$price.'" value="'.$account_levels.'" '.$selected.' '.(!$available?'disabled':'').'>'.([1=>'Smart Earner',2=>'Agent Vendor',3=>'API Vendor'][$index]).' (₦'.$price.')</option>';
+                                            echo '<option data-quote="'.$price.'" value="'.$account_levels.'" '.$selected.' '.(!$available?'disabled':'').'>'.([1=>'Personal',3=>'Business'][$index]).'</option>';
                                         }
                                     ?>
                                 </select>
                                 <div class="mt-2 small text-muted text-center italic">
-                                    <i class="bi bi-info-circle me-1"></i> Lower pricing levels are selectable. Pricing levels do not change Personal/Business account type.
+                                    <i class="bi bi-info-circle me-1"></i> Account pricing levels are Personal and Business. Pricing levels do not change Personal/Business account type.
                                 </div>
                             </div>
 
                             <div class="mb-4">
                                  <div class="alert alert-info border-0 rounded-4 small py-3 px-4">
                                     <ul class="mb-0 ps-3">
-                                        <li>Moving to a higher pricing level uses the existing upgrade fee. Downgrades have no charge or refund.</li>
+                                        <li>Account pricing tiers are strictly Personal and Business.</li>
                                         <li>This changes pricing only, not Personal/Business access.</li>
                                         <li>New pricing will apply immediately to user.</li>
                                     </ul>

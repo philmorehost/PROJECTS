@@ -50,12 +50,23 @@ if (mysqli_num_rows($check_user) == 1) {
             }
 
         if ($user_detail["status"] == 1) {
+            if (function_exists('bc_mod_is_domain_blocked') && ($domBlk = bc_mod_is_domain_blocked($connection_server, (string)($user_detail['email'] ?? ''), (int)$vendor_id, 'user'))) {
+                recordLoginAttempt($user, $ip, 0, $vendor_id);
+                echo json_encode(["status" => "error", "message" => "Access Denied: Email domain @" . ($domBlk['domain'] ?? '') . " is blocked."]);
+                exit;
+            }
             recordLoginAttempt($user, $ip, 1, $vendor_id);
 
-            // Generate/Refresh API Key if needed
-            if (empty($user_detail['api_key'])) {
-                $new_key = substr(str_shuffle("abdcefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890"), 0, 50);
-                mysqli_query($connection_server, "UPDATE sas_users SET api_key='$new_key' WHERE id='".$user_detail['id']."'");
+            // Ensure Personal internal DB key is encrypted and auto-rotated every 5 minutes (never returned).
+            if (function_exists('bc_api_key_ensure_personal_fresh') && (!function_exists('bc_fintech_developer_api_allowed') || !bc_fintech_developer_api_allowed($user_detail))) {
+                bc_api_key_ensure_personal_fresh($user_detail);
+            } elseif (empty($user_detail['api_key'])) {
+                $new_key = function_exists('bc_api_key_generate_personal_stored')
+                    ? bc_api_key_generate_personal_stored()
+                    : bin2hex(random_bytes(25));
+                $new_key_esc = mysqli_real_escape_string($connection_server, $new_key);
+                $secs = defined('BC_PERSONAL_API_KEY_ROTATE_SECONDS') ? max(60, (int)BC_PERSONAL_API_KEY_ROTATE_SECONDS) : 300;
+                mysqli_query($connection_server, "UPDATE sas_users SET api_key='$new_key_esc', api_key_created_at=NOW(), api_key_expires_at=DATE_ADD(NOW(), INTERVAL $secs SECOND) WHERE id='".(int)$user_detail['id']."'");
                 $user_detail['api_key'] = $new_key;
             }
 
@@ -117,8 +128,7 @@ if (mysqli_num_rows($check_user) == 1) {
                     "ai_status" => (int)$get_vendor['ai_status']
                 ], $onboarding_extra)
             ];
-            // Revocable first-party app session; api_key stays for existing app builds but is
-            // no longer the app credential of record.
+            // Revocable first-party app session; api_key is never returned and remains encrypted in DB.
             $bc_app_session = bc_app_token_issue($user_detail, $vendor_id, $input['platform'] ?? 'android', $input['device_label'] ?? null);
             if ($bc_app_session) {
                 $bc_login_payload['data']['app_token'] = $bc_app_session['token'];

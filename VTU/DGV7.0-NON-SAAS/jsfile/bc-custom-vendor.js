@@ -626,14 +626,17 @@ function tickProduct(element, networkName, productID, buttonID, fileExt) {
             alert("No File Selected");
         }else{
             const selectedFileType = selectedCSVFile.type;
-            if(selectedFileType == "text/csv"){
+            if(selectedFileType == "text/csv" || (selectedCSVFile.name && selectedCSVFile.name.toLowerCase().endsWith(".csv"))){
                 const fileReader = new FileReader();
                 fileReader.onload = function(event){
                     const fileContent = event.target.result;
                     const splitFileContent = fileContent.trim().split("\n");
                     const getCSVHeader = splitFileContent[0];
                     const splitCSVHeader = getCSVHeader.split(",");
-                    if(splitCSVHeader.length == columnCount){
+                    const actualCols = splitCSVHeader.length;
+                    const hasLegacyAgent = splitCSVHeader.some(h => h.trim().toLowerCase() === "agent_level");
+                    const colOk = (actualCols == columnCount) || (hasLegacyAgent && actualCols == (columnCount + 1));
+                    if(colOk){
                         const columnArray = [];
                         const columnIndex = [];
                         const columnDuplicate = [];
@@ -645,28 +648,36 @@ function tickProduct(element, networkName, productID, buttonID, fileExt) {
                         		columnDuplicate.push(splitCSVHeader[x])
                         	}
                         }
-                        if(columnArray.length == columnCount){
+                        if(columnArray.length == actualCols){
                         	const getProductCodePosition = columnArray.indexOf("product_name");
                         	if(getProductCodePosition != "-1"){
 					for(let i = 1; i < splitFileContent.length; i++){
 							if(splitFileContent[i].trim() != ""){
 								if(splitFileContent[i] != undefined){
 									const splitCSVBodyVal = splitFileContent[i].split(",");
-                        						if(splitCSVBodyVal.length == columnCount){
+                        						if(splitCSVBodyVal.length == actualCols){
 										const getProductCode = splitCSVBodyVal[getProductCodePosition].trim();
 										for(let j = 0; j < splitCSVBodyVal.length; j++){
 											if(j !== getProductCodePosition){
-												const inputColumnBoxId = (getProductCode + "_" + columnArray[j]).toLowerCase();
-                        									const getInputColumnBoxId = document.getElementById(inputColumnBoxId);
-                        									
-                        									if((getInputColumnBoxId != null) || (getInputColumnBoxId != undefined)){
-													getInputColumnBoxId.value = Number(splitCSVBodyVal[j]);
-                        									}
-                        								}
-                        							}
-                        						}
-                        					}
-                        				}
+												const colName = columnArray[j].toLowerCase();
+												const candidateNames = [colName];
+												if (colName === "personal_level") candidateNames.push("smart_level");
+												if (colName === "business_level") candidateNames.push("api_level");
+												if (colName === "smart_level") candidateNames.push("personal_level");
+												if (colName === "api_level") candidateNames.push("business_level");
+												let targetEl = null;
+												for (const cName of candidateNames) {
+													const el = document.getElementById((getProductCode + "_" + cName).toLowerCase());
+													if (el != null) { targetEl = el; break; }
+												}
+												if(targetEl != null){
+													targetEl.value = Number(splitCSVBodyVal[j]);
+												}
+											}
+										}
+									}
+								}
+							}
                         		}
 
                                 // Automatically click the "Save All Changes" button after population

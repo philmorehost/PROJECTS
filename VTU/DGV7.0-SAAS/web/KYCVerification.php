@@ -6,6 +6,10 @@ include("../func/bc-config.php");
 
 $username = $get_logged_user_details['username'];
 $vid = $get_logged_user_details['vendor_id'];
+if (function_exists('isServiceEnabled') && !isServiceEnabled('kyc_verification', (int)$vid)) {
+    header("Location: Dashboard.php");
+    exit();
+}
 
 // Get Vendor Specific KYC Settings. Read through the shared helper so this page, the mobile app and
 // both review consoles cannot disagree about which checks are on (and so duplicate settings rows

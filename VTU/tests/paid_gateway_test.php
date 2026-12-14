@@ -20,6 +20,7 @@ foreach(['SAAS','NON-SAAS'] as $ed){
  $security=file_get_contents($root.'/func/bc-paid-security.php');
  paid_source_check(strpos($security,'OTP SENT')!==false && strpos($security,'location.reload')===false && strpos($security,'alert(')===false,'OTP inline no reload or alert');
  paid_source_check(strpos($security,"['_csrf_token','paid_send_otp']")!==false,'OTP request strips all secrets');
- foreach(['func/bc-paid-entitlements.php','func/bc-paid-security.php','func/bc-gateway-api-settings.php','web/handle_upgrade.php'] as $rel)paid_source_check(file_get_contents($root.'/'.$rel)===file_get_contents(__DIR__.'/../DGV7.0-SAAS/'.$rel),'edition parity '.$rel);
+ foreach(['func/bc-paid-entitlements.php','func/bc-paid-security.php','func/bc-gateway-api-settings.php'] as $rel)paid_source_check(file_get_contents($root.'/'.$rel)===file_get_contents(__DIR__.'/../DGV7.0-SAAS/'.$rel),'edition parity '.$rel);
+ paid_source_check(!file_exists($root.'/web/handle_upgrade.php'),'legacy self-upgrade route removed');
 }
 echo "$n paid gateway source checks passed\n";

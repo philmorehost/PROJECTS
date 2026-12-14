@@ -333,9 +333,8 @@ bc_adm_head("Marketing Suite | " . ($get_all_super_admin_site_details["site_titl
                         <label class="form-label fw-bold text-muted text-uppercase">Account Level</label>
                         <select name="account_level" class="form-select">
                             <option value="0">Any Level</option>
-                            <option value="1">Smart Users Only</option>
-                            <option value="2">Agent Users Only</option>
-                            <option value="3">API Users Only</option>
+                            <option value="1">Personal Accounts Only</option>
+                            <option value="3">Business Accounts Only</option>
                         </select>
                     </div>
                 </div>

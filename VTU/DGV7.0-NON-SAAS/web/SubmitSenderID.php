@@ -2,6 +2,10 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
     include("../func/bc-config.php");
+    if (function_exists('isServiceEnabled') && !isServiceEnabled('bulk_sms')) {
+        header("Location: Dashboard.php");
+        exit();
+    }
 	
     // ── Trivial / banned one-liner messages ────────────────────────────────────
     function isTrivialMessage($msg) {

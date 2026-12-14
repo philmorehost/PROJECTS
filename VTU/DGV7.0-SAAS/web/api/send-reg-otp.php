@@ -53,6 +53,14 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
     echo json_encode(["status" => "error", "message" => "Invalid Email Address"]);
     exit;
 }
+if (function_exists('isIPBlocked') && ($ipBlkMsg = isIPBlocked($_SERVER['REMOTE_ADDR'] ?? '', (int)$vendor_id))) {
+    echo json_encode(["status" => "error", "message" => "Registration restricted: " . $ipBlkMsg]);
+    exit;
+}
+if (function_exists('bc_mod_is_domain_blocked') && ($domBlk = bc_mod_is_domain_blocked($connection_server, $email, (int)$vendor_id, 'user'))) {
+    echo json_encode(["status" => "error", "message" => "Registrations from @" . ($domBlk['domain'] ?? 'this domain') . " are blocked."]);
+    exit;
+}
 if ($country_info === null) {
     echo json_encode(["status" => "error", "message" => "Please select a valid country"]);
     exit;
@@ -99,7 +107,9 @@ $_SESSION['reg_pending'] = [
     'address'   => $address,
     'country'   => $country,
     'referral'  => $referral,
-    'api_key'   => bin2hex(random_bytes(25)),
+    'api_key'   => (function_exists('bc_api_key_generate_personal_stored')
+        ? bc_api_key_generate_personal_stored()
+        : (function_exists('bc_stepup_seal_secret') ? bc_stepup_seal_secret(bin2hex(random_bytes(25))) : bin2hex(random_bytes(25)))),
 ];
 $_SESSION['reg_otp_attempts'] = 0;
 $_SESSION['reg_otp']          = $otp;
@@ -112,7 +122,8 @@ if (($select_vendor_table["reg_otp_enabled"] ?? 1) == 0) {
     // ── OTP is DISABLED — create the account immediately ──────────────────
     $p = $_SESSION['reg_pending'];
     $pass_md5 = $p['pass'];
-    $api_key  = $p['api_key'];
+    $api_key  = mysqli_real_escape_string($connection_server, (string)$p['api_key']);
+    $personal_key_secs = defined('BC_PERSONAL_API_KEY_ROTATE_SECONDS') ? max(60, (int)BC_PERSONAL_API_KEY_ROTATE_SECONDS) : 300;
     $last_login = date('Y-m-d H:i:s.u');
 
     // Resolve referral
@@ -123,9 +134,13 @@ if (($select_vendor_table["reg_otp_enabled"] ?? 1) == 0) {
     $has_country_col = function_exists('bc_ensure_user_country_column') && bc_ensure_user_country_column($connection_server);
     $country_col_sql = $has_country_col ? ", country" : "";
     $country_val_sql = $has_country_col ? ", '$country'" : "";
-    $q = "INSERT INTO sas_users (vendor_id, email, username, password, phone_number, balance, firstname, lastname, othername, home_address{$country_col_sql}, referral_id, account_level, api_key, last_login, api_status, status, email_verified) VALUES ('$vendor_id', '$email', '$user', '$pass_md5', '$phone', '0', '$first', '$last', '$other', '$address'{$country_val_sql}, '$referral_edited', '1', '$api_key', '$last_login', '2', '1', '0')";
+    $q = "INSERT INTO sas_users (vendor_id, email, username, password, phone_number, balance, firstname, lastname, othername, home_address{$country_col_sql}, referral_id, account_level, api_key, api_key_created_at, api_key_expires_at, last_login, api_status, status, email_verified) VALUES ('$vendor_id', '$email', '$user', '$pass_md5', '$phone', '0', '$first', '$last', '$other', '$address'{$country_val_sql}, '$referral_edited', '1', '$api_key', NOW(), DATE_ADD(NOW(), INTERVAL $personal_key_secs SECOND), '$last_login', '2', '1', '0')";
 
     if (mysqli_query($connection_server, $q)) {
+        $reg_new_uid = (int)mysqli_insert_id($connection_server);
+        if ($reg_new_uid > 0 && function_exists('bc_mod_record_account_ip')) {
+            bc_mod_record_account_ip($connection_server, 'sas_users', $reg_new_uid, bc_mod_client_ip(), true);
+        }
         // Send welcome email
         $reg_tpl_vars = ["{firstname}" => $first, "{lastname}" => $last, "{username}" => $user, "{address}" => $address, "{email}" => $email, "{phone}" => $phone];
         $reg_subject = getUserEmailTemplate('user-reg', 'subject');

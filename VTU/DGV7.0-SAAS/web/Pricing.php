@@ -61,9 +61,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                 </thead>
                                 <tbody>
                                     <?php
-                                    // §25 two-tier pricing: Personal keeps the viewer's legacy discount table
-                                    // (Agent/Reseller rates retained), Business uses the API table.
-                                    $pricing_personal_is_agent = (int)($get_logged_user_details["account_level"] ?? 1) === 2;
+                                    // Two-tier pricing: Personal uses sas_smart_parameter_values, Business uses sas_api_parameter_values.
                                     $has_data = false;
                                     $product_names = array("mtn", "airtel", "9mobile", "glo");
                                     foreach($product_names as $pname) {
@@ -74,15 +72,14 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                             if($prod_q && $prod = mysqli_fetch_assoc($prod_q)) {
                                                 $pid = $prod['id'];
                                                 $d1 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_1 FROM sas_smart_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"));
-                                                $d2 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_1 FROM sas_agent_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"));
                                                 $d3 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_1 FROM sas_api_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"));
 
                                                 if($d1) {
                                                     $has_data = true;
                                                     echo '<tr>
                                                         <td><span class="badge network-badge bg-dark">'.strtoupper($pname).'</span></td>
-                                                        <td class="fw-bold text-primary">'.toDecimal(($pricing_personal_is_agent ? $d2 : $d1)["val_1"], 2).'%</td>
-                                                        <td class="fw-bold text-indigo">'.toDecimal($d3["val_1"], 2).'%</td>
+                                                        <td class="fw-bold text-primary">'.toDecimal($d1["val_1"], 2).'%</td>
+                                                        <td class="fw-bold text-indigo">'.toDecimal(($d3 ?: $d1)["val_1"], 2).'%</td>
                                                     </tr>';
                                                 }
                                             }
@@ -132,9 +129,8 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                         if(!$prod_res) continue;
                                         $pid = $prod_res['id'];
 
-                                        $q = mysqli_query($connection_server, "SELECT s.api_id, s.val_1, s.val_2 as p1, s.val_4, a.val_2 as p2, i.val_2 as p3, api.api_type
+                                        $q = mysqli_query($connection_server, "SELECT s.api_id, s.val_1, s.val_2 as p1, s.val_4, i.val_2 as p3, api.api_type
                                             FROM sas_smart_parameter_values s
-                                            JOIN sas_agent_parameter_values a ON s.vendor_id=a.vendor_id AND s.product_id=a.product_id AND s.val_1=a.val_1 AND s.api_id=a.api_id
                                             JOIN sas_api_parameter_values i ON s.vendor_id=i.vendor_id AND s.product_id=i.product_id AND s.val_1=i.val_1 AND s.api_id=i.api_id
                                             JOIN sas_apis api ON s.api_id=api.id
                                             WHERE s.vendor_id='$vendor_id' AND s.product_id='$pid' AND s.api_id IN ($api_list) AND s.status=1
@@ -147,7 +143,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                                 <td><small class="fw-bold">'.strtoupper($pname).'</small></td>
                                                 <td>'.$name.'</td>
                                                 <td><span class="badge bg-light text-dark border">'.strtoupper(str_replace('-data','',$row['api_type'])).'</span></td>
-                                                <td class="fw-bold">₦'.number_format($pricing_personal_is_agent ? $row['p2'] : $row['p1']).'</td>
+                                                <td class="fw-bold">₦'.number_format($row['p1']).'</td>
                                                 <td class="fw-bold">₦'.number_format($row['p3']).'</td>
                                             </tr>';
                                         }
@@ -188,9 +184,8 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                             $prod_q = mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1");
                                             if($prod_q && $prod = mysqli_fetch_assoc($prod_q)) {
                                                 $pid = $prod['id'];
-                                                $q = mysqli_query($connection_server, "SELECT s.val_1, s.val_2 as p1, s.val_4, a.val_2 as p2, i.val_2 as p3
+                                                $q = mysqli_query($connection_server, "SELECT s.val_1, s.val_2 as p1, s.val_4, i.val_2 as p3
                                                     FROM sas_smart_parameter_values s
-                                                    JOIN sas_agent_parameter_values a ON s.vendor_id=a.vendor_id AND s.product_id=a.product_id AND s.val_1=a.val_1 AND s.api_id=a.api_id
                                                     JOIN sas_api_parameter_values i ON s.vendor_id=i.vendor_id AND s.product_id=i.product_id AND s.val_1=i.val_1 AND s.api_id=i.api_id
                                                     WHERE s.vendor_id='$vendor_id' AND s.product_id='$pid' AND s.api_id='$api_id' AND s.status=1");
 
@@ -200,7 +195,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                                     echo '<tr>
                                                         <td><small class="fw-bold">'.strtoupper($pname).'</small></td>
                                                         <td>'.$name.'</td>
-                                                        <td class="fw-bold">₦'.number_format($pricing_personal_is_agent ? $row['p2'] : $row['p1']).'</td>
+                                                        <td class="fw-bold">₦'.number_format($row['p1']).'</td>
                                                         <td class="fw-bold">₦'.number_format($row['p3']).'</td>
                                                     </tr>';
                                                 }
@@ -244,15 +239,14 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                             if($prod_q && $prod = mysqli_fetch_assoc($prod_q)) {
                                                 $pid = $prod['id'];
                                                 $d1 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_1 FROM sas_smart_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"));
-                                                $d2 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_1 FROM sas_agent_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"));
                                                 $d3 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_1 FROM sas_api_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"));
 
                                                 if($d1) {
                                                     $has_data = true;
                                                     echo '<tr>
                                                         <td><small class="fw-bold">'.strtoupper($pname).'</small></td>
-                                                        <td class="text-primary fw-bold">'.toDecimal(($pricing_personal_is_agent ? $d2 : $d1)["val_1"], 2).'%</td>
-                                                        <td class="text-indigo fw-bold">'.toDecimal($d3["val_1"], 2).'%</td>
+                                                        <td class="text-primary fw-bold">'.toDecimal($d1["val_1"], 2).'%</td>
+                                                        <td class="text-indigo fw-bold">'.toDecimal(($d3 ?: $d1)["val_1"], 2).'%</td>
                                                     </tr>';
                                                 }
                                             }

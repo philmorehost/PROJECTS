@@ -10,6 +10,10 @@ if (!isset($_SESSION["user_session"]) || !isset($get_logged_user_details)) {
 }
 
 $vid = (int)$get_logged_user_details['vendor_id'];
+if (function_exists('isServiceEnabled') && (!isServiceEnabled('crypto_invoices', $vid) || !isServiceEnabled('crypto_hub', $vid))) {
+    header("Location: Dashboard.php");
+    exit();
+}
 $username = mysqli_real_escape_string($connection_server, $get_logged_user_details['username']);
 
 $sql = "SELECT * FROM `sas_crypto_transactions` WHERE `vendor_id`='$vid' AND `username`='$username' ORDER BY `id` DESC";

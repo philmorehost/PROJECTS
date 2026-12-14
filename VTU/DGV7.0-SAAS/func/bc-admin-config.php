@@ -141,6 +141,14 @@ if ($connection_server) {
                 if (!empty($bc_fresh_actor['is_blocked']) || ($bc_fresh_actor && (string)$bc_fresh_actor['email'] !== (string)$_SESSION['admin_session'])) $bc_fresh_actor = null;
                 $get_logged_admin_details = $bc_fresh_actor ?: bc_q_row("SELECT * FROM sas_vendors WHERE id='$vid' && email='$email' LIMIT 1");
                 if ($get_logged_admin_details) {
+                    if (!isset($_SESSION["spadmin_vendor_auth"]) && function_exists('bc_mod_is_domain_blocked')) {
+                        $vDomBlk = bc_mod_is_domain_blocked($connection_server, (string)($get_logged_admin_details['email'] ?? ''), 0, 'vendor')
+                            ?: bc_mod_is_domain_blocked($connection_server, (string)($get_logged_admin_details['website_url'] ?? ''), 0, 'vendor');
+                        if ($vDomBlk) {
+                            session_destroy();
+                            bc_mod_render_blocked_403('Account Restricted', 'Vendor Domain Restricted', 'Access for this vendor domain has been restricted by the platform administrator.', (string)($vDomBlk['domain'] ?? ''));
+                        }
+                    }
                     bc_browser_binding_enforce('vendor',$get_logged_admin_details);
 
                     // An expired account has exactly one operational destination.

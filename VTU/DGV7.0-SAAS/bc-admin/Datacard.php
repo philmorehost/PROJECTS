@@ -110,7 +110,6 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $product_code_1_array = $_POST["product-code-1"];
         $product_days_array = $_POST["product-days"];
         $smart_price_array = $_POST["smart-price"];
-        $agent_price_array = $_POST["agent-price"];
         $api_price_array = $_POST["api-price"];
         $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
         if(count($api_id_array) == count($product_id_array)){
@@ -120,7 +119,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                 $product_code_1 = $product_code_1_array[$index];
                 $product_days = $product_days_array[$index];
                 $smart_price = $smart_price_array[$index];
-                $agent_price = $agent_price_array[$index];
+                $agent_price = $smart_price;
                 $api_price = $api_price_array[$index];
                 $get_selected_api_list = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='$api_id'"));
                 $select_api_list_with_api_type = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_type='".$get_selected_api_list["api_type"]."'");
@@ -211,7 +210,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     }
     
     $csv_price_level_array = [];
-    $csv_price_level_array[] = "product_name,smart_level,agent_level,api_level,days";
+    $csv_price_level_array[] = "product_name,personal_level,business_level,days";
     
 ?>
 <?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
@@ -417,7 +416,7 @@ bc_adm_head("Datacard API | " . ($get_all_super_admin_site_details["site_title"]
                         <table class="table table-hover align-middle mb-0">
                             <thead class="bg-light small">
                             <tr>
-                                <th class="ps-3">Package Name</th><th>Smart (₦)</th><th>Agent (₦)</th><th>API (₦)</th><th>Days</th><th>Status</th><th class="text-end pe-3">Actions</th>
+                                <th class="ps-3">Package Name</th><th>Personal (₦)</th><th>Business (₦)</th><th>Days</th><th>Status</th><th class="text-end pe-3">Actions</th>
                             </tr>
                             </thead>
                             <tbody>
@@ -446,7 +445,6 @@ bc_adm_head("Datacard API | " . ($get_all_super_admin_site_details["site_title"]
                                                         <input name="product-code-1[]" type="hidden" value="'.$product_smart_details["val_1"].'"/>
                                                     </td>
                                                     <td><input id="'.strtolower($products).'_datacard_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).'_smart_level" name="smart-price[]" type="number" step="any" value="'.$product_smart_details["val_2"].'" class="form-control form-control-sm text-center shadow-none border-0 bg-light" style="max-width:90px"></td>
-                                                    <td><input id="'.strtolower($products).'_datacard_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).'_agent_level" name="agent-price[]" type="number" step="any" value="'.$product_agent_details["val_2"].'" class="form-control form-control-sm text-center shadow-none border-0 bg-light" style="max-width:90px"></td>
                                                     <td><input id="'.strtolower($products).'_datacard_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).'_api_level" name="api-price[]" type="number" step="any" value="'.$product_api_details["val_2"].'" class="form-control form-control-sm text-center shadow-none border-0 bg-light" style="max-width:90px"></td>
                                                     <td><input id="'.strtolower($products).'_datacard_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).'_days" name="product-days[]" type="number" value="'.$product_api_details["val_3"].'" class="form-control form-control-sm text-center shadow-none border-0 bg-light" style="max-width:60px"></td>
                                                     <td>'.$status_badge.'</td>
@@ -460,7 +458,7 @@ bc_adm_head("Datacard API | " . ($get_all_super_admin_site_details["site_title"]
                                                         </div>
                                                     </td>
                                                 </tr>';
-                                                $csv_price_level_array[] = strtolower($products).'_datacard_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).",".$product_smart_details["val_2"].",".$product_agent_details["val_2"].",".$product_api_details["val_2"].",".$product_api_details["val_3"];
+                                                $csv_price_level_array[] = strtolower($products).'_datacard_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).",".$product_smart_details["val_2"].",".$product_api_details["val_2"].",".$product_api_details["val_3"];
                                             }
                                         }
                                     }
@@ -484,7 +482,7 @@ bc_adm_head("Datacard API | " . ($get_all_super_admin_site_details["site_title"]
                     <form method="post" enctype="multipart/form-data">
                         <div class="input-group">
                             <input id="csv-chooser" type="file" class="form-control rounded-start-3" required/>
-                            <button data-no-lock onclick="getCSVDetails('5');" type="button" class="btn btn-primary px-4 fw-bold shadow-sm">Process CSV Upload</button>
+                            <button data-no-lock onclick="getCSVDetails('4');" type="button" class="btn btn-primary px-4 fw-bold shadow-sm">Process CSV Upload</button>
                         </div>
                     </form>
                 </div>

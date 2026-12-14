@@ -52,8 +52,12 @@ function bc_user_action_confirmation($actor, $super = false) {
 main{width:100%;max-width:540px;margin:5vh auto;background:white;border:1px solid #cbd5e1;border-radius:18px;padding:28px;box-shadow:0 18px 60px #17203318}
 h1{font-size:1.5rem;margin:0 0 12px}p{overflow-wrap:anywhere}label{display:block;font-weight:650;margin:18px 0 6px}
 input{display:block;width:100%;min-height:48px;border:1px solid #94a3b8;border-radius:9px;padding:12px;font:inherit;background:#fff;color:#172033}
+input[type=checkbox]{width:auto;min-height:auto;display:inline-block;margin:3px 8px 0 0;flex:0 0 auto}
 input[type=hidden]{display:none}button,a{font:inherit}button{min-height:44px;cursor:pointer;border:0;border-radius:9px;padding:10px 16px;background:#4c1d95;color:#fff;font-weight:650}
 .email{background:#e2e8f0;color:#172033;margin-top:12px}.actions{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:24px}a{color:#4c1d95}small{display:block;color:#475569;margin-top:12px}
+.mod-box{margin-top:18px;padding:14px;border:1px solid #cbd5e1;border-radius:12px;background:#f8fafc}
+.mod-box strong{display:block;font-size:.95rem;margin-bottom:6px}
+.mod-check{display:flex;align-items:flex-start;font-weight:600;margin:8px 0;font-size:.92rem;cursor:pointer}
 @media(max-width:420px){body{padding:12px}main{margin:16px auto;padding:20px}}
 </style></head><body><main data-user-action-version="standalone-1">
 <a href="Users.php">← Back to Users</a>
@@ -62,7 +66,30 @@ input[type=hidden]{display:none}button,a{font:inherit}button{min-height:44px;cur
 <p role="status"><?php echo $esc($_SESSION['product_purchase_response']); unset($_SESSION['product_purchase_response']); ?></p>
 <?php endif; ?>
 <p>Confirm this action for <strong>@<?php echo $esc($username); ?></strong>. Nothing changes until your verification succeeds.</p>
-<?php if ($mode === 'permanent'): ?><p><strong>This permanently removes an archived account and cannot be undone.</strong></p><?php endif; ?>
+<?php if ($mode === 'permanent'): ?><p><strong>This permanently deletes the account and its related records and cannot be undone.</strong></p><?php endif; ?>
+<?php
+$mod_show_opts = ($mode === 'permanent' || ($mode === 'status' && in_array($status, ['2', '3'], true)));
+$mod_email_domain = '';
+$mod_is_public_dom = false;
+$mod_pools = [];
+if ($mod_show_opts && !empty($GLOBALS['connection_server']) && function_exists('bc_mod_collect_user_ips')) {
+    $db = $GLOBALS['connection_server'];
+    $uEsc = bc_mod_esc($db, $username);
+    $cond = ($id > 0) ? "id = $id" : "username = '$uEsc'";
+    if (!$super && !empty($actor['id'])) {
+        $cond .= " AND vendor_id = " . (int)$actor['id'];
+    } elseif ($super && $vid > 0) {
+        $cond .= " AND vendor_id = $vid";
+    }
+    $uq = @mysqli_query($db, "SELECT * FROM sas_users WHERE $cond LIMIT 1");
+    if ($uq && ($urow = mysqli_fetch_assoc($uq))) {
+        $mod_email_domain = bc_mod_extract_email_domain((string)($urow['email'] ?? ''));
+        $mod_is_public_dom = ($mod_email_domain !== '' && bc_mod_is_public_email_domain($mod_email_domain));
+        $ipInfo = bc_mod_collect_user_ips($db, (int)($urow['vendor_id'] ?? $vid), $urow);
+        $mod_pools = $ipInfo['pools'] ?? [];
+    }
+}
+?>
 <form method="post" action="Users.php" autocomplete="off" data-inline-user-otp>
 <?php echo bc_csrf_field(); ?>
 <input type="hidden" name="sec33_user_action" value="<?php echo $esc($mode); ?>">
@@ -76,6 +103,20 @@ input[type=hidden]{display:none}button,a{font:inherit}button{min-height:44px;cur
 <?php if($channels['email']): ?><button class="email" type="submit" name="sec33_send_code" value="1" formnovalidate>Send code</button><?php endif; ?>
 <?php if($enrolled && $channels['email']): ?><label>Verification method<select name="factor_method"><option value="auto">Google Authenticator</option><option value="email">Email OTP</option></select></label><?php endif; ?>
 <?php if(!$factor_required): ?><small>PIN-only action verification is selected. No second-factor code is required.</small><?php endif; ?>
+<?php if ($mod_show_opts): ?>
+<div class="mod-box">
+<strong>Optional Abuse Moderation<?php echo $super ? ' (Platform-Wide)' : ' (This Storefront)'; ?></strong>
+<label class="mod-check"><input type="checkbox" name="mod_block_domain" value="1"> <span>Block email domain<?php echo $mod_email_domain !== '' ? ' (<code>' . $esc($mod_email_domain) . '</code>)' : ''; ?><?php echo $mod_is_public_dom ? ' — public provider' : ''; ?></span></label>
+<label class="mod-check" style="font-weight:500;font-size:.85rem"><input type="checkbox" name="mod_allow_public_domain" value="1"> <span>Allow blocking even if the domain is a public email provider</span></label>
+<label class="mod-check"><input type="checkbox" name="mod_block_ip_pool" value="1"> <span>Block detected IP pool (/24 IPv4 / /64 IPv6 CIDR)<?php echo !empty($mod_pools) ? ' (<code>' . $esc(implode(', ', $mod_pools)) . '</code>)' : ''; ?></span></label>
+<label for="mod-extra-dom" style="margin-top:10px;font-size:.85rem">Extra domain(s) to block (optional, comma-separated)</label>
+<input id="mod-extra-dom" type="text" name="mod_extra_domains" placeholder="e.g. spamdomain.com">
+<label for="mod-extra-cidr" style="margin-top:10px;font-size:.85rem">Extra IP or CIDR pool to block (optional)</label>
+<input id="mod-extra-cidr" type="text" name="mod_extra_cidrs" placeholder="e.g. 198.51.100.0/24">
+<label for="mod-reason" style="margin-top:10px;font-size:.85rem">Reason (optional)</label>
+<input id="mod-reason" type="text" name="mod_reason" placeholder="Reason for moderation action">
+</div>
+<?php endif; ?>
 <small>Verification is checked on the server. PINs and codes are sent only by POST and are never added to the URL.</small>
 <p role="status" aria-live="polite" data-otp-status></p>
 <div class="actions"><button type="submit"><?php echo $esc($title); ?></button><a href="Users.php">Cancel</a></div>

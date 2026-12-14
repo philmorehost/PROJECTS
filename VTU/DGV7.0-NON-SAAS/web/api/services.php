@@ -34,7 +34,7 @@ if ((int)($user['status'] ?? 0) !== 1 || !empty($user['is_blocked'])) {
     exit;
 }
 $acc_level = $user['account_level'];
-$acc_table = [1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values"][$acc_level];
+$acc_table = [1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values"][$acc_level];
 
 // Fetch Enabled Services using centralized function
 $all_possible_services = [

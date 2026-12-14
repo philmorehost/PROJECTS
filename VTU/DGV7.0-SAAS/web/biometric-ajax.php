@@ -21,6 +21,12 @@ if (!$connection_server) {
     echo json_encode(array('status' => 'error', 'message' => 'Database connection failed'));
     exit;
 }
+if (function_exists('isServiceEnabled') && !isServiceEnabled('biometric_auth')) {
+    ob_clean();
+    http_response_code(403);
+    echo json_encode(array('status' => 'error', 'message' => 'Biometric authentication is disabled.'));
+    exit;
+}
 
 $rp_id_array = explode(':', (string)($_SERVER['HTTP_HOST'] ?? 'localhost'));
 $rpId = preg_replace('/[^A-Za-z0-9.\-]/', '', (string)$rp_id_array[0]);

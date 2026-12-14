@@ -41,7 +41,7 @@ foreach($plans as $plan){
     $code = mysqli_real_escape_string($connection_server, $plan['code']);
     $name = mysqli_real_escape_string($connection_server, $plan['name']);
     $smart_price = mysqli_real_escape_string($connection_server, $plan['smartPrice'] ?? $plan['calculatedPrice'] ?? $plan['price']);
-    $agent_price = mysqli_real_escape_string($connection_server, $plan['agentPrice'] ?? $plan['calculatedPrice'] ?? $plan['price']);
+    $agent_price = $smart_price;
     $api_price = mysqli_real_escape_string($connection_server, $plan['apiPrice'] ?? $plan['calculatedPrice'] ?? $plan['price']);
     $days = (int)($plan['days'] ?? 30);
 

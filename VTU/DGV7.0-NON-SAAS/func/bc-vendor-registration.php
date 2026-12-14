@@ -18,6 +18,7 @@ function bc_vreg_email($input,$policy,$dns=null){
  foreach(explode('.',$domain) as $label)if(strlen($label)>63||$label===''||$label[0]==='-'||substr($label,-1)==='-')return '';
  $blocked=preg_split('/[\s,;]+/',strtolower('uploading.com mail.tm mailinator.com guerrillamail.com 10minutemail.com temp-mail.org yopmail.com '.$policy['blocked']),-1,PREG_SPLIT_NO_EMPTY);
  foreach($blocked as $bad)if($domain===$bad||substr($domain,-strlen('.'.$bad))==='.'. $bad)return '';
+ if(!empty($GLOBALS['connection_server'])&&function_exists('bc_mod_is_domain_blocked')&&bc_mod_is_domain_blocked($GLOBALS['connection_server'],$domain,0,'vendor'))return '';
  $records=$dns?$dns($domain):@dns_get_record($domain,DNS_MX);
  // Require a mail-capable domain and reject RFC7505 null MX. DNS is NOT mailbox ownership proof.
  if(!is_array($records)||!$records)return '';
@@ -43,8 +44,10 @@ function bc_vreg_binding(){
 function bc_vreg_send($email,$policy,$deliver=null){
  global $connection_server;
  if(!$policy['enabled'])throw new RuntimeException('Vendor registration is currently closed.');
+ $ip=(string)($_SERVER['REMOTE_ADDR']??'unknown');
+ if(function_exists('bc_mod_is_ip_pool_blocked')&&bc_mod_is_ip_pool_blocked($connection_server,$ip,0,'vendor'))throw new RuntimeException('Access from your IP pool is restricted.');
  if(function_exists('bc_vreg_device'))bc_vreg_limit('mail_browser',bc_vreg_device(),5,900);
- $ip=(string)($_SERVER['REMOTE_ADDR']??'unknown');bc_vreg_limit('mail_ip',$ip,5,900);bc_vreg_limit('mail_address',$email,3,900);bc_vreg_limit('mail_global','platform',100,900);
+ bc_vreg_limit('mail_ip',$ip,5,900);bc_vreg_limit('mail_address',$email,3,900);bc_vreg_limit('mail_global','platform',100,900);
  $token=bin2hex(random_bytes(32));$code=(string)random_int(100000,999999);$binding=bc_vreg_binding();
  bc_q('DELETE FROM sas_vendor_signup_challenges WHERE binding=? OR expires_at<NOW()',[$binding]);
  if(bc_q('INSERT INTO sas_vendor_signup_challenges(token,email,code_hash,binding,epoch,expires_at) VALUES(?,?,?,?,?,DATE_ADD(NOW(),INTERVAL 10 MINUTE))',[$token,$email,password_hash($code,PASSWORD_DEFAULT),$binding,$policy['epoch']])!==true)throw new RuntimeException('Verification unavailable.');

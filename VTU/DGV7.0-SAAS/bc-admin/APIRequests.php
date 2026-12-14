@@ -52,8 +52,15 @@ if (isset($_GET["approve"])) {
 	if ($get_req) {
 		$uid = $get_req['user_id'];
 		$domain = $get_req['api_domain'];
-		// Upgrade user to level 3 (API Vendor) and status 1
-		mysqli_query($connection_server, "UPDATE sas_users SET account_level='3', api_status='1', status='1', api_domain='$domain' WHERE id='$uid' AND vendor_id='" . $get_logged_admin_details["id"] . "'");
+		// Upgrade user to level 3 (Business) and status 1
+		mysqli_query($connection_server, "UPDATE sas_users SET account_level='3', account_type='business', api_status='1', status='1', api_domain='$domain' WHERE id='$uid' AND vendor_id='" . $get_logged_admin_details["id"] . "'");
+		if (function_exists('bc_api_key_rotate_user')) {
+			$biz_days = defined('BC_API_KEY_BUSINESS_DAYS') ? (int)BC_API_KEY_BUSINESS_DAYS : 60;
+			bc_api_key_rotate_user((int)$uid, (int)$get_logged_admin_details["id"], $biz_days);
+		}
+		if (function_exists('bc_app_token_revoke_all')) {
+			bc_app_token_revoke_all((int)$uid, (int)$get_logged_admin_details["id"], 'account_type');
+		}
 		mysqli_query($connection_server, "UPDATE sas_api_requests SET status='approved', date_approved=NOW() WHERE id='$req_id'");
 
 		$_SESSION["product_purchase_response"] = "API Access Approved and User Upgraded Successfully!";

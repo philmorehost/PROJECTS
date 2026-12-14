@@ -187,7 +187,11 @@ function sm_card($icon, $icon_bg, $title, $desc, $url, $service_key = null, $tag
 </div>
 
 <!-- ── Developer API ─────────────────────────────────────────────── -->
-<?php if (($get_logged_user_details['account_level'] ?? 1) >= 2): ?>
+<?php
+$sm_is_business = ((int)($get_logged_user_details['account_level'] ?? 1) === 3)
+    && (!function_exists('bc_fintech_account_type') || bc_fintech_account_type($get_logged_user_details) === 'business');
+?>
+<?php if ($sm_is_business): ?>
 <div class="sm-section">
   <h4><i class="bi bi-code-slash me-2"></i>Developer &amp; API</h4>
   <div class="row g-0">
@@ -196,6 +200,18 @@ function sm_card($icon, $icon_bg, $title, $desc, $url, $service_key = null, $tag
     </div>
     <div class="col-md-6 ps-md-2">
       <?php sm_card('key','#198754','API Keys & Settings','Manage your API key and enable/disable API access.','/web/AccountSettings.php'); ?>
+    </div>
+  </div>
+</div>
+<?php else: ?>
+<div class="sm-section">
+  <h4><i class="bi bi-building me-2"></i>Business &amp; Developer API</h4>
+  <div class="row g-0">
+    <div class="col-md-6 pe-md-2">
+      <?php sm_card('arrow-up-circle','#0d6efd','Upgrade to Business','Apply for a Business account to unlock Developer API documentation and merchant pricing.','/web/BusinessUpgrade.php'); ?>
+    </div>
+    <div class="col-md-6 ps-md-2">
+      <?php sm_card('person-gear','#198754','Account Settings','Manage your profile, security PIN, and preferences.','/web/AccountSettings.php'); ?>
     </div>
   </div>
 </div>

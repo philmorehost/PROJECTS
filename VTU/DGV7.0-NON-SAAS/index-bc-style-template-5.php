@@ -328,7 +328,11 @@ if (sscanf($t5_primary, '#%02x%02x%02x', $r5, $g5, $b5) === 3) {
             <ul class="nav-links">
                 <li><a href="/">Home</a></li>
                 <li><a href="/web/Pricing.php">Pricing</a></li>
+                <?php if (isset($get_logged_user_details) && (int)($get_logged_user_details['account_level'] ?? 1) === 3): ?>
                 <li><a href="/web/APIDocs.php">API Hub</a></li>
+                <?php else: ?>
+                <li><a href="/web/BusinessUpgrade.php">Business</a></li>
+                <?php endif; ?>
                 <?php $t5_dash = function_exists('bc_public_dashboard_url') ? bc_public_dashboard_url() : ''; ?>
                 <li><a href="<?php echo htmlspecialchars($t5_dash !== '' ? $t5_dash : '/web/Login.php'); ?>" class="nav-cta"><?php echo $t5_dash !== '' ? 'Dashboard' : 'Get Started'; ?></a></li>
             </ul>
@@ -405,8 +409,13 @@ if (sscanf($t5_primary, '#%02x%02x%02x', $r5, $g5, $b5) === 3) {
             <div class="footer-col">
                 <h4>Developers</h4>
                 <ul>
+                    <?php if (isset($get_logged_user_details) && (int)($get_logged_user_details['account_level'] ?? 1) === 3): ?>
                     <li><a href="/web/APIDocs.php">APIs Reference</a></li>
                     <li><a href="/web/APIDocs.php">Integration Guide</a></li>
+                    <?php else: ?>
+                    <li><a href="/web/BusinessUpgrade.php">Business Account</a></li>
+                    <li><a href="/web/Pricing.php">Service Pricing</a></li>
+                    <?php endif; ?>
                 </ul>
             </div>
         </div>

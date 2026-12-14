@@ -2,15 +2,16 @@
 /**
  * §29 API-key + app-token rotation cron.
  *
- * Schedule: run daily (cPanel cron or CLI):
- *   php /path/to/func/api-key-rotation-cron.php
+ * Schedule: run every 5 minutes (cPanel cron or CLI):
+ *   */5 * * * * php /path/to/func/api-key-rotation-cron.php
  *
  * What it does (see bc_api_keys_run_rotation in func/bc-stepup.php):
  *   - Business developer keys: first window stamped if unscheduled; a key past
  *     its 60-day window is regenerated automatically and the owner is emailed
  *     (the new key itself is never emailed — the owner copies it after login).
- *   - Personal keys: rotated daily (internal to the app-token bridge; the
- *     owner never sees or uses them directly).
+ *   - Personal keys: stored AES-256-GCM encrypted in the database only and
+ *     rotated every 5 minutes (internal to the app-token bridge; the owner
+ *     never sees or uses them directly).
  *   - Dead app sessions are pruned.
  *
  * It prints only counts. Safe to run repeatedly.

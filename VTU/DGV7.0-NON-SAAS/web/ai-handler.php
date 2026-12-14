@@ -232,7 +232,7 @@ if (!$ai->isModelCompatible($model_to_use)) {
 // --- ACTION: Get Data Plans for prompt refinement ---
 $data_plans_ctx = [];
 $acc_lvl = $get_logged_user_details['account_level'] ?? 1;
-$acc_lvl_tables = [1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values"];
+$acc_lvl_tables = [1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values"];
 $price_table = $acc_lvl_tables[$acc_lvl] ?? "sas_api_parameter_values";
 
 $dp_q = mysqli_query($connection_server, "

@@ -132,13 +132,33 @@ if (!function_exists('bc_app_tier_service')) {
     }
 }
 
+if (!function_exists('bc_app_is_business_user')) {
+    /** Strictly true only for logged-in Business-level accounts (level 3 + business type). */
+    function bc_app_is_business_user($user = null) {
+        if ($user === null) {
+            $site = bc_app_site();
+            $user = $site['user'];
+        }
+        if (!is_array($user) || empty($user)) return false;
+        if ((int)($user['account_level'] ?? 1) !== 3) return false;
+        if (function_exists('bc_fintech_account_type') && bc_fintech_account_type($user) !== 'business') return false;
+        return true;
+    }
+}
+
 if (!function_exists('bc_app_service_on')) {
     /**
-     * Vendor-wide service switch. The old header called isServiceEnabled() directly; this wrapper
-     * keeps a page that has not loaded bc-func.php working instead of fataling.
+     * Vendor-wide service switch. Accepts a single service slug or an array of slugs
+     * (all must be enabled). Keeps a page without bc-func.php working instead of fataling.
      */
     function bc_app_service_on($service) {
         if (!function_exists('isServiceEnabled')) return true;
+        if (is_array($service)) {
+            foreach ($service as $s) {
+                if (!isServiceEnabled($s)) return false;
+            }
+            return true;
+        }
         return (bool)isServiceEnabled($service);
     }
 }
@@ -170,8 +190,8 @@ if (!function_exists('bc_app_menu')) {
                 'items' => array(
                     array('label' => 'Buy Data Bundle', 'href' => 'Data.php', 'icon' => 'diagram-3', 'service' => 'data'),
                     array('label' => 'Buy Airtime VTU', 'href' => 'Airtime.php', 'icon' => 'phone', 'service' => 'airtime'),
-                    array('label' => 'Buy Bulk Data Bundle', 'href' => 'BulkData.php', 'icon' => 'collection', 'service' => 'data'),
-                    array('label' => 'Buy Bulk Airtime VTU', 'href' => 'BulkAirtime.php', 'icon' => 'collection-play', 'service' => 'airtime'),
+                    array('label' => 'Buy Bulk Data Bundle', 'href' => 'BulkData.php', 'icon' => 'collection', 'service' => array('data', 'bulk_data')),
+                    array('label' => 'Buy Bulk Airtime VTU', 'href' => 'BulkAirtime.php', 'icon' => 'collection-play', 'service' => array('airtime', 'bulk_airtime')),
                     array('label' => 'Buy CableTv Sub(s)', 'href' => 'Cable.php', 'icon' => 'tv', 'service' => 'cable'),
                     array('label' => 'Buy Electric Token', 'href' => 'Electric.php', 'icon' => 'plug', 'service' => 'electric'),
                     array('label' => 'Fund Betting', 'href' => 'Betting.php', 'icon' => 'trophy', 'service' => 'betting'),
@@ -182,7 +202,7 @@ if (!function_exists('bc_app_menu')) {
                 'label' => 'Wallet & Transfers', 'icon' => 'wallet2', 'id' => 'wallet-transfers',
                 'match' => array('Fund.php', 'VirtualBanks.php', 'SendFund.php', 'ShareFund.php', 'CoinConversion.php', 'VirtualCard.php', 'GiftCard.php', 'CryptoHub.php', 'FinPay.php', 'IntlTransfer.php', 'Tuition.php', 'ESIM.php', 'POSRequest.php'),
                 'items' => array(
-                    array('label' => 'Fund with ATM Card', 'href' => 'Fund.php', 'icon' => 'credit-card-2-front'),
+                    array('label' => 'Fund with ATM Card', 'href' => 'Fund.php', 'icon' => 'credit-card-2-front', 'service' => 'wallet_funding_card'),
                     array('label' => 'Fund via Bank Transfer', 'href' => 'VirtualBanks.php', 'icon' => 'bank', 'service' => 'virtual_bank_display'),
                     array('label' => 'Wallet to Bank', 'href' => 'SendFund.php', 'icon' => 'arrow-up-right-circle', 'service' => 'withdraw'),
                     array('label' => 'Share Fund', 'href' => 'ShareFund.php', 'icon' => 'share', 'service' => 'share_fund'),
@@ -191,7 +211,7 @@ if (!function_exists('bc_app_menu')) {
                     array('label' => 'Gift Card', 'href' => 'GiftCard.php', 'icon' => 'gift', 'service' => 'gift_card'),
                     array('label' => 'Crypto overview', 'href' => 'CryptoOverview.php', 'icon' => 'shield-check', 'service' => 'crypto_hub'),
                     array('label' => 'Crypto', 'href' => 'CryptoHub.php', 'icon' => 'currency-bitcoin', 'service' => 'crypto_hub'),
-                    array('label' => 'FinPay Multi-Currency', 'href' => 'FinPay.php', 'icon' => 'currency-exchange', 'badge' => 'NEW', 'service' => 'intl_transfer'),
+                    array('label' => 'FinPay Multi-Currency', 'href' => 'FinPay.php', 'icon' => 'currency-exchange', 'badge' => 'NEW', 'service' => array('intl_transfer', 'finpay')),
                     array('label' => 'Send Money Abroad', 'href' => 'IntlTransfer.php', 'icon' => 'globe', 'badge' => 'NEW', 'service' => 'intl_transfer'),
                     array('label' => 'Pay Tuition Worldwide', 'href' => 'Tuition.php', 'icon' => 'mortarboard', 'badge' => 'NEW', 'service' => 'tuition'),
                     array('label' => 'eSIM', 'href' => 'ESIM.php', 'icon' => 'sim', 'badge' => 'NEW', 'service' => 'esim'),
@@ -214,19 +234,20 @@ if (!function_exists('bc_app_menu')) {
             ),
             array(
                 'label' => 'Tools & API', 'icon' => 'building', 'id' => 'tools-api',
-                'match' => array('Referral.php', 'BulkSMS.php', 'SubmitSenderID.php', 'Pricing.php', 'handle_upgrade.php', 'BusinessUpgrade.php', 'APIDocs.php'),
+                'match' => array('Referral.php', 'BulkSMS.php', 'SubmitSenderID.php', 'Pricing.php', 'BusinessUpgrade.php', 'APIDocs.php'),
                 'items' => array(
                     array('label' => 'Refer & Earn', 'href' => 'Referral.php', 'icon' => 'gift', 'badge' => 'NEW', 'service' => 'referral'),
                     array('label' => 'Bulk SMS', 'href' => 'BulkSMS.php', 'icon' => 'chat-square-text', 'service' => 'bulk_sms'),
                     array('label' => 'Submit SMS ID', 'href' => 'SubmitSenderID.php', 'icon' => 'send-check', 'service' => 'bulk_sms'),
                     array('label' => 'Account Pricing', 'href' => 'Pricing.php', 'icon' => 'tags'),
-                    array('label' => 'Pricing Level', 'href' => 'handle_upgrade.php', 'icon' => 'arrow-up-circle'),
-                    array('label' => 'Business Upgrade', 'href' => 'BusinessUpgrade.php', 'icon' => 'arrow-up-circle',
+                    array('label' => 'Upgrade to Business', 'href' => 'BusinessUpgrade.php', 'icon' => 'arrow-up-circle', 'service' => 'business_upgrade',
                           'when' => function ($user) {
-                              $tier = function_exists('bc_fintech_account_type') ? bc_fintech_account_type($user) : 'personal';
-                              return $tier !== 'business' && (int)($user['kyb_status'] ?? 0) !== 1;
+                              return !empty($user) && !bc_app_is_business_user($user);
                           }),
-                    array('label' => 'Developer API', 'href' => 'APIDocs.php', 'icon' => 'braces', 'tier' => 'developer_api'),
+                    array('label' => 'Developer API', 'href' => 'APIDocs.php', 'icon' => 'braces', 'service' => 'developer_api', 'tier' => 'developer_api',
+                          'when' => function ($user) {
+                              return bc_app_is_business_user($user);
+                          }),
                 ),
             ),
             array(
@@ -234,24 +255,31 @@ if (!function_exists('bc_app_menu')) {
                 'match' => array('Transactions.php', 'BatchTransactions.php', 'PointsHistory.php', 'TransactionCalculator.php', 'NumberChecker.php', 'NumberFilter.php', 'PaymentOrders.php', 'SubmitPayment.php', 'ShareFundHistory.php'),
                 'items' => array(
                     array('label' => 'All Transactions', 'href' => 'Transactions.php', 'icon' => 'list-ul'),
-                    array('label' => 'Share Fund History', 'href' => 'ShareFundHistory.php', 'icon' => 'clock-history'),
-                    array('label' => 'Batch Transactions', 'href' => 'BatchTransactions.php', 'icon' => 'layers'),
-                    array('label' => 'Points History', 'href' => 'PointsHistory.php', 'icon' => 'star'),
-                    array('label' => 'Transaction Calculator', 'href' => 'TransactionCalculator.php', 'icon' => 'calculator'),
-                    array('label' => 'Number Credit Checker', 'href' => 'NumberChecker.php', 'icon' => 'phone-flip'),
-                    array('label' => 'Number Filter', 'href' => 'NumberFilter.php', 'icon' => 'funnel'),
+                    array('label' => 'Share Fund History', 'href' => 'ShareFundHistory.php', 'icon' => 'clock-history', 'service' => 'share_fund'),
+                    array('label' => 'Batch Transactions', 'href' => 'BatchTransactions.php', 'icon' => 'layers', 'service' => 'batch_transactions'),
+                    array('label' => 'Points History', 'href' => 'PointsHistory.php', 'icon' => 'star', 'service' => 'vtu_coins'),
+                    array('label' => 'Transaction Calculator', 'href' => 'TransactionCalculator.php', 'icon' => 'calculator', 'service' => 'transaction_calculator'),
+                    array('label' => 'Number Credit Checker', 'href' => 'NumberChecker.php', 'icon' => 'phone-flip', 'service' => 'number_checker'),
+                    array('label' => 'Number Filter', 'href' => 'NumberFilter.php', 'icon' => 'funnel', 'service' => 'number_filter'),
                     array('label' => 'Payment Orders', 'href' => 'PaymentOrders.php', 'icon' => 'receipt'),
                     array('label' => 'Submit Payment', 'href' => 'SubmitPayment.php', 'icon' => 'cash-stack', 'service' => 'manual_funding'),
                 ),
             ),
             array(
                 'label' => 'Settings & Help', 'icon' => 'gear', 'id' => 'settings-help',
-                'match' => array('AccountSettings.php', 'SiteMap.php', 'APIDocs.php'),
+                'match' => array('AccountSettings.php', 'SiteMap.php', 'APIDocs.php', 'BusinessUpgrade.php'),
                 'items' => array(
                     array('label' => 'Account Settings', 'href' => 'AccountSettings.php', 'icon' => 'person-gear'),
-                    array('label' => 'Support', 'href' => 'Hub.php?g=settings-help#bcSupportSection', 'icon' => 'chat-dots'),
+                    array('label' => 'Support', 'href' => 'Hub.php?g=settings-help#bcSupportSection', 'icon' => 'chat-dots', 'service' => 'support_chat'),
                     array('label' => 'Platform Guide', 'href' => 'SiteMap.php', 'icon' => 'map'),
-                    array('label' => 'Developer API', 'href' => 'APIDocs.php', 'icon' => 'braces', 'tier' => 'developer_api'),
+                    array('label' => 'Upgrade to Business', 'href' => 'BusinessUpgrade.php', 'icon' => 'arrow-up-circle', 'service' => 'business_upgrade',
+                          'when' => function ($user) {
+                              return !empty($user) && !bc_app_is_business_user($user);
+                          }),
+                    array('label' => 'Developer API', 'href' => 'APIDocs.php', 'icon' => 'braces', 'service' => 'developer_api', 'tier' => 'developer_api',
+                          'when' => function ($user) {
+                              return bc_app_is_business_user($user);
+                          }),
                 ),
             ),
         );
@@ -1729,11 +1757,16 @@ if (!function_exists('bc_app_topbar')) {
                 <?php
                 $actions = isset($opts['actions']) && is_array($opts['actions']) ? $opts['actions'] : array();
                 if (!$actions) {
-                    $actions = array(
-                        array('href' => 'APIDocs.php', 'label' => 'API Documentation', 'icon' => 'braces'),
-                        array('href' => 'AccountSettings.php', 'label' => 'Account Settings', 'icon' => 'person-gear'),
-                        array('label' => 'Log Out', 'icon' => 'box-arrow-right', 'danger' => true, 'logout' => true),
-                    );
+                    $actions = array();
+                    if (bc_app_is_business_user($site['user'])) {
+                        if (bc_app_service_on('developer_api')) {
+                            $actions[] = array('href' => 'APIDocs.php', 'label' => 'API Documentation', 'icon' => 'braces');
+                        }
+                    } elseif (!empty($site['user']) && bc_app_service_on('business_upgrade')) {
+                        $actions[] = array('href' => 'BusinessUpgrade.php', 'label' => 'Upgrade to Business', 'icon' => 'arrow-up-circle');
+                    }
+                    $actions[] = array('href' => 'AccountSettings.php', 'label' => 'Account Settings', 'icon' => 'person-gear');
+                    $actions[] = array('label' => 'Log Out', 'icon' => 'box-arrow-right', 'danger' => true, 'logout' => true);
                 }
                 foreach ($actions as $a) {
                     $label  = isset($a['label']) ? (string)$a['label'] : '';

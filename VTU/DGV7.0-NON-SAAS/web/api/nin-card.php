@@ -55,7 +55,7 @@ if (empty($nin_input) || !ctype_digit($nin_input) || strlen($nin_input) !== 11) 
 // Determine fee
 $acc_level = (int)$get_logged_user_details["account_level"];
 if ($acc_level == 3) $service_fee = (float)$get_vendor_details['nin_card_fee_api'];
-elseif ($acc_level == 2) $service_fee = (float)$get_vendor_details['nin_card_fee_agent'];
+elseif ($acc_level == 2) $service_fee = (float)$get_vendor_details['nin_card_fee'];
 else $service_fee = (float)$get_vendor_details['nin_card_fee'];
 
 if (!is_finite($service_fee) || $service_fee <= 0) {
