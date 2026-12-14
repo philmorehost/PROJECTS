@@ -214,6 +214,11 @@ try {
         $seen_exam_codes = [];
         $vtpass_errors = [];
         $has_direct_entry = false;
+        $has_waec_result_checker = false;
+        $has_waec_gce_pin = false;
+        $jamb_live_ok = false;
+        $waec_live_ok = false;
+        $jamb_utme_no_mock_price = 0.0;
 
         foreach ($targets as $target) {
             $sid = $target['serviceID'];
@@ -254,6 +259,9 @@ try {
                 continue;
             }
 
+            if ($ex_type === 'jamb') $jamb_live_ok = true;
+            if ($ex_type === 'waec') $waec_live_ok = true;
+
             foreach ($variation_rows as $v) {
                 if (!is_array($v) || !isset($v['variation_code'], $v['name'], $v['variation_amount'])) {
                     continue;
@@ -271,18 +279,24 @@ try {
                         $has_direct_entry = true;
                     } elseif (preg_match('/without[\s_-]*mock|no[\s_-]*mock/i', $combined)) {
                         $canonical_code = 'utme_without_mock';
+                        if ($v_amt > 0) $jamb_utme_no_mock_price = $v_amt;
                     } elseif (preg_match('/with[\s_-]*mock|utme[\s_-]*mock/i', $combined)) {
                         $canonical_code = 'utme_with_mock';
                     } elseif (strpos($combined, 'utme') !== false) {
                         $canonical_code = 'utme_without_mock';
+                        if ($v_amt > 0) $jamb_utme_no_mock_price = $v_amt;
                     } else {
                         $canonical_code = strtolower(trim((string)preg_replace('/[^a-z0-9]+/i', '_', $v_code), '_'));
                     }
                 } elseif ($ex_type === 'waec') {
-                    if ($sid === 'waec-registration') {
+                    if (preg_match('/verif/i', $combined)) {
+                        $canonical_code = 'verification_pin';
+                    } elseif ($sid === 'waec-registration' || preg_match('/gce|registra|private/i', $combined)) {
                         $canonical_code = 'gce_pin';
+                        $has_waec_gce_pin = true;
                     } else {
                         $canonical_code = 'result_checker';
+                        $has_waec_result_checker = true;
                     }
                 }
 
@@ -316,12 +330,69 @@ try {
             throw new Error("Unable to fetch exam variations from VTPass" . $err_summary . ".");
         }
 
+        $get_saved_exam_price = function(string $board, string $code) use ($connection_server, $vendor_id): float {
+            if ($vendor_id <= 0) return 0.0;
+            $b_esc = mysqli_real_escape_string($connection_server, $board);
+            $c_esc = mysqli_real_escape_string($connection_server, $code);
+            $q = mysqli_query($connection_server, "SELECT v.val_2 FROM sas_smart_parameter_values v JOIN sas_products p ON v.product_id=p.id AND v.vendor_id=p.vendor_id WHERE v.vendor_id='$vendor_id' AND p.product_name='$b_esc' AND v.val_1='$c_esc' AND v.val_2 > 0 ORDER BY v.id DESC LIMIT 1");
+            if ($q && ($r = mysqli_fetch_assoc($q))) {
+                return (float)$r['val_2'];
+            }
+            return 0.0;
+        };
+
+        $added_fallbacks = [];
+        if (($req_exam === 'jamb' || $req_exam === 'all') && $jamb_live_ok && !$has_direct_entry && !isset($seen_exam_codes['jamb:direct_entry'])) {
+            $de_price = $get_saved_exam_price('jamb', 'direct_entry');
+            if ($de_price <= 0) {
+                $de_price = $jamb_utme_no_mock_price > 0 ? $jamb_utme_no_mock_price : 6200.0;
+            }
+            $seen_exam_codes['jamb:direct_entry'] = true;
+            $plans[] = [
+                'name'      => 'JAMB Direct Entry (DE) PIN (de — off-season fallback)',
+                'code'      => 'direct_entry',
+                'price'     => $de_price,
+                'days'      => 0,
+                'exam_type' => 'jamb',
+            ];
+            $added_fallbacks[] = 'JAMB Direct Entry (DE)';
+        }
+
+        if (($req_exam === 'waec' || $req_exam === 'all') && $waec_live_ok) {
+            if (!$has_waec_result_checker && !isset($seen_exam_codes['waec:result_checker'])) {
+                $rc_price = $get_saved_exam_price('waec', 'result_checker');
+                if ($rc_price <= 0) $rc_price = 3500.0;
+                $seen_exam_codes['waec:result_checker'] = true;
+                $plans[] = [
+                    'name'      => 'WAEC Result Checker PIN (waecdirect — fallback)',
+                    'code'      => 'result_checker',
+                    'price'     => $rc_price,
+                    'days'      => 0,
+                    'exam_type' => 'waec',
+                ];
+                $added_fallbacks[] = 'WAEC Result Checker';
+            }
+            if (!$has_waec_gce_pin && !isset($seen_exam_codes['waec:gce_pin'])) {
+                $gce_price = $get_saved_exam_price('waec', 'gce_pin');
+                if ($gce_price <= 0) $gce_price = 14450.0;
+                $seen_exam_codes['waec:gce_pin'] = true;
+                $plans[] = [
+                    'name'      => 'WAEC Registration / GCE PIN (waec-registraion — off-season fallback)',
+                    'code'      => 'gce_pin',
+                    'price'     => $gce_price,
+                    'days'      => 0,
+                    'exam_type' => 'waec',
+                ];
+                $added_fallbacks[] = 'WAEC Registration / GCE PIN';
+            }
+        }
+
         $note_parts = ["Live prices fetched from VTPass (/api/service-variations)."];
         if ($req_exam === 'all') {
             $note_parts[] = "VTPass covers JAMB and WAEC only; use another provider for NECO/NABTEB/NBAIS/EXAMINIFY.";
         }
-        if (($req_exam === 'jamb' || $req_exam === 'all') && !$has_direct_entry) {
-            $note_parts[] = "Note: VTPass did not currently return a Direct Entry (DE) variation under serviceID=jamb (only active variations are returned).";
+        if (!empty($added_fallbacks)) {
+            $note_parts[] = "Off-season VTPass variation(s) (" . implode(", ", $added_fallbacks) . ") were not returned live and were populated with saved/base fallback prices — confirm before enabling.";
         }
         $fetch_note = implode(" ", $note_parts);
     } elseif ($gateway === 'vtpass' && $type !== 'exam') {
