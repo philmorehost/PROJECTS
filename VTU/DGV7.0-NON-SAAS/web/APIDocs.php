@@ -388,6 +388,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 						<a class="nav-link api-link" href="#verification-endpoints">Recipient &amp; Meter Verify</a>
 						<a class="nav-link api-link" href="#data-plans">Data Plans</a>
 						<a class="nav-link api-link" href="#airtime">Airtime VTU</a>
+						<a class="nav-link api-link" href="#global-airtime">Global Airtime (Intl)</a>
 						<a class="nav-link api-link" href="#data-bundle">Data Bundle</a>
 						<a class="nav-link api-link" href="#cable-tv">Cable TV</a>
 						<a class="nav-link api-link" href="#electricity">Electricity</a>
@@ -748,6 +749,63 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								</div>
 							</form>
 							<div id="test-airtime-res" class="test-response">
+								<pre><code class="language-json"></code></pre>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<!-- Global Airtime (International Top-Up) -->
+				<div id="global-airtime" class="card card-api">
+					<div class="card-body">
+						<h3 class="fw-bold section-title">Global Airtime (International Top-Up)</h3>
+						<p>Send instant mobile airtime across 170+ countries and 800+ international operators, settled directly from your NGN wallet with your Business tier discount.</p>
+
+						<div class="endpoint-box">
+							<span class="badge-method badge-post">POST</span>
+							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/global-airtime.php</span>
+						</div>
+
+						<h6 class="fw-bold small text-muted text-uppercase mb-3">Supported Actions (POST JSON)</h6>
+						<div class="table-responsive mb-3">
+							<table class="table param-table">
+								<thead><tr><th>Action</th><th>Required Parameters</th><th>Description</th></tr></thead>
+								<tbody>
+									<tr><td><code>countries</code></td><td><code>api_key</code>, <code>action="countries"</code></td><td>Returns supported countries, ISO2 codes, dial prefixes, and currencies for the active route.</td></tr>
+									<tr><td><code>operators</code></td><td><code>api_key</code>, <code>action="operators"</code>, <code>country</code></td><td>Lists mobile network operators for the given 2-letter ISO country code (e.g. <code>GH</code>, <code>GB</code>, <code>US</code>).</td></tr>
+									<tr><td><code>products</code></td><td><code>api_key</code>, <code>action="products"</code>, <code>country</code>, <code>operator</code></td><td>Returns fixed packages or min/max send ranges along with your discounted NGN quotes.</td></tr>
+									<tr><td><code>quote</code></td><td><code>api_key</code>, <code>action="quote"</code>, <code>face_ngn</code></td><td>Calculates exact Personal/Business discounted NGN price for a given face value.</td></tr>
+									<tr><td><code>purchase</code></td><td><code>api_key</code>, <code>action="purchase"</code>, <code>country</code>, <code>operator</code>, <code>variation_code</code>, <code>phone</code>, optional <code>send_amount</code>, <code>request_key</code></td><td>Executes the international top-up, debits your NGN wallet at your discounted rate, and auto-refunds on upstream failure.</td></tr>
+								</tbody>
+							</table>
+						</div>
+
+						<div class="test-section">
+							<h5><i class="bi bi-play-circle-fill text-primary"></i> Try it out (Fetch Countries / Operators)</h5>
+							<form id="test-global-airtime-form" onsubmit="runTest(event, '/web/api/global-airtime.php', 'test-global-airtime-form', 'test-global-airtime-res', true)">
+								<div class="row g-3">
+									<div class="col-md-4">
+										<label class="small fw-bold">API Key</label>
+										<input type="text" name="api_key" class="form-control" required value="<?php echo (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) ? $get_logged_user_details['api_key'] : ''; ?>">
+									</div>
+									<div class="col-md-4">
+										<label class="small fw-bold">Action</label>
+										<select name="action" class="form-select">
+											<option value="countries">countries</option>
+											<option value="operators">operators</option>
+											<option value="products">products</option>
+										</select>
+									</div>
+									<div class="col-md-4">
+										<label class="small fw-bold">Country ISO (for operators/products)</label>
+										<input type="text" name="country" class="form-control" placeholder="e.g. GH, GB, US">
+									</div>
+									<div class="col-12 mt-4">
+										<button type="submit" class="btn btn-test">Test Global Airtime API</button>
+									</div>
+								</div>
+							</form>
+							<div id="test-global-airtime-res" class="test-response">
 								<pre><code class="language-json"></code></pre>
 							</div>
 						</div>
@@ -1403,6 +1461,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 									<tr><td><code>/web/api/intl-transfer.php</code></td><td><code>info</code>, <code>quote</code>, <code>create_va</code>, <code>submit</code></td><td><code>amount_usd</code>, <code>currency</code>, <code>recipient_country</code>, <code>recipient_name</code>, <code>recipient_account</code>, <code>service</code>, <code>network</code>, <code>bvn</code>, <code>request_key</code>, <code>pin</code></td><td>Send Money Abroad &amp; cross-border remittance rails.</td></tr>
 									<tr><td><code>/web/api/tuition.php</code></td><td><code>info</code>, <code>submit</code></td><td><code>university</code>, <code>student_name</code>, <code>student_id</code>, <code>fee_type</code>, <code>settlement_currency</code>, <code>amount_usd</code>, <code>request_key</code>, <code>pin</code></td><td>Pay international school and university tuition fees.</td></tr>
 									<tr><td><code>/web/api/esim.php</code></td><td><code>info</code>, <code>submit</code></td><td><code>plan_id</code>, <code>plan</code>, <code>email</code>, <code>request_key</code>, <code>pin</code></td><td>Purchase international travel eSIM QR profiles.</td></tr>
+									<tr><td><code>/web/api/global-airtime.php</code></td><td><code>info</code>, <code>countries</code>, <code>operators</code>, <code>products</code>, <code>quote</code>, <code>purchase</code></td><td><code>country</code>, <code>operator</code>, <code>variation_code</code>, <code>phone</code>, <code>send_amount</code>, <code>request_key</code>, <code>pin</code></td><td>International mobile airtime top-ups across 170+ countries settled in NGN.</td></tr>
 									<tr><td><code>/web/api/pos-request.php</code></td><td><code>info</code>, <code>submit</code></td><td><code>business_name</code>, <code>contact_phone</code>, <code>device_type</code>, <code>quantity</code> (1–20), <code>delivery_address</code>, <code>request_key</code>, <code>pin</code></td><td>Request Android or mPOS merchant terminals.</td></tr>
 									<tr><td><code>/web/api/virtual-card-info.php</code></td><td>GET/POST</td><td><code>api_key</code></td><td>List issued v2 virtual cards (masked PAN, expiry, balance, status).</td></tr>
 									<tr><td><code>/web/api/virtual-card-v2.php</code></td><td>POST</td><td><code>api_key</code>, card action payload</td><td>Next-generation virtual card operations (active when worker flag enabled).</td></tr>

@@ -260,7 +260,7 @@ bc_adm_head("Cable API | " . ($get_all_super_admin_site_details["site_title"]), 
                                 <option value="dstv">DSTV</option>
                                 <option value="gotv">GOTV</option>
                                 <option value="startimes">STARTIMES</option>
-                                <option value="showmax">SHOWMAX</option>
+                                <option value="showmax">SHOWMAX (Discontinued Apr 2026)</option>
                             </select>
                         </div>
                         <div class="col-md-3">

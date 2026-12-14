@@ -115,7 +115,7 @@ bc_adm_head("Identity Services & API | " . ($get_all_super_admin_site_details["s
                 <div class="card-body p-4">
                     <?php if (function_exists('bc_adm_render_api_info_box')) bc_adm_render_api_info_box('identity-api'); ?>
                     <div class="alert alert-info border-0 rounded-4 small mb-4">
-                        Identity verification is <strong>optional</strong>. Pick any one of the integrated providers - Dojah, QoreID (VerifyMe), Smile Identity, or your Local Marketplace (vendor-to-vendor) API - and enter its API keys; leave the others blank. Name matching is always applied.
+                        Identity verification is <strong>optional</strong>. Pick any one of the integrated providers - Dojah, QoreID (VerifyMe), Smile Identity, or a Local DGV7 Vendor-to-Vendor API - and enter its API keys; leave the others blank. Name matching is always applied.
                     </div>
                     <form method="post">
                         <?php
@@ -167,7 +167,7 @@ bc_adm_head("Identity Services & API | " . ($get_all_super_admin_site_details["s
                         <?php endforeach; ?>
 
                         <div class="p-3 border rounded-4 mb-3 idp-keys-block" id="idp-keys-localhost" style="display:<?php echo ($current_idp === 'localhost') ? '' : 'none'; ?>">
-                            <h6 class="fw-bold mb-3">Local Marketplace API</h6>
+                            <h6 class="fw-bold mb-3">Local DGV7 Vendor-to-Vendor API</h6>
                             <div class="row g-3">
                                 <div class="col-md-12">
                                     <label class="form-label small fw-bold">Select Installed Identity API</label>
@@ -182,7 +182,7 @@ bc_adm_head("Identity Services & API | " . ($get_all_super_admin_site_details["s
                                             </option>
                                         <?php endwhile; ?>
                                     </select>
-                                    <div class="form-text mt-2 small">These are Identity Verification APIs you have installed from the MarketPlace. Ensure the selected API is "Active".</div>
+                                    <div class="form-text mt-2 small">Select a directly listed Identity Verification API and ensure its status is "Active".</div>
                                 </div>
                             </div>
                         </div>

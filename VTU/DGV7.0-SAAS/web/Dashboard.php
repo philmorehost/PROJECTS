@@ -265,7 +265,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
 
         <!-- Global & Fintech Services -->
         <?php
-            $dash_has_fintech = isServiceEnabled('intl_transfer') || isServiceEnabled('tuition') || isServiceEnabled('esim') || isServiceEnabled('virtual_bank_display') || isServiceEnabled('pos_request');
+            $dash_has_fintech = isServiceEnabled('intl_airtime') || isServiceEnabled('intl_transfer') || isServiceEnabled('tuition') || isServiceEnabled('esim') || isServiceEnabled('virtual_bank_display') || isServiceEnabled('pos_request');
             if ($dash_has_fintech):
         ?>
         <div class="db-card mb-4">
@@ -353,6 +353,23 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                                     <span class="badge bg-info bg-opacity-10 text-info" style="font-size:.66rem;">NEW · 160+ Univ</span>
                                 </div>
                                 <div class="svc-sub">Global university fees with ID pre-validation</div>
+                            </div>
+                            <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                    </a>
+                </div>
+                <?php endif; ?>
+                <?php if(isServiceEnabled('intl_airtime')): ?>
+                <div class="col-md-6 col-xl-4">
+                    <a href="GlobalAirtime.php" class="text-decoration-none">
+                        <div class="db-feature h-100">
+                            <div class="svc-ic ic-sky mb-0"><i class="bi bi-globe2"></i></div>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="svc-name">Global Airtime</span>
+                                    <span class="badge bg-primary bg-opacity-10 text-primary" style="font-size:.66rem;">NEW · 170+ Countries</span>
+                                </div>
+                                <div class="svc-sub">Instant cross-border mobile top-ups in NGN</div>
                             </div>
                             <i class="bi bi-chevron-right chev"></i>
                         </div>

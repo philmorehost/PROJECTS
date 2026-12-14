@@ -468,8 +468,11 @@ try {
 
             if (empty($plans)) {
                 $vtpass_error = $data['content']['errors'] ?? $data['response_description'] ?? null;
+                if ($service_id === 'showmax' && is_string($vtpass_error) && stripos($vtpass_error, 'not valid') !== false) {
+                    throw new Error("Showmax was permanently discontinued by MultiChoice/Canal+ on April 30, 2026 and removed from live VTPass TV services ('Service is Not Valid'). Only DSTV, GOtv, and StarTimes are active; please disable Showmax in Cable Settings.");
+                }
                 throw new Error($vtpass_error
-                    ? "VTPASS Showmax response: " . $vtpass_error
+                    ? "VTPASS " . strtoupper($service_id) . " response: " . $vtpass_error
                     : "Invalid response from VTPASS");
             }
         } else {

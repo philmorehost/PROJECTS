@@ -56,6 +56,23 @@ struct DashboardView: View {
                                 NavigationLink(destination: EsimView()) { tile("eSIM", "simcard") }
                                 NavigationLink(destination: PosRequestView()) { tile("POS Device", "creditcard.and.123") }
                             }
+                            NavigationLink(destination: GlobalAirtimeView()) {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "phone.arrow.up.right")
+                                        .foregroundColor(brandTheme.ink)
+                                    Text("Global Airtime · Top up 170+ countries in Naira")
+                                        .font(.caption.bold())
+                                        .foregroundColor(brandTheme.onSurface)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                                .background(brandTheme.surface)
+                                .cornerRadius(16)
+                            }
                             transactionCard
                             if !error.isEmpty { Text(error).font(.caption).foregroundColor(.orange).padding() }
                         }.padding(16)
@@ -265,6 +282,7 @@ struct DashboardView: View {
         case "international": return AnyView(IntlTransferView())
         case "tuition": return AnyView(TuitionView())
         case "esim": return AnyView(EsimView())
+        case "intl_airtime": return AnyView(GlobalAirtimeView())
         case "pos": return AnyView(PosRequestView())
         case "kyc": return AnyView(KYCView())
         case "pin": return AnyView(PinSetupView(onComplete: { reload() }, onLogout: { session.logout() }))

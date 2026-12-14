@@ -248,6 +248,9 @@ interface VtuApiService {
     @POST("web/api/esim.php")
     suspend fun esim(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
 
+    @POST("web/api/global-airtime.php")
+    suspend fun globalAirtime(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
     @POST("web/api/pos-request.php")
     suspend fun posRequest(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
 

@@ -38,7 +38,7 @@ $acc_table = [1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_value
 
 // Fetch Enabled Services using centralized function
 $all_possible_services = [
-    'data', 'airtime', 'cable', 'electric', 'betting', 'exam', 'bulk_sms',
+    'data', 'airtime', 'intl_airtime', 'cable', 'electric', 'betting', 'exam', 'bulk_sms',
     'data_card', 'print_data', 'print_airtime', 'print_cable', 'print_electric',
     'print_exam', 'print_betting', 'recharge_card', 'bank_transfer', 'payout',
     'virtual_card', 'gift_card', 'crypto_hub', 'nin_card', 'bvn_verify',

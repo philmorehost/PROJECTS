@@ -3,6 +3,7 @@
 function bc_mobile_catalogue() {
     return array(
         'airtime'=>array('VTU','Airtime','Airtime.php','airtime'),
+        'intl_airtime'=>array('VTU','Global Airtime','GlobalAirtime.php','intl_airtime'),
         'data'=>array('VTU','Data bundles','Data.php','data'),
         'cable'=>array('VTU','Cable TV','Cable.php','cable'),
         'electric'=>array('VTU','Electricity','Electric.php','electric'),

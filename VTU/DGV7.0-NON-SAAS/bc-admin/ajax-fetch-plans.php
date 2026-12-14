@@ -404,19 +404,52 @@ try {
                 'days' => 0
             ];
         } elseif ($type === 'cable') {
-            $url = "https://vtpass.com/api/service-variations?serviceID=" . $network;
+            $service_id = strtolower(trim($network));
+            $url = "https://vtpass.com/api/service-variations?serviceID=" . rawurlencode($service_id);
+
+            $vendor_id = (int)($get_logged_admin_details['id'] ?? 0);
+            $vtpass_api_key = '';
+            if ($vendor_id > 0) {
+                $api_query = mysqli_query(
+                    $connection_server,
+                    "SELECT api_key FROM sas_apis WHERE vendor_id='$vendor_id' AND api_type='cable' AND api_base_url LIKE '%vtpass.com%' LIMIT 1"
+                );
+                if ($api_row = mysqli_fetch_assoc($api_query)) {
+                    $vtpass_api_key = trim((string)$api_row['api_key']);
+                }
+            }
+
+            if ($vtpass_api_key === '') {
+                throw new Error("VTPASS API credentials are not configured for cable services.");
+            }
 
             $ch = curl_init();
             curl_setopt($ch, CURLOPT_URL, $url);
             curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_HTTPAUTH, CURLAUTH_BASIC);
+            curl_setopt($ch, CURLOPT_HTTPHEADER, [
+                "Authorization: Basic " . base64_encode($vtpass_api_key),
+                "Accept: application/json"
+            ]);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 30);
             curl_setopt($ch, CURLOPT_USERAGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36");
             $response = curl_exec($ch);
+            $curl_error = curl_error($ch);
             curl_close($ch);
 
-            $data = json_decode($response, true);
+            if ($response === false || $curl_error !== '') {
+                throw new Error("Unable to connect to VTPASS: " . ($curl_error ?: "empty response"));
+            }
 
-            if (isset($data['content']['variations'])) {
-                foreach ($data['content']['variations'] as $v) {
+            $data = json_decode($response, true);
+            $variation_rows = $data['content']['variations'] ?? $data['content']['varations'] ?? null;
+
+            if (is_array($variation_rows)) {
+                foreach ($variation_rows as $v) {
+                    if (!is_array($v) || !isset($v['name'], $v['variation_code'], $v['variation_amount'])) {
+                        continue;
+                    }
                     $plans[] = [
                         'name' => $v['name'],
                         'code' => $v['variation_code'],
@@ -424,8 +457,16 @@ try {
                         'days' => 30 // Cable usually 30 days
                     ];
                 }
-            } else {
-                throw new Error("Invalid response from VTPASS");
+            }
+
+            if (empty($plans)) {
+                $vtpass_error = $data['content']['errors'] ?? $data['response_description'] ?? null;
+                if ($service_id === 'showmax' && is_string($vtpass_error) && stripos($vtpass_error, 'not valid') !== false) {
+                    throw new Error("Showmax was permanently discontinued by MultiChoice/Canal+ on April 30, 2026 and removed from live VTPass TV services ('Service is Not Valid'). Only DSTV, GOtv, and StarTimes are active; please disable Showmax in Cable Settings.");
+                }
+                throw new Error($vtpass_error
+                    ? "VTPASS " . strtoupper($service_id) . " response: " . $vtpass_error
+                    : "Invalid response from VTPASS");
             }
         } else {
             $serviceID = ($network === '9mobile') ? 'etisalat-data' : $network . '-data';

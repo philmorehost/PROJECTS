@@ -6612,6 +6612,7 @@ function seedVendorBlog($vendor_id) {
     <h4>Key Endpoints</h4>
     <ul>
         <li><strong>Airtime:</strong> <code>/web/api/airtime.php</code></li>
+        <li><strong>Global Airtime:</strong> <code>/web/api/global-airtime.php</code></li>
         <li><strong>Data:</strong> <code>/web/api/data.php</code></li>
         <li><strong>Cable TV:</strong> <code>/web/api/cable.php</code></li>
         <li><strong>Electricity:</strong> <code>/web/api/electric.php</code></li>

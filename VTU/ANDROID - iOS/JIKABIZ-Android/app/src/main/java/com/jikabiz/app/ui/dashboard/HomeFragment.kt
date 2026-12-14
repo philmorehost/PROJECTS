@@ -97,6 +97,14 @@ class HomeFragment : Fragment() {
             for (i in 0 until tile.childCount) { val child=tile.getChildAt(i); if(child is TextView) child.tag="brand:text=on_surface"; if(child is ViewGroup) for(k in 0 until child.childCount) child.getChildAt(k).tag="brand:text=primary_text" }; globalShortcuts.addView(tile, LinearLayout.LayoutParams(0,dp(108),1f).apply { setMargins(dp(3),0,dp(3),0) })
         }
         root.addView(globalShortcuts)
+        val intlBanner = text("⊕  Global Airtime · Top up 170+ countries in Naira  →", 13f, com.jikabiz.app.util.BrandTheme.color(requireContext(), "on_surface")).apply {
+            tag = "brand:bg=surface"
+            background = rounded(com.jikabiz.app.util.BrandTheme.color(requireContext(), "surface"), 18)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setTypeface(typeface, 1)
+            setOnClickListener { openService("intl_airtime") }
+        }
+        root.addView(intlBanner, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(3), 0, dp(3), dp(16)) })
         history = LinearLayout(requireContext()).apply { tag="brand:bg=surface"; orientation=LinearLayout.VERTICAL; background=rounded(Color.WHITE,28); setPadding(dp(12),dp(14),dp(12),dp(14)) }
         history.addView(text("Transaction history  →",20f,Color.BLACK).apply { setTypeface(typeface,1); setOnClickListener { findNavController().safeNavigate(R.id.nav_transactions) } })
         root.addView(history)

@@ -91,7 +91,12 @@ bc_app_head("Cable | " . ($get_all_site_details["site_title"]));
                     <img alt="Startimes" id="startimes-lg" product-status="enabled" src="/asset/startimes.jpg" onclick="tickCableCarrier('startimes');" class="rounded-4 border p-2"/>
                     <img alt="DSTV" id="dstv-lg" product-status="enabled" src="/asset/dstv.jpg" onclick="tickCableCarrier('dstv');" class="rounded-4 border p-2"/>
                     <img alt="GOTV" id="gotv-lg" product-status="enabled" src="/asset/gotv.jpg" onclick="tickCableCarrier('gotv');" class="rounded-4 border p-2"/>
+                    <?php
+                        $showmax_active_q = mysqli_query($connection_server, "SELECT s.id FROM sas_cable_status s JOIN sas_products p ON s.vendor_id=p.vendor_id AND s.product_name=p.product_name JOIN sas_smart_parameter_values v ON v.vendor_id=p.vendor_id AND v.product_id=p.id AND v.api_id=s.api_id WHERE s.vendor_id='" . (int)$get_logged_user_details["vendor_id"] . "' AND s.product_name='showmax' AND s.status=1 AND p.status=1 AND v.status=1 AND v.val_2 > 0 LIMIT 1");
+                        if ($showmax_active_q && mysqli_num_rows($showmax_active_q) > 0):
+                    ?>
                     <img alt="ShowMax" id="showmax-lg" product-status="enabled" src="/asset/showmax.jpg" onclick="tickCableCarrier('showmax');" class="rounded-4 border p-2"/>
+                    <?php endif; ?>
                 </div>
 
                 <input id="isprovider" name="isp" type="text" placeholder="Isp" hidden readonly required/>
