@@ -338,17 +338,22 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                 $api_id = $status['api_id'];
                 $product_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='$vid' && product_name='$pname' && status=1 LIMIT 1"));
                 if($product_table){
-                    $q1 = mysqli_query($connection_server, "SELECT * FROM sas_smart_parameter_values WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
-                    $q3 = mysqli_query($connection_server, "SELECT * FROM sas_api_parameter_values WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
-                    while(($d1 = mysqli_fetch_assoc($q1)) && ($d3 = mysqli_fetch_assoc($q3))){
-                        $descriptive_name = !empty($d1["val_4"]) ? $d1["val_4"] : $d1["val_1"];
+                    $pid = $product_table["id"];
+                    $q = mysqli_query($connection_server, "SELECT s.val_1, s.val_2 as p1, s.val_4, i.val_2 as p3
+                        FROM sas_smart_parameter_values s
+                        LEFT JOIN sas_api_parameter_values i ON s.vendor_id=i.vendor_id AND s.product_id=i.product_id AND s.val_1=i.val_1 AND s.api_id=i.api_id
+                        WHERE s.vendor_id='$vid' && s.api_id='$api_id' && s.product_id='$pid' && s.status=1 && s.val_2 > 0
+                        ORDER BY CAST(s.val_2 AS UNSIGNED) ASC");
+                    while($q && ($row = mysqli_fetch_assoc($q))){
+                        $descriptive_name = !empty($row["val_4"]) ? $row["val_4"] : ucwords(str_replace(["_", "-"], " ", $row["val_1"]));
+                        $p3 = ($row["p3"] !== null && $row["p3"] !== '') ? $row["p3"] : $row["p1"];
                         $product_tr_list .= '<tr>
                                 <td class="fw-bold"><i class="bi bi-mortarboard text-danger me-2"></i>Exam Pin</td>
                                 <td><span class="badge bg-danger">'.strtoupper($pname).'</span></td>
-                                <td class="small fw-semibold text-muted">'.str_replace("_", " ", $descriptive_name).'</td>
+                                <td class="small fw-semibold text-muted">'.htmlspecialchars(str_replace("_", " ", $descriptive_name), ENT_QUOTES, 'UTF-8').'</td>
                                 <td class="text-muted small">EPIN</td>
-                                <td class="fw-bold text-primary">₦'.number_format($d1["val_2"], 2).'</td>
-                                <td class="fw-bold text-success">₦'.number_format($d3["val_2"], 2).'</td>
+                                <td class="fw-bold text-primary">₦'.number_format((float)$row["p1"], 2).'</td>
+                                <td class="fw-bold text-success">₦'.number_format((float)$p3, 2).'</td>
                             </tr>';
                     }
                 }
@@ -571,6 +576,7 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                             <div class="card pricing-table-card">
                                 <?php if ($tab['id'] === 'direct-data' && function_exists('bc_render_dd_discount_strip')) echo bc_render_dd_discount_strip($connection_server, (int)$vid); ?>
                                 <?php if ($tab['id'] === 'cable' && function_exists('bc_render_cable_discount_strip')) echo bc_render_cable_discount_strip($connection_server, (int)$vid); ?>
+                                <?php if ($tab['id'] === 'exam' && function_exists('bc_render_exam_discount_strip')) echo bc_render_exam_discount_strip($connection_server, (int)$vid); ?>
                                 <div class="table-responsive">
                                     <table class="table table-hover table-striped align-middle mb-0" id="<?php echo $tab['id']; ?>-table">
                                         <thead>

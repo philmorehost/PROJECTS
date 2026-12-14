@@ -109,6 +109,12 @@ if ($service_type === 'dd-data' && (isset($data['smart_disc']) || isset($data['a
 if ($service_type === 'cable' && (isset($data['smart_disc']) || isset($data['api_disc'])) && function_exists('bc_cable_save_fetch_discounts')) {
     bc_cable_save_fetch_discounts($connection_server, (int)$vid, $network, $data['smart_disc'] ?? 0, $data['api_disc'] ?? 0);
 }
+if ($service_type === 'exam' && (isset($data['smart_disc']) || isset($data['api_disc'])) && function_exists('bc_exam_save_fetch_discounts')) {
+    $boards_to_save = !empty($saved_boards) ? array_keys($saved_boards) : (($network !== 'all') ? [$network] : []);
+    foreach ($boards_to_save as $exam_board_name) {
+        bc_exam_save_fetch_discounts($connection_server, (int)$vid, (string)$exam_board_name, $data['smart_disc'] ?? 0, $data['api_disc'] ?? 0);
+    }
+}
 
 $target_label = !empty($saved_boards) ? implode(', ', $saved_boards) : strtoupper($network);
 echo json_encode(["success" => true, "message" => "Successfully saved $count plan(s) for $target_label"]);

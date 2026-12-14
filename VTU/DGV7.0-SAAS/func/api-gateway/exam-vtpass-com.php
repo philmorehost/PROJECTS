@@ -13,7 +13,7 @@ if (in_array($product_name, array_keys($exam_service_provider_alter_code))) {
     $web_exam_size_array = array();
 
     if ($product_name == "waec") {
-        $vtpass_service_id = ($quantity === "gce_pin") ? "waec-registration" : "waec";
+        $vtpass_service_id = ($quantity === "gce_pin" || preg_match('/gce|registra|private/i', (string)$quantity)) ? "waec-registration" : "waec";
         $web_exam_size_array = array(
             "result_checker" => "waecdirect",
             "gce_pin" => "waec-registraion",

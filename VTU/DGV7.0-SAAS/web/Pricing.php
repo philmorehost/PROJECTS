@@ -269,6 +269,63 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                 </div>
             </div>
 
+            <!-- EXAM PIN SECTION -->
+            <div class="accordion-item shadow-sm">
+                <h2 class="accordion-header">
+                    <button class="accordion-button collapsed" type="button" data-pricing-target="#examCollapse" onclick="return window.pkPricingToggle ? window.pkPricingToggle(this) : false;" aria-expanded="false" aria-controls="examCollapse" data-no-lock>
+                        <i class="bi bi-mortarboard-fill me-3 text-primary"></i> Exam PIN Prices &amp; Discounts
+                    </button>
+                </h2>
+                <div id="examCollapse" class="accordion-collapse collapse" data-bs-parent="#pricingAccordion">
+                    <div class="accordion-body p-0">
+                        <?php if (function_exists('bc_render_exam_discount_strip')) echo bc_render_exam_discount_strip($connection_server, (int)$vendor_id); ?>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Exam Board</th><th>Package</th><th>Personal</th><th>Business</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php
+                                    $has_exam_data = false;
+                                    $exam_boards = ["waec", "neco", "nabteb", "jamb", "nbais", "examinify"];
+                                    foreach($exam_boards as $pname) {
+                                        $status_q = mysqli_query($connection_server, "SELECT api_id FROM sas_exam_status WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1");
+                                        if($status_q && $status = mysqli_fetch_assoc($status_q)) {
+                                            $api_id = $status['api_id'];
+                                            $prod_q = mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1");
+                                            if($prod_q && $prod = mysqli_fetch_assoc($prod_q)) {
+                                                $pid = $prod['id'];
+                                                $q = mysqli_query($connection_server, "SELECT s.val_1, s.val_2 as p1, s.val_4, i.val_2 as p3
+                                                    FROM sas_smart_parameter_values s
+                                                    LEFT JOIN sas_api_parameter_values i ON s.vendor_id=i.vendor_id AND s.product_id=i.product_id AND s.val_1=i.val_1 AND s.api_id=i.api_id
+                                                    WHERE s.vendor_id='$vendor_id' AND s.product_id='$pid' AND s.api_id='$api_id' AND s.status=1 AND s.val_2 > 0
+                                                    ORDER BY CAST(s.val_2 AS UNSIGNED) ASC");
+
+                                                while($q && ($row = mysqli_fetch_assoc($q))) {
+                                                    $has_exam_data = true;
+                                                    $name = !empty($row['val_4']) ? $row['val_4'] : ucwords(str_replace(["_", "-"], " ", $row['val_1']));
+                                                    $p3 = ($row['p3'] !== null && $row['p3'] !== '') ? $row['p3'] : $row['p1'];
+                                                    echo '<tr>
+                                                        <td><small class="fw-bold">'.strtoupper($pname).'</small></td>
+                                                        <td>'.htmlspecialchars((string)$name, ENT_QUOTES, 'UTF-8').'</td>
+                                                        <td class="fw-bold">₦'.number_format((float)$row['p1']).'</td>
+                                                        <td class="fw-bold">₦'.number_format((float)$p3).'</td>
+                                                    </tr>';
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if(!$has_exam_data) echo '<tr><td colspan="4" class="empty-state"><i class="bi bi-exclamation-circle"></i><br>Exam PIN pricing not yet configured. Please contact admin.</td></tr>';
+                                    ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- UTILITY SECTION -->
             <div class="accordion-item shadow-sm">
                 <h2 class="accordion-header">
