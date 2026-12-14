@@ -177,7 +177,7 @@ try {
         }
     } elseif ($gateway_host === 'smeplug.ng') {
         throw new Error('SME Plug plan fetching supports Airtime, SME Data, CG Data, and Direct Data (including Gifting plans). Shared Data is not offered by this catalogue.');
-    } elseif ($gateway === 'vtpass') {
+    } elseif ($gateway === 'vtpass' && $type !== 'exam') {
         if ($type === 'airtime') {
             $plans[] = [
                 'name' => strtoupper($network) . " Airtime",
@@ -249,7 +249,7 @@ try {
                 throw new Error("Invalid response from VTPASS");
             }
         }
-    } elseif ($gateway === 'clubkonnect') {
+    } elseif ($gateway === 'clubkonnect' && $type !== 'exam') {
         $network_map = ['mtn' => 'MTN', 'airtel' => 'Airtel', 'glo' => 'Glo', '9mobile' => 'm_9mobile'];
         $target_network = $network_map[$network] ?? '';
 
@@ -396,7 +396,7 @@ try {
                 throw new Error("Invalid response format from ClubKonnect V2 API");
             }
         }
-    } elseif ($gateway === 'naijaresultpins' && $type === 'exam') {
+    } elseif (($gateway === 'naijaresultpins' || stripos($gateway_host, 'naijaresultpins') !== false) && $type === 'exam') {
         // Live fetch of available exam card types from NaijaResultPins API
         // GET https://www.naijaresultpins.com/api/v1 returns card types list
         $vid = $get_logged_admin_details['id'];
@@ -407,110 +407,133 @@ try {
             throw new Error("NaijaResultPins API key not configured. Please set it up in Exam API settings.");
         }
 
-        $api_key = $api_row['api_key'];
+        $api_key = trim((string)$api_row['api_key']);
         // Normalize the base URL - strip protocol/www to build a consistent URL
         $base_url = $api_row['api_base_url'];
-        $base_url = preg_replace('#^https?://#', '', $base_url);
-        $base_url = ltrim($base_url, '/');
-        // If the stored URL doesn't include www, add it (NaijaResultPins requires www subdomain)
-        if (!preg_match('#^www\.#i', $base_url)) {
-            $base_url = 'www.' . $base_url;
-        }
+        $base_url = preg_replace('#^https?://#i', '', $base_url);
+        $base_url = preg_replace('#^www\.#i', '', ltrim($base_url, '/'));
+        $base_url = 'www.' . rtrim($base_url, '/');
         $ch = curl_init("https://" . $base_url . "/api/v1");
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HTTPGET        => true,
             CURLOPT_TIMEOUT        => 30,
+            CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
-            CURLOPT_HTTPHEADER     => ["Authorization: Bearer $api_key", "Content-Type: application/json"],
+            CURLOPT_HTTPHEADER     => ["Authorization: Bearer $api_key", "Accept: application/json", "Content-Type: application/json"],
         ]);
         $response = curl_exec($ch);
+        $http_code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curl_err = curl_error($ch);
         curl_close($ch);
 
+        if ($response === false || $curl_err !== '') {
+            throw new Error("Unable to connect to NaijaResultPins API: " . ($curl_err ?: "empty response"));
+        }
+
         $data = json_decode($response, true);
+        if (!is_array($data)) {
+            throw new Error("Invalid response format from NaijaResultPins API (HTTP $http_code).");
+        }
+        if ($http_code < 200 || $http_code >= 300 || (isset($data['message']) && !isset($data[0]) && !isset($data['data']))) {
+            $err_msg = is_scalar($data['message'] ?? null) ? (string)$data['message'] : "HTTP $http_code";
+            throw new Error("NaijaResultPins API error: " . $err_msg);
+        }
 
-        // NaijaResultPins' real response fields (confirmed live) are card_type_id, card_name,
-        // unit_amount, availability — NOT id/name/price/status. The previous field names here never
-        // matched anything the API actually returns, so every row was silently skipped and this
-        // always fell through to the hardcoded fallback below regardless of what the live account offered.
+        $card_list = (isset($data['data']) && is_array($data['data'])) ? $data['data'] : $data;
+        $req_exam = strtolower(trim((string)$network));
         $unsupported_products = [];
+        $out_of_stock_products = [];
+        $seen_exam_codes = [];
 
-        if (is_array($data)) {
-            foreach ($data as $card_type) {
-                $id     = $card_type['card_type_id'] ?? '';
-                $name   = $card_type['card_name'] ?? '';
-                $price  = $card_type['unit_amount'] ?? 0;
-                $availability = $card_type['availability'] ?? '';
+        foreach ($card_list as $card_type) {
+            if (!is_array($card_type)) continue;
+            $id           = trim((string)($card_type['card_type_id'] ?? $card_type['id'] ?? ''));
+            $name         = trim((string)($card_type['card_name'] ?? $card_type['name'] ?? ''));
+            $price        = $card_type['unit_amount'] ?? $card_type['price'] ?? 0;
+            $availability = (string)($card_type['availability'] ?? $card_type['status'] ?? '');
 
-                if ($id === '' || $name === '') continue;
-                if (stripos($availability, 'out') !== false) continue; // e.g. "Out of Stock"
+            if ($id === '' || $name === '') continue;
 
-                // Derive exam type and sub-type from name
-                $name_lower = strtolower($name);
-                $exam_type = '';
-                $sub_type = 'result_checker';
+            $name_lower = strtolower($name);
+            $exam_type = '';
+            $sub_type = 'result_checker';
 
-                if (strpos($name_lower, 'waec') !== false) {
-                    $exam_type = 'waec';
-                } elseif (strpos($name_lower, 'neco') !== false) {
-                    $exam_type = 'neco';
-                } elseif (strpos($name_lower, 'nabteb') !== false) {
-                    $exam_type = 'nabteb';
-                } elseif (strpos($name_lower, 'jamb') !== false) {
-                    $exam_type = 'jamb';
-                    if (strpos($name_lower, 'direct entry') !== false || strpos($name_lower, 'de') !== false) {
-                        $sub_type = 'direct_entry';
-                    } elseif (strpos($name_lower, 'with mock') !== false) {
-                        $sub_type = 'utme_with_mock';
-                    } elseif (strpos($name_lower, 'without mock') !== false || strpos($name_lower, 'utme') !== false) {
-                        $sub_type = 'utme_without_mock';
-                    } else {
-                        continue; // Unrecognized JAMB variant — don't guess a sub_type for it.
-                    }
-                }
-
-                if (empty($exam_type)) {
-                    // Board not modeled by this app yet (e.g. NBAIS, EXAMINIFY) — surfaced to the
-                    // admin below rather than silently dropped.
+            if (strpos($name_lower, 'waec') !== false) {
+                $exam_type = 'waec';
+                if (strpos($name_lower, 'verif') !== false || $id === '4') {
+                    $sub_type = 'verification_pin';
+                } elseif (strpos($name_lower, 'gce') !== false) {
                     $unsupported_products[] = "$name (card_type_id: $id)";
                     continue;
                 }
-
-                // NaijaResultPins offers more than one card per board (e.g. WAEC Scratch Card vs
-                // WAEC Verification Pin) — distinguish them instead of collapsing both into
-                // "result_checker", which would silently overwrite one price with the other.
-                if ($exam_type !== 'jamb' && strpos($name_lower, 'verif') !== false) {
+            } elseif (strpos($name_lower, 'neco') !== false) {
+                $exam_type = 'neco';
+                if (strpos($name_lower, 'verif') !== false || $id === '11') {
                     $sub_type = 'verification_pin';
                 }
-
-                $plans[] = [
-                    'name'  => $name . " (card_type_id: $id)",
-                    'code'  => $sub_type,
-                    'price' => $price,
-                    'days'  => 0,
-                    'exam_type' => $exam_type,
-                ];
+            } elseif (strpos($name_lower, 'nabteb') !== false) {
+                $exam_type = 'nabteb';
+            } elseif (strpos($name_lower, 'jamb') !== false) {
+                $exam_type = 'jamb';
+                if (preg_match('/direct\s+entry|\(de\)|\bde\b/i', $name_lower)) {
+                    $sub_type = 'direct_entry';
+                } elseif (strpos($name_lower, 'with mock') !== false) {
+                    $sub_type = 'utme_with_mock';
+                } elseif (strpos($name_lower, 'without mock') !== false || strpos($name_lower, 'utme') !== false) {
+                    $sub_type = 'utme_without_mock';
+                } else {
+                    $unsupported_products[] = "$name (card_type_id: $id)";
+                    continue;
+                }
             }
+
+            if (empty($exam_type)) {
+                $unsupported_products[] = "$name (card_type_id: $id)";
+                continue;
+            }
+
+            if ($req_exam !== 'all' && $exam_type !== $req_exam) {
+                continue;
+            }
+
+            if (stripos($availability, 'out') !== false || stripos($availability, 'unavail') !== false) {
+                $out_of_stock_products[] = "$name (card_type_id: $id)";
+                continue;
+            }
+
+            $dedupe_key = $exam_type . ':' . $sub_type;
+            if (isset($seen_exam_codes[$dedupe_key])) {
+                $unsupported_products[] = "$name (card_type_id: $id - duplicate $sub_type)";
+                continue;
+            }
+            $seen_exam_codes[$dedupe_key] = true;
+
+            $plans[] = [
+                'name'      => $name . " (card_type_id: $id)",
+                'code'      => $sub_type,
+                'price'     => (float)$price,
+                'days'      => 0,
+                'exam_type' => $exam_type,
+            ];
         }
 
-        // Surfaced as a separate top-level field below (not injected into $plans) since $plans is
-        // sent verbatim to ajax-save-plans.php by "Apply All" — a fake entry here would get saved
-        // as a spurious empty-code pricing row.
+        $notes = [];
+        if (!empty($out_of_stock_products)) {
+            $notes[] = 'Out of stock: ' . implode(', ', $out_of_stock_products);
+        }
         if (!empty($unsupported_products)) {
-            $fetch_note = 'Not added — no matching product in this app yet: ' . implode(', ', $unsupported_products);
+            $notes[] = 'Skipped (no matching sub-type in this app): ' . implode(', ', $unsupported_products);
+        }
+        if (!empty($notes)) {
+            $fetch_note = implode(' | ', $notes);
         }
 
         if (empty($plans)) {
-            // Fallback: return hardcoded known types as guidance
-            $plans = [
-                ['name' => 'WAEC Scratch Card (card_type_id: 1)', 'code' => 'result_checker', 'price' => 0, 'days' => 0, 'exam_type' => 'waec'],
-                ['name' => 'NECO TOKEN (card_type_id: 2)',         'code' => 'result_checker', 'price' => 0, 'days' => 0, 'exam_type' => 'neco'],
-                ['name' => 'NABTEB Scratch Card (card_type_id: 3)','code' => 'result_checker', 'price' => 0, 'days' => 0, 'exam_type' => 'nabteb'],
-                ['name' => 'JAMB UTME Without Mock (card_type_id: 8)', 'code' => 'utme_without_mock', 'price' => 0, 'days' => 0, 'exam_type' => 'jamb'],
-                ['name' => 'JAMB UTME With Mock (card_type_id: 9)',    'code' => 'utme_with_mock',    'price' => 0, 'days' => 0, 'exam_type' => 'jamb'],
-                ['name' => 'JAMB Direct Entry (card_type_id: 10)',     'code' => 'direct_entry',      'price' => 0, 'days' => 0, 'exam_type' => 'jamb'],
-            ];
+            $scope_label = ($req_exam === 'all') ? 'any supported exam board' : strtoupper($req_exam);
+            $detail = !empty($fetch_note) ? " ($fetch_note)" : '';
+            throw new Error("NaijaResultPins returned no active plans for $scope_label$detail.");
         }
     } else {
         // For data/cable/exam/bulk-sms services, prefer the plan codes actually embedded in this
@@ -522,22 +545,51 @@ try {
         // quirk in the app, not something introduced here.
         $gateway_file_type_prefix = ['sme' => 'sme-data', 'cg' => 'cg-data', 'dd' => 'dd-data', 'shared' => 'shared-data', 'cable' => 'cable', 'exam' => 'exam', 'bulk-sms' => 'sms'];
         $used_gateway_file = false;
+        $gateway_for_file = ($gateway === 'clubkonnect') ? 'clubkonnect.com' : $gateway;
 
         if (isset($gateway_file_type_prefix[$type])) {
             require_once __DIR__ . "/../func/bc-gateway-plan-parser.php";
-            $gateway_file_path = bc_gateway_resolve_file($gateway_file_type_prefix[$type], $gateway);
-            $embedded_codes = $gateway_file_path ? bc_gateway_parse_plan_codes($gateway_file_path, $network) : false;
-
-            if ($embedded_codes !== false && !empty($embedded_codes)) {
-                foreach ($embedded_codes as $plan_code => $internal_id) {
-                    $plans[] = [
-                        'name' => strtoupper(str_replace(['_', '-'], ' ', $plan_code)),
-                        'code' => $plan_code,
-                        'price' => 0, // No public pricing source for these — admin sets prices manually
-                        'days' => extractDays($plan_code)
-                    ];
+            $gateway_file_path = bc_gateway_resolve_file($gateway_file_type_prefix[$type], $gateway_for_file);
+            if ($type === 'exam' && $network === 'all' && $gateway_file_path) {
+                $all_embedded = bc_gateway_parse_all_networks($gateway_file_path);
+                if (!empty($all_embedded)) {
+                    foreach ($all_embedded as $exam_board => $embedded_codes) {
+                        if (!is_array($embedded_codes)) continue;
+                        foreach ($embedded_codes as $plan_code => $internal_id) {
+                            $plans[] = [
+                                'name' => strtoupper($exam_board) . ' ' . ucwords(str_replace(['_', '-'], ' ', $plan_code)),
+                                'code' => $plan_code,
+                                'price' => 0, // No public pricing source for these — admin sets prices manually
+                                'days' => 0,
+                                'exam_type' => $exam_board
+                            ];
+                        }
+                    }
+                    if (!empty($plans)) {
+                        $used_gateway_file = true;
+                        $fetch_note = 'Plan codes loaded from gateway adapter (no live pricing endpoint; enter selling prices manually).';
+                    }
                 }
-                $used_gateway_file = true;
+            } else {
+                $embedded_codes = $gateway_file_path ? bc_gateway_parse_plan_codes($gateway_file_path, $network) : false;
+
+                if ($embedded_codes !== false && !empty($embedded_codes)) {
+                    foreach ($embedded_codes as $plan_code => $internal_id) {
+                        $plans[] = [
+                            'name' => strtoupper(str_replace(['_', '-'], ' ', $plan_code)),
+                            'code' => $plan_code,
+                            'price' => 0, // No public pricing source for these — admin sets prices manually
+                            'days' => ($type === 'exam') ? 0 : extractDays($plan_code)
+                        ];
+                        if ($type === 'exam') {
+                            $plans[count($plans) - 1]['exam_type'] = $network;
+                        }
+                    }
+                    $used_gateway_file = true;
+                    if ($type === 'exam') {
+                        $fetch_note = 'Plan codes loaded from gateway adapter (no live pricing endpoint; enter selling prices manually).';
+                    }
+                }
             }
         }
 
@@ -572,34 +624,42 @@ try {
             if (!preg_match('/^https?:\/\//i', $fetch_base)) {
                 $fetch_base = "https://" . $fetch_base;
             }
-            // The key is sent BOTH as a Bearer header and as a query parameter. Many cPanel/LiteSpeed
-            // hosts do not expose the Authorization header to PHP, and cURL drops custom headers when
-            // a redirect crosses to another host - either one surfaces at the provider as "Missing API
-            // Key" even though the key is valid. The query parameter survives both.
-            $fetch_url = $fetch_base . "/api/app-backend/fetch-dgv7-plans.php?network=" . urlencode($network) . "&type=" . urlencode($type) . "&api_key=" . urlencode($api_key);
+            $boards_to_fetch = ($type === 'exam' && $network === 'all') ? ['waec', 'neco', 'nabteb', 'jamb'] : [$network];
+            $last_err = null;
+            foreach ($boards_to_fetch as $board_net) {
+                $fetch_url = $fetch_base . "/api/app-backend/fetch-dgv7-plans.php?network=" . urlencode($board_net) . "&type=" . urlencode($type) . "&api_key=" . urlencode($api_key);
 
-            $ch = curl_init();
-            curl_setopt($ch, CURLOPT_URL, $fetch_url);
-            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-            curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-            curl_setopt($ch, CURLOPT_MAXREDIRS, 5);
-            curl_setopt($ch, CURLOPT_HTTPHEADER, ["Authorization: Bearer $api_key", "Content-Type: application/json"]);
-            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-            curl_setopt($ch, CURLOPT_TIMEOUT, 30);
-            $response = curl_exec($ch);
-            $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            $curl_err  = curl_error($ch);
-            curl_close($ch);
+                $ch = curl_init();
+                curl_setopt($ch, CURLOPT_URL, $fetch_url);
+                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+                curl_setopt($ch, CURLOPT_MAXREDIRS, 5);
+                curl_setopt($ch, CURLOPT_HTTPHEADER, ["Authorization: Bearer $api_key", "Content-Type: application/json"]);
+                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+                curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+                $response = curl_exec($ch);
+                $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                $curl_err  = curl_error($ch);
+                curl_close($ch);
 
-            if ($http_code === 200 && $response) {
-                $data = json_decode($response, true);
-                if ($data && isset($data['success']) && $data['success'] === true && isset($data['plans'])) {
-                    $plans = $data['plans'];
+                if ($http_code === 200 && $response) {
+                    $data = json_decode($response, true);
+                    if ($data && isset($data['success']) && $data['success'] === true && isset($data['plans']) && is_array($data['plans'])) {
+                        foreach ($data['plans'] as $rp) {
+                            if ($type === 'exam' && empty($rp['exam_type'])) {
+                                $rp['exam_type'] = $board_net;
+                            }
+                            $plans[] = $rp;
+                        }
+                    } else {
+                        $last_err = "Invalid format returned from DGV7 provider: " . ($data['message'] ?? 'Unknown error');
+                    }
                 } else {
-                    throw new Error("Invalid format returned from DGV7 provider: " . ($data['message'] ?? 'Unknown error'));
+                    $last_err = "Failed to connect to DGV7 API at $gateway (HTTP $http_code)" . ($curl_err ? ": ".$curl_err : ".") . " Ensure it is a valid DGV7 URL and that outbound HTTPS is allowed.";
                 }
-            } else {
-                throw new Error("Failed to connect to DGV7 API at $gateway (HTTP $http_code)" . ($curl_err ? ": ".$curl_err : ".") . " Ensure it is a valid DGV7 URL and that outbound HTTPS is allowed.");
+            }
+            if (empty($plans) && $last_err !== null) {
+                throw new Error($last_err);
             }
         }
     }
