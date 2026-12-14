@@ -34,15 +34,30 @@ function bc_decrypt_key($cipher_text) {
 }
 
 /**
- * Reads the stored activation code from func/bc-activation.php
+ * Reads the stored activation code from func/bc-activation.php, falling back to
+ * sas_super_admin_options.license_key in the database if the file is missing or unreadable.
  */
 function bc_read_activation() {
     $activation_file = __DIR__ . '/bc-activation.php';
     if (file_exists($activation_file)) {
+        $bc_activation_token = '';
         include $activation_file;
         if (isset($bc_activation_token) && !empty($bc_activation_token)) {
-            // Decrypt it dynamically
-            return bc_decrypt_key($bc_activation_token);
+            $decrypted = bc_decrypt_key($bc_activation_token);
+            if ($decrypted !== '') {
+                return $decrypted;
+            }
+        }
+    }
+    global $connection_server;
+    if (isset($connection_server) && $connection_server) {
+        $q = @mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='license_key' LIMIT 1");
+        if ($q && ($r = mysqli_fetch_assoc($q)) && !empty($r['option_value'])) {
+            $db_code = trim((string)$r['option_value']);
+            if ($db_code !== '') {
+                @bc_write_activation($db_code);
+                return $db_code;
+            }
         }
     }
     return '';
@@ -57,7 +72,7 @@ function bc_write_activation($code) {
     $encrypted_code = bc_encrypt_key($code);
     $code_escaped = addslashes($encrypted_code);
     $content = "<?php\n// System Activation Configuration\n\$bc_activation_token = '{$code_escaped}';\n?>";
-    return file_put_contents($activation_file, $content) !== false;
+    return @file_put_contents($activation_file, $content) !== false;
 }
 
 /**
@@ -153,7 +168,7 @@ function bc_license_grace_active() {
 /**
  * Verifies system integrity against the validation API
  */
-function bc_verify_integrity() {
+function bc_verify_integrity($allow_db_fallback_on_reject = true) {
     // Avoid double validation in the same execution. Callers that have just stored a
     // new code unset this flag to force a fresh check; testing isset() alone was the
     // bug behind "invalid for this domain" on the first try (the flag stayed set even
@@ -305,21 +320,67 @@ function bc_verify_integrity() {
     if ($response !== false && $http_code === 200) {
         $res_decoded = @json_decode($response, true);
         if ($res_decoded && isset($res_decoded['status'])) {
-            $status = (int)$res_decoded['status'];
+            $raw_status = $res_decoded['status'];
+            $status = (int)$raw_status;
+            $norm_status = strtolower(trim((string)$raw_status));
+            $is_valid = ($status === 1 || in_array($norm_status, ['active', 'valid', '1'], true) || (isset($res_decoded['message']) && stripos($res_decoded['message'], 'Limit exceeded') !== false));
             $new_cache = [
                 'last_check' => $now,
-                'status' => $status,
+                'status' => $is_valid ? 1 : $status,
                 'domain' => $domain,
                 'code' => $code
             ];
             @file_put_contents($cache_file, json_encode($new_cache));
 
-            if ($status === 1 || (isset($res_decoded['message']) && stripos($res_decoded['message'], 'Limit exceeded') !== false)) {
+            if ($is_valid) {
                 $GLOBALS['bc_integrity_fail'] = false;
                 bc_license_db_backfill($code, $domain);
                 $_SESSION[$bc_integrity_sess_key] = $now;
                 return true;
             } else {
+                // If an overwritten/stale bc-activation.php key failed while the DB holds a
+                // different permanent license_key, try validating the DB key and heal the file.
+                if ($allow_db_fallback_on_reject && empty($GLOBALS['bc_integrity_skip_db_fallback']) && isset($connection_server) && $connection_server) {
+                    $q_db = @mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='license_key' LIMIT 1");
+                    if ($q_db && ($r_db = mysqli_fetch_assoc($q_db))) {
+                        $db_code = trim((string)($r_db['option_value'] ?? ''));
+                        if ($db_code !== '' && $db_code !== $code) {
+                            $ch_db = curl_init($api_url);
+                            curl_setopt($ch_db, CURLOPT_RETURNTRANSFER, true);
+                            curl_setopt($ch_db, CURLOPT_POST, true);
+                            curl_setopt($ch_db, CURLOPT_POSTFIELDS, http_build_query(['key' => $db_code, 'domain' => $domain]));
+                            curl_setopt($ch_db, CURLOPT_TIMEOUT, 3);
+                            curl_setopt($ch_db, CURLOPT_CONNECTTIMEOUT, 2);
+                            curl_setopt($ch_db, CURLOPT_SSL_VERIFYPEER, true);
+                            $resp_db = curl_exec($ch_db);
+                            $code_db = curl_getinfo($ch_db, CURLINFO_HTTP_CODE);
+                            curl_close($ch_db);
+                            $dec_db = ($resp_db !== false && $code_db === 200) ? @json_decode($resp_db, true) : null;
+                            $raw_st_db = is_array($dec_db) ? ($dec_db['status'] ?? null) : null;
+                            $ok_db = is_array($dec_db) && (
+                                (int)$raw_st_db === 1
+                                || in_array(strtolower(trim((string)$raw_st_db)), ['active', 'valid', '1'], true)
+                                || (isset($dec_db['message']) && stripos($dec_db['message'], 'Limit exceeded') !== false)
+                            );
+                            if ($ok_db) {
+                                @bc_write_activation($db_code);
+                                @file_put_contents($cache_file, json_encode([
+                                    'last_check' => $now,
+                                    'status' => 1,
+                                    'domain' => $domain,
+                                    'code' => $db_code
+                                ]));
+                                bc_store_license_option($connection_server, 'license_status', 'valid');
+                                bc_store_license_option($connection_server, 'license_last_check', date('Y-m-d H:i:s'));
+                                @mysqli_query($connection_server, "DELETE FROM sas_super_admin_options WHERE option_name='license_invalid_since'");
+                                $GLOBALS['bc_integrity_fail'] = false;
+                                $_SESSION['bc_integrity_ok_' . md5($db_code . '|' . $domain)] = $now;
+                                return true;
+                            }
+                        }
+                    }
+                }
+
                 // Report the exact values sent. "Invalid license key or domain" is ambiguous on
                 // its own, and the domain in particular is easy to get wrong: it comes from the
                 // license_domain DB row when set, which silently overrides the hostname the site

@@ -61,7 +61,7 @@ if (!is_dir(TEMP_DIR)) {
 
 // Fetch update info dynamically from License Manager
 $license_key = bc_read_activation();
-$license_domain = $_SERVER['HTTP_HOST'] ?? 'localhost';
+$license_domain = function_exists('bc_license_domain') ? bc_license_domain() : ($_SERVER['HTTP_HOST'] ?? 'localhost');
 $api_url = "https://manager.pmhserver.name.ng/check-update.php";
 
 $post_fields = [

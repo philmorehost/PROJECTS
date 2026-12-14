@@ -68,15 +68,39 @@ function bc_assert_update_edition($manifest, $staging_dir_actual, $expected) {
 $backup_zip = $_POST['backup_zip'] ?? null;
 $backup_sql = $_POST['backup_sql'] ?? null;
 
+function bc_is_protected_runtime_path($rel) {
+    $norm = strtolower(ltrim(str_replace('\\', '/', (string)$rel), '/'));
+    if ($norm === '') return false;
+    $exact = [
+        'func/db-json.php',
+        'func/bc-activation.php',
+        'func/levelup.php',
+        'func/.license.lock',
+        'installed.lock',
+    ];
+    if (in_array($norm, $exact, true)) return true;
+    $prefixes = ['func/cache/', 'backups/', 'tmp_update/'];
+    foreach ($prefixes as $prefix) {
+        if ($norm === rtrim($prefix, '/') || strpos($norm, $prefix) === 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Helper functions for directory copy and clean up
-function recursive_move($src, $dst) {
+function recursive_move($src, $dst, $rel_prefix = '') {
     if (!is_dir($src)) return;
     $dir = opendir($src);
     @mkdir($dst, 0755, true);
     while (false !== ($file = readdir($dir))) {
         if (($file !== '.') && ($file !== '..')) {
+            $rel = ltrim($rel_prefix . '/' . $file, '/');
+            if (bc_is_protected_runtime_path($rel)) {
+                continue;
+            }
             if (is_dir($src . '/' . $file)) {
-                recursive_move($src . '/' . $file, $dst . '/' . $file);
+                recursive_move($src . '/' . $file, $dst . '/' . $file, $rel);
             } else {
                 // Ensure target is removed before rename for Windows compatibility
                 if (file_exists($dst . '/' . $file)) {
@@ -217,6 +241,9 @@ try {
         foreach ($manifest['files_to_delete'] as $file) {
             // Directory Traversal Prevention: Clean paths to contain only allowed sub-files
             $clean_path = str_replace(['../', '..\\'], '', $file);
+            if (bc_is_protected_runtime_path($clean_path)) {
+                continue;
+            }
             $target_file = ROOT_DIR . '/' . ltrim($clean_path, '/\\');
             if (file_exists($target_file) && is_file($target_file)) {
                 @unlink($target_file);
@@ -236,10 +263,13 @@ try {
         $dir = opendir($staging_dir_actual);
         while (false !== ($file = readdir($dir))) {
             if ($file !== '.' && $file !== '..' && $file !== 'manifest.json' && $file !== 'update.sql') {
+                if (bc_is_protected_runtime_path($file)) {
+                    continue;
+                }
                 $src_path = $staging_dir_actual . '/' . $file;
                 $dst_path = ROOT_DIR . '/' . $file;
                 if (is_dir($src_path)) {
-                    recursive_move($src_path, $dst_path);
+                    recursive_move($src_path, $dst_path, $file);
                 } else {
                     if (file_exists($dst_path)) @unlink($dst_path);
                     rename($src_path, $dst_path);
@@ -247,6 +277,14 @@ try {
             }
         }
         closedir($dir);
+    }
+
+    // Ensure the live activation file stays synced with the authoritative DB license_key
+    if ($connection_server && function_exists('bc_write_activation')) {
+        $q_lic = @mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='license_key' LIMIT 1");
+        if ($q_lic && ($r_lic = mysqli_fetch_assoc($q_lic)) && !empty($r_lic['option_value'])) {
+            @bc_write_activation(trim((string)$r_lic['option_value']));
+        }
     }
 
     // ---------------------------------------------------------

@@ -63,7 +63,11 @@ if (!is_dir(TEMP_DIR)) {
 
 // Fetch update info dynamically from License Manager to get a valid download token
 $license_key = getSuperAdminOption('license_key', '');
-$license_domain = getSuperAdminOption('license_domain', $_SERVER['HTTP_HOST']);
+if (empty($license_key) && function_exists('bc_read_activation')) {
+    $license_key = bc_read_activation();
+}
+$license_domain = getSuperAdminOption('license_domain', $_SERVER['HTTP_HOST'] ?? 'localhost');
+$license_domain = preg_replace('/^www\./i', '', strtolower(trim((string)$license_domain)));
 $api_url = "https://manager.pmhserver.name.ng/check-update.php";
 
 $post_fields = [

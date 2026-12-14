@@ -91,20 +91,27 @@ if (isset($_POST["save-license-key"])) {
         $_SESSION["product_purchase_response"] = "Please enter a license key to save.";
     } else {
         bc_clear_integrity_cache();
+        unset($_SESSION['sys_integrity_verified'], $_SESSION['sys_integrity_cached_at']);
         if (bc_validate_activation_code($new_license_key, $license_domain)) {
             // §34: persist to the database as well as the encrypted file — the
             // file copy alone vanished on redeploys/host changes, leaving the
             // License field empty and the updater sending an empty key.
-            if (function_exists('bc_license_db_store')) bc_license_db_store($new_license_key, $license_domain);
-            if (bc_write_activation($new_license_key)) {
-                bc_write_integrity_cache(true);
-                $_SESSION["product_purchase_response"] = "License key updated and validated successfully.";
+            $db_ok = function_exists('bc_license_db_store') ? bc_license_db_store($new_license_key, $license_domain) : false;
+            $file_ok = bc_write_activation($new_license_key);
+            if ($file_ok || $db_ok) {
+                bc_write_integrity_cache(true, $license_domain, $new_license_key);
+                $_SESSION['sys_integrity_verified'] = true;
+                $_SESSION['sys_integrity_cached_at'] = time();
+                $GLOBALS['bc_integrity_fail'] = false;
+                $_SESSION["product_purchase_response"] = $file_ok
+                    ? "License key updated and validated successfully."
+                    : "License key validated and saved to database (Note: func/levelup.php is not writable; check func/ permissions).";
                 $license_code = $new_license_key;
                 $license_valid = true;
                 $license_status_label = 'Valid';
                 $license_status_class = 'success';
             } else {
-                $_SESSION["product_purchase_response"] = "Unable to save the license key. Check file permissions.";
+                $_SESSION["product_purchase_response"] = "Unable to save the license key. Check database connection and file permissions.";
             }
         } else {
             $_SESSION["product_purchase_response"] = "License validation failed for the provided key. Please verify the activation code and domain assignment.";
@@ -116,6 +123,7 @@ if (isset($_POST["save-license-key"])) {
 
 if (isset($_POST["refresh-license-status"])) {
     bc_clear_integrity_cache();
+    unset($_SESSION['sys_integrity_verified'], $_SESSION['sys_integrity_cached_at']);
     $license_valid = bc_verify_integrity();
     $license_status_label = $license_valid ? 'Valid' : 'Invalid';
     $license_status_class = $license_valid ? 'success' : 'danger';
