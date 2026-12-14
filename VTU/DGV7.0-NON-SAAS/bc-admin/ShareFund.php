@@ -124,11 +124,9 @@ bc_adm_head("Share Fund | " . ($get_all_super_admin_site_details["site_title"]),
                             <div class="form-text text-center mt-2 small">Enter your authenticator code, or request an email code. Required with your PIN for every credit, debit and refund.</div>
                         </div>
 
-                        <button id="proceedBtn" name="share-fund" type="submit" class="btn btn-primary btn-lg w-100 rounded-4 py-3 fw-bold shadow-sm mb-3">
+                        <button id="proceedBtn" name="share-fund" type="submit" class="btn btn-primary btn-lg w-100 rounded-4 py-3 fw-bold shadow-sm">
                             <i class="bi bi-check2-circle me-2"></i>CONFIRM & PROCESS
                         </button>
-
-                        <div id="product-status-span" class="text-center small text-danger fw-bold"></div>
                     </form>
                 </div>
             </div>

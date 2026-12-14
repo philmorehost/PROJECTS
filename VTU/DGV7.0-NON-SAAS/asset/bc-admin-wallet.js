@@ -9,7 +9,8 @@ const setStatusMessage=function(form,msg,tone,opts){
  const status=typeof form.querySelector==='function'?form.querySelector('[data-wallet-status]'):null;
  const secStatus=opts&&opts.security&&typeof form.querySelector==='function'?form.querySelector('[data-security-status]'):null;
  const bottom=typeof form.querySelector==='function'?form.querySelector('#product-status-span'):null;
- for(const el of [status,secStatus,bottom]){
+ const targets=secStatus?[secStatus]:(status?[status]:(bottom?[bottom]:[]));
+ for(const el of targets){
   if(!el)continue;
   el.textContent=msg;
   if(el.classList){
