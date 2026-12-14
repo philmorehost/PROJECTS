@@ -570,6 +570,7 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                         <div class="tab-pane fade <?php echo $active_class; ?>" id="<?php echo $tab['id']; ?>" role="tabpanel" aria-labelledby="<?php echo $tab['id']; ?>-tab">
                             <div class="card pricing-table-card">
                                 <?php if ($tab['id'] === 'direct-data' && function_exists('bc_render_dd_discount_strip')) echo bc_render_dd_discount_strip($connection_server, (int)$vid); ?>
+                                <?php if ($tab['id'] === 'cable' && function_exists('bc_render_cable_discount_strip')) echo bc_render_cable_discount_strip($connection_server, (int)$vid); ?>
                                 <div class="table-responsive">
                                     <table class="table table-hover table-striped align-middle mb-0" id="<?php echo $tab['id']; ?>-table">
                                         <thead>

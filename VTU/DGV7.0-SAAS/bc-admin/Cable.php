@@ -169,8 +169,23 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                     }
                 }
         	}
-        	//Price Updated Successfully
-        	$json_response_array = array("desc" => "Price Updated Successfully");
+            //Price Updated Successfully
+            if (function_exists('bc_cable_save_fetch_discounts') && isset($_POST['cable_smart_disc']) && is_array($_POST['cable_smart_disc'])) {
+                $posted_smart_disc = $_POST['cable_smart_disc'];
+                $posted_api_disc = (isset($_POST['cable_api_disc']) && is_array($_POST['cable_api_disc'])) ? $_POST['cable_api_disc'] : [];
+                foreach (['dstv', 'gotv', 'startimes', 'showmax'] as $c_prov) {
+                    if (isset($posted_smart_disc[$c_prov]) || isset($posted_api_disc[$c_prov])) {
+                        bc_cable_save_fetch_discounts(
+                            $connection_server,
+                            (int)$get_logged_admin_details["id"],
+                            $c_prov,
+                            $posted_smart_disc[$c_prov] ?? 0,
+                            $posted_api_disc[$c_prov] ?? 0
+                        );
+                    }
+                }
+            }
+            $json_response_array = array("desc" => "Price Updated Successfully");
         	$json_response_encode = json_encode($json_response_array,true);
         }else{
             //Product Connection Error
@@ -464,6 +479,17 @@ bc_adm_head("Cable API | " . ($get_all_super_admin_site_details["site_title"]), 
                     </div>
 
                     <form method="post" action="">
+                        <?php
+                            $saved_cable_discounts = function_exists('bc_cable_get_fetch_discounts')
+                                ? bc_cable_get_fetch_discounts($connection_server, (int)$get_logged_admin_details["id"])
+                                : [];
+                            foreach (['dstv', 'gotv', 'startimes', 'showmax'] as $c_prov) {
+                                $s_val = isset($saved_cable_discounts[$c_prov]['smart']) ? $saved_cable_discounts[$c_prov]['smart'] : 0;
+                                $a_val = isset($saved_cable_discounts[$c_prov]['api']) ? $saved_cable_discounts[$c_prov]['api'] : 0;
+                                echo '<input type="hidden" name="cable_smart_disc['.$c_prov.']" id="cable_smart_disc_'.$c_prov.'" value="'.htmlspecialchars((string)$s_val, ENT_QUOTES, 'UTF-8').'">';
+                                echo '<input type="hidden" name="cable_api_disc['.$c_prov.']" id="cable_api_disc_'.$c_prov.'" value="'.htmlspecialchars((string)$a_val, ENT_QUOTES, 'UTF-8').'">';
+                            }
+                        ?>
                         <div class="table-responsive">
                         <table class="table table-hover align-middle mb-0">
                             <thead class="bg-light">
@@ -549,6 +575,34 @@ bc_adm_head("Cable API | " . ($get_all_super_admin_site_details["site_title"]), 
     <?php if($is_fetcher_allowed): ?>
     <script>
     let fetchedPlans = [];
+    const savedCableDiscounts = <?php echo json_encode(
+        function_exists('bc_cable_get_fetch_discounts')
+            ? bc_cable_get_fetch_discounts($connection_server, (int)$get_logged_admin_details["id"])
+            : [],
+        JSON_HEX_TAG | JSON_HEX_AMP
+    ); ?>;
+    function syncFetcherDiscountsForProvider() {
+        const netEl = document.getElementById('fetch-network');
+        const smartEl = document.getElementById('smart-disc');
+        const apiEl = document.getElementById('api-disc');
+        if (!netEl || !smartEl || !apiEl) return;
+        const prov = netEl.value;
+        const entry = savedCableDiscounts[prov];
+        if (entry) {
+            if (typeof entry.smart !== 'undefined') smartEl.value = entry.smart;
+            if (typeof entry.api !== 'undefined') apiEl.value = entry.api;
+        } else {
+            smartEl.value = 0;
+            apiEl.value = 0;
+        }
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+        const netEl = document.getElementById('fetch-network');
+        if (netEl) {
+            netEl.addEventListener('change', syncFetcherDiscountsForProvider);
+            syncFetcherDiscountsForProvider();
+        }
+    });
     function escHtml(str) {
         return String(str ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
     }
@@ -630,6 +684,13 @@ bc_adm_head("Cable API | " . ($get_all_super_admin_site_details["site_title"]), 
             if(nameText) nameText.innerText = plan.name;
             if(nameInput) nameInput.value = plan.name;
 
+            const sDiscVal = parseFloat(document.getElementById('smart-disc').value) || 0;
+            const aDiscVal = parseFloat(document.getElementById('api-disc').value) || 0;
+            const sHidden = document.getElementById('cable_smart_disc_' + network);
+            const aHidden = document.getElementById('cable_api_disc_' + network);
+            if (sHidden) sHidden.value = sDiscVal;
+            if (aHidden) aHidden.value = aDiscVal;
+
             alert(`Applied ${plan.name} with tiered pricing to pricing table. Remember to click Save All Changes.`);
         } else {
             alert(`Plan code ${plan.code} not found in current installation for ${network.toUpperCase()}. Install the provider first.`);
@@ -638,6 +699,8 @@ bc_adm_head("Cable API | " . ($get_all_super_admin_site_details["site_title"]), 
 
     async function applyAllFetched() {
         const network = document.getElementById('fetch-network').value;
+        const sDiscVal = parseFloat(document.getElementById('smart-disc').value) || 0;
+        const aDiscVal = parseFloat(document.getElementById('api-disc').value) || 0;
         const gwSelect = document.getElementById('fetch-gateway');
         const gwApiId = gwSelect && gwSelect.selectedOptions[0] ? gwSelect.selectedOptions[0].dataset.apiId : '';
         const apiSelect = document.querySelector('select[name="api-id"]');
@@ -658,6 +721,8 @@ bc_adm_head("Cable API | " . ($get_all_super_admin_site_details["site_title"]), 
                     network: network,
                     api_id: api_id,
                     type: 'cable',
+                    smart_disc: sDiscVal,
+                    api_disc: aDiscVal,
                     plans: fetchedPlans
                 })
             });

@@ -6152,3 +6152,117 @@ if (!function_exists('bc_render_dd_discount_strip')) {
             . '</div>';
     }
 }
+
+if (!function_exists('bc_cable_save_fetch_discounts')) {
+    function bc_cable_save_fetch_discounts($connection_server, int $vendor_id, string $provider, $smart_disc, $api_disc): bool {
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0) {
+            return false;
+        }
+        $provider = strtolower(trim($provider));
+        if (!in_array($provider, ['dstv', 'gotv', 'startimes', 'showmax'], true)) {
+            return false;
+        }
+        $pairs = [
+            'cable_discount_smart_' . $provider => bc_dd_format_percent($smart_disc),
+            'cable_discount_api_' . $provider => bc_dd_format_percent($api_disc),
+        ];
+        $all_ok = true;
+        foreach ($pairs as $setting_name => $setting_value) {
+            $name_esc = mysqli_real_escape_string($connection_server, $setting_name);
+            $val_esc = mysqli_real_escape_string($connection_server, $setting_value);
+            $chk = @mysqli_query($connection_server, "SELECT id FROM sas_settings WHERE vendor_id='$vendor_id' AND setting_name='$name_esc' LIMIT 1");
+            if ($chk && mysqli_num_rows($chk) > 0) {
+                $ok = (bool)@mysqli_query($connection_server, "UPDATE sas_settings SET setting_value='$val_esc' WHERE vendor_id='$vendor_id' AND setting_name='$name_esc'");
+            } else {
+                $ok = (bool)@mysqli_query($connection_server, "INSERT INTO sas_settings (vendor_id, setting_name, setting_value) VALUES ('$vendor_id', '$name_esc', '$val_esc')");
+            }
+            if (!$ok) {
+                $all_ok = false;
+            }
+        }
+        return $all_ok;
+    }
+}
+
+if (!function_exists('bc_cable_get_fetch_discounts')) {
+    function bc_cable_get_fetch_discounts($connection_server, int $vendor_id): array {
+        $discounts = [];
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0) {
+            return $discounts;
+        }
+        $q = @mysqli_query($connection_server, "SELECT setting_name, setting_value FROM sas_settings WHERE vendor_id='$vendor_id' AND (setting_name LIKE 'cable_discount_smart_%' OR setting_name LIKE 'cable_discount_api_%')");
+        if (!$q) {
+            return $discounts;
+        }
+        while ($row = mysqli_fetch_assoc($q)) {
+            $name = (string)$row['setting_name'];
+            $val = (float)$row['setting_value'];
+            if (strpos($name, 'cable_discount_smart_') === 0) {
+                $prov = substr($name, strlen('cable_discount_smart_'));
+                $discounts[$prov]['smart'] = $val;
+            } elseif (strpos($name, 'cable_discount_api_') === 0) {
+                $prov = substr($name, strlen('cable_discount_api_'));
+                $discounts[$prov]['api'] = $val;
+            }
+        }
+        return $discounts;
+    }
+}
+
+if (!function_exists('bc_cable_format_discount_badge')) {
+    function bc_cable_format_discount_badge(float $val, string $tier_label): string {
+        $fmt = bc_dd_format_percent(abs($val));
+        if ($val < 0) {
+            return $tier_label . ': ' . $fmt . '% Off';
+        }
+        if ($val > 0) {
+            return $tier_label . ': +' . $fmt . '%';
+        }
+        return $tier_label . ': 0%';
+    }
+}
+
+if (!function_exists('bc_render_cable_discount_strip')) {
+    function bc_render_cable_discount_strip($connection_server, int $vendor_id): string {
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0) {
+            return '';
+        }
+        $cable_discounts = bc_cable_get_fetch_discounts($connection_server, $vendor_id);
+        $active_providers = [];
+        $q_st = @mysqli_query($connection_server, "SELECT product_name FROM sas_cable_status WHERE vendor_id='$vendor_id' AND status=1");
+        if ($q_st) {
+            while ($r_st = mysqli_fetch_assoc($q_st)) {
+                $active_providers[strtolower(trim((string)$r_st['product_name']))] = true;
+            }
+        }
+        $ordered_providers = ['dstv', 'gotv', 'startimes', 'showmax'];
+        $chips = '';
+        foreach ($ordered_providers as $prov) {
+            if (!isset($active_providers[$prov]) && !isset($cable_discounts[$prov])) {
+                continue;
+            }
+            $smart_val = isset($cable_discounts[$prov]['smart']) ? (float)$cable_discounts[$prov]['smart'] : 0.0;
+            $api_val = isset($cable_discounts[$prov]['api']) ? (float)$cable_discounts[$prov]['api'] : 0.0;
+            $smart_txt = htmlspecialchars(bc_cable_format_discount_badge($smart_val, 'Personal'), ENT_QUOTES, 'UTF-8');
+            $api_txt = htmlspecialchars(bc_cable_format_discount_badge($api_val, 'Business'), ENT_QUOTES, 'UTF-8');
+            $smart_cls = $smart_val < 0 ? 'text-success' : 'text-primary';
+            $api_cls = $api_val < 0 ? 'text-success' : 'text-dark';
+            $chips .= '<div class="d-inline-flex align-items-center gap-2 bg-white border rounded-pill px-3 py-1 shadow-sm small">'
+                . '<span class="badge bg-dark">' . strtoupper($prov) . '</span>'
+                . '<span class="fw-semibold ' . $smart_cls . '">' . $smart_txt . '</span>'
+                . '<span class="text-muted">&middot;</span>'
+                . '<span class="fw-semibold ' . $api_cls . '">' . $api_txt . '</span>'
+                . '</div>';
+        }
+        if ($chips === '') {
+            return '';
+        }
+        return '<div class="p-3 bg-light border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2" id="cable-provider-discounts">'
+            . '<div class="small fw-bold text-uppercase text-muted d-flex align-items-center gap-2">'
+            . '<i class="bi bi-percent text-primary"></i>'
+            . '<span>Cable TV Provider Discounts</span>'
+            . '</div>'
+            . '<div class="d-flex flex-wrap gap-2">' . $chips . '</div>'
+            . '</div>';
+    }
+}
