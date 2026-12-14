@@ -1,24 +1,27 @@
 <?php
 require_once __DIR__ . '/../bc-vtu-runtime.php';
-// Two-level mapping: product_name (exam type) → quantity (sub-type) → NaijaResultPins card_type_id.
+// Per-board exam sub-type -> NaijaResultPins card_type_id map.
+// Structured with explicit `$product_name == "..."` blocks so bc_gateway_parse_plan_codes()
+// can read the exact supported sub-types when installing or syncing exam plans.
 // card_type_ids confirmed live against GET https://www.naijaresultpins.com/api/v1:
 // 1=WAEC Scratch Card, 2=NECO TOKEN, 3=NABTEB Scratch Card, 4=WAEC Verification Pin,
-// 11=NECO e-Verification PIN. (NBAIS and EXAMINIFY card types also exist on the live account but
-// have no matching product in this app yet, so they're intentionally left unmapped.)
-// JAMB IDs (8/9/10) are not currently returned by the live product list for this account and are
-// unverified — left as-is rather than guessed at.
-$nrp_card_type_map = array(
-    "waec"   => array("result_checker" => "1", "verification_pin" => "4"),
-    "neco"   => array("result_checker" => "2", "verification_pin" => "11"),
-    "nabteb" => array("result_checker" => "3"),
-    "jamb"   => array(
+// 11=NECO e-Verification PIN. (JAMB IDs 8/9/10 remain unverified against live accounts.)
+$web_exam_size_array = array();
+if ($product_name == "waec") {
+    $web_exam_size_array = array("result_checker" => "1", "verification_pin" => "4");
+} elseif ($product_name == "neco") {
+    $web_exam_size_array = array("result_checker" => "2", "verification_pin" => "11");
+} elseif ($product_name == "nabteb") {
+    $web_exam_size_array = array("result_checker" => "3");
+} elseif ($product_name == "jamb") {
+    $web_exam_size_array = array(
         "utme_without_mock" => "8",
         "utme_with_mock"    => "9",
         "direct_entry"      => "10",
-    ),
-);
-if (array_key_exists($product_name, $nrp_card_type_map) && array_key_exists($quantity, $nrp_card_type_map[$product_name])) {
-    $card_type_id = $nrp_card_type_map[$product_name][$quantity];
+    );
+}
+if (!empty($web_exam_size_array) && array_key_exists($quantity, $web_exam_size_array)) {
+    $card_type_id = $web_exam_size_array[$quantity];
     // The stored api_base_url is admin-typed and may arrive with a scheme and/or a "www."
     // prefix. Reduce it to a bare host before adding ours, otherwise a value like
     // "www.naijaresultpins.com" builds "https://www.www.naijaresultpins.com/..." and
@@ -46,10 +49,10 @@ if (array_key_exists($product_name, $nrp_card_type_map) && array_key_exists($qua
     // signals failure through the HTTP status, so a 401 carrying a JSON body is still a failure.
     $nrp_http_code = (int)curl_getinfo($curl_request, CURLINFO_HTTP_CODE);
     $curl_json_result = json_decode($curl_result, true);
-if(!is_array($curl_json_result) || !isset($curl_json_result["code"])){
-    // "message" is what the failure branch below reads. Setting only "response_description"
-    // meant this text was always discarded and every failure surfaced as "Unknown Error".
-    $curl_json_result = array("code" => "999", "message" => "Invalid API response. Check your API credentials and try again.");
+    // Do NOT require a "code" key here: valid 2xx purchase responses can return cards/data/reference
+    // without a "code" key, and overwriting non-"code" arrays would discard real purchased PINs.
+    if (!is_array($curl_json_result)) {
+        $curl_json_result = array("code" => "999", "message" => "Invalid API response. Check your API credentials and try again.");
     }
 
     if (curl_errno($curl_request)) {
@@ -59,8 +62,7 @@ if(!is_array($curl_json_result) || !isset($curl_json_result["code"])){
         $api_response_status = 3;
     } else {
         // Collect the purchased cards. The provider returns them either at the top level
-        // ("cards") or wrapped in a "data" envelope, so accept both shapes instead of
-        // assuming one and silently delivering a blank PIN.
+        // ("cards"), wrapped in a "data" envelope, or as a single card object under "data".
         $nrp_card_items = array();
         if (isset($curl_json_result["cards"]) && is_array($curl_json_result["cards"])) {
             $nrp_card_items = $curl_json_result["cards"];
@@ -68,6 +70,8 @@ if(!is_array($curl_json_result) || !isset($curl_json_result["code"])){
             $nrp_card_items = $curl_json_result["data"]["cards"];
         } elseif (isset($curl_json_result["data"][0]) && is_array($curl_json_result["data"])) {
             $nrp_card_items = $curl_json_result["data"];
+        } elseif (isset($curl_json_result["data"]) && is_array($curl_json_result["data"]) && (isset($curl_json_result["data"]["pin"]) || isset($curl_json_result["data"]["card_pin"]) || isset($curl_json_result["data"]["token"]))) {
+            $nrp_card_items = array($curl_json_result["data"]);
         }
 
         $cards = array();

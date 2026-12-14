@@ -156,7 +156,7 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
 
                 if($is_local || $is_dgv7){
                     $is_fetcher_allowed = true;
-                    $installed_gateways[$url] = strtoupper($url) . ($is_dgv7 ? ' (DGV7)' : '');
+                    $installed_gateways[$url] = ['label' => strtoupper($url) . ($is_dgv7 ? ' (DGV7)' : ''), 'api_id' => (int)$api_row['id']];
                 }
             }
         ?>
@@ -209,8 +209,8 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                         <div class="col-md-3">
                             <label class="form-label small fw-bold">Select Gateway</label>
                             <select id="fetch-gateway" class="form-select">
-                                <?php foreach($installed_gateways as $val => $name): ?>
-                                    <option value="<?php echo $val; ?>"><?php echo $name; ?></option>
+                                <?php foreach($installed_gateways as $val => $gw_info): ?>
+                                    <option value="<?php echo htmlspecialchars($val); ?>" data-api-id="<?php echo (int)$gw_info['api_id']; ?>"><?php echo htmlspecialchars($gw_info['label']); ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -476,14 +476,15 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
             </div>
         </div>
       </div>
-    </div>
-  </div>
 </section>
     
 
     <?php if($is_fetcher_allowed): ?>
     <script>
     let fetchedPlans = [];
+    function escHtml(str) {
+        return String(str ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
 
     async function fetchVariations() {
         const network = document.getElementById('fetch-network').value;
@@ -494,6 +495,8 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
 
         const resultsDiv = document.getElementById('fetch-results');
         const tbody = document.getElementById('fetch-tbody');
+        const oldNote = document.getElementById('fetch-note-banner');
+        if (oldNote) oldNote.remove();
         tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4"><div class="spinner-border text-primary"></div><br>Fetching latest plans...</td></tr>';
         resultsDiv.style.display = 'block';
 
@@ -502,6 +505,10 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
             const data = await response.json();
 
             if(!data.success) throw new Error(data.message || 'Fetch failed');
+
+            if (data.note) {
+                resultsDiv.insertAdjacentHTML('afterbegin', `<div id="fetch-note-banner" class="alert alert-info py-2 small mb-3"><i class="bi bi-info-circle me-1"></i>${escHtml(data.note)}</div>`);
+            }
 
             fetchedPlans = data.plans;
             tbody.innerHTML = '';
@@ -518,8 +525,8 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
 
                 const row = `
                     <tr>
-                        <td class="fw-bold">${plan.name}</td>
-                        <td><code>${plan.code}</code></td>
+                        <td class="fw-bold">${escHtml(plan.name)}</td>
+                        <td><code>${escHtml(plan.code)}</code></td>
                         <td>${vendorRate.toFixed(2)}%</td>
                         <td class="text-primary fw-bold">${plan.smartPrice.toFixed(2)}%</td>
                         <td class="text-success fw-bold">${margin.toFixed(2)}%</td>
@@ -532,7 +539,7 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
             });
 
         } catch (err) {
-            tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4"><i class="bi bi-exclamation-triangle fs-2"></i><br>${err.message}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4"><i class="bi bi-exclamation-triangle fs-2"></i><br>${escHtml(err.message)}</td></tr>`;
         }
     }
 
@@ -560,7 +567,10 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
 
     async function applyAllFetched() {
         const network = document.getElementById('fetch-network').value;
-        const api_id = document.querySelector('select[name="api-id"]').value;
+        const gwSelect = document.getElementById('fetch-gateway');
+        const gwApiId = gwSelect && gwSelect.selectedOptions[0] ? gwSelect.selectedOptions[0].dataset.apiId : '';
+        const apiSelect = document.querySelector('select[name="api-id"]');
+        const api_id = (apiSelect ? apiSelect.value : '') || gwApiId;
 
         if(!api_id) {
             alert("Please select an API Gateway first in the API Setting card.");

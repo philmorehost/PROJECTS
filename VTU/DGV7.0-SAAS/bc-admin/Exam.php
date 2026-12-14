@@ -68,8 +68,8 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     if(isset($_POST["install-product"])){
         $products_array = array("waec", "neco", "nabteb", "jamb");
         $product_varieties = array(
-            "waec" => array("result_checker"),
-            "neco" => array("result_checker"),
+            "waec" => array("result_checker", "verification_pin"),
+            "neco" => array("result_checker", "verification_pin"),
             "nabteb" => array("result_checker"),
             "jamb" => array("direct_entry", "utme_with_mock", "utme_without_mock")
         );
@@ -156,14 +156,20 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                 $url = $api_row['api_base_url'];
                 $url_esc = mysqli_real_escape_string($connection_server, $url);
                 $is_local = (mysqli_num_rows(mysqli_query($connection_server, "SELECT id FROM sas_vendors WHERE website_url='$url_esc'")) > 0);
-
-                // Same-script sellers belong here as well: one DGV7 install can be the provider for
-                // another, and without this the fetcher card was hidden for exactly that case.
                 $is_dgv7 = bc_remote_vendor_is_candidate($url);
 
-                if($is_local || $is_dgv7){
+                if(stripos($url, 'naijaresultpins') !== false){
                     $is_fetcher_allowed = true;
-                    $installed_gateways[$url] = strtoupper($url) . ($is_dgv7 ? ' (DGV7)' : '');
+                    $installed_gateways['naijaresultpins'] = array('label' => 'NAIJARESULTPINS (Live Prices)', 'api_id' => $api_row['id']);
+                } elseif(stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false){
+                    $is_fetcher_allowed = true;
+                    $installed_gateways['clubkonnect'] = array('label' => 'CLUBKONNECT (Plan Codes)', 'api_id' => $api_row['id']);
+                } elseif(stripos($url, 'abumpay') !== false){
+                    $is_fetcher_allowed = true;
+                    $installed_gateways[$url] = array('label' => strtoupper($url) . ' (Plan Codes)', 'api_id' => $api_row['id']);
+                } elseif($is_local || $is_dgv7){
+                    $is_fetcher_allowed = true;
+                    $installed_gateways[$url] = array('label' => strtoupper($url) . ($is_dgv7 ? ' (DGV7)' : ''), 'api_id' => $api_row['id']);
                 }
             }
         ?>
@@ -182,10 +188,10 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                         <div class="alert alert-info border-0 shadow-sm rounded-4 mb-0">
                             <h6 class="fw-bold mb-2 text-dark"><i class="bi bi-lightbulb me-2"></i>Usage Guide:</h6>
                             <ol class="small mb-0 text-dark">
-                                <li>Select the <strong>Exam Body</strong> and <strong>Gateway</strong> provider.</li>
+                                <li>Select the <strong>Exam Body</strong> (or <strong>All Exam Boards</strong>) and <strong>Gateway</strong> provider.</li>
                                 <li>Enter your desired <strong>Markup</strong> percentages (e.g., set Personal % to 5 to add a 5% markup).</li>
-                                <li>Click <strong>Fetch Plans</strong> to load the latest available exam card packages from the provider.</li>
-                                <li>Click <strong>Apply</strong> on a single plan to preview it in the pricing table below, or click <strong>Apply All</strong> to save all fetched plans directly to your database.</li>
+                                <li>Click <strong>Fetch Plans</strong> to load the latest available exam card packages and prices from the provider.</li>
+                                <li>Click <strong>Apply</strong> on a single plan to preview it in the pricing table below, or click <strong>Apply All</strong> to save all fetched plans directly to your database under their matching exam boards.</li>
                                 <li><strong>Important:</strong> If you use "Apply" for individual plans, remember to click <strong>Save All Changes</strong> at the bottom of the pricing table to permanently save them.</li>
                             </ol>
                         </div>
@@ -194,6 +200,7 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                         <div class="col-md-3">
                             <label class="form-label small fw-bold">Select Exam Body</label>
                             <select id="fetch-network" class="form-select">
+                                <option value="all">ALL EXAM BOARDS</option>
                                 <option value="waec">WAEC</option>
                                 <option value="neco">NECO</option>
                                 <option value="nabteb">NABTEB</option>
@@ -203,8 +210,8 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                         <div class="col-md-3">
                             <label class="form-label small fw-bold">Select Gateway</label>
                             <select id="fetch-gateway" class="form-select">
-                                <?php foreach($installed_gateways as $val => $name): ?>
-                                    <option value="<?php echo $val; ?>"><?php echo $name; ?></option>
+                                <?php foreach($installed_gateways as $val => $gw_info): ?>
+                                    <option value="<?php echo htmlspecialchars($val, ENT_QUOTES, 'UTF-8'); ?>" data-api-id="<?php echo (int)$gw_info['api_id']; ?>"><?php echo htmlspecialchars($gw_info['label'], ENT_QUOTES, 'UTF-8'); ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -483,13 +490,18 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
             </div>
         </div>
       </div>
-      </div>
     </section>
     
 
     <?php if($is_fetcher_allowed): ?>
     <script>
     let fetchedPlans = [];
+
+    function escExamHtml(val) {
+        return String(val ?? '').replace(/[&<>"']/g, function(c) {
+            return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+        });
+    }
 
     async function fetchVariations() {
         const network = document.getElementById('fetch-network').value;
@@ -500,6 +512,8 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
 
         const resultsDiv = document.getElementById('fetch-results');
         const tbody = document.getElementById('fetch-tbody');
+        const existingNote = resultsDiv.querySelector('.fetch-note-alert');
+        if(existingNote) existingNote.remove();
         tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4"><div class="spinner-border text-primary"></div><br>Fetching latest plans...</td></tr>';
         resultsDiv.style.display = 'block';
 
@@ -512,14 +526,15 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
             fetchedPlans = data.plans;
             tbody.innerHTML = '';
 
-            const existingNote = resultsDiv.querySelector('.fetch-note-alert');
-            if(existingNote) existingNote.remove();
             if(data.note) {
-                resultsDiv.insertAdjacentHTML('afterbegin', `<div class="alert alert-warning small mb-2 fetch-note-alert">${data.note}</div>`);
+                const noteDiv = document.createElement('div');
+                noteDiv.className = 'alert alert-warning small mb-2 fetch-note-alert';
+                noteDiv.textContent = data.note;
+                resultsDiv.insertBefore(noteDiv, resultsDiv.firstChild);
             }
 
             fetchedPlans.forEach((plan, index) => {
-                const providerPrice = parseFloat(plan.price);
+                const providerPrice = parseFloat(plan.price) || 0;
                 const costPrice = providerPrice * (1 + (pDisc / 100));
 
                 plan.smartPrice = providerPrice * (1 + (sDisc / 100));
@@ -527,16 +542,17 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                 plan.apiPrice = providerPrice * (1 + (apiDisc / 100));
 
                 const profit = plan.smartPrice - costPrice;
+                const boardBadge = plan.exam_type ? `<span class="badge bg-light text-dark border me-1">${escExamHtml(String(plan.exam_type).toUpperCase())}</span>` : '';
 
                 const row = `
                     <tr>
-                        <td class="fw-bold">${plan.name}</td>
-                        <td><code>${plan.code}</code></td>
+                        <td class="fw-bold">${boardBadge}${escExamHtml(plan.name)}</td>
+                        <td><code>${escExamHtml(plan.code)}</code></td>
                         <td>₦${providerPrice.toLocaleString()}</td>
                         <td class="text-primary fw-bold">₦${plan.smartPrice.toFixed(2)}</td>
                         <td class="text-success fw-bold">₦${profit.toFixed(2)}</td>
                         <td>
-                            <button onclick="applySinglePlan(${index})" class="btn btn-sm btn-outline-primary">Apply</button>
+                            <button type="button" onclick="applySinglePlan(${index})" class="btn btn-sm btn-outline-primary">Apply</button>
                         </td>
                     </tr>
                 `;
@@ -544,18 +560,22 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
             });
 
         } catch (err) {
-            tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4"><i class="bi bi-exclamation-triangle fs-2"></i><br>${err.message}</td></tr>`;
+            fetchedPlans = [];
+            tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4"><i class="bi bi-exclamation-triangle fs-2"></i><br>${escExamHtml(err.message)}</td></tr>`;
         }
     }
 
     function applySinglePlan(index) {
         const plan = fetchedPlans[index];
-        const network = document.getElementById('fetch-network').value;
-        const inputId = `${network}_${plan.code.toLowerCase().replace(/[\s\-]/g, '_')}_smart_level`;
+        if(!plan) return;
+        const selectedNetwork = document.getElementById('fetch-network').value;
+        const board = (plan.exam_type || selectedNetwork).toLowerCase();
+        const inputId = `${board}_${plan.code.toLowerCase().replace(/[\s\-]/g, '_')}_smart_level`;
         const input = document.getElementById(inputId);
         if(input) {
             input.value = plan.smartPrice.toFixed(2);
-            document.getElementById(inputId.replace('smart_level', 'api_level')).value = plan.apiPrice.toFixed(2);
+            const apiInput = document.getElementById(inputId.replace('smart_level', 'api_level'));
+            if(apiInput) apiInput.value = plan.apiPrice.toFixed(2);
 
             const row = input.closest('tr');
             const nameText = row ? row.querySelector('.package-name-text') : null;
@@ -565,20 +585,27 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
 
             alert(`Applied ${plan.name} with tiered pricing to pricing table. Remember to click Save All Changes.`);
         } else {
-            alert(`Plan code ${plan.code} not found in current installation for ${network.toUpperCase()}. Install it first.`);
+            alert(`Plan code ${plan.code} not found in current installation for ${board.toUpperCase()}. Click "Apply All to Pricing Table" or install it first.`);
         }
     }
 
     async function applyAllFetched() {
+        if(!fetchedPlans || fetchedPlans.length === 0) {
+            alert("Please fetch plans first.");
+            return;
+        }
         const network = document.getElementById('fetch-network').value;
-        const api_id = document.querySelector('select[name="api-id"]').value;
+        const gwSelect = document.getElementById('fetch-gateway');
+        const gwApiId = gwSelect && gwSelect.selectedOptions && gwSelect.selectedOptions[0] ? gwSelect.selectedOptions[0].dataset.apiId : '';
+        const api_id = document.querySelector('select[name="api-id"]').value || gwApiId;
 
         if(!api_id) {
             alert("Please select an API Gateway first in the API Setting card.");
             return;
         }
 
-        if(!confirm(`This will save/update ${fetchedPlans.length} plan(s) for ${network.toUpperCase()} to the database. Continue?`)) return;
+        const targetDesc = network === 'all' ? 'ALL EXAM BOARDS' : network.toUpperCase();
+        if(!confirm(`This will save/update ${fetchedPlans.length} plan(s) for ${targetDesc} to the database. Continue?`)) return;
 
         try {
             const response = await fetch('ajax-save-plans.php', {

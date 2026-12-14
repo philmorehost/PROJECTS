@@ -18,28 +18,56 @@ if (!$data || !isset($data['plans']) || !isset($data['network']) || !isset($data
 }
 
 $vid = $get_logged_admin_details["id"];
-$network = mysqli_real_escape_string($connection_server, $data['network']);
+$network = mysqli_real_escape_string($connection_server, strtolower(trim((string)$data['network'])));
 $api_id = mysqli_real_escape_string($connection_server, $data['api_id']);
 $plans = $data['plans'];
 $service_type = $data['type'] ?? '';
 
 // Services where val_1 is the discount/commission % (no code-based plans)
 $is_percent_service = in_array($service_type, ['airtime', 'electric', 'betting']);
+$valid_exam_boards = ['waec', 'neco', 'nabteb', 'jamb'];
 
-// Get product_id for this network (self-heal: create the row if ProductSetUp.php was never visited for it yet)
-$prod_q = mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vid' AND product_name='$network' LIMIT 1");
-if(mysqli_num_rows($prod_q) == 0){
-    mysqli_query($connection_server, "INSERT INTO sas_products (vendor_id, product_name, status) VALUES ('$vid', '$network', '1')");
-    $prod_q = mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vid' AND product_name='$network' LIMIT 1");
-}
-$product_id = mysqli_fetch_assoc($prod_q)['id'];
-
-$pricing_tables = ['sas_smart_parameter_values', 'sas_agent_parameter_values', 'sas_api_parameter_values'];
+$product_id_cache = [];
+$get_or_create_product_id = function($prod_name) use ($connection_server, $vid, $api_id, $service_type, &$product_id_cache) {
+    if (isset($product_id_cache[$prod_name])) return $product_id_cache[$prod_name];
+    $prod_esc = mysqli_real_escape_string($connection_server, $prod_name);
+    $prod_q = mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vid' AND product_name='$prod_esc' LIMIT 1");
+    if (mysqli_num_rows($prod_q) == 0) {
+        mysqli_query($connection_server, "INSERT INTO sas_products (vendor_id, product_name, status) VALUES ('$vid', '$prod_esc', '1')");
+        $prod_q = mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vid' AND product_name='$prod_esc' LIMIT 1");
+    }
+    $pid = (int)(mysqli_fetch_assoc($prod_q)['id'] ?? 0);
+    if ($service_type === 'exam' && $pid > 0) {
+        $st_q = mysqli_query($connection_server, "SELECT id FROM sas_exam_status WHERE vendor_id='$vid' AND product_name='$prod_esc' LIMIT 1");
+        if ($st_q && mysqli_num_rows($st_q) == 0) {
+            mysqli_query($connection_server, "INSERT INTO sas_exam_status (vendor_id, api_id, product_name, status) VALUES ('$vid', '$api_id', '$prod_esc', '1')");
+        }
+    }
+    $product_id_cache[$prod_name] = $pid;
+    return $pid;
+};
 
 $count = 0;
+$saved_boards = [];
 foreach($plans as $plan){
-    $code = mysqli_real_escape_string($connection_server, $plan['code']);
-    $name = mysqli_real_escape_string($connection_server, $plan['name']);
+    $plan_network = $network;
+    if ($service_type === 'exam') {
+        $plan_exam = strtolower(trim((string)($plan['exam_type'] ?? '')));
+        if ($plan_exam !== '' && in_array($plan_exam, $valid_exam_boards, true)) {
+            $plan_network = $plan_exam;
+        }
+        if (!in_array($plan_network, $valid_exam_boards, true)) {
+            continue;
+        }
+    }
+    $product_id = $get_or_create_product_id($plan_network);
+    if ($product_id <= 0) continue;
+
+    $code_raw = trim((string)($plan['code'] ?? ''));
+    if ($code_raw === '' && !$is_percent_service) continue;
+
+    $code = mysqli_real_escape_string($connection_server, $code_raw);
+    $name = mysqli_real_escape_string($connection_server, (string)($plan['name'] ?? $code_raw));
     $smart_price = mysqli_real_escape_string($connection_server, $plan['smartPrice'] ?? $plan['calculatedPrice'] ?? $plan['price']);
     $agent_price = $smart_price;
     $api_price = mysqli_real_escape_string($connection_server, $plan['apiPrice'] ?? $plan['calculatedPrice'] ?? $plan['price']);
@@ -71,8 +99,10 @@ foreach($plans as $plan){
             }
         }
     }
+    $saved_boards[$plan_network] = strtoupper($plan_network);
     $count++;
 }
 
-echo json_encode(["success" => true, "message" => "Successfully saved $count plan(s) for $network"]);
+$target_label = !empty($saved_boards) ? implode(', ', $saved_boards) : strtoupper($network);
+echo json_encode(["success" => true, "message" => "Successfully saved $count plan(s) for $target_label"]);
 ?>

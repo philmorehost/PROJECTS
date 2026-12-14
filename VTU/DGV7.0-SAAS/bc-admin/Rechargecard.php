@@ -534,8 +534,6 @@ bc_adm_head("Rechargecard API | " . ($get_all_super_admin_site_details["site_tit
                 </div>
             </div>
         </div>
-      </div>
-      </div>
     </section>
     
     
