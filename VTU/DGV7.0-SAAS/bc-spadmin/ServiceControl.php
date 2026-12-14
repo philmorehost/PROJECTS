@@ -61,6 +61,7 @@ $service_categories = [
             'bulk_data' => 'Bulk Data Bundle Purchase',
             'airtime' => 'Buy Airtime VTU',
             'bulk_airtime' => 'Bulk Airtime VTU Purchase',
+            'intl_airtime' => 'Global Airtime (International Top-Up)',
             'cable' => 'Buy CableTv Sub',
             'electric' => 'Buy Electric Token',
             'betting' => 'Fund Betting',

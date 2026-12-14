@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
     include("../func/bc-config.php");
+    include_once(__DIR__ . "/../func/bc-intl-airtime.php");
     $vid = $get_logged_user_details["vendor_id"] ?? resolveVendorID();
 
     if(isset($_POST["regenerate"]) && isset($_SESSION["user_session"])){
@@ -489,9 +490,27 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
         $recharge_html = dataRechargeAPIDoc();
         $sms_html = bulksmsAPIDoc();
         $bundle_card_html = bundleCardAPIDoc();
+        $global_airtime_html = '';
+        if (!function_exists('isServiceEnabled') || isServiceEnabled('intl_airtime')) {
+            $ga_active = bc_intl_airtime_active_provider($connection_server, (int)$vid);
+            $ga_cfg = bc_intl_airtime_get_provider_config($connection_server, (int)$vid, $ga_active);
+            $ga_providers = bc_intl_airtime_providers();
+            $ga_meta = $ga_providers[$ga_active] ?? $ga_providers['vtpass'];
+            foreach ([5000.0, 10000.0, 25000.0] as $sample_amt) {
+                $gq = bc_intl_airtime_calculate_quote($ga_cfg, $sample_amt, null, 1);
+                $global_airtime_html .= '<tr>
+                    <td class="fw-bold"><i class="bi bi-globe2 text-info me-2"></i>Global Airtime</td>
+                    <td><span class="badge bg-info text-dark">INTERNATIONAL</span></td>
+                    <td class="small fw-semibold text-muted">' . htmlspecialchars($ga_meta['coverage'], ENT_QUOTES, 'UTF-8') . '</td>
+                    <td class="fw-bold text-dark">₦' . number_format($sample_amt, 0) . ' Value</td>
+                    <td class="fw-bold text-primary">₦' . number_format((float)$gq['personal_ngn'], 2) . ' <small class="text-success d-block fw-normal">' . htmlspecialchars(bc_intl_airtime_format_discount_label((float)$gq['personal_discount_pct'], 'Personal'), ENT_QUOTES, 'UTF-8') . '</small></td>
+                    <td class="fw-bold text-success">₦' . number_format((float)$gq['business_ngn'], 2) . ' <small class="text-success d-block fw-normal">' . htmlspecialchars(bc_intl_airtime_format_discount_label((float)$gq['business_discount_pct'], 'Business'), ENT_QUOTES, 'UTF-8') . '</small></td>
+                </tr>';
+            }
+        }
 
         // Empty state check
-        $total_items = strlen($airtime_html) + strlen($data_html) + strlen($direct_data_html) + strlen($cable_html) + strlen($exam_html) + strlen($electric_html) + strlen($recharge_html) + strlen($sms_html) + strlen($bundle_card_html);
+        $total_items = strlen($airtime_html) + strlen($data_html) + strlen($direct_data_html) + strlen($cable_html) + strlen($exam_html) + strlen($electric_html) + strlen($recharge_html) + strlen($sms_html) + strlen($bundle_card_html) + strlen($global_airtime_html);
         $is_pricing_empty = ($total_items === 0);
     ?>
 
@@ -548,7 +567,8 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                         ['id' => 'exam', 'title' => 'Exam Pin', 'icon' => 'bi-mortarboard', 'html' => $exam_html],
                         ['id' => 'recharge', 'title' => 'Recharge Card', 'icon' => 'bi-printer', 'html' => $recharge_html],
                         ['id' => 'sms', 'title' => 'Bulk SMS', 'icon' => 'bi-chat-dots', 'html' => $sms_html],
-                        ['id' => 'bundle-card', 'title' => 'Bundle Card', 'icon' => 'bi-phone', 'html' => $bundle_card_html]
+                        ['id' => 'bundle-card', 'title' => 'Bundle Card', 'icon' => 'bi-phone', 'html' => $bundle_card_html],
+                        ['id' => 'global-airtime', 'title' => 'Global Airtime', 'icon' => 'bi-globe2', 'html' => $global_airtime_html]
                     ];
 
                     foreach($tabs as $tab) {
@@ -577,6 +597,7 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                                 <?php if ($tab['id'] === 'direct-data' && function_exists('bc_render_dd_discount_strip')) echo bc_render_dd_discount_strip($connection_server, (int)$vid); ?>
                                 <?php if ($tab['id'] === 'cable' && function_exists('bc_render_cable_discount_strip')) echo bc_render_cable_discount_strip($connection_server, (int)$vid); ?>
                                 <?php if ($tab['id'] === 'exam' && function_exists('bc_render_exam_discount_strip')) echo bc_render_exam_discount_strip($connection_server, (int)$vid); ?>
+                                <?php if ($tab['id'] === 'global-airtime' && function_exists('bc_render_intl_airtime_discount_strip')) echo bc_render_intl_airtime_discount_strip($connection_server, (int)$vid); ?>
                                 <div class="table-responsive">
                                     <table class="table table-hover table-striped align-middle mb-0" id="<?php echo $tab['id']; ?>-table">
                                         <thead>

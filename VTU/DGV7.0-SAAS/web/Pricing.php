@@ -5,6 +5,7 @@ if (session_status() === PHP_SESSION_NONE) {
     bc_secure_session_start();
 }
 require_once("../func/bc-config.php");
+include_once(__DIR__ . "/../func/bc-intl-airtime.php");
 
 // Resolve Vendor ID for public or logged in access
 $vendor_id = resolveVendorID();
@@ -375,6 +376,62 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                     </div>
                 </div>
             </div>
+
+            <!-- GLOBAL AIRTIME SECTION -->
+            <?php if (!function_exists('isServiceEnabled') || isServiceEnabled('intl_airtime')):
+                $ga_active = bc_intl_airtime_active_provider($connection_server, (int)$vendor_id);
+                $ga_cfg = bc_intl_airtime_get_provider_config($connection_server, (int)$vendor_id, $ga_active);
+                $ga_providers = bc_intl_airtime_providers();
+                $ga_meta = $ga_providers[$ga_active] ?? $ga_providers['vtpass'];
+                $ga_sample_10k = bc_intl_airtime_calculate_quote($ga_cfg, 10000.0, null, 1);
+                $ga_sample_5k = bc_intl_airtime_calculate_quote($ga_cfg, 5000.0, null, 1);
+                $ga_sample_25k = bc_intl_airtime_calculate_quote($ga_cfg, 25000.0, null, 1);
+            ?>
+            <div class="accordion-item shadow-sm">
+                <h2 class="accordion-header">
+                    <button class="accordion-button collapsed" type="button" data-pricing-target="#globalAirtimeCollapse" onclick="return window.pkPricingToggle ? window.pkPricingToggle(this) : false;" aria-expanded="false" aria-controls="globalAirtimeCollapse" data-no-lock>
+                        <i class="bi bi-globe2 me-3 text-info"></i> Global Airtime (International Top-Up)
+                    </button>
+                </h2>
+                <div id="globalAirtimeCollapse" class="accordion-collapse collapse" data-bs-parent="#pricingAccordion">
+                    <div class="accordion-body p-0">
+                        <?php echo bc_render_intl_airtime_discount_strip($connection_server, (int)$vendor_id); ?>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Corridor / Sample Value</th>
+                                        <th>Coverage</th>
+                                        <th>Personal</th>
+                                        <th>Business</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td class="fw-bold">₦5,000 Equivalent Top-Up</td>
+                                        <td><small class="text-muted"><?php echo htmlspecialchars($ga_meta['coverage'], ENT_QUOTES, 'UTF-8'); ?></small></td>
+                                        <td class="text-primary fw-bold">₦<?php echo number_format((float)$ga_sample_5k['personal_ngn'], 2); ?> <small class="text-success d-block fw-normal"><?php echo htmlspecialchars(bc_intl_airtime_format_discount_label((float)$ga_sample_5k['personal_discount_pct'], 'Rate'), ENT_QUOTES, 'UTF-8'); ?></small></td>
+                                        <td class="text-indigo fw-bold">₦<?php echo number_format((float)$ga_sample_5k['business_ngn'], 2); ?> <small class="text-success d-block fw-normal"><?php echo htmlspecialchars(bc_intl_airtime_format_discount_label((float)$ga_sample_5k['business_discount_pct'], 'Rate'), ENT_QUOTES, 'UTF-8'); ?></small></td>
+                                    </tr>
+                                    <tr>
+                                        <td class="fw-bold">₦10,000 Equivalent Top-Up</td>
+                                        <td><small class="text-muted">Africa, UK, US, Europe, Asia &amp; Middle East</small></td>
+                                        <td class="text-primary fw-bold">₦<?php echo number_format((float)$ga_sample_10k['personal_ngn'], 2); ?></td>
+                                        <td class="text-indigo fw-bold">₦<?php echo number_format((float)$ga_sample_10k['business_ngn'], 2); ?></td>
+                                    </tr>
+                                    <tr>
+                                        <td class="fw-bold">₦25,000 Equivalent Top-Up</td>
+                                        <td><small class="text-muted">Instant delivery · Zero hidden convenience fee</small></td>
+                                        <td class="text-primary fw-bold">₦<?php echo number_format((float)$ga_sample_25k['personal_ngn'], 2); ?></td>
+                                        <td class="text-indigo fw-bold">₦<?php echo number_format((float)$ga_sample_25k['business_ngn'], 2); ?></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <?php endif; ?>
 
         </div> <!-- End Accordion -->
 

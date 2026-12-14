@@ -186,12 +186,13 @@ if (!function_exists('bc_app_menu')) {
             ),
             array(
                 'label' => 'Pay Bills', 'icon' => 'lightning-charge', 'id' => 'pay-bills',
-                'match' => array('Data.php', 'Airtime.php', 'BulkData.php', 'BulkAirtime.php', 'Cable.php', 'Electric.php', 'Betting.php', 'Exam.php'),
+                'match' => array('Data.php', 'Airtime.php', 'BulkData.php', 'BulkAirtime.php', 'GlobalAirtime.php', 'Cable.php', 'Electric.php', 'Betting.php', 'Exam.php'),
                 'items' => array(
                     array('label' => 'Buy Data Bundle', 'href' => 'Data.php', 'icon' => 'diagram-3', 'service' => 'data'),
                     array('label' => 'Buy Airtime VTU', 'href' => 'Airtime.php', 'icon' => 'phone', 'service' => 'airtime'),
                     array('label' => 'Buy Bulk Data Bundle', 'href' => 'BulkData.php', 'icon' => 'collection', 'service' => array('data', 'bulk_data')),
                     array('label' => 'Buy Bulk Airtime VTU', 'href' => 'BulkAirtime.php', 'icon' => 'collection-play', 'service' => array('airtime', 'bulk_airtime')),
+                    array('label' => 'Global Airtime', 'href' => 'GlobalAirtime.php', 'icon' => 'globe2', 'badge' => 'NEW', 'service' => 'intl_airtime'),
                     array('label' => 'Buy CableTv Sub(s)', 'href' => 'Cable.php', 'icon' => 'tv', 'service' => 'cable'),
                     array('label' => 'Buy Electric Token', 'href' => 'Electric.php', 'icon' => 'plug', 'service' => 'electric'),
                     array('label' => 'Fund Betting', 'href' => 'Betting.php', 'icon' => 'trophy', 'service' => 'betting'),

@@ -81,6 +81,7 @@ function sm_card($icon, $icon_bg, $title, $desc, $url, $service_key = null, $tag
   <div class="row g-0">
     <div class="col-md-6 pe-md-2">
       <?php sm_card('phone','#0d6efd','Buy Airtime','Instantly recharge any Nigerian network (MTN, Airtel, Glo, 9mobile).','/web/Airtime.php','airtime'); ?>
+      <?php sm_card('globe2','#0dcaf0','Global Airtime','Top up mobile phones across 170+ countries in Naira.','/web/GlobalAirtime.php','intl_airtime'); ?>
       <?php sm_card('wifi','#198754','Buy Data Bundle','Purchase data plans: SME, CG, Direct Data and Shared Data.','/web/Data.php','data'); ?>
       <?php sm_card('tv','#dc3545','Cable TV Subscription','Pay DStv, GOtv or Startimes subscription easily.','/web/Cable.php','cable'); ?>
     </div>
