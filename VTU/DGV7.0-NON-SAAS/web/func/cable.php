@@ -65,7 +65,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                             }
                                 if (!empty($api_detail["api_key"])) {
                                     if ($api_detail["status"] == 1) {
-                                        $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values");
+                                        $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values");
                                         if ($account_level_table_name_arrays[$get_logged_user_details["account_level"]] == true) {
                                             $acc_level_table_name = $account_level_table_name_arrays[$get_logged_user_details["account_level"]];
                                             $cable_type_table_name = $cable_type_table_name_arrays[$isp];
@@ -241,7 +241,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                             }
                             if (!empty($api_detail["api_key"])) {
                                 if ($api_detail["status"] == 1) {
-                                    $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values");
+                                    $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values");
                                     if ($account_level_table_name_arrays[$get_logged_user_details["account_level"]] == true) {
                                         $cable_type_table_name = $cable_type_table_name_arrays[$isp];
                                         $product_name = strtolower($isp);

@@ -494,6 +494,9 @@ if (!function_exists('bc_fintech_api_credential')) {
             $decision = bc_fintech_app_access($in_user);
             if (!$decision['allowed']) bc_fintech_send_app_denial($decision);
             bc_fintech_app_compliance_guard($in_user);
+            if (function_exists('bc_api_key_ensure_personal_fresh') && !bc_fintech_developer_api_allowed($in_user)) {
+                bc_api_key_ensure_personal_fresh($in_user);
+            }
             $GLOBALS['bc_api_auth_mode'] = 'app_token';
             $GLOBALS['bc_api_auth_user'] = $in_user;
             $key = (string)($in_user['api_key'] ?? '');
@@ -566,6 +569,10 @@ if (!function_exists('bc_fintech_api_credential')) {
         if (!$decision['allowed']) bc_fintech_send_app_denial($decision);
 
         bc_fintech_app_compliance_guard($user);
+
+        if (function_exists('bc_api_key_ensure_personal_fresh') && !bc_fintech_developer_api_allowed($user)) {
+            bc_api_key_ensure_personal_fresh($user);
+        }
 
         $GLOBALS['bc_api_auth_mode'] = 'app_token';
         $GLOBALS['bc_api_auth_user'] = $user;

@@ -113,6 +113,63 @@ if (isset($_POST["blacklist-country"])) {
     exit();
 }
 
+if (isset($_POST["mod-block-domain"])) {
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    $vid = (int)$get_logged_admin_details["id"];
+    $dom = trim((string)($_POST['domain'] ?? ''));
+    $reason = trim((string)($_POST['reason'] ?? 'Blocked by admin'));
+    $allowPub = !empty($_POST['allow_public']);
+    if (function_exists('bc_mod_block_domain')) {
+        $res = bc_mod_block_domain($connection_server, $vid, $dom, 'user', $reason, (string)($get_logged_admin_details['email'] ?? ''), '', $allowPub);
+        $_SESSION["product_purchase_response"] = !empty($res['ok'])
+            ? ("Domain " . $res['domain'] . " blocked for your users.")
+            : ("Error: " . ($res['message'] ?? 'Could not block domain.'));
+    }
+    header("Location: BruteForceSecurity.php");
+    exit();
+}
+
+if (isset($_POST["mod-unblock-domain"])) {
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    $vid = (int)$get_logged_admin_details["id"];
+    $dom = trim((string)($_POST['domain'] ?? ''));
+    if (function_exists('bc_mod_unblock_domain') && bc_mod_unblock_domain($connection_server, $vid, 0, $dom)) {
+        $_SESSION["product_purchase_response"] = "Domain {$dom} unblocked.";
+    } else {
+        $_SESSION["product_purchase_response"] = "Error: Could not unblock domain.";
+    }
+    header("Location: BruteForceSecurity.php");
+    exit();
+}
+
+if (isset($_POST["mod-block-ip-pool"])) {
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    $vid = (int)$get_logged_admin_details["id"];
+    $rawIpOrCidr = trim((string)($_POST['ip_or_cidr'] ?? ''));
+    $reason = trim((string)($_POST['reason'] ?? 'Blocked by admin'));
+    if (function_exists('bc_mod_block_ip_pool')) {
+        $res = bc_mod_block_ip_pool($connection_server, $vid, $rawIpOrCidr, 'user', $reason, (string)($get_logged_admin_details['email'] ?? ''), '', (string)($_SERVER['REMOTE_ADDR'] ?? ''));
+        $_SESSION["product_purchase_response"] = !empty($res['ok'])
+            ? ("IP pool " . $res['cidr'] . " blocked for your users.")
+            : ("Error: " . ($res['message'] ?? 'Could not block IP pool.'));
+    }
+    header("Location: BruteForceSecurity.php");
+    exit();
+}
+
+if (isset($_POST["mod-unblock-ip-pool"])) {
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    $vid = (int)$get_logged_admin_details["id"];
+    $cidr = trim((string)($_POST['cidr'] ?? ''));
+    if (function_exists('bc_mod_unblock_ip_pool') && bc_mod_unblock_ip_pool($connection_server, $vid, 0, $cidr)) {
+        $_SESSION["product_purchase_response"] = "IP pool {$cidr} unblocked.";
+    } else {
+        $_SESSION["product_purchase_response"] = "Error: Could not unblock IP pool.";
+    }
+    header("Location: BruteForceSecurity.php");
+    exit();
+}
+
 // Ensure table exists
 mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_unblock_requests (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -286,6 +343,8 @@ bc_adm_head("Brute Force Security | " . ($get_all_super_admin_site_details["site
                     <div class="card-body p-0">
                         <ul class="nav nav-tabs nav-tabs-bordered d-flex" id="securityTabs" role="tablist">
                             <li class="nav-item flex-fill" role="presentation"><button class="nav-link w-100 active fw-bold" data-bs-toggle="tab" data-bs-target="#blockedIPs">Blocked IPs</button></li>
+                            <li class="nav-item flex-fill" role="presentation"><button class="nav-link w-100 fw-bold" data-bs-toggle="tab" data-bs-target="#blockedIPPools">Blocked IP Pools</button></li>
+                            <li class="nav-item flex-fill" role="presentation"><button class="nav-link w-100 fw-bold" data-bs-toggle="tab" data-bs-target="#blockedDomains">Blocked Domains</button></li>
                             <li class="nav-item flex-fill" role="presentation"><button class="nav-link w-100 fw-bold" data-bs-toggle="tab" data-bs-target="#lockedAccounts">Locked Accounts</button></li>
                             <li class="nav-item flex-fill" role="presentation"><button class="nav-link w-100 fw-bold" data-bs-toggle="tab" data-bs-target="#unblockRequests">Unblock Requests</button></li>
                             <li class="nav-item flex-fill" role="presentation"><button class="nav-link w-100 fw-bold" data-bs-toggle="tab" data-bs-target="#whitelistedIPs">Trust-List (IP)</button></li>
@@ -304,6 +363,69 @@ bc_adm_head("Brute Force Security | " . ($get_all_super_admin_site_details["site
                                                     <td class='text-end'><form method='post'><input type='hidden' name='ip_to_unblock' value='{$row['ip_address']}'><button type='submit' name='unblock-ip' class='btn btn-outline-danger btn-sm rounded-pill px-3'>Unblock</button></form></td></tr>";
                                                 }
                                             } else { echo '<tr><td colspan="4" class="text-center py-4 text-muted small">No IPs currently blocked</td></tr>'; }
+                                            ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                            <div class="tab-pane fade" id="blockedIPPools">
+                                <form method="post" class="row g-2 mb-3">
+                                    <?php echo function_exists('bc_csrf_field') ? bc_csrf_field() : ''; ?>
+                                    <div class="col-md-5"><input type="text" name="ip_or_cidr" class="form-control form-control-sm" required placeholder="IP or CIDR (e.g. 198.51.100.0/24)"></div>
+                                    <div class="col-md-4"><input type="text" name="reason" class="form-control form-control-sm" placeholder="Reason (optional)"></div>
+                                    <div class="col-md-3"><button type="submit" name="mod-block-ip-pool" class="btn btn-danger btn-sm rounded-pill w-100">Block IP Pool (/24 / /64)</button></div>
+                                </form>
+                                <div class="table-responsive">
+                                    <table class="table table-hover align-middle">
+                                        <thead class="bg-light"><tr class="small text-uppercase"><th>CIDR Pool</th><th>Scope</th><th>Reason</th><th class="text-end">Action</th></tr></thead>
+                                        <tbody>
+                                            <?php
+                                            if (function_exists('bc_mod_ensure_schema')) bc_mod_ensure_schema($connection_server);
+                                            $vid_cur = (int)$get_logged_admin_details["id"];
+                                            $get_pools = @mysqli_query($connection_server, "SELECT * FROM sas_blocked_ip_pools WHERE (vendor_id='$vid_cur' OR vendor_id=0) AND (block_until IS NULL OR block_until > NOW()) ORDER BY vendor_id DESC, created_at DESC");
+                                            if($get_pools && mysqli_num_rows($get_pools) > 0){
+                                                while($prow = mysqli_fetch_assoc($get_pools)){
+                                                    $isPlatform = ((int)$prow['vendor_id'] === 0);
+                                                    echo "<tr><td class='fw-bold'><code>" . htmlspecialchars((string)$prow['cidr'], ENT_QUOTES, 'UTF-8') . "</code></td><td class='small text-muted'>" . ($isPlatform ? 'Platform-wide' : 'This Storefront') . "</td><td class='small'>" . htmlspecialchars((string)($prow['reason'] ?? ''), ENT_QUOTES, 'UTF-8') . "</td><td class='text-end'>";
+                                                    if (!$isPlatform) {
+                                                        echo "<form method='post' class='d-inline'>" . (function_exists('bc_csrf_field') ? bc_csrf_field() : '') . "<input type='hidden' name='cidr' value='" . htmlspecialchars((string)$prow['cidr'], ENT_QUOTES, 'UTF-8') . "'><button type='submit' name='mod-unblock-ip-pool' class='btn btn-outline-success btn-sm rounded-pill px-3'>Unblock</button></form>";
+                                                    } else {
+                                                        echo "<span class='badge bg-secondary bg-opacity-10 text-secondary rounded-pill'>Platform Managed</span>";
+                                                    }
+                                                    echo "</td></tr>";
+                                                }
+                                            } else { echo '<tr><td colspan="4" class="text-center py-4 text-muted small">No IP pools currently blocked</td></tr>'; }
+                                            ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                            <div class="tab-pane fade" id="blockedDomains">
+                                <form method="post" class="row g-2 mb-3 align-items-center">
+                                    <?php echo function_exists('bc_csrf_field') ? bc_csrf_field() : ''; ?>
+                                    <div class="col-md-4"><input type="text" name="domain" class="form-control form-control-sm" required placeholder="e.g. spamdomain.com"></div>
+                                    <div class="col-md-3"><input type="text" name="reason" class="form-control form-control-sm" placeholder="Reason (optional)"></div>
+                                    <div class="col-md-3"><div class="form-check small"><input class="form-check-input" type="checkbox" name="allow_public" value="1" id="admDomPub"><label class="form-check-label" for="admDomPub">Allow public provider</label></div></div>
+                                    <div class="col-md-2"><button type="submit" name="mod-block-domain" class="btn btn-danger btn-sm rounded-pill w-100">Block Domain</button></div>
+                                </form>
+                                <div class="table-responsive">
+                                    <table class="table table-hover align-middle">
+                                        <thead class="bg-light"><tr class="small text-uppercase"><th>Domain</th><th>Scope</th><th>Reason</th><th class="text-end">Action</th></tr></thead>
+                                        <tbody>
+                                            <?php
+                                            $get_doms = @mysqli_query($connection_server, "SELECT * FROM sas_blocked_domains WHERE (vendor_id='$vid_cur' OR vendor_id=0) ORDER BY vendor_id DESC, created_at DESC");
+                                            if($get_doms && mysqli_num_rows($get_doms) > 0){
+                                                while($drow = mysqli_fetch_assoc($get_doms)){
+                                                    $isPlatform = ((int)$drow['vendor_id'] === 0);
+                                                    echo "<tr><td class='fw-bold'><code>" . htmlspecialchars((string)$drow['domain'], ENT_QUOTES, 'UTF-8') . "</code></td><td class='small text-muted'>" . ($isPlatform ? 'Platform-wide' : 'This Storefront') . "</td><td class='small'>" . htmlspecialchars((string)($drow['reason'] ?? ''), ENT_QUOTES, 'UTF-8') . "</td><td class='text-end'>";
+                                                    if (!$isPlatform) {
+                                                        echo "<form method='post' class='d-inline'>" . (function_exists('bc_csrf_field') ? bc_csrf_field() : '') . "<input type='hidden' name='domain' value='" . htmlspecialchars((string)$drow['domain'], ENT_QUOTES, 'UTF-8') . "'><button type='submit' name='mod-unblock-domain' class='btn btn-outline-success btn-sm rounded-pill px-3'>Unblock</button></form>";
+                                                    } else {
+                                                        echo "<span class='badge bg-secondary bg-opacity-10 text-secondary rounded-pill'>Platform Managed</span>";
+                                                    }
+                                                    echo "</td></tr>";
+                                                }
+                                            } else { echo '<tr><td colspan="4" class="text-center py-4 text-muted small">No email domains currently blocked</td></tr>'; }
                                             ?>
                                         </tbody>
                                     </table>

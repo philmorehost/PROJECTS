@@ -120,7 +120,7 @@ bc_adm_head("Knowledge Base | " . ($get_all_super_admin_site_details["site_title
                         <li><strong>Install API:</strong> Go to the specific product page (e.g., Airtime, Data). Under "API SETTING", select the API you purchased from the marketplace.</li>
                         <li><strong>Add API Key:</strong> After selecting the API, you will see a field to add your API key. Enter the key and click "UPDATE KEY".</li>
                         <li><strong>Install Products:</strong> In the "PRODUCT INSTALLATION" section, you can select the products you want to offer. You can use the "SELECT ALL" button to install all products at once. After selecting the products and the API, choose the status (Enabled/Disabled) and click "INSTALL PRODUCT".</li>
-                        <li><strong>Update Prices/Discounts:</strong> After installing a product, the pricing/discount fields will be displayed. You can set the prices for different user levels (Smart Earner, Agent Vendor, API Vendor). You can also upload prices in bulk using a CSV file. A sample CSV file can be downloaded from the page.</li>
+                        <li><strong>Update Prices/Discounts:</strong> After installing a product, the pricing/discount fields will be displayed. You can set the prices for Personal and Business account levels. You can also upload prices in bulk using a CSV file. A sample CSV file can be downloaded from the page.</li>
                       </ol>
                     </div>
                   </div>

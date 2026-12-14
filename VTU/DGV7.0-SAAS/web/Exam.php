@@ -2,6 +2,10 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
     include("../func/bc-config.php");
+    if (function_exists('isServiceEnabled') && !isServiceEnabled('exam')) {
+        header("Location: Dashboard.php");
+        exit();
+    }
         
     if(isset($_POST["buy-exam"])){
         $purchase_method = "web";
@@ -58,7 +62,7 @@ bc_app_head("Exam PIN | " . ($get_all_site_details["site_title"]));
                     <select id="product-amount" name="quantity" onchange="pickExamQty();" class="form-select form-control-lg" required>
 			    <option product-category="" value="" default hidden selected>Choose Package</option>
                         <?php
-                        $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values");
+                        $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values");
                         $acc_level_table_name = $account_level_table_name_arrays[$get_logged_user_details["account_level"]] ?? "sas_smart_parameter_values";
                         $vid = $get_logged_user_details["vendor_id"];
 

@@ -283,11 +283,7 @@ foreach ($editions as $edition) {
         }
 
         if ($name === 'handle_upgrade.php') {
-            foreach (array('bc_app_sidebar(', 'bc-paid-entitlements.php', 'bc-paid-security.php', 'bc_validate_csrf();', 'bc_paid_verify(', 'bc_paid_level_change(', 'name="expected_level"', 'name="paid_quote"', 'data-paid-save', 'bc_paid_fields(', 'bc_paid_otp_script();', 'Business access requires KYB review') as $token) {
-                chk(strpos($cur, $token) !== false, "$label keeps paid level boundary $token");
-            }
-            chk(strpos($cur, 'bc_paid_verify(') < strpos($cur, 'bc_paid_level_change('), "$label verifies before charging");
-            chk(strpos($cur, 'UPDATE sas_users') === false && strpos($cur, 'chargeUser(') === false, "$label delegates atomic changes");
+            chk(false, "$label must be removed");
             continue;
         }
 

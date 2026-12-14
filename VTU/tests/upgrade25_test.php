@@ -127,7 +127,7 @@ foreach ($editions as $ed) {
 
     // ── Two-tier titles ──
     $bcfunc = src($b . '/func/bc-func.php');
-    u25(strpos($bcfunc, '1 => "Personal", 2 => "Personal (Agent legacy)", 3 => "Business"') !== false, "$ed account levels display as Personal/Business");
+    u25(strpos($bcfunc, '1 => "Personal", 2 => "Personal", 3 => "Business"') !== false, "$ed account levels display as Personal/Business");
     $pricing = src($b . '/web/Pricing.php');
     u25(strpos($pricing, 'Personal') !== false && strpos($pricing, 'Business') !== false, "$ed Pricing page uses Personal/Business titles");
     u25(strpos($pricing, 'Smart User') === false && strpos($pricing, 'Agent Vendor') === false && strpos($pricing, 'API Vendor') === false, "$ed Pricing page drops Smart/Agent/API titles");

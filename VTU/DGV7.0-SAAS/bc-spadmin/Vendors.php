@@ -25,6 +25,9 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     if (isset($_POST['sec33_vendor_action'])) {
         if (function_exists('bc_validate_csrf')) bc_validate_csrf();
         $sec33_mode = (string)$_POST['sec33_vendor_action'];
+        if (!in_array($sec33_mode, ['status', 'log', 'permanent'], true)) {
+            http_response_code(400); exit('Invalid vendor action.');
+        }
         $sec33_factor = (string)($_POST['sec_factor'] ?? '');
         $sec33_status = (string)($_POST['account-status'] ?? '');
         if ($sec33_mode === 'status' && $sec33_status === '2') {
@@ -40,12 +43,16 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
             header("Location: /bc-spadmin/Vendors.php");
             exit();
         }
+        unset($_GET['account-status'], $_GET['account-log'], $_POST['permanent-delete-vendor']);
         $sec33_gate_ok = true;
-        if (function_exists('bc_sec_audit')) bc_sec_audit(0, 'spadmin', (string)$get_logged_spadmin_details['email'], 'vendor_' . $sec33_mode . '_action', 'vendor#' . (int)($_POST['account-id'] ?? $_POST['account-log'] ?? 0), $sec33_mode === 'status' ? ('status ' . $sec33_status) : 'impersonation login');
+        $GLOBALS['sec33_vendor_verified'] = true;
+        if (function_exists('bc_sec_audit')) bc_sec_audit(0, 'spadmin', (string)$get_logged_spadmin_details['email'], 'vendor_' . $sec33_mode . '_action', 'vendor#' . (int)($_POST['account-id'] ?? $_POST['account-log'] ?? 0), $sec33_mode === 'status' ? ('status ' . $sec33_status) : ($sec33_mode === 'permanent' ? 'permanent delete' : 'impersonation login'));
         if ($sec33_mode === 'status') {
             $_GET['account-status'] = $_POST['account-status'] ?? '';
             $_GET['account-id'] = $_POST['account-id'] ?? '';
             $_GET['account-username'] = $_POST['account-username'] ?? '';
+        } elseif ($sec33_mode === 'permanent') {
+            $_POST['permanent-delete-vendor'] = '1';
         } else {
             $_GET['account-log'] = $_POST['account-log'] ?? '';
             $_GET['type'] = $_POST['type'] ?? '';
@@ -53,6 +60,94 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     }
     if (!$sec33_gate_ok && (isset($_GET["account-status"]) || isset($_GET["account-log"]))) {
         $_SESSION["product_purchase_response"] = "Error: that action now needs the secure confirmation form (PIN + authenticator code).";
+        header("Location: /bc-spadmin/Vendors.php");
+        exit();
+    }
+
+    if(isset($_POST["permanent-delete-vendor"])){
+        if (empty($GLOBALS['sec33_vendor_verified'])) {
+            $_SESSION["product_purchase_response"] = "Error: permanent deletion needs the secure confirmation form (PIN + authenticator code).";
+            header("Location: /bc-spadmin/Vendors.php");
+            exit();
+        }
+        $account_id = (int)($_POST["account-id"] ?? 0);
+        $v_q = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$account_id' LIMIT 1");
+        $v_row = ($v_q && mysqli_num_rows($v_q) === 1) ? mysqli_fetch_assoc($v_q) : null;
+        if (!$v_row) {
+            $_SESSION["product_purchase_response"] = "Error: Vendor not found.";
+            header("Location: /bc-spadmin/Vendors.php");
+            exit();
+        }
+        $modNotes = array();
+        $modWarnings = array();
+        if (function_exists('bc_mod_apply_account_blocks')
+            && (!empty($_POST['mod_block_domain']) || !empty($_POST['mod_block_ip_pool'])
+                || trim((string)($_POST['mod_extra_domains'] ?? '')) !== ''
+                || trim((string)($_POST['mod_extra_cidrs'] ?? '')) !== '')) {
+            $modRes = bc_mod_apply_account_blocks(
+                $connection_server,
+                0,
+                'vendor',
+                $v_row,
+                array(
+                    'block_domain' => !empty($_POST['mod_block_domain']) || trim((string)($_POST['mod_extra_domains'] ?? '')) !== '',
+                    'allow_public_domain' => !empty($_POST['mod_allow_public_domain']),
+                    'extra_domains' => (string)($_POST['mod_extra_domains'] ?? ''),
+                    'block_ip_pool' => !empty($_POST['mod_block_ip_pool']) || trim((string)($_POST['mod_extra_cidrs'] ?? '')) !== '',
+                    'extra_cidrs' => (string)($_POST['mod_extra_cidrs'] ?? ''),
+                    'reason' => (string)($_POST['mod_reason'] ?? ''),
+                ),
+                (string)($get_logged_spadmin_details['email'] ?? ''),
+                (string)($_SERVER['REMOTE_ADDR'] ?? '')
+            );
+            $modNotes = $modRes['notes'] ?? array();
+            $modWarnings = $modRes['warnings'] ?? array();
+        }
+        $delRes = function_exists('bc_mod_permanently_delete_vendor')
+            ? bc_mod_permanently_delete_vendor($connection_server, $account_id, false)
+            : array('ok' => (mysqli_query($connection_server, "DELETE FROM sas_vendors WHERE id='$account_id' LIMIT 1") && mysqli_affected_rows($connection_server) > 0));
+        if (!empty($delRes['ok'])) {
+            $msg = "Vendor " . ($v_row['email'] ?? ('#' . $account_id)) . " and all associated vendor/user data permanently deleted";
+            if (!empty($modNotes)) $msg .= '. ' . implode('; ', $modNotes);
+            if (!empty($modWarnings)) $msg .= ' (' . implode('; ', $modWarnings) . ')';
+            $_SESSION["product_purchase_response"] = $msg;
+        } else {
+            $_SESSION["product_purchase_response"] = "Error: " . ($delRes['message'] ?? "Could not permanently delete vendor.");
+        }
+        header("Location: /bc-spadmin/Vendors.php");
+        exit();
+    }
+
+    if(isset($_POST["mod-vendor-block"])){
+        if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+        $account_id = (int)($_POST["account-id"] ?? 0);
+        $v_q = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$account_id' LIMIT 1");
+        $v_row = ($v_q && mysqli_num_rows($v_q) === 1) ? mysqli_fetch_assoc($v_q) : null;
+        if (!$v_row) {
+            $_SESSION["product_purchase_response"] = "Error: Vendor not found.";
+        } elseif (function_exists('bc_mod_apply_account_blocks')) {
+            $modRes = bc_mod_apply_account_blocks(
+                $connection_server,
+                0,
+                'vendor',
+                $v_row,
+                array(
+                    'block_domain' => !empty($_POST['mod_block_domain']) || trim((string)($_POST['mod_extra_domains'] ?? '')) !== '',
+                    'allow_public_domain' => !empty($_POST['mod_allow_public_domain']),
+                    'extra_domains' => (string)($_POST['mod_extra_domains'] ?? ''),
+                    'block_ip_pool' => !empty($_POST['mod_block_ip_pool']) || trim((string)($_POST['mod_extra_cidrs'] ?? '')) !== '',
+                    'extra_cidrs' => (string)($_POST['mod_extra_cidrs'] ?? ''),
+                    'reason' => (string)($_POST['mod_reason'] ?? ''),
+                ),
+                (string)($get_logged_spadmin_details['email'] ?? ''),
+                (string)($_SERVER['REMOTE_ADDR'] ?? '')
+            );
+            $parts = array_merge($modRes['notes'] ?? array(), $modRes['warnings'] ?? array());
+            $_SESSION["product_purchase_response"] = !empty($parts) ? implode('. ', $parts) : "No domain or IP pool selected.";
+            if (function_exists('bc_sec_audit') && !empty($modRes['notes'])) {
+                bc_sec_audit(0, 'spadmin', (string)$get_logged_spadmin_details['email'], 'vendor_moderation_block', 'vendor#' . $account_id, implode('; ', $modRes['notes']));
+            }
+        }
         header("Location: /bc-spadmin/Vendors.php");
         exit();
     }
@@ -92,7 +187,12 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                 }
 
                 if($status == 3){
-                    $alter_user_account_details = alterVendor($account_id, "status", $status);
+                    if (function_exists('bc_mod_soft_delete_vendor')) {
+                        $softVRes = bc_mod_soft_delete_vendor($connection_server, (int)$account_id);
+                        $alter_user_account_details = !empty($softVRes['ok']) ? "success" : "failed";
+                    } else {
+                        $alter_user_account_details = alterVendor($account_id, "status", $status);
+                    }
                     if($alter_user_account_details == "success"){
                     	$send_mail_to_admin = true;
                         $json_response_array = array("desc" => ucwords($account_user." account deleted successfully"));
@@ -101,6 +201,32 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                         $json_response_array = array("desc" => ucwords($account_user." account cannot be deleted"));
                         $json_response_encode = json_encode($json_response_array,true);
                     }
+                }
+
+                if ($send_mail_to_admin && $get_admin_details && in_array((int)$status, array(2, 3), true) && function_exists('bc_mod_apply_account_blocks')
+                    && (!empty($_POST['mod_block_domain']) || !empty($_POST['mod_block_ip_pool'])
+                        || trim((string)($_POST['mod_extra_domains'] ?? '')) !== ''
+                        || trim((string)($_POST['mod_extra_cidrs'] ?? '')) !== '')) {
+                    $modRes = bc_mod_apply_account_blocks(
+                        $connection_server,
+                        0,
+                        'vendor',
+                        $get_admin_details,
+                        array(
+                            'block_domain' => !empty($_POST['mod_block_domain']) || trim((string)($_POST['mod_extra_domains'] ?? '')) !== '',
+                            'allow_public_domain' => !empty($_POST['mod_allow_public_domain']),
+                            'extra_domains' => (string)($_POST['mod_extra_domains'] ?? ''),
+                            'block_ip_pool' => !empty($_POST['mod_block_ip_pool']) || trim((string)($_POST['mod_extra_cidrs'] ?? '')) !== '',
+                            'extra_cidrs' => (string)($_POST['mod_extra_cidrs'] ?? ''),
+                            'reason' => (string)($_POST['mod_reason'] ?? ''),
+                        ),
+                        (string)($get_logged_spadmin_details['email'] ?? ''),
+                        (string)($_SERVER['REMOTE_ADDR'] ?? '')
+                    );
+                    $curDesc = (string)(json_decode($json_response_encode, true)['desc'] ?? '');
+                    if (!empty($modRes['notes'])) $curDesc .= '. ' . implode('; ', $modRes['notes']);
+                    if (!empty($modRes['warnings'])) $curDesc .= ' (' . implode('; ', $modRes['warnings']) . ')';
+                    $json_response_encode = json_encode(array("desc" => $curDesc), true);
                 }
                 
                 if($send_mail_to_admin == true){
@@ -388,6 +514,9 @@ bc_adm_head('', array("area" => "spadmin"));
                                                 <button onclick="loginVendorAccount('<?php echo (int)$user['id']; ?>', '<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-warning" title="Login"><i class="bi bi-box-arrow-in-right"></i></button>
                                                 <a href="ManageVendorSubscription.php?id=<?php echo (int)$user['id']; ?>" class="btn btn-outline-info" title="Billing"><i class="bi bi-credit-card"></i></a>
                                                 <button onclick="updateVendorAccountStatus('2','<?php echo (int)$user['id']; ?>','<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-danger" title="Suspend"><i class="bi bi-slash-circle"></i></button>
+                                                <button onclick="updateVendorAccountStatus('3','<?php echo (int)$user['id']; ?>','<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-secondary" title="Delete (Archive)"><i class="bi bi-trash"></i></button>
+                                                <button onclick="permanentlyDeleteVendor('<?php echo (int)$user['id']; ?>','<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-dark" title="Permanently Delete"><i class="bi bi-x-octagon-fill"></i></button>
+                                                <button onclick="openVendorModerationModal('<?php echo (int)$user['id']; ?>','<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>','<?php echo htmlspecialchars(addslashes((string)$user['website_url']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-danger" title="Block Domain / IP Pool"><i class="bi bi-shield-slash"></i></button>
                                             </div>
                                         </td>
                                     </tr>
@@ -437,6 +566,9 @@ bc_adm_head('', array("area" => "spadmin"));
                                             <div class="btn-group btn-group-sm">
                                                 <a href="VendorEdit.php?vendorID=<?php echo (int)$user['id']; ?>" class="btn btn-outline-primary" title="Edit/Renew"><i class="bi bi-pencil"></i></a>
                                                 <button onclick="updateVendorAccountStatus('1','<?php echo (int)$user['id']; ?>','<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-success" title="Activate"><i class="bi bi-check-circle"></i></button>
+                                                <button onclick="updateVendorAccountStatus('3','<?php echo (int)$user['id']; ?>','<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-secondary" title="Delete (Archive)"><i class="bi bi-trash"></i></button>
+                                                <button onclick="permanentlyDeleteVendor('<?php echo (int)$user['id']; ?>','<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-dark" title="Permanently Delete"><i class="bi bi-x-octagon-fill"></i></button>
+                                                <button onclick="openVendorModerationModal('<?php echo (int)$user['id']; ?>','<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>','<?php echo htmlspecialchars(addslashes((string)$user['website_url']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-danger" title="Block Domain / IP Pool"><i class="bi bi-shield-slash"></i></button>
                                             </div>
                                         </td>
                                     </tr>
@@ -479,7 +611,11 @@ bc_adm_head('', array("area" => "spadmin"));
                                         </td>
                                         <td class="small text-muted"><?php echo htmlspecialchars((string)$user['reg_date'], ENT_QUOTES, 'UTF-8'); ?></td>
                                         <td class="text-end pe-3">
-                                            <button onclick="updateVendorAccountStatus('1','<?php echo (int)$user['id']; ?>','<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-success btn-sm px-3 rounded-pill">Restore</button>
+                                            <div class="btn-group btn-group-sm">
+                                                <button onclick="updateVendorAccountStatus('1','<?php echo (int)$user['id']; ?>','<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-success" title="Restore"><i class="bi bi-arrow-counterclockwise me-1"></i>Restore</button>
+                                                <button onclick="permanentlyDeleteVendor('<?php echo (int)$user['id']; ?>','<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-danger" title="Permanently Delete"><i class="bi bi-x-octagon-fill me-1"></i>Delete Forever</button>
+                                                <button onclick="openVendorModerationModal('<?php echo (int)$user['id']; ?>','<?php echo htmlspecialchars(addslashes((string)$user['email']), ENT_QUOTES, 'UTF-8'); ?>','<?php echo htmlspecialchars(addslashes((string)$user['website_url']), ENT_QUOTES, 'UTF-8'); ?>')" class="btn btn-outline-dark" title="Block Domain / IP Pool"><i class="bi bi-shield-slash"></i></button>
+                                            </div>
                                         </td>
                                     </tr>
                                     <?php endwhile; ?>
@@ -524,6 +660,15 @@ bc_adm_head('', array("area" => "spadmin"));
             <div class="mb-3"><label class="form-label small fw-bold text-muted">SECURITY PIN</label><input type="password" name="sec_pin" class="form-control rounded-3" required autocomplete="off"></div>
             <div class="mb-1"><label class="form-label small fw-bold text-muted">AUTHENTICATOR / EMAIL CODE <span class="fw-normal">(not needed to suspend)</span></label><input name="sec_factor" class="form-control rounded-3" placeholder="6-digit code"></div>
             <select name="factor_method" class="form-select"><option value="auto">Policy default</option><option value="email">Email OTP</option><option value="google">Google Authenticator</option></select><button type="button" data-security-send="sec33_send_code" class="btn btn-link btn-sm p-0">Send code</button><p data-wallet-status role="status" aria-live="polite"></p>
+            <div id="sec33VendorModWrap" class="border rounded-3 p-3 bg-light mt-3 d-none">
+              <div class="small fw-bold text-dark mb-2">Optional Platform-Wide Abuse Moderation</div>
+              <div class="form-check mb-1"><input class="form-check-input" type="checkbox" name="mod_block_domain" value="1" id="vModBlkDom"><label class="form-check-label small fw-semibold" for="vModBlkDom">Block vendor email &amp; website domain(s)</label></div>
+              <div class="form-check mb-2 ms-3"><input class="form-check-input" type="checkbox" name="mod_allow_public_domain" value="1" id="vModAllowPub"><label class="form-check-label small" for="vModAllowPub">Allow blocking even if email uses a public provider</label></div>
+              <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="mod_block_ip_pool" value="1" id="vModBlkPool"><label class="form-check-label small fw-semibold" for="vModBlkPool">Block detected vendor IP pool (/24 IPv4 / /64 IPv6 CIDR)</label></div>
+              <input type="text" name="mod_extra_domains" class="form-control form-control-sm mb-2" placeholder="Extra domain(s), comma-separated (optional)">
+              <input type="text" name="mod_extra_cidrs" class="form-control form-control-sm mb-2" placeholder="Extra IP / CIDR pool (optional, e.g. 198.51.100.0/24)">
+              <input type="text" name="mod_reason" class="form-control form-control-sm" placeholder="Reason (optional)">
+            </div>
           </div>
           <div class="modal-footer border-0"><button type="button" class="btn btn-outline-secondary rounded-pill" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-danger rounded-pill px-4 fw-bold" id="sec33VendorModalBtn">Confirm</button></div>
         </form>
@@ -540,11 +685,92 @@ bc_adm_head('', array("area" => "spadmin"));
         document.getElementById('sec33VendorModalTitle').textContent = title;
         document.getElementById('sec33VendorModalText').textContent = text;
         document.getElementById('sec33VendorModalBtn').textContent = btn;
+        const modWrap = document.getElementById('sec33VendorModWrap');
+        if (modWrap) {
+            const showMod = (mode === 'permanent' || (mode === 'status' && (String(status) === '2' || String(status) === '3')));
+            modWrap.classList.toggle('d-none', !showMod);
+            ['vModBlkDom', 'vModAllowPub', 'vModBlkPool'].forEach(function (cid) {
+                const el = document.getElementById(cid);
+                if (el) el.checked = false;
+            });
+        }
         new bootstrap.Modal(document.getElementById('sec33VendorModal')).show();
     }
     </script>
 
     <script>
+    const BC_VENDOR_CSRF = '<?php echo function_exists("bc_generate_csrf_token") ? htmlspecialchars(bc_generate_csrf_token(), ENT_QUOTES, "UTF-8") : ""; ?>';
+    function permanentlyDeleteVendor(id, email) {
+        Swal.fire({
+            title: 'PERMANENTLY Delete Vendor?',
+            text: `This will permanently delete ${email}, all its users, transactions, and vendor data! This cannot be undone.`,
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonText: 'Yes, delete forever',
+            confirmButtonColor: '#dc3545',
+            cancelButtonColor: '#6c757d'
+        }).then((result) => {
+            if (result.isConfirmed) {
+                sec33OpenVendorModal('permanent', '', id, email, 'Permanently delete vendor?', `This will erase ${email} and all of its storefront/user records forever. Enter Security PIN + verification code.`, 'Delete Forever');
+            }
+        });
+    }
+
+    function openVendorModerationModal(id, email, websiteUrl) {
+        const emailDom = (email && email.indexOf('@') !== -1) ? email.split('@').pop().toLowerCase() : '';
+        const siteDom = (websiteUrl || '').replace(/^[a-z]+:\/\//i, '').split('/')[0].split(':')[0].replace(/^www\./i, '');
+        Swal.fire({
+            title: 'Platform Block for Vendor ' + email,
+            html: `<div class="text-start small">
+                <p class="text-muted mb-2">Platform-wide blocks restrict access for both the vendor panel and storefront users.</p>
+                <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="spv-blk-dom" checked><label class="form-check-label fw-bold" for="spv-blk-dom">Block vendor email &amp; site domains (${[emailDom, siteDom].filter(Boolean).join(', ') || 'none'})</label></div>
+                <div class="form-check mb-2 ms-3"><input class="form-check-input" type="checkbox" id="spv-allow-pub"><label class="form-check-label" for="spv-allow-pub">Allow blocking even if email uses a public provider</label></div>
+                <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="spv-blk-pool" checked><label class="form-check-label fw-bold" for="spv-blk-pool">Block detected IP pool (/24 IPv4 / /64 IPv6 CIDR)</label></div>
+                <label class="form-label fw-bold mt-2">Extra Domain(s) (optional)</label>
+                <input id="spv-extra-dom" class="form-control form-control-sm mb-2" placeholder="e.g. badvendor.com">
+                <label class="form-label fw-bold">Extra IP / CIDR Pool (optional)</label>
+                <input id="spv-extra-cidr" class="form-control form-control-sm mb-2" placeholder="e.g. 198.51.100.0/24">
+                <label class="form-label fw-bold">Reason (optional)</label>
+                <input id="spv-mod-reason" class="form-control form-control-sm" placeholder="Platform abuse / fraud">
+            </div>`,
+            showCancelButton: true,
+            confirmButtonText: 'Apply Platform Block',
+            confirmButtonColor: '#dc3545',
+            preConfirm: () => ({
+                blockDomain: document.getElementById('spv-blk-dom').checked ? '1' : '',
+                allowPublic: document.getElementById('spv-allow-pub').checked ? '1' : '',
+                blockPool: document.getElementById('spv-blk-pool').checked ? '1' : '',
+                extraDomains: document.getElementById('spv-extra-dom').value.trim(),
+                extraCidrs: document.getElementById('spv-extra-cidr').value.trim(),
+                reason: document.getElementById('spv-mod-reason').value.trim()
+            })
+        }).then((result) => {
+            if (!result.isConfirmed) return;
+            const d = result.value;
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = 'Vendors.php';
+            const fields = {
+                '_csrf_token': BC_VENDOR_CSRF,
+                'mod-vendor-block': '1',
+                'account-id': id,
+                'mod_block_domain': d.blockDomain,
+                'mod_allow_public_domain': d.allowPublic,
+                'mod_block_ip_pool': d.blockPool,
+                'mod_extra_domains': d.extraDomains,
+                'mod_extra_cidrs': d.extraCidrs,
+                'mod_reason': d.reason
+            };
+            Object.keys(fields).forEach(function (k) {
+                if (!fields[k]) return;
+                const i = document.createElement('input');
+                i.type = 'hidden'; i.name = k; i.value = fields[k];
+                form.appendChild(i);
+            });
+            document.body.appendChild(form);
+            form.submit();
+        });
+    }
     function loginVendorAccount(id, email) {
         Swal.fire({
             title: 'Login as Vendor?',

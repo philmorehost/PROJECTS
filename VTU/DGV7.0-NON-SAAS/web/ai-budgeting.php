@@ -1,6 +1,10 @@
 <?php
 include_once('../func/bc-connect.php');
 include_once('../func/bc-func.php');
+if (function_exists('isServiceEnabled') && !isServiceEnabled('ai_budgeting')) {
+    header("Location: Dashboard.php");
+    exit();
+}
 
 // Simple simulation of AI logic for the plan
 $username = $_SESSION['username'] ?? 'User';

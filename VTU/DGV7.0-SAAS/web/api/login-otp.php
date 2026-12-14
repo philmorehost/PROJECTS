@@ -8,9 +8,9 @@ include_once("../../func/bc-connect.php");
  * Step 2 of the app login when the vendor requires user login OTP.
  *
  * The client posts the `challenge` it received from login.php together with the 6-digit
- * code. Only when BOTH are valid is the api_key (and the rest of the account payload)
- * returned. That means a stolen password alone is useless: the attacker also needs the
- * victim's mailbox.
+ * code. Only when BOTH are valid is the app_token (and the rest of the account payload)
+ * returned; api_key is never returned to the app. That means a stolen password alone is
+ * useless: the attacker also needs the victim's mailbox.
  *
  * The challenge is a random token stored as a SHA-256 hash, single-use, bound to one
  * vendor + username, and expires 15 minutes after the password step.

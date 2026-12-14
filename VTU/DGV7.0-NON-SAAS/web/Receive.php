@@ -3,6 +3,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 
 bc_secure_session_start();require __DIR__.'/../func/bc-config.php';require_once __DIR__.'/../func/bc-fintech-flutterwave.php';
 $vid=(int)$get_logged_user_details['vendor_id'];$url='';$notice='';
+if(function_exists('isServiceEnabled')&&!isServiceEnabled('receive_payment',$vid)){header('Location: Dashboard.php');exit;}
 if($_SERVER['REQUEST_METHOD']==='POST') {
     bc_validate_csrf();
     $amount=(string)($_POST['amount']??'');$email=trim((string)($_POST['payer_email']??''));

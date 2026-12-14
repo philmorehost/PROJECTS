@@ -300,7 +300,7 @@ if (isset($_POST['buy-bundle-card'])) {
                 $msg = 'This data type is currently unavailable.';
             } else {
                 if ($acc_level === 3) $unit_price = (float)$get_plan['price_api'];
-                elseif ($acc_level === 2) $unit_price = (float)$get_plan['price_agent'];
+                elseif ($acc_level === 2) $unit_price = (float)$get_plan['price'];
                 else $unit_price = (float)$get_plan['price'];
 
                 $total_price = $unit_price * $quantity;
@@ -430,7 +430,7 @@ if ($bundle_plans_query) {
         $dtype = (string)($plan['data_type'] ?? '');
         if ($stype === 'data' && !isServiceEnabled($dtype, $vid)) continue;
         if ($acc_level === 3) $price = (float)$plan['price_api'];
-        elseif ($acc_level === 2) $price = (float)$plan['price_agent'];
+        elseif ($acc_level === 2) $price = (float)$plan['price'];
         else $price = (float)$plan['price'];
         if ($price <= 0) continue;
 

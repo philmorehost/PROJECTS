@@ -16,7 +16,7 @@ $nin_vendor = mysqli_fetch_array(mysqli_query($connection_server, "SELECT nin_ca
 // Determine fee by account level
 $acc_level = $get_logged_user_details["account_level"];
 if ($acc_level == 3) $service_fee = (float)$nin_vendor['nin_card_fee_api'];
-elseif ($acc_level == 2) $service_fee = (float)$nin_vendor['nin_card_fee_agent'];
+elseif ($acc_level == 2) $service_fee = (float)$nin_vendor['nin_card_fee'];
 else $service_fee = (float)$nin_vendor['nin_card_fee'];
 
 if (isset($_POST["request-nin-card"])) {

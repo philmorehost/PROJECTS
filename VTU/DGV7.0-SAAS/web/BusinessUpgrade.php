@@ -16,9 +16,8 @@ include_once(__DIR__ . "/../func/bc-compliance-notifications.php");
  *   it is why a user cannot self-promote to a business account.
  *
  * MONEY
- *   No fee is charged here. The existing upgrade-price table (sas_user_upgrade_price) still bills
- *   account_LEVEL changes through web/handle_upgrade.php and is left alone; a Business upgrade fee,
- *   if one is configured later, belongs after approval - never before it.
+ *   No fee is charged here. Account levels are strictly Personal and Business; Business upgrade
+ *   requires KYB review and approval by an administrator in bc-admin/BusinessKYB.php.
  *
  * Auth: bc-config.php has already redirected anyone who is not signed in.
  */
@@ -26,6 +25,10 @@ include_once(__DIR__ . "/../func/bc-compliance-notifications.php");
 $bc_upgrade_user   = $get_logged_user_details;
 $bc_upgrade_vendor = (int)($bc_upgrade_user['vendor_id'] ?? 0);
 $bc_upgrade_uid    = (int)($bc_upgrade_user['id'] ?? 0);
+if (function_exists('isServiceEnabled') && !isServiceEnabled('business_upgrade', $bc_upgrade_vendor)) {
+    header("Location: Dashboard.php");
+    exit();
+}
 
 // Read this user's own row fresh: the session copy is not guaranteed to carry the kyb_* or kyc_* columns.
 $bc_kyb_row = [];

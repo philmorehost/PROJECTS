@@ -284,6 +284,22 @@ foreach ($editions as $ed) {
     sec_check_true("$ed Users.php has pending/complied filters", strpos($users, 'pending_reset') !== false && strpos($users, 'complied_reset') !== false);
     sec_check_true("$ed ajax-users.php exposes compliance stats", strpos($ajax, 'force_reset_complied') !== false && strpos($ajax, 'force_reset_pending') !== false);
     sec_check_true("$ed ajax-users.php strips secret columns", strpos($ajax, "unset(\$row['password'], \$row['security_pin'], \$row['transaction_pin'], \$row['totp_secret'])") !== false);
+    sec_check_true("$ed ajax-users.php hides Personal api_key", strpos($ajax, "api_key_hidden") !== false && strpos($ajax, "bc_fintech_developer_api_allowed") !== false);
+    sec_check_true("$ed Users.php never exports Personal api_key", strpos($users, "'Encrypted (App-only)'") !== false);
+    sec_check_true("$ed app-info.php never returns api-key", strpos(src($root, $ed, 'api/app-backend/app-info.php'), '"api-key" => ""') !== false);
+    sec_check_true("$ed bc-fintech-gate.php refreshes Personal encrypted key", strpos(src($root, $ed, 'func/bc-fintech-gate.php'), 'bc_api_key_ensure_personal_fresh') !== false);
+    sec_check_true("$ed api-key-rotation-cron.php documents 5-minute rotation", strpos(src($root, $ed, 'func/api-key-rotation-cron.php'), '*/5 * * * *') !== false);
 }
+sec_check('personal rotation interval is 5 minutes', BC_PERSONAL_API_KEY_ROTATE_SECONDS, 300);
+$p_stored = bc_api_key_generate_personal_stored();
+if (function_exists('openssl_encrypt')) {
+    sec_check_true('personal generated key is gcm-sealed', bc_api_key_is_sealed($p_stored));
+    sec_check_true('sealed personal key opens to 50-char hex', ctype_xdigit(bc_stepup_open_secret($p_stored)) && strlen(bc_stepup_open_secret($p_stored)) === 50);
+}
+sec_check_true('fresh sealed personal key does not need rotation', !bc_api_key_personal_needs_rotation(array('api_key' => $p_stored, 'api_key_created_at' => date('Y-m-d H:i:s', $now - 60), 'api_key_expires_at' => date('Y-m-d H:i:s', $now + 240)), $now));
+sec_check_true('personal key older than 5 minutes needs rotation', bc_api_key_personal_needs_rotation(array('api_key' => $p_stored, 'api_key_created_at' => date('Y-m-d H:i:s', $now - 301), 'api_key_expires_at' => date('Y-m-d H:i:s', $now + 60)), $now));
+sec_check_true('spadmin CronJobs schedules 5-minute rotation', strpos(src($root, 'DGV7.0-SAAS', 'bc-spadmin/CronJobs.php'), '*/5 * * * *') !== false);
+sec_check_true('spadmin ajax-users hides Personal api_key', strpos(src($root, 'DGV7.0-SAAS', 'bc-spadmin/ajax-users.php'), 'bc_fintech_developer_api_allowed') !== false);
+sec_check_true('spadmin Users.php never exports Personal api_key', strpos(src($root, 'DGV7.0-SAAS', 'bc-spadmin/Users.php'), "'Encrypted (App-only)'") !== false);
 
 echo "$count security29 checks passed\n";

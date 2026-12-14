@@ -49,9 +49,8 @@ bc_adm_head("Upgrade User | Super Admin", array("area" => "spadmin", "keep_sessi
                             <label class="form-label small fw-bold text-muted text-uppercase mb-2">Target Account Level</label>
                             <select name="upgrade-type" class="form-select" required>
                                 <option value="" default hidden selected>Select new level...</option>
-                                <option value="smart" <?php echo ($get_user_details['account_level'] == 1) ? 'selected' : ''; ?>>Smart Earner</option>
-                                <option value="agent" <?php echo ($get_user_details['account_level'] == 2) ? 'selected' : ''; ?>>Agent Vendor</option>
-                                <option value="api" <?php echo ($get_user_details['account_level'] == 3) ? 'selected' : ''; ?>>API Vendor</option>
+                                <option value="smart" <?php echo (in_array((int)$get_user_details['account_level'], [1, 2], true)) ? 'selected' : ''; ?>>Personal</option>
+                                <option value="api" <?php echo ((int)$get_user_details['account_level'] === 3) ? 'selected' : ''; ?>>Business</option>
                             </select>
                         </div>
 

@@ -111,9 +111,13 @@ while ($row = mysqli_fetch_assoc($result)) {
     // Resolve referral
     $row['referral_username'] = $row['referral_username_raw'] ? "@" . $row['referral_username_raw'] : 'None';
 
-    // Sanitize fields for JS
+    // Sanitize fields for JS — never expose Personal internal encrypted keys
+    $is_biz_user = function_exists('bc_fintech_developer_api_allowed')
+        ? bc_fintech_developer_api_allowed($row)
+        : ((int)($row['account_level'] ?? 1) === 3);
     $row['username'] = $row['username'] ?? '';
-    $row['api_key'] = $row['api_key'] ?? '';
+    $row['api_key'] = $is_biz_user ? ($row['api_key'] ?? '') : '';
+    $row['api_key_hidden'] = $is_biz_user ? 0 : 1;
     $row['force_password_change'] = (int)($row['force_password_change'] ?? 0);
     $row['pin_set'] = (!empty($row['security_pin']) || !empty($row['transaction_pin'])) ? 1 : 0;
     unset($row['password'], $row['security_pin'], $row['transaction_pin'], $row['totp_secret']);

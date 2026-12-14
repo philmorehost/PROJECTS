@@ -31,7 +31,7 @@ if ($select_vendor_table) {
         if (($get_logged_user_details["api_status"] == 1 || $purchase_method == "app") && $get_logged_user_details["status"] == 1) {
 
             $account_level = $get_logged_user_details["account_level"];
-            $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values");
+            $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values");
             $price_table = $account_level_table_name_arrays[$account_level] ?? "sas_api_parameter_values";
 
             $networks_map = [

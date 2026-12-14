@@ -3,6 +3,7 @@ require_once __DIR__.'/bc-kyc-enforcement.php';
 require_once __DIR__.'/bc-google-signin.php';
 require_once __DIR__ . "/bc-incident-wallet.php";
 require_once __DIR__ . "/bc-world-countries.php";
+require_once __DIR__ . "/bc-account-moderation.php";
 
 /**
  * AI Edition: Smart Re-query Failure Explanation
@@ -86,7 +87,7 @@ function bc_get_ai_user_context($user_details) {
 
     // 5. Get current service prices for context (Data, Cable, Exam, etc.)
     $services_prices = [];
-    $levels = [1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values"];
+    $levels = [1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values"];
     $acc_level = (int)($user_details['account_level'] ?? 1);
     $price_table = $levels[$acc_level] ?? $levels[1];
     
@@ -705,7 +706,7 @@ function validateAPIDomain($user_details) {
 function accountLevel($levelNumber)
 {
 	if (is_numeric($levelNumber)) {
-		$account_level_details = array(1 => "Personal", 2 => "Personal (Agent legacy)", 3 => "Business");
+		$account_level_details = array(1 => "Personal", 2 => "Personal", 3 => "Business");
 		if ($account_level_details[$levelNumber] == true) {
 			return $account_level_details[$levelNumber];
 		} else {
@@ -5825,8 +5826,16 @@ function bc_tx_locked_users($vendor_id, $limit = 100)
 function isIPBlocked($ip, $vendor_id) {
     global $connection_server;
 
-    if ($vendor_id == 0) return false; // Exempt Super Admin
     if (!$connection_server) return false;
+
+    if (function_exists('bc_mod_is_ip_pool_blocked')) {
+        $poolHit = bc_mod_is_ip_pool_blocked($connection_server, (string)$ip, (int)$vendor_id);
+        if ($poolHit) {
+            return "IP Pool Blocked (" . (string)($poolHit['cidr'] ?? '') . ")";
+        }
+    }
+
+    if ($vendor_id == 0) return false; // Exempt Super Admin from brute-force auto-locks
 
     $settings = getBruteForceSettings($vendor_id);
     if ($settings['is_enabled'] == 0) return false;
@@ -5918,6 +5927,12 @@ function recordLoginAttempt($username, $ip, $success, $vendor_id) {
         mysqli_query($connection_server, "UPDATE sas_users SET failed_login_count = 0, is_blocked = 0 WHERE username = '$username' AND vendor_id = '$vendor_id'");
         mysqli_query($connection_server, "UPDATE sas_vendors SET failed_login_count = 0, is_blocked = 0 WHERE email = '$username' AND id = '$vendor_id'");
         mysqli_query($connection_server, "UPDATE sas_super_admin SET failed_login_count = 0, is_blocked = 0 WHERE email = '$username'");
+        if (function_exists('bc_mod_ensure_schema') && filter_var((string)$ip, FILTER_VALIDATE_IP) && bc_mod_ensure_schema($connection_server)) {
+            $ip_esc = mysqli_real_escape_string($connection_server, (string)$ip);
+            $u_esc = mysqli_real_escape_string($connection_server, (string)$username);
+            @mysqli_query($connection_server, "UPDATE sas_users SET last_login_ip = '$ip_esc' WHERE username = '$u_esc' AND vendor_id = '$vendor_id'");
+            @mysqli_query($connection_server, "UPDATE sas_vendors SET last_login_ip = '$ip_esc' WHERE email = '$u_esc' AND id = '$vendor_id'");
+        }
         return;
     }
 
@@ -6367,16 +6382,29 @@ function bc_user_login_otp_required($vendor) {
 /**
  * The JSON body returned to a mobile client after a fully authenticated login.
  * Shared by web/api/login.php (password step) and web/api/login-otp.php (code step) so both
- * paths return byte-identical fields - the app stores api_key/balance from whichever it gets.
+ * paths return byte-identical fields — api_key is always empty in the response; the mobile
+ * app authenticates strictly with the issued app_token while any internal Personal key
+ * remains AES-256-GCM encrypted in the database and auto-rotates every 5 minutes.
  */
 function bc_user_login_payload($user_detail, $vendor) {
-    if (empty($user_detail['api_key'])) {
+    $is_business = function_exists('bc_fintech_developer_api_allowed') && bc_fintech_developer_api_allowed($user_detail);
+    if (!$is_business && function_exists('bc_api_key_ensure_personal_fresh')) {
+        bc_api_key_ensure_personal_fresh($user_detail);
+    } elseif (empty($user_detail['api_key'])) {
         global $connection_server;
-        $new_key = bin2hex(random_bytes(25));
         $user_id = (int)($user_detail['id'] ?? 0);
         if ($connection_server && $user_id > 0) {
-            mysqli_query($connection_server, "UPDATE sas_users SET api_key='$new_key', api_key_created_at=NOW(), api_key_expires_at=DATE_ADD(NOW(), INTERVAL 60 DAY) WHERE id='$user_id'");
-            $user_detail['api_key'] = $new_key;
+            if ($is_business) {
+                $new_key = bin2hex(random_bytes(25));
+                mysqli_query($connection_server, "UPDATE sas_users SET api_key='$new_key', api_key_created_at=NOW(), api_key_expires_at=DATE_ADD(NOW(), INTERVAL 60 DAY) WHERE id='$user_id'");
+                $user_detail['api_key'] = $new_key;
+            } else {
+                $new_key = function_exists('bc_api_key_generate_personal_stored') ? bc_api_key_generate_personal_stored() : bin2hex(random_bytes(25));
+                $new_key_esc = mysqli_real_escape_string($connection_server, $new_key);
+                $secs = defined('BC_PERSONAL_API_KEY_ROTATE_SECONDS') ? max(60, (int)BC_PERSONAL_API_KEY_ROTATE_SECONDS) : 300;
+                mysqli_query($connection_server, "UPDATE sas_users SET api_key='$new_key_esc', api_key_created_at=NOW(), api_key_expires_at=DATE_ADD(NOW(), INTERVAL $secs SECOND) WHERE id='$user_id'");
+                $user_detail['api_key'] = $new_key;
+            }
         }
     }
     $kyc_enforced = false;
@@ -6484,7 +6512,7 @@ function seedVendorBlog($vendor_id) {
     <h4>Core Features</h4>
     <ul>
         <li><strong>Automated Fulfillment:</strong> Seamless integration with major API providers like VTPass, ClubKonnect, and more.</li>
-        <li><strong>Multi-Level Pricing:</strong> Support for Smart User, Agent, and API Vendor pricing tiers.</li>
+        <li><strong>Two-Tier Pricing:</strong> Simple, transparent Personal and Business pricing tiers.</li>
         <li><strong>Security Hardening:</strong> Anti-BruteForce protection, IP blocking, and KYC validation (BVN/NIN).</li>
         <li><strong>Fintech Modern UI:</strong> Clean, responsive Bootstrap 5 design optimized for mobile and desktop.</li>
     </ul>
@@ -6559,7 +6587,7 @@ function seedVendorBlog($vendor_id) {
     <p>Scale your business by integrating our lightning-fast VTU & Bill Payment API into your own applications. We provide a RESTful API that is easy to implement and robust.</p>
 
     <h4>Getting Started</h4>
-    <p>To start using our API, you must first be upgraded to the <b>API Vendor</b> level. You can request access via the 'API Docs' page in your dashboard.</p>
+    <p>To start using our Developer API, upgrade your account to the <b>Business</b> tier and verify your business details in the Business Upgrade portal.</p>
 
     <h4>Authentication</h4>
     <p>All API requests must include your unique <code>api_key</code>. This key should be kept secret and never shared publicly.</p>
@@ -6589,7 +6617,7 @@ function seedVendorBlog($vendor_id) {
         <li><strong>Electricity:</strong> <code>/web/api/electric.php</code></li>
     </ul>
 
-    <p>For a full list of parameters and interactive testing, please visit our <a href='/web/APIDocs.php'>API Documentation</a>.</p>";
+    <p>Approved Business accounts can access the full list of parameters and interactive testing in the <a href='/web/BusinessUpgrade.php'>Business Developer Portal</a>.</p>";
 
     $check_post3 = mysqli_query($connection_server, "SELECT id FROM blog_posts WHERE author_id='$vendor_id' AND title='$title3' LIMIT 1");
     if (mysqli_num_rows($check_post3) == 0) {

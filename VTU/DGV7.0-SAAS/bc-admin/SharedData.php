@@ -128,7 +128,6 @@ if (isset($_POST["update-price"])) {
     $product_name_array = $_POST["product-name"];
     $product_days_array = $_POST["product-days"];
     $smart_price_array = $_POST["smart-price"];
-    $agent_price_array = $_POST["agent-price"];
     $api_price_array = $_POST["api-price"];
     $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
     if (count($api_id_array) == count($product_id_array)) {
@@ -139,7 +138,7 @@ if (isset($_POST["update-price"])) {
             $product_name_4 = mysqli_real_escape_string($connection_server, $product_name_array[$index]);
             $product_days = $product_days_array[$index];
             $smart_price = $smart_price_array[$index];
-            $agent_price = $agent_price_array[$index];
+            $agent_price = $smart_price;
             $api_price = $api_price_array[$index];
             $get_selected_api_list = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && id='$api_id'"));
             $select_api_list_with_api_type = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && api_type='" . $get_selected_api_list["api_type"] . "'");
@@ -183,7 +182,7 @@ if (isset($_POST["update-price"])) {
 }
 
 $csv_price_level_array = [];
-$csv_price_level_array[] = "product_name,smart_level,agent_level,api_level,days";
+$csv_price_level_array[] = "product_name,personal_level,business_level,days";
 
 ?>
 <?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
@@ -241,7 +240,7 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
                                     <h6 class="fw-bold mb-2 text-dark"><i class="bi bi-lightbulb me-2"></i>Usage Guide:</h6>
                                     <ol class="small mb-0 text-dark">
                                         <li>Select the <strong>Network</strong> and <strong>Gateway</strong> provider.</li>
-                                        <li>Enter your desired <strong>Markup</strong> percentages (e.g., set Smart % to 5
+                                        <li>Enter your desired <strong>Markup</strong> percentages (e.g., set Personal % to 5
                                             to add a 5% markup).</li>
                                         <li>Click <strong>Fetch Plans</strong> to load the latest available packages from
                                             the provider.</li>
@@ -277,15 +276,11 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
                                     <input type="number" id="provider-disc" class="form-control" value="0" step="any">
                                 </div>
                                 <div class="col-md-1">
-                                    <label class="form-label small fw-bold">Smart %</label>
+                                    <label class="form-label small fw-bold">Personal %</label>
                                     <input type="number" id="smart-disc" class="form-control" value="0" step="any">
                                 </div>
                                 <div class="col-md-1">
-                                    <label class="form-label small fw-bold">Agent %</label>
-                                    <input type="number" id="agent-disc" class="form-control" value="0" step="any">
-                                </div>
-                                <div class="col-md-1">
-                                    <label class="form-label small fw-bold">API %</label>
+                                    <label class="form-label small fw-bold">Business %</label>
                                     <input type="number" id="api-disc" class="form-control" value="0" step="any">
                                 </div>
                                 <div class="col-md-2 d-flex align-items-end">
@@ -527,9 +522,8 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
                                     <thead class="bg-light">
                                         <tr>
                                             <th>Package Name</th>
-                                            <th>Smart (₦)</th>
-                                            <th>Agent (₦)</th>
-                                            <th>API (₦)</th>
+                                            <th>Personal (₦)</th>
+                                            <th>Business (₦)</th>
                                             <th>Days</th>
                                             <th>Status</th>
                                             <th class="text-end">Actions</th>
@@ -564,7 +558,6 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
                                                         <input name="product-name[]" type="hidden" class="product-name-val" value="' . $product_smart_details["val_4"] . '"/>
                                                     </td>
                                                     <td><input id="' . strtolower($products) . '_shared_data_' . str_replace(["_", "-"], "_", $product_smart_details["val_1"]) . '_smart_level" name="smart-price[]" type="number" step="any" value="' . $product_smart_details["val_2"] . '" class="form-control form-control-sm text-center" style="max-width:90px"></td>
-                                                    <td><input id="' . strtolower($products) . '_shared_data_' . str_replace(["_", "-"], "_", $product_smart_details["val_1"]) . '_agent_level" name="agent-price[]" type="number" step="any" value="' . $product_agent_details["val_2"] . '" class="form-control form-control-sm text-center" style="max-width:90px"></td>
                                                     <td><input id="' . strtolower($products) . '_shared_data_' . str_replace(["_", "-"], "_", $product_smart_details["val_1"]) . '_api_level" name="api-price[]" type="number" step="any" value="' . $product_api_details["val_2"] . '" class="form-control form-control-sm text-center" style="max-width:90px"></td>
                                                     <td><input id="' . strtolower($products) . '_shared_data_' . str_replace(["_", "-"], "_", $product_smart_details["val_1"]) . '_days" name="product-days[]" type="number" value="' . $product_api_details["val_3"] . '" class="form-control form-control-sm text-center" style="max-width:60px"></td>
                                                     <td>' . $status_badge . '</td>
@@ -578,7 +571,7 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
                                                         </div>
                                                     </td>
                                                 </tr>';
-                                                    $csv_price_level_array[] = strtolower($products) . '_shared_data_' . str_replace(["_", "-"], "_", $product_smart_details["val_1"]) . "," . $product_smart_details["val_2"] . "," . $product_agent_details["val_2"] . "," . $product_api_details["val_2"] . "," . $product_api_details["val_3"];
+                                                    $csv_price_level_array[] = strtolower($products) . '_shared_data_' . str_replace(["_", "-"], "_", $product_smart_details["val_1"]) . "," . $product_smart_details["val_2"]  . "," . $product_api_details["val_2"] . "," . $product_api_details["val_3"];
                                                 }
                                             }
                                         }
@@ -607,7 +600,7 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
                         <form method="post" enctype="multipart/form-data">
                             <div class="input-group">
                                 <input id="csv-chooser" type="file" class="form-control rounded-start-3" required />
-                                <button data-no-lock onclick="getCSVDetails('5');" type="button"
+                                <button data-no-lock onclick="getCSVDetails('4');" type="button"
                                     class="btn btn-primary px-4 fw-bold">Process CSV Upload</button>
                             </div>
                             <p class="small text-muted mt-2 mb-0"><i class="bi bi-info-circle me-1"></i>Ensure the
@@ -630,7 +623,6 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
                 const gateway = document.getElementById('fetch-gateway').value;
                 const pDisc = parseFloat(document.getElementById('provider-disc').value) || 0;
                 const sDisc = parseFloat(document.getElementById('smart-disc').value) || 0;
-                const aDisc = parseFloat(document.getElementById('agent-disc').value) || 0;
                 const apiDisc = parseFloat(document.getElementById('api-disc').value) || 0;
 
                 const resultsDiv = document.getElementById('fetch-results');
@@ -652,7 +644,7 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
                         const costPrice = providerPrice * (1 + (pDisc / 100));
 
                         plan.smartPrice = providerPrice * (1 + (sDisc / 100));
-                        plan.agentPrice = providerPrice * (1 + (aDisc / 100));
+                        plan.agentPrice = plan.smartPrice;
                         plan.apiPrice = providerPrice * (1 + (apiDisc / 100));
 
                         const profit = plan.smartPrice - costPrice;
@@ -685,7 +677,6 @@ bc_adm_head("Shared Data API | " . ($get_all_super_admin_site_details["site_titl
                 const input = document.getElementById(inputId);
                 if (input) {
                     input.value = plan.smartPrice.toFixed(2);
-                    document.getElementById(inputId.replace('smart_level', 'agent_level')).value = plan.agentPrice.toFixed(2);
                     document.getElementById(inputId.replace('smart_level', 'api_level')).value = plan.apiPrice.toFixed(2);
 
                     const dayInput = document.getElementById(inputId.replace('smart_level', 'days'));

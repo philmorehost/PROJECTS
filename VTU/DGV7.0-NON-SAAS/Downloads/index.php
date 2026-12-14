@@ -988,7 +988,7 @@ $fmt_count = fmt_count($download_count);
         <a href="../">Home</a>
         <a href="../web/Register.php">Register</a>
         <a href="../web/Login.php">Login</a>
-        <a href="../web/APIDocs.php">API Docs</a>
+        <a href="../web/Pricing.php">Pricing</a>
         <a href="../blog.php">Blog</a>
     </div>
     <p class="footer-copy">© <?php echo date('Y'); ?> DataGifting — All rights reserved. &nbsp;|&nbsp; MTN · Glo · Airtel · 9mobile · DSTV · WAEC</p>

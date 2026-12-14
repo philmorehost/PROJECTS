@@ -33,6 +33,10 @@ require_once __DIR__ . '/../func/bc-user-action-confirm.php';
                 $referral_username = $get_user_referral_details["username"] ?? "N/A";
             }
 
+            $is_biz_export = function_exists('bc_fintech_developer_api_allowed')
+                ? bc_fintech_developer_api_allowed($row)
+                : ((int)($row['account_level'] ?? 1) === 3);
+
             fputcsv($output, array(
                 $sn++,
                 $row['website_url'] ?? 'N/A',
@@ -44,7 +48,7 @@ require_once __DIR__ . '/../func/bc-user-action-confirm.php';
                 $row['home_address'],
                 $referral_username,
                 ($row['api_status'] == 1) ? 'Enabled' : 'Disabled',
-                $row['api_key'],
+                $is_biz_export ? $row['api_key'] : 'Encrypted (App-only)',
                 $row['security_answer'],
                 formDate($row['reg_date'])
             ));
@@ -132,10 +136,42 @@ require_once __DIR__ . '/../func/bc-user-action-confirm.php';
             require_once __DIR__ . '/../func/bc-user-api-status.php';
             $saved=bc_user_api_status_save($connection_server,$vid,(int)($_GET['account-user-id']??0),$_GET['account-username']??'',$status,$api_error);
         } else {
-            $saved=mysqli_query($connection_server, "UPDATE sas_users SET $column='$status' WHERE vendor_id='$vid' && username='$account_user'");
+            $uRes = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vid' && username='$account_user' LIMIT 1");
+            $uRow = ($uRes && mysqli_num_rows($uRes) === 1) ? mysqli_fetch_assoc($uRes) : null;
+            if ($uRow && (int)$status === 3 && function_exists('bc_mod_soft_delete_user')) {
+                $softRes = bc_mod_soft_delete_user($connection_server, $vid, (int)$uRow['id']);
+                $saved = !empty($softRes['ok']);
+                if (!$saved) $api_error = $softRes['message'] ?? '';
+            } else {
+                $saved=mysqli_query($connection_server, "UPDATE sas_users SET $column='$status' WHERE vendor_id='$vid' && username='$account_user'");
+            }
         }
         if($saved){
-            $_SESSION["product_purchase_response"] = $column === 'api_status' ? "API status confirmed saved. Existing KYC, tenant service and API-key expiry policies still apply." : "User ".ucwords($account_user)." updated successfully";
+            $msg = $column === 'api_status' ? "API status confirmed saved. Existing KYC, tenant service and API-key expiry policies still apply." : "User ".ucwords($account_user)." updated successfully";
+            if ($column === 'status' && !empty($uRow) && in_array((int)$status, array(2, 3), true) && function_exists('bc_mod_apply_account_blocks')
+                && (!empty($_POST['mod_block_domain']) || !empty($_POST['mod_block_ip_pool'])
+                    || trim((string)($_POST['mod_extra_domains'] ?? '')) !== ''
+                    || trim((string)($_POST['mod_extra_cidrs'] ?? '')) !== '')) {
+                $modRes = bc_mod_apply_account_blocks(
+                    $connection_server,
+                    0,
+                    'user',
+                    $uRow,
+                    array(
+                        'block_domain' => !empty($_POST['mod_block_domain']) || trim((string)($_POST['mod_extra_domains'] ?? '')) !== '',
+                        'allow_public_domain' => !empty($_POST['mod_allow_public_domain']),
+                        'extra_domains' => (string)($_POST['mod_extra_domains'] ?? ''),
+                        'block_ip_pool' => !empty($_POST['mod_block_ip_pool']) || trim((string)($_POST['mod_extra_cidrs'] ?? '')) !== '',
+                        'extra_cidrs' => (string)($_POST['mod_extra_cidrs'] ?? ''),
+                        'reason' => (string)($_POST['mod_reason'] ?? ''),
+                    ),
+                    (string)($get_logged_spadmin_details['email'] ?? ''),
+                    (string)($_SERVER['REMOTE_ADDR'] ?? '')
+                );
+                if (!empty($modRes['notes'])) $msg .= '. ' . implode('; ', $modRes['notes']);
+                if (!empty($modRes['warnings'])) $msg .= ' (' . implode('; ', $modRes['warnings']) . ')';
+            }
+            $_SESSION["product_purchase_response"] = $msg;
         } else {
             $_SESSION["product_purchase_response"] = "Error: ".($api_error !== '' ? $api_error : "User update failed. Please try again.");
         }
@@ -150,14 +186,91 @@ require_once __DIR__ . '/../func/bc-user-action-confirm.php';
             header("Location: Users.php");
             exit();
         }
-        $account_user = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["account-username"])));
+        $account_user = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["account-username"] ?? "")));
+        $account_uid = (int)($_POST["account-user-id"] ?? 0);
         $vid = (int)$_POST["vid"];
-        if(mysqli_query($connection_server, "DELETE FROM sas_users WHERE vendor_id='$vid' && username='$account_user' && status='3'") && mysqli_affected_rows($connection_server) > 0){
-            $_SESSION["product_purchase_response"] = "User permanently deleted";
+        $uCond = ($account_uid > 0) ? "id='$account_uid'" : "username='$account_user'";
+        $uRes = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vid' && $uCond LIMIT 1");
+        $uRow = ($uRes && mysqli_num_rows($uRes) === 1) ? mysqli_fetch_assoc($uRes) : null;
+        if ($uRow) {
+            $modNotes = array();
+            $modWarnings = array();
+            if (function_exists('bc_mod_apply_account_blocks')
+                && (!empty($_POST['mod_block_domain']) || !empty($_POST['mod_block_ip_pool'])
+                    || trim((string)($_POST['mod_extra_domains'] ?? '')) !== ''
+                    || trim((string)($_POST['mod_extra_cidrs'] ?? '')) !== '')) {
+                $modRes = bc_mod_apply_account_blocks(
+                    $connection_server,
+                    0,
+                    'user',
+                    $uRow,
+                    array(
+                        'block_domain' => !empty($_POST['mod_block_domain']) || trim((string)($_POST['mod_extra_domains'] ?? '')) !== '',
+                        'allow_public_domain' => !empty($_POST['mod_allow_public_domain']),
+                        'extra_domains' => (string)($_POST['mod_extra_domains'] ?? ''),
+                        'block_ip_pool' => !empty($_POST['mod_block_ip_pool']) || trim((string)($_POST['mod_extra_cidrs'] ?? '')) !== '',
+                        'extra_cidrs' => (string)($_POST['mod_extra_cidrs'] ?? ''),
+                        'reason' => (string)($_POST['mod_reason'] ?? ''),
+                    ),
+                    (string)($get_logged_spadmin_details['email'] ?? ''),
+                    (string)($_SERVER['REMOTE_ADDR'] ?? '')
+                );
+                $modNotes = $modRes['notes'] ?? array();
+                $modWarnings = $modRes['warnings'] ?? array();
+            }
+            $delRes = function_exists('bc_mod_permanently_delete_user')
+                ? bc_mod_permanently_delete_user($connection_server, $vid, (int)$uRow['id'], false)
+                : array('ok' => (mysqli_query($connection_server, "DELETE FROM sas_users WHERE vendor_id='$vid' && id='".(int)$uRow['id']."'") && mysqli_affected_rows($connection_server) > 0));
+            if (!empty($delRes['ok'])) {
+                $msg = "User permanently deleted";
+                if (!empty($modNotes)) $msg .= '. ' . implode('; ', $modNotes);
+                if (!empty($modWarnings)) $msg .= ' (' . implode('; ', $modWarnings) . ')';
+                $_SESSION["product_purchase_response"] = $msg;
+            } else {
+                $_SESSION["product_purchase_response"] = "Error: " . ($delRes['message'] ?? "user was not deleted.");
+            }
         } else {
-            $_SESSION["product_purchase_response"] = "Error: user was not deleted. Archive the account first and try again.";
+            $_SESSION["product_purchase_response"] = "Error: user not found.";
         }
         header("Location: Users.php?vid=".$vid);
+        exit();
+    }
+
+    if(isset($_POST["mod-user-block"])){
+        if (!function_exists('bc_validate_csrf')) { http_response_code(503); exit('Verification is unavailable.'); }
+        bc_validate_csrf();
+        $vid = (int)($_POST["vid"] ?? 0);
+        $account_uid = (int)($_POST["account-user-id"] ?? 0);
+        $account_user = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["account-username"] ?? "")));
+        $uCond = ($account_uid > 0) ? "id='$account_uid'" : "username='$account_user'";
+        $uRes = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vid' && $uCond LIMIT 1");
+        $uRow = ($uRes && mysqli_num_rows($uRes) === 1) ? mysqli_fetch_assoc($uRes) : null;
+        if (!$uRow) {
+            $_SESSION["product_purchase_response"] = "Error: user not found.";
+        } elseif (function_exists('bc_mod_apply_account_blocks')) {
+            $modRes = bc_mod_apply_account_blocks(
+                $connection_server,
+                0,
+                'user',
+                $uRow,
+                array(
+                    'block_domain' => !empty($_POST['mod_block_domain']) || trim((string)($_POST['mod_extra_domains'] ?? '')) !== '',
+                    'allow_public_domain' => !empty($_POST['mod_allow_public_domain']),
+                    'extra_domains' => (string)($_POST['mod_extra_domains'] ?? ''),
+                    'block_ip_pool' => !empty($_POST['mod_block_ip_pool']) || trim((string)($_POST['mod_extra_cidrs'] ?? '')) !== '',
+                    'extra_cidrs' => (string)($_POST['mod_extra_cidrs'] ?? ''),
+                    'reason' => (string)($_POST['mod_reason'] ?? ''),
+                ),
+                (string)($get_logged_spadmin_details['email'] ?? ''),
+                (string)($_SERVER['REMOTE_ADDR'] ?? '')
+            );
+            $parts = array_merge($modRes['notes'] ?? array(), $modRes['warnings'] ?? array());
+            $_SESSION["product_purchase_response"] = !empty($parts) ? implode('. ', $parts) : "No domain or IP pool selected.";
+            if (function_exists('bc_sec_audit') && !empty($modRes['notes'])) {
+                bc_sec_audit(0, 'spadmin', (string)$get_logged_spadmin_details['email'], 'platform_user_moderation_block', 'user#' . (int)$uRow['id'], implode('; ', $modRes['notes']));
+            }
+        }
+        header("Location: Users.php" . ($vid > 0 ? "?vid=" . $vid : ""));
         exit();
     }
 
@@ -450,10 +563,12 @@ bc_adm_head("Users Management | Super Admin", array("area" => "spadmin"));
                                 <li><a class="dropdown-item py-2" href="UserTransactions.php?searchq=${u.username}&vid=${u.vid}"><i class="bi bi-list-ul me-2 text-dark"></i> View Transactions</a></li>
                                 <li><a class="dropdown-item py-2" href="ShareFund.php?target=user&username=${u.username}&vid=${u.vid}"><i class="bi bi-plus-circle me-2 text-success"></i> Fund Wallet</a></li>
                                 <li><hr class="dropdown-divider"></li>
-                                ${u.status != 1 ? `<li><button class="dropdown-item py-2 text-success" onclick="updateStatus('1', '${u.username}', '${u.vid}')"><i class="bi bi-check-circle me-2"></i> Activate</button></li>` : ''}
-                                ${u.status != 2 ? `<li><button class="dropdown-item py-2 text-warning" onclick="updateStatus('2', '${u.username}', '${u.vid}')"><i class="bi bi-pause-circle me-2"></i> Suspend</button></li>` : ''}
-                                ${u.status != 3 ? `<li><button class="dropdown-item py-2 text-danger" onclick="updateStatus('3', '${u.username}', '${u.vid}')"><i class="bi bi-trash me-2"></i> Mark Delete</button></li>` : ''}
-                                ${u.status == 3 ? `<li><button class="dropdown-item py-2 text-danger fw-bold" onclick="permanentlyDelete('${u.username}', '${u.vid}')"><i class="bi bi-x-circle me-2"></i> Delete Permanently</button></li>` : ''}
+                                ${u.status != 1 ? `<li><button class="dropdown-item py-2 text-success" onclick="updateStatus('1', '${jsStr(u.username)}', '${jsStr(u.vid)}')"><i class="bi bi-check-circle me-2"></i> Activate</button></li>` : ''}
+                                ${u.status != 2 ? `<li><button class="dropdown-item py-2 text-warning" onclick="updateStatus('2', '${jsStr(u.username)}', '${jsStr(u.vid)}')"><i class="bi bi-pause-circle me-2"></i> Suspend</button></li>` : ''}
+                                ${u.status != 3 ? `<li><button class="dropdown-item py-2 text-danger" onclick="updateStatus('3', '${jsStr(u.username)}', '${jsStr(u.vid)}')"><i class="bi bi-trash me-2"></i> Mark Delete</button></li>` : ''}
+                                <li><button class="dropdown-item py-2 text-danger fw-bold" onclick="permanentlyDelete('${jsStr(u.username)}', '${jsStr(u.vid)}', '${jsStr(u.id)}')"><i class="bi bi-x-circle me-2"></i> Delete Permanently</button></li>
+                                <li><hr class="dropdown-divider"></li>
+                                <li><button class="dropdown-item py-2 text-dark fw-semibold" onclick="openSpadminUserModerationModal('${jsStr(u.id)}', '${jsStr(u.username)}', '${jsStr(u.vid)}', '${jsStr(u.email)}')"><i class="bi bi-shield-slash me-2 text-danger"></i> Block Domain / IP Pool (Platform)</button></li>
                             </ul>
                         </div>
                     </td>
@@ -482,6 +597,17 @@ bc_adm_head("Users Management | Super Admin", array("area" => "spadmin"));
         document.getElementById("stat-deleted-users").textContent = s.deleted;
     }
 
+    const BC_CSRF_TOKEN = '<?php echo function_exists("bc_generate_csrf_token") ? htmlspecialchars(bc_generate_csrf_token(), ENT_QUOTES, "UTF-8") : ""; ?>';
+    function jsStr(value) {
+        return String(value === null || value === undefined ? '' : value)
+            .replace(/\\/g, '\\\\')
+            .replace(/'/g, "\\'")
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+    }
+
     function updateStatus(status, user, vid) {
         sec33OpenUserModal('status', status, '', user, vid, 'Change Account Status?', `Update status for @${user}? Security PIN + verification code required. Audited.`, 'Yes, update');
     }
@@ -491,8 +617,65 @@ bc_adm_head("Users Management | Super Admin", array("area" => "spadmin"));
         sec33OpenUserModal('api', String(status), '', user, vid, (enabled ? 'Enable' : 'Disable') + ' API?', `Change API access for @${user}? Security PIN + verification code required. Audited.`, 'Confirm');
     }
 
-    function permanentlyDelete(user, vid) {
-        sec33OpenUserModal('permanent', '', '', user, vid, 'PERMANENT DELETE?', `This will erase @${user} from the database forever! Security PIN + verification code required. Audited.`, 'YES, DELETE FOREVER');
+    function permanentlyDelete(user, vid, id) {
+        sec33OpenUserModal('permanent', '', id || '', user, vid, 'PERMANENT DELETE?', `This will erase @${user} from the database forever! Security PIN + verification code required. Audited.`, 'YES, DELETE FOREVER');
+    }
+
+    function openSpadminUserModerationModal(id, username, vid, email) {
+        const domain = (email && email.indexOf('@') !== -1) ? email.split('@').pop().toLowerCase() : '';
+        Swal.fire({
+            title: 'Platform Block for @' + username,
+            html: `<div class="text-start small">
+                <p class="text-muted mb-2">Platform-wide blocks apply to all users and vendor panels.</p>
+                <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="sp-blk-dom" ${domain ? 'checked' : ''}><label class="form-check-label fw-bold" for="sp-blk-dom">Block email domain ${domain ? '(' + domain + ')' : ''}</label></div>
+                <div class="form-check mb-2 ms-3"><input class="form-check-input" type="checkbox" id="sp-allow-pub"><label class="form-check-label" for="sp-allow-pub">Allow blocking even if public provider</label></div>
+                <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="sp-blk-pool" checked><label class="form-check-label fw-bold" for="sp-blk-pool">Block detected IP pool (/24 IPv4 / /64 IPv6 CIDR)</label></div>
+                <label class="form-label fw-bold mt-2">Extra Domain(s) (optional)</label>
+                <input id="sp-extra-dom" class="form-control form-control-sm mb-2" placeholder="e.g. spamdomain.com">
+                <label class="form-label fw-bold">Extra IP / CIDR Pool (optional)</label>
+                <input id="sp-extra-cidr" class="form-control form-control-sm mb-2" placeholder="e.g. 198.51.100.0/24">
+                <label class="form-label fw-bold">Reason (optional)</label>
+                <input id="sp-mod-reason" class="form-control form-control-sm" placeholder="Platform abuse / fraud">
+            </div>`,
+            showCancelButton: true,
+            confirmButtonText: 'Apply Platform Block',
+            confirmButtonColor: '#dc3545',
+            preConfirm: () => ({
+                blockDomain: document.getElementById('sp-blk-dom').checked ? '1' : '',
+                allowPublic: document.getElementById('sp-allow-pub').checked ? '1' : '',
+                blockPool: document.getElementById('sp-blk-pool').checked ? '1' : '',
+                extraDomains: document.getElementById('sp-extra-dom').value.trim(),
+                extraCidrs: document.getElementById('sp-extra-cidr').value.trim(),
+                reason: document.getElementById('sp-mod-reason').value.trim()
+            })
+        }).then((result) => {
+            if (!result.isConfirmed) return;
+            const d = result.value;
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = 'Users.php';
+            const fields = {
+                '_csrf_token': BC_CSRF_TOKEN,
+                'mod-user-block': '1',
+                'account-user-id': id,
+                'account-username': username,
+                'vid': vid,
+                'mod_block_domain': d.blockDomain,
+                'mod_allow_public_domain': d.allowPublic,
+                'mod_block_ip_pool': d.blockPool,
+                'mod_extra_domains': d.extraDomains,
+                'mod_extra_cidrs': d.extraCidrs,
+                'mod_reason': d.reason
+            };
+            Object.keys(fields).forEach(function (k) {
+                if (!fields[k]) return;
+                const i = document.createElement('input');
+                i.type = 'hidden'; i.name = k; i.value = fields[k];
+                form.appendChild(i);
+            });
+            document.body.appendChild(form);
+            form.submit();
+        });
     }
     </script>
 

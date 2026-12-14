@@ -333,9 +333,8 @@ bc_adm_head(($title), array("area" => "admin"));
                                     <label class="form-label small fw-bold">Account Level</label>
                                     <select name="account_level" class="form-select rounded-3 py-2">
                                         <option value="0">Any Level</option>
-                                        <option value="1">Smart Users Only</option>
-                                        <option value="2">Agent Users Only</option>
-                                        <option value="3">API Users Only</option>
+                                        <option value="1">Personal Accounts Only</option>
+                                        <option value="3">Business Accounts Only</option>
                                     </select>
                                 </div>
                             </div>

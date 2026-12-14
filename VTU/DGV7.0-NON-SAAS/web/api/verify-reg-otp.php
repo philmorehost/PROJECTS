@@ -35,7 +35,23 @@ $email     = mysqli_real_escape_string($connection_server, $d['email']);
 $phone     = mysqli_real_escape_string($connection_server, $d['phone']);
 $address   = mysqli_real_escape_string($connection_server, $d['address']);
 $country   = mysqli_real_escape_string($connection_server, (string)($d['country'] ?? ''));
-$generated_api_key = mysqli_real_escape_string($connection_server, (string)($d['api_key'] ?? ''));
+$raw_pending_key = trim((string)($d['api_key'] ?? ''));
+if (function_exists('bc_api_key_is_sealed') && !bc_api_key_is_sealed($raw_pending_key) && function_exists('bc_api_key_generate_personal_stored')) {
+    $raw_pending_key = bc_api_key_generate_personal_stored();
+}
+$generated_api_key = mysqli_real_escape_string($connection_server, $raw_pending_key);
+$personal_key_secs = defined('BC_PERSONAL_API_KEY_ROTATE_SECONDS') ? max(60, (int)BC_PERSONAL_API_KEY_ROTATE_SECONDS) : 300;
+
+if (function_exists('isIPBlocked') && ($ipBlkMsg = isIPBlocked($_SERVER['REMOTE_ADDR'] ?? '', (int)$vendor_id))) {
+    unset($_SESSION['reg_pending'], $_SESSION['reg_otp'], $_SESSION['reg_otp_expires'], $_SESSION['reg_otp_email'], $_SESSION['reg_otp_last_sent']);
+    echo json_encode(["status" => "error", "message" => "Registration restricted: " . $ipBlkMsg]);
+    exit;
+}
+if (function_exists('bc_mod_is_domain_blocked') && ($domBlk = bc_mod_is_domain_blocked($connection_server, $email, (int)$vendor_id, 'user'))) {
+    unset($_SESSION['reg_pending'], $_SESSION['reg_otp'], $_SESSION['reg_otp_expires'], $_SESSION['reg_otp_email'], $_SESSION['reg_otp_last_sent']);
+    echo json_encode(["status" => "error", "message" => "Registrations from @" . ($domBlk['domain'] ?? 'this domain') . " are blocked."]);
+    exit;
+}
 
 // Re-check username uniqueness (guards against race condition)
 $check_user = mysqli_query($connection_server, "SELECT id FROM sas_users WHERE vendor_id='$vendor_id' AND username='$user' LIMIT 1");
@@ -56,9 +72,13 @@ $country_col_sql = $has_country_col ? ", country" : "";
 $country_val_sql = $has_country_col ? ", '$country'" : "";
 unset($_SESSION['reg_otp']); // Consumed before INSERT; failures require a fresh request.
 $last_login = date('Y-m-d H:i:s.u');
-$reg_inserted=mysqli_query($connection_server, "INSERT INTO sas_users (vendor_id, email, username, password, phone_number, balance, firstname, lastname, othername, home_address{$country_col_sql}, referral_id, account_level, api_key, last_login, api_status, status) VALUES ('$vendor_id', '$email', '$user', '$pass', '$phone', '0', '$first', '$last', '$other', '$address'{$country_val_sql}, '$referral_edited', '1', '$generated_api_key', '$last_login', '2', '1')");
+$reg_inserted=mysqli_query($connection_server, "INSERT INTO sas_users (vendor_id, email, username, password, phone_number, balance, firstname, lastname, othername, home_address{$country_col_sql}, referral_id, account_level, api_key, api_key_created_at, api_key_expires_at, last_login, api_status, status) VALUES ('$vendor_id', '$email', '$user', '$pass', '$phone', '0', '$first', '$last', '$other', '$address'{$country_val_sql}, '$referral_edited', '1', '$generated_api_key', NOW(), DATE_ADD(NOW(), INTERVAL $personal_key_secs SECOND), '$last_login', '2', '1')");
 
 if(!$reg_inserted){unset($_SESSION['reg_pending']);echo json_encode(['status'=>'error','message'=>'Account creation could not be confirmed. Check sign-in before starting again.']);exit;}
+$reg_new_uid = (int)mysqli_insert_id($connection_server);
+if ($reg_new_uid > 0 && function_exists('bc_mod_record_account_ip')) {
+    bc_mod_record_account_ip($connection_server, 'sas_users', $reg_new_uid, bc_mod_client_ip(), true);
+}
 session_regenerate_id(true);
 
 // Send welcome email using the configured template

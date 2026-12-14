@@ -21,8 +21,9 @@ require_once __DIR__ . '/bc-action-settings-unlock.php';
  *     (TOTP when enrolled, otherwise an emailed OTP) for money movement.
  *   - bc_sec_audit(): who did what, from which IP, for every sensitive action.
  *   - API-key lifecycle: 60-day expiry for Business keys with automatic
- *     rotation, daily rotation of Personal keys (internal-only), and the
- *     `force_password_change` flags bc-admin can set on any account.
+ *     rotation, 5-minute automatic rotation of AES-256-GCM encrypted Personal
+ *     APP keys (DB-only, internal), and the `force_password_change` flags
+ *     bc-admin can set on any account.
  *   - bc_q(): a prepared-statement helper. New code and every retrofitted
  *     money/auth path uses it; escaping alone is no longer accepted there.
  *
@@ -31,6 +32,7 @@ require_once __DIR__ . '/bc-action-settings-unlock.php';
  */
 
 if (!defined('BC_API_KEY_BUSINESS_DAYS')) define('BC_API_KEY_BUSINESS_DAYS', 60);
+if (!defined('BC_PERSONAL_API_KEY_ROTATE_SECONDS')) define('BC_PERSONAL_API_KEY_ROTATE_SECONDS', 300);
 if (!defined('BC_APP_TOKEN_TTL_PERSONAL')) define('BC_APP_TOKEN_TTL_PERSONAL', 24 * 60 * 60);
 
 // ───────────────────────────── base32 (RFC 4648) ─────────────────────────────
@@ -1097,6 +1099,114 @@ if (!function_exists('bc_api_key_status')) {
     }
 }
 
+if (!function_exists('bc_api_key_is_sealed')) {
+    /** True when the stored key carries the AES-256-GCM sealing prefix. */
+    function bc_api_key_is_sealed($stored) {
+        return strpos((string)$stored, 'gcm:') === 0;
+    }
+}
+
+if (!function_exists('bc_api_key_generate_personal_stored')) {
+    /**
+     * Generates a fresh internal Personal key and seals it with AES-256-GCM so
+     * plaintext Personal keys never reside in the database or leave the server.
+     */
+    function bc_api_key_generate_personal_stored() {
+        $raw = bc_api_key_generate();
+        return function_exists('bc_stepup_seal_secret') ? bc_stepup_seal_secret($raw) : $raw;
+    }
+}
+
+if (!function_exists('bc_api_key_personal_needs_rotation')) {
+    /**
+     * True when a Personal account's internal APP key is missing, unsealed
+     * (plaintext when OpenSSL is available), or older than 5 minutes (300s).
+     */
+    function bc_api_key_personal_needs_rotation($user_row, $now = null) {
+        if (!is_array($user_row)) return true;
+        $now = $now === null ? time() : (int)$now;
+        $stored = (string)($user_row['api_key'] ?? '');
+        if ($stored === '') return true;
+        if (function_exists('openssl_encrypt')) {
+            if (!bc_api_key_is_sealed($stored) || bc_stepup_open_secret($stored) === '') return true;
+        }
+        $created_raw = $user_row['api_key_created_at'] ?? null;
+        $created = (!empty($created_raw) && $created_raw !== '0000-00-00 00:00:00') ? strtotime((string)$created_raw) : 0;
+        if ($created <= 0 || $created <= $now - BC_PERSONAL_API_KEY_ROTATE_SECONDS) return true;
+        if (bc_api_key_is_expired($user_row)) return true;
+        return false;
+    }
+}
+
+if (!function_exists('bc_api_key_rotate_personal_user')) {
+    /**
+     * Rotates a Personal account's internal key, storing only the AES-256-GCM
+     * encrypted ciphertext in sas_users with a 5-minute (300s) rotation window.
+     */
+    function bc_api_key_rotate_personal_user($user_id, $vendor_id) {
+        global $connection_server;
+        if (!($connection_server instanceof mysqli)) return '';
+        bc_security_ensure_schema();
+        $user_id = (int)$user_id;
+        $vendor_id = (int)$vendor_id;
+        if ($user_id <= 0 || $vendor_id <= 0) return '';
+        $sealed = bc_api_key_generate_personal_stored();
+        $secs = max(60, (int)BC_PERSONAL_API_KEY_ROTATE_SECONDS);
+        $ok = bc_q("UPDATE sas_users SET api_key=?, api_key_created_at=NOW(),
+                    api_key_expires_at=DATE_ADD(NOW(), INTERVAL " . $secs . " SECOND)
+                    WHERE id=? AND vendor_id=?", array($sealed, $user_id, $vendor_id));
+        return $ok === true ? $sealed : '';
+    }
+}
+
+if (!function_exists('bc_api_key_ensure_personal_fresh')) {
+    /**
+     * Ensures a Personal account's internal DB key is encrypted and rotated every
+     * 5 minutes (300s) automatically, even between cron ticks, without races.
+     * Never touches Business developer keys.
+     */
+    function bc_api_key_ensure_personal_fresh(&$user_row) {
+        global $connection_server;
+        if (!is_array($user_row)) return '';
+        if (function_exists('bc_fintech_developer_api_allowed') && bc_fintech_developer_api_allowed($user_row)) {
+            return (string)($user_row['api_key'] ?? '');
+        }
+        $user_id = (int)($user_row['id'] ?? 0);
+        $vendor_id = (int)($user_row['vendor_id'] ?? 0);
+        if ($user_id <= 0 || $vendor_id <= 0 || !($connection_server instanceof mysqli)) {
+            return (string)($user_row['api_key'] ?? '');
+        }
+        if (!bc_api_key_personal_needs_rotation($user_row)) {
+            return (string)$user_row['api_key'];
+        }
+
+        bc_security_ensure_schema();
+        $sealed = bc_api_key_generate_personal_stored();
+        $secs = max(60, (int)BC_PERSONAL_API_KEY_ROTATE_SECONDS);
+        $seal_cond = function_exists('openssl_encrypt') ? " OR api_key NOT LIKE 'gcm:%'" : '';
+        bc_q(
+            "UPDATE sas_users SET api_key=?, api_key_created_at=NOW(),
+                    api_key_expires_at=DATE_ADD(NOW(), INTERVAL " . $secs . " SECOND)
+             WHERE id=? AND vendor_id=?
+               AND (api_key='' OR api_key IS NULL{$seal_cond}
+                    OR api_key_created_at IS NULL OR api_key_created_at='0000-00-00 00:00:00'
+                    OR api_key_created_at <= DATE_SUB(NOW(), INTERVAL " . $secs . " SECOND)
+                    OR api_key_expires_at IS NULL OR api_key_expires_at <= NOW())",
+            array($sealed, $user_id, $vendor_id)
+        );
+        $fresh = bc_q_row(
+            "SELECT api_key, api_key_created_at, api_key_expires_at FROM sas_users WHERE id=? AND vendor_id=? LIMIT 1",
+            array($user_id, $vendor_id)
+        );
+        if (is_array($fresh) && !empty($fresh['api_key'])) {
+            $user_row['api_key'] = $fresh['api_key'];
+            $user_row['api_key_created_at'] = $fresh['api_key_created_at'] ?? null;
+            $user_row['api_key_expires_at'] = $fresh['api_key_expires_at'] ?? null;
+        }
+        return (string)($user_row['api_key'] ?? '');
+    }
+}
+
 if (!function_exists('bc_api_key_rotate_user')) {
     /**
      * Issues a fresh key for one account, restarting its validity window.
@@ -1127,8 +1237,8 @@ if (!function_exists('bc_api_keys_run_rotation')) {
      *    automatically and the owner is emailed the fact (never the key itself
      *    by email — they sign in to copy it). Keys with no schedule yet get
      *    their first window stamped instead of being cut off mid-flight.
-     *  - Personal accounts: the developer key is internal plumbing for the app
-     *    token bridge and is invisible to the owner, so it rotates daily
+     *  - Personal accounts: the internal APP key is stored encrypted in the
+     *    database only, invisible to the owner, and auto-rotates every 5 minutes
      *    without any client impact.
      * Returns ['business_rotated'=>n, 'business_scheduled'=>n, 'personal_rotated'=>n].
      */
@@ -1138,8 +1248,8 @@ if (!function_exists('bc_api_keys_run_rotation')) {
         if (!($connection_server instanceof mysqli)) return $stats;
         bc_security_ensure_schema();
 
-        $res = bc_q("SELECT id, vendor_id, username, email, account_type, api_key_created_at, api_key_expires_at
-                     FROM sas_users WHERE status=1 AND api_key<>''");
+        $res = bc_q("SELECT id, vendor_id, username, email, account_type, account_level, api_key, api_key_created_at, api_key_expires_at
+                     FROM sas_users WHERE status=1");
         if (!($res instanceof mysqli_result)) return $stats;
 
         while ($u = mysqli_fetch_assoc($res)) {
@@ -1147,6 +1257,7 @@ if (!function_exists('bc_api_keys_run_rotation')) {
                 ? (bc_fintech_account_type($u) === 'business')
                 : (strtolower((string)($u['account_type'] ?? '')) === 'business');
             if ($is_business) {
+                if (empty($u['api_key'])) continue;
                 if (empty($u['api_key_expires_at']) || $u['api_key_expires_at'] === '0000-00-00 00:00:00') {
                     if (bc_q("UPDATE sas_users SET api_key_created_at=COALESCE(api_key_created_at, NOW()),
                               api_key_expires_at=DATE_ADD(NOW(), INTERVAL " . BC_API_KEY_BUSINESS_DAYS . " DAY)
@@ -1164,9 +1275,8 @@ if (!function_exists('bc_api_keys_run_rotation')) {
                     }
                 }
             } else {
-                $created = !empty($u['api_key_created_at']) ? strtotime((string)$u['api_key_created_at']) : 0;
-                if ($created === 0 || $created <= time() - 86400) {
-                    if (bc_api_key_rotate_user((int)$u['id'], (int)$u['vendor_id'], 1) !== '') {
+                if (bc_api_key_personal_needs_rotation($u)) {
+                    if (bc_api_key_rotate_personal_user((int)$u['id'], (int)$u['vendor_id']) !== '') {
                         $stats['personal_rotated']++;
                     }
                 }

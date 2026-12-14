@@ -76,7 +76,6 @@ if (isset($_POST["update-price"])) {
     $product_id_array = $_POST["product-id"];
     $product_name_array = $_POST["product-name"];
     $smart_price_array = $_POST["smart-price"];
-    $agent_price_array = $_POST["agent-price"];
     $api_price_array = $_POST["api-price"];
     $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
     if (count($api_id_array) == count($product_id_array)) {
@@ -85,7 +84,7 @@ if (isset($_POST["update-price"])) {
             $product_id = $product_id_array[$index];
             $product_name_4 = mysqli_real_escape_string($connection_server, $product_name_array[$index]);
             $smart_price = $smart_price_array[$index];
-            $agent_price = $agent_price_array[$index];
+            $agent_price = $smart_price;
             $api_price = $api_price_array[$index];
             $get_selected_api_list = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && id='$api_id'"));
             $select_api_list_with_api_type = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && api_type='" . $get_selected_api_list["api_type"] . "'");
@@ -129,7 +128,7 @@ if (isset($_POST["update-price"])) {
 }
 
 $csv_price_level_array = [];
-$csv_price_level_array[] = "product_name,smart_level,agent_level,api_level";
+$csv_price_level_array[] = "product_name,personal_level,business_level";
 
 ?>
 <?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
@@ -177,7 +176,7 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                             <h6 class="fw-bold mb-2 text-dark"><i class="bi bi-lightbulb me-2"></i>Usage Guide:</h6>
                             <ol class="small mb-0 text-dark">
                                 <li>Select the <strong>Platform</strong> and <strong>Gateway</strong> provider.</li>
-                                <li>Enter your desired <strong>Adjustment</strong> percentages (e.g., set Smart % to 1 to apply a 1% discount rate).</li>
+                                <li>Enter your desired <strong>Adjustment</strong> percentages (e.g., set Personal % to 1 to apply a 1% discount rate).</li>
                                 <li>Click <strong>Fetch Plans</strong> to load the latest discount settings from the provider.</li>
                                 <li>Click <strong>Apply</strong> on a plan to update the discount field in the pricing table below, or click <strong>Apply All</strong> to save directly to your database.</li>
                                 <li><strong>Important:</strong> If you use "Apply" for individual plans, remember to click <strong>Save All Changes</strong> at the bottom of the pricing table to permanently save them.</li>
@@ -220,15 +219,11 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                             <input type="number" id="provider-disc" class="form-control" value="0" step="any">
                         </div>
                         <div class="col-md-1">
-                            <label class="form-label small fw-bold">Smart %</label>
+                            <label class="form-label small fw-bold">Personal %</label>
                             <input type="number" id="smart-disc" class="form-control" value="0" step="any">
                         </div>
                         <div class="col-md-1">
-                            <label class="form-label small fw-bold">Agent %</label>
-                            <input type="number" id="agent-disc" class="form-control" value="0" step="any">
-                        </div>
-                        <div class="col-md-1">
-                            <label class="form-label small fw-bold">API %</label>
+                            <label class="form-label small fw-bold">Business %</label>
                             <input type="number" id="api-disc" class="form-control" value="0" step="any">
                         </div>
                         <div class="col-md-2 d-flex align-items-end">
@@ -417,7 +412,7 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                         <table class="table table-hover align-middle mb-0">
                             <thead class="bg-light">
                             <tr>
-                                <th>Biller Name</th><th>Smart (%)</th><th>Agent (%)</th><th>API (%)</th><th class="text-end">Actions</th>
+                                <th>Biller Name</th><th>Personal (%)</th><th>Business (%)</th><th class="text-end">Actions</th>
                             </tr>
                             </thead>
                             <tbody>
@@ -444,13 +439,12 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                                                         <input name="product-name[]" type="hidden" class="product-name-val" value="'.$product_smart_details["val_4"].'"/>
                                                     </td>
                                                     <td><input id="'.strtolower($products).'_smart_level" name="smart-price[]" type="number" step="any" value="'.$product_smart_details["val_1"].'" class="form-control form-control-sm text-center" style="max-width:100px"></td>
-                                                    <td><input id="'.strtolower($products).'_agent_level" name="agent-price[]" type="number" step="any" value="'.$product_agent_details["val_1"].'" class="form-control form-control-sm text-center" style="max-width:100px"></td>
                                                     <td><input id="'.strtolower($products).'_api_level" name="api-price[]" type="number" step="any" value="'.$product_api_details["val_1"].'" class="form-control form-control-sm text-center" style="max-width:100px"></td>
                                                     <td class="text-end pe-3">
                                                         <a href="Betting.php?action=delete&product_id='.$product_smart_details["product_id"].'&api_id='.$product_smart_details["api_id"].'" class="btn btn-sm btn-light border text-danger" onclick="return confirm(\'Delete this biller?\')"><i class="bi bi-trash"></i></a>
                                                     </td>
                                                 </tr>';
-                                                $csv_price_level_array[] = strtolower($products).",".$product_smart_details["val_1"].",".$product_agent_details["val_1"].",".$product_api_details["val_1"];
+                                                $csv_price_level_array[] = strtolower($products).",".$product_smart_details["val_1"].",".$product_api_details["val_1"];
                                             }
                                         }
                                     }
@@ -474,7 +468,7 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                     <form method="post" enctype="multipart/form-data">
                         <div class="input-group">
                             <input id="csv-chooser" type="file" class="form-control rounded-start-3" required/>
-                            <button data-no-lock onclick="getCSVDetails('4');" type="button" class="btn btn-primary px-4 fw-bold">Process CSV Upload</button>
+                            <button data-no-lock onclick="getCSVDetails('3');" type="button" class="btn btn-primary px-4 fw-bold">Process CSV Upload</button>
                         </div>
                         <p class="small text-muted mt-2 mb-0"><i class="bi bi-info-circle me-1"></i>Ensure the biller names match exactly with the CSV header column.</p>
                     </form>
@@ -496,7 +490,6 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
         const gateway = document.getElementById('fetch-gateway').value;
         const pDisc = parseFloat(document.getElementById('provider-disc').value) || 0;
         const sDisc = parseFloat(document.getElementById('smart-disc').value) || 0;
-        const aDisc = parseFloat(document.getElementById('agent-disc').value) || 0;
         const apiDisc = parseFloat(document.getElementById('api-disc').value) || 0;
 
         const resultsDiv = document.getElementById('fetch-results');
@@ -518,7 +511,7 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                 const costRate = vendorRate * (1 - (pDisc / 100));
 
                 plan.smartPrice = vendorRate * (1 - (sDisc / 100));
-                plan.agentPrice = vendorRate * (1 - (aDisc / 100));
+                plan.agentPrice = plan.smartPrice;
                 plan.apiPrice = vendorRate * (1 - (apiDisc / 100));
 
                 const margin = plan.smartPrice - costRate;
@@ -550,9 +543,7 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
         const input = document.getElementById(inputId);
         if(input) {
             input.value = plan.smartPrice.toFixed(2);
-            const agentInput = document.getElementById(inputId.replace('smart_level', 'agent_level'));
             const apiInput = document.getElementById(inputId.replace('smart_level', 'api_level'));
-            if(agentInput) agentInput.value = plan.agentPrice.toFixed(2);
             if(apiInput) apiInput.value = plan.apiPrice.toFixed(2);
 
             const row = input.closest('tr');

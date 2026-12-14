@@ -104,6 +104,7 @@ function bc_paid_level_change($db,$vendor,$uid,$level,$quote,$expected_level) {
         if(!in_array(bc_fintech_account_type($row),['personal','business'],true))throw new RuntimeException('account_restricted');
         if($target===1 || $target<(int)$row['account_level'])return '0.00';
         $q=bc_paid_query($db,"SELECT price FROM sas_user_upgrade_price WHERE vendor_id=$vid AND account_type='$target' LIMIT 2 FOR UPDATE");
+        if(mysqli_num_rows($q)===0)return '0.00';
         if(mysqli_num_rows($q)!==1)throw new RuntimeException('price_unavailable');
         return (string)mysqli_fetch_assoc($q)['price'];
     },function($db,$row,$ref)use($vid,$uid,$target){

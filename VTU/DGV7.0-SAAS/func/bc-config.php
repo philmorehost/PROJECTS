@@ -456,7 +456,7 @@ if ($connection_server) {
                 if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/web/LockoutResolution.php", "/web/ajax-unblock-request.php"))) {
                     session_destroy();
                     // Don't redirect if already on a public page
-                    if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/web/APIDocs.php", "/blog.php", "/single-post.php"))) {
+                    if (!in_array(explode("?", trim($_SERVER["REQUEST_URI"]))[0], array("/blog.php", "/single-post.php"))) {
                         header("Location: /web/Login.php");
                         exit();
                     }
@@ -471,6 +471,13 @@ if ($connection_server) {
                 if (!empty($bc_fresh_actor['is_blocked']) || ($bc_fresh_actor && (string)$bc_fresh_actor['username'] !== (string)$_SESSION['user_session'])) $bc_fresh_actor = null;
                 $get_logged_user_details = $bc_fresh_actor ?: bc_q_row("SELECT * FROM sas_users WHERE vendor_id='$vendor_id' AND username='$username' LIMIT 1");
                 if ($get_logged_user_details) {
+                    if (!isset($_SESSION["admin_session"]) && function_exists('bc_mod_is_domain_blocked')) {
+                        $uDomBlk = bc_mod_is_domain_blocked($connection_server, (string)($get_logged_user_details['email'] ?? ''), (int)$vendor_id, 'user');
+                        if ($uDomBlk) {
+                            session_destroy();
+                            bc_mod_render_blocked_403('Account Restricted', 'Account Domain Restricted', 'Access for this email domain has been restricted by an administrator.', (string)($uDomBlk['domain'] ?? ''));
+                        }
+                    }
                     bc_browser_binding_enforce('user',$get_logged_user_details);
 
         // §29: a forced password change confines the web session to Account
@@ -730,7 +737,7 @@ if ($connection_server) {
 		} else {
 			// Not logged in
 		$current_uri = explode("?", trim($_SERVER["REQUEST_URI"]))[0];
-		$public_pages = array("/web/Login.php", "/web/Register.php", "/web/PasswordRecovery.php", "/web/PayRequest.php", "/web/ajax-unblock-request.php", "/web/Inactive.php", "/web/LockoutResolution.php", "/web/APIDocs.php", "/blog.php", "/single-post.php", "/web/biometric-ajax.php", "/manifest.php", "/web/ViewCryptoInvoice.php", "/web/Pricing.php");
+		$public_pages = array("/web/Login.php", "/web/Register.php", "/web/PasswordRecovery.php", "/web/PayRequest.php", "/web/ajax-unblock-request.php", "/web/Inactive.php", "/web/LockoutResolution.php", "/blog.php", "/single-post.php", "/web/biometric-ajax.php", "/manifest.php", "/web/ViewCryptoInvoice.php", "/web/Pricing.php");
 
 		$is_public_page = false;
 		foreach($public_pages as $page) {

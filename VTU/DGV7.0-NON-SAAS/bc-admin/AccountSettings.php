@@ -1202,75 +1202,7 @@ if (isset($_POST["update-security-settings"])) {
     exit();
 }
 
-if (isset($_POST["update-upgrade-details"])) {
-    require_once __DIR__ . '/../func/bc-price-input.php';
-    $level_id = $_POST["level-id"] ?? [];
-    $level_percent = $_POST["level-price"] ?? [];
-    if (!is_array($level_id) || !is_array($level_percent) || count($level_id)!==count($level_percent) || array_filter($level_percent, function($price){ return bc_price_input($price) === null; })) {
-        $level_id=[]; $level_percent=[];
-        $json_response_encode=json_encode(['desc'=>'Invalid upgrade prices. Enter zero or a positive amount with at most two decimals.']);
-    }
-    $referral_level_array = array(1, 2, 3);
 
-    if ((count($level_id) > 0) && (count($level_percent) > 0) && (count($level_id) == count($level_percent))) {
-        foreach ($level_id as $index => $id) {
-            $each_level_id = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($level_id[$index]))));
-            $each_level_percent = bc_price_input($level_percent[$index] ?? null);
-            if ($each_level_percent === null) {
-                $json_response_encode = json_encode(['desc' => 'Invalid upgrade price. Enter zero or a positive amount with at most two decimals.']);
-                break;
-            }
-            // Smart Earner is always free, independent of submitted configuration.
-            if ((string)$each_level_id === '1') $each_level_percent = '0';
-            if (in_array($each_level_id, $referral_level_array)) {
-                $get_referral_percent_details = mysqli_query($connection_server, "SELECT * FROM sas_user_upgrade_price WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && account_type='$each_level_id'");
-                if (mysqli_num_rows($get_referral_percent_details) == 1) {
-                    mysqli_query($connection_server, "UPDATE sas_user_upgrade_price SET `price`='$each_level_percent' WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && account_type='$each_level_id'");
-                    //User Upgrade Price Information Updated Successfully
-                    $json_response_array = array("desc" => "User Upgrade Price Information Updated Successfully");
-                    $json_response_encode = json_encode($json_response_array, true);
-                } else {
-                    if (mysqli_num_rows($get_referral_percent_details) == 0) {
-                        mysqli_query($connection_server, "INSERT INTO sas_user_upgrade_price (vendor_id, account_type, `price`) VALUES ('" . $get_logged_admin_details["id"] . "', '$each_level_id', '$each_level_percent')");
-                        //User Upgrade Price Information Created Successfully
-                        $json_response_array = array("desc" => "User Upgrade Price Information Created Successfully");
-                        $json_response_encode = json_encode($json_response_array, true);
-                    } else {
-                        if (mysqli_num_rows($get_referral_percent_details) > 1) {
-                            //Duplicated Details, Contact Admin
-                            $json_response_array = array("desc" => "Duplicated Details, Contact Admin");
-                            $json_response_encode = json_encode($json_response_array, true);
-                        }
-                    }
-                }
-            } else {
-                //cannot show the error once
-            }
-        }
-    } else {
-        if ((count($level_id) < 1)) {
-            //Level Field Not Available
-            $json_response_array = array("desc" => "Level Field Not Available");
-            $json_response_encode = json_encode($json_response_array, true);
-        } else {
-            if ((count($level_percent) < 1)) {
-                //Level Price Field Not Available
-                $json_response_array = array("desc" => "Level Price Field Not Available");
-                $json_response_encode = json_encode($json_response_array, true);
-            } else {
-                if (count($level_id) !== count($level_percent)) {
-                    //Incomplete Field
-                    $json_response_array = array("desc" => "Incomplete Field");
-                    $json_response_encode = json_encode($json_response_array, true);
-                }
-            }
-        }
-    }
-
-    $_SESSION["product_purchase_response"] = $json_response_array["desc"] ?? "Settings saved";
-    header("Location: " . $_SERVER["REQUEST_URI"]);
-    exit;
-}
 
 if (isset($_POST["update-referral-details"])) {
     $level_id = $_POST["level-id"];
@@ -1707,29 +1639,6 @@ bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_tit
                                     </div>
                                 </div>
                                 <button name="update-site-details" class="btn btn-primary px-5 rounded-pill fw-bold">Update SEO & Settings</button>
-                            </form>
-                        </div>
-                    </div>
-
-                    <div class="card shadow-sm border-0 rounded-4 mb-4">
-                        <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">User Account Upgrade Prices</h5></div>
-                        <div class="card-body p-4">
-                            <form method="post"><?php echo bc_csrf_field(); ?>
-                                <div class="row g-3">
-                                    <?php
-                                    $account_type_array = array(1 => "Smart User", 2 => "Smart Reseller", 3 => "Smart API");
-                                    foreach ($account_type_array as $type_id => $type_name) {
-                                        $get_price = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT price FROM sas_user_upgrade_price WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && account_type='$type_id'"));
-                                        echo '
-                                        <div class="col-md-4">
-                                            <label class="form-label small fw-bold text-uppercase">' . $type_name . ' Price (₦)</label>
-                                            <input type="hidden" name="level-id[]" value="' . $type_id . '">
-                                            <input name="level-price[]" type="number" value="' . ($get_price['price'] ?? 0) . '" class="form-control" required />
-                                        </div>';
-                                    }
-                                    ?>
-                                </div>
-                                <button name="update-upgrade-details" class="btn btn-primary mt-4 px-5 rounded-pill fw-bold">Update Upgrade Prices</button>
                             </form>
                         </div>
                     </div>

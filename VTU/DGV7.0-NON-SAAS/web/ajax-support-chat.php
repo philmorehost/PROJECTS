@@ -40,6 +40,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 }
 
 $bc_chat_vendor_id = (int)($get_logged_user_details['vendor_id'] ?? 0);
+if (function_exists('isServiceEnabled') && !isServiceEnabled('support_chat', $bc_chat_vendor_id)) {
+    bc_chat_json(['ok' => false, 'error' => 'Support chat is currently disabled.'], 403);
+}
 $bc_chat_user_id   = (int)$get_logged_user_details['id'];
 $bc_chat_username  = (string)($get_logged_user_details['username'] ?? '');
 
@@ -120,7 +123,7 @@ if (!function_exists('bc_chat_user_context')) {
         if (!$u) return '';
 
         $uname = mysqli_real_escape_string($connection_server, (string)$u['username']);
-        $lvl_map = [1 => 'Smart Earner', 2 => 'Agent', 3 => 'API / Vendor'];
+        $lvl_map = [1 => 'Personal', 2 => 'Personal', 3 => 'Business'];
         $kyc_map = [0 => 'Unverified', 1 => 'Pending Admin Review', 2 => 'Verified', 3 => 'Rejected'];
         $kyc_st = (int)($u['kyc_status'] ?? 0);
 
@@ -139,7 +142,7 @@ if (!function_exists('bc_chat_user_context')) {
         // 2. User account summary (strictly non-credential fields)
         $full_name = trim((string)($u['firstname'] ?? '') . ' ' . (string)($u['lastname'] ?? ''));
         $out[] = "Customer: " . ($full_name !== '' ? $full_name . " (@{$u['username']})" : "@{$u['username']}")
-            . " | Tier: " . ($lvl_map[(int)($u['account_level'] ?? 1)] ?? 'Smart')
+            . " | Tier: " . ($lvl_map[(int)($u['account_level'] ?? 1)] ?? 'Personal')
             . " | Wallet Balance: NGN " . number_format((float)($u['balance'] ?? 0), 2)
             . " | Account Status: " . ((int)($u['is_blocked'] ?? 0) === 1 ? 'Blocked/Restricted' : 'Active');
         $out[] = "KYC Status: " . ($kyc_map[$kyc_st] ?? 'Unknown')

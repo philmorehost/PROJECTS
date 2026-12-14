@@ -317,6 +317,12 @@ if (!function_exists('bc_fintech_kyb_approve')) {
             WHERE id='$user_id' AND vendor_id='$vendor_id' AND kyb_status=1$snapshot");
         if (!$ok || mysqli_affected_rows($connection_server) < 1) return 'Could not approve the request.';
 
+        // Upgrade from encrypted Personal APP key to a fresh 60-day Business developer key.
+        if (function_exists('bc_api_key_rotate_user')) {
+            $biz_days = defined('BC_API_KEY_BUSINESS_DAYS') ? (int)BC_API_KEY_BUSINESS_DAYS : 60;
+            bc_api_key_rotate_user($user_id, $vendor_id, $biz_days);
+        }
+
         // Business is web-only: kill app sessions in the same operation.
         bc_app_token_revoke_all($user_id, $vendor_id, 'account_type');
         return true;

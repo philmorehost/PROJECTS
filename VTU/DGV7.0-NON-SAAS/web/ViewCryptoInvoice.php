@@ -23,6 +23,9 @@ $vid = $tx['vendor_id'];
 $_SESSION['vendor_id'] = $vid; // Inject into session for logic that relies on it
 $GLOBALS['vendor_id'] = $vid;
 resolveVendorID(true); // Force resolution from global if available
+if (function_exists('isServiceEnabled') && (!isServiceEnabled('crypto_invoices', (int)$vid) || !isServiceEnabled('crypto_hub', (int)$vid))) {
+    die("Crypto invoices are currently unavailable.");
+}
 
 // §28: invoice regeneration created NEW deposits on the removed legacy provider.
 // This page is read-only history now: it displays the stored invoice and never
