@@ -96,6 +96,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
             mysqli_query($connection_server, "DELETE FROM sas_smart_parameter_values WHERE vendor_id='$vid' AND api_id IN ($api_list)");
             mysqli_query($connection_server, "DELETE FROM sas_agent_parameter_values WHERE vendor_id='$vid' AND api_id IN ($api_list)");
             mysqli_query($connection_server, "DELETE FROM sas_api_parameter_values WHERE vendor_id='$vid' AND api_id IN ($api_list)");
+            @mysqli_query($connection_server, "DELETE FROM sas_settings WHERE vendor_id='$vid' AND (setting_name LIKE 'dd_discount_smart_%' OR setting_name LIKE 'dd_discount_api_%')");
             $_SESSION["product_purchase_response"] = "All Direct Data plans cleared successfully.";
         } else {
             $_SESSION["product_purchase_response"] = "No Direct Data API configured to clear plans for.";
@@ -105,6 +106,23 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     }
 
     if(isset($_POST["update-price"])){
+        if (function_exists('bc_dd_save_fetch_discounts')) {
+            $posted_smart_discs = (array)($_POST['dd_smart_disc'] ?? []);
+            $posted_api_discs = (array)($_POST['dd_api_disc'] ?? []);
+            foreach (['mtn', 'airtel', 'glo', '9mobile'] as $dd_net) {
+                $s_val = trim((string)($posted_smart_discs[$dd_net] ?? ''));
+                $a_val = trim((string)($posted_api_discs[$dd_net] ?? ''));
+                if ($s_val !== '' || $a_val !== '') {
+                    bc_dd_save_fetch_discounts(
+                        $connection_server,
+                        (int)$get_logged_admin_details["id"],
+                        $dd_net,
+                        $s_val !== '' ? $s_val : 0,
+                        $a_val !== '' ? $a_val : 0
+                    );
+                }
+            }
+        }
         $api_id_array = $_POST["api-id"];
         $product_id_array = $_POST["product-id"];
         $product_code_1_array = $_POST["product-code-1"];
@@ -185,7 +203,7 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
                 $url = $api_row['api_base_url'];
                 $url_esc = mysqli_real_escape_string($connection_server, $url);
                 $is_local = (mysqli_num_rows(mysqli_query($connection_server, "SELECT id FROM sas_vendors WHERE website_url='$url_esc'")) > 0);
-                $is_external = (stripos($url, 'vtpass.com') !== false || stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false || stripos($url, 'smeplug.ng') !== false);
+                $is_external = (stripos($url, 'vtpass.com') !== false || stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false || stripos($url, 'smeplug.ng') !== false || stripos($url, 'hdkdata') !== false || stripos($url, 'rpidatang') !== false);
                 // Another DGV7 install (possibly on another server) is a fetchable provider too. It has
                 // no $sas_vendors row in THIS database, so $is_local stayed false and the whole
                 // Variation Fetcher card was never rendered for it.
@@ -196,6 +214,8 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
                     if(stripos($url, 'vtpass.com') !== false) $installed_gateways['vtpass'] = ['label' => 'VTPASS', 'api_id' => (int)$api_row['id']];
                     elseif(stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false) $installed_gateways['clubkonnect'] = ['label' => 'CLUBKONNECT', 'api_id' => (int)$api_row['id']];
                     elseif(stripos($url, 'smeplug.ng') !== false) $installed_gateways[$url] = ['label' => 'SMEPLUG.NG', 'api_id' => (int)$api_row['id']];
+                    elseif(stripos($url, 'hdkdata') !== false) $installed_gateways[$url] = ['label' => 'HDKDATA (Live Prices)', 'api_id' => (int)$api_row['id']];
+                    elseif(stripos($url, 'rpidatang') !== false) $installed_gateways[$url] = ['label' => 'RPIDATANG (Live Prices)', 'api_id' => (int)$api_row['id']];
                     elseif($is_local) $installed_gateways[$url] = ['label' => strtoupper($url), 'api_id' => (int)$api_row['id']];
                     elseif($is_dgv7) $installed_gateways[$url] = ['label' => strtoupper($url) . ' (DGV7)', 'api_id' => (int)$api_row['id']];
                 }
@@ -448,6 +468,17 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
                     </div>
 
                     <form method="post" action="">
+                        <?php
+                        $saved_dd_discounts = function_exists('bc_dd_get_fetch_discounts')
+                            ? bc_dd_get_fetch_discounts($connection_server, (int)$get_logged_admin_details["id"])
+                            : [];
+                        foreach (['mtn', 'airtel', 'glo', '9mobile'] as $dd_net):
+                            $s_disc_saved = isset($saved_dd_discounts[$dd_net]['smart']) ? bc_dd_format_percent($saved_dd_discounts[$dd_net]['smart']) : '';
+                            $a_disc_saved = isset($saved_dd_discounts[$dd_net]['api']) ? bc_dd_format_percent($saved_dd_discounts[$dd_net]['api']) : '';
+                        ?>
+                        <input type="hidden" name="dd_smart_disc[<?php echo $dd_net; ?>]" id="dd_smart_disc_<?php echo $dd_net; ?>" value="<?php echo htmlspecialchars($s_disc_saved, ENT_QUOTES, 'UTF-8'); ?>"/>
+                        <input type="hidden" name="dd_api_disc[<?php echo $dd_net; ?>]" id="dd_api_disc_<?php echo $dd_net; ?>" value="<?php echo htmlspecialchars($a_disc_saved, ENT_QUOTES, 'UTF-8'); ?>"/>
+                        <?php endforeach; ?>
                         <div class="table-responsive">
                         <table class="table table-hover align-middle mb-0">
                             <thead class="bg-light">
@@ -534,13 +565,32 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
     <?php if($is_fetcher_allowed): ?>
     <script>
     let fetchedPlans = [];
+    const savedDdDiscounts = <?php echo json_encode(function_exists('bc_dd_get_fetch_discounts') ? bc_dd_get_fetch_discounts($connection_server, (int)$get_logged_admin_details["id"]) : new stdClass()); ?>;
+    function syncFetcherDiscountsForNetwork() {
+        const netEl = document.getElementById('fetch-network');
+        const sEl = document.getElementById('smart-disc');
+        const aEl = document.getElementById('api-disc');
+        if (!netEl || !sEl || !aEl) return;
+        const entry = savedDdDiscounts[netEl.value] || null;
+        sEl.value = entry && entry.smart !== undefined ? entry.smart : 0;
+        aEl.value = entry && entry.api !== undefined ? entry.api : 0;
+    }
+    document.addEventListener('DOMContentLoaded', function() {
+        const netEl = document.getElementById('fetch-network');
+        if (netEl) {
+            netEl.addEventListener('change', syncFetcherDiscountsForNetwork);
+            syncFetcherDiscountsForNetwork();
+        }
+    });
     function escHtml(str) {
         return String(str ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
     }
 
     async function fetchVariations() {
         const network = document.getElementById('fetch-network').value;
-        const gateway = document.getElementById('fetch-gateway').value;
+        const gwEl = document.getElementById('fetch-gateway');
+        const gateway = gwEl.value;
+        const gwApiId = gwEl.selectedOptions[0] ? (gwEl.selectedOptions[0].dataset.apiId || '') : '';
         const pDisc = parseFloat(document.getElementById('provider-disc').value) || 0;
         const sDisc = parseFloat(document.getElementById('smart-disc').value) || 0;
         const apiDisc = parseFloat(document.getElementById('api-disc').value) || 0;
@@ -553,7 +603,7 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
         resultsDiv.style.display = 'block';
 
         try {
-            const response = await fetch(`ajax-fetch-plans.php?gateway=${encodeURIComponent(gateway)}&network=${encodeURIComponent(network)}&type=dd`);
+            const response = await fetch(`ajax-fetch-plans.php?gateway=${encodeURIComponent(gateway)}&network=${encodeURIComponent(network)}&type=dd&api_id=${encodeURIComponent(gwApiId)}`);
             const data = await response.json();
 
             if(!data.success) throw new Error(data.message || 'Fetch failed');
@@ -619,6 +669,13 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
             if(nameText) nameText.innerText = plan.name;
             if(nameInput) nameInput.value = plan.name;
 
+            const sDiscVal = parseFloat(document.getElementById('smart-disc').value) || 0;
+            const aDiscVal = parseFloat(document.getElementById('api-disc').value) || 0;
+            const sHidden = document.getElementById('dd_smart_disc_' + network);
+            const aHidden = document.getElementById('dd_api_disc_' + network);
+            if (sHidden) sHidden.value = sDiscVal;
+            if (aHidden) aHidden.value = aDiscVal;
+
             alert(`Applied ${plan.name} with tiered pricing to pricing table. Remember to click Save All Changes.`);
         } else {
             alert(`Plan code ${plan.code} not found in current installation for ${network.toUpperCase()}. Install it first.`);
@@ -627,6 +684,8 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
 
     async function applyAllFetched() {
         const network = document.getElementById('fetch-network').value;
+        const sDiscVal = parseFloat(document.getElementById('smart-disc').value) || 0;
+        const aDiscVal = parseFloat(document.getElementById('api-disc').value) || 0;
         const gwSelect = document.getElementById('fetch-gateway');
         const gwApiId = gwSelect && gwSelect.selectedOptions[0] ? gwSelect.selectedOptions[0].dataset.apiId : '';
         const apiSelect = document.querySelector('select[name="api-id"]');
@@ -647,6 +706,8 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
                     network: network,
                     api_id: api_id,
                     type: 'dd-data',
+                    smart_disc: sDiscVal,
+                    api_disc: aDiscVal,
                     plans: fetchedPlans
                 })
             });

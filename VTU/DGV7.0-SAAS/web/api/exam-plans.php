@@ -33,29 +33,32 @@ if ($select_vendor_table) {
             $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values");
             $price_table = $account_level_table_name_arrays[$account_level] ?? "sas_api_parameter_values";
 
-            $exams = ['waec', 'neco', 'nabteb', 'jamb'];
+            $exams = ['waec', 'neco', 'nabteb', 'jamb', 'nbais', 'examinify'];
             $plans_response = ["EXAM_PIN" => []];
 
             foreach ($exams as $exam) {
                 $exam_label = strtoupper($exam);
                 $plans_response["EXAM_PIN"][$exam_label] = [];
 
-                $status_query = mysqli_query($connection_server, "SELECT * FROM sas_exam_status WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && product_name='$exam'");
+                $status_query = mysqli_query($connection_server, "SELECT * FROM sas_exam_status WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && product_name='$exam' && status='1'");
                 $status = mysqli_fetch_array($status_query);
 
                 if ($status && !empty($status['api_id'])) {
                     $api_id = $status['api_id'];
 
-                    $product_query = mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && product_name='$exam' LIMIT 1");
+                    $product_query = mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && product_name='$exam' && status='1' LIMIT 1");
                     $product = mysqli_fetch_array($product_query);
 
                     if ($product) {
-                        $price_query = mysqli_query($connection_server, "SELECT * FROM $price_table WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && api_id='$api_id' && product_id='".$product["id"]."'");
+                        $price_query = mysqli_query($connection_server, "SELECT * FROM $price_table WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && api_id='$api_id' && product_id='".$product["id"]."' && status='1' && val_2 > 0");
 
                         while ($plan_details = mysqli_fetch_assoc($price_query)) {
+                            $display_name = !empty($plan_details["val_4"]) ? $plan_details["val_4"] : ucwords(str_replace(["_", "-"], " ", $plan_details["val_1"]));
                             $plans_response["EXAM_PIN"][$exam_label][] = [
                                 "ID" => $plan_details["id"],
                                 "EXAM_TYPE" => $plan_details["val_1"],
+                                "PRODUCT_NAME" => $display_name,
+                                "DISPLAY_NAME" => $display_name,
                                 "AMOUNT" => $plan_details["val_2"]
                             ];
                         }

@@ -25,7 +25,7 @@ $service_type = $data['type'] ?? '';
 
 // Services where val_1 is the discount/commission % (no code-based plans)
 $is_percent_service = in_array($service_type, ['airtime', 'electric', 'betting']);
-$valid_exam_boards = ['waec', 'neco', 'nabteb', 'jamb'];
+$valid_exam_boards = ['waec', 'neco', 'nabteb', 'jamb', 'nbais', 'examinify'];
 
 $product_id_cache = [];
 $get_or_create_product_id = function($prod_name) use ($connection_server, $vid, $api_id, $service_type, &$product_id_cache) {
@@ -101,6 +101,10 @@ foreach($plans as $plan){
     }
     $saved_boards[$plan_network] = strtoupper($plan_network);
     $count++;
+}
+
+if ($service_type === 'dd-data' && (isset($data['smart_disc']) || isset($data['api_disc'])) && function_exists('bc_dd_save_fetch_discounts')) {
+    bc_dd_save_fetch_discounts($connection_server, (int)$vid, $network, $data['smart_disc'] ?? 0, $data['api_disc'] ?? 0);
 }
 
 $target_label = !empty($saved_boards) ? implode(', ', $saved_boards) : strtoupper($network);

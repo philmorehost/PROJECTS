@@ -567,11 +567,26 @@ bc_adm_head("Users Transaction | " . ($get_all_super_admin_site_details["site_ti
                                 <select name="stepup_context" class="form-select form-select-sm" style="width:auto;">
                                     <option value="transaction_cancel_refund">Pending Order Cancel &amp; Refund</option>
                                     <option value="transaction_mark_success">Mark Order Successful</option>
+                                    <option value="transaction_requery">Transaction Requery / Provider Sync</option>
                                     <option value="wallet_funding_approve">Wallet Funding Approval</option>
                                     <option value="wallet_funding_cancel">Wallet Funding Cancellation</option>
                                 </select>
                                 <button type="submit" name="send_stepup_code" value="1" class="btn btn-outline-primary btn-sm rounded-pill">Email me an approval code</button>
                             </form>
+                            <?php
+                                $hdk_apis = [];
+                                $hdk_apis_q = mysqli_query($connection_server, "SELECT id, api_type, api_base_url FROM sas_apis WHERE vendor_id='".(int)$get_logged_admin_details["id"]."' AND status=1 AND (api_base_url LIKE '%hdkdata%' OR api_base_url LIKE '%rpidatang%') AND api_key <> '' ORDER BY id ASC");
+                                while ($hr = $hdk_apis_q ? mysqli_fetch_assoc($hdk_apis_q) : null) {
+                                    $hdk_apis[] = $hr;
+                                }
+                                if (!empty($hdk_apis)):
+                            ?>
+                            <div class="mt-2">
+                                <button type="button" class="btn btn-outline-dark btn-sm rounded-pill" data-bs-toggle="modal" data-bs-target="#hdkLiveFeedModal" onclick="loadHdkLiveFeed();">
+                                    <i class="bi bi-cloud-check me-1"></i>Live HDK / rPiDATANG Data Feed &amp; Sync
+                                </button>
+                            </div>
+                            <?php endif; ?>
                             <span class="small text-muted d-block mt-1">Order &amp; funding actions require your Security PIN + authenticator/email code.</span>
                         </div>
                         <div class="col-12 mt-4">
@@ -696,5 +711,125 @@ bc_adm_head("Users Transaction | " . ($get_all_super_admin_site_details["site_ti
     
 
 
+
+<?php if (!empty($hdk_apis)): ?>
+<div class="modal fade" id="hdkLiveFeedModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content rounded-4 border-0">
+      <div class="modal-header">
+        <h5 class="modal-title fw-bold"><i class="bi bi-cloud-check me-2 text-primary"></i>Live Provider Data Transactions (GET /api/data/)</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-2 align-items-end mb-3">
+          <div class="col-md-5">
+            <label class="form-label small fw-bold">Provider Account</label>
+            <select id="hdk-feed-api-id" class="form-select form-select-sm" onchange="loadHdkLiveFeed();">
+              <?php foreach ($hdk_apis as $ha): ?>
+                <option value="<?php echo (int)$ha['id']; ?>"><?php echo htmlspecialchars(strtoupper($ha['api_base_url']) . ' (' . strtoupper($ha['api_type']) . ')', ENT_QUOTES, 'UTF-8'); ?></option>
+              <?php endforeach; ?>
+            </select>
+          </div>
+          <div class="col-md-3">
+            <button type="button" class="btn btn-primary btn-sm w-100" onclick="loadHdkLiveFeed();"><i class="bi bi-arrow-clockwise me-1"></i>Refresh Live Feed</button>
+          </div>
+          <div class="col-md-4 text-end">
+            <span id="hdk-feed-summary" class="small text-muted"></span>
+          </div>
+        </div>
+        <div id="hdk-sync-box" class="border rounded-3 p-3 bg-light mb-3" style="display:none;">
+          <div class="row g-2 align-items-end">
+            <div class="col-md-3">
+              <label class="form-label small fw-bold">Security PIN</label>
+              <input type="password" id="hdk-sync-pin" class="form-control form-control-sm" placeholder="Enter Security PIN" autocomplete="off">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold">Authenticator / Email Code</label>
+              <input type="text" id="hdk-sync-otp" class="form-control form-control-sm" placeholder="6-digit code" autocomplete="off">
+            </div>
+            <div class="col-md-5 d-flex gap-2">
+              <button type="button" class="btn btn-success btn-sm flex-grow-1 fw-bold" onclick="syncHdkMismatches();"><i class="bi bi-check2-circle me-1"></i>Sync Mismatches &amp; Auto-Refund Failed</button>
+            </div>
+          </div>
+          <div id="hdk-sync-result" class="small mt-2"></div>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle mb-0">
+            <thead class="bg-light">
+              <tr><th>Provider ID</th><th>Phone</th><th>Plan</th><th>Amount</th><th>Provider Status</th><th>Local Ref</th><th>Local Status</th><th>Date</th></tr>
+            </thead>
+            <tbody id="hdk-feed-tbody">
+              <tr><td colspan="8" class="text-center text-muted py-4">Click Refresh Live Feed to query provider.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+function escHdk(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+async function loadHdkLiveFeed() {
+  const apiId = document.getElementById('hdk-feed-api-id').value;
+  const tbody = document.getElementById('hdk-feed-tbody');
+  const summary = document.getElementById('hdk-feed-summary');
+  const syncBox = document.getElementById('hdk-sync-box');
+  tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4"><div class="spinner-border spinner-border-sm text-primary me-2"></div>Fetching live transactions...</td></tr>';
+  try {
+    const res = await fetch(`ajax-hdk-transactions.php?action=fetch&api_id=${encodeURIComponent(apiId)}`);
+    const data = await res.json();
+    if (!data.success) throw new Error(data.message || 'Fetch failed');
+    summary.textContent = `${data.provider}: ${data.items.length} recent record(s), ${data.mismatch_count} mismatch(es)`;
+    syncBox.style.display = data.mismatch_count > 0 ? 'block' : 'none';
+    if (!data.items.length) {
+      tbody.innerHTML = '<tr><td colspan="8" class="text-center text-muted py-4">No transactions returned by provider.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = data.items.map(r => {
+      const pBadge = r.provider_verdict === 'successful' ? 'bg-success' : (r.provider_verdict === 'failed' ? 'bg-danger' : 'bg-warning text-dark');
+      const lMap = {'1':'Success','2':'Pending','3':'Failed'};
+      const lText = r.local_status ? (lMap[r.local_status] || r.local_status) : 'Unmatched';
+      const rowCls = r.mismatch ? 'table-warning' : '';
+      return `<tr class="${rowCls}">
+        <td><code>${escHdk(r.provider_id)}</code></td>
+        <td>${escHdk(r.phone)}</td>
+        <td>${escHdk(r.plan)}</td>
+        <td>${escHdk(r.amount)}</td>
+        <td><span class="badge ${pBadge}">${escHdk(r.provider_status)}</span></td>
+        <td>${r.local_ref ? `<code>${escHdk(r.local_ref)}</code>` : '<span class="text-muted">—</span>'}</td>
+        <td>${escHdk(lText)}${r.mismatch ? ' <span class="badge bg-danger">Mismatch</span>' : ''}</td>
+        <td class="small text-muted">${escHdk(r.created_at)}</td>
+      </tr>`;
+    }).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-4">${escHdk(e.message)}</td></tr>`;
+  }
+}
+async function syncHdkMismatches() {
+  const apiId = document.getElementById('hdk-feed-api-id').value;
+  const pin = document.getElementById('hdk-sync-pin').value;
+  const otp = document.getElementById('hdk-sync-otp').value;
+  const out = document.getElementById('hdk-sync-result');
+  out.innerHTML = '<span class="text-muted">Reconciling...</span>';
+  const fd = new FormData();
+  fd.append('action', 'sync');
+  fd.append('api_id', apiId);
+  fd.append('pin', pin);
+  fd.append('otp', otp);
+  fd.append('csrf_token', <?php echo json_encode($_SESSION["bc_admin_transactions_csrf"]); ?>);
+  try {
+    const res = await fetch('ajax-hdk-transactions.php', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!data.success) throw new Error(data.message || 'Sync failed');
+    out.innerHTML = `<span class="text-success fw-bold">${escHdk(data.message)}</span>`;
+    loadHdkLiveFeed();
+  } catch (e) {
+    out.innerHTML = `<span class="text-danger fw-bold">${escHdk(e.message)}</span>`;
+  }
+}
+</script>
+<?php endif; ?>
 
 <?php bc_adm_foot(array("area" => "admin")); ?>

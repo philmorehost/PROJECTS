@@ -17,6 +17,7 @@ $gateway = $_GET['gateway'] ?? '';
 if (bc_retired_vtu_provider($gateway)) { http_response_code(410); echo json_encode(['success'=>false,'message'=>'Provider removed']); exit; }
 $network = $_GET['network'] ?? '';
 $type = $_GET['type'] ?? ''; // dd, sme, shared, cg
+$req_api_id = (int)($_GET['api_id'] ?? 0);
 
 if (!$gateway || !$network) {
     echo json_encode(["success" => false, "message" => "Missing parameters"]);
@@ -396,6 +397,35 @@ try {
                 throw new Error("Invalid response format from ClubKonnect V2 API");
             }
         }
+    } elseif ((stripos($gateway_host, 'hdkdata') !== false || stripos($gateway_host, 'rpidatang') !== false || $gateway === 'hdkdata' || $gateway === 'rpidatang') && in_array($type, ['sme', 'cg', 'shared', 'dd'], true)) {
+        require_once __DIR__ . '/../func/bc-hdkdata-helper.php';
+        $vid = (int)($get_logged_admin_details['id'] ?? 0);
+        $api_type_map = ['sme' => 'sme-data', 'cg' => 'cg-data', 'shared' => 'shared-data', 'dd' => 'dd-data'];
+        $api_type_esc = mysqli_real_escape_string($connection_server, $api_type_map[$type]);
+        $host_esc = mysqli_real_escape_string($connection_server, '%' . $gateway_host . '%');
+        if ($req_api_id > 0) {
+            $api_q = mysqli_query($connection_server, "SELECT id, api_base_url, api_key FROM sas_apis WHERE vendor_id='$vid' AND id='$req_api_id' AND api_type='$api_type_esc' LIMIT 1");
+        } else {
+            $api_q = mysqli_query($connection_server, "SELECT id, api_base_url, api_key FROM sas_apis WHERE vendor_id='$vid' AND api_type='$api_type_esc' AND api_base_url LIKE '$host_esc' LIMIT 1");
+        }
+        $api_row = $api_q ? mysqli_fetch_assoc($api_q) : null;
+        if (!$api_row || empty(trim((string)$api_row['api_key']))) {
+            throw new Error(bc_hdk_provider_label($gateway_host) . " API key is not configured for " . strtoupper($api_type_map[$type]) . ".");
+        }
+        $hdk_fetch = bc_hdk_fetch_network_plans($api_row['api_base_url'], $api_row['api_key'], $network, $type);
+        if (!$hdk_fetch['success']) {
+            throw new Error($hdk_fetch['error'] ?: ("Failed to fetch plans from " . bc_hdk_provider_label($api_row['api_base_url'])));
+        }
+        $plans = $hdk_fetch['plans'];
+        if (empty($plans)) {
+            $all_bucket_fetch = bc_hdk_fetch_network_plans($api_row['api_base_url'], $api_row['api_key'], $network, 'all');
+            if (!empty($all_bucket_fetch['plans'])) {
+                $avail_buckets = array_values(array_unique(array_map(function($x) { return strtoupper((string)$x['bucket']); }, $all_bucket_fetch['plans'])));
+                throw new Error("No " . strtoupper($type) . " plans found for " . strtoupper($network) . " on " . bc_hdk_provider_label($api_row['api_base_url']) . " (available buckets for this network: " . implode(', ', $avail_buckets) . ").");
+            }
+            throw new Error("No " . strtoupper($type) . " plans returned for " . strtoupper($network) . " from " . bc_hdk_provider_label($api_row['api_base_url']) . ".");
+        }
+        $fetch_note = "Live plans and prices loaded from " . bc_hdk_provider_label($api_row['api_base_url']) . " (/api/get/network/).";
     } elseif (($gateway === 'naijaresultpins' || stripos($gateway_host, 'naijaresultpins') !== false) && $type === 'exam') {
         // Live fetch of available exam card types from NaijaResultPins API
         // GET https://www.naijaresultpins.com/api/v1 returns card types list
@@ -465,16 +495,25 @@ try {
                 if (strpos($name_lower, 'verif') !== false || $id === '4') {
                     $sub_type = 'verification_pin';
                 } elseif (strpos($name_lower, 'gce') !== false) {
-                    $unsupported_products[] = "$name (card_type_id: $id)";
-                    continue;
+                    $sub_type = 'gce_pin';
                 }
             } elseif (strpos($name_lower, 'neco') !== false) {
                 $exam_type = 'neco';
-                if (strpos($name_lower, 'verif') !== false || $id === '11') {
+                if ($id === '17' || strpos($name_lower, 'admission') !== false) {
+                    $sub_type = 'admission_verification_pin';
+                } elseif (strpos($name_lower, 'verif') !== false || $id === '11') {
                     $sub_type = 'verification_pin';
                 }
             } elseif (strpos($name_lower, 'nabteb') !== false) {
                 $exam_type = 'nabteb';
+            } elseif (strpos($name_lower, 'nbais') !== false || $id === '5') {
+                $exam_type = 'nbais';
+                if (strpos($name_lower, 'verif') !== false) {
+                    $sub_type = 'verification_pin';
+                }
+            } elseif (strpos($name_lower, 'examinify') !== false || $id === '16') {
+                $exam_type = 'examinify';
+                $sub_type = 'biometric_token';
             } elseif (strpos($name_lower, 'jamb') !== false) {
                 $exam_type = 'jamb';
                 if (preg_match('/direct\s+entry|\(de\)|\bde\b/i', $name_lower)) {
@@ -624,7 +663,7 @@ try {
             if (!preg_match('/^https?:\/\//i', $fetch_base)) {
                 $fetch_base = "https://" . $fetch_base;
             }
-            $boards_to_fetch = ($type === 'exam' && $network === 'all') ? ['waec', 'neco', 'nabteb', 'jamb'] : [$network];
+            $boards_to_fetch = ($type === 'exam' && $network === 'all') ? ['waec', 'neco', 'nabteb', 'jamb', 'nbais', 'examinify'] : [$network];
             $last_err = null;
             foreach ($boards_to_fetch as $board_net) {
                 $fetch_url = $fetch_base . "/api/app-backend/fetch-dgv7-plans.php?network=" . urlencode($board_net) . "&type=" . urlencode($type) . "&api_key=" . urlencode($api_key);

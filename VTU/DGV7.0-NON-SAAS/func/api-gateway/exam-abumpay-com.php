@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../bc-vtu-runtime.php';
-	$exam_service_provider_alter_code = array("waec" => "waec", "neco" => "neco", "nabteb" => "nabteb", "jamb" => "jamb");
+	$exam_service_provider_alter_code = array("waec" => "waec", "neco" => "neco", "nabteb" => "nabteb", "jamb" => "jamb", "nbais" => "nbais", "examinify" => "examinify");
 	if(in_array($product_name, array_keys($exam_service_provider_alter_code))){
 	 if($product_name == "waec"){
 	$web_exam_size_array = array("result_checker" => "waec");

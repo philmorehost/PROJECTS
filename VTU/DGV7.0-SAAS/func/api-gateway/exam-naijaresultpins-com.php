@@ -5,12 +5,13 @@ require_once __DIR__ . '/../bc-vtu-runtime.php';
 // can read the exact supported sub-types when installing or syncing exam plans.
 // card_type_ids confirmed live against GET https://www.naijaresultpins.com/api/v1:
 // 1=WAEC Scratch Card, 2=NECO TOKEN, 3=NABTEB Scratch Card, 4=WAEC Verification Pin,
-// 11=NECO e-Verification PIN. (JAMB IDs 8/9/10 remain unverified against live accounts.)
+// 5=NBAIS Scratch Card, 8=JAMB UTME Without Mock, 9=JAMB UTME With Mock, 10=JAMB Direct Entry,
+// 11=NECO e-Verification PIN, 16=EXAMINIFY BIOMETRIC TOKEN, 17=NECO e-Verification PIN [Admission Processing].
 $web_exam_size_array = array();
 if ($product_name == "waec") {
     $web_exam_size_array = array("result_checker" => "1", "verification_pin" => "4");
 } elseif ($product_name == "neco") {
-    $web_exam_size_array = array("result_checker" => "2", "verification_pin" => "11");
+    $web_exam_size_array = array("result_checker" => "2", "verification_pin" => "11", "admission_verification_pin" => "17");
 } elseif ($product_name == "nabteb") {
     $web_exam_size_array = array("result_checker" => "3");
 } elseif ($product_name == "jamb") {
@@ -19,9 +20,37 @@ if ($product_name == "waec") {
         "utme_with_mock"    => "9",
         "direct_entry"      => "10",
     );
+} elseif ($product_name == "nbais") {
+    $web_exam_size_array = array("result_checker" => "5");
+} elseif ($product_name == "examinify") {
+    $web_exam_size_array = array("biometric_token" => "16");
 }
+
+$nrp_card_type_id = '';
 if (!empty($web_exam_size_array) && array_key_exists($quantity, $web_exam_size_array)) {
-    $card_type_id = $web_exam_size_array[$quantity];
+    $nrp_card_type_id = $web_exam_size_array[$quantity];
+} elseif (preg_match('/^nrp_(\d+)$/', (string)$quantity, $nrp_m)) {
+    $nrp_card_type_id = $nrp_m[1];
+} elseif ($quantity === 'gce_pin' && $product_name == 'waec') {
+    // Dynamic lookup against GET /api/v1 when WAEC GCE is sold
+    $nrp_lookup_host = rtrim(preg_replace('#^www\.#i', '', preg_replace('#^https?://#i', '', strtolower(trim($api_detail["api_base_url"])))), "/");
+    $nrp_lch = curl_init("https://www." . $nrp_lookup_host . "/api/v1");
+    curl_setopt_array($nrp_lch, array(CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPGET => true, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 10, CURLOPT_SSL_VERIFYHOST => 2, CURLOPT_SSL_VERIFYPEER => true, CURLOPT_HTTPHEADER => array("Authorization: Bearer " . $api_detail["api_key"], "Accept: application/json")));
+    $nrp_lres = bc_vtu_curl_exec($nrp_lch);
+    $nrp_ldata = json_decode((string)$nrp_lres, true);
+    $nrp_list = (isset($nrp_ldata["data"]) && is_array($nrp_ldata["data"])) ? $nrp_ldata["data"] : (is_array($nrp_ldata) ? $nrp_ldata : array());
+    foreach ($nrp_list as $nrp_c) {
+        if (!is_array($nrp_c)) continue;
+        $cname = strtolower((string)($nrp_c["card_name"] ?? $nrp_c["name"] ?? ""));
+        if (strpos($cname, "waec") !== false && strpos($cname, "gce") !== false) {
+            $nrp_card_type_id = trim((string)($nrp_c["card_type_id"] ?? $nrp_c["id"] ?? ""));
+            break;
+        }
+    }
+}
+
+if ($nrp_card_type_id !== '') {
+    $card_type_id = $nrp_card_type_id;
     // The stored api_base_url is admin-typed and may arrive with a scheme and/or a "www."
     // prefix. Reduce it to a bare host before adding ours, otherwise a value like
     // "www.naijaresultpins.com" builds "https://www.www.naijaresultpins.com/..." and

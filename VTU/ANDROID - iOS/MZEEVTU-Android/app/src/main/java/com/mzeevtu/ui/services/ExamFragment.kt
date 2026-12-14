@@ -30,7 +30,9 @@ class ExamFragment : Fragment(R.layout.fragment_exam) {
         "waec" to binding.btnWaec,
         "neco" to binding.btnNeco,
         "nabteb" to binding.btnNabteb,
-        "jamb" to binding.btnJamb
+        "jamb" to binding.btnJamb,
+        "nbais" to binding.btnNbais,
+        "examinify" to binding.btnExaminify
     )
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -102,9 +104,11 @@ class ExamFragment : Fragment(R.layout.fragment_exam) {
     private fun updateProductDropdown() {
         val products = allProducts[selectedExam.uppercase()] ?: emptyList()
         val names = products.map { p ->
-            val type = p["EXAM_TYPE"] as? String ?: p["PRODUCT_CODE"] as? String ?: "PIN"
+            val code = p["EXAM_TYPE"] as? String ?: p["PRODUCT_CODE"] as? String ?: "PIN"
+            val label = (p["DISPLAY_NAME"] as? String ?: p["PRODUCT_NAME"] as? String)?.takeIf { it.isNotBlank() }
+                ?: code.replace("_", " ").replace("-", " ").split(" ").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
             val amount = p["AMOUNT"]?.toString() ?: "0"
-            "$type \u2013 \u20A6$amount"
+            "$label \u2013 \u20A6$amount"
         }
         val adapter = ArrayAdapter(requireContext(), android.R.layout.simple_dropdown_item_1line, names)
         binding.spinnerProduct.setAdapter(adapter)

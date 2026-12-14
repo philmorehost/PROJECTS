@@ -6,7 +6,7 @@ include("../func/bc-admin-config.php");
 $crypto_array = array("ngn", "usd", "gbp", "cad", "eur", "btc", "eth", "doge", "usdt", "usdc", "sol", "ada", "trx");
 $telecoms_array = array("mtn", "airtel", "glo", "9mobile");
 $cable_array = array("startimes", "dstv", "gotv", "showmax");
-$exam_array = array("waec", "neco", "nabteb", "jamb");
+$exam_array = array("waec", "neco", "nabteb", "jamb", "nbais", "examinify");
 $electric_array = array("ekedc", "eedc", "ikedc", "jedc", "kedco", "ibedc", "phed", "aedc", "yedc", "bedc", "kaedco", "aba");
 $betting_array = array("msport", "naijabet", "nairabet", "bet9ja-agent", "betland", "betlion", "supabet", "bet9ja", "bangbet", "betking", "1xbet", "betway", "merrybet", "mlotto", "western-lotto", "hallabet", "green-lotto");
 $products_array = array_merge($crypto_array, $telecoms_array, $cable_array, $exam_array, $electric_array, $betting_array);

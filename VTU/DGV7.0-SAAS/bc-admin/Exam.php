@@ -66,12 +66,14 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     }
 
     if(isset($_POST["install-product"])){
-        $products_array = array("waec", "neco", "nabteb", "jamb");
+        $products_array = array("waec", "neco", "nabteb", "jamb", "nbais", "examinify");
         $product_varieties = array(
             "waec" => array("result_checker", "verification_pin"),
-            "neco" => array("result_checker", "verification_pin"),
+            "neco" => array("result_checker", "verification_pin", "admission_verification_pin"),
             "nabteb" => array("result_checker"),
-            "jamb" => array("direct_entry", "utme_with_mock", "utme_without_mock")
+            "jamb" => array("direct_entry", "utme_with_mock", "utme_without_mock"),
+            "nbais" => array("result_checker"),
+            "examinify" => array("biometric_token")
         );
         $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
         install_product($connection_server, $get_logged_admin_details, "exam", "sas_exam_status", $products_array, $product_varieties, $account_level_table_name_arrays);
@@ -205,6 +207,8 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                                 <option value="neco">NECO</option>
                                 <option value="nabteb">NABTEB</option>
                                 <option value="jamb">JAMB</option>
+                                <option value="nbais">NBAIS</option>
+                                <option value="examinify">EXAMINIFY</option>
                             </select>
                         </div>
                         <div class="col-md-3">
@@ -322,6 +326,8 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                     <img alt="Neco" id="neco-lg" src="/asset/neco.jpg" onclick="tickProduct(this, 'neco', 'api-product-name', 'install-product', 'jpg');" class="rounded-3 border p-1 cursor-pointer" style="width: 60px; height: 60px; object-fit: contain;"/>
                     <img alt="Nabteb" id="nabteb-lg" src="/asset/nabteb.jpg" onclick="tickProduct(this, 'nabteb', 'api-product-name', 'install-product', 'jpg');" class="rounded-3 border p-1 cursor-pointer" style="width: 60px; height: 60px; object-fit: contain;"/>
                     <img alt="Jamb" id="jamb-lg" src="/asset/jamb.jpg" onclick="tickProduct(this, 'jamb', 'api-product-name', 'install-product', 'jpg');" class="rounded-3 border p-1 cursor-pointer" style="width: 60px; height: 60px; object-fit: contain;"/>
+                    <img alt="Nbais" id="nbais-lg" src="/asset/nbais.jpg" onclick="tickProduct(this, 'nbais', 'api-product-name', 'install-product', 'jpg');" class="rounded-3 border p-1 cursor-pointer" style="width: 60px; height: 60px; object-fit: contain;"/>
+                    <img alt="Examinify" id="examinify-lg" src="/asset/examinify.jpg" onclick="tickProduct(this, 'examinify', 'api-product-name', 'install-product', 'jpg');" class="rounded-3 border p-1 cursor-pointer" style="width: 60px; height: 60px; object-fit: contain;"/>
                 </div>
               </div>
               <form method="post" action="">
@@ -369,7 +375,7 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                         </thead>
                         <tbody>
                         <?php
-                            $item_name_array = array("waec", "neco", "nabteb", "jamb");
+                            $item_name_array = array("waec", "neco", "nabteb", "jamb", "nbais", "examinify");
                             $items_statement = "product_name IN ('" . implode("','", $item_name_array) . "')";
                             $select_item_lists = mysqli_query($connection_server, "SELECT * FROM sas_exam_status WHERE vendor_id='".$get_logged_admin_details["id"]."' && $items_statement");
                             if(mysqli_num_rows($select_item_lists) >= 1){

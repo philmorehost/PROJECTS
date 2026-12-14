@@ -234,9 +234,8 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                 $shared = mysqli_fetch_array(mysqli_query($connection_server, "SELECT api_id FROM sas_shared_data_status WHERE vendor_id='$vid' && product_name='$pname' && status=1"));
                 $sme = mysqli_fetch_array(mysqli_query($connection_server, "SELECT api_id FROM sas_sme_data_status WHERE vendor_id='$vid' && product_name='$pname' && status=1"));
                 $cg = mysqli_fetch_array(mysqli_query($connection_server, "SELECT api_id FROM sas_cg_data_status WHERE vendor_id='$vid' && product_name='$pname' && status=1"));
-                $dd = mysqli_fetch_array(mysqli_query($connection_server, "SELECT api_id FROM sas_dd_data_status WHERE vendor_id='$vid' && product_name='$pname' && status=1"));
 
-                $api_ids = array_unique(array_filter([$shared['api_id'] ?? null, $sme['api_id'] ?? null, $cg['api_id'] ?? null, $dd['api_id'] ?? null]));
+                $api_ids = array_unique(array_filter([$shared['api_id'] ?? null, $sme['api_id'] ?? null, $cg['api_id'] ?? null]));
                 if(empty($api_ids)) continue;
 
                 $api_id_stmt = "api_id IN ('" . implode("','", $api_ids) . "')";
@@ -259,6 +258,43 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                                 <td class="fw-bold text-success">₦'.number_format($d3["val_2"], 2).'</td>
                             </tr>';
                     }
+                }
+            }
+            return $product_tr_list;
+        }
+
+        function directDataAPIDoc(){
+            global $connection_server, $vid;
+            $product_name_arrays = array(1 => "mtn", 2 => "airtel", 3 => "9mobile", 4 => "glo");
+
+            $product_tr_list = "";
+            foreach($product_name_arrays as $pname){
+                $dd = mysqli_fetch_array(mysqli_query($connection_server, "SELECT api_id FROM sas_dd_data_status WHERE vendor_id='$vid' && product_name='$pname' && status=1 LIMIT 1"));
+                if(!$dd || empty($dd['api_id'])) continue;
+
+                $api_id = $dd['api_id'];
+                $product_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vid' && product_name='$pname' && status=1 LIMIT 1"));
+                if(!$product_table || empty($product_table["id"])) continue;
+
+                $pid = $product_table["id"];
+                $q = mysqli_query($connection_server, "SELECT s.val_1, s.val_2 as p1, s.val_3, s.val_4, i.val_2 as p3
+                    FROM sas_smart_parameter_values s
+                    LEFT JOIN sas_api_parameter_values i ON s.vendor_id=i.vendor_id AND s.product_id=i.product_id AND s.val_1=i.val_1 AND s.api_id=i.api_id
+                    WHERE s.vendor_id='$vid' && s.api_id='$api_id' && s.product_id='$pid' && s.status=1
+                    ORDER BY CAST(s.val_2 AS UNSIGNED) ASC");
+
+                while($q && ($row = mysqli_fetch_assoc($q))){
+                    $descriptive_name = !empty($row["val_4"]) ? $row["val_4"] : $row["val_1"];
+                    $p3 = ($row["p3"] !== null && $row["p3"] !== '') ? $row["p3"] : $row["p1"];
+                    $validity = !empty($row["val_3"]) ? $row["val_3"] . ' Days' : 'Direct Data';
+                    $product_tr_list .= '<tr>
+                            <td class="fw-bold"><i class="bi bi-lightning-charge text-info me-2"></i>Direct Data</td>
+                            <td><span class="badge bg-secondary">'.strtoupper($pname).'</span></td>
+                            <td class="fw-bold text-dark">'.htmlspecialchars(str_replace("_", " ", $descriptive_name), ENT_QUOTES, 'UTF-8').'</td>
+                            <td class="text-muted small">'.htmlspecialchars($validity, ENT_QUOTES, 'UTF-8').'</td>
+                            <td class="fw-bold text-primary">₦'.number_format((float)$row["p1"], 2).'</td>
+                            <td class="fw-bold text-success">₦'.number_format((float)$p3, 2).'</td>
+                        </tr>';
                 }
             }
             return $product_tr_list;
@@ -294,7 +330,7 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
 
         function examAPIDoc(){
             global $connection_server, $vid;
-            $product_name_arrays = ["waec", "neco", "nabteb", "jamb"];
+            $product_name_arrays = ["waec", "neco", "nabteb", "jamb", "nbais", "examinify"];
             $product_tr_list = "";
             foreach($product_name_arrays as $pname){
                 $status = mysqli_fetch_array(mysqli_query($connection_server, "SELECT api_id FROM sas_exam_status WHERE vendor_id='$vid' && product_name='$pname' && status=1"));
@@ -441,6 +477,7 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
         // Fetch All pricing data synchronously
         $airtime_html = airtimeAPIDoc();
         $data_html = dataAPIDoc();
+        $direct_data_html = directDataAPIDoc();
         $cable_html = cableAPIDoc();
         $exam_html = examAPIDoc();
         $electric_html = electricAPIDoc();
@@ -449,7 +486,7 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
         $bundle_card_html = bundleCardAPIDoc();
 
         // Empty state check
-        $total_items = strlen($airtime_html) + strlen($data_html) + strlen($cable_html) + strlen($exam_html) + strlen($electric_html) + strlen($recharge_html) + strlen($sms_html) + strlen($bundle_card_html);
+        $total_items = strlen($airtime_html) + strlen($data_html) + strlen($direct_data_html) + strlen($cable_html) + strlen($exam_html) + strlen($electric_html) + strlen($recharge_html) + strlen($sms_html) + strlen($bundle_card_html);
         $is_pricing_empty = ($total_items === 0);
     ?>
 
@@ -500,6 +537,7 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                     $tabs = [
                         ['id' => 'airtime', 'title' => 'Airtime', 'icon' => 'bi-telephone', 'html' => $airtime_html],
                         ['id' => 'data', 'title' => 'Data Bundle', 'icon' => 'bi-wifi', 'html' => $data_html],
+                        ['id' => 'direct-data', 'title' => 'Direct Data', 'icon' => 'bi-lightning-charge', 'html' => $direct_data_html],
                         ['id' => 'cable', 'title' => 'Cable TV', 'icon' => 'bi-tv', 'html' => $cable_html],
                         ['id' => 'electric', 'title' => 'Electricity', 'icon' => 'bi-lightning', 'html' => $electric_html],
                         ['id' => 'exam', 'title' => 'Exam Pin', 'icon' => 'bi-mortarboard', 'html' => $exam_html],
@@ -531,6 +569,7 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                         ?>
                         <div class="tab-pane fade <?php echo $active_class; ?>" id="<?php echo $tab['id']; ?>" role="tabpanel" aria-labelledby="<?php echo $tab['id']; ?>-tab">
                             <div class="card pricing-table-card">
+                                <?php if ($tab['id'] === 'direct-data' && function_exists('bc_render_dd_discount_strip')) echo bc_render_dd_discount_strip($connection_server, (int)$vid); ?>
                                 <div class="table-responsive">
                                     <table class="table table-hover table-striped align-middle mb-0" id="<?php echo $tab['id']; ?>-table">
                                         <thead>
