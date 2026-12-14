@@ -203,7 +203,7 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
                 $url = $api_row['api_base_url'];
                 $url_esc = mysqli_real_escape_string($connection_server, $url);
                 $is_local = (mysqli_num_rows(mysqli_query($connection_server, "SELECT id FROM sas_vendors WHERE website_url='$url_esc'")) > 0);
-                $is_external = (stripos($url, 'vtpass.com') !== false || stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false || stripos($url, 'smeplug.ng') !== false);
+                $is_external = (stripos($url, 'vtpass.com') !== false || stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false || stripos($url, 'smeplug.ng') !== false || stripos($url, 'hdkdata') !== false || stripos($url, 'rpidatang') !== false);
                 $is_dgv7 = bc_remote_vendor_is_candidate($url);
 
                 if($is_external || $is_local || $is_dgv7){
@@ -211,6 +211,8 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
                     if(stripos($url, 'vtpass.com') !== false) $installed_gateways['vtpass'] = ['label' => 'VTPASS', 'api_id' => (int)$api_row['id']];
                     elseif(stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false) $installed_gateways['clubkonnect'] = ['label' => 'CLUBKONNECT', 'api_id' => (int)$api_row['id']];
                     elseif(stripos($url, 'smeplug.ng') !== false) $installed_gateways[$url] = ['label' => 'SMEPLUG.NG', 'api_id' => (int)$api_row['id']];
+                    elseif(stripos($url, 'hdkdata') !== false) $installed_gateways[$url] = ['label' => 'HDKDATA (Live Prices)', 'api_id' => (int)$api_row['id']];
+                    elseif(stripos($url, 'rpidatang') !== false) $installed_gateways[$url] = ['label' => 'RPIDATANG (Live Prices)', 'api_id' => (int)$api_row['id']];
                     elseif($is_local) $installed_gateways[$url] = ['label' => strtoupper($url), 'api_id' => (int)$api_row['id']];
                     elseif($is_dgv7) $installed_gateways[$url] = ['label' => strtoupper($url) . ' (DGV7)', 'api_id' => (int)$api_row['id']];
                 }
@@ -583,7 +585,9 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
 
     async function fetchVariations() {
         const network = document.getElementById('fetch-network').value;
-        const gateway = document.getElementById('fetch-gateway').value;
+        const gwEl = document.getElementById('fetch-gateway');
+        const gateway = gwEl.value;
+        const gwApiId = gwEl.selectedOptions[0] ? (gwEl.selectedOptions[0].dataset.apiId || '') : '';
         const pDisc = parseFloat(document.getElementById('provider-disc').value) || 0;
         const sDisc = parseFloat(document.getElementById('smart-disc').value) || 0;
         const apiDisc = parseFloat(document.getElementById('api-disc').value) || 0;
@@ -596,7 +600,7 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
         resultsDiv.style.display = 'block';
 
         try {
-            const response = await fetch(`ajax-fetch-plans.php?gateway=${encodeURIComponent(gateway)}&network=${encodeURIComponent(network)}&type=dd`);
+            const response = await fetch(`ajax-fetch-plans.php?gateway=${encodeURIComponent(gateway)}&network=${encodeURIComponent(network)}&type=dd&api_id=${encodeURIComponent(gwApiId)}`);
             const data = await response.json();
 
             if(!data.success) throw new Error(data.message || 'Fetch failed');

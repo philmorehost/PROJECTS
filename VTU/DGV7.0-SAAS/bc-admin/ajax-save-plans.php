@@ -25,7 +25,7 @@ $service_type = $data['type'] ?? '';
 
 // Services where val_1 is the discount/commission % (no code-based plans)
 $is_percent_service = in_array($service_type, ['airtime', 'electric', 'betting']);
-$valid_exam_boards = ['waec', 'neco', 'nabteb', 'jamb'];
+$valid_exam_boards = ['waec', 'neco', 'nabteb', 'jamb', 'nbais', 'examinify'];
 
 $product_id_cache = [];
 $get_or_create_product_id = function($prod_name) use ($connection_server, $vid, $api_id, $service_type, &$product_id_cache) {

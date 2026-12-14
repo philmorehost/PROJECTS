@@ -12,7 +12,7 @@ struct ExamView: View {
     @State private var resultMessage = ""
     @State private var isSuccess = false
 
-    let examBodies = ["WAEC", "NECO", "NABTEB", "JAMB"]
+    let examBodies = ["WAEC", "NECO", "NABTEB", "JAMB", "NBAIS", "EXAMINIFY"]
 
     var currentProducts: [[String: Any]] {
         productsByExam[examBody.uppercased()] ?? []
@@ -21,13 +21,25 @@ struct ExamView: View {
     var body: some View {
         Form {
             Section(header: Text("Exam Body")) {
-                Picker("Exam", selection: $examBody) {
-                    ForEach(examBodies, id: \.self) { Text($0).tag($0) }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                    ForEach(examBodies, id: \.self) { exam in
+                        let isSelected = examBody == exam
+                        Button {
+                            examBody = exam
+                            syncFirstProduct()
+                        } label: {
+                            Text(exam)
+                                .font(.caption.bold())
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(isSelected ? brandTheme.primary : Color(.secondarySystemBackground))
+                                .foregroundColor(isSelected ? brandTheme.onPrimary : .primary)
+                                .cornerRadius(8)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .pickerStyle(SegmentedPickerStyle())
-                .onChange(of: examBody) { _ in
-                    syncFirstProduct()
-                }
+                .padding(.vertical, 4)
             }
 
             Section(header: Text("PIN Type")) {
@@ -40,12 +52,17 @@ struct ExamView: View {
                         ForEach(currentProducts.indices, id: \.self) { idx in
                             let row = currentProducts[idx]
                             let type = bcString(row["EXAM_TYPE"]).isEmpty ? bcString(row["PRODUCT_CODE"]) : bcString(row["EXAM_TYPE"])
+                            let labelRaw = bcString(row["DISPLAY_NAME"]).isEmpty ? bcString(row["PRODUCT_NAME"]) : bcString(row["DISPLAY_NAME"])
+                            let label = labelRaw.isEmpty ? type.replacingOccurrences(of: "_", with: " ").capitalized : labelRaw
                             let amt = bcDouble(row["AMOUNT"])
-                            Text("\(type) – \(bcNaira(amt))").tag(type)
+                            Text("\(label) – \(bcNaira(amt))").tag(type)
                         }
                     }
                     .onChange(of: selectedExamType) { newVal in
-                        if let match = currentProducts.first(where: { bcString($0["EXAM_TYPE"]) == newVal }) {
+                        if let match = currentProducts.first(where: {
+                            let code = bcString($0["EXAM_TYPE"]).isEmpty ? bcString($0["PRODUCT_CODE"]) : bcString($0["EXAM_TYPE"])
+                            return code == newVal
+                        }) {
                             selectedPrice = bcString(match["AMOUNT"])
                         }
                     }
@@ -90,8 +107,11 @@ struct ExamView: View {
                         mapped[k.uppercased()] = arr
                     }
                 }
-                if let nested = body["EXAM_TYPE"] as? [String: [[String: Any]]] {
-                    for (k, v) in nested { mapped[k.uppercased()] = v }
+                if let nestedPin = body["EXAM_PIN"] as? [String: [[String: Any]]] {
+                    for (k, v) in nestedPin { mapped[k.uppercased()] = v }
+                }
+                if let nestedType = body["EXAM_TYPE"] as? [String: [[String: Any]]] {
+                    for (k, v) in nestedType { mapped[k.uppercased()] = v }
                 }
                 productsByExam = mapped
                 syncFirstProduct()

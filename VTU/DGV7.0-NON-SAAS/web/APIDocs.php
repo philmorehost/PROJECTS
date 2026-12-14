@@ -975,7 +975,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<thead><tr><th>Parameter</th><th>Required</th><th>Description</th></tr></thead>
 								<tbody>
 									<tr><td><code>api_key</code></td><td>Yes</td><td>Your API Key</td></tr>
-									<tr><td><code>type</code></td><td>Yes</td><td><code>waec</code>, <code>neco</code>, <code>nabteb</code></td></tr>
+									<tr><td><code>type</code></td><td>Yes</td><td><code>waec</code>, <code>neco</code>, <code>nabteb</code>, <code>jamb</code>, <code>nbais</code>, <code>examinify</code></td></tr>
 									<tr><td><code>quantity</code></td><td>Yes</td><td>Number of pins required</td></tr>
 								</tbody>
 							</table>
@@ -996,6 +996,9 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 											<option value="waec">WAEC</option>
 											<option value="neco">NECO</option>
 											<option value="nabteb">NABTEB</option>
+											<option value="jamb">JAMB</option>
+											<option value="nbais">NBAIS</option>
+											<option value="examinify">EXAMINIFY</option>
 										</select>
 									</div>
 									<div class="col-md-3">

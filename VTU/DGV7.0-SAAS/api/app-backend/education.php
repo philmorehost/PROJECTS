@@ -21,7 +21,7 @@ if (json_last_error() === JSON_ERROR_NONE) {
         $status_update = "failed";
         $status_msg = "Unknown Error";
 
-        $education_type_array = array("waec", "neco", "nabteb", "jamb");
+        $education_type_array = array("waec", "neco", "nabteb", "jamb", "nbais", "examinify");
 
         if (
             !empty($username) &&

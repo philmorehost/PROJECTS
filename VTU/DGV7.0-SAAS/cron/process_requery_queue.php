@@ -486,9 +486,130 @@ if (!$budget_exhausted_in_pass1) {
     $queue_state['last_vendor_id'] = 0;
 }
 
+require_once __DIR__ . '/../func/bc-hdkdata-helper.php';
+
+function bc_hdk_sync_vendor_transactions($connection_server, $vendor_id, &$queue_state, $start_time, $time_budget_seconds, &$skipped_inactive_users, &$no_response_count, &$total_processed)
+{
+    $vendor_id = (int)$vendor_id;
+    $api_q = mysqli_query($connection_server, "SELECT id, api_type, api_base_url, api_key FROM sas_apis WHERE vendor_id='$vendor_id' AND status=1 AND api_type IN ('sme-data','cg-data','shared-data','dd-data') AND (api_base_url LIKE '%hdkdata%' OR api_base_url LIKE '%rpidatang%') AND api_key <> ''");
+    if (!$api_q || mysqli_num_rows($api_q) === 0) {
+        return;
+    }
+
+    $apis = array();
+    $api_ids = array();
+    $accounts = array();
+    while ($row = mysqli_fetch_assoc($api_q)) {
+        $aid = (int)$row['id'];
+        $apis[$aid] = $row;
+        $api_ids[] = $aid;
+        $host = preg_replace('#^https?://#i', '', strtolower(trim((string)$row['api_base_url'])));
+        $host = rtrim($host, '/');
+        $tok = bc_hdk_normalize_token($row['api_key']);
+        $acct_key = $host . '|' . sha1($tok);
+        if (!isset($accounts[$acct_key])) {
+            $accounts[$acct_key] = array('base_url' => $row['api_base_url'], 'api_key' => $tok, 'api_ids' => array());
+        }
+        $accounts[$acct_key]['api_ids'][] = $aid;
+    }
+    if (empty($api_ids)) {
+        return;
+    }
+
+    $api_list_sql = implode(',', $api_ids);
+    $has_pending_q = mysqli_query($connection_server, "SELECT id FROM sas_transactions WHERE vendor_id='$vendor_id' AND api_id IN ($api_list_sql) AND status='2' LIMIT 1");
+    $has_pending = ($has_pending_q && mysqli_num_rows($has_pending_q) > 0);
+    $now_ts = time();
+    $next_sync = (int)($queue_state['hdk_sync_next'][(string)$vendor_id] ?? 0);
+    if (!$has_pending && $now_ts < $next_sync) {
+        return;
+    }
+    $queue_state['hdk_sync_next'][(string)$vendor_id] = $now_ts + 180;
+
+    $GLOBALS['vendor_id'] = $vendor_id;
+    resolveVendorID(true);
+
+    foreach ($accounts as $acct) {
+        if ((microtime(true) - $start_time) >= ($time_budget_seconds - 2)) {
+            break;
+        }
+        $feed = bc_hdk_list_transactions($acct['base_url'], $acct['api_key']);
+        if (empty($feed['success']) || empty($feed['items'])) {
+            continue;
+        }
+
+        $by_id = array();
+        $by_ident = array();
+        foreach ($feed['items'] as $item) {
+            if (!is_array($item)) continue;
+            $iid = trim((string)($item['id'] ?? ''));
+            $iident = trim((string)($item['ident'] ?? ''));
+            if ($iid !== '') $by_id[$iid] = $item;
+            if ($iident !== '') $by_ident[$iident] = $item;
+        }
+
+        $acct_api_sql = implode(',', array_map('intval', $acct['api_ids']));
+        $tx_q = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE vendor_id='$vendor_id' AND api_id IN ($acct_api_sql) AND status IN ('1','2') AND date >= DATE_SUB(NOW(), INTERVAL 48 HOUR) ORDER BY id DESC LIMIT 100");
+        if (!$tx_q) continue;
+
+        while ($tx = mysqli_fetch_assoc($tx_q)) {
+            if ((microtime(true) - $start_time) >= ($time_budget_seconds - 1)) {
+                break 2;
+            }
+            $local_status = (string)$tx['status'];
+            $api_ref = trim((string)($tx['api_reference'] ?? ''));
+            $matched = null;
+            if ($api_ref !== '') {
+                $matched = $by_id[$api_ref] ?? ($by_ident[$api_ref] ?? null);
+            } elseif ($local_status === '2') {
+                $target_phone = bc_hdk_normalize_phone11($tx['product_unique_id'] ?? '');
+                $target_ts = strtotime((string)($tx['date'] ?? ''));
+                $phone_matches = array();
+                if ($target_phone !== '' && $target_ts !== false) {
+                    foreach ($feed['items'] as $item) {
+                        if (!is_array($item)) continue;
+                        if (bc_hdk_normalize_phone11($item['mobile_number'] ?? '') !== $target_phone) continue;
+                        $its = strtotime((string)($item['create_date'] ?? $item['date'] ?? ''));
+                        if ($its !== false && abs($its - $target_ts) <= 600) {
+                            $phone_matches[] = $item;
+                        }
+                    }
+                }
+                if (count($phone_matches) === 1) {
+                    $matched = $phone_matches[0];
+                    $discovered_id = trim((string)($matched['id'] ?? ''));
+                    if ($discovered_id !== '') {
+                        $disc_esc = mysqli_real_escape_string($connection_server, $discovered_id);
+                        mysqli_query($connection_server, "UPDATE sas_transactions SET api_reference='$disc_esc' WHERE id='".(int)$tx['id']."' AND (api_reference='' OR api_reference IS NULL)");
+                        $tx['api_reference'] = $discovered_id;
+                    }
+                }
+            }
+
+            if (!is_array($matched)) continue;
+            $verdict = bc_hdk_provider_verdict($matched);
+            if ($verdict === null) continue;
+
+            $needs_sync = ($local_status === '2' && in_array($verdict, array('successful', 'failed'), true))
+                       || ($local_status === '1' && $verdict === 'failed');
+            if ($needs_sync) {
+                bc_requery_queue_log('hdk_feed_mismatch_detected', array(
+                    'vendor_id' => $vendor_id,
+                    'reference' => (string)$tx['reference'],
+                    'local_status' => $local_status,
+                    'provider_verdict' => $verdict,
+                    'api_reference' => (string)($tx['api_reference'] ?? ''),
+                ));
+                bc_requery_process_tx($connection_server, $vendor_id, $tx, $skipped_inactive_users, $no_response_count, $total_processed);
+            }
+        }
+    }
+}
+
 // Pass 2 (Best-effort with remaining budget): recheck recent successful purchases through an
 // upstream API, bounded by requery_count < 3, so late reversals reach this install.
 if ($has_requery_count && (microtime(true) - $start_time) < ($time_budget_seconds - 5)) {
+    $recheck_intervals = array(0 => 300, 1 => 1800, 2 => 7200);
     foreach ($ordered_vendors as $vendor_id) {
         if ((microtime(true) - $start_time) >= $time_budget_seconds) break;
 
@@ -506,10 +627,31 @@ if ($has_requery_count && (microtime(true) - $start_time) < ($time_budget_second
         $total_candidates += $recheck_candidates;
         bc_requery_queue_log('vendor_queue_loaded', array('vendor_id' => $vendor_id, 'pass' => 'late_reversal_status_1', 'transactions' => $recheck_candidates));
 
+        $now_ts = time();
         while ($tx = mysqli_fetch_assoc($recheck_q)) {
             if ((microtime(true) - $start_time) >= $time_budget_seconds) break 2;
+            $tx_id_key = (string)(int)$tx['id'];
+            $next_recheck = (int)($queue_state['recheck_next'][$tx_id_key] ?? 0);
+            if ($next_recheck > $now_ts) {
+                continue;
+            }
+            $rc = (int)($tx['requery_count'] ?? 0);
+            $created_ts = strtotime((string)($tx['date'] ?? ''));
+            if ($rc === 0 && $created_ts !== false && ($now_ts - $created_ts) < 120) {
+                continue;
+            }
             bc_requery_process_tx($connection_server, $vendor_id, $tx, $skipped_inactive_users, $no_response_count, $total_processed);
+            $delay = $recheck_intervals[$rc] ?? 7200;
+            $queue_state['recheck_next'][$tx_id_key] = $now_ts + $delay;
         }
+    }
+}
+
+// Pass 3: Live HDKDATA / rPiDATANG GET /api/data/ feed reconciliation (catches late failures & missing api_reference)
+if ((microtime(true) - $start_time) < ($time_budget_seconds - 5)) {
+    foreach ($ordered_vendors as $vendor_id) {
+        if ((microtime(true) - $start_time) >= ($time_budget_seconds - 2)) break;
+        bc_hdk_sync_vendor_transactions($connection_server, $vendor_id, $queue_state, $start_time, $time_budget_seconds, $skipped_inactive_users, $no_response_count, $total_processed);
     }
 }
 

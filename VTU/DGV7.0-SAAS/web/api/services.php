@@ -70,11 +70,11 @@ $response_data = [
 function fetchCategoryPlans($vid, $acc_table, $api_type) {
     global $connection_server;
     $plans = [];
-    $q = "SELECT p.product_name, v.val_1 as price, v.val_2 as code, v.val_3 as validity, v.val_4 as display_name
+    $q = "SELECT p.product_name, v.val_1 as code, v.val_2 as price, v.val_3 as validity, v.val_4 as display_name
           FROM $acc_table v
           JOIN sas_products p ON v.product_id = p.id AND v.vendor_id = p.vendor_id
           JOIN sas_apis a ON v.api_id = a.id AND v.vendor_id = a.vendor_id
-          WHERE v.vendor_id='$vid' AND a.api_type='$api_type' AND p.status=1 AND a.status=1";
+          WHERE v.vendor_id='$vid' AND a.api_type='$api_type' AND p.status=1 AND a.status=1 AND v.status=1";
     $res = mysqli_query($connection_server, $q);
     while($row = mysqli_fetch_assoc($res)) {
         $plans[] = $row;

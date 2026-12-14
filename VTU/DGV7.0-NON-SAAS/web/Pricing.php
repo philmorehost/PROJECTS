@@ -330,7 +330,7 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
 
         function examAPIDoc(){
             global $connection_server, $vid;
-            $product_name_arrays = ["waec", "neco", "nabteb", "jamb"];
+            $product_name_arrays = ["waec", "neco", "nabteb", "jamb", "nbais", "examinify"];
             $product_tr_list = "";
             foreach($product_name_arrays as $pname){
                 $status = mysqli_fetch_array(mysqli_query($connection_server, "SELECT api_id FROM sas_exam_status WHERE vendor_id='$vid' && product_name='$pname' && status=1"));

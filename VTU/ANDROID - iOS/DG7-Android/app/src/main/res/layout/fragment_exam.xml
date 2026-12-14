@@ -57,7 +57,7 @@
             </LinearLayout>
             <!-- Row 2: NABTEB + JAMB -->
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:orientation="horizontal" android:layout_marginBottom="20dp">
+                android:orientation="horizontal" android:layout_marginBottom="8dp">
 
                 <LinearLayout android:id="@+id/btn_nabteb"
                     android:layout_width="0dp" android:layout_height="wrap_content"
@@ -85,6 +85,40 @@
                         android:contentDescription="JAMB" />
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:text="JAMB" android:textSize="11sp"
+                        android:textColor="@color/text_primary" android:layout_marginTop="4dp"  android:tag="brand:text=on_surface" />
+                </LinearLayout>
+
+            </LinearLayout>
+            <!-- Row 3: NBAIS + EXAMINIFY -->
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:layout_marginBottom="20dp">
+
+                <LinearLayout android:id="@+id/btn_nbais"
+                    android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:orientation="vertical"
+                    android:gravity="center" android:padding="8dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/selector_network_btn"
+                    android:clickable="true" android:focusable="true" android:tag="brand:bg=primary">
+                    <ImageView android:layout_width="48dp" android:layout_height="48dp"
+                        android:src="@drawable/exam_nbais" android:scaleType="fitCenter"
+                        android:contentDescription="NBAIS" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="NBAIS" android:textSize="11sp"
+                        android:textColor="@color/text_primary" android:layout_marginTop="4dp"  android:tag="brand:text=on_surface" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/btn_examinify"
+                    android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:orientation="vertical"
+                    android:gravity="center" android:padding="8dp"
+                    android:background="@drawable/selector_network_btn"
+                    android:clickable="true" android:focusable="true" android:tag="brand:bg=primary">
+                    <ImageView android:layout_width="48dp" android:layout_height="48dp"
+                        android:src="@drawable/exam_examinify" android:scaleType="fitCenter"
+                        android:contentDescription="EXAMINIFY" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="EXAMINIFY" android:textSize="11sp"
                         android:textColor="@color/text_primary" android:layout_marginTop="4dp"  android:tag="brand:text=on_surface" />
                 </LinearLayout>
 
