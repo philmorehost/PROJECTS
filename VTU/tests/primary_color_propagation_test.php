@@ -94,15 +94,13 @@ $posColor = strpos($saasAdminCfg, 'vendor_primary_color');
 $posRenew = strpos($saasAdminCfg, 'RenewSubscription.php');
 pc_check($posColor !== false && $posRenew !== false && $posColor < $posRenew, 'SAAS bc-admin-config loads vendor_primary_color before RenewSubscription early return');
 
-// NON-SAAS templates 4 & 5 + API endpoints
-foreach ([4, 5] as $tid) {
+// NON-SAAS active templates 2 & 3 + API endpoints
+foreach ([2, 3] as $tid) {
     $tpl = file_get_contents($root . '/DGV7.0-NON-SAAS/index-bc-style-template-' . $tid . '.php');
     pc_check(strpos($tpl, 'vst.primary_color') !== false, "NON-SAAS template-$tid queries vst.primary_color");
     pc_check(strpos($tpl, 'ORDER BY vst.id DESC LIMIT 1') !== false, "NON-SAAS template-$tid orders by vst.id DESC LIMIT 1");
     pc_check(strpos($tpl, 'bc_theme_palette(') !== false && strpos($tpl, '--primary:') !== false, "NON-SAAS template-$tid wires bc_theme_palette CSS vars");
 }
-$nonSaasT5 = file_get_contents($root . '/DGV7.0-NON-SAAS/index-bc-style-template-5.php');
-pc_check(strpos($nonSaasT5, 'rgba(79, 70, 229') === false && strpos($nonSaasT5, 'rgba(99, 102, 241') === false, 'NON-SAAS template-5 replaces hardcoded indigo rgba with --primary-rgb');
 
 $nonSaasThemeApi = file_get_contents($root . '/DGV7.0-NON-SAAS/web/api/theme.php');
 pc_check(strpos($nonSaasThemeApi, 'ORDER BY v.id ASC LIMIT 1') !== false, 'NON-SAAS web/api/theme.php has active-vendor fallback');

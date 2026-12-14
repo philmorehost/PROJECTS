@@ -175,13 +175,13 @@ if ($connection_server) {
                 // directly from each service setup page. Existing rows/keys are never overwritten.
                 if (!isset($_SESSION['non_saas_direct_apis_seeded_v2'])) {
                     $direct_api_seeds = array(
-                        'airtime'               => array('v6.datagifting.com.ng','vtpass.com','clubkonnect.com','husmodataapi.com','kvdata.net','mobileone.ng','paygold.ng','smartrecharge.ng','smartrechargeapi.com','smeplug.ng'),
-                        'sme-data'              => array('v6.datagifting.com.ng','clubkonnect.com','abumpay.com','benzoni.ng','datastationapi.com','gladtidingsapihub.com','grecians.ng','hdkdata.com','husmodataapi.com','kvdata.net','mobileone.ng','rpidatang.com','smartrecharge.ng','smartrechargeapi.com','smeplug.ng'),
-                        'cg-data'               => array('v6.datagifting.com.ng','abumpay.com','benzoni.ng','datastationapi.com','gladtidingsapihub.com','grecians.ng','hdkdata.com','husmodataapi.com','kvdata.net','mobileone.ng','rpidatang.com','smartrecharge.ng','smartrechargeapi.com','smeplug.ng'),
-                        'dd-data'               => array('v6.datagifting.com.ng','benzoni.ng','clubkonnect.com','grecians.ng','hdkdata.com','mobileone.ng','rpidatang.com','smartrecharge.ng','smartrechargeapi.com','smeplug.ng','vtpass.com'),
+                        'airtime'               => array('v6.datagifting.com.ng','vtpass.com','clubkonnect.com','husmodataapi.com','kvdata.net','mobileone.ng','smartrecharge.ng','smeplug.ng'),
+                        'sme-data'              => array('v6.datagifting.com.ng','clubkonnect.com','abumpay.com','benzoni.ng','datastationapi.com','gladtidingsapihub.com','hdkdata.com','husmodataapi.com','kvdata.net','mobileone.ng','rpidatang.com','smartrecharge.ng','smeplug.ng'),
+                        'cg-data'               => array('v6.datagifting.com.ng','abumpay.com','benzoni.ng','datastationapi.com','gladtidingsapihub.com','hdkdata.com','husmodataapi.com','kvdata.net','mobileone.ng','rpidatang.com','smartrecharge.ng','smeplug.ng'),
+                        'dd-data'               => array('v6.datagifting.com.ng','benzoni.ng','clubkonnect.com','hdkdata.com','mobileone.ng','rpidatang.com','smartrecharge.ng','smeplug.ng','vtpass.com'),
                         'shared-data'           => array('v6.datagifting.com.ng','datastationapi.com','gladtidingsapihub.com','hdkdata.com','husmodataapi.com','kvdata.net','rpidatang.com'),
-                        'cable'                 => array('v6.datagifting.com.ng','vtpass.com','clubkonnect.com','mobileone.ng','smartrecharge.ng','smartrechargeapi.com'),
-                        'electric'              => array('v6.datagifting.com.ng','vtpass.com','clubkonnect.com','smartrecharge.ng','smartrechargeapi.com'),
+                        'cable'                 => array('v6.datagifting.com.ng','vtpass.com','clubkonnect.com','mobileone.ng','smartrecharge.ng'),
+                        'electric'              => array('v6.datagifting.com.ng','vtpass.com','clubkonnect.com','smartrecharge.ng'),
                         'exam'                  => array('v6.datagifting.com.ng','clubkonnect.com','abumpay.com','naijaresultpins.com','vtpass.com'),
                         'rechargecard'          => array('alrahuzdata.com','clubkonnect.com'),
                         'betting'               => array('v6.datagifting.com.ng','clubkonnect.com'),

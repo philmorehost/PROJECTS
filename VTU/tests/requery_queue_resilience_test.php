@@ -91,9 +91,9 @@ foreach (array('DGV7.0-SAAS', 'DGV7.0-NON-SAAS') as $ed) {
     rq_assert($def_pos !== false && $conn_pos !== false && $def_pos < $conn_pos, "$ed defines BC_CRON_WORKER before bc-connect.php");
 }
 
-// 5. Verify dd-data-vtpass-com.php and dd-data-grecians-ng.php requery adapters handle verdicts safely.
+// 5. Verify dd-data-vtpass-com.php and dd-data-clubkonnect-com.php requery adapters and retired provider checks.
 foreach (array('SAAS', 'NON-SAAS') as $ed) {
-    $api_detail = array('api_key' => 'pub:sec', 'api_base_url' => 'grecians.ng');
+    $api_detail = array('api_key' => 'pub:sec', 'api_base_url' => 'vtpass.com');
     $requery_reference = 'REF999';
     $get_api_reference_id = 'REQ12345';
 
@@ -108,11 +108,10 @@ foreach (array('SAAS', 'NON-SAAS') as $ed) {
     include $root . '/DGV7.0-' . $ed . '/func/api-gateway/requery/dd-data-vtpass-com.php';
     rq_assert($api_response === 'pending' && $api_response_status === 2, "$ed dd-data-vtpass-com timeout stays pending");
 
-    // Grecians success
-    $GLOBALS['mock_errno'] = 0; $GLOBALS['mock_error'] = '';
-    $GLOBALS['mock_body'] = json_encode(array('error_code' => 1986, 'data' => array('recharge_id' => 'GR1', 'text_status' => 'COMPLETED')));
-    include $root . '/DGV7.0-' . $ed . '/func/api-gateway/requery/dd-data-grecians-ng.php';
-    rq_assert($api_response === 'successful' && $api_response_status === 1, "$ed dd-data-grecians-ng success");
+    require_once $root . '/DGV7.0-' . $ed . '/func/bc-retired-vtu-providers.php';
+    foreach (array('legitdataway.com', 'bilalsadasub.com', 'paygold.ng', 'grecians.ng', 'subvtu.com', 'smartrechargeapi.com') as $retired_host) {
+        rq_assert(bc_retired_vtu_provider($retired_host) === true, "$ed retires $retired_host");
+    }
 }
 
 echo "$n requery resilience checks passed.\n";

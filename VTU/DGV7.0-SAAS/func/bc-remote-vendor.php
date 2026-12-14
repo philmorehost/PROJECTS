@@ -47,9 +47,14 @@ function bc_remote_vendor_normalize_host($url) {
  * their own dedicated fetcher branches. Everything else is offered to the admin; a wrong guess
  * costs one failed fetch with a message that names the host, not a hidden button.
  */
+require_once __DIR__ . '/bc-retired-vtu-providers.php';
+
 function bc_remote_vendor_is_candidate($url) {
     $host = bc_remote_vendor_normalize_host($url);
     if ($host === '' || strpos($host, '.') === false) {
+        return false;
+    }
+    if (bc_retired_vtu_provider($host)) {
         return false;
     }
     $own_host = bc_remote_vendor_normalize_host($_SERVER['HTTP_HOST'] ?? '');
@@ -58,9 +63,9 @@ function bc_remote_vendor_is_candidate($url) {
     }
     $third_party = array(
         'vtpass.com', 'clubkonnect.com', 'nellobytesystems.com', 'naijaresultpins.com', 'smeplug.ng',
-        'rpidatang.com', 'hdkdata.com', 'abumpay.com', 'benzoni.ng', 'grecians.ng', 'kvdata.net',
-        'mobileone.ng', 'smartrecharge.ng', 'smartrechargeapi.com', 'husmodataapi.com',
-        'datastationapi.com', 'gladtidingsapihub.com', 'paygold.ng', 'alrahuzdata.com',
+        'rpidatang.com', 'hdkdata.com', 'abumpay.com', 'benzoni.ng', 'kvdata.net',
+        'mobileone.ng', 'smartrecharge.ng', 'husmodataapi.com',
+        'datastationapi.com', 'gladtidingsapihub.com', 'alrahuzdata.com',
         'kudisms.net', 'termii.com', 'philmoresms.com'
     );
     foreach ($third_party as $provider) {
