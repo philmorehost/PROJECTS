@@ -278,7 +278,7 @@ if (isset($_POST['set-spadmin-initial-pin'])) {
         exit;
     }
 
-    $css_style_template_array = array("1" => "bc-style-template-1", "2" => "bc-style-template-2", "3" => "bc-style-template-3", "4" => "bc-style-template-4", "5" => "bc-style-template-5");
+    $css_style_template_array = array("meridian-1" => "bc-style-template-meridian-1", "1" => "bc-style-template-1", "2" => "bc-style-template-2", "3" => "bc-style-template-3", "6" => "bc-style-template-6");
     if (isset($_POST["update-template"])) {
         $template_name = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["template-name"])));
         $primary_color = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["primary-color"])));

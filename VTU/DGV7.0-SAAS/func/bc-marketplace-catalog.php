@@ -17,8 +17,8 @@ function bc_marketplace_bundled_catalog($directory = null) {
             // Local/manual dispatchers are internal server routers, not third-party listings.
             if (in_array($provider, ['localserver', 'manualserver'], true)) break;
             if ($category === 'sms') {
-                // Normalize sms-account-philmoresms-com / sms-app-philmoresms-com cleanly
-                $provider = preg_replace('/^(account|app)-/', '', $provider);
+                // Normalize sms-app-philmoresms-com cleanly
+                $provider = preg_replace('/^app-/', '', $provider);
             }
             $host = str_replace('-', '.', $provider);
             if ($host === 'alrahuzdata') {
@@ -88,11 +88,11 @@ function bc_marketplace_bundled_catalog($directory = null) {
         ['payment-gateway', 'paystack.com',         'Paystack Card, Bank Transfer & Virtual Account Checkout API.'],
         ['payment-gateway', 'monnify.com',          'Monnify Virtual Account & Checkout Collection API.'],
         ['payment-gateway', 'flutterwave.com',      'Flutterwave Payment Gateway, Transfers & Virtual Accounts API.'],
-        ['payment-gateway', 'beewave.ng',           'Beewave Payment Collection & Webhook API.'],
-        ['payment-gateway', 'payhub.ng',            'PayHub Checkout & Virtual Bank Transfer API.'],
-        ['payment-gateway', 'klasha.com',           'Klasha Multi-Currency Checkout & Cross-Border Gateway API.'],
-        ['payment-gateway', 'platnova.com',         'Platnova Global Settlement & Fintech Gateway API.'],
-        ['payment-gateway', 'blockpayne.com',       'BlockPayne CryptoHub Inline Checkout & Custody API.'],
+        ['payment-gateway', 'beewave.ng',               'Beewave Payment Collection & Webhook API.'],
+        ['payment-gateway', 'merchant.payhub.com.ng',     'PayHub Checkout & Virtual Bank Transfer API.'],
+        ['payment-gateway', 'klasha.com',               'Klasha Multi-Currency Checkout & Cross-Border Gateway API.'],
+        ['payment-gateway', 'platnova.com',             'Platnova Global Settlement & Fintech Gateway API.'],
+        ['payment-gateway', 'blockpayne.payhub.com.ng', 'BlockPayne CryptoHub Inline Checkout & Custody API.'],
     ];
 
     foreach ($platform_apis as $row) {

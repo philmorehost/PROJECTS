@@ -80,7 +80,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 											"flutterwave.com" => "flutterwave",
 											"klasha.com" => "klasha",
 											"platnova.com" => "platnova",
-											"blockpayne.com" => "blockpayne"
+											"blockpayne.payhub.com.ng" => "blockpayne"
 										);
 										foreach($cart_api_name_array as $index => $api_name){
 											$reference_2 = substr(str_shuffle("12345678901234567890"), 0, 15);

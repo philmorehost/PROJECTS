@@ -470,13 +470,13 @@ if (isset($_POST['action']) && $_POST['action'] === 'install') {
 
     // ── Step 5: Seed all directly supported API providers into sas_apis for vendor_id=1 ──
     $api_seeds = [
-        'airtime'               => ['v6.datagifting.com.ng','vtpass.com','clubkonnect.com','husmodataapi.com','kvdata.net','mobileone.ng','paygold.ng','smartrecharge.ng','smartrechargeapi.com','smeplug.ng'],
-        'sme-data'              => ['v6.datagifting.com.ng','clubkonnect.com','abumpay.com','benzoni.ng','datastationapi.com','gladtidingsapihub.com','grecians.ng','hdkdata.com','husmodataapi.com','kvdata.net','mobileone.ng','rpidatang.com','smartrecharge.ng','smartrechargeapi.com','smeplug.ng'],
-        'cg-data'               => ['v6.datagifting.com.ng','abumpay.com','benzoni.ng','datastationapi.com','gladtidingsapihub.com','grecians.ng','hdkdata.com','husmodataapi.com','kvdata.net','mobileone.ng','rpidatang.com','smartrecharge.ng','smartrechargeapi.com','smeplug.ng'],
-        'dd-data'               => ['v6.datagifting.com.ng','benzoni.ng','clubkonnect.com','grecians.ng','hdkdata.com','mobileone.ng','rpidatang.com','smartrecharge.ng','smartrechargeapi.com','smeplug.ng','vtpass.com'],
+        'airtime'               => ['v6.datagifting.com.ng','vtpass.com','clubkonnect.com','husmodataapi.com','kvdata.net','mobileone.ng','smartrecharge.ng','smeplug.ng'],
+        'sme-data'              => ['v6.datagifting.com.ng','clubkonnect.com','abumpay.com','benzoni.ng','datastationapi.com','gladtidingsapihub.com','hdkdata.com','husmodataapi.com','kvdata.net','mobileone.ng','rpidatang.com','smartrecharge.ng','smeplug.ng'],
+        'cg-data'               => ['v6.datagifting.com.ng','abumpay.com','benzoni.ng','datastationapi.com','gladtidingsapihub.com','hdkdata.com','husmodataapi.com','kvdata.net','mobileone.ng','rpidatang.com','smartrecharge.ng','smeplug.ng'],
+        'dd-data'               => ['v6.datagifting.com.ng','benzoni.ng','clubkonnect.com','hdkdata.com','mobileone.ng','rpidatang.com','smartrecharge.ng','smeplug.ng','vtpass.com'],
         'shared-data'           => ['v6.datagifting.com.ng','datastationapi.com','gladtidingsapihub.com','hdkdata.com','husmodataapi.com','kvdata.net','rpidatang.com'],
-        'cable'                 => ['v6.datagifting.com.ng','vtpass.com','clubkonnect.com','mobileone.ng','smartrecharge.ng','smartrechargeapi.com'],
-        'electric'              => ['v6.datagifting.com.ng','vtpass.com','clubkonnect.com','smartrecharge.ng','smartrechargeapi.com'],
+        'cable'                 => ['v6.datagifting.com.ng','vtpass.com','clubkonnect.com','mobileone.ng','smartrecharge.ng'],
+        'electric'              => ['v6.datagifting.com.ng','vtpass.com','clubkonnect.com','smartrecharge.ng'],
         'exam'                  => ['v6.datagifting.com.ng','clubkonnect.com','abumpay.com','naijaresultpins.com','vtpass.com'],
         'rechargecard'          => ['alrahuzdata.com','clubkonnect.com'],
         'betting'               => ['v6.datagifting.com.ng','clubkonnect.com'],
