@@ -238,7 +238,7 @@ if (!function_exists('bc_adm_item_icon')) {
             'CryptoHub.php' => 'currency-bitcoin', 'CryptoInvoices.php' => 'file-earmark-text', 'FloatServiceIcons.php' => 'grid-1x2',
             'KYCManagement.php' => 'person-check', 'BusinessKYB.php' => 'building-check', 'SupportChat.php' => 'chat-dots', 'AccountDeletionRequests.php' => 'person-x',
             'ChatSettings.php' => 'chat-square-text', 'BruteForceSecurity.php' => 'shield-exclamation', 'ServiceControl.php' => 'toggles', 'FestiveCelebrations.php' => 'stars',
-            'MarketPlace.php' => 'shop', 'ProductSetUp.php' => 'box-seam', 'IdentityAPI.php' => 'fingerprint',
+            'ProductSetUp.php' => 'box-seam', 'IdentityAPI.php' => 'fingerprint',
             'Airtime.php' => 'phone', 'GlobalAirtime.php' => 'globe2', 'SharedData.php' => 'diagram-3', 'SmeData.php' => 'database', 'CorporateData.php' => 'building',
             'DirectData.php' => 'hdd-network', 'Cable.php' => 'tv', 'Electric.php' => 'plug', 'Exam.php' => 'pencil-square',
             'Betting.php' => 'trophy', 'BulkSMS.php' => 'chat-square-text', 'DataBundleCard.php' => 'printer',
@@ -441,9 +441,8 @@ if (!function_exists('bc_adm_menu')) {
             )),
             array('label' => 'Service Operations', 'items' => array(
                 array('label' => 'API Manager', 'icon' => 'menu-button-wide',
-                      'match' => array('MarketPlace.php','ProductSetUp.php','IdentityAPI.php','Airtime.php','GlobalAirtime.php','SharedData.php','SmeData.php','CorporateData.php','DirectData.php','Cable.php','Electric.php','Exam.php','Betting.php','BulkSMS.php','DataBundleCard.php','NINCard.php','BVNVerification.php','GiftCard.php','VirtualCard.php','ESIM.php'),
+                      'match' => array('ProductSetUp.php','IdentityAPI.php','Airtime.php','GlobalAirtime.php','SharedData.php','SmeData.php','CorporateData.php','DirectData.php','Cable.php','Electric.php','Exam.php','Betting.php','BulkSMS.php','DataBundleCard.php','NINCard.php','BVNVerification.php','GiftCard.php','VirtualCard.php','ESIM.php'),
                       'children' => array(
-                    array('label' => 'MarketPlace',              'href' => 'MarketPlace.php',      'match' => array('MarketPlace.php')),
                     array('label' => 'Product SetUp',            'href' => 'ProductSetUp.php',     'match' => array('ProductSetUp.php')),
                     array('label' => 'Identity Services Manager','href' => 'IdentityAPI.php',      'match' => array('IdentityAPI.php')),
                     array('label' => 'Airtime',                  'href' => 'Airtime.php',          'match' => array('Airtime.php')),
@@ -2621,7 +2620,7 @@ if (!function_exists('bc_adm_assets')) {
         $area_prefix = $area === 'spadmin' ? 'super' : 'vendor';
 
         $charts = array('Dashboard.php', 'SalesAnalysis.php', 'SalesCalculator.php', 'SubscriptionReports.php');
-        $tables = array('Transactions.php', 'UserManagement.php', 'PaymentOrders.php', 'GiftCard.php', 'Users.php', 'BatchTransactions.php', 'Withdrawals.php', 'FundTransferRequests.php', 'MarketPlace.php', 'APIRequests.php', 'KnowledgeBase.php', 'BlogPosts.php', 'TransactionLimits.php');
+        $tables = array('Transactions.php', 'UserManagement.php', 'PaymentOrders.php', 'GiftCard.php', 'Users.php', 'BatchTransactions.php', 'Withdrawals.php', 'FundTransferRequests.php', 'APIRequests.php', 'KnowledgeBase.php', 'BlogPosts.php', 'TransactionLimits.php');
 
         echo '<script src="' . $vendor . 'jquery/jquery-3.3.1.min.js" defer data-pk-shell-script="1"></script>' . "\n";
         if (in_array($page, $charts, true)) {

@@ -56,7 +56,13 @@ function bc_remote_vendor_is_candidate($url) {
     if ($own_host !== '' && $host === $own_host) {
         return false;
     }
-    $third_party = array('vtpass.com', 'clubkonnect.com', 'nellobytesystems.com', 'naijaresultpins.com', 'smeplug.ng');
+    $third_party = array(
+        'vtpass.com', 'clubkonnect.com', 'nellobytesystems.com', 'naijaresultpins.com', 'smeplug.ng',
+        'rpidatang.com', 'hdkdata.com', 'abumpay.com', 'benzoni.ng', 'grecians.ng', 'kvdata.net',
+        'mobileone.ng', 'smartrecharge.ng', 'smartrechargeapi.com', 'husmodataapi.com',
+        'datastationapi.com', 'gladtidingsapihub.com', 'paygold.ng', 'alrahuzdata.com',
+        'kudisms.net', 'termii.com', 'philmoresms.com'
+    );
     foreach ($third_party as $provider) {
         if (stripos($host, $provider) !== false) {
             return false;

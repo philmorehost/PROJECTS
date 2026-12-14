@@ -10,6 +10,8 @@
  *     vendor-enforced PIN), optional `route_snapshot` match, `request_key` idempotency lock, server-side
  *     catalog & quote verification, atomic wallet debit via chargeUser(), and auto-refund on failure.
  */
+require_once __DIR__ . '/../../func/bc-vtu-runtime.php';
+bc_vtu_guard_hop();
 require_once __DIR__ . '/../../func/bc-secure-session.php';
 bc_secure_session_start();
 
@@ -261,8 +263,9 @@ if (in_array($action, ['purchase', 'submit'], true)) {
         exit;
     }
 
-    // Enforce Transaction PIN for mobile app sessions or when vendor mandates PIN
-    $pin_enforced = $is_app || ((int)($vendor['force_security_pin'] ?? 0) === 1) || !empty($GLOBALS['pin_required_for_api_purchase']);
+    // Enforce Transaction PIN for mobile app sessions or explicit user-scoped API callers.
+    // External Business Developer API / reseller callers (api_status=1) are exempt like airtime/data/exam.
+    $pin_enforced = $is_app || !empty($GLOBALS['pin_required_for_api_purchase']);
     if ($pin_enforced) {
         $pin_err = '';
         $pin_vendor = $vendor;
@@ -411,6 +414,7 @@ if (in_array($action, ['purchase', 'submit'], true)) {
         'phone' => $phone,
         'country' => $country,
         'operator_id' => $selected_pkg['operator_id'],
+        'operator_key' => $selected_pkg['operator_key'] ?? $operator_key,
         'product_type_id' => $selected_pkg['product_type_id'] ?? '1',
         'variation_code' => $selected_pkg['variation_code'],
         'send_amount' => $send_amount,

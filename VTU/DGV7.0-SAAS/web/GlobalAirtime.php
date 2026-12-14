@@ -131,6 +131,7 @@ if (isset($_POST['buy-global-airtime'])) {
         'phone' => $raw_phone,
         'country' => $country,
         'operator_id' => $selected_pkg['operator_id'],
+        'operator_key' => $selected_pkg['operator_key'] ?? $operator_key,
         'product_type_id' => $selected_pkg['product_type_id'] ?? '1',
         'variation_code' => $selected_pkg['variation_code'],
         'send_amount' => $send_amount,

@@ -61,7 +61,7 @@ $h = $web_http_host . '/bc-admin/';
       <?php adm_card('bar-chart-line','#198754','Sales Calculator','Estimate expected profit based on plan costs and selling price.',$h.'SalesCalculator.php'); ?>
     </div>
     <div class="col-md-4 ps-md-2">
-      <?php adm_card('globe','#dc3545','Marketplace','Browse and purchase data/service APIs from the marketplace.',$h.'MarketPlace.php'); ?>
+      <?php adm_card('box-seam','#0d6efd','Product SetUp','Configure and pre-install supported networks and products.',$h.'ProductSetUp.php'); ?>
     </div>
   </div>
 </div>
@@ -152,7 +152,7 @@ $h = $web_http_host . '/bc-admin/';
 <!-- ── API Manager ────────────────────────────────────────────────── -->
 <div class="sm-section">
   <h4><i class="bi bi-menu-button-wide me-2"></i>API Manager — VTU Services</h4>
-  <p class="text-muted small mb-3">Configure the API providers that power each service. Buy API access from the Marketplace, then set it up here.</p>
+  <p class="text-muted small mb-3">Configure the API providers that power each service. All supported APIs are directly listed on each service setup page.</p>
   <div class="row g-0">
     <div class="col-md-4 pe-md-2">
       <?php adm_card('box-seam','#0d6efd','Product SetUp','Configure products (networks, providers) and their parameters.',$h.'ProductSetUp.php','Setup Required','sm-tag-info'); ?>

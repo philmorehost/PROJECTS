@@ -144,7 +144,7 @@ bc_adm_head("Global Airtime API Manager | " . ($get_all_super_admin_site_details
             <div class="card shadow-sm border-0 h-100">
                 <div class="card-header py-3 d-flex align-items-center justify-content-between">
                     <span><i class="bi bi-signpost-split me-2 text-primary"></i>Global Routing &amp; NGN/USD Exchange Rate</span>
-                    <span class="badge bg-primary bg-opacity-10 text-primary">7 Providers Supported</span>
+                    <span class="badge bg-primary bg-opacity-10 text-primary">8 Providers Supported</span>
                 </div>
                 <div class="card-body p-4">
                     <form method="post" class="row g-3 align-items-end">

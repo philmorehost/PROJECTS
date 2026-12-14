@@ -145,6 +145,24 @@ if (!function_exists('bc_intl_airtime_providers')) {
                 ],
                 'docs_hint' => 'Global digital goods & airtime REST API with 3%–5% partner margins.',
             ],
+            'dgv7' => [
+                'slug' => 'dgv7',
+                'name' => 'DGV7 Vendor / Reseller API',
+                'short_name' => 'DGV7 Vendor',
+                'coverage' => '170+ Countries (via Parent DGV7 Vendor)',
+                'settlement' => 'NGN',
+                'supports_sandbox' => false,
+                'has_product_types' => false,
+                'default_provider_discount' => 0.0,
+                'default_personal_discount' => -2.0,
+                'default_business_discount' => -1.0,
+                'default_min_margin' => 0.0,
+                'fields' => [
+                    'base_url' => ['label' => 'Parent Vendor Domain / URL', 'placeholder' => 'https://parentvendor.com', 'secret' => false],
+                    'api_key' => ['label' => 'Business Developer API Key', 'placeholder' => 'Approved Business api_key from parent vendor', 'secret' => true],
+                ],
+                'docs_hint' => 'Connect to another vendor on this platform or any external DGV7 server via /web/api/global-airtime.php. Parent wholesale cost becomes your NGN base; use negative discount % (e.g. -2) to add your markup.',
+            ],
         ];
     }
 }
@@ -316,10 +334,48 @@ if (!function_exists('bc_intl_airtime_provider_is_configured')) {
         $p = $cfg['provider'] ?? '';
         $has_key = trim((string)($cfg['api_key'] ?? '')) !== '';
         $has_secret = trim((string)($cfg['api_secret'] ?? '')) !== '';
+        $has_base = trim((string)($cfg['base_url'] ?? '')) !== '';
+        if ($p === 'dgv7') {
+            return $has_key && $has_base;
+        }
         if (in_array($p, ['reloadly', 'dtone', 'sochitel', 'phaze'], true)) {
             return $has_key && $has_secret;
         }
         return $has_key;
+    }
+}
+
+if (!function_exists('bc_intl_airtime_dgv7_call')) {
+    function bc_intl_airtime_dgv7_call(array $cfg, array $payload): array
+    {
+        require_once __DIR__ . '/bc-vtu-runtime.php';
+        $base = trim((string)($cfg['base_url'] ?? ''));
+        $url = function_exists('bc_vtu_local_url') ? bc_vtu_local_url($base, 'global-airtime') : '';
+        if ($url === '') {
+            return ['ok' => false, 'http' => 0, 'json' => null, 'error' => 'Invalid parent DGV7 vendor domain'];
+        }
+        $payload['api_key'] = (string)($cfg['api_key'] ?? '');
+        $ch = curl_init($url);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
+        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            'Content-Type: application/json',
+            'Accept: application/json',
+            'X-BC-VTU-Hop: ' . (function_exists('bc_vtu_forward_hop') ? bc_vtu_forward_hop() : 1),
+        ]);
+        $raw = function_exists('bc_vtu_curl_exec') ? bc_vtu_curl_exec($ch, true) : curl_exec($ch);
+        $err = curl_error($ch);
+        $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        $json = is_string($raw) ? json_decode($raw, true) : null;
+        $ok = ($err === '' && $code >= 200 && $code < 300 && is_array($json) && (($json['status'] ?? '') === 'success'));
+        return [
+            'ok' => $ok,
+            'http' => $code,
+            'json' => is_array($json) ? $json : null,
+            'error' => is_array($json) && !empty($json['message']) ? (string)$json['message'] : ($err !== '' ? $err : "HTTP {$code}"),
+        ];
     }
 }
 
@@ -669,7 +725,7 @@ if (!function_exists('bc_intl_airtime_fetch_countries')) {
             return ['ok' => false, 'configured' => false, 'provider' => $provider, 'countries' => [], 'error' => 'API credentials not configured for ' . strtoupper($provider) . '.'];
         }
 
-        $cache_key = "countries_{$vendor_id}_{$provider}_{$cfg['mode']}_" . substr(md5((string)$cfg['api_key']), 0, 8);
+        $cache_key = "countries_{$vendor_id}_{$provider}_{$cfg['mode']}_" . substr(md5((string)$cfg['api_key'] . '|' . ($cfg['base_url'] ?? '')), 0, 8);
         $cached = bc_intl_airtime_cache_get($cache_key, 900);
         if (is_array($cached) && !empty($cached['countries'])) {
             return $cached;
@@ -846,6 +902,14 @@ if (!function_exists('bc_intl_airtime_fetch_countries')) {
             } else {
                 $err = $res['json']['message'] ?? $res['error'] ?: 'Failed to load Phaze countries';
             }
+        } elseif ($provider === 'dgv7') {
+            $res = bc_intl_airtime_dgv7_call($cfg, ['action' => 'countries']);
+            $items = $res['json']['countries'] ?? [];
+            if ($res['ok'] && is_array($items) && count($items) > 0) {
+                $countries = $items;
+            } else {
+                $err = $res['error'] ?: 'Failed to load countries from parent DGV7 vendor';
+            }
         }
 
         if (count($countries) > 0) {
@@ -871,7 +935,7 @@ if (!function_exists('bc_intl_airtime_fetch_operators')) {
             return ['ok' => false, 'provider' => $provider, 'operators' => [], 'error' => 'Missing country or provider credentials.'];
         }
 
-        $cache_key = "ops_{$vendor_id}_{$provider}_{$cfg['mode']}_{$country_code}_" . substr(md5((string)$cfg['api_key']), 0, 8);
+        $cache_key = "ops_{$vendor_id}_{$provider}_{$cfg['mode']}_{$country_code}_" . substr(md5((string)$cfg['api_key'] . '|' . ($cfg['base_url'] ?? '')), 0, 8);
         $cached = bc_intl_airtime_cache_get($cache_key, 600);
         if (is_array($cached) && !empty($cached['operators'])) {
             return $cached;
@@ -1062,6 +1126,14 @@ if (!function_exists('bc_intl_airtime_fetch_operators')) {
                 }
             } else {
                 $err = $res['error'] ?: 'Failed to load Phaze operators';
+            }
+        } elseif ($provider === 'dgv7') {
+            $res = bc_intl_airtime_dgv7_call($cfg, ['action' => 'operators', 'country' => $country_code]);
+            $items = $res['json']['operators'] ?? [];
+            if ($res['ok'] && is_array($items)) {
+                $operators = $items;
+            } else {
+                $err = $res['error'] ?: 'Failed to load operators from parent DGV7 vendor';
             }
         }
 
@@ -1391,6 +1463,52 @@ if (!function_exists('bc_intl_airtime_fetch_products')) {
             } else {
                 $err = $res['error'] ?: 'Failed to load Phaze products';
             }
+        } elseif ($provider === 'dgv7') {
+            $res = bc_intl_airtime_dgv7_call($cfg, [
+                'action' => 'products',
+                'country' => $country_code,
+                'operator' => $operator_key,
+            ]);
+            $items = $res['json']['packages'] ?? [];
+            if ($res['ok'] && is_array($items)) {
+                foreach ($items as $p) {
+                    if (!is_array($p)) continue;
+                    $vcode = (string)($p['variation_code'] ?? $p['id'] ?? '');
+                    if ($vcode === '') continue;
+                    // Parent vendor's user_ngn is this child vendor's wholesale NGN cost.
+                    $parent_user_ngn = (float)($p['quote']['user_ngn'] ?? $p['face_ngn'] ?? 0);
+                    $parent_face_ngn = (float)($p['face_ngn'] ?? $parent_user_ngn);
+                    $parent_disc_pct = (float)($p['quote']['user_discount_pct'] ?? 0);
+                    $type = ($p['type'] ?? 'fixed') === 'range' ? 'range' : 'fixed';
+                    $unit_rate = (float)($p['unit_ngn_rate'] ?? 1.0);
+                    if ($type === 'range' && $parent_face_ngn > 0 && $parent_user_ngn > 0) {
+                        $unit_rate = round($unit_rate * ($parent_user_ngn / $parent_face_ngn), 4);
+                    }
+                    $face_ngn = $parent_user_ngn > 0 ? $parent_user_ngn : $parent_face_ngn;
+                    $packages[] = [
+                        'id' => (string)($p['id'] ?? $vcode),
+                        'variation_code' => $vcode,
+                        'operator_id' => (string)($p['operator_id'] ?? $operator_id),
+                        'operator_key' => $operator_key,
+                        'product_type_id' => (string)($p['product_type_id'] ?? $product_type_id),
+                        'name' => (string)($p['name'] ?? $vcode),
+                        'type' => $type,
+                        'send_currency' => (string)($p['send_currency'] ?? 'USD'),
+                        'local_currency' => (string)($p['local_currency'] ?? ''),
+                        'local_fx_rate' => (float)($p['local_fx_rate'] ?? 0),
+                        'min_send' => (float)($p['min_send'] ?? 1),
+                        'max_send' => (float)($p['max_send'] ?? 500),
+                        'unit_ngn_rate' => $unit_rate,
+                        'suggested_amounts' => $p['suggested_amounts'] ?? [],
+                        'face_send' => (float)($p['face_send'] ?? 0),
+                        'face_ngn' => $face_ngn,
+                        'live_commission_pct' => null,
+                        'quote' => bc_intl_airtime_calculate_quote($cfg, $face_ngn, null, $account_level),
+                    ];
+                }
+            } else {
+                $err = $res['error'] ?: 'Failed to load packages from parent DGV7 vendor';
+            }
         }
 
         return [
@@ -1610,6 +1728,34 @@ if (!function_exists('bc_intl_airtime_purchase')) {
                 return ['status' => 'pending', 'reference' => $tx_id, 'description' => 'Phaze top-up processing (' . $tx_id . ')'];
             }
             return ['status' => 'failed', 'reference' => $tx_id, 'description' => (string)($j['message'] ?? $res['error'] ?: 'Phaze top-up failed')];
+        }
+
+        if ($provider === 'dgv7') {
+            $op_key = trim((string)($order['operator_key'] ?? ''));
+            if ($op_key === '') {
+                $op_key = ($product_type_id !== '' && $product_type_id !== 'airtime' && is_numeric($product_type_id) && strpos($operator_id, ':') === false)
+                    ? ($operator_id . ':' . $product_type_id)
+                    : $operator_id;
+            }
+            $res = bc_intl_airtime_dgv7_call($cfg, [
+                'action' => 'purchase',
+                'country' => $country,
+                'operator' => $op_key,
+                'variation_code' => $variation_code,
+                'send_amount' => $send_amount,
+                'phone' => $phone,
+                'request_key' => preg_replace('/[^a-zA-Z0-9_\-]/', '', $client_ref),
+            ]);
+            $j = $res['json'] ?? [];
+            $api_st = strtolower((string)($j['api_status'] ?? ''));
+            $tx_id = (string)($j['reference'] ?? $j['ref'] ?? $client_ref);
+            if ($res['ok'] && ($api_st === 'successful' || $api_st === '')) {
+                return ['status' => 'successful', 'reference' => $tx_id, 'description' => (string)($j['message'] ?? 'Global airtime delivered (' . $tx_id . ')')];
+            }
+            if ($res['ok'] && $api_st === 'pending') {
+                return ['status' => 'pending', 'reference' => $tx_id, 'description' => (string)($j['message'] ?? 'Global airtime pending (' . $tx_id . ')')];
+            }
+            return ['status' => 'failed', 'reference' => $tx_id, 'description' => (string)($j['message'] ?? $res['error'] ?: 'Parent DGV7 vendor top-up failed')];
         }
 
         return ['status' => 'failed', 'reference' => '', 'description' => 'Unsupported provider selected.'];

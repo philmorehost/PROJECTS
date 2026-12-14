@@ -49,9 +49,10 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 				}
 
 
-				if(is_numeric($count_new_cart_items_amount) && ($count_new_cart_items_amount > 0)){
-					if(is_numeric(vendorBalance(2))){
-						if((vendorBalance(2) > 0) && (vendorBalance(2) >= $count_new_cart_items_amount)){
+				if(($count_new_cart_items > 0) && is_numeric($count_new_cart_items_amount) && ($count_new_cart_items_amount >= 0)){
+					$is_free_checkout = ((float)$count_new_cart_items_amount == 0.0);
+					if($is_free_checkout || (is_numeric(vendorBalance(2)) && (vendorBalance(2) > 0) && (vendorBalance(2) >= $count_new_cart_items_amount))){
+						if(true){
 							$product_unique_id = trim($api_type_cart_name);
 							$reference = substr(str_shuffle("12345678901234567890"), 0, 15);
 							$type_alternative = ucwords(str_replace(" ", ", ", $product_unique_id));
@@ -59,38 +60,53 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 							$discounted_amount = $amount;
 							$description = "API Checkout Charge: ".strtoupper($type_alternative);
 							$status = 3;
-							$debit_vendor = chargeVendor("debit", $get_logged_admin_details["email"]." ".$product_unique_id, $type_alternative, $reference, $amount, $discounted_amount, $description, $_SERVER["HTTP_HOST"], $status);
+							$debit_vendor = $is_free_checkout ? "success" : chargeVendor("debit", $get_logged_admin_details["email"]." ".$product_unique_id, $type_alternative, $reference, $amount, $discounted_amount, $description, $_SERVER["HTTP_HOST"], $status);
 
 							if($debit_vendor == "success"){
-								alterVendorTransaction($reference, "status", "1");
+								if(!$is_free_checkout){
+									alterVendorTransaction($reference, "status", "1");
+								}
 								$cart_api_name_array = array_filter(explode(" ", trim($api_type_cart_name)));
-								$cart_api_name_price_array = array_filter(explode(" ", trim($api_type_cart_name_price)));
+								$cart_api_name_price_array = array_filter(explode(" ", trim($api_type_cart_name_price)), function($v){ return $v !== ''; });
 								$cart_api_name_website_array = array_filter(explode(" ", trim($api_type_cart_name_website)));
 								
 								if(count($cart_api_name_array) > 0){
 									if((count($cart_api_name_array) == count($cart_api_name_price_array)) && (count($cart_api_name_price_array) == count($cart_api_name_website_array))){
 										$installation_message = "";
+										if(!function_exists("bc_fintech_api_grant") && is_file(__DIR__ . "/../func/bc-fintech-api-access.php")){
+											include_once(__DIR__ . "/../func/bc-fintech-api-access.php");
+										}
+										$fintech_host_map = array(
+											"flutterwave.com" => "flutterwave",
+											"klasha.com" => "klasha",
+											"platnova.com" => "platnova",
+											"blockpayne.com" => "blockpayne"
+										);
 										foreach($cart_api_name_array as $index => $api_name){
 											$reference_2 = substr(str_shuffle("12345678901234567890"), 0, 15);
 											$select_api_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_base_url='".$cart_api_name_website_array[$index]."' && api_type='".strtolower($cart_api_name_array[$index])."'");
 											if(mysqli_num_rows($select_api_lists) > 0){
 												if(mysqli_num_rows($select_api_lists) == 1){
 													$api_status = "Installed";
-													$refund_amount = $cart_api_name_price_array[$index];
+													$refund_amount = (float)$cart_api_name_price_array[$index];
 													$refund_discounted_amount = $refund_amount;
 													$refund_description = "Refund for Ref:<i>'$reference'</i> Item ".ucwords(str_replace("-", " ",$cart_api_name_array[$index]))." API already Installed"."<br/>";
 													$refund_status = 1;
-													chargeVendor("credit", $get_logged_admin_details["email"]." ".$cart_api_name_array[$index], ucwords(str_replace("-", " ",$cart_api_name_array[$index])), $reference_2, $refund_amount, $refund_discounted_amount, $refund_description, $_SERVER["HTTP_HOST"], $refund_status);
+													if($refund_amount > 0){
+														chargeVendor("credit", $get_logged_admin_details["email"]." ".$cart_api_name_array[$index], ucwords(str_replace("-", " ",$cart_api_name_array[$index])), $reference_2, $refund_amount, $refund_discounted_amount, $refund_description, $_SERVER["HTTP_HOST"], $refund_status);
+													}
 													$installation_message .= "* [Failed: Refunded] ".ucwords(str_replace("-", " ",$cart_api_name_array[$index]))." (".$cart_api_name_website_array[$index].") already installed {N".$cart_api_name_price_array[$index]." Refunded}"."<br/>";
 												}else{
 													if(mysqli_num_rows($select_api_lists) > 1){
 														//Installed (Duplicated API)
 														$api_status = "Installed";
-														$refund_amount = $cart_api_name_price_array[$index];
+														$refund_amount = (float)$cart_api_name_price_array[$index];
 														$refund_discounted_amount = $refund_amount;
 														$refund_description = "Refund for Ref:<i>'$reference'</i> Item ".ucwords(str_replace("-", " ",$cart_api_name_array[$index]))." API already Installed"."<br/>";
 														$refund_status = 1;
-														chargeVendor("credit", $get_logged_admin_details["email"]." ".$cart_api_name_array[$index], ucwords(str_replace("-", " ",$cart_api_name_array[$index])), $reference_2, $refund_amount, $refund_discounted_amount, $refund_description, $_SERVER["HTTP_HOST"], $refund_status);
+														if($refund_amount > 0){
+															chargeVendor("credit", $get_logged_admin_details["email"]." ".$cart_api_name_array[$index], ucwords(str_replace("-", " ",$cart_api_name_array[$index])), $reference_2, $refund_amount, $refund_discounted_amount, $refund_description, $_SERVER["HTTP_HOST"], $refund_status);
+														}
 														
 														$installation_message .= "* "."[Failed: Duplicated API] ".ucwords(str_replace("-", " ",$cart_api_name_array[$index]))." (".$cart_api_name_website_array[$index].") already installed multiple times, Contact Admin for assistance {N".$cart_api_name_price_array[$index]." Refunded}"."<br/>";
 													}
@@ -98,6 +114,10 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 											}else{
 												//install code
 												mysqli_query($connection_server, "INSERT INTO sas_apis (vendor_id, api_base_url, api_type, api_key, status) VALUES ('".$get_logged_admin_details["id"]."', '".$cart_api_name_website_array[$index]."', '".strtolower($cart_api_name_array[$index])."', '', '1')");
+												$site_key = strtolower($cart_api_name_website_array[$index]);
+												if(isset($fintech_host_map[$site_key]) && function_exists("bc_fintech_api_grant")){
+													bc_fintech_api_grant((int)$get_logged_admin_details["id"], $fintech_host_map[$site_key], $reference);
+												}
 												$installation_message .= "* "."[Success: API Installed] ".ucwords(str_replace("-", " ",$cart_api_name_array[$index]))." (".$cart_api_name_website_array[$index].") installed Successfully {N".$cart_api_name_price_array[$index]." Paid}"."<br/>";
 											}
 										}
