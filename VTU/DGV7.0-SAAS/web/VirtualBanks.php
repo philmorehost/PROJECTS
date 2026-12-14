@@ -107,7 +107,7 @@ bc_app_head("Virtual Accounts | " . ($get_all_site_details["site_title"]));
         transition: transform .15s ease, box-shadow .15s ease;
     }
     .kl-va-card:hover { transform: translateY(-2px); box-shadow: 0 12px 26px rgba(15, 23, 42, .07); }
-    .kl-va-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .kl-va-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
     .kl-va-bank { font-weight: 800; font-size: .92rem; color: #0f172a; }
     .kl-va-gw {
         font-size: .7rem; font-weight: 700; padding: 3px 10px; border-radius: 999px;
@@ -119,7 +119,8 @@ bc_app_head("Virtual Accounts | " . ($get_all_site_details["site_title"]));
     }
     .kl-va-num {
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 1.25rem; font-weight: 800; letter-spacing: .05em; color: #0f172a;
+        font-size: clamp(1rem, 4.2vw, 1.25rem); font-weight: 800; letter-spacing: .04em; color: #0f172a;
+        min-width: 0; overflow-wrap: anywhere; word-break: break-all;
     }
     .kl-tx-card {
         background: #fff; border: 1px solid #e2e8f0; border-radius: 18px;
@@ -129,19 +130,26 @@ bc_app_head("Virtual Accounts | " . ($get_all_site_details["site_title"]));
         padding: 16px 20px; border-bottom: 1px solid #e2e8f0;
         display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
     }
+    .kl-tx-search { min-width: 0; width: 210px; max-width: 100%; }
     .kl-tx-table th {
         font-size: .73rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
-        color: #64748b; background: #f8fafc; padding: 12px 16px; border-bottom: 1px solid #e2e8f0;
+        color: #64748b; background: #f8fafc; padding: 12px 16px; border-bottom: 1px solid #e2e8f0; white-space: nowrap;
     }
     .kl-tx-table td { padding: 13px 16px; border-bottom: 1px solid #f1f5f9; font-size: .85rem; vertical-align: middle; }
     @media (max-width: 992px) { .kl-bal-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 576px) {
+        .kl-va-card { padding: 15px; }
+        .kl-tx-toolbar { padding: 14px 15px; }
+        .kl-tx-search { flex: 1 1 180px; width: 100%; }
+        .kl-tx-table th, .kl-tx-table td { padding: 10px 10px; font-size: .8rem; }
+    }
 </style>
 <?php bc_app_sidebar(); ?>
 <?php bc_app_topbar(array("title" => "VIRTUAL ACCOUNT", "crumb" => "Home / Virtual Account")); ?>
 
     <section class="section">
         <?php if(!$is_kyc_compliant && $get_logged_user_details["kyc_status"] != 1 && isKYCEnforced()): ?>
-        <div class="alert alert-warning border-0 rounded-4 shadow-sm mb-4 d-flex align-items-center justify-content-between p-4" style="background: linear-gradient(45deg, #fff3cd, #fff8e1);">
+        <div class="alert alert-warning border-0 rounded-4 shadow-sm mb-4 d-flex flex-wrap gap-3 align-items-center justify-content-between p-4" style="background: linear-gradient(45deg, #fff3cd, #fff8e1);">
             <div class="d-flex align-items-center">
                 <div class="bg-warning bg-opacity-25 text-warning rounded-circle p-3 me-3 shadow-sm">
                     <i class="bi bi-exclamation-triangle-fill fs-3"></i>
@@ -318,7 +326,7 @@ bc_app_head("Virtual Accounts | " . ($get_all_site_details["site_title"]));
                             <span class="small text-muted">Virtual account inflows &amp; manual funding notifications</span>
                         </div>
                         <div class="d-flex align-items-center gap-2 flex-wrap">
-                            <input type="search" id="klTxSearch" class="form-control form-control-sm" style="min-width:210px;" placeholder="Search reference or description...">
+                            <input type="search" id="klTxSearch" class="form-control form-control-sm kl-tx-search" placeholder="Search reference or description...">
                             <select id="klTxFilter" class="form-select form-select-sm w-auto">
                                 <option value="">All statuses</option>
                                 <option value="completed">Completed</option>

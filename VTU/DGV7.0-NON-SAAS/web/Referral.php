@@ -75,16 +75,16 @@ bc_app_topbar(array("title" => "REFER & EARN", "crumb" => "Home / Refer & Earn")
                     <button class="btn btn-primary" type="button" onclick="navigator.clipboard.writeText(document.getElementById('refLinkPage').value)">Copy link</button>
                 </div>
                 <div class="row text-center g-3 mb-4">
-                    <div class="col-4"><div class="h4 fw-bold mb-0"><?php echo (int)$stats['referred']; ?></div><span class="small text-muted">People referred</span></div>
-                    <div class="col-4"><div class="h4 fw-bold mb-0"><?php echo (int)$stats['qualified']; ?></div><span class="small text-muted">Qualified ($<?php echo $ref_qual_fmt; ?>+)</span></div>
-                    <div class="col-4"><div class="h4 fw-bold mb-0"><?php echo number_format($stats['earned_coins']); ?> coins</div><span class="small text-muted">Unlocked rewards</span></div>
+                    <div class="col-4"><div class="h4 fw-bold mb-0" style="font-size:clamp(1.05rem,4vw,1.35rem);overflow-wrap:anywhere;"><?php echo (int)$stats['referred']; ?></div><span class="small text-muted d-block">People referred</span></div>
+                    <div class="col-4"><div class="h4 fw-bold mb-0" style="font-size:clamp(1.05rem,4vw,1.35rem);overflow-wrap:anywhere;"><?php echo (int)$stats['qualified']; ?></div><span class="small text-muted d-block">Qualified ($<?php echo $ref_qual_fmt; ?>+)</span></div>
+                    <div class="col-4"><div class="h4 fw-bold mb-0" style="font-size:clamp(1.05rem,4vw,1.35rem);overflow-wrap:anywhere;"><?php echo number_format($stats['earned_coins']); ?> coins</div><span class="small text-muted d-block">Unlocked rewards</span></div>
                 </div>
                 <div class="alert alert-info small"><strong><?php echo number_format($stats['locked_coins']); ?> locked coins</strong> — not spendable or withdrawable. Each friend needs $100 of verified Crypto &amp; International Transfers. Identity verification is required. Terms apply. <?php if ($stats['legacy_locked_coins'] > 0): ?>An additional <?php echo number_format($stats['legacy_locked_coins']); ?> legacy referral coins are held until all previously rewarded friends are verified.<?php endif; ?></div>
                 <?php if ($stats['rows']): ?>
                 <h6 class="fw-bold mb-2">Referral progress</h6>
                 <?php foreach ($stats['rows'] as $r): $pct = min(100, ((float)$r['qualifying_usd'] / max(1.0, (float)$ref_cfg['qualifying_usd'])) * 100); ?>
                     <div class="mb-3">
-                        <div class="d-flex justify-content-between small"><span><strong>@<?php echo htmlspecialchars($r['referee_name'] ?? 'user'); ?></strong></span><span>$<?php echo number_format((float)$r['qualifying_usd'], 2); ?> / $<?php echo $ref_qual_fmt; ?> <?php echo (int)$r['rewarded'] === 1 ? '· <span class="text-success fw-bold">Unlocked</span>' : '· ' . htmlspecialchars(str_replace('_',' ', $r['reward_status'])); ?></span></div>
+                        <div class="d-flex justify-content-between flex-wrap gap-1 small"><span><strong>@<?php echo htmlspecialchars($r['referee_name'] ?? 'user'); ?></strong></span><span>$<?php echo number_format((float)$r['qualifying_usd'], 2); ?> / $<?php echo $ref_qual_fmt; ?> <?php echo (int)$r['rewarded'] === 1 ? '· <span class="text-success fw-bold">Unlocked</span>' : '· ' . htmlspecialchars(str_replace('_',' ', $r['reward_status'])); ?></span></div>
                         <div class="small text-muted mb-1"><?php echo number_format($r['coins']); ?> coins · $<?php echo number_format($r['remaining_usd'],2); ?> remaining · <?php echo round($pct); ?>% complete</div><div class="progress rounded-pill" role="progressbar" aria-label="Qualifying transaction progress" aria-valuenow="<?php echo round($pct); ?>" aria-valuemin="0" aria-valuemax="100" style="height:8px;"><div class="progress-bar" style="width: <?php echo $pct; ?>%"></div></div>
                     </div>
                 <?php endforeach; ?>

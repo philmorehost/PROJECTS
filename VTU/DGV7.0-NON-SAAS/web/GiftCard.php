@@ -233,7 +233,14 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
         .code-box { background: #f8fafc; border: 1px dashed #cbd5e1; padding: 1rem; border-radius: 1rem; font-family: monospace; position: relative; }
         .gc-pager .btn { border-radius: 0.9rem; font-weight: 600; min-width: 40px; }
 
-        @media (max-width: 768px) { .balance-hero { padding: 2rem 1.5rem; } }
+        .balance-hero h1 { font-size: clamp(1.85rem, 6.5vw, 3.2rem); overflow-wrap: anywhere; }
+        .code-box .fs-5 { overflow-wrap: anywhere; word-break: break-all; }
+        @media (max-width: 768px) {
+            .balance-hero { padding: 1.75rem 1.25rem; border-radius: 1.5rem; }
+            .nav-pills-modern { display: flex; flex-wrap: wrap; justify-content: center; width: 100%; }
+            .nav-pills-modern .nav-link { flex: 1 1 auto; padding: 0.5rem 0.9rem; font-size: 0.85rem; }
+            .asset-card .btn-modern { padding: 0.65rem 0.75rem; font-size: 0.85rem; }
+        }
     </style>
 <?php if (!$gc_exec_enabled): ?>
 <div class="alert alert-warning m-3" role="status">Gift-card purchases and P2P settlement are temporarily paused for safety. Existing cards and history remain available. Do not retry or manually refund existing trades.</div>
@@ -251,8 +258,8 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
                     </div>
                     <h1 class="display-3 fw-bold mb-2">₦<?php echo number_format($get_logged_user_details['balance'], 2); ?></h1>
                     <p class="text-white opacity-50 small mb-4"><i class="bi bi-shield-check me-1"></i> Assets protected by multi-layer encryption</p>
-                    <div class="d-flex gap-3">
-                        <button class="btn btn-primary btn-modern px-5 shadow-lg border-0" style="background: var(--primary) !important;" onclick="document.getElementById('buy-tab-btn').click()">Purchase Cards</button>
+                    <div class="d-flex flex-wrap gap-2 gap-sm-3">
+                        <button class="btn btn-primary btn-modern px-4 px-md-5 shadow-lg border-0" style="background: var(--primary) !important;" onclick="document.getElementById('buy-tab-btn').click()">Purchase Cards</button>
                         <button class="btn btn-outline-light btn-modern px-4 border-opacity-25" onclick="document.getElementById('my-cards-tab-btn').click()">View Assets</button>
                     </div>
                 </div>

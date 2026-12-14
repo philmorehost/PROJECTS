@@ -121,6 +121,12 @@ bc_app_head("Virtual Card Dashboard | " . ($get_all_site_details["site_title"]))
 		width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center;
 		background: color-mix(in srgb, var(--brand) 12%, #fff); color: var(--brand); font-size: 1.1rem;
 	}
+	@media (max-width: 575.98px) {
+		.vc-glass-card { aspect-ratio: auto; min-height: 192px; padding: 1.1rem 1.15rem; }
+		.vc-chip { width: 38px; height: 28px; margin-bottom: .8rem; }
+		.vc-number { font-size: clamp(.95rem, 4.4vw, 1.22rem); letter-spacing: .08em; margin-bottom: .85rem; }
+		.vc-info-val { font-size: .84rem; }
+	}
 </style>
 <?php bc_app_sidebar(); ?>
 <?php bc_app_topbar("Virtual Cards", "Home / Virtual Cards"); ?>
@@ -232,8 +238,8 @@ bc_app_head("Virtual Card Dashboard | " . ($get_all_site_details["site_title"]))
                                     <?php echo htmlspecialchars((string)$c['masked_pan']); ?>
                                 </div>
 
-                                <div class="d-flex justify-content-between align-items-end">
-                                    <div class="d-flex gap-4">
+                                <div class="d-flex justify-content-between align-items-end gap-2">
+                                    <div class="d-flex flex-wrap gap-3">
                                         <div>
                                             <div class="vc-info-label">CARD HOLDER</div>
                                             <div class="vc-info-val text-uppercase"><?php echo htmlspecialchars((string)$c['card_name']); ?></div>

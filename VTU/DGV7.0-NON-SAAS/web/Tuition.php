@@ -179,13 +179,13 @@ bc_app_topbar(array("title" => "PAY TUITION WORLDWIDE", "crumb" => "Global & Fin
         width: 32px; height: 32px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center;
         font-size: 12px; font-weight: 800;
     }
-    .ft-wallet-bal { font-size: 1.38rem; font-weight: 800; color: var(--ink); letter-spacing: -.02em; }
+    .ft-wallet-bal { font-size: clamp(1.12rem, 3.6vw, 1.38rem); font-weight: 800; color: var(--ink); letter-spacing: -.02em; overflow-wrap: anywhere; }
     .ft-wallet-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
     .ft-stat {
         background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 18px; height: 100%;
         box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
     }
-    .ft-stat-val { font-size: 1.4rem; font-weight: 800; color: var(--ink); line-height: 1.15; }
+    .ft-stat-val { font-size: clamp(1.1rem, 3.4vw, 1.4rem); font-weight: 800; color: var(--ink); line-height: 1.15; overflow-wrap: anywhere; }
     .ft-stat-lbl { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
     .ft-amt-chip {
         border: 1px solid var(--line); background: #fff; color: var(--ink);
@@ -213,10 +213,16 @@ bc_app_topbar(array("title" => "PAY TUITION WORLDWIDE", "crumb" => "Global & Fin
     .ft-status-pill.ok { background: rgba(var(--ok-rgb), .12); color: var(--ok); }
     .ft-status-pill.warn { background: rgba(var(--warn-rgb), .14); color: #92400e; }
     .ft-status-pill.muted { background: rgba(var(--muted-rgb), .14); color: var(--muted); }
-    .ft-table th { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border-bottom: 1px solid var(--line); padding: 10px 12px; }
+    .ft-table th { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border-bottom: 1px solid var(--line); padding: 10px 12px; white-space: nowrap; }
     .ft-table td { padding: 12px; border-bottom: 1px solid var(--line); font-size: 13.5px; vertical-align: middle; }
     @media (max-width: 1100px) { .ft-wallet-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (max-width: 576px) { .ft-wallet-grid { grid-template-columns: 1fr; } }
+    @media (max-width: 576px) {
+        .ft-wallet-grid { grid-template-columns: 1fr; }
+        .ft-hero { padding: 20px 18px; border-radius: 16px; }
+        .ft-hero .btn { width: 100%; }
+        .ft-stat { padding: 14px; }
+        #tuition-request-form button[type="submit"] { width: 100%; }
+    }
 </style>
 
 <section class="section dashboard">
@@ -423,11 +429,11 @@ bc_app_topbar(array("title" => "PAY TUITION WORLDWIDE", "crumb" => "Global & Fin
 
                     <div class="p-3 rounded-4 bg-light border">
                         <div class="small fw-bold mb-2">Live Request Preview</div>
-                        <div class="d-flex justify-content-between small py-1"><span class="text-muted">Institution</span><strong id="sumUni" class="text-end">—</strong></div>
-                        <div class="d-flex justify-content-between small py-1"><span class="text-muted">Fee Type</span><strong id="sumFee">Tuition Fee</strong></div>
-                        <div class="d-flex justify-content-between small py-1"><span class="text-muted">Student ID</span><strong id="sumSid">—</strong></div>
-                        <div class="d-flex justify-content-between small py-1"><span class="text-muted">Wallet</span><strong id="sumWallet">USD</strong></div>
-                        <div class="d-flex justify-content-between small py-1 border-top mt-1 pt-2"><span class="text-muted">Amount</span><strong id="sumTuitAmt">$0.00</strong></div>
+                        <div class="d-flex justify-content-between gap-3 small py-1"><span class="text-muted flex-shrink-0">Institution</span><strong id="sumUni" class="text-end" style="min-width:0;overflow-wrap:anywhere;">—</strong></div>
+                        <div class="d-flex justify-content-between gap-3 small py-1"><span class="text-muted flex-shrink-0">Fee Type</span><strong id="sumFee" class="text-end" style="min-width:0;overflow-wrap:anywhere;">Tuition Fee</strong></div>
+                        <div class="d-flex justify-content-between gap-3 small py-1"><span class="text-muted flex-shrink-0">Student ID</span><strong id="sumSid" class="text-end" style="min-width:0;overflow-wrap:anywhere;">—</strong></div>
+                        <div class="d-flex justify-content-between gap-3 small py-1"><span class="text-muted flex-shrink-0">Wallet</span><strong id="sumWallet">USD</strong></div>
+                        <div class="d-flex justify-content-between gap-3 small py-1 border-top mt-1 pt-2"><span class="text-muted flex-shrink-0">Amount</span><strong id="sumTuitAmt">$0.00</strong></div>
                     </div>
                 </div>
             </div>
