@@ -183,8 +183,9 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
             $check_fetcher_query = mysqli_query($connection_server, "SELECT id, api_base_url FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' AND api_type='$current_api_type'");
             while($api_row = mysqli_fetch_assoc($check_fetcher_query)){
                 $url = $api_row['api_base_url'];
-                $is_local = (mysqli_num_rows(mysqli_query($connection_server, "SELECT id FROM sas_vendors WHERE website_url='$url'")) > 0);
-                $is_external = (stripos($url, 'vtpass.com') !== false || stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false);
+                $url_esc = mysqli_real_escape_string($connection_server, $url);
+                $is_local = (mysqli_num_rows(mysqli_query($connection_server, "SELECT id FROM sas_vendors WHERE website_url='$url_esc'")) > 0);
+                $is_external = (stripos($url, 'vtpass.com') !== false || stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false || stripos($url, 'smeplug.ng') !== false);
                 // Another DGV7 install (possibly on another server) is a fetchable provider too. It has
                 // no $sas_vendors row in THIS database, so $is_local stayed false and the whole
                 // Variation Fetcher card was never rendered for it.
@@ -192,10 +193,11 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
 
                 if($is_external || $is_local || $is_dgv7){
                     $is_fetcher_allowed = true;
-                    if(stripos($url, 'vtpass.com') !== false) $installed_gateways['vtpass'] = 'VTPASS';
-                    elseif(stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false) $installed_gateways['clubkonnect'] = 'CLUBKONNECT';
-                    elseif($is_local) $installed_gateways[$url] = strtoupper($url);
-                    elseif($is_dgv7) $installed_gateways[$url] = strtoupper($url) . ' (DGV7)';
+                    if(stripos($url, 'vtpass.com') !== false) $installed_gateways['vtpass'] = ['label' => 'VTPASS', 'api_id' => (int)$api_row['id']];
+                    elseif(stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false) $installed_gateways['clubkonnect'] = ['label' => 'CLUBKONNECT', 'api_id' => (int)$api_row['id']];
+                    elseif(stripos($url, 'smeplug.ng') !== false) $installed_gateways[$url] = ['label' => 'SMEPLUG.NG', 'api_id' => (int)$api_row['id']];
+                    elseif($is_local) $installed_gateways[$url] = ['label' => strtoupper($url), 'api_id' => (int)$api_row['id']];
+                    elseif($is_dgv7) $installed_gateways[$url] = ['label' => strtoupper($url) . ' (DGV7)', 'api_id' => (int)$api_row['id']];
                 }
             }
         ?>
@@ -235,8 +237,8 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
                         <div class="col-md-3">
                             <label class="form-label small fw-bold">Select Gateway</label>
                             <select id="fetch-gateway" class="form-select">
-                                <?php foreach($installed_gateways as $val => $name): ?>
-                                    <option value="<?php echo $val; ?>"><?php echo $name; ?></option>
+                                <?php foreach($installed_gateways as $val => $gw_info): ?>
+                                    <option value="<?php echo htmlspecialchars($val); ?>" data-api-id="<?php echo (int)$gw_info['api_id']; ?>"><?php echo htmlspecialchars($gw_info['label']); ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -526,14 +528,15 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
             </div>
         </div>
       </div>
-
-      </div>
     </section>
     
     
     <?php if($is_fetcher_allowed): ?>
     <script>
     let fetchedPlans = [];
+    function escHtml(str) {
+        return String(str ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
 
     async function fetchVariations() {
         const network = document.getElementById('fetch-network').value;
@@ -544,14 +547,20 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
 
         const resultsDiv = document.getElementById('fetch-results');
         const tbody = document.getElementById('fetch-tbody');
+        const oldNote = document.getElementById('fetch-note-banner');
+        if (oldNote) oldNote.remove();
         tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4"><div class="spinner-border text-primary"></div><br>Fetching latest plans...</td></tr>';
         resultsDiv.style.display = 'block';
 
         try {
-            const response = await fetch(`ajax-fetch-plans.php?gateway=${gateway}&network=${network}&type=dd`);
+            const response = await fetch(`ajax-fetch-plans.php?gateway=${encodeURIComponent(gateway)}&network=${encodeURIComponent(network)}&type=dd`);
             const data = await response.json();
 
             if(!data.success) throw new Error(data.message || 'Fetch failed');
+
+            if (data.note) {
+                resultsDiv.insertAdjacentHTML('afterbegin', `<div id="fetch-note-banner" class="alert alert-info py-2 small mb-3"><i class="bi bi-info-circle me-1"></i>${escHtml(data.note)}</div>`);
+            }
 
             fetchedPlans = data.plans;
             tbody.innerHTML = '';
@@ -568,12 +577,12 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
 
                 const row = `
                     <tr>
-                        <td class="fw-bold">${plan.name}</td>
-                        <td><code>${plan.code}</code></td>
+                        <td class="fw-bold">${escHtml(plan.name)}</td>
+                        <td><code>${escHtml(plan.code)}</code></td>
                         <td>₦${providerPrice.toLocaleString()}</td>
-                        <td class="text-primary fw-bold">₦${plan.smartPrice.toLocaleString()}</td>
-                        <td class="text-success fw-bold">₦${profit.toLocaleString()}</td>
-                        <td class="fw-bold text-dark">${plan.days} Days</td>
+                        <td class="text-primary fw-bold">₦${plan.smartPrice.toFixed(2)}</td>
+                        <td class="text-success fw-bold">₦${profit.toFixed(2)}</td>
+                        <td class="fw-bold text-dark">${escHtml(plan.days)} Days</td>
                         <td>
                             <button onclick="applySinglePlan(${index})" class="btn btn-sm btn-outline-primary">Apply</button>
                         </td>
@@ -583,7 +592,7 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
             });
 
         } catch (err) {
-            tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4"><i class="bi bi-exclamation-triangle fs-2"></i><br>${err.message}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger py-4"><i class="bi bi-exclamation-triangle fs-2"></i><br>${escHtml(err.message)}</td></tr>`;
         }
     }
 
@@ -591,12 +600,13 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
         const plan = fetchedPlans[index];
         const network = document.getElementById('fetch-network').value;
         // Logic to update the main table inputs
-        const inputId = `${network}_direct_data_${plan.code.toLowerCase().replace(/ /g, '_')}_smart_level`.replace(/-/g, '_');
+        const inputId = `${network}_direct_data_${plan.code.toLowerCase().replace(/[\s\-]/g, '_')}_smart_level`;
         const input = document.getElementById(inputId);
         if(input) {
-            input.value = plan.smartPrice;
+            input.value = plan.smartPrice.toFixed(2);
             // Also update agent and api levels
-            document.getElementById(inputId.replace('smart_level', 'api_level')).value = plan.apiPrice;
+            const apiInput = document.getElementById(inputId.replace('smart_level', 'api_level'));
+            if(apiInput) apiInput.value = plan.apiPrice.toFixed(2);
 
             // Update validity
             const dayInput = document.getElementById(inputId.replace('smart_level', 'days'));
@@ -604,8 +614,8 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
 
             // Update Name
             const row = input.closest('tr');
-            const nameText = row.querySelector('.package-name-text');
-            const nameInput = row.querySelector('.product-name-val');
+            const nameText = row ? row.querySelector('.package-name-text') : null;
+            const nameInput = row ? row.querySelector('.product-name-val') : null;
             if(nameText) nameText.innerText = plan.name;
             if(nameInput) nameInput.value = plan.name;
 
@@ -617,7 +627,10 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
 
     async function applyAllFetched() {
         const network = document.getElementById('fetch-network').value;
-        const api_id = document.querySelector('select[name="api-id"]').value;
+        const gwSelect = document.getElementById('fetch-gateway');
+        const gwApiId = gwSelect && gwSelect.selectedOptions[0] ? gwSelect.selectedOptions[0].dataset.apiId : '';
+        const apiSelect = document.querySelector('select[name="api-id"]');
+        const api_id = (apiSelect ? apiSelect.value : '') || gwApiId;
 
         if(!api_id) {
             alert("Please select an API Gateway first in the API Setting card.");
@@ -633,6 +646,7 @@ bc_adm_head("Direct Data API | " . ($get_all_super_admin_site_details["site_titl
                 body: JSON.stringify({
                     network: network,
                     api_id: api_id,
+                    type: 'dd-data',
                     plans: fetchedPlans
                 })
             });

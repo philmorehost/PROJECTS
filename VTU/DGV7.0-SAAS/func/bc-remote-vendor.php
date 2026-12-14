@@ -56,7 +56,7 @@ function bc_remote_vendor_is_candidate($url) {
     if ($own_host !== '' && $host === $own_host) {
         return false;
     }
-    $third_party = array('vtpass.com', 'clubkonnect.com', 'nellobytesystems.com', 'naijaresultpins.com');
+    $third_party = array('vtpass.com', 'clubkonnect.com', 'nellobytesystems.com', 'naijaresultpins.com', 'smeplug.ng');
     foreach ($third_party as $provider) {
         if (stripos($host, $provider) !== false) {
             return false;

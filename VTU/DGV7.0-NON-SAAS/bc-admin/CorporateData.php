@@ -181,22 +181,22 @@ bc_adm_head("Corporate Data API | " . ($get_all_super_admin_site_details["site_t
         <?php
             $is_fetcher_allowed = false;
             $current_api_type = 'cg-data';
-            // Only these gateways actually support live plan/price fetching -- every other configured
-            // API has no fetch endpoint, so it's deliberately excluded from this dropdown rather than
-            // listed and left to fail when selected.
             $installed_gateways = [];
             $check_fetcher_query = mysqli_query($connection_server, "SELECT id, api_base_url FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' AND api_type='$current_api_type'");
             while($api_row = mysqli_fetch_assoc($check_fetcher_query)){
                 $url = $api_row['api_base_url'];
-                if(stripos($url, 'vtpass.com') !== false) {
-                    $installed_gateways['vtpass'] = 'VTPASS';
+                $url_esc = mysqli_real_escape_string($connection_server, $url);
+                $is_local = (mysqli_num_rows(mysqli_query($connection_server, "SELECT id FROM sas_vendors WHERE website_url='$url_esc'")) > 0);
+                $is_external = (stripos($url, 'vtpass.com') !== false || stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false || stripos($url, 'smeplug.ng') !== false);
+                $is_dgv7 = bc_remote_vendor_is_candidate($url);
+
+                if($is_external || $is_local || $is_dgv7){
                     $is_fetcher_allowed = true;
-                } elseif(stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false) {
-                    $installed_gateways['clubkonnect'] = 'CLUBKONNECT';
-                    $is_fetcher_allowed = true;
-                } elseif(stripos($url, 'v6.datagifting.com.ng') !== false) {
-                    $installed_gateways[$url] = 'V6.DATAGIFTING.COM.NG';
-                    $is_fetcher_allowed = true;
+                    if(stripos($url, 'vtpass.com') !== false) $installed_gateways['vtpass'] = ['label' => 'VTPASS', 'api_id' => (int)$api_row['id']];
+                    elseif(stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false) $installed_gateways['clubkonnect'] = ['label' => 'CLUBKONNECT', 'api_id' => (int)$api_row['id']];
+                    elseif(stripos($url, 'smeplug.ng') !== false) $installed_gateways[$url] = ['label' => 'SMEPLUG.NG', 'api_id' => (int)$api_row['id']];
+                    elseif($is_local) $installed_gateways[$url] = ['label' => strtoupper($url), 'api_id' => (int)$api_row['id']];
+                    elseif($is_dgv7) $installed_gateways[$url] = ['label' => strtoupper($url) . ' (DGV7)', 'api_id' => (int)$api_row['id']];
                 }
             }
         ?>
@@ -236,8 +236,8 @@ bc_adm_head("Corporate Data API | " . ($get_all_super_admin_site_details["site_t
                         <div class="col-md-3">
                             <label class="form-label small fw-bold">Select Gateway</label>
                             <select id="fetch-gateway" class="form-select">
-                                <?php foreach($installed_gateways as $val => $name): ?>
-                                    <option value="<?php echo $val; ?>"><?php echo $name; ?></option>
+                                <?php foreach($installed_gateways as $val => $gw_info): ?>
+                                    <option value="<?php echo htmlspecialchars($val); ?>" data-api-id="<?php echo (int)$gw_info['api_id']; ?>"><?php echo htmlspecialchars($gw_info['label']); ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -459,9 +459,11 @@ bc_adm_head("Corporate Data API | " . ($get_all_super_admin_site_details["site_t
                                         $get_item_status_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_cg_data_status WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_name='$products'"));
                                         $product_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_name='$products' LIMIT 1"));
 
-                                        $product_smart_table = mysqli_query($connection_server, "SELECT * FROM sas_smart_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".($get_item_status_details["api_id"] ?? "")."' && product_id='".($product_table["id"] ?? "")."'");
-                                        $product_agent_table = mysqli_query($connection_server, "SELECT * FROM sas_agent_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".($get_item_status_details["api_id"] ?? "")."' && product_id='".($product_table["id"] ?? "")."'");
-                                        $product_api_table = mysqli_query($connection_server, "SELECT * FROM sas_api_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".($get_item_status_details["api_id"] ?? "")."' && product_id='".($product_table["id"] ?? "")."'");
+                                        if(empty($get_item_status_details) || empty($product_table)) continue;
+
+                                        $product_smart_table = mysqli_query($connection_server, "SELECT * FROM sas_smart_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$get_item_status_details["api_id"]."' && product_id='".$product_table["id"]."'");
+                                        $product_agent_table = mysqli_query($connection_server, "SELECT * FROM sas_agent_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$get_item_status_details["api_id"]."' && product_id='".$product_table["id"]."'");
+                                        $product_api_table = mysqli_query($connection_server, "SELECT * FROM sas_api_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$get_item_status_details["api_id"]."' && product_id='".$product_table["id"]."'");
 
                                         if(mysqli_num_rows($product_smart_table) > 0){
                                             while(($product_smart_details = mysqli_fetch_assoc($product_smart_table)) && ($product_agent_details = mysqli_fetch_assoc($product_agent_table)) && ($product_api_details = mysqli_fetch_assoc($product_api_table))){
@@ -523,13 +525,15 @@ bc_adm_head("Corporate Data API | " . ($get_all_super_admin_site_details["site_t
             </div>
         </div>
       </div>
-      </div>
     </section>
     
 
     <?php if($is_fetcher_allowed): ?>
     <script>
     let fetchedPlans = [];
+    function escHtml(str) {
+        return String(str ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
 
     async function fetchVariations() {
         const network = document.getElementById('fetch-network').value;
@@ -540,6 +544,8 @@ bc_adm_head("Corporate Data API | " . ($get_all_super_admin_site_details["site_t
 
         const resultsDiv = document.getElementById('fetch-results');
         const tbody = document.getElementById('fetch-tbody');
+        const oldNote = document.getElementById('fetch-note-banner');
+        if (oldNote) oldNote.remove();
         tbody.innerHTML = '<tr><td colspan="7" class="text-center py-4"><div class="spinner-border text-primary"></div><br>Fetching latest plans...</td></tr>';
         resultsDiv.style.display = 'block';
 
@@ -548,6 +554,10 @@ bc_adm_head("Corporate Data API | " . ($get_all_super_admin_site_details["site_t
             const data = await response.json();
 
             if(!data.success) throw new Error(data.message || 'Fetch failed');
+
+            if (data.note) {
+                resultsDiv.insertAdjacentHTML('afterbegin', `<div id="fetch-note-banner" class="alert alert-info py-2 small mb-3"><i class="bi bi-info-circle me-1"></i>${escHtml(data.note)}</div>`);
+            }
 
             fetchedPlans = data.plans;
             tbody.innerHTML = '';
@@ -564,12 +574,12 @@ bc_adm_head("Corporate Data API | " . ($get_all_super_admin_site_details["site_t
 
                 const row = `
                     <tr>
-                        <td class="fw-bold">${plan.name}</td>
-                        <td><code>${plan.code}</code></td>
+                        <td class="fw-bold">${escHtml(plan.name)}</td>
+                        <td><code>${escHtml(plan.code)}</code></td>
                         <td>₦${providerPrice.toLocaleString()}</td>
                         <td class="text-primary fw-bold">₦${plan.smartPrice.toFixed(2)}</td>
                         <td class="text-success fw-bold">₦${profit.toFixed(2)}</td>
-                        <td class="fw-bold text-dark">${plan.days} Days</td>
+                        <td class="fw-bold text-dark">${escHtml(plan.days)} Days</td>
                         <td>
                             <button onclick="applySinglePlan(${index})" class="btn btn-sm btn-outline-primary">Apply</button>
                         </td>
@@ -579,7 +589,7 @@ bc_adm_head("Corporate Data API | " . ($get_all_super_admin_site_details["site_t
             });
 
         } catch (err) {
-            tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger py-4"><i class="bi bi-exclamation-triangle fs-2"></i><br>${err.message}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="7" class="text-center text-danger py-4"><i class="bi bi-exclamation-triangle fs-2"></i><br>${escHtml(err.message)}</td></tr>`;
         }
     }
 
@@ -590,7 +600,8 @@ bc_adm_head("Corporate Data API | " . ($get_all_super_admin_site_details["site_t
         const input = document.getElementById(inputId);
         if(input) {
             input.value = plan.smartPrice.toFixed(2);
-            document.getElementById(inputId.replace('smart_level', 'api_level')).value = plan.apiPrice.toFixed(2);
+            const apiInput = document.getElementById(inputId.replace('smart_level', 'api_level'));
+            if(apiInput) apiInput.value = plan.apiPrice.toFixed(2);
 
             const dayInput = document.getElementById(inputId.replace('smart_level', 'days'));
             if(dayInput) dayInput.value = plan.days;
@@ -609,7 +620,10 @@ bc_adm_head("Corporate Data API | " . ($get_all_super_admin_site_details["site_t
 
     async function applyAllFetched() {
         const network = document.getElementById('fetch-network').value;
-        const api_id = document.querySelector('select[name="api-id"]').value;
+        const gwSelect = document.getElementById('fetch-gateway');
+        const gwApiId = gwSelect && gwSelect.selectedOptions[0] ? gwSelect.selectedOptions[0].dataset.apiId : '';
+        const apiSelect = document.querySelector('select[name="api-id"]');
+        const api_id = (apiSelect ? apiSelect.value : '') || gwApiId;
 
         if(!api_id) {
             alert("Please select an API Gateway first in the API Setting card.");

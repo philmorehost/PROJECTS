@@ -537,8 +537,6 @@ bc_adm_head("Datacard API | " . ($get_all_super_admin_site_details["site_title"]
                 </div>
             </div>
         </div>
-      </div>
-      </div>
     </section>
     
     
