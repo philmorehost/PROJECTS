@@ -178,6 +178,152 @@ try {
         }
     } elseif ($gateway_host === 'smeplug.ng') {
         throw new Error('SME Plug plan fetching supports Airtime, SME Data, CG Data, and Direct Data (including Gifting plans). Shared Data is not offered by this catalogue.');
+    } elseif (($gateway === 'vtpass' || stripos($gateway_host, 'vtpass') !== false) && $type === 'exam') {
+        $req_exam = strtolower(trim((string)$network));
+        $vtpass_supported_exams = ['jamb', 'waec'];
+        if ($req_exam !== 'all' && !in_array($req_exam, $vtpass_supported_exams, true)) {
+            throw new Error("VTPass API does not offer " . strtoupper($req_exam) . " variations (VTPass supports JAMB and WAEC). Select JAMB, WAEC, or ALL EXAM BOARDS.");
+        }
+
+        $vendor_id = (int)($get_logged_admin_details['id'] ?? 0);
+        $vtpass_api_key = '';
+        if ($vendor_id > 0) {
+            if ($req_api_id > 0) {
+                $k_q = mysqli_query($connection_server, "SELECT api_key FROM sas_apis WHERE vendor_id='$vendor_id' AND id='$req_api_id' AND api_base_url LIKE '%vtpass%' LIMIT 1");
+                if ($k_q && ($k_r = mysqli_fetch_assoc($k_q))) {
+                    $vtpass_api_key = trim((string)$k_r['api_key']);
+                }
+            }
+            if ($vtpass_api_key === '') {
+                $k_q = mysqli_query($connection_server, "SELECT api_key FROM sas_apis WHERE vendor_id='$vendor_id' AND api_base_url LIKE '%vtpass%' AND api_key <> '' ORDER BY (api_type='exam') DESC, id ASC LIMIT 1");
+                if ($k_q && ($k_r = mysqli_fetch_assoc($k_q))) {
+                    $vtpass_api_key = trim((string)$k_r['api_key']);
+                }
+            }
+        }
+
+        $targets = [];
+        if ($req_exam === 'jamb' || $req_exam === 'all') {
+            $targets[] = ['serviceID' => 'jamb', 'exam_type' => 'jamb'];
+        }
+        if ($req_exam === 'waec' || $req_exam === 'all') {
+            $targets[] = ['serviceID' => 'waec', 'exam_type' => 'waec'];
+            $targets[] = ['serviceID' => 'waec-registration', 'exam_type' => 'waec'];
+        }
+
+        $seen_exam_codes = [];
+        $vtpass_errors = [];
+        $has_direct_entry = false;
+
+        foreach ($targets as $target) {
+            $sid = $target['serviceID'];
+            $ex_type = $target['exam_type'];
+            $url = "https://vtpass.com/api/service-variations?serviceID=" . rawurlencode($sid);
+
+            $ch = curl_init();
+            curl_setopt($ch, CURLOPT_URL, $url);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+            curl_setopt($ch, CURLOPT_USERAGENT, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36");
+            $headers = ["Accept: application/json"];
+            if ($vtpass_api_key !== '') {
+                curl_setopt($ch, CURLOPT_HTTPAUTH, CURLAUTH_BASIC);
+                $headers[] = "Authorization: Basic " . base64_encode($vtpass_api_key);
+            }
+            curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+
+            $response = curl_exec($ch);
+            $http_code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curl_error = curl_error($ch);
+            curl_close($ch);
+
+            if ($response === false || $curl_error !== '') {
+                $vtpass_errors[] = strtoupper($sid) . ": " . ($curl_error ?: "connection failed");
+                continue;
+            }
+
+            $data = json_decode((string)$response, true);
+            $variation_rows = $data['content']['variations'] ?? $data['content']['varations'] ?? null;
+
+            if (!is_array($variation_rows) || empty($variation_rows)) {
+                $err_detail = $data['content']['errors'] ?? $data['response_description'] ?? "HTTP $http_code";
+                $vtpass_errors[] = strtoupper($sid) . ": " . (is_scalar($err_detail) ? (string)$err_detail : "no variations returned");
+                continue;
+            }
+
+            foreach ($variation_rows as $v) {
+                if (!is_array($v) || !isset($v['variation_code'], $v['name'], $v['variation_amount'])) {
+                    continue;
+                }
+                $v_code = trim((string)$v['variation_code']);
+                $v_name = trim((string)$v['name']);
+                $v_amt  = (float)$v['variation_amount'];
+                if ($v_code === '' || $v_name === '') continue;
+
+                $combined = strtolower($v_code . ' ' . $v_name);
+                $canonical_code = '';
+                if ($ex_type === 'jamb') {
+                    if (preg_match('/direct[\s_-]*entry|\bde\b/i', $combined)) {
+                        $canonical_code = 'direct_entry';
+                        $has_direct_entry = true;
+                    } elseif (preg_match('/without[\s_-]*mock|no[\s_-]*mock/i', $combined)) {
+                        $canonical_code = 'utme_without_mock';
+                    } elseif (preg_match('/with[\s_-]*mock|utme[\s_-]*mock/i', $combined)) {
+                        $canonical_code = 'utme_with_mock';
+                    } elseif (strpos($combined, 'utme') !== false) {
+                        $canonical_code = 'utme_without_mock';
+                    } else {
+                        $canonical_code = strtolower(trim((string)preg_replace('/[^a-z0-9]+/i', '_', $v_code), '_'));
+                    }
+                } elseif ($ex_type === 'waec') {
+                    if ($sid === 'waec-registration') {
+                        $canonical_code = 'gce_pin';
+                    } else {
+                        $canonical_code = 'result_checker';
+                    }
+                }
+
+                if ($canonical_code === '') {
+                    $canonical_code = strtolower(trim((string)preg_replace('/[^a-z0-9]+/i', '_', $v_code), '_'));
+                }
+
+                $dedupe_key = $ex_type . ':' . $canonical_code;
+                if (isset($seen_exam_codes[$dedupe_key])) {
+                    $fallback_code = strtolower(trim((string)preg_replace('/[^a-z0-9]+/i', '_', $v_code), '_'));
+                    if ($fallback_code === '' || isset($seen_exam_codes[$ex_type . ':' . $fallback_code])) {
+                        continue;
+                    }
+                    $canonical_code = $fallback_code;
+                    $dedupe_key = $ex_type . ':' . $canonical_code;
+                }
+                $seen_exam_codes[$dedupe_key] = true;
+
+                $plans[] = [
+                    'name'      => $v_name . ' (' . $v_code . ')',
+                    'code'      => $canonical_code,
+                    'price'     => $v_amt,
+                    'days'      => 0,
+                    'exam_type' => $ex_type,
+                ];
+            }
+        }
+
+        if (empty($plans)) {
+            $err_summary = !empty($vtpass_errors) ? (" (" . implode("; ", $vtpass_errors) . ")") : "";
+            throw new Error("Unable to fetch exam variations from VTPass" . $err_summary . ".");
+        }
+
+        $note_parts = ["Live prices fetched from VTPass (/api/service-variations)."];
+        if ($req_exam === 'all') {
+            $note_parts[] = "VTPass covers JAMB and WAEC only; use another provider for NECO/NABTEB/NBAIS/EXAMINIFY.";
+        }
+        if (($req_exam === 'jamb' || $req_exam === 'all') && !$has_direct_entry) {
+            $note_parts[] = "Note: VTPass did not currently return a Direct Entry (DE) variation under serviceID=jamb (only active variations are returned).";
+        }
+        $fetch_note = implode(" ", $note_parts);
     } elseif ($gateway === 'vtpass' && $type !== 'exam') {
         if ($type === 'airtime') {
             $plans[] = [
