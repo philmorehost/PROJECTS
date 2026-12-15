@@ -388,6 +388,12 @@ bc_adm_head("KYC Management | " . ($get_all_super_admin_site_details["site_title
                   &middot; <?php echo htmlspecialchars($review_user['email']); ?>
                   &middot; <?php echo htmlspecialchars($review_user['phone_number']); ?>
                 </p>
+                <?php if ((int)($review_user['kyb_status'] ?? 0) === 1): ?>
+                  <div class="alert alert-info py-2 px-3 small mt-2 mb-0 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <span><i class="bi bi-briefcase me-1"></i>This user also has a pending <strong>Business Upgrade</strong> request. Approve Personal KYC here first, then review Business KYB.</span>
+                    <a href="BusinessKYB.php" class="btn btn-sm btn-outline-primary rounded-pill px-3 py-0">Business KYB Queue &rarr;</a>
+                  </div>
+                <?php endif; ?>
               </div>
               <div class="text-end">
                 <span class="badge bg-<?php echo $kyc_status_badges[$ru_status] ?? 'secondary'; ?> px-3 py-2">

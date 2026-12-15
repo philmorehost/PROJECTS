@@ -27,6 +27,9 @@ import kotlinx.coroutines.launch
 
 /** Reference-inspired home. All amounts are real; existing purchase/receipt flows stay intact. */
 class HomeFragment : Fragment() {
+    companion object {
+        private var lastShownPromoKey: String? = null
+    }
     private val model: MainViewModel by activityViewModels()
     private lateinit var refresh: SwipeRefreshLayout
     private lateinit var root: LinearLayout
@@ -34,13 +37,16 @@ class HomeFragment : Fragment() {
     private lateinit var greeting: TextView
     private lateinit var currencyButton: TextView
     private lateinit var trend: MobileBalanceTrend
+    private lateinit var milestoneCard: LinearLayout
     private lateinit var history: LinearLayout
     private lateinit var prefs: PreferenceManager
     private var visible = true
     private var selected = "NGN"
     private var wallets = listOf<Pair<String, String>>()
     private var directory = listOf<Map<String, String>>()
-    private var balanceAvailable = false
+    private var balanceAvailable = true
+    private var hasAuthoritativeWallets = false
+    private var profileBalance: java.math.BigDecimal = java.math.BigDecimal.ZERO
     private val orange get() = com.datagifting.app.util.BrandTheme.primary(requireContext())
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun rounded(color: Int, radius: Int = 24) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
@@ -84,8 +90,8 @@ class HomeFragment : Fragment() {
             .forEach { actions.addView(it, LinearLayout.LayoutParams(0,-2,1f)) }
         hero.addView(actions); root.addView(hero)
         val shortcuts = LinearLayout(requireContext()).apply { setPadding(0,dp(18),0,dp(8)) }
-        listOf(Triple("Crypto", "₿", "crypto"), Triple("Virtual card", "▱", "cards"), Triple("Gift card", "♧", "giftcards"), Triple("VTU", "▤", "vtu")).forEach { (title, icon, slug) ->
-            val tile=action(title,icon) { if(slug=="vtu") services("VTU") else openService(slug) }.apply { tag="brand:bg=surface"; background=rounded(com.datagifting.app.util.BrandTheme.color(requireContext(), "surface"),18) }
+        listOf(Triple("Crypto", "₿", "crypto"), Triple("Cards", "▱", "cards_group"), Triple("FinPay", "⇄", "finpay"), Triple("VTU", "▤", "vtu")).forEach { (title, icon, slug) ->
+            val tile=action(title,icon) { when (slug) { "vtu" -> services("VTU"); "cards_group" -> services("Cards"); else -> openService(slug) } }.apply { tag="brand:bg=surface"; background=rounded(com.datagifting.app.util.BrandTheme.color(requireContext(), "surface"),18) }
             for (i in 0 until tile.childCount) { val child=tile.getChildAt(i); if(child is TextView) child.tag="brand:text=on_surface"; if(child is ViewGroup) for(k in 0 until child.childCount) child.getChildAt(k).tag="brand:text=primary_text" }; shortcuts.addView(tile, LinearLayout.LayoutParams(0,dp(108),1f).apply { setMargins(dp(3),0,dp(3),0) })
         }
         root.addView(shortcuts)
@@ -95,6 +101,25 @@ class HomeFragment : Fragment() {
             for (i in 0 until tile.childCount) { val child=tile.getChildAt(i); if(child is TextView) child.tag="brand:text=on_surface"; if(child is ViewGroup) for(k in 0 until child.childCount) child.getChildAt(k).tag="brand:text=primary_text" }; globalShortcuts.addView(tile, LinearLayout.LayoutParams(0,dp(108),1f).apply { setMargins(dp(3),0,dp(3),0) })
         }
         root.addView(globalShortcuts)
+        val intlBanner = text("⊕  Global Airtime · Top up 170+ countries in Naira  →", 13f, com.datagifting.app.util.BrandTheme.color(requireContext(), "on_surface")).apply {
+            tag = "brand:bg=surface"
+            background = rounded(com.datagifting.app.util.BrandTheme.color(requireContext(), "surface"), 18)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setTypeface(typeface, 1)
+            setOnClickListener { openService("intl_airtime") }
+        }
+        root.addView(intlBanner, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(3), 0, dp(3), dp(16)) })
+        milestoneCard = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#EF4444"), Color.parseColor("#B91C1C"))
+            ).apply { cornerRadius = dp(18).toFloat() }
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setOnClickListener { openService("points") }
+        }
+        root.addView(milestoneCard, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(3), 0, dp(3), dp(16)) })
         history = LinearLayout(requireContext()).apply { tag="brand:bg=surface"; orientation=LinearLayout.VERTICAL; background=rounded(Color.WHITE,28); setPadding(dp(12),dp(14),dp(12),dp(14)) }
         history.addView(text("Transaction history  →",20f,Color.BLACK).apply { setTypeface(typeface,1); setOnClickListener { findNavController().safeNavigate(R.id.nav_transactions) } })
         root.addView(history)
@@ -102,7 +127,19 @@ class HomeFragment : Fragment() {
         return refresh
     }
     override fun onViewCreated(view: View, state: Bundle?) {
-        model.profile.observe(viewLifecycleOwner) { result -> if(result is ApiResult.Success) greeting.text="Hello, ${result.data.firstname}" }
+        profileBalance = java.math.BigDecimal.valueOf(prefs.getDouble(Constants.KEY_BALANCE))
+        renderBalance()
+        model.profile.observe(viewLifecycleOwner) { result ->
+            if(result is ApiResult.Success) {
+                greeting.text="Hello, ${result.data.firstname}"
+                profileBalance = java.math.BigDecimal.valueOf(result.data.balance)
+                if (!hasAuthoritativeWallets || wallets.none { it.first == "NGN" }) {
+                    wallets = listOf("NGN" to profileBalance.toPlainString()) + wallets.filterNot { it.first == "NGN" }
+                }
+                balanceAvailable = true
+                renderBalance()
+            }
+        }
         model.transactions.observe(viewLifecycleOwner) { result ->
             if(result is ApiResult.Success) {
                 trend.values=result.data.filter { it.status==1 }.reversed().map { it.balanceAfter }; trend.invalidate()
@@ -128,21 +165,93 @@ class HomeFragment : Fragment() {
                 val body=response.body()
                 if(response.isSuccessful && body?.get("status")=="success") {
                     @Suppress("UNCHECKED_CAST") val items=body["wallets"] as? List<Map<String, Any>> ?: emptyList()
-                    wallets=items.mapNotNull { w -> val code=w["code"] as? String; val amount=w["balance"]?.toString(); if(code!=null && amount!=null) code to amount else null }
+                    val parsedWallets=items.mapNotNull { w -> val code=w["code"] as? String; val amount=w["balance"]?.toString()?.replace(",", "")?.trim(); if(code!=null && !amount.isNullOrEmpty()) code to amount else null }
+                    hasAuthoritativeWallets = parsedWallets.isNotEmpty()
+                    wallets=if(parsedWallets.isNotEmpty()) parsedWallets else listOf("NGN" to profileBalance.toPlainString())
                     @Suppress("UNCHECKED_CAST") val services=body["services"] as? List<Map<String,String>> ?: emptyList()
-                    directory=services; balanceAvailable=wallets.isNotEmpty()
+                    directory=services; balanceAvailable=true
                     if(wallets.none { it.first==selected })selected=wallets.firstOrNull()?.first ?: "NGN"
-                } else { balanceAvailable=false; directory=emptyList() }
-            } catch(_: Exception) { balanceAvailable=false }
+                    @Suppress("UNCHECKED_CAST") val promoAd = body["promo_ad"] as? Map<String, Any>
+                    if (promoAd != null && context != null && view != null) {
+                        val mode = promoAd["mode"]?.toString().orEmpty()
+                        val adId = promoAd["id"]?.toString().orEmpty()
+                        val upd = promoAd["updated_at"]?.toString().orEmpty()
+                        val sig = prefs.getApiKey().takeLast(8) + ":" + mode + ":" + if (mode == "single") "${adId}_$upd" else "active"
+                        if (lastShownPromoKey != sig) {
+                            lastShownPromoKey = sig
+                            PromoAdDialog.show(requireContext(), promoAd) { slug -> openService(slug) }
+                        }
+                    }
+                    @Suppress("UNCHECKED_CAST") val ms = body["spend_milestone"] as? Map<String, Any>
+                    if (view != null) renderSpendMilestone(ms)
+                } else {
+                    hasAuthoritativeWallets = false
+                    if(wallets.isEmpty()) wallets=listOf("NGN" to profileBalance.toPlainString())
+                    balanceAvailable=true; directory=emptyList()
+                }
+            } catch(_: Exception) {
+                hasAuthoritativeWallets = false
+                if(wallets.isEmpty()) wallets=listOf("NGN" to profileBalance.toPlainString())
+                balanceAvailable=true
+            }
             if(view!=null) { renderBalance(); refresh.isRefreshing=false }
         }
+    }
+    private fun renderSpendMilestone(ms: Map<String, Any>?) {
+        val enabled = (ms?.get("enabled") as? Boolean) == true
+        val reward = (ms?.get("reward_coins") as? Number)?.toLong() ?: 0L
+        if (!enabled || reward <= 0L || context == null) {
+            milestoneCard.visibility = View.GONE
+            return
+        }
+        val target = (ms?.get("target_amount") as? Number)?.toDouble() ?: 50000.0
+        val spent = (ms?.get("current_cycle_spend") as? Number)?.toDouble() ?: 0.0
+        val left = (ms?.get("remaining_amount") as? Number)?.toDouble() ?: 0.0
+        val pct = ((ms?.get("percent") as? Number)?.toInt() ?: 0).coerceIn(0, 100)
+        val unlocked = (ms?.get("milestones_awarded") as? Number)?.toInt() ?: 0
+        val fmt = java.text.DecimalFormat("#,##0")
+
+        milestoneCard.removeAllViews()
+        milestoneCard.visibility = View.VISIBLE
+
+        val top = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(TextView(requireContext()).apply {
+            text = "Spend ₦${fmt.format(target)}, Get ${fmt.format(reward)} Coins!"
+            textSize = 14f; setTextColor(Color.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(TextView(requireContext()).apply {
+            text = "$pct%"
+            textSize = 12f; setTextColor(Color.parseColor("#451A03")); setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            background = rounded(Color.parseColor("#FDE047"), 12)
+        })
+        milestoneCard.addView(top)
+
+        val bar = ProgressBar(requireContext(), null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; progress = pct
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#FDE047"))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(70, 255, 255, 255))
+        }
+        milestoneCard.addView(bar, LinearLayout.LayoutParams(-1, dp(8)).apply { setMargins(0, dp(8), 0, dp(6)) })
+
+        val sub = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
+        sub.addView(TextView(requireContext()).apply {
+            text = "₦${fmt.format(spent)} spent" + if (unlocked > 0) " · ${unlocked}x unlocked" else ""
+            textSize = 12f; setTextColor(Color.parseColor("#FEF2F2"))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        sub.addView(TextView(requireContext()).apply {
+            text = if (left > 0) "₦${fmt.format(left)} left →" else "Goal reached! →"
+            textSize = 12f; setTextColor(Color.parseColor("#FDE047")); setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        milestoneCard.addView(sub)
     }
     private fun renderBalance() {
         currencyButton.text="$selected ⌄"
         trend.visibility=if(visible && selected=="NGN") View.VISIBLE else View.GONE
-        balanceLabel.text=when { !visible -> "••••••"; !balanceAvailable -> "Unavailable"; else -> {
-            val amount=wallets.firstOrNull { it.first==selected }?.second?.toBigDecimalOrNull()
-            if(amount==null) "Unavailable" else "$selected ${java.text.DecimalFormat("#,##0.00").format(amount)}"
+        balanceLabel.text=when { !visible -> "••••••"; else -> {
+            val amount=wallets.firstOrNull { it.first==selected }?.second?.replace(",", "")?.trim()?.toBigDecimalOrNull()
+                ?: if(selected=="NGN") profileBalance else java.math.BigDecimal.ZERO
+            "$selected ${java.text.DecimalFormat("#,##0.00").format(amount)}"
         } }
     }
     private fun chooseWallet() {
@@ -150,7 +259,12 @@ class HomeFragment : Fragment() {
         AlertDialog.Builder(requireContext()).setTitle("Choose an existing wallet").setItems((wallets.map { it.first } + "Live currency conversion").toTypedArray()) { _,i -> if(i==wallets.size) openService("fx") else { selected=wallets[i].first; renderBalance() } }.show()
     }
     private fun services(group: String?) {
-        val items=directory.filter { group==null || it["group"]==group }
+        val items=directory.filter { group==null || it["group"]==group }.ifEmpty {
+            if (group == "Cards") listOf(
+                mapOf("id" to "cards", "group" to "Cards", "title" to "Virtual card"),
+                mapOf("id" to "giftcards", "group" to "Cards", "title" to "Gift cards")
+            ) else emptyList()
+        }
         if(items.isEmpty()) { Toast.makeText(requireContext(),"No available services. Pull to refresh.",Toast.LENGTH_LONG).show(); return }
         AlertDialog.Builder(requireContext()).setTitle(group ?: "All services").setItems(items.map { "${it["group"]} · ${it["title"]}" }.toTypedArray()) { _,i -> openService(items[i]["id"] ?: "") }.show()
     }

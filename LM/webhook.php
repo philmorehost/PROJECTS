@@ -12,8 +12,12 @@ if (file_exists($settings_file)) {
 }
 
 // Log the webhook initiation
-$log_file = 'webhook.log';
-$error_log_file = 'error.log';
+$log_dir = __DIR__ . '/storage/logs';
+if (!is_dir($log_dir)) {
+    @mkdir($log_dir, 0750, true);
+}
+$log_file = $log_dir . '/webhook.log';
+$error_log_file = $log_dir . '/error.log';
 
 function log_message($message) {
     global $log_file;

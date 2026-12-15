@@ -2,6 +2,10 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
     include("../func/bc-config.php");
+    if (function_exists('isServiceEnabled') && !isServiceEnabled('batch_transactions')) {
+        header("Location: Dashboard.php");
+        exit();
+    }
 
     if(!isset($_GET["batch"]) || empty(trim(strip_tags($_GET["batch"])))){
 

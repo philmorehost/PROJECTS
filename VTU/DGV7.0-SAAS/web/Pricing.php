@@ -5,6 +5,7 @@ if (session_status() === PHP_SESSION_NONE) {
     bc_secure_session_start();
 }
 require_once("../func/bc-config.php");
+include_once(__DIR__ . "/../func/bc-intl-airtime.php");
 
 // Resolve Vendor ID for public or logged in access
 $vendor_id = resolveVendorID();
@@ -26,6 +27,8 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
 .pk-app__wrap .badge{padding:.4rem .7rem}
 .pk-app__wrap .text-primary{color:var(--brand)!important}
 .pk-app__wrap .d-inline-flex.align-items-center.gap-1{font-weight:700}
+#pricingAccordion .accordion-collapse{display:none}
+#pricingAccordion .accordion-collapse.show{display:block}
 </style>
 
 <?php bc_app_sidebar(); ?>
@@ -44,7 +47,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
             <!-- AIRTIME SECTION -->
             <div class="accordion-item shadow-sm">
                 <h2 class="accordion-header">
-                    <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#airtimeCollapse" data-no-lock>
+                    <button class="accordion-button" type="button" data-pricing-target="#airtimeCollapse" onclick="return window.pkPricingToggle ? window.pkPricingToggle(this) : false;" aria-expanded="true" aria-controls="airtimeCollapse" data-no-lock>
                         <i class="bi bi-telephone-fill me-3 text-success"></i> Airtime Top-up Discounts
                     </button>
                 </h2>
@@ -59,9 +62,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                 </thead>
                                 <tbody>
                                     <?php
-                                    // §25 two-tier pricing: Personal keeps the viewer's legacy discount table
-                                    // (Agent/Reseller rates retained), Business uses the API table.
-                                    $pricing_personal_is_agent = (int)($get_logged_user_details["account_level"] ?? 1) === 2;
+                                    // Two-tier pricing: Personal uses sas_smart_parameter_values, Business uses sas_api_parameter_values.
                                     $has_data = false;
                                     $product_names = array("mtn", "airtel", "9mobile", "glo");
                                     foreach($product_names as $pname) {
@@ -72,15 +73,14 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                             if($prod_q && $prod = mysqli_fetch_assoc($prod_q)) {
                                                 $pid = $prod['id'];
                                                 $d1 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_1 FROM sas_smart_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"));
-                                                $d2 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_1 FROM sas_agent_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"));
                                                 $d3 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_1 FROM sas_api_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"));
 
                                                 if($d1) {
                                                     $has_data = true;
                                                     echo '<tr>
                                                         <td><span class="badge network-badge bg-dark">'.strtoupper($pname).'</span></td>
-                                                        <td class="fw-bold text-primary">'.toDecimal(($pricing_personal_is_agent ? $d2 : $d1)["val_1"], 2).'%</td>
-                                                        <td class="fw-bold text-indigo">'.toDecimal($d3["val_1"], 2).'%</td>
+                                                        <td class="fw-bold text-primary">'.toDecimal($d1["val_1"], 2).'%</td>
+                                                        <td class="fw-bold text-indigo">'.toDecimal(($d3 ?: $d1)["val_1"], 2).'%</td>
                                                     </tr>';
                                                 }
                                             }
@@ -98,7 +98,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
             <!-- DATA PLANS SECTION -->
             <div class="accordion-item shadow-sm">
                 <h2 class="accordion-header">
-                    <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#dataCollapse" data-no-lock>
+                    <button class="accordion-button collapsed" type="button" data-pricing-target="#dataCollapse" onclick="return window.pkPricingToggle ? window.pkPricingToggle(this) : false;" aria-expanded="false" aria-controls="dataCollapse" data-no-lock>
                         <i class="bi bi-wifi me-3 text-primary"></i> Mobile Data Bundle Prices
                     </button>
                 </h2>
@@ -117,7 +117,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                     $product_names = array("mtn", "airtel", "9mobile", "glo");
                                     foreach($product_names as $pname) {
                                         $api_ids = [];
-                                        $types = ['shared', 'sme', 'cg', 'dd'];
+                                        $types = ['shared', 'sme', 'cg'];
                                         foreach($types as $t) {
                                             $res = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT api_id FROM sas_{$t}_data_status WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1"));
                                             if($res) $api_ids[] = $res['api_id'];
@@ -130,9 +130,8 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                         if(!$prod_res) continue;
                                         $pid = $prod_res['id'];
 
-                                        $q = mysqli_query($connection_server, "SELECT s.api_id, s.val_1, s.val_2 as p1, s.val_4, a.val_2 as p2, i.val_2 as p3, api.api_type
+                                        $q = mysqli_query($connection_server, "SELECT s.api_id, s.val_1, s.val_2 as p1, s.val_4, i.val_2 as p3, api.api_type
                                             FROM sas_smart_parameter_values s
-                                            JOIN sas_agent_parameter_values a ON s.vendor_id=a.vendor_id AND s.product_id=a.product_id AND s.val_1=a.val_1 AND s.api_id=a.api_id
                                             JOIN sas_api_parameter_values i ON s.vendor_id=i.vendor_id AND s.product_id=i.product_id AND s.val_1=i.val_1 AND s.api_id=i.api_id
                                             JOIN sas_apis api ON s.api_id=api.id
                                             WHERE s.vendor_id='$vendor_id' AND s.product_id='$pid' AND s.api_id IN ($api_list) AND s.status=1
@@ -145,7 +144,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                                 <td><small class="fw-bold">'.strtoupper($pname).'</small></td>
                                                 <td>'.$name.'</td>
                                                 <td><span class="badge bg-light text-dark border">'.strtoupper(str_replace('-data','',$row['api_type'])).'</span></td>
-                                                <td class="fw-bold">₦'.number_format($pricing_personal_is_agent ? $row['p2'] : $row['p1']).'</td>
+                                                <td class="fw-bold">₦'.number_format($row['p1']).'</td>
                                                 <td class="fw-bold">₦'.number_format($row['p3']).'</td>
                                             </tr>';
                                         }
@@ -159,15 +158,73 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                 </div>
             </div>
 
+            <!-- DIRECT DATA PLANS SECTION -->
+            <div class="accordion-item shadow-sm">
+                <h2 class="accordion-header">
+                    <button class="accordion-button collapsed" type="button" data-pricing-target="#directDataCollapse" onclick="return window.pkPricingToggle ? window.pkPricingToggle(this) : false;" aria-expanded="false" aria-controls="directDataCollapse" data-no-lock>
+                        <i class="bi bi-lightning-charge me-3 text-info"></i> Direct Data Bundle Prices
+                    </button>
+                </h2>
+                <div id="directDataCollapse" class="accordion-collapse collapse" data-bs-parent="#pricingAccordion">
+                    <div class="accordion-body p-0">
+                        <?php if (function_exists('bc_render_dd_discount_strip')) echo bc_render_dd_discount_strip($connection_server, (int)$vendor_id); ?>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Network</th><th>Plan</th><th>Personal</th><th>Business</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php
+                                    $has_dd_data = false;
+                                    $product_names = array("mtn", "airtel", "9mobile", "glo");
+                                    foreach($product_names as $pname) {
+                                        $dd_res = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT api_id FROM sas_dd_data_status WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1"));
+                                        if(!$dd_res) continue;
+                                        $dd_api_id = $dd_res['api_id'];
+
+                                        $prod_res = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1"));
+                                        if(!$prod_res) continue;
+                                        $pid = $prod_res['id'];
+
+                                        $q = mysqli_query($connection_server, "SELECT s.val_1, s.val_2 as p1, s.val_4, i.val_2 as p3
+                                            FROM sas_smart_parameter_values s
+                                            LEFT JOIN sas_api_parameter_values i ON s.vendor_id=i.vendor_id AND s.product_id=i.product_id AND s.val_1=i.val_1 AND s.api_id=i.api_id
+                                            WHERE s.vendor_id='$vendor_id' AND s.product_id='$pid' AND s.api_id='$dd_api_id' AND s.status=1
+                                            ORDER BY CAST(s.val_2 AS UNSIGNED) ASC");
+
+                                        while($q && ($row = mysqli_fetch_assoc($q))) {
+                                            $has_dd_data = true;
+                                            $name = !empty($row['val_4']) ? $row['val_4'] : $row['val_1'];
+                                            $p3 = ($row['p3'] !== null && $row['p3'] !== '') ? $row['p3'] : $row['p1'];
+                                            echo '<tr>
+                                                <td><small class="fw-bold">'.strtoupper($pname).'</small></td>
+                                                <td>'.htmlspecialchars((string)$name, ENT_QUOTES, 'UTF-8').'</td>
+                                                <td class="fw-bold">₦'.number_format((float)$row['p1']).'</td>
+                                                <td class="fw-bold">₦'.number_format((float)$p3).'</td>
+                                            </tr>';
+                                        }
+                                    }
+                                    if(!$has_dd_data) echo '<tr><td colspan="4" class="empty-state"><i class="bi bi-exclamation-circle"></i><br>Direct data pricing not yet configured. Please contact admin.</td></tr>';
+                                    ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- CABLE TV SECTION -->
             <div class="accordion-item shadow-sm">
                 <h2 class="accordion-header">
-                    <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#cableCollapse" data-no-lock>
+                    <button class="accordion-button collapsed" type="button" data-pricing-target="#cableCollapse" onclick="return window.pkPricingToggle ? window.pkPricingToggle(this) : false;" aria-expanded="false" aria-controls="cableCollapse" data-no-lock>
                         <i class="bi bi-tv me-3 text-danger"></i> Cable TV Subscriptions
                     </button>
                 </h2>
                 <div id="cableCollapse" class="accordion-collapse collapse" data-bs-parent="#pricingAccordion">
                     <div class="accordion-body p-0">
+                        <?php if (function_exists('bc_render_cable_discount_strip')) echo bc_render_cable_discount_strip($connection_server, (int)$vendor_id); ?>
                         <div class="table-responsive">
                             <table class="table table-hover align-middle mb-0">
                                 <thead>
@@ -186,9 +243,8 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                             $prod_q = mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1");
                                             if($prod_q && $prod = mysqli_fetch_assoc($prod_q)) {
                                                 $pid = $prod['id'];
-                                                $q = mysqli_query($connection_server, "SELECT s.val_1, s.val_2 as p1, s.val_4, a.val_2 as p2, i.val_2 as p3
+                                                $q = mysqli_query($connection_server, "SELECT s.val_1, s.val_2 as p1, s.val_4, i.val_2 as p3
                                                     FROM sas_smart_parameter_values s
-                                                    JOIN sas_agent_parameter_values a ON s.vendor_id=a.vendor_id AND s.product_id=a.product_id AND s.val_1=a.val_1 AND s.api_id=a.api_id
                                                     JOIN sas_api_parameter_values i ON s.vendor_id=i.vendor_id AND s.product_id=i.product_id AND s.val_1=i.val_1 AND s.api_id=i.api_id
                                                     WHERE s.vendor_id='$vendor_id' AND s.product_id='$pid' AND s.api_id='$api_id' AND s.status=1");
 
@@ -198,7 +254,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                                     echo '<tr>
                                                         <td><small class="fw-bold">'.strtoupper($pname).'</small></td>
                                                         <td>'.$name.'</td>
-                                                        <td class="fw-bold">₦'.number_format($pricing_personal_is_agent ? $row['p2'] : $row['p1']).'</td>
+                                                        <td class="fw-bold">₦'.number_format($row['p1']).'</td>
                                                         <td class="fw-bold">₦'.number_format($row['p3']).'</td>
                                                     </tr>';
                                                 }
@@ -214,10 +270,67 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                 </div>
             </div>
 
+            <!-- EXAM PIN SECTION -->
+            <div class="accordion-item shadow-sm">
+                <h2 class="accordion-header">
+                    <button class="accordion-button collapsed" type="button" data-pricing-target="#examCollapse" onclick="return window.pkPricingToggle ? window.pkPricingToggle(this) : false;" aria-expanded="false" aria-controls="examCollapse" data-no-lock>
+                        <i class="bi bi-mortarboard-fill me-3 text-primary"></i> Exam PIN Prices &amp; Discounts
+                    </button>
+                </h2>
+                <div id="examCollapse" class="accordion-collapse collapse" data-bs-parent="#pricingAccordion">
+                    <div class="accordion-body p-0">
+                        <?php if (function_exists('bc_render_exam_discount_strip')) echo bc_render_exam_discount_strip($connection_server, (int)$vendor_id); ?>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Exam Board</th><th>Package</th><th>Personal</th><th>Business</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php
+                                    $has_exam_data = false;
+                                    $exam_boards = ["waec", "neco", "nabteb", "jamb", "nbais", "examinify"];
+                                    foreach($exam_boards as $pname) {
+                                        $status_q = mysqli_query($connection_server, "SELECT api_id FROM sas_exam_status WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1");
+                                        if($status_q && $status = mysqli_fetch_assoc($status_q)) {
+                                            $api_id = $status['api_id'];
+                                            $prod_q = mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1");
+                                            if($prod_q && $prod = mysqli_fetch_assoc($prod_q)) {
+                                                $pid = $prod['id'];
+                                                $q = mysqli_query($connection_server, "SELECT s.val_1, s.val_2 as p1, s.val_4, i.val_2 as p3
+                                                    FROM sas_smart_parameter_values s
+                                                    LEFT JOIN sas_api_parameter_values i ON s.vendor_id=i.vendor_id AND s.product_id=i.product_id AND s.val_1=i.val_1 AND s.api_id=i.api_id
+                                                    WHERE s.vendor_id='$vendor_id' AND s.product_id='$pid' AND s.api_id='$api_id' AND s.status=1 AND s.val_2 > 0
+                                                    ORDER BY CAST(s.val_2 AS UNSIGNED) ASC");
+
+                                                while($q && ($row = mysqli_fetch_assoc($q))) {
+                                                    $has_exam_data = true;
+                                                    $name = !empty($row['val_4']) ? $row['val_4'] : ucwords(str_replace(["_", "-"], " ", $row['val_1']));
+                                                    $p3 = ($row['p3'] !== null && $row['p3'] !== '') ? $row['p3'] : $row['p1'];
+                                                    echo '<tr>
+                                                        <td><small class="fw-bold">'.strtoupper($pname).'</small></td>
+                                                        <td>'.htmlspecialchars((string)$name, ENT_QUOTES, 'UTF-8').'</td>
+                                                        <td class="fw-bold">₦'.number_format((float)$row['p1']).'</td>
+                                                        <td class="fw-bold">₦'.number_format((float)$p3).'</td>
+                                                    </tr>';
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if(!$has_exam_data) echo '<tr><td colspan="4" class="empty-state"><i class="bi bi-exclamation-circle"></i><br>Exam PIN pricing not yet configured. Please contact admin.</td></tr>';
+                                    ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- UTILITY SECTION -->
             <div class="accordion-item shadow-sm">
                 <h2 class="accordion-header">
-                    <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#utilityCollapse" data-no-lock>
+                    <button class="accordion-button collapsed" type="button" data-pricing-target="#utilityCollapse" onclick="return window.pkPricingToggle ? window.pkPricingToggle(this) : false;" aria-expanded="false" aria-controls="utilityCollapse" data-no-lock>
                         <i class="bi bi-lightning-charge-fill me-3 text-warning"></i> Utility Bill Commissions
                     </button>
                 </h2>
@@ -242,15 +355,14 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                             if($prod_q && $prod = mysqli_fetch_assoc($prod_q)) {
                                                 $pid = $prod['id'];
                                                 $d1 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_1 FROM sas_smart_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"));
-                                                $d2 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_1 FROM sas_agent_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"));
                                                 $d3 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_1 FROM sas_api_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"));
 
                                                 if($d1) {
                                                     $has_data = true;
                                                     echo '<tr>
                                                         <td><small class="fw-bold">'.strtoupper($pname).'</small></td>
-                                                        <td class="text-primary fw-bold">'.toDecimal(($pricing_personal_is_agent ? $d2 : $d1)["val_1"], 2).'%</td>
-                                                        <td class="text-indigo fw-bold">'.toDecimal($d3["val_1"], 2).'%</td>
+                                                        <td class="text-primary fw-bold">'.toDecimal($d1["val_1"], 2).'%</td>
+                                                        <td class="text-indigo fw-bold">'.toDecimal(($d3 ?: $d1)["val_1"], 2).'%</td>
                                                     </tr>';
                                                 }
                                             }
@@ -264,6 +376,67 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                     </div>
                 </div>
             </div>
+
+            <!-- GLOBAL AIRTIME SECTION -->
+            <?php if (!function_exists('isServiceEnabled') || isServiceEnabled('intl_airtime')):
+                $ga_active = bc_intl_airtime_active_provider($connection_server, (int)$vendor_id);
+                $ga_cfg = bc_intl_airtime_get_provider_config($connection_server, (int)$vendor_id, $ga_active);
+                $ga_providers = bc_intl_airtime_providers();
+                $ga_meta = $ga_providers[$ga_active] ?? $ga_providers['vtpass'];
+                $ga_sample_10k = bc_intl_airtime_calculate_quote($ga_cfg, 10000.0, null, 1);
+                $ga_sample_5k = bc_intl_airtime_calculate_quote($ga_cfg, 5000.0, null, 1);
+                $ga_sample_25k = bc_intl_airtime_calculate_quote($ga_cfg, 25000.0, null, 1);
+            ?>
+            <div class="accordion-item shadow-sm">
+                <h2 class="accordion-header">
+                    <button class="accordion-button collapsed" type="button" data-pricing-target="#globalAirtimeCollapse" onclick="return window.pkPricingToggle ? window.pkPricingToggle(this) : false;" aria-expanded="false" aria-controls="globalAirtimeCollapse" data-no-lock>
+                        <i class="bi bi-globe2 me-3 text-info"></i> Global Airtime (International Top-Up)
+                    </button>
+                </h2>
+                <div id="globalAirtimeCollapse" class="accordion-collapse collapse" data-bs-parent="#pricingAccordion">
+                    <div class="accordion-body p-0">
+                        <?php echo bc_render_intl_airtime_discount_strip($connection_server, (int)$vendor_id); ?>
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Corridor / Sample Value</th>
+                                        <th>Coverage</th>
+                                        <th>Personal</th>
+                                        <th>Business</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td class="fw-bold">₦5,000 Equivalent Top-Up</td>
+                                        <td><small class="text-muted"><?php echo htmlspecialchars($ga_meta['coverage'], ENT_QUOTES, 'UTF-8'); ?></small></td>
+                                        <td class="text-primary fw-bold">₦<?php echo number_format((float)$ga_sample_5k['personal_ngn'], 2); ?> <small class="text-success d-block fw-normal"><?php echo htmlspecialchars(bc_intl_airtime_format_discount_label((float)$ga_sample_5k['personal_discount_pct'], 'Rate'), ENT_QUOTES, 'UTF-8'); ?></small></td>
+                                        <td class="text-indigo fw-bold">₦<?php echo number_format((float)$ga_sample_5k['business_ngn'], 2); ?> <small class="text-success d-block fw-normal"><?php echo htmlspecialchars(bc_intl_airtime_format_discount_label((float)$ga_sample_5k['business_discount_pct'], 'Rate'), ENT_QUOTES, 'UTF-8'); ?></small></td>
+                                    </tr>
+                                    <tr>
+                                        <td class="fw-bold">₦10,000 Equivalent Top-Up</td>
+                                        <td><small class="text-muted">Africa, UK, US, Europe, Asia &amp; Middle East</small></td>
+                                        <td class="text-primary fw-bold">₦<?php echo number_format((float)$ga_sample_10k['personal_ngn'], 2); ?></td>
+                                        <td class="text-indigo fw-bold">₦<?php echo number_format((float)$ga_sample_10k['business_ngn'], 2); ?></td>
+                                    </tr>
+                                    <tr>
+                                        <td class="fw-bold">₦25,000 Equivalent Top-Up</td>
+                                        <td><small class="text-muted">Instant delivery · Zero hidden convenience fee</small></td>
+                                        <td class="text-primary fw-bold">₦<?php echo number_format((float)$ga_sample_25k['personal_ngn'], 2); ?></td>
+                                        <td class="text-indigo fw-bold">₦<?php echo number_format((float)$ga_sample_25k['business_ngn'], 2); ?></td>
+                                    </tr>
+                                    <tr>
+                                        <td class="fw-bold">Developer &amp; Mobile API</td>
+                                        <td><small class="text-muted">Automated country, operator, rate &amp; top-up endpoints</small></td>
+                                        <td colspan="2"><code class="small">POST /web/api/global-airtime.php</code> <span class="badge bg-light text-dark border ms-1">Business Tier Discount</span></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <?php endif; ?>
 
         </div> <!-- End Accordion -->
 
@@ -285,42 +458,35 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                 </div>
             </div>
         </div>
-    </div>
-
-    <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            // Ensure accordion works even if other scripts interfere
-            const accordionButtons = document.querySelectorAll('.accordion-button');
-            accordionButtons.forEach(button => {
-                button.addEventListener('click', function(e) {
-                    const target = document.querySelector(this.getAttribute('data-bs-target'));
-                    if (target) {
-                        const isExpanded = this.getAttribute('aria-expanded') === 'true';
-                        // Close others
-                        const parentId = this.closest('.accordion').id;
-                        if (parentId) {
-                            const allOtherButtons = document.querySelectorAll(`#${parentId} .accordion-button:not([data-bs-target="${this.getAttribute('data-bs-target')}"])`);
-                            allOtherButtons.forEach(btn => {
-                                btn.setAttribute('aria-expanded', 'false');
-                                btn.classList.add('collapsed');
-                                const otherTarget = document.querySelector(btn.getAttribute('data-bs-target'));
-                                if (otherTarget) otherTarget.classList.remove('show');
-                            });
+        <script>
+        (function () {
+            window.pkPricingToggle = function (btn) {
+                if (!btn) return false;
+                var sel = btn.getAttribute('data-pricing-target');
+                var pane = sel ? document.querySelector(sel) : null;
+                var acc = document.getElementById('pricingAccordion');
+                if (!pane) return false;
+                var willShow = !pane.classList.contains('show');
+                if (acc && willShow) {
+                    acc.querySelectorAll('.accordion-collapse').forEach(function (p) {
+                        if (p !== pane) {
+                            p.classList.remove('show');
+                            p.style.display = 'none';
                         }
-
-                        // Toggle this
-                        if (isExpanded) {
-                            this.setAttribute('aria-expanded', 'false');
-                            this.classList.add('collapsed');
-                            target.classList.remove('show');
-                        } else {
-                            this.setAttribute('aria-expanded', 'true');
-                            this.classList.remove('collapsed');
-                            target.classList.add('show');
+                    });
+                    acc.querySelectorAll('[data-pricing-target]').forEach(function (b) {
+                        if (b !== btn) {
+                            b.classList.add('collapsed');
+                            b.setAttribute('aria-expanded', 'false');
                         }
-                    }
-                });
-            });
-        });
-    </script>
+                    });
+                }
+                pane.classList.toggle('show', willShow);
+                pane.style.display = willShow ? 'block' : 'none';
+                btn.classList.toggle('collapsed', !willShow);
+                btn.setAttribute('aria-expanded', willShow ? 'true' : 'false');
+                return false;
+            };
+        })();
+        </script>
 	<?php bc_app_foot(); ?>

@@ -847,46 +847,80 @@ body.bp-theme-dark .bp-nav-brand-title {
   }
 }
 
+@media (max-width: 768px) {
+  .bp-hide-sm {
+    display: none !important;
+  }
+}
+
+@media (max-width: 900px) {
+  .bp-hide-md {
+    display: none !important;
+  }
+}
+
 .bp-mobile-menu-btn {
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 0 10px;
+  min-height: 38px;
 }
 
 .bp-drawer-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 4px 8px 12px;
-  margin-bottom: 8px;
+  padding: 8px 10px 14px;
+  margin-bottom: 12px;
   border-bottom: 1px solid var(--bp-border);
 }
 
 .bp-drawer-overlay {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 52;
   background: rgba(2, 6, 23, 0.72);
-  backdrop-filter: blur(3px);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: bpFadeIn 0.18s ease;
+}
+
+@keyframes bpFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 @media (max-width: 899px) {
-  .bp-sidebar.drawer-open {
-    display: block;
+  .bp-sidebar {
+    display: flex !important;
+    flex-direction: column;
     position: fixed;
     top: 0;
     left: 0;
     bottom: 0;
     z-index: 55;
-    width: 272px;
+    width: 284px;
+    max-width: 86vw;
     background: #0f172a;
     overflow-y: auto;
-    box-shadow: 16px 0 40px rgba(0, 0, 0, 0.65);
+    -webkit-overflow-scrolling: touch;
+    transform: translateX(-100%);
+    transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.24s ease;
+    box-shadow: none;
+    pointer-events: none;
+  }
+  .bp-sidebar.drawer-open {
+    transform: translateX(0);
+    box-shadow: 16px 0 44px rgba(0, 0, 0, 0.75);
+    pointer-events: auto;
   }
 }
 
 @media (min-width: 900px) {
   .bp-mobile-menu-btn,
   .bp-drawer-head,
+  .bp-drawer-footer,
   .bp-drawer-overlay {
     display: none !important;
   }
@@ -1687,12 +1721,100 @@ body.bp-theme-light [style*="#020617"] {
   line-height: 1.45;
 }
 
-.bp-section-guide.collapsed .bp-guide-steps-grid {
-  display: none;
+.bp-section-guide.collapsed .bp-guide-steps-grid,
+.bp-section-guide.collapsed .bp-guide-extra {
+  display: none !important;
 }
 
 .bp-section-guide.collapsed .bp-guide-chevron {
   transform: rotate(180deg);
+}
+
+.bp-guide-extra {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--bp-border);
+}
+
+.bp-guide-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.bp-guide-btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bp-guide-video-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  padding: 5px 11px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.15s ease;
+}
+
+.bp-guide-video-btn:hover {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #f87171;
+}
+
+.bp-guide-doc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bp-bg);
+  color: var(--bp-text);
+  border: 1px solid var(--bp-border);
+  padding: 5px 11px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.15s ease;
+}
+
+.bp-guide-doc-btn:hover {
+  border-color: var(--bp-accent);
+  color: var(--bp-accent);
+}
+
+.bp-wallet-instructions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.bp-wallet-instr-card {
+  background: var(--bp-bg);
+  border: 1px solid var(--bp-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+}
+
+.bp-wallet-instr-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-weight: 700;
+  color: var(--bp-text);
 }
 
 /* ─────────────────────────── Cinematic Thunder & Lightning Preloader ─────────────────────────── */
@@ -1860,6 +1982,43 @@ body.bp-theme-light [style*="#020617"] {
   70% { filter: drop-shadow(0 0 35px rgba(245, 158, 11, 0.9)) drop-shadow(0 0 65px rgba(56, 189, 248, 0.8)) brightness(1.5); }
   74% { filter: drop-shadow(0 10px 25px rgba(194, 120, 72, 0.45)); }
 }
+
+@media print {
+  .bp-topbar,
+  .bp-sidebar,
+  .bp-mobile-nav,
+  .bp-backdrop,
+  .bp-mobile-menu-btn,
+  .bp-btn,
+  input,
+  select,
+  .bp-drawer-overlay,
+  [data-spa-panel].bp-hidden {
+    display: none !important;
+  }
+  body, .bp-app-shell, .bp-main {
+    background: #fff !important;
+    color: #0f172a !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .bp-card {
+    background: #fff !important;
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: none !important;
+    color: #0f172a !important;
+  }
+  .bp-table th, .bp-table td {
+    color: #0f172a !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+  }
+  .bp-badge {
+    border: 1px solid #cbd5e1 !important;
+    color: #0f172a !important;
+    background: #f8fafc !important;
+  }
+}
+
 
 
 

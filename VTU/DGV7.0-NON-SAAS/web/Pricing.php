@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
     include("../func/bc-config.php");
+    include_once(__DIR__ . "/../func/bc-intl-airtime.php");
     $vid = $get_logged_user_details["vendor_id"] ?? resolveVendorID();
 
     if(isset($_POST["regenerate"]) && isset($_SESSION["user_session"])){
@@ -194,11 +195,9 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
         // ── Pricing Generator Helper Functions ──
         function airtimeAPIDoc(){
             global $connection_server, $vid;
-            $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values");
             $product_name_arrays = array(1 => "mtn", 2 => "airtel", 3 => "9mobile", 4 => "glo");
-            $acc_smart_level_table_name = $account_level_table_name_arrays[1];
-            $acc_agent_level_table_name = $account_level_table_name_arrays[2];
-            $acc_api_level_table_name = $account_level_table_name_arrays[3];
+            $acc_smart_level_table_name = "sas_smart_parameter_values";
+            $acc_api_level_table_name = "sas_api_parameter_values";
 
             $product_tr_list = "";
             foreach($product_name_arrays as $pname){
@@ -208,17 +207,16 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                 $product_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='$vid' && product_name='$pname' && status=1 LIMIT 1"));
                 if(!empty($product_table["id"])){
                     $q1 = mysqli_query($connection_server, "SELECT * FROM $acc_smart_level_table_name WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
-                    $q2 = mysqli_query($connection_server, "SELECT * FROM $acc_agent_level_table_name WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
                     $q3 = mysqli_query($connection_server, "SELECT * FROM $acc_api_level_table_name WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
 
                     if($q1 && mysqli_num_rows($q1) > 0){
-                        while(($d1 = mysqli_fetch_assoc($q1)) && ($d2 = mysqli_fetch_assoc($q2)) && ($d3 = mysqli_fetch_assoc($q3))){
+                        while(($d1 = mysqli_fetch_assoc($q1)) && ($d3 = mysqli_fetch_assoc($q3))){
                             $product_tr_list .= '<tr>
                                     <td class="fw-bold"><i class="bi bi-telephone text-primary me-2"></i>Airtime</td>
                                     <td><span class="badge bg-secondary">'.strtoupper($pname).'</span></td>
                                     <td class="text-muted font-monospace small">'.$product_table["product_name"].'</td>
+                                    <td class="text-muted small">VTU Discount</td>
                                     <td><span class="badge-discount">'.toDecimal($d1["val_1"], 2).'% Off</span></td>
-                                    <td><span class="badge-discount bg-warning bg-opacity-10 text-warning">'.toDecimal($d2["val_1"], 2).'% Off</span></td>
                                     <td><span class="badge-discount bg-success bg-opacity-10 text-success">'.toDecimal($d3["val_1"], 2).'% Off</span></td>
                                 </tr>';
                         }
@@ -237,9 +235,8 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                 $shared = mysqli_fetch_array(mysqli_query($connection_server, "SELECT api_id FROM sas_shared_data_status WHERE vendor_id='$vid' && product_name='$pname' && status=1"));
                 $sme = mysqli_fetch_array(mysqli_query($connection_server, "SELECT api_id FROM sas_sme_data_status WHERE vendor_id='$vid' && product_name='$pname' && status=1"));
                 $cg = mysqli_fetch_array(mysqli_query($connection_server, "SELECT api_id FROM sas_cg_data_status WHERE vendor_id='$vid' && product_name='$pname' && status=1"));
-                $dd = mysqli_fetch_array(mysqli_query($connection_server, "SELECT api_id FROM sas_dd_data_status WHERE vendor_id='$vid' && product_name='$pname' && status=1"));
 
-                $api_ids = array_unique(array_filter([$shared['api_id'] ?? null, $sme['api_id'] ?? null, $cg['api_id'] ?? null, $dd['api_id'] ?? null]));
+                $api_ids = array_unique(array_filter([$shared['api_id'] ?? null, $sme['api_id'] ?? null, $cg['api_id'] ?? null]));
                 if(empty($api_ids)) continue;
 
                 $api_id_stmt = "api_id IN ('" . implode("','", $api_ids) . "')";
@@ -247,10 +244,9 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
 
                 if($product_table){
                     $q1 = mysqli_query($connection_server, "SELECT * FROM sas_smart_parameter_values WHERE vendor_id='$vid' && $api_id_stmt && product_id='".$product_table["id"]."' && status=1");
-                    $q2 = mysqli_query($connection_server, "SELECT * FROM sas_agent_parameter_values WHERE vendor_id='$vid' && $api_id_stmt && product_id='".$product_table["id"]."' && status=1");
                     $q3 = mysqli_query($connection_server, "SELECT * FROM sas_api_parameter_values WHERE vendor_id='$vid' && $api_id_stmt && product_id='".$product_table["id"]."' && status=1");
 
-                    while(($d1 = mysqli_fetch_assoc($q1)) && ($d2 = mysqli_fetch_assoc($q2)) && ($d3 = mysqli_fetch_assoc($q3))){
+                    while(($d1 = mysqli_fetch_assoc($q1)) && ($d3 = mysqli_fetch_assoc($q3))){
                         $api_info = mysqli_fetch_array(mysqli_query($connection_server, "SELECT api_type FROM sas_apis WHERE id='".$d1["api_id"]."' LIMIT 1"));
                         $descriptive_name = !empty($d1["val_4"]) ? $d1["val_4"] : $d1["val_1"];
                         $type_display = strtoupper(str_replace("-", " ", $api_info["api_type"] ?? 'DATA'));
@@ -260,10 +256,46 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                                 <td class="small fw-semibold text-muted">'.$type_display.'</td>
                                 <td class="fw-bold text-dark">'.str_replace("_", " ", $descriptive_name).'</td>
                                 <td class="fw-bold text-primary">₦'.number_format($d1["val_2"], 2).'</td>
-                                <td class="fw-bold text-warning">₦'.number_format($d2["val_2"], 2).'</td>
                                 <td class="fw-bold text-success">₦'.number_format($d3["val_2"], 2).'</td>
                             </tr>';
                     }
+                }
+            }
+            return $product_tr_list;
+        }
+
+        function directDataAPIDoc(){
+            global $connection_server, $vid;
+            $product_name_arrays = array(1 => "mtn", 2 => "airtel", 3 => "9mobile", 4 => "glo");
+
+            $product_tr_list = "";
+            foreach($product_name_arrays as $pname){
+                $dd = mysqli_fetch_array(mysqli_query($connection_server, "SELECT api_id FROM sas_dd_data_status WHERE vendor_id='$vid' && product_name='$pname' && status=1 LIMIT 1"));
+                if(!$dd || empty($dd['api_id'])) continue;
+
+                $api_id = $dd['api_id'];
+                $product_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vid' && product_name='$pname' && status=1 LIMIT 1"));
+                if(!$product_table || empty($product_table["id"])) continue;
+
+                $pid = $product_table["id"];
+                $q = mysqli_query($connection_server, "SELECT s.val_1, s.val_2 as p1, s.val_3, s.val_4, i.val_2 as p3
+                    FROM sas_smart_parameter_values s
+                    LEFT JOIN sas_api_parameter_values i ON s.vendor_id=i.vendor_id AND s.product_id=i.product_id AND s.val_1=i.val_1 AND s.api_id=i.api_id
+                    WHERE s.vendor_id='$vid' && s.api_id='$api_id' && s.product_id='$pid' && s.status=1
+                    ORDER BY CAST(s.val_2 AS UNSIGNED) ASC");
+
+                while($q && ($row = mysqli_fetch_assoc($q))){
+                    $descriptive_name = !empty($row["val_4"]) ? $row["val_4"] : $row["val_1"];
+                    $p3 = ($row["p3"] !== null && $row["p3"] !== '') ? $row["p3"] : $row["p1"];
+                    $validity = !empty($row["val_3"]) ? $row["val_3"] . ' Days' : 'Direct Data';
+                    $product_tr_list .= '<tr>
+                            <td class="fw-bold"><i class="bi bi-lightning-charge text-info me-2"></i>Direct Data</td>
+                            <td><span class="badge bg-secondary">'.strtoupper($pname).'</span></td>
+                            <td class="fw-bold text-dark">'.htmlspecialchars(str_replace("_", " ", $descriptive_name), ENT_QUOTES, 'UTF-8').'</td>
+                            <td class="text-muted small">'.htmlspecialchars($validity, ENT_QUOTES, 'UTF-8').'</td>
+                            <td class="fw-bold text-primary">₦'.number_format((float)$row["p1"], 2).'</td>
+                            <td class="fw-bold text-success">₦'.number_format((float)$p3, 2).'</td>
+                        </tr>';
                 }
             }
             return $product_tr_list;
@@ -280,16 +312,15 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                 $product_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='$vid' && product_name='$pname' && status=1 LIMIT 1"));
                 if($product_table){
                     $q1 = mysqli_query($connection_server, "SELECT * FROM sas_smart_parameter_values WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
-                    $q2 = mysqli_query($connection_server, "SELECT * FROM sas_agent_parameter_values WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
                     $q3 = mysqli_query($connection_server, "SELECT * FROM sas_api_parameter_values WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
-                    while(($d1 = mysqli_fetch_assoc($q1)) && ($d2 = mysqli_fetch_assoc($q2)) && ($d3 = mysqli_fetch_assoc($q3))){
+                    while(($d1 = mysqli_fetch_assoc($q1)) && ($d3 = mysqli_fetch_assoc($q3))){
                         $descriptive_name = !empty($d1["val_4"]) ? $d1["val_4"] : $d1["val_1"];
                         $product_tr_list .= '<tr>
                                 <td class="fw-bold"><i class="bi bi-tv text-warning me-2"></i>Cable TV</td>
                                 <td><span class="badge bg-dark">'.strtoupper($pname).'</span></td>
                                 <td class="small fw-semibold text-muted">'.str_replace("_", " ", $descriptive_name).'</td>
+                                <td class="text-muted small">Subscription</td>
                                 <td class="fw-bold text-primary">₦'.number_format($d1["val_2"], 2).'</td>
-                                <td class="fw-bold text-warning">₦'.number_format($d2["val_2"], 2).'</td>
                                 <td class="fw-bold text-success">₦'.number_format($d3["val_2"], 2).'</td>
                             </tr>';
                     }
@@ -300,7 +331,7 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
 
         function examAPIDoc(){
             global $connection_server, $vid;
-            $product_name_arrays = ["waec", "neco", "nabteb", "jamb"];
+            $product_name_arrays = ["waec", "neco", "nabteb", "jamb", "nbais", "examinify"];
             $product_tr_list = "";
             foreach($product_name_arrays as $pname){
                 $status = mysqli_fetch_array(mysqli_query($connection_server, "SELECT api_id FROM sas_exam_status WHERE vendor_id='$vid' && product_name='$pname' && status=1"));
@@ -308,18 +339,22 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                 $api_id = $status['api_id'];
                 $product_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='$vid' && product_name='$pname' && status=1 LIMIT 1"));
                 if($product_table){
-                    $q1 = mysqli_query($connection_server, "SELECT * FROM sas_smart_parameter_values WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
-                    $q2 = mysqli_query($connection_server, "SELECT * FROM sas_agent_parameter_values WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
-                    $q3 = mysqli_query($connection_server, "SELECT * FROM sas_api_parameter_values WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
-                    while(($d1 = mysqli_fetch_assoc($q1)) && ($d2 = mysqli_fetch_assoc($q2)) && ($d3 = mysqli_fetch_assoc($q3))){
-                        $descriptive_name = !empty($d1["val_4"]) ? $d1["val_4"] : $d1["val_1"];
+                    $pid = $product_table["id"];
+                    $q = mysqli_query($connection_server, "SELECT s.val_1, s.val_2 as p1, s.val_4, i.val_2 as p3
+                        FROM sas_smart_parameter_values s
+                        LEFT JOIN sas_api_parameter_values i ON s.vendor_id=i.vendor_id AND s.product_id=i.product_id AND s.val_1=i.val_1 AND s.api_id=i.api_id
+                        WHERE s.vendor_id='$vid' && s.api_id='$api_id' && s.product_id='$pid' && s.status=1 && s.val_2 > 0
+                        ORDER BY CAST(s.val_2 AS UNSIGNED) ASC");
+                    while($q && ($row = mysqli_fetch_assoc($q))){
+                        $descriptive_name = !empty($row["val_4"]) ? $row["val_4"] : ucwords(str_replace(["_", "-"], " ", $row["val_1"]));
+                        $p3 = ($row["p3"] !== null && $row["p3"] !== '') ? $row["p3"] : $row["p1"];
                         $product_tr_list .= '<tr>
                                 <td class="fw-bold"><i class="bi bi-mortarboard text-danger me-2"></i>Exam Pin</td>
                                 <td><span class="badge bg-danger">'.strtoupper($pname).'</span></td>
-                                <td class="small fw-semibold text-muted">'.str_replace("_", " ", $descriptive_name).'</td>
-                                <td class="fw-bold text-primary">₦'.number_format($d1["val_2"], 2).'</td>
-                                <td class="fw-bold text-warning">₦'.number_format($d2["val_2"], 2).'</td>
-                                <td class="fw-bold text-success">₦'.number_format($d3["val_2"], 2).'</td>
+                                <td class="small fw-semibold text-muted">'.htmlspecialchars(str_replace("_", " ", $descriptive_name), ENT_QUOTES, 'UTF-8').'</td>
+                                <td class="text-muted small">EPIN</td>
+                                <td class="fw-bold text-primary">₦'.number_format((float)$row["p1"], 2).'</td>
+                                <td class="fw-bold text-success">₦'.number_format((float)$p3, 2).'</td>
                             </tr>';
                     }
                 }
@@ -338,15 +373,14 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                 $product_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='$vid' && product_name='$pname' && status=1 LIMIT 1"));
                 if($product_table){
                     $q1 = mysqli_query($connection_server, "SELECT * FROM sas_smart_parameter_values WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
-                    $q2 = mysqli_query($connection_server, "SELECT * FROM sas_agent_parameter_values WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
                     $q3 = mysqli_query($connection_server, "SELECT * FROM sas_api_parameter_values WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
-                    while(($d1 = mysqli_fetch_assoc($q1)) && ($d2 = mysqli_fetch_assoc($q2)) && ($d3 = mysqli_fetch_assoc($q3))){
+                    while(($d1 = mysqli_fetch_assoc($q1)) && ($d3 = mysqli_fetch_assoc($q3))){
                         $product_tr_list .= '<tr>
                                 <td class="fw-bold"><i class="bi bi-lightning text-info me-2"></i>Electricity</td>
                                 <td><span class="badge bg-info text-dark">'.strtoupper($pname).'</span></td>
                                 <td class="small fw-semibold text-muted">PREPAID / POSTPAID</td>
+                                <td class="text-muted small">Utility Fee</td>
                                 <td><span class="badge-discount bg-primary bg-opacity-10 text-primary">'.toDecimal($d1["val_1"], 2).'% Fee</span></td>
-                                <td><span class="badge-discount bg-warning bg-opacity-10 text-warning">'.toDecimal($d2["val_1"], 2).'% Fee</span></td>
                                 <td><span class="badge-discount bg-success bg-opacity-10 text-success">'.toDecimal($d3["val_1"], 2).'% Fee</span></td>
                             </tr>';
                     }
@@ -368,16 +402,15 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                 $product_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='$vid' && product_name='$pname' && status=1 LIMIT 1"));
                 if($product_table){
                     $q1 = mysqli_query($connection_server, "SELECT * FROM sas_smart_parameter_values WHERE vendor_id='$vid' && $api_id_stmt && product_id='".$product_table["id"]."' && status=1");
-                    $q2 = mysqli_query($connection_server, "SELECT * FROM sas_agent_parameter_values WHERE vendor_id='$vid' && $api_id_stmt && product_id='".$product_table["id"]."' && status=1");
                     $q3 = mysqli_query($connection_server, "SELECT * FROM sas_api_parameter_values WHERE vendor_id='$vid' && $api_id_stmt && product_id='".$product_table["id"]."' && status=1");
-                    while(($d1 = mysqli_fetch_assoc($q1)) && ($d2 = mysqli_fetch_assoc($q2)) && ($d3 = mysqli_fetch_assoc($q3))){
+                    while(($d1 = mysqli_fetch_assoc($q1)) && ($d3 = mysqli_fetch_assoc($q3))){
                         $api_info = mysqli_fetch_array(mysqli_query($connection_server, "SELECT api_type FROM sas_apis WHERE id='".$d1["api_id"]."' LIMIT 1"));
                         $product_tr_list .= '<tr>
                                 <td class="fw-bold"><i class="bi bi-printer text-secondary me-2"></i>Recharge Card</td>
                                 <td><span class="badge bg-secondary">'.strtoupper($pname).'</span></td>
-                                <td class="small fw-semibold text-muted">'.strtoupper($api_info["api_type"] ?? 'CARD').' (Qty: '.$d1["val_1"].')</td>
+                                <td class="small fw-semibold text-muted">'.strtoupper($api_info["api_type"] ?? 'CARD').'</td>
+                                <td class="text-muted small">Qty: '.$d1["val_1"].'</td>
                                 <td class="fw-bold text-primary">₦'.number_format($d1["val_2"], 2).'</td>
-                                <td class="fw-bold text-warning">₦'.number_format($d2["val_2"], 2).'</td>
                                 <td class="fw-bold text-success">₦'.number_format($d3["val_2"], 2).'</td>
                             </tr>';
                     }
@@ -397,15 +430,14 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                 $product_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='$vid' && product_name='$pname' && status=1 LIMIT 1"));
                 if($product_table){
                     $q1 = mysqli_query($connection_server, "SELECT * FROM sas_smart_parameter_values WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
-                    $q2 = mysqli_query($connection_server, "SELECT * FROM sas_agent_parameter_values WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
                     $q3 = mysqli_query($connection_server, "SELECT * FROM sas_api_parameter_values WHERE vendor_id='$vid' && api_id='$api_id' && product_id='".$product_table["id"]."' && status=1");
-                    while(($d1 = mysqli_fetch_assoc($q1)) && ($d2 = mysqli_fetch_assoc($q2)) && ($d3 = mysqli_fetch_assoc($q3))){
+                    while(($d1 = mysqli_fetch_assoc($q1)) && ($d3 = mysqli_fetch_assoc($q3))){
                         $product_tr_list .= '<tr>
                                 <td class="fw-bold"><i class="bi bi-chat-dots text-dark me-2"></i>Bulk SMS</td>
                                 <td><span class="badge bg-secondary">'.strtoupper($pname).'</span></td>
                                 <td class="small fw-semibold text-muted">PER UNIT</td>
+                                <td class="text-muted small">SMS</td>
                                 <td class="fw-bold text-primary">₦'.number_format($d1["val_2"], 2).'</td>
-                                <td class="fw-bold text-warning">₦'.number_format($d2["val_2"], 2).'</td>
                                 <td class="fw-bold text-success">₦'.number_format($d3["val_2"], 2).'</td>
                             </tr>';
                     }
@@ -432,7 +464,6 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                 $api_id = $status_res['api_id'];
 
                 $d1 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_2 FROM sas_smart_parameter_values WHERE vendor_id='$vid' AND api_id='$api_id' AND product_id='$pid' AND val_1='$pcode' AND status=1"));
-                $d2 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_2 FROM sas_agent_parameter_values WHERE vendor_id='$vid' AND api_id='$api_id' AND product_id='$pid' AND val_1='$pcode' AND status=1"));
                 $d3 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_2 FROM sas_api_parameter_values WHERE vendor_id='$vid' AND api_id='$api_id' AND product_id='$pid' AND val_1='$pcode' AND status=1"));
 
                 if($d1){
@@ -442,8 +473,7 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                         <td class="small fw-semibold text-muted">'.strtoupper(str_replace("-"," ",$dtype)).'</td>
                         <td class="fw-bold text-dark">Code: '.$pcode.'</td>
                         <td class="fw-bold text-primary">₦'.number_format($d1["val_2"], 2).'</td>
-                        <td class="fw-bold text-warning">₦'.number_format($d2["val_2"], 2).'</td>
-                        <td class="fw-bold text-success">₦'.number_format($d3["val_2"], 2).'</td>
+                        <td class="fw-bold text-success">₦'.number_format(($d3 ?: $d1)["val_2"], 2).'</td>
                     </tr>';
                 }
             }
@@ -453,15 +483,42 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
         // Fetch All pricing data synchronously
         $airtime_html = airtimeAPIDoc();
         $data_html = dataAPIDoc();
+        $direct_data_html = directDataAPIDoc();
         $cable_html = cableAPIDoc();
         $exam_html = examAPIDoc();
         $electric_html = electricAPIDoc();
         $recharge_html = dataRechargeAPIDoc();
         $sms_html = bulksmsAPIDoc();
         $bundle_card_html = bundleCardAPIDoc();
+        $global_airtime_html = '';
+        if (!function_exists('isServiceEnabled') || isServiceEnabled('intl_airtime')) {
+            $ga_active = bc_intl_airtime_active_provider($connection_server, (int)$vid);
+            $ga_cfg = bc_intl_airtime_get_provider_config($connection_server, (int)$vid, $ga_active);
+            $ga_providers = bc_intl_airtime_providers();
+            $ga_meta = $ga_providers[$ga_active] ?? $ga_providers['vtpass'];
+            foreach ([5000.0, 10000.0, 25000.0] as $sample_amt) {
+                $gq = bc_intl_airtime_calculate_quote($ga_cfg, $sample_amt, null, 1);
+                $global_airtime_html .= '<tr>
+                    <td class="fw-bold"><i class="bi bi-globe2 text-info me-2"></i>Global Airtime</td>
+                    <td><span class="badge bg-info text-dark">INTERNATIONAL</span></td>
+                    <td class="small fw-semibold text-muted">' . htmlspecialchars($ga_meta['coverage'], ENT_QUOTES, 'UTF-8') . '</td>
+                    <td class="fw-bold text-dark">₦' . number_format($sample_amt, 0) . ' Value</td>
+                    <td class="fw-bold text-primary">₦' . number_format((float)$gq['personal_ngn'], 2) . ' <small class="text-success d-block fw-normal">' . htmlspecialchars(bc_intl_airtime_format_discount_label((float)$gq['personal_discount_pct'], 'Personal'), ENT_QUOTES, 'UTF-8') . '</small></td>
+                    <td class="fw-bold text-success">₦' . number_format((float)$gq['business_ngn'], 2) . ' <small class="text-success d-block fw-normal">' . htmlspecialchars(bc_intl_airtime_format_discount_label((float)$gq['business_discount_pct'], 'Business'), ENT_QUOTES, 'UTF-8') . '</small></td>
+                </tr>';
+            }
+            $global_airtime_html .= '<tr>
+                <td class="fw-bold"><i class="bi bi-braces text-primary me-2"></i>Global Airtime API</td>
+                <td><span class="badge bg-dark">API</span></td>
+                <td class="small fw-semibold text-muted">Countries, Operators, Rates &amp; Purchase</td>
+                <td><code>POST /web/api/global-airtime.php</code></td>
+                <td class="text-muted small">Web / App</td>
+                <td class="fw-bold text-success">Business Tier Active</td>
+            </tr>';
+        }
 
         // Empty state check
-        $total_items = strlen($airtime_html) + strlen($data_html) + strlen($cable_html) + strlen($exam_html) + strlen($electric_html) + strlen($recharge_html) + strlen($sms_html) + strlen($bundle_card_html);
+        $total_items = strlen($airtime_html) + strlen($data_html) + strlen($direct_data_html) + strlen($cable_html) + strlen($exam_html) + strlen($electric_html) + strlen($recharge_html) + strlen($sms_html) + strlen($bundle_card_html) + strlen($global_airtime_html);
         $is_pricing_empty = ($total_items === 0);
     ?>
 
@@ -472,7 +529,7 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
             <div class="row align-items-center g-4">
                 <div class="col-sm-8">
                     <h2 class="fw-bold mb-2">Service Pricing & Discounts</h2>
-                    <p class="mb-0 opacity-75">Explore our transparent pricing tiers for retail users, registered agents, and developers using our high-speed APIs.</p>
+                    <p class="mb-0 opacity-75">Explore our transparent pricing tiers for Personal accounts and verified Business accounts using our high-speed APIs.</p>
                 </div>
                 <div class="col-sm-4 text-sm-end text-center">
                     <span class="badge bg-light text-primary py-2 px-3 fw-bold rounded-pill shadow-sm"><i class="bi bi-shield-check me-1"></i> Best VTU Rates</span>
@@ -500,9 +557,8 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                 
                 <!-- Pricing Tier Key Legend -->
                 <div class="d-flex flex-wrap gap-2 text-muted small">
-                    <span class="d-inline-flex align-items-center gap-1"><span class="badge-tier badge-tier-smart">Personal</span> Personal (Smart legacy)</span>
-                    <span class="d-inline-flex align-items-center gap-1"><span class="badge-tier badge-tier-agent">Personal</span> Personal (Agent legacy)</span>
-                    <span class="d-inline-flex align-items-center gap-1"><span class="badge-tier badge-tier-api">Business</span> Business (API)</span>
+                    <span class="d-inline-flex align-items-center gap-1"><span class="badge-tier badge-tier-smart">Personal</span> Personal Account</span>
+                    <span class="d-inline-flex align-items-center gap-1"><span class="badge-tier badge-tier-api">Business</span> Business Account</span>
                 </div>
             </div>
 
@@ -513,12 +569,14 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                     $tabs = [
                         ['id' => 'airtime', 'title' => 'Airtime', 'icon' => 'bi-telephone', 'html' => $airtime_html],
                         ['id' => 'data', 'title' => 'Data Bundle', 'icon' => 'bi-wifi', 'html' => $data_html],
+                        ['id' => 'direct-data', 'title' => 'Direct Data', 'icon' => 'bi-lightning-charge', 'html' => $direct_data_html],
                         ['id' => 'cable', 'title' => 'Cable TV', 'icon' => 'bi-tv', 'html' => $cable_html],
                         ['id' => 'electric', 'title' => 'Electricity', 'icon' => 'bi-lightning', 'html' => $electric_html],
                         ['id' => 'exam', 'title' => 'Exam Pin', 'icon' => 'bi-mortarboard', 'html' => $exam_html],
                         ['id' => 'recharge', 'title' => 'Recharge Card', 'icon' => 'bi-printer', 'html' => $recharge_html],
                         ['id' => 'sms', 'title' => 'Bulk SMS', 'icon' => 'bi-chat-dots', 'html' => $sms_html],
-                        ['id' => 'bundle-card', 'title' => 'Bundle Card', 'icon' => 'bi-phone', 'html' => $bundle_card_html]
+                        ['id' => 'bundle-card', 'title' => 'Bundle Card', 'icon' => 'bi-phone', 'html' => $bundle_card_html],
+                        ['id' => 'global-airtime', 'title' => 'Global Airtime', 'icon' => 'bi-globe2', 'html' => $global_airtime_html]
                     ];
 
                     foreach($tabs as $tab) {
@@ -544,6 +602,10 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                         ?>
                         <div class="tab-pane fade <?php echo $active_class; ?>" id="<?php echo $tab['id']; ?>" role="tabpanel" aria-labelledby="<?php echo $tab['id']; ?>-tab">
                             <div class="card pricing-table-card">
+                                <?php if ($tab['id'] === 'direct-data' && function_exists('bc_render_dd_discount_strip')) echo bc_render_dd_discount_strip($connection_server, (int)$vid); ?>
+                                <?php if ($tab['id'] === 'cable' && function_exists('bc_render_cable_discount_strip')) echo bc_render_cable_discount_strip($connection_server, (int)$vid); ?>
+                                <?php if ($tab['id'] === 'exam' && function_exists('bc_render_exam_discount_strip')) echo bc_render_exam_discount_strip($connection_server, (int)$vid); ?>
+                                <?php if ($tab['id'] === 'global-airtime' && function_exists('bc_render_intl_airtime_discount_strip')) echo bc_render_intl_airtime_discount_strip($connection_server, (int)$vid); ?>
                                 <div class="table-responsive">
                                     <table class="table table-hover table-striped align-middle mb-0" id="<?php echo $tab['id']; ?>-table">
                                         <thead>
@@ -552,9 +614,8 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
                                                 <th>Brand</th>
                                                 <th>Plan / Desc</th>
                                                 <th>Detail</th>
-                                                <th>Personal (T1)</th>
-                                                <th>Personal (T2)</th>
-                                                <th>Business (T3)</th>
+                                                <th>Personal</th>
+                                                <th>Business</th>
                                             </tr>
                                         </thead>
                                         <tbody>

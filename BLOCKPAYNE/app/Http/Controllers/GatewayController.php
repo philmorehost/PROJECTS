@@ -216,7 +216,7 @@ final class GatewayController
             return ['ok' => false, 'error' => 'Merchant security enrollment or identity approval is required before creating invoices.'];
         }
 
-        if (($merchantRow['role'] ?? 'merchant') !== 'admin' && $currentBalance <= $minBalance && Settings::float('gateway_fee_percent', 1.0) > 0) {
+        if (($merchantRow['role'] ?? 'merchant') !== 'admin' && $currentBalance <= $minBalance && Settings::float('gateway_fee_percent', 0.50) > 0) {
             return [
                 'ok'    => false,
                 'error' => 'Insufficient Prefund Credit balance ($' . number_format($currentBalance, 2) . '). Top up your fee credit via Payhub or Crypto first.',
@@ -389,6 +389,91 @@ final class GatewayController
             }
         }
         return $coins;
+    }
+
+    /**
+     * Return accepted cryptocurrency metadata for a merchant or platform.
+     * Allows merchant websites and API developers to dynamically sync accepted coins without hardcoding.
+     *
+     * @return array{ok:bool,merchant_id:int,accepted_coins:list<string>,currencies:list<array<string,mixed>>,count:int}
+     */
+    public function getAcceptedCurrencies(int $merchantId): array
+    {
+        $allCoins = BitcoinHDWalletService::supportedCoins();
+        $activeCoins = $merchantId > 0 ? $this->getMerchantActiveCoins($merchantId) : [];
+
+        $hasCustodial = false;
+        $allowedCustodialPay = [];
+        if ($merchantId > 0) {
+            $account = \App\Services\Providers\ProviderAccounts::forMerchant($merchantId);
+            if (is_array($account) && \App\Services\Providers\ProviderAccounts::canCreate($account)['ok']) {
+                $hasCustodial = true;
+                foreach (explode(',', (string) ($account['allowed_assets'] ?? '')) as $entry) {
+                    $p = \App\Services\Providers\NowPaymentsClient::payCurrencyFor(trim($entry));
+                    if ($p !== null) {
+                        $allowedCustodialPay[$p] = true;
+                    }
+                }
+            }
+        }
+
+        // Merge any custody-supported assets into the global list
+        $custodyMap = \App\Services\Providers\NowPaymentsClient::supportedSymbols();
+        foreach ($custodyMap as $cSym => $cMeta) {
+            if (!isset($allCoins[$cSym])) {
+                $allCoins[$cSym] = [
+                    'symbol'     => $cSym,
+                    'name'       => $cMeta['name'],
+                    'network'    => $cMeta['network'],
+                    'decimals'   => $cMeta['decimals'],
+                    'uri_scheme' => $cMeta['uri_scheme'],
+                ];
+            }
+        }
+
+        $currencies = [];
+        $acceptedCoins = [];
+
+        foreach ($allCoins as $sym => $meta) {
+            $hasDirect = in_array($sym, $activeCoins, true);
+            $payCur = \App\Services\Providers\NowPaymentsClient::payCurrencyFor($sym);
+            $hasNp = $hasCustodial && ($payCur !== null && isset($allowedCustodialPay[$payCur]));
+
+            $directEligible = isset(BitcoinHDWalletService::supportedCoins()[$sym]);
+            $isAccepted = ($merchantId <= 0) || empty($activeCoins) ? $directEligible : ($hasDirect || $hasNp);
+
+            $rails = [];
+            if ($hasDirect || (empty($activeCoins) && $directEligible)) {
+                $rails[] = 'direct';
+            }
+            if ($hasNp || ($merchantId <= 0 && $payCur !== null)) {
+                $rails[] = 'nowpayments';
+            }
+
+            if ($isAccepted && !empty($rails)) {
+                $acceptedCoins[] = $sym;
+            }
+
+            $currencies[] = [
+                'symbol'        => $sym,
+                'name'          => $meta['name'],
+                'network'       => $meta['network'],
+                'decimals'      => (int) $meta['decimals'],
+                'uri_scheme'    => $meta['uri_scheme'],
+                'is_accepted'   => $isAccepted && !empty($rails),
+                'has_direct'    => $hasDirect,
+                'has_custodial' => $hasNp,
+                'rails'         => array_values(array_unique($rails)),
+            ];
+        }
+
+        return [
+            'ok'             => true,
+            'merchant_id'    => $merchantId,
+            'accepted_coins' => $acceptedCoins,
+            'currencies'     => $currencies,
+            'count'          => count($acceptedCoins),
+        ];
     }
 
     /**
@@ -791,7 +876,7 @@ final class GatewayController
                 ]);
             } else {
                 // Deduct gateway operational fee (e.g. 1%) from merchant's prefund balance
-                $feePct = max(0.0, Settings::float('gateway_fee_percent', 1.00));
+                $feePct = max(0.0, Settings::float('gateway_fee_percent', 0.50));
                 $feeUsd = round($usdValue * ($feePct / 100.0), 8);
 
                 if ($feeUsd > 0) {
@@ -821,9 +906,60 @@ final class GatewayController
                         bp_now(),
                     ]);
                 }
+
+                // Sub-account revenue cut to main account
+                $subUserStmt = $pdo->prepare('SELECT id, name, parent_user_id, parent_cut_percent, parent_cut_mode FROM users WHERE id = ? LIMIT 1');
+                $subUserStmt->execute([$userId]);
+                $subUser = $subUserStmt->fetch();
+                if ($subUser && !empty($subUser['parent_user_id'])) {
+                    $parentUid = (int) $subUser['parent_user_id'];
+                    $cutPct = max(0.0, min(50.0, (float) ($subUser['parent_cut_percent'] ?? 0.0)));
+                    if ($cutPct > 0.0) {
+                        $cutUsd = round($usdValue * ($cutPct / 100.0), 8);
+                        if ($cutUsd > 0.0) {
+                            $pBal = $pdo->prepare("SELECT id FROM merchant_balances WHERE user_id = ? AND currency = 'USD' LIMIT 1");
+                            $pBal->execute([$parentUid]);
+                            if (!$pBal->fetchColumn()) {
+                                $pdo->prepare("INSERT INTO merchant_balances (user_id, currency, balance, updated_at) VALUES (?, 'USD', '0.00000000', ?)")
+                                    ->execute([$parentUid, bp_now()]);
+                            }
+                            $pdo->prepare("UPDATE merchant_balances SET balance = balance + ?, updated_at = ? WHERE user_id = ? AND currency = 'USD'")
+                                ->execute([number_format($cutUsd, 8, '.', ''), bp_now(), $parentUid]);
+
+                            $pdo->prepare(
+                                "INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
+                                 VALUES (?, 'subaccount_cut_credit', ?, 'USD', ?, 'subaccount_cut', ?, 'confirmed', ?)"
+                            )->execute([
+                                $parentUid,
+                                number_format($cutUsd, 8, '.', ''),
+                                $inv['invoice_id'],
+                                number_format($cutPct, 2) . '% cut from ' . $subUser['name'] . ' on invoice ' . $inv['invoice_id'],
+                                bp_now(),
+                            ]);
+
+                            $pdo->prepare(
+                                "INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
+                                 VALUES (?, 'parent_cut_debit', ?, 'USD', ?, 'parent_cut', ?, 'confirmed', ?)"
+                            )->execute([
+                                $userId,
+                                number_format($cutUsd, 8, '.', ''),
+                                $inv['invoice_id'],
+                                number_format($cutPct, 2) . '% revenue cut to main account on invoice ' . $inv['invoice_id'],
+                                bp_now(),
+                            ]);
+
+                            $pdo->prepare('UPDATE invoices SET parent_cut_percent = ?, parent_cut_amount = ? WHERE id = ?')
+                                ->execute([$cutPct, number_format($cutUsd, 8, '.', ''), (int) $inv['id']]);
+                        }
+                    }
+                }
             }
 
             $pdo->commit();
+
+            if (empty($inv['is_prefund'])) {
+                \App\Services\ReferralService::onInvoiceConfirmed($userId);
+            }
         } catch (\Throwable) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -1056,8 +1192,16 @@ final class GatewayController
      */
     public function formatInvoice(array $inv): array
     {
-        $expTs = !empty($inv['expires_at']) ? strtotime((string) $inv['expires_at'] . ' UTC') : 0;
+        $createdTs = strtotime((string) ($inv['created_at'] ?? 'now') . ' UTC');
+        if ($createdTs <= 0) {
+            $createdTs = time();
+        }
+        $expTs = !empty($inv['expires_at']) ? strtotime((string) $inv['expires_at'] . ' UTC') : ($createdTs + 1800);
         $remSec = $expTs > 0 ? max(0, $expTs - time()) : 0;
+        $status = (string) $inv['status'];
+        if ($status === 'pending' && $remSec <= 0) {
+            $status = 'expired';
+        }
         $txHash = (string) ($inv['tx_hash'] ?? '');
         $addr = (string) $inv['deposit_address'];
         $coin = (string) $inv['currency'];
@@ -1088,7 +1232,7 @@ final class GatewayController
             'rail'              => (string) ($inv['rail'] ?? 'direct'),
             'provider'          => (string) ($inv['provider'] ?? ''),
             'manual_review'     => $this->requiresManualReview($inv, Database::connection()),
-            'status'            => (string) $inv['status'],
+            'status'            => $status,
             'confirmations'     => (int) ($inv['confirmations'] ?? 0),
             'remaining_seconds' => $remSec,
             'expires_at'        => (string) ($inv['expires_at'] ?? ''),
@@ -1099,5 +1243,179 @@ final class GatewayController
             'checkout_url'      => bp_abs_url('pay/' . $inv['invoice_id']),
             'checkout_path'     => bp_url('pay/' . $inv['invoice_id']),
         ];
+    }
+
+    /**
+     * Sweep pending invoices:
+     * 1. Expire stale pending invoices after 30 minutes.
+     * 2. Send incomplete transaction notifications to merchant and admin every 10 minutes (at 10m and 20m) till expiry.
+     *
+     * @param \PDO|null $pdo
+     * @return array{expired: int, reminded: int}
+     */
+    public static function processIncompleteAndExpiredInvoices(?\PDO $pdo = null): array
+    {
+        $pdo = $pdo ?? Database::connection();
+        $now = time();
+        $nowSql = bp_now();
+
+        try {
+            $stmt = $pdo->query("SELECT i.*, u.email as merchant_email, u.name as merchant_name
+                                 FROM invoices i
+                                 JOIN users u ON u.id = i.user_id
+                                 WHERE i.status = 'pending'");
+            $pendingInvoices = $stmt->fetchAll();
+        } catch (\Throwable) {
+            return ['expired' => 0, 'reminded' => 0];
+        }
+
+        $expiredCount = 0;
+        $remindedCount = 0;
+
+        foreach ($pendingInvoices as $inv) {
+            $createdTs = strtotime((string) ($inv['created_at'] ?? 'now') . ' UTC');
+            if ($createdTs <= 0) {
+                $createdTs = $now;
+            }
+            $expTs = !empty($inv['expires_at']) ? strtotime((string) $inv['expires_at'] . ' UTC') : ($createdTs + 1800);
+            $elapsedSec = $now - $createdTs;
+            $remSec = $expTs - $now;
+            $notifyCount = (int) ($inv['notify_count'] ?? 0);
+
+            // 1. Expire after 30 minutes (or past expires_at)
+            if ($remSec <= 0 || $elapsedSec >= 1800) {
+                try {
+                    $upd = $pdo->prepare("UPDATE invoices SET status = 'expired', notify_count = 3, last_notified_at = ? WHERE id = ? AND status = 'pending'");
+                    $upd->execute([$nowSql, (int) $inv['id']]);
+                    if ($upd->rowCount() > 0) {
+                        $expiredCount++;
+                        self::sendInvoiceExpirationNotice($inv, $pdo);
+                    }
+                } catch (\Throwable) {}
+                continue;
+            }
+
+            // 2. Incomplete transaction reminder at 20 minutes (10 minutes remaining)
+            if ($elapsedSec >= 1200 && $notifyCount < 2) {
+                self::sendIncompleteTransactionReminder($inv, 20, max(1, (int) round($remSec / 60)), $pdo);
+                try {
+                    $upd = $pdo->prepare("UPDATE invoices SET notify_count = 2, last_notified_at = ? WHERE id = ?");
+                    $upd->execute([$nowSql, (int) $inv['id']]);
+                    $remindedCount++;
+                } catch (\Throwable) {}
+                continue;
+            }
+
+            // 3. Incomplete transaction reminder at 10 minutes (20 minutes remaining)
+            if ($elapsedSec >= 600 && $notifyCount < 1) {
+                self::sendIncompleteTransactionReminder($inv, 10, max(1, (int) round($remSec / 60)), $pdo);
+                try {
+                    $upd = $pdo->prepare("UPDATE invoices SET notify_count = 1, last_notified_at = ? WHERE id = ?");
+                    $upd->execute([$nowSql, (int) $inv['id']]);
+                    $remindedCount++;
+                } catch (\Throwable) {}
+                continue;
+            }
+        }
+
+        return [
+            'expired'  => $expiredCount,
+            'reminded' => $remindedCount,
+        ];
+    }
+
+    /**
+     * Dispatch incomplete transaction reminder to merchant, admin, and buyer (if email present).
+     *
+     * @param array<string, mixed> $inv
+     * @param int $minutesElapsed
+     * @param int $minutesRemaining
+     * @param \PDO $pdo
+     */
+    public static function sendIncompleteTransactionReminder(array $inv, int $minutesElapsed, int $minutesRemaining, \PDO $pdo): void
+    {
+        $invId = (string) $inv['invoice_id'];
+        $fiatAmount = number_format((float) ($inv['fiat_amount'] ?? 0), 2);
+        $fiatCur = (string) ($inv['fiat_currency'] ?? 'USD');
+        $cryptoAmt = (string) ($inv['crypto_amount'] ?? '');
+        $coin = (string) ($inv['currency'] ?? '');
+        $orderId = (string) ($inv['order_id'] ?? '');
+        $depositAddress = (string) ($inv['deposit_address'] ?? '');
+        $checkoutUrl = bp_abs_url('pay/' . $invId);
+
+        $subject = sprintf(
+            'Incomplete Transaction Alert: %s (%s %s — %d mins remaining)',
+            $invId,
+            $fiatAmount,
+            $fiatCur,
+            $minutesRemaining
+        );
+
+        $orderInfo = $orderId !== '' ? "• Order Reference: {$orderId}\n" : '';
+        $body = "An incomplete transaction was triggered on your website/account and is awaiting blockchain payment:\n\n"
+            . "• Invoice ID: {$invId}\n"
+            . $orderInfo
+            . "• Amount Due: \${$fiatAmount} {$fiatCur} ({$cryptoAmt} {$coin})\n"
+            . "• Deposit Address: {$depositAddress}\n"
+            . "• Time Elapsed: {$minutesElapsed} minutes\n"
+            . "• Time Remaining: ~{$minutesRemaining} minutes before expiration\n\n"
+            . "Merchants and buyers must complete their transaction within the 30-minute window before the rate lock and deposit address automatically expire.\n\n"
+            . "View / Complete Payment: {$checkoutUrl}";
+
+        // Notify Merchant
+        $merchantEmail = (string) ($inv['merchant_email'] ?? '');
+        if ($merchantEmail !== '' && filter_var($merchantEmail, FILTER_VALIDATE_EMAIL)) {
+            NotificationService::queue((int) $inv['user_id'], $merchantEmail, $subject, $body, 'incomplete_transaction');
+        }
+
+        // Notify Buyer (if provided)
+        $buyerEmail = (string) ($inv['buyer_email'] ?? '');
+        if ($buyerEmail !== '' && filter_var($buyerEmail, FILTER_VALIDATE_EMAIL) && strcasecmp($buyerEmail, $merchantEmail) !== 0) {
+            NotificationService::queue(null, $buyerEmail, $subject, $body, 'incomplete_transaction');
+        }
+
+        // Notify Admin
+        NotificationService::notifyAdmins($subject, $body, 'incomplete_transaction');
+    }
+
+    /**
+     * Dispatch invoice expiration notice to merchant, admin, and buyer (if email present).
+     *
+     * @param array<string, mixed> $inv
+     * @param \PDO $pdo
+     */
+    public static function sendInvoiceExpirationNotice(array $inv, \PDO $pdo): void
+    {
+        $invId = (string) $inv['invoice_id'];
+        $fiatAmount = number_format((float) ($inv['fiat_amount'] ?? 0), 2);
+        $fiatCur = (string) ($inv['fiat_currency'] ?? 'USD');
+        $cryptoAmt = (string) ($inv['crypto_amount'] ?? '');
+        $coin = (string) ($inv['currency'] ?? '');
+        $orderId = (string) ($inv['order_id'] ?? '');
+
+        $subject = sprintf('Transaction Expired: %s (%s %s)', $invId, $fiatAmount, $fiatCur);
+
+        $orderInfo = $orderId !== '' ? "• Order Reference: {$orderId}\n" : '';
+        $body = "Notice: The 30-minute transaction completion window has elapsed without confirmed blockchain payment.\n\n"
+            . "• Invoice ID: {$invId}\n"
+            . $orderInfo
+            . "• Amount: \${$fiatAmount} {$fiatCur} ({$cryptoAmt} {$coin})\n"
+            . "• Status: Expired (30-minute window elapsed)\n\n"
+            . "This transaction is now expired and its locked exchange rate has been released. If the customer transfers cryptocurrency after expiration, manual reconciliation with the transaction hash will be required.";
+
+        // Notify Merchant
+        $merchantEmail = (string) ($inv['merchant_email'] ?? '');
+        if ($merchantEmail !== '' && filter_var($merchantEmail, FILTER_VALIDATE_EMAIL)) {
+            NotificationService::queue((int) $inv['user_id'], $merchantEmail, $subject, $body, 'incomplete_transaction');
+        }
+
+        // Notify Buyer (if provided)
+        $buyerEmail = (string) ($inv['buyer_email'] ?? '');
+        if ($buyerEmail !== '' && filter_var($buyerEmail, FILTER_VALIDATE_EMAIL) && strcasecmp($buyerEmail, $merchantEmail) !== 0) {
+            NotificationService::queue(null, $buyerEmail, $subject, $body, 'incomplete_transaction');
+        }
+
+        // Notify Admin
+        NotificationService::notifyAdmins($subject, $body, 'incomplete_transaction');
     }
 }

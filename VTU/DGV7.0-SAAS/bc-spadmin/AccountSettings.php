@@ -54,7 +54,10 @@ if (isset($_POST['set-spadmin-initial-pin'])) {
     if (isset($_GET['refresh_license'])) {
         header('Content-Type: application/json');
         $license_key = getSuperAdminOption('license_key', '');
-        $license_domain = getSuperAdminOption('license_domain', $_SERVER['HTTP_HOST']);
+        if (empty($license_key) && function_exists('bc_read_activation')) {
+            $license_key = bc_read_activation();
+        }
+        $license_domain = preg_replace('/^www\./i', '', strtolower(trim((string)getSuperAdminOption('license_domain', $_SERVER['HTTP_HOST'] ?? 'localhost'))));
         
         $api_url = "https://manager.pmhserver.name.ng/api.php";
         
@@ -127,6 +130,13 @@ if (isset($_POST['set-spadmin-initial-pin'])) {
         unset($_SESSION['super_admin_options_cache']);
 
         if ($is_valid) {
+            if (!empty($license_key)) {
+                bc_store_license_option($connection_server, 'license_key', $license_key);
+                bc_store_license_option($connection_server, 'license_domain', $license_domain);
+                if (function_exists('bc_write_activation')) {
+                    @bc_write_activation($license_key);
+                }
+            }
             mysqli_query($connection_server, "DELETE FROM sas_super_admin_options WHERE option_name='license_invalid_since'");
         } else {
             // Only set if not already set, to prevent reset on subsequent checks
@@ -268,7 +278,7 @@ if (isset($_POST['set-spadmin-initial-pin'])) {
         exit;
     }
 
-    $css_style_template_array = array("1" => "bc-style-template-1", "2" => "bc-style-template-2", "3" => "bc-style-template-3", "4" => "bc-style-template-4", "5" => "bc-style-template-5");
+    $css_style_template_array = array("meridian-1" => "bc-style-template-meridian-1", "1" => "bc-style-template-1", "2" => "bc-style-template-2", "3" => "bc-style-template-3", "6" => "bc-style-template-6");
     if (isset($_POST["update-template"])) {
         $template_name = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["template-name"])));
         $primary_color = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["primary-color"])));
@@ -806,8 +816,9 @@ if(isset($_POST["update-global-withdrawal-settings"])){
     }
 
     if(isset($_POST["update-license"])){
-        $license_key = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["license_key"])));
-        $license_domain = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["license_domain"])));
+        $license_key = trim(strip_tags((string)($_POST["license_key"] ?? '')));
+        $license_domain = preg_replace('/^www\./i', '', strtolower(trim(strip_tags((string)($_POST["license_domain"] ?? ($_SERVER['HTTP_HOST'] ?? 'localhost'))))));
+        $license_domain = rtrim(preg_replace('/:\d+$/', '', $license_domain), '.');
 
         // Use the existence-checked upsert so the value actually sticks on both schema
         // variants of sas_super_admin_options (plain INSERT ... ON DUPLICATE KEY UPDATE
@@ -1229,7 +1240,8 @@ bc_adm_head('', array("area" => "spadmin"));
                     <?php endif; ?>
                     <?php bc_enrollment_policy_form(true, 0); ?>
                     <?php bc_action_policy_form(true,$get_logged_spadmin_details); ?>
-                    <script src="../asset/bc-admin-wallet.js" defer></script>
+                    <?php $bc_wallet_js_file = __DIR__ . '/../asset/bc-admin-wallet.js'; $bc_wallet_js_ver = is_file($bc_wallet_js_file) ? substr(hash_file('sha256', $bc_wallet_js_file), 0, 12) : '3'; ?>
+                    <script src="../asset/bc-admin-wallet.js?v=<?php echo $bc_wallet_js_ver; ?>" defer></script>
                     <div class="card shadow-sm border-0 rounded-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">Global Security Policy</h5></div>
                         <div class="card-body p-4">
@@ -1644,6 +1656,9 @@ bc_adm_head('', array("area" => "spadmin"));
                         <div class="card-body p-4">
                             <?php
                             $lic_key = getSuperAdminOption('license_key', '');
+                            if (empty($lic_key) && function_exists('bc_read_activation')) {
+                                $lic_key = bc_read_activation();
+                            }
                             $lic_domain = getSuperAdminOption('license_domain', $_SERVER['HTTP_HOST']);
                             $lic_status = getSuperAdminOption('license_status', 'invalid');
                             $lic_last_check = getSuperAdminOption('license_last_check', 'Never');
@@ -1670,11 +1685,11 @@ bc_adm_head('', array("area" => "spadmin"));
                                 <div class="row g-3 mb-4">
                                     <div class="col-md-12">
                                         <label class="form-label small fw-bold text-muted text-uppercase mb-1">License Activation Key</label>
-                                        <input name="license_key" type="text" value="<?php echo $lic_key; ?>" class="form-control rounded-3 font-monospace" placeholder="DGV7-XXXX-XXXX-XXXX" required />
+                                        <input name="license_key" type="text" value="<?php echo htmlspecialchars((string)$lic_key, ENT_QUOTES, 'UTF-8'); ?>" class="form-control rounded-3 font-monospace" placeholder="DGV7-XXXX-XXXX-XXXX" required />
                                     </div>
                                     <div class="col-md-12 mt-3">
                                         <label class="form-label small fw-bold text-muted text-uppercase mb-1">Licensed Domain Name</label>
-                                        <input name="license_domain" type="text" value="<?php echo $lic_domain; ?>" class="form-control rounded-3" placeholder="<?php echo $_SERVER['HTTP_HOST']; ?>" required />
+                                        <input name="license_domain" type="text" value="<?php echo htmlspecialchars((string)$lic_domain, ENT_QUOTES, 'UTF-8'); ?>" class="form-control rounded-3" placeholder="<?php echo htmlspecialchars((string)($_SERVER['HTTP_HOST'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" required />
                                         <p class="small text-muted mt-2 mb-0">Make sure this domain matches the domain associated with the license on the <a href="https://manager.pmhserver.name.ng" target="_blank" class="text-primary fw-bold text-decoration-underline">Licensing API Server</a>.</p>
                                     </div>
                                 </div>

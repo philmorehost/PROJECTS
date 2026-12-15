@@ -18,6 +18,7 @@ Options -Indexes
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    RewriteRule ^link/([a-z0-9\-]+)$ qr.php?slug=$1 [L,QSA]
     RewriteRule ^(logs|bin|tests|includes)(/|$) - [F,L]
     RewriteRule ^install/.*\.(sql|lock)$ - [F,L]
 </IfModule>

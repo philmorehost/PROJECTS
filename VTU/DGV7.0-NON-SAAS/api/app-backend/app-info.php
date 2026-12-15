@@ -112,7 +112,7 @@ if ((json_last_error() === JSON_ERROR_NONE) || (1 == 1)) {
         }
 
         //User
-        $user_level_array = array(1 => "Smart Earner", 2 => "Agent Vendor", 3 => "API Vendor");
+        $user_level_array = array(1 => "Personal", 2 => "Personal", 3 => "Business");
         $user_account_type = $user_level_array["1"];
         $user_account_type_code = "1";
 
@@ -236,11 +236,8 @@ if ((json_last_error() === JSON_ERROR_NONE) || (1 == 1)) {
                         "phone" => $user_det["phone_number"],
                         "address" => $user_det["home_address"],
                         "email" => $user_det["email"],
-                        // SECURITY: never return the full api_key from this legacy endpoint. It is
-                        // authenticated by the account's md5 password hash, which is exactly what
-                        // leaked debug logs exposed - returning the key completed the takeover.
-                        // The supported apps obtain the key from /web/api/login.php instead.
-                        "api-key" => substr((string)$user_det["api_key"], 0, 6) . str_repeat('*', 24),
+                        // SECURITY: never return any part of the internal api_key (Personal keys stay encrypted in DB).
+                        "api-key" => "",
                         "account-type" => $user_account_type,
                         "status" => $user_account_status_array[$user_det["status"]],
                         "ai_status" => (int)$user_det["ai_status"],
@@ -263,7 +260,7 @@ if ((json_last_error() === JSON_ERROR_NONE) || (1 == 1)) {
 
 
         //End User
-        $user_level_product_price_table_array = array(1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values");
+        $user_level_product_price_table_array = array(1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values");
 
         $airtime_services_array = array();
         $vtu_api_id_array = array();

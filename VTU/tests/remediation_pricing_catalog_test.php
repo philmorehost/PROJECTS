@@ -28,6 +28,6 @@ foreach(['SAAS','NON-SAAS'] as $ed){
  $core=file_get_contents(__DIR__.'/../DGV7.0-'.$ed.'/func/bc-paid-entitlements.php');
  repair_check(strpos($core,"if(\$price!=='0.00')")!==false,'free admin level upgrade skips wallet debit');
  $src=file_get_contents(__DIR__.'/../DGV7.0-'.$ed.'/bc-admin/AccountSettings.php');
- repair_check(strpos($src,"if ((string)\$each_level_id === '1') \$each_level_percent = '0';")!==false,'Smart Earner remains free');
+ repair_check(strpos($src,'update-upgrade-details')===false && strpos($src,'User Account Upgrade Prices')===false,'admin user upgrade price settings removed');
 }
 echo "$n strict price and bundled catalogue checks passed\n";

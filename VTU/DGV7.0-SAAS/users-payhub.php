@@ -10,7 +10,15 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
         if (is_array($json_peek)) {
             $d = is_array($json_peek['data'] ?? null) ? $json_peek['data'] : $json_peek;
             $meta_peek = is_array($d['metadata'] ?? null) ? $d['metadata'] : [];
-            $has_dva = trim((string)($d['receiving_account_number'] ?? ($json_peek['receiving_account_number'] ?? ''))) !== '';
+            $dva_peek = trim((string)($d['receiving_account_number']
+                ?? ($json_peek['receiving_account_number']
+                ?? ($d['dedicated_account']['account_number']
+                ?? ($d['dedicated_combined_account']['account_number']
+                ?? ($d['authorization']['receiver_bank_account_number']
+                ?? ($d['virtual_account']['account_number']
+                ?? ($d['customer']['dedicated_account']['account_number']
+                ?? ($meta_peek['receiver_account_number'] ?? '')))))))));
+            $has_dva = $dva_peek !== '';
             $has_checkout_meta = trim((string)($meta_peek['checkout_reference'] ?? ($meta_peek['local_reference'] ?? ''))) !== '';
             $has_ref = trim((string)($d['reference'] ?? ($json_peek['reference'] ?? ($meta_peek['checkout_reference'] ?? ($meta_peek['local_reference'] ?? ''))))) !== '';
             if ($has_ref && (!$has_dva || $has_checkout_meta)) {

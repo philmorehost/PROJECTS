@@ -1,61 +1,107 @@
 import SwiftUI
-@MainActor
 
+@MainActor
 struct VirtualCardView: View {
     @ObservedObject private var brandTheme = BrandTheme.shared
-    @State private var cards: [VirtualCard] = []
+    @State private var cards: [[String: Any]] = []
+    @State private var rate: Double = 0.0
+    @State private var issuanceFee: Double = 2.0
+    @State private var fundingFeePct: Double = 3.0
+    @State private var executionEnabled = true
+    @State private var holdMessage = ""
+    @State private var errorMessage = ""
     @State private var isLoading = false
 
     var body: some View {
         List {
-            if isLoading {
-                ProgressView("Loading cards...")
-            } else if cards.isEmpty {
-                Text("You have no active virtual cards.")
-                    .foregroundColor(.secondary)
-            } else {
-                ForEach(cards) { card in
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text(card.card_name)
-                                .font(.headline)
-                            Spacer()
-                            Text(card.provider.uppercased())
-                                .font(.caption)
-                                .padding(4)
-                                .background(brandTheme.primary.opacity(0.1))
-                                .cornerRadius(4)
-                        }
+            Section(header: Text("Rates & Fees")) {
+                HStack {
+                    Text("USD Exchange Rate")
+                    Spacer()
+                    Text(rate > 0 ? "₦\(String(format: "%.2f", rate))" : "₦—").bold()
+                }
+                HStack {
+                    Text("Issuance Fee")
+                    Spacer()
+                    Text("$\(String(format: "%.2f", issuanceFee))").bold()
+                }
+                HStack {
+                    Text("Funding Fee")
+                    Spacer()
+                    Text("\(String(format: "%.1f", fundingFeePct))%").bold()
+                }
+            }
 
-                        Text(card.masked_pan)
-                            .font(.system(.title3, design: .monospaced))
+            if !executionEnabled && !holdMessage.isEmpty {
+                Section {
+                    Text(holdMessage)
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                }
+            }
 
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text("EXPIRY")
-                                    .font(.caption2)
-                                Text("\(card.expiry_month)/\(card.expiry_year)")
+            if !errorMessage.isEmpty {
+                Section {
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundColor(.red)
+                }
+            }
+
+            Section(header: Text("My Virtual Cards")) {
+                if isLoading {
+                    ProgressView("Loading cards...")
+                } else if cards.isEmpty {
+                    Text("You have no active virtual cards.")
+                        .foregroundColor(.secondary)
+                } else {
+                    ForEach(Array(cards.enumerated()), id: \.offset) { _, card in
+                        let cardName = (card["card_name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Virtual Card"
+                        let maskedPan = card["masked_pan"] as? String ?? "**** **** **** ****"
+                        let expiry = card["expiry"] as? String ?? "--/--"
+                        let bal = MobileReceipt.number(card["balance_usd"]) ?? 0.0
+                        let status = (card["status"] as? String ?? "active").uppercased()
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text(cardName).font(.headline)
+                                Spacer()
+                                Text(status)
+                                    .font(.caption2.bold())
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 3)
+                                    .background(brandTheme.onPrimary.opacity(0.18))
+                                    .cornerRadius(4)
                             }
-                            Spacer()
-                            VStack(alignment: .trailing) {
-                                Text("BALANCE")
-                                    .font(.caption2)
-                                Text("$\(card.balance_usd)")
-                                    .bold()
+                            Text(maskedPan).font(.system(.title3, design: .monospaced))
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text("EXPIRY").font(.caption2)
+                                    Text(expiry)
+                                }
+                                Spacer()
+                                VStack(alignment: .trailing) {
+                                    Text("BALANCE").font(.caption2)
+                                    Text("$\(String(format: "%.2f", bal)) USD").bold()
+                                }
                             }
                         }
+                        .padding()
+                        .background(brandTheme.primary)
+                        .foregroundColor(brandTheme.onPrimary)
+                        .cornerRadius(15)
+                        .padding(.vertical, 4)
                     }
-                    .padding()
-                    .background(brandTheme.primary)
-                    .foregroundColor(brandTheme.onPrimary)
-                    .cornerRadius(15)
-                    .padding(.vertical, 5)
                 }
             }
 
             Section {
-                NavigationLink(destination: CreateCardView()) {
-                    Text("Create New Card")
+                NavigationLink(destination: CreateCardView(
+                    executionEnabled: executionEnabled,
+                    holdMessage: holdMessage,
+                    issuanceFee: issuanceFee,
+                    rate: rate
+                )) {
+                    Text("Issue New Virtual Card")
                         .bold()
                         .foregroundColor(brandTheme.ink)
                 }
@@ -63,97 +109,120 @@ struct VirtualCardView: View {
         }
         .navigationTitle("Virtual Cards")
         .onAppear(perform: fetchCards)
+        .refreshable { fetchCards() }
     }
 
     func fetchCards() {
         isLoading = true
-        AppNetworkService.shared.request("virtual-card.php", params: ["action": "list"]) { (result: Result<CardListResponse, Error>) in
+        errorMessage = ""
+        AppNetworkService.shared.requestObject("virtual-card-info.php", params: ["action": "list_cards"]) { result in
             isLoading = false
             switch result {
-            case .success(let response):
-                self.cards = response.cards
+            case .success(let body):
+                if body["status"] as? String == "success" {
+                    cards = body["cards"] as? [[String: Any]] ?? []
+                    rate = MobileReceipt.number(body["rate"]) ?? 0.0
+                    issuanceFee = MobileReceipt.number(body["issuance_fee"]) ?? 2.0
+                    fundingFeePct = MobileReceipt.number(body["funding_fee_pct"]) ?? 3.0
+                    executionEnabled = (body["execution_enabled"] as? Bool) ?? true
+                    holdMessage = body["hold_message"] as? String ?? ""
+                } else {
+                    errorMessage = body["message"] as? String ?? "Could not load virtual card details."
+                }
             case .failure(let error):
-                print("Error fetching cards: \(error)")
+                errorMessage = error.localizedDescription
             }
         }
     }
 }
-@MainActor
 
+@MainActor
 struct CreateCardView: View {
     @ObservedObject private var brandTheme = BrandTheme.shared
-    @State private var nameOnCard: String = ""
-    @State private var amount: String = ""
-    @State private var selectedProvider: String = "bsicards"
-    @State private var isLoading = false
+    let executionEnabled: Bool
+    let holdMessage: String
+    let issuanceFee: Double
+    let rate: Double
+
+    @State private var nameOnCard = ""
+    @State private var amount = ""
+    @State private var pin = ""
     @State private var isProcessing = false
-    @State private var message: String = ""
+    @State private var message = ""
+    @State private var isSuccess = false
 
     var body: some View {
         Form {
-            Section(header: Text("Card Details")) {
-                TextField("Name on Card", text: $nameOnCard)
-                TextField("Initial Funding ($)", text: $amount)
-                    .keyboardType(.decimalPad)
-                Picker("Provider", selection: $selectedProvider) {
-                    Text("BSI Cards").tag("bsicards")
-                    Text("Chimoney").tag("chimoney")
+            if !executionEnabled && !holdMessage.isEmpty {
+                Section {
+                    Text(holdMessage)
+                        .font(.caption)
+                        .foregroundColor(.orange)
                 }
             }
 
-            Button(action: createCard) {
-                if isLoading {
-                    ProgressView()
-                } else {
-                    Text("Create Card")
-                        .frame(maxWidth: .infinity)
+            Section(header: Text("USD Virtual Card Details")) {
+                TextField("Name on Card", text: $nameOnCard)
+                TextField("Initial Funding ($5+ USD)", text: $amount)
+                    .keyboardType(.decimalPad)
+                SecureField("4-digit Transaction PIN", text: $pin)
+                    .keyboardType(.numberPad)
+                if let amt = Double(amount), amt > 0, rate > 0 {
+                    let totalUsd = amt + issuanceFee
+                    let totalNgn = totalUsd * rate
+                    Text("Estimated Total: $\(String(format: "%.2f", totalUsd)) (≈ ₦\(String(format: "%.2f", totalNgn)))")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
                 }
             }
-            .disabled(isLoading || nameOnCard.isEmpty || amount.isEmpty)
+
+            Section {
+                Button(action: createCard) {
+                    Text("Issue USD Virtual Card")
+                        .bold()
+                        .frame(maxWidth: .infinity)
+                        .foregroundColor(brandTheme.onPrimary)
+                }
+                .listRowBackground(brandTheme.primary)
+                .disabled(!executionEnabled || isProcessing || nameOnCard.isEmpty || amount.isEmpty)
+            }
 
             if !message.isEmpty {
-                Text(message)
-                    .foregroundColor(message.contains("Success") ? .green : .red)
+                Section {
+                    Text(message).foregroundColor(isSuccess ? .green : .red)
+                }
             }
         }
-        .navigationTitle("New Card")
-        .blockingProgress(isVisible: isProcessing, message: "Creating your card...")
+        .navigationTitle("New Virtual Card")
+        .blockingProgress(isVisible: isProcessing, message: "Issuing your card...")
     }
 
     func createCard() {
-        isLoading = true
+        guard pin.trimmingCharacters(in: .whitespaces).count == 4 else {
+            isSuccess = false
+            message = "Enter your 4-digit Transaction PIN."
+            return
+        }
         isProcessing = true
+        message = ""
         let params: [String: Any] = [
-            "action": "create",
-            "name": nameOnCard,
-            "amount": amount,
-            "provider": selectedProvider
+            "action": "issue",
+            "product_id": "flw_usd",
+            "card_name": nameOnCard,
+            "amount_usd": amount,
+            "pin": pin
         ]
-
-        AppNetworkService.shared.request("virtual-card.php", params: params) { (result: Result<APIResponse, Error>) in
-            isLoading = false
+        AppNetworkService.shared.requestObject("virtual-card.php", params: params) { result in
             isProcessing = false
+            pin = ""
             switch result {
-            case .success(let response):
-                message = response.desc ?? response.message ?? "Status: \(response.status)"
+            case .success(let body):
+                isSuccess = (body["status"] as? String) == "success"
+                message = body["message"] as? String ?? "Card request processed."
             case .failure(let error):
-                message = "Error: \(error.localizedDescription)"
+                isSuccess = false
+                message = error.localizedDescription
             }
         }
     }
-}
-
-struct CardListResponse: Codable {
-    let status: String
-    let cards: [VirtualCard]
-}
-
-struct VirtualCard: Codable, Identifiable {
-    let id: Int
-    let card_name: String
-    let masked_pan: String
-    let expiry_month: String
-    let expiry_year: String
-    let balance_usd: String
-    let provider: String
 }

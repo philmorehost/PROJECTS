@@ -179,7 +179,11 @@ if ($event_type === 'charge_success') {
             $stmt = $db->prepare("SELECT * FROM virtual_accounts WHERE account_number = ? OR account_number = ? OR account_number = ? LIMIT 2");
             $stmt->execute([$acc_number, str_pad($clean_acc, 10, '0', STR_PAD_LEFT), $clean_acc]);
             $vaRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-            if (count($vaRows) > 1) { http_response_code(409); exit('DVA ownership requires review'); }
+            $distinctOwners = [];
+            foreach ($vaRows as $vr) {
+                $distinctOwners[(int)($vr['user_id'] ?? 0)] = true;
+            }
+            if (count($distinctOwners) > 1) { http_response_code(409); exit('DVA ownership requires review'); }
             $va = $vaRows[0] ?? null;
 
             if ($va) {

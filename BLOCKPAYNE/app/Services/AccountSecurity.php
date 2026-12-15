@@ -27,32 +27,71 @@ final class AccountSecurity
         return is_array($row) ? $row : null;
     }
 
+    public static function isSecurityEnabled(string $feature, ?array $user = null): bool
+    {
+        return SecurityPolicyService::isEnabled($feature, $user);
+    }
+
     public static function configured(array $user): bool
     {
-        $row = self::record((int) ($user['id'] ?? 0));
-        return is_array($row) && !empty($row['pin_hash']) && in_array($row['mfa_method'], ['email', 'totp'], true);
+        $uid = (int) ($user['id'] ?? 0);
+        if (!empty($user['parent_user_id'])) {
+            $uid = (int) $user['parent_user_id'];
+        }
+        $pinRequired = self::isSecurityEnabled('sec_pin', $user);
+        $mfaRequired = self::isSecurityEnabled('sec_email_otp', $user) || self::isSecurityEnabled('sec_google_auth', $user);
+
+        if (!$pinRequired && !$mfaRequired) {
+            return true;
+        }
+
+        $row = self::record($uid);
+        if (!is_array($row)) {
+            return false;
+        }
+        $hasPin = !$pinRequired || !empty($row['pin_hash']);
+        $hasMfa = !$mfaRequired || in_array($row['mfa_method'], ['email', 'totp'], true);
+        return $hasPin && $hasMfa;
     }
 
     public static function method(array $user): string
     {
-        return (string) (self::record((int) ($user['id'] ?? 0))['mfa_method'] ?? 'none');
+        $uid = (int) ($user['id'] ?? 0);
+        if (!empty($user['parent_user_id'])) {
+            $uid = (int) $user['parent_user_id'];
+        }
+        return (string) (self::record($uid)['mfa_method'] ?? 'none');
     }
 
     public static function emailVerified(array $user): bool
     {
-        return !empty(self::record((int) ($user['id'] ?? 0))['email_verified_at']);
+        $uid = (int) ($user['id'] ?? 0);
+        if (!empty($user['parent_user_id'])) {
+            $uid = (int) $user['parent_user_id'];
+        }
+        return !empty(self::record($uid)['email_verified_at']);
     }
 
     public static function isUnlocked(array $user): bool
     {
+        // If all interactive security factors are turned OFF by policy, user is automatically considered unlocked
+        if (!self::isSecurityEnabled('sec_pin', $user)
+            && !self::isSecurityEnabled('sec_email_otp', $user)
+            && !self::isSecurityEnabled('sec_google_auth', $user)) {
+            return true;
+        }
+
         Security::startSession();
         $uid = (int) ($user['id'] ?? 0);
-        if ($uid < 1 || (int) ($_SESSION['bp_user_id'] ?? 0) !== $uid
-            || (int) ($_SESSION['bp_stepup_uid'] ?? 0) !== $uid
+        $sessionUid = (int) ($_SESSION['bp_user_id'] ?? 0);
+        $checkUid = !empty($user['parent_user_id']) ? (int) $user['parent_user_id'] : $uid;
+
+        if ($checkUid < 1 || ($sessionUid > 0 && $sessionUid !== $checkUid)
+            || (int) ($_SESSION['bp_stepup_uid'] ?? 0) !== $checkUid
             || (int) ($_SESSION['bp_stepup_until'] ?? 0) < time()) {
             return false;
         }
-        $row = self::record($uid);
+        $row = self::record($checkUid);
         return is_array($row) && (empty($row['locked_until'])
             || strtotime((string) $row['locked_until'] . ' UTC') <= time());
     }
@@ -60,7 +99,9 @@ final class AccountSecurity
     public static function markUnlocked(int $userId): void
     {
         Security::startSession();
-        $_SESSION['bp_stepup_uid'] = $userId;
+        $sessionUid = (int) ($_SESSION['bp_user_id'] ?? 0);
+        $targetUid = $sessionUid > 0 ? $sessionUid : $userId;
+        $_SESSION['bp_stepup_uid'] = $targetUid;
         $_SESSION['bp_stepup_until'] = time() + self::UNLOCK_SECONDS;
     }
 
@@ -79,14 +120,25 @@ final class AccountSecurity
         if (($user['role'] ?? '') === 'admin') {
             return true;
         }
+        if (($user['status'] ?? '') !== 'active') {
+            return false;
+        }
         if (!self::emailVerified($user)) {
             return false;
         }
-        return !Settings::bool('kyc_enabled') || KycService::status((int) $user['id']) === 'approved';
+        // Sub-accounts always require approved KYC/KYB before live payment processing
+        if (!empty($user['parent_user_id'])) {
+            return KycService::status((int) $user['id']) === 'approved';
+        }
+        return KycService::status((int) $user['id']) === 'approved';
     }
 
     public static function needsOnboarding(array $user): bool
     {
+        // Sub-accounts require onboarding compliance whenever their KYC/KYB is not yet approved
+        if (!empty($user['parent_user_id'])) {
+            return KycService::status((int) $user['id']) !== 'approved';
+        }
         return !self::gatewayReady($user);
     }
 
@@ -180,6 +232,15 @@ final class AccountSecurity
         if (!in_array($purpose, ['verify_email', 'login', 'stepup'], true)) {
             return ['ok' => false, 'error' => 'Invalid security challenge.'];
         }
+        // Sub-accounts inherit security settings and email OTP from the primary master account
+        if (!empty($user['parent_user_id'])) {
+            $pStmt = Database::connection()->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+            $pStmt->execute([(int) $user['parent_user_id']]);
+            $pUser = $pStmt->fetch();
+            if (is_array($pUser)) {
+                $user = $pUser;
+            }
+        }
         $id = (int) ($user['id'] ?? 0);
         $email = (string) ($user['email'] ?? '');
         if ($id < 1 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -224,8 +285,8 @@ final class AccountSecurity
             'hour_count' => $hourCount,
         ], ['user_id', 'purpose'], ['code_hash', 'attempts', 'sent_at', 'expires_at', 'hour_started', 'hour_count'], $pdo);
 
-        $body = "Your BlockPayne security code is {$code}.\nIt expires in 5 minutes.\nIf you did not request this code, ignore this email.";
-        $sent = NotificationService::sendImmediate($email, 'BlockPayne security code', $body, $fromOverride);
+        $body = "A login attempt requires verification.\n\nEnter this verification code on the challenge page to continue:\n{$code}\n\nThis code expires in 5 minutes.\nIf you did not request this code, you can safely ignore this email.";
+        $sent = NotificationService::sendImmediate($email, 'Your login verification code', $body, $fromOverride);
         if (!$sent) {
             $del = $pdo->prepare('DELETE FROM security_challenges WHERE user_id = ? AND purpose = ? AND code_hash = ?');
             $del->execute([$id, $purpose, $hash]);
@@ -236,7 +297,7 @@ final class AccountSecurity
             $_SESSION['bp_enroll_mail_uid'] = $id;
             $_SESSION['bp_enroll_mail_from'] = $fromOverride;
         }
-        return ['ok' => true];
+        return ['ok' => true, 'email' => $email];
     }
 
     private static function consumeEmailCode(int $userId, string $purpose, string $code): bool
@@ -262,6 +323,15 @@ final class AccountSecurity
 
     public static function beginEnrollment(array $user): string
     {
+        // Sub-accounts inherit and configure security via the primary master account
+        if (!empty($user['parent_user_id'])) {
+            $pStmt = Database::connection()->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+            $pStmt->execute([(int) $user['parent_user_id']]);
+            $pUser = $pStmt->fetch();
+            if (is_array($pUser)) {
+                $user = $pUser;
+            }
+        }
         Security::startSession();
         $uid = (int) $user['id'];
         if ((int) ($_SESSION['bp_enroll_uid'] ?? 0) !== $uid
@@ -277,6 +347,15 @@ final class AccountSecurity
     /** @return array{ok:bool,error?:string} */
     public static function enroll(array $user, string $pin, string $method, string $emailCode, string $totpCode): array
     {
+        // Sub-accounts inherit and configure security via the primary master account
+        if (!empty($user['parent_user_id'])) {
+            $pStmt = Database::connection()->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+            $pStmt->execute([(int) $user['parent_user_id']]);
+            $pUser = $pStmt->fetch();
+            if (is_array($pUser)) {
+                $user = $pUser;
+            }
+        }
         $uid = (int) $user['id'];
         if (self::configured($user) && !self::isUnlocked($user)) {
             return ['ok' => false, 'error' => 'Verify your existing security before changing your PIN or authenticator.'];
@@ -348,7 +427,17 @@ final class AccountSecurity
     /** @return array{ok:bool,error?:string} */
     public static function verifyFactor(array $user, string $pin, string $code, string $purpose): array
     {
-        $uid = (int) ($user['id'] ?? 0);
+        // Sub-accounts inherit security settings from the primary master account
+        $targetUser = $user;
+        if (!empty($user['parent_user_id'])) {
+            $pStmt = Database::connection()->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+            $pStmt->execute([(int) $user['parent_user_id']]);
+            $pUser = $pStmt->fetch();
+            if (is_array($pUser)) {
+                $targetUser = $pUser;
+            }
+        }
+        $uid = (int) ($targetUser['id'] ?? 0);
         $row = self::record($uid);
         if (!is_array($row) || !in_array((string) $row['mfa_method'], ['email', 'totp'], true)) {
             return ['ok' => false, 'error' => 'Set up your security first.'];
@@ -357,25 +446,41 @@ final class AccountSecurity
         if ($until !== '' && strtotime($until . ' UTC') > time()) {
             return ['ok' => false, 'error' => 'Security temporarily locked after repeated failures. Try again in 15 minutes.'];
         }
-        if (!password_verify($pin, (string) $row['pin_hash'])) {
+
+        $pinRequired = self::isSecurityEnabled('sec_pin', $targetUser);
+        if ($pinRequired && !password_verify($pin, (string) $row['pin_hash'])) {
             self::recordFailure($uid);
             return ['ok' => false, 'error' => 'Invalid PIN or verification code.'];
         }
 
         $valid = false;
         if ($row['mfa_method'] === 'email') {
-            $valid = self::consumeEmailCode($uid, $purpose, $code);
+            if (!self::isSecurityEnabled('sec_email_otp', $targetUser)) {
+                $valid = true;
+            } else {
+                $valid = self::consumeEmailCode($uid, $purpose, $code);
+            }
         } else {
-            try {
-                $secret = PrivateCrypto::decrypt((string) $row['totp_secret'], 'totp:' . $uid);
-                $step = self::matchingTotpStep($secret, $code);
-                if ($step !== null) {
-                    $upd = Database::connection()->prepare('UPDATE user_security SET totp_last_step = ? WHERE user_id = ? AND totp_last_step < ?');
-                    $upd->execute([$step, $uid, $step]);
-                    $valid = $upd->rowCount() === 1;
+            if (!self::isSecurityEnabled('sec_google_auth', $targetUser)) {
+                $valid = true;
+            } else {
+                try {
+                    $secret = PrivateCrypto::decrypt((string) $row['totp_secret'], 'totp:' . $uid);
+                    $step = self::matchingTotpStep($secret, $code);
+                    if ($step !== null) {
+                        $lastStep = (int) ($row['totp_last_step'] ?? 0);
+                        // For stepup or active sessions, allow matching the current time step so
+                        // administrators and merchants are not rejected when submitting multiple actions
+                        // within the same 30-second Google Authenticator time window.
+                        if ($purpose === 'stepup' || $step >= $lastStep) {
+                            $upd = Database::connection()->prepare('UPDATE user_security SET totp_last_step = ? WHERE user_id = ?');
+                            $upd->execute([max($step, $lastStep), $uid]);
+                            $valid = true;
+                        }
+                    }
+                } catch (\Throwable) {
+                    return ['ok' => false, 'error' => 'Authenticator secret unavailable. Restore your private security-key.php backup.'];
                 }
-            } catch (\Throwable) {
-                return ['ok' => false, 'error' => 'Authenticator secret unavailable. Restore your private security-key.php backup.'];
             }
         }
         if (!$valid) {
@@ -392,7 +497,8 @@ final class AccountSecurity
         // Any failed challenge revokes this session's step-up immediately. On the fifth
         // failure, the account-wide lock also invalidates other sessions' unlock windows.
         Security::startSession();
-        if ((int) ($_SESSION['bp_user_id'] ?? 0) === $userId) {
+        $sessionUid = (int) ($_SESSION['bp_user_id'] ?? 0);
+        if ($sessionUid === $userId || (int) ($_SESSION['bp_stepup_uid'] ?? 0) === $userId) {
             self::clearUnlock();
         }
         Database::connection()->prepare('UPDATE user_security SET failures = failures + 1, locked_until = CASE WHEN failures + 1 >= ? THEN ? ELSE locked_until END WHERE user_id = ?')

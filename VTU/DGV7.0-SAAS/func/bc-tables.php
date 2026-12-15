@@ -16,7 +16,7 @@
 // leaves no marker and the next request runs the file again - everything here is written to be
 // repeatable, which is what makes that safe.
 // To force a full run regardless (installer, debugging): $GLOBALS['bc_tables_force_run'] = true;
-if (!defined('BC_TABLES_VERSION')) define('BC_TABLES_VERSION', '2026.11.29-payhub-deposits-innodb-1');
+if (!defined('BC_TABLES_VERSION')) define('BC_TABLES_VERSION', '2026.12.15-spend-milestone-1');
 
 if (!function_exists('bc_ensure_wallet_transactional_schema')) {
     function bc_ensure_wallet_transactional_schema($connection_server) {
@@ -1377,11 +1377,18 @@ if ($create_loyalty_bonus_settings_table) {
 }
 
 //Create Settings Table
-$create_settings_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_settings (id INT NOT NULL AUTO_INCREMENT, vendor_id INT UNSIGNED NOT NULL, setting_name VARCHAR(225) NOT NULL, setting_value VARCHAR(225) NOT NULL, PRIMARY KEY (id)) ENGINE=InnoDB");
+$create_settings_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_settings (id INT NOT NULL AUTO_INCREMENT, vendor_id INT UNSIGNED NOT NULL, setting_name VARCHAR(225) NOT NULL, setting_value LONGTEXT NOT NULL, PRIMARY KEY (id)) ENGINE=InnoDB");
 if ($create_settings_table) {
     $q_set_eng = @mysqli_query($connection_server, "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sas_settings'");
     if ($q_set_eng && ($r_set_eng = mysqli_fetch_assoc($q_set_eng)) && strtoupper((string)($r_set_eng['ENGINE'] ?? '')) !== 'INNODB') {
         @mysqli_query($connection_server, "ALTER TABLE sas_settings ENGINE=InnoDB");
+    }
+    $q_set_col = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_settings LIKE 'setting_value'");
+    if ($q_set_col && ($r_set_col = mysqli_fetch_assoc($q_set_col))) {
+        $set_col_type = strtolower((string)($r_set_col['Type'] ?? ''));
+        if (strpos($set_col_type, 'varchar') === 0 || $set_col_type === 'text') {
+            @mysqli_query($connection_server, "ALTER TABLE sas_settings MODIFY COLUMN setting_value LONGTEXT NOT NULL");
+        }
     }
     $check_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_settings WHERE Key_name = 'idx_vendor_setting'");
     if (mysqli_num_rows($check_idx) == 0) {
@@ -2399,6 +2406,52 @@ mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_ai_blueprints (
     blueprint_html LONGTEXT, 
     generated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 )");
+
+// Create Promo Ads & Service Traffic Analytics Tables
+mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_promo_ads (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    vendor_id INT UNSIGNED NOT NULL,
+    title VARCHAR(120) NOT NULL,
+    color_theme VARCHAR(40) NOT NULL DEFAULT 'purple_glow',
+    top_headline VARCHAR(120) NOT NULL,
+    badge_label VARCHAR(60) NOT NULL,
+    hero_value VARCHAR(60) NOT NULL,
+    sub_value VARCHAR(90) NOT NULL DEFAULT '',
+    tagline VARCHAR(120) NOT NULL DEFAULT '',
+    cta_text VARCHAR(50) NOT NULL DEFAULT 'Explore Now',
+    target_service VARCHAR(50) NOT NULL DEFAULT 'data',
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    ai_generated TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_vendor_active (vendor_id, is_active)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_service_traffic_stats (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    vendor_id INT UNSIGNED NOT NULL,
+    service_key VARCHAR(50) NOT NULL,
+    channel VARCHAR(12) NOT NULL DEFAULT 'web',
+    stat_date DATE NOT NULL,
+    views INT UNSIGNED NOT NULL DEFAULT 0,
+    UNIQUE KEY uq_traffic (vendor_id, service_key, channel, stat_date),
+    INDEX idx_vendor_date (vendor_id, stat_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+// Create Spend Milestone Awards Table ("Spend ₦50K, Get 50K Coins!")
+mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_spend_milestone_awards (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    vendor_id INT UNSIGNED NOT NULL,
+    username VARCHAR(225) NOT NULL,
+    cycle_started_at VARCHAR(32) NOT NULL,
+    milestone_index INT UNSIGNED NOT NULL,
+    spend_amount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    coins_awarded INT UNSIGNED NOT NULL DEFAULT 0,
+    reference VARCHAR(120) NOT NULL DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_milestone_cycle (vendor_id, username, cycle_started_at, milestone_index),
+    INDEX idx_vendor_user (vendor_id, username)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
 $check_upc_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_user_payment_checkouts WHERE Key_name = 'reference'");
 if (mysqli_num_rows($check_upc_idx) == 0) {

@@ -6,6 +6,17 @@ struct TuitionView: View {
     @State private var universities: [String] = []
     @State private var selectedQuickUniversity = ""
     @State private var university = ""
+    @State private var feeTypes: [String] = [
+        "Tuition Fee",
+        "Accommodation / Housing",
+        "Application / Acceptance Deposit",
+        "Health Insurance / Student Levy"
+    ]
+    @State private var selectedFeeType = "Tuition Fee"
+    @State private var settlementCurrencies: [String] = ["USD", "NGN", "GHS", "USDC"]
+    @State private var selectedSettlementCurrency = "USD"
+    @State private var balances: [String: Double] = [:]
+
     @State private var studentName = ""
     @State private var studentId = ""
     @State private var amountUsd = ""
@@ -34,10 +45,29 @@ struct TuitionView: View {
                 }
             }
 
+            Section(header: Text("Tuition Settlement Wallets")) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(["NGN", "USD", "GHS", "USDC"], id: \.self) { cur in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(cur).font(.caption2).foregroundColor(.secondary)
+                                Text(String(format: "%.2f", balances[cur] ?? 0.0))
+                                    .font(.subheadline.bold())
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(brandTheme.surface)
+                            .cornerRadius(10)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+
             Section(header: Text("Institution & Student Details"), footer: Text(providerInfo)) {
                 if !universities.isEmpty {
-                    Picker("Quick Institution List", selection: $selectedQuickUniversity) {
-                        Text("Select or type below...").tag("")
+                    Picker("University / Institution", selection: $selectedQuickUniversity) {
+                        Text("Other Institution (Type Below)").tag("")
                         ForEach(universities, id: \.self) { uni in
                             Text(uni).tag(uni)
                         }
@@ -46,10 +76,18 @@ struct TuitionView: View {
                         if !chosen.isEmpty { university = chosen }
                     }
                 }
-                TextField("Institution Name", text: $university)
+                if selectedQuickUniversity.isEmpty {
+                    TextField("Institution Name", text: $university)
+                }
+                Picker("Fee Category", selection: $selectedFeeType) {
+                    ForEach(feeTypes, id: \.self) { ft in Text(ft).tag(ft) }
+                }
+                Picker("Settlement Wallet", selection: $selectedSettlementCurrency) {
+                    ForEach(settlementCurrencies, id: \.self) { cur in Text(cur).tag(cur) }
+                }
                 TextField("Student Full Name", text: $studentName)
                 TextField("Student ID / Matric No.", text: $studentId)
-                TextField("Tuition Amount (USD)", text: $amountUsd)
+                TextField("Tuition Amount (USD Equivalent)", text: $amountUsd)
                     .keyboardType(.decimalPad)
                 if pinRequired {
                     SecureField("4-digit Transaction PIN", text: $pin)
@@ -117,11 +155,39 @@ struct TuitionView: View {
                 kycRequired = (body["kyc_required"] as? Bool) ?? false
                 pinRequired = (body["pin_required"] as? Bool) ?? true
                 routingAvailable = (body["routing_available"] as? Bool) ?? false
-                let provider = body["provider_label"] as? String ?? ""
+                let subNote = body["sub_note"] as? String ?? ""
                 providerInfo = routingAvailable
-                    ? "Routed via \(provider). Student ID is validated before settlement."
+                    ? (subNote.isEmpty ? "Pay university tuition & accommodation directly." : subNote)
                     : "Tuition payment routing is temporarily unavailable."
-                universities = body["universities"] as? [String] ?? []
+
+                if let rawBal = body["balances"] as? [String: Any] {
+                    var parsed: [String: Double] = [:]
+                    for (k, v) in rawBal {
+                        parsed[k] = MobileReceipt.number(v) ?? 0.0
+                    }
+                    balances = parsed
+                }
+
+                if let uniRaw = body["universities"] as? [[String: Any]] {
+                    universities = uniRaw.compactMap { row in
+                        guard let name = row["name"] as? String, !name.isEmpty else { return nil }
+                        let country = row["country"] as? String ?? ""
+                        return country.isEmpty ? name : "\(name) (\(country))"
+                    }
+                } else if let strUnis = body["universities"] as? [String] {
+                    universities = strUnis
+                }
+
+                if let ft = body["fee_types"] as? [String], !ft.isEmpty {
+                    feeTypes = ft
+                    if !feeTypes.contains(selectedFeeType) { selectedFeeType = feeTypes.first ?? "Tuition Fee" }
+                }
+                if let sc = body["settlement_currencies"] as? [String], !sc.isEmpty {
+                    settlementCurrencies = sc
+                    if !settlementCurrencies.contains(selectedSettlementCurrency) {
+                        selectedSettlementCurrency = settlementCurrencies.first ?? "USD"
+                    }
+                }
                 requests = body["requests"] as? [[String: Any]] ?? []
             case .failure:
                 providerInfo = "Unable to connect. Please try again."
@@ -131,7 +197,8 @@ struct TuitionView: View {
     }
 
     private func submit() {
-        let uni = university.trimmingCharacters(in: .whitespacesAndNewlines)
+        let chosen = selectedQuickUniversity.isEmpty ? university : selectedQuickUniversity
+        let uni = chosen.trimmingCharacters(in: .whitespacesAndNewlines)
         let sName = studentName.trimmingCharacters(in: .whitespacesAndNewlines)
         let sId = studentId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let amt = Double(amountUsd.trimmingCharacters(in: .whitespaces)), amt >= 1 else {
@@ -154,6 +221,8 @@ struct TuitionView: View {
             "route_snapshot": routeSnapshot,
             "request_key": requestKey,
             "university": uni,
+            "fee_type": selectedFeeType,
+            "settlement_currency": selectedSettlementCurrency,
             "student_name": sName,
             "student_id": sId,
             "amount_usd": amt

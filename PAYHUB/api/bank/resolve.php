@@ -22,7 +22,7 @@ if (strlen($account) !== 10 || $bank === '') {
 }
 
 // Proxy to Paystack with strict URL encoding
-$res = paystack_call("bank/resolve?account_number=" . rawurlencode($account) . "&bank_code=" . rawurlencode($bank), 'GET', [], $is_test);
+if (function_exists('gateway_resolve_account') && function_exists('ensure_provider_schema')) { ensure_provider_schema(); $res = gateway_resolve_account($account, $bank, $is_test); } else { $res = paystack_call("bank/resolve?account_number=" . rawurlencode($account) . "&bank_code=" . rawurlencode($bank), 'GET', [], $is_test); }
 
 if ($res && $res['status']) {
     echo json_encode([

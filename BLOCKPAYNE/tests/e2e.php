@@ -188,7 +188,7 @@ e2e_assert('Invoice creation is blocked until KYC approval', $unverifiedInvoice[
 $balStmt = $pdo->prepare("SELECT balance FROM merchant_balances WHERE user_id = ? AND currency = 'USD'");
 $balStmt->execute([$merchantId]);
 $initBal = (float) $balStmt->fetchColumn();
-e2e_assert('Merchant receives $2.00 starter prefund credit', abs($initBal - 2.00) < 0.0001, "balance={$initBal}");
+e2e_assert('Merchant balance is $0.00 upon registration before admin approval', abs($initBal - 0.00) < 0.0001, "balance={$initBal}");
 
 // KYC must require a current user-bound camera nonce, consent and real uploaded files.
 $_SESSION['bp_user_id'] = $merchantId;
@@ -231,6 +231,9 @@ e2e_assert('Admin cannot approve a corrupted or missing identity file', !$corrup
 file_put_contents($blobPath, $originalBlob);
 $approval = KycService::review($adminFull, $merchantId, 'approved', '');
 e2e_assert('Unlocked admin approves valid KYC and enables merchant gateway access', $approval['ok'] === true && KycService::status($merchantId) === 'approved', json_encode($approval));
+$balStmt->execute([$merchantId]);
+$approvedBal = (float) $balStmt->fetchColumn();
+e2e_assert('Merchant receives $2.00 starter prefund credit after admin approval', abs($approvedBal - 2.00) < 0.0001, "balance={$approvedBal}");
 $_SESSION['bp_user_id'] = $merchantId;
 AccountSecurity::markUnlocked($merchantId);
 $mStmt->execute([$merchantId]);
@@ -632,7 +635,7 @@ e2e_assert('Landing, dashboard and API docs link to pricing and the landing labe
     str_contains($landingHtml, 'href="/pricing"')
     && str_contains($docsHtml, 'href="/pricing"')
     && str_contains($dashboardHtml, 'href="/pricing"')
-    && str_contains($landingHtml, 'Indicative USD rates may be cached or offline fallbacks.'));
+    && (str_contains($landingHtml, 'Live checkout locks real-time multi-oracle rates') || str_contains($landingHtml, 'Indicative USD rates may be cached or offline fallbacks.')));
 
 // 12. Inline Checkout SDK, API Documentation & Merchant View
 $inlineJsContent = (string) file_get_contents(BP_ROOT . '/public/assets/inline.js');
@@ -685,6 +688,21 @@ e2e_assert('API docs comprehensively documents Inline Checkout SDK, patterns, po
     && str_contains($docsHtml, 'CryptoCheckout.vue')
     && str_contains($docsHtml, '/inline.js')
     && str_contains($docsHtml, '/api/v1/inline-checkout')
+);
+
+e2e_assert('API docs comprehensively documents Custody Payouts, PayHub webhooks, Endpoints table, and Error Handling',
+    str_contains($docsHtml, 'id="payouts"')
+    && str_contains($docsHtml, 'href="#payouts"')
+    && str_contains($docsHtml, '/api/v1/payouts')
+    && str_contains($docsHtml, 'X-Payhub-Signature')
+    && str_contains($docsHtml, '/api/webhooks/payhub')
+    && str_contains($docsHtml, '/api/lookup')
+    && str_contains($docsHtml, '/api/invoice-status')
+    && str_contains($docsHtml, '/api/switch-coin')
+    && str_contains($docsHtml, '/docs/how-to-get-xpub-zpub')
+    && str_contains($docsHtml, 'id="error-handling"')
+    && str_contains($docsHtml, 'href="#error-handling"')
+    && str_contains($docsHtml, 'HTTP Status Codes')
 );
 
 Settings::set('gateway_fee_percent', '1.00');

@@ -2,6 +2,10 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
 include("../func/bc-config.php");
+if (function_exists('isServiceEnabled') && !isServiceEnabled('transaction_calculator')) {
+    header("Location: Dashboard.php");
+    exit();
+}
 ?>
 <?php
 // Plate app shell: one shared chrome for the signed-in console.

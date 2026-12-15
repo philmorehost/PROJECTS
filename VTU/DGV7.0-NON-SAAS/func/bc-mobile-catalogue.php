@@ -3,6 +3,7 @@
 function bc_mobile_catalogue() {
     return array(
         'airtime'=>array('VTU','Airtime','Airtime.php','airtime'),
+        'intl_airtime'=>array('VTU','Global Airtime','GlobalAirtime.php','intl_airtime'),
         'data'=>array('VTU','Data bundles','Data.php','data'),
         'cable'=>array('VTU','Cable TV','Cable.php','cable'),
         'electric'=>array('VTU','Electricity','Electric.php','electric'),
@@ -13,9 +14,10 @@ function bc_mobile_catalogue() {
         'nin'=>array('Identity','NIN card','NINCard.php','nin_card'),
         'bvn'=>array('Identity','BVN verification','BVNVerification.php','bvn_verify'),
         'crypto'=>array('Cards & Crypto','Crypto','CryptoHub.php','crypto_hub'),
-        'cards'=>array('Cards & Crypto','Virtual card','VirtualCard.php','virtual_card'),
-        'giftcards'=>array('Cards & Crypto','Gift cards','GiftCard.php','gift_card'),
+        'cards'=>array('Cards','Virtual card','VirtualCard.php','virtual_card'),
+        'giftcards'=>array('Cards','Gift cards','GiftCard.php','gift_card'),
         'local'=>array('Send','Send locally','SendFund.php','bank_transfer'),
+        'finpay'=>array('Send','FinPay Multi-Currency','FinPay.php','intl_transfer'),
         'international'=>array('Send','Send Money Abroad','IntlTransfer.php','intl_transfer'),
         'share'=>array('Send','Send to a user','ShareFund.php',''),
         'invoice'=>array('Wallet','Receive by invoice','Receive.php','flutterwave'),

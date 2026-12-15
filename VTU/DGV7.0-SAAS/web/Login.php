@@ -111,6 +111,7 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
                 unset($_SESSION['login_otp_pending']);
                 session_regenerate_id(true);
                 $_SESSION["user_session"] = strtolower($pending_row["username"]);
+                $_SESSION["promo_ad_login_seq"] = bin2hex(random_bytes(6));
             bc_browser_binding_stamp('user',$pending_row);
                 if (function_exists('bc_auth_epoch_stamp')) bc_auth_epoch_stamp(); // §33 session epoch
                 recordLoginAttempt($pending_row["username"], $_SERVER['REMOTE_ADDR'] ?? '', 1, $pending_vendor_id);
@@ -239,6 +240,12 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
     			if($check_user_password_details && mysqli_num_rows($check_user_password_details) == 1){
     				while($user_detail = mysqli_fetch_assoc($check_user_password_details)){
     					if($user_detail["status"] == 1){
+                            if (function_exists('bc_mod_is_domain_blocked') && ($domBlk = bc_mod_is_domain_blocked($connection_server, (string)($user_detail['email'] ?? ''), (int)$vendor_id, 'user'))) {
+                                recordLoginAttempt($user, $ip, 0, $vendor_id);
+                                $json_response_array = array("desc" => "Access Denied: Email domain @" . ($domBlk['domain'] ?? '') . " is blocked.");
+                                $json_response_encode = json_encode($json_response_array,true);
+                                continue;
+                            }
                             // Password accepted — but when the vendor requires user login OTP,
                             // stop here and prove the mailbox before creating the session.
                             if (bc_user_login_otp_required($select_vendor_table)) {
@@ -276,6 +283,7 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
                             }
 
     						$_SESSION["user_session"] = strtolower($user_detail["username"]);
+    						$_SESSION["promo_ad_login_seq"] = bin2hex(random_bytes(6));
             bc_browser_binding_stamp('user',$user_detail);
     						if (function_exists('bc_auth_epoch_stamp')) bc_auth_epoch_stamp(); // §33 session epoch
 							// Email Beginning

@@ -27,7 +27,7 @@ bc_adm_head("Users Batch Transaction | " . ($get_all_super_admin_site_details["s
 <?php bc_adm_topbar(array("area" => "admin", "title" => "BATCH TRANSACTIONS", "crumb" => "Home / Batch Transactions")); ?><!-- End Page Title -->
 
         <?php
-            $select_user_requeried_transaction_details = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE vendor_id='".$get_logged_admin_details["id"]."' && reference='".trim(strip_tags($_GET["requery"] ?? ''))."'");
+            $select_user_requeried_transaction_details = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE vendor_id='".$get_logged_admin_details["id"]."' && reference='".mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["requery"] ?? '')))."'");
             if(mysqli_num_rows($select_user_requeried_transaction_details) == 1){
             	$get_selected_user_requeried_transaction_details = mysqli_fetch_array($select_user_requeried_transaction_details);
             	$get_logged_user_query = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='".$get_logged_admin_details["id"]."' && username='".$get_selected_user_requeried_transaction_details["username"]."' LIMIT 1");

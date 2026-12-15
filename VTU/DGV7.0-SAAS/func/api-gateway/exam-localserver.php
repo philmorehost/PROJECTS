@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../bc-vtu-runtime.php';
-$exam_service_provider_alter_code = array("waec" => "waec", "neco" => "neco", "nabteb" => "nabteb", "jamb" => "jamb");
+    $exam_service_provider_alter_code = array("waec" => "waec", "neco" => "neco", "nabteb" => "nabteb", "jamb" => "jamb", "nbais" => "nbais", "examinify" => "examinify");
 
 // Default to a failure. Every branch below may overwrite this, but if none of them runs - an HTML
 // body from the wrong host, an unexpected status value - the purchase must still be reported as

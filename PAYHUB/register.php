@@ -53,26 +53,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 security_rate_limit_record('register_ip', $clientIp);
                 $db   = Database::connect();
-                $stmt = $db->prepare("SELECT id FROM users WHERE email = ? LIMIT 1");
-                $stmt->execute([$email]);
-                if ($stmt->fetch()) {
-                    $error = 'Unable to register with this email address. If you already have an account, please sign in.';
-                } elseif (!email_send_allowed($email, 'registration')) {
-                    $error = 'Too many verification attempts. Please try again later.';
-                    log_email_abuse($email, 'REGISTER_RATE_LIMITED');
-                } else {
-                    $_SESSION['pending_registration'] = [
-                        'email'         => $email,
-                        'password_hash' => password_hash($password, PASSWORD_DEFAULT),
-                        'full_name'     => $full_name,
-                        'business_name' => $business_name,
-                    ];
 
-                    if (generate_and_send_otp($email, 'registration')) {
-                        $step = 'otp';
+                // Anti-blast check: check if an unapproved/pending merchant account exists from this device or /24 IP pool
+                $clientSubnet = function_exists('payhub_compute_subnet_pool') ? payhub_compute_subnet_pool($clientIp) : '';
+                $devCookie = trim((string)($_COOKIE['payhub_pending_device_token'] ?? ''));
+                $devHash = $devCookie !== '' ? hash('sha256', $devCookie) : '';
+
+                $blastSql = "SELECT u.id FROM users u
+                               LEFT JOIN security_device_sightings s ON s.user_id = u.id
+                              WHERE u.role = 'merchant'
+                                AND u.is_kyc_verified IN (0, 2)
+                                AND u.is_deleted = 0
+                                AND (
+                                    s.ip_address = ?
+                                    OR (s.subnet_pool IS NOT NULL AND s.subnet_pool != '' AND s.subnet_pool = ?)
+                                    " . ($devHash !== '' ? "OR s.device_hash = ?" : "") . "
+                                )
+                              LIMIT 1";
+                $blastParams = [$clientIp, $clientSubnet];
+                if ($devHash !== '') {
+                    $blastParams[] = $devHash;
+                }
+                $blastStmt = $db->prepare($blastSql);
+                $blastStmt->execute($blastParams);
+                if ($blastStmt->fetch()) {
+                    log_security_event('registration_blast_blocked', "Blocked multiple registration attempt: another merchant account from device/IP pool is currently pending approval ({$clientIp} / {$clientSubnet})", 'warning');
+                    $error = 'An account from your device or IP pool is currently pending admin approval. Multiple registrations are restricted while an application is awaiting verification.';
+                }
+
+                if (empty($error)) {
+                    $stmt = $db->prepare("SELECT id FROM users WHERE email = ? LIMIT 1");
+                    $stmt->execute([$email]);
+                    if ($stmt->fetch()) {
+                        $error = 'Unable to register with this email address. If you already have an account, please sign in.';
+                    } elseif (!email_send_allowed($email, 'registration')) {
+                        $error = 'Too many verification attempts. Please try again later.';
+                        log_email_abuse($email, 'REGISTER_RATE_LIMITED');
                     } else {
-                        $error = 'Failed to send verification email. Please try again.';
-                        unset($_SESSION['pending_registration']);
+                        $_SESSION['pending_registration'] = [
+                            'email'         => $email,
+                            'password_hash' => password_hash($password, PASSWORD_DEFAULT),
+                            'full_name'     => $full_name,
+                            'business_name' => $business_name,
+                        ];
+
+                        if (generate_and_send_otp($email, 'registration')) {
+                            $step = 'otp';
+                        } else {
+                            $error = 'Failed to send verification email. Please try again.';
+                            unset($_SESSION['pending_registration']);
+                        }
                     }
                 }
             }
@@ -110,10 +140,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $sk_hash    = hash('sha256', $secret_key);
                         $tsk_hash   = hash('sha256', $test_sk);
 
-                        $stmt = $db->prepare("INSERT INTO users (email, password_hash, full_name, business_name, public_key, secret_key, secret_key_hash, test_public_key, test_secret_key, test_secret_key_hash, role, is_test_mode, require_payout_review, api_access_enabled, payout_api_enabled) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'merchant', 1, 1, 1, 0)");
+                        $stmt = $db->prepare("INSERT INTO users (email, password_hash, full_name, business_name, public_key, secret_key, secret_key_hash, test_public_key, test_secret_key, test_secret_key_hash, role, is_test_mode, require_payout_review, api_access_enabled, payout_api_enabled, is_kyc_verified, wallet_balance) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'merchant', 1, 1, 1, 0, 0, 0.00)");
                         if ($stmt->execute([$email, $pending['password_hash'], $pending['full_name'], $pending['business_name'], $public_key, $enc_sk, $sk_hash, $test_pk, $enc_tsk, $tsk_hash])) {
                             $newUserId = (int)$db->lastInsertId();
                             payhub_record_user_device_activity($newUserId, $clientIp, null, true);
+
+                            $devCookie = trim((string)($_COOKIE['payhub_pending_device_token'] ?? ''));
+                            if ($devCookie === '') {
+                                $devCookie = bin2hex(random_bytes(24));
+                                if (!headers_sent()) {
+                                    @setcookie('payhub_pending_device_token', $devCookie, [
+                                        'expires'  => time() + (86400 * 30),
+                                        'path'     => '/',
+                                        'secure'   => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'),
+                                        'httponly' => true,
+                                        'samesite' => 'Lax',
+                                    ]);
+                                }
+                            }
+                            $devHash = hash('sha256', $devCookie);
+                            $clientSubnet = function_exists('payhub_compute_subnet_pool') ? payhub_compute_subnet_pool($clientIp) : '';
+                            try {
+                                $sSight = $db->prepare("INSERT INTO security_device_sightings (device_hash, ip_address, subnet_pool, user_id, event_type, risk_weight, created_at) VALUES (?, ?, ?, ?, 'registration', 5, NOW())");
+                                $sSight->execute([$devHash, $clientIp, $clientSubnet ?: $clientIp, $newUserId]);
+                            } catch (\Throwable $e) {}
+
                             log_security_event('merchant_registered', "New merchant account registered: {$email}", 'info', $newUserId);
                             unset($_SESSION['pending_registration']);
                             redirect('login.php?registered=1');
@@ -174,24 +225,21 @@ $pending_email = htmlspecialchars($_SESSION['pending_registration']['email'] ?? 
         body { font-family: 'Inter', sans-serif; }
     </style>
     <?php echo payhub_render_head_device_guard(); ?>
-    <script defer src="assets/js/upload-shield.js"></script>
-    <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js"></script>
+    <script defer src="assets/js/upload-shield.js?v=1.3.5"></script>
+    <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js?v=1.3.5"></script>
 </head>
 <body class="bg-slate-50 text-slate-900 min-h-screen flex">
     <!-- Left Side - Form -->
     <div class="flex-1 flex items-center justify-center p-8">
         <div class="max-w-md w-full">
             <div class="mb-10">
-                <a href="index.php" class="inline-flex items-center gap-2 mb-8">
+                <a href="index.php" class="inline-flex items-center gap-3 mb-8">
                     <?php $logo = getConfig('site_logo'); ?>
                     <?php if ($logo): ?>
-                        <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars($logo); ?>" alt="Logo" class="h-12 object-contain">
+                        <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars((string)$logo, ENT_QUOTES,'UTF-8'); ?>" alt="<?php echo htmlspecialchars((string)getConfig('site_name','PayHub'), ENT_QUOTES,'UTF-8'); ?>" class="h-24 sm:h-28 max-h-[112px] sm:max-h-[132px] w-auto max-w-[360px] sm:max-w-[420px] object-contain drop-shadow-sm">
                     <?php else: ?>
-                        <div class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center">
-                            <i data-lucide="credit-card" class="text-white w-6 h-6"></i>
-                        </div>
+                        <span class="inline-flex items-center gap-2"><span class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center shrink-0"><i data-lucide="credit-card" class="text-white w-6 h-6"></i></span><span class="text-2xl font-bold tracking-tight text-slate-900"><?php echo htmlspecialchars((string)getConfig('site_name', 'Payhub'), ENT_QUOTES,'UTF-8'); ?></span></span>
                     <?php endif; ?>
-                    <span class="text-2xl font-bold tracking-tight text-slate-900"><?php echo htmlspecialchars(getConfig('site_name', 'Payhub')); ?></span>
                 </a>
                 <?php if ($step === 'otp'): ?>
                     <h1 class="text-3xl font-bold text-slate-900">Verify your email</h1>

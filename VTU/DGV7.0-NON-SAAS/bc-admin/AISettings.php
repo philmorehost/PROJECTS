@@ -397,7 +397,7 @@ bc_adm_head("AI Business Suite | " . ($get_all_super_admin_site_details["site_ti
                 <h1 class="h2 fw-bold mb-2">AI Business Suite</h1>
                 <p class="opacity-75 mb-3">
                     Unified command center for <?php echo $is_saas ? 'AI tokens & Super Admin billing' : 'direct AI API credentials'; ?>,
-                    account-aware AI Customer Support, Security Sentinel &amp; auto-blocking, and Antivirus + KYC/KYB compliance reports.
+                account-aware AI Customer Support, Traffic-Aware 3D Promo Ads &amp; Email Marketing, Security Sentinel &amp; auto-blocking, and Antivirus + KYC/KYB compliance reports.
                 </p>
 
                 <!-- ALL AI SUITE ACTION BUTTONS -->
@@ -561,8 +561,8 @@ bc_adm_head("AI Business Suite | " . ($get_all_super_admin_site_details["site_ti
                             </div>
                             <div class="list-group-item px-0 d-flex justify-content-between align-items-center">
                                 <div>
-                                    <div class="fw-bold small">AI Marketing Copilot</div>
-                                    <div class="x-small text-muted">Campaign writer &amp; email refiner in AI Marketing Studio / Mail Sender</div>
+                                    <div class="fw-bold small">AI Marketing Copilot &amp; Promo Ad Studio</div>
+                                    <div class="x-small text-muted">Traffic-aware service recommendations (high/low traffic), concise 3D popup ad generator &amp; email refiner</div>
                                 </div>
                                 <span class="badge bg-primary rounded-pill px-3 py-2"><?php echo (int)$fee_copilot; ?> token(s)/use</span>
                             </div>
@@ -643,6 +643,67 @@ bc_adm_head("AI Business Suite | " . ($get_all_super_admin_site_details["site_ti
                 </div>
                 <?php endif; ?>
             </div>
+            <?php
+                if (!function_exists('bc_promo_ads_get_config') && is_file(__DIR__ . '/../func/bc-promo-ads.php')) {
+                    include_once __DIR__ . '/../func/bc-promo-ads.php';
+                }
+                if (function_exists('bc_promo_ads_get_config')):
+                    $ai_promo_cfg = bc_promo_ads_get_config($connection_server, (int)$vid);
+                    $ai_promo_traffic = bc_promo_service_traffic_report($connection_server, (int)$vid, 30);
+                    $top_svc = $ai_promo_traffic['most_traffic'][0] ?? null;
+                    $low_svc = $ai_promo_traffic['less_traffic'][0] ?? null;
+            ?>
+            <div class="ai-glass-card p-4 mt-4">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+                    <div>
+                        <h5 class="fw-bold mb-1"><i class="bi bi-megaphone-fill me-2 text-primary"></i>AI Marketing &amp; 3D Promo Popups</h5>
+                        <p class="small text-muted mb-0">Generate concise 3D login popup ads &amp; email cards tailored to your highest-traffic or lowest-traffic services.</p>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <a href="ServiceControl.php#sc-promo-ads-section" class="btn btn-outline-secondary btn-sm rounded-pill fw-bold">Service Control</a>
+                        <a href="AIMarketing.php" class="btn btn-primary btn-sm rounded-pill fw-bold"><i class="bi bi-stars me-1"></i>Open Marketing Studio</a>
+                    </div>
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <div class="p-3 rounded-4 bg-light border h-100">
+                            <div class="x-small text-muted text-uppercase fw-bold">Popup Status (Web &amp; Apps)</div>
+                            <div class="fw-bold fs-6 mt-1">
+                                <?php if ($ai_promo_cfg['mode'] === 'random'): ?>
+                                    <span class="text-success"><i class="bi bi-shuffle me-1"></i>Random Active Rotation</span>
+                                <?php elseif ($ai_promo_cfg['mode'] === 'single' && $ai_promo_cfg['active_ad_id'] > 0): ?>
+                                    <span class="text-primary"><i class="bi bi-broadcast me-1"></i>Single Ad Live (#<?php echo (int)$ai_promo_cfg['active_ad_id']; ?>)</span>
+                                <?php else: ?>
+                                    <span class="text-secondary"><i class="bi bi-pause-circle me-1"></i>Stopped (None)</span>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="p-3 rounded-4 bg-light border h-100">
+                            <div class="x-small text-muted text-uppercase fw-bold">Most Traffic (30d)</div>
+                            <div class="fw-bold fs-6 mt-1 text-dark">
+                                <?php echo $top_svc ? htmlspecialchars($top_svc['label']) : 'No data yet'; ?>
+                            </div>
+                            <div class="x-small text-muted">
+                                <?php echo $top_svc ? ((int)$top_svc['web_views'] . ' web · ' . (int)$top_svc['app_views'] . ' app · ' . (int)$top_svc['tx_count'] . ' orders') : ''; ?>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="p-3 rounded-4 bg-light border h-100">
+                            <div class="x-small text-muted text-uppercase fw-bold">Less Traffic (Opportunity)</div>
+                            <div class="fw-bold fs-6 mt-1 text-dark">
+                                <?php echo $low_svc ? htmlspecialchars($low_svc['label']) : 'No data yet'; ?>
+                            </div>
+                            <div class="x-small text-muted">
+                                <?php echo $low_svc ? ((int)$low_svc['web_views'] . ' web · ' . (int)$low_svc['app_views'] . ' app · ' . (int)$low_svc['tx_count'] . ' orders') : ''; ?>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <?php endif; ?>
         </div>
 
         <!-- TAB 2: MERGED AI SUPPORT SETTINGS -->

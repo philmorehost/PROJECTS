@@ -34,6 +34,7 @@ final class DashboardManager
     public function buildState(array $user, bool $includeCountries = false): array
     {
         $pdo = Database::connection();
+        GatewayController::processIncompleteAndExpiredInvoices($pdo);
         $userId = (int) $user['id'];
         $isAdmin = (($user['role'] ?? '') === 'admin');
 
@@ -50,22 +51,60 @@ final class DashboardManager
         // Merchant wallets
         $wStmt = $pdo->prepare('SELECT * FROM merchant_wallets WHERE user_id = ? ORDER BY id DESC');
         $wStmt->execute([$userId]);
+        $hdWallet = new BitcoinHDWalletService();
         $wallets = [];
+        $sampleCacheFile = BP_STORAGE . '/cache/wallet_samples.json';
+        $sampleCache = is_file($sampleCacheFile) ? json_decode((string) @file_get_contents($sampleCacheFile), true) : [];
+        if (!is_array($sampleCache)) {
+            $sampleCache = [];
+        }
+        $cacheDirty = false;
+
         foreach ($wStmt->fetchAll() as $w) {
             $keyStr = (string) $w['xpub_key'];
+            $coin = (string) $w['coin_symbol'];
             $masked = strlen($keyStr) > 22
                 ? substr($keyStr, 0, 12) . '…' . substr($keyStr, -8)
                 : $keyStr;
+
+            $cacheKey = md5($keyStr . ':' . $coin);
+            if (isset($sampleCache[$cacheKey]) && is_array($sampleCache[$cacheKey])) {
+                $sampleAddresses = $sampleCache[$cacheKey];
+            } else {
+                $sampleAddresses = [];
+                if (BitcoinHDWalletService::isExtendedPubKey($keyStr)) {
+                    try {
+                        for ($idx = 0; $idx < 3; $idx++) {
+                            $sampleAddresses[] = [
+                                'index'   => $idx,
+                                'path'    => "m/0/{$idx}",
+                                'address' => $hdWallet->deriveAddress($keyStr, $idx, $coin),
+                            ];
+                        }
+                        $sampleCache[$cacheKey] = $sampleAddresses;
+                        $cacheDirty = true;
+                    } catch (\Throwable) {}
+                }
+            }
+
             $wallets[] = [
-                'id'              => (int) $w['id'],
-                'coin_symbol'     => (string) $w['coin_symbol'],
-                'wallet_label'    => (string) $w['wallet_label'],
-                'derivation_mode' => (string) $w['derivation_mode'],
-                'xpub_masked'     => $masked,
-                'derived_index'   => (int) $w['derived_index'],
-                'status'          => (string) $w['status'],
-                'created_at'      => (string) $w['created_at'],
+                'id'               => (int) $w['id'],
+                'coin_symbol'      => $coin,
+                'wallet_label'     => (string) $w['wallet_label'],
+                'derivation_mode'  => (string) $w['derivation_mode'],
+                'xpub_masked'      => $masked,
+                'derived_index'    => (int) $w['derived_index'],
+                'sample_addresses' => $sampleAddresses,
+                'status'           => (string) $w['status'],
+                'created_at'       => (string) $w['created_at'],
             ];
+        }
+
+        if ($cacheDirty) {
+            if (!is_dir(BP_STORAGE . '/cache')) {
+                @mkdir(BP_STORAGE . '/cache', 0755, true);
+            }
+            @file_put_contents($sampleCacheFile, json_encode($sampleCache), LOCK_EX);
         }
 
         // Merchant invoices (latest 60)
@@ -98,7 +137,7 @@ final class DashboardManager
         }
 
         // Prefund & Fee ledger transactions
-        $txStmt = $pdo->prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 50');
+        $txStmt = $pdo->prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY id DESC LIMIT 500');
         $txStmt->execute([$userId]);
         $transactions = [];
         foreach ($txStmt->fetchAll() as $t) {
@@ -131,15 +170,21 @@ final class DashboardManager
         $node = new BlockchainNodeService();
         $ngnDetails = $node->getUsdNgnRateDetails(true);
         $state = [
-            'user'            => AuthController::sanitizeUser($freshUser),
-            'prefund_balance' => number_format($balance, 2, '.', ''),
-            'fee_percent'     => Settings::get('gateway_fee_percent', '1.00'),
-            'usd_ngn_rate'    => (string) $ngnDetails['effective_rate'],
+            'user'                => AuthController::sanitizeUser($freshUser),
+            'prefund_balance'     => number_format($balance, 2, '.', ''),
+            'min_prefund_deposit' => (float) Settings::get('min_prefund_deposit_usd', '1.00'),
+            'max_prefund_deposit' => (float) Settings::get('max_prefund_deposit_usd', '10000.00'),
+            'payhub_fee_bearer'   => Settings::get('payhub_fee_bearer', 'merchant'),
+            'fee_percent'         => Settings::get('gateway_fee_percent', '0.50'),
+            'custody_fee_percent' => Settings::get('custody_fee_percent', '0.60'),
+            'custody_fee_mode'    => Settings::get('custody_fee_mode', 'prefund'),
+            'usd_ngn_rate'        => (string) $ngnDetails['effective_rate'],
             'usd_ngn_base'    => (string) $ngnDetails['base_rate'],
             'usd_ngn_is_auto' => !$ngnDetails['is_manual'],
-            'usd_ngn_markup'  => (string) $ngnDetails['markup_percent'],
-            'supported_coins' => array_values(BitcoinHDWalletService::supportedCoins()),
-            'rates'           => $node->getUsdRates(true),
+            'usd_ngn_markup'       => (string) $ngnDetails['markup_percent'],
+            'supported_coins'      => array_values(BitcoinHDWalletService::supportedCoins()),
+            'prefund_crypto_coins' => PrefundController::getConfiguredCryptoCoins($pdo),
+            'rates'                => $node->getUsdRates(true),
             'kpis'            => [
                 'confirmed_volume_usd' => number_format($confirmedVolume, 2, '.', ''),
                 'confirmed_count'      => $confirmedCount,
@@ -173,12 +218,36 @@ final class DashboardManager
             ],
             'referral'        => \App\Services\ReferralService::summary($userId),
             'referrals'       => \App\Services\ReferralService::summary($userId),
+            'companies'       => $isAdmin ? ['ok' => true, 'companies' => []] : (new \App\Http\Controllers\CompanyController())->listCompanies($freshUser),
             'pending_deletion'=> (($freshUser['status'] ?? '') === 'pending_deletion'),
             'deletion_requested_at' => (string) ($freshUser['deletion_requested_at'] ?? ''),
+            'oracle_status'   => $node->getOracleStatus(false),
+            'company'         => [
+                'name'             => Settings::get('company_name', 'BlockPayne Technologies Limited'),
+                'rc_number'        => Settings::get('company_rc_number', 'RC 1894203'),
+                'primary_domain'   => Settings::get('primary_domain', 'payhub.com.ng'),
+                'address'          => Settings::get('company_address', 'Plot 12, Admiralty Way, Lekki Phase 1, Lagos, Nigeria'),
+                'hotline'          => Settings::get('company_hotline', '+234 1 800 2562'),
+                'support_email'    => Settings::get('company_support_email', 'support@blockpayne.com'),
+                'compliance_email' => Settings::get('company_compliance_email', 'compliance@blockpayne.com'),
+                'vasp_statement'   => Settings::get('company_vasp_statement', 'BlockPayne operates as a non-custodial decentralized payment software provider under Nigerian SEC and CBN Virtual Asset Service Provider (VASP) guidance. Direct-to-Wallet settlement is peer-to-peer and watch-only.'),
+                'custom_domain'    => Settings::get('custom_domain', ''),
+            ],
+            'prefund_guarantee' => [
+                'guarantee_percent' => 100,
+                'min_commitment'    => '$0.00 (Free $2.00 Welcome Credit Included)',
+                'turnaround'        => '1-2 Business Days',
+                'cancellation_fee'  => '$0.00 (Zero Penalty)',
+            ],
         ];
 
         if ($isAdmin) {
             $state['admin'] = $this->buildAdminState($pdo, $freshUser, $includeCountries);
+        }
+
+        if (!empty($_SESSION['bp_impersonator_admin_id'])) {
+            $state['is_impersonating'] = true;
+            $state['impersonator_admin_id'] = (int) $_SESSION['bp_impersonator_admin_id'];
         }
 
         return $state;
@@ -193,6 +262,11 @@ final class DashboardManager
      */
     public function dispatch(array $user, string $action, array $payload): array
     {
+        // Impersonated Super Admin can exit back to admin account at any time
+        if ($action === 'account.exit_impersonate' || $action === 'admin.exit_impersonate') {
+            return self::exitImpersonation();
+        }
+
         if (AccountSecurity::needsOnboarding($user)) {
             return ['ok' => false, 'error' => 'Complete security setup and any required identity review first.', 'redirect' => bp_url('onboarding')];
         }
@@ -204,7 +278,7 @@ final class DashboardManager
 
         // Read-only refresh/preview can run without repeatedly prompting. Every dashboard
         // mutation requires a recent PIN + email OTP or authenticator step-up, checked server-side.
-        if (!in_array($action, ['refresh', 'wallet.preview'], true) && !AccountSecurity::isUnlocked($user)) {
+        if (!in_array($action, ['refresh', 'wallet.preview', 'wallet.verify_derivation'], true) && !AccountSecurity::isUnlocked($user)) {
             return [
                 'ok' => false,
                 'error' => 'Verify your security PIN and ' . (AccountSecurity::method($user) === 'email' ? 'email code' : 'authenticator code') . ' to continue.',
@@ -237,9 +311,13 @@ final class DashboardManager
             'provider.disconnect'   => self::disconnectProvider((int) $user['id']),
             'link.create'           => $gw->createPaymentLink($user, $payload),
             'link.delete'           => $gw->deletePaymentLink($user, (int) ($payload['link_id'] ?? 0)),
+            'prefund.payhub_quote'  => (new \App\Services\PayhubService())->quoteNgnDetails((float) ($payload['usd_amount'] ?? 1.0)),
             'prefund.payhub_init'   => $pf->initializePayhub($user, $payload),
             'prefund.payhub_verify' => $pf->confirmPayhubReference((string) ($payload['reference'] ?? ''), (int) $user['id']),
             'prefund.crypto_create' => $pf->createCryptoTopUp($user, $payload),
+            'prefund.request_refund',
+            'merchant.request_prefund_refund' => $pf->requestRefund($user, $payload),
+            'wallet.verify_derivation'        => $this->verifyWalletDerivation($user, $payload),
             'profile.update'        => $auth->updateProfile($user, $payload),
             'profile.credentials'   => $this->revealCredentials($user),
 
@@ -248,11 +326,22 @@ final class DashboardManager
             'account.revoke_delete'         => self::revokeAccountDeletion($user),
             'referral.convert_credit'       => \App\Services\ReferralService::convertRewardToCredit((int) $user['id']),
 
+            // Multi-Company Sub-Accounts
+            'company.create'                => (new \App\Http\Controllers\CompanyController())->createCompany($user, $payload),
+            'company.update'                => (new \App\Http\Controllers\CompanyController())->updateCompany($user, $payload),
+            'company.switch'                => (new \App\Http\Controllers\CompanyController())->switchCompany($user, (int) ($payload['company_id'] ?? 0)),
+            'company.verify_with_primary'   => (new \App\Http\Controllers\CompanyController())->verifyWithPrimaryKyc($user, (int) ($payload['company_id'] ?? 0)),
+            'company.terminate'             => (new \App\Http\Controllers\CompanyController())->terminateCompany($user, $payload),
+
             // Admin actions
             'admin.credit_merchant' => $pf->adminAdjustBalance($user, $payload),
             'admin.manual_topup_confirm' => $pf->confirmManualCryptoTopUp($user, $payload),
             'admin.manual_invoice_confirm' => $pf->confirmManualInvoice($user, $payload),
             'admin.merchant_status' => $sec->setMerchantStatus($user, $payload),
+            'admin.login_as_merchant',
+            'admin.impersonate_merchant'    => $sec->loginAsMerchant($user, (int) ($payload['user_id'] ?? $payload['merchant_id'] ?? 0)),
+            'admin.update_merchant_details' => $sec->updateMerchantDetails($user, $payload),
+            'admin.reset_merchant_password' => $sec->resetMerchantPassword($user, $payload),
             'admin.country_rule'    => $sec->updateCountryRule($user, $payload),
             'admin.bf_settings'     => $sec->saveBruteForceConfig($user, $payload),
             'admin.ip_rule'         => $sec->manageIpRule($user, $payload),
@@ -260,21 +349,59 @@ final class DashboardManager
             'admin.upload_logo'     => $this->uploadSiteLogo($user, $payload),
             'admin.profile_save'    => $this->saveAdminProfile($user, $payload),
             'admin.kyc_review'      => KycService::review($user, (int) ($payload['user_id'] ?? 0), (string) ($payload['decision'] ?? ''), (string) ($payload['reason'] ?? '')),
+            'admin.kyc_scan_merchant_files',
+            'admin.kyc_scan'        => KycService::scanMerchantFiles($user, (int) ($payload['user_id'] ?? 0)),
+            'admin.terminate_merchant',
+            'admin.permanently_delete_merchant' => self::terminateMerchantPermanently($user, (int) ($payload['merchant_id'] ?? $payload['user_id'] ?? 0), $payload),
             'admin.approve_delete',
-            'admin.approve_delete_merchant' => self::approveDeleteMerchant($user, (int) ($payload['merchant_id'] ?? 0)),
+            'admin.approve_delete_merchant' => self::terminateMerchantPermanently($user, (int) ($payload['merchant_id'] ?? $payload['user_id'] ?? 0), $payload),
             'admin.reject_delete',
-            'admin.reject_delete_merchant'  => self::rejectDeleteMerchant($user, (int) ($payload['merchant_id'] ?? 0)),
+            'admin.reject_delete_merchant'  => self::rejectDeleteMerchant($user, (int) ($payload['merchant_id'] ?? $payload['user_id'] ?? 0)),
+            'admin.security_policy_toggle'  => \App\Services\SecurityPolicyService::requestToggle($user, $payload),
+            'admin.security_policy_otp'     => \App\Services\SecurityPolicyService::sendToggleOtp($user),
+            'admin.security_policy_confirm' => \App\Services\SecurityPolicyService::confirmToggle((string) ($payload['token'] ?? ''), $user),
+            'admin.security_policies_get'   => ['ok' => true, 'policies' => \App\Services\SecurityPolicyService::getPoliciesSummary((int) ($payload['merchant_id'] ?? 0))],
+            'admin.antimalware_scan'        => \App\Services\AntimalwareService::runFullScan('manual'),
+            'admin.save_antimalware_frequency' => $this->saveAntimalwareFrequency($user, $payload),
             default                 => ['ok' => false, 'error' => 'Unknown SPA action: ' . $action],
         };
 
-        // Preview action does not mutate DB; return lightweight response directly
-        if ($action === 'wallet.preview') {
+        // Preview or redirect actions return immediately without rebuilding state
+        if ($action === 'wallet.preview' || !empty($result['redirect'])) {
             return $result;
         }
 
         $includeCountries = str_starts_with($action, 'admin.country') || !empty($payload['include_countries']);
         $result['state'] = $this->buildState($user, $includeCountries);
         return $result;
+    }
+
+    /**
+     * Restore original Super Admin session when exiting merchant impersonation.
+     *
+     * @return array<string, mixed>
+     */
+    public static function exitImpersonation(): array
+    {
+        Security::startSession();
+        $adminId = (int) ($_SESSION['bp_impersonator_admin_id'] ?? 0);
+        if ($adminId <= 0) {
+            return ['ok' => false, 'error' => 'No active admin session to restore.'];
+        }
+        $pdo = Database::connection();
+        $adminStmt = $pdo->prepare("SELECT * FROM users WHERE id = ? AND role = 'admin' AND status = 'active' LIMIT 1");
+        $adminStmt->execute([$adminId]);
+        $adminUser = $adminStmt->fetch();
+        if (!is_array($adminUser)) {
+            return ['ok' => false, 'error' => 'Original admin account not found or inactive.'];
+        }
+        $_SESSION['bp_user_id'] = $adminId;
+        unset($_SESSION['bp_impersonator_admin_id'], $_SESSION['bp_active_sub_id']);
+        return [
+            'ok'       => true,
+            'message'  => 'Returned to Super Admin dashboard.',
+            'redirect' => bp_url('dashboard'),
+        ];
     }
 
     /**
@@ -288,6 +415,44 @@ final class DashboardManager
             return ['ok' => false, 'error' => 'No provider connection to revoke.'];
         }
         return ['ok' => true, 'message' => 'Provider connection revoked. Existing invoices keep their original evidence.'];
+    }
+
+    /**
+     * Verify first 3 child addresses derived from an extended public key for cryptographic audit.
+     *
+     * @param array<string, mixed> $user
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    public function verifyWalletDerivation(array $user, array $payload): array
+    {
+        $xpub = trim((string) ($payload['xpub'] ?? $payload['xpub_key'] ?? ''));
+        $coin = strtoupper(trim((string) ($payload['coin_symbol'] ?? 'BTC')));
+        if ($xpub === '') {
+            return ['ok' => false, 'error' => 'Enter a valid extended public key (xPub/zPub).'];
+        }
+        if (!BitcoinHDWalletService::isExtendedPubKey($xpub)) {
+            return ['ok' => false, 'error' => 'Invalid extended public key format. Never enter private xprv keys.'];
+        }
+        $hd = new BitcoinHDWalletService();
+        $addresses = [];
+        try {
+            for ($i = 0; $i < 3; $i++) {
+                $addresses[] = [
+                    'index'   => $i,
+                    'path'    => "m/0/{$i}",
+                    'address' => $hd->deriveAddress($xpub, $i, $coin),
+                ];
+            }
+            return [
+                'ok'        => true,
+                'coin'      => $coin,
+                'addresses' => $addresses,
+                'message'   => "Successfully derived first 3 child addresses for cryptographic verification.",
+            ];
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'error' => 'Derivation error: ' . $e->getMessage()];
+        }
     }
 
     /** @return array<string,mixed> */
@@ -372,6 +537,185 @@ final class DashboardManager
     }
 
     /**
+     * Super Admin securely and permanently terminates a merchant account, completely wiping everything.
+     * Wipes KYC documents on disk, financial transactions, invoices, claims, wallets, balances,
+     * provider accounts, outbox, credentials, and all sub-accounts.
+     *
+     * @param array<string,mixed> $admin
+     * @param int $merchantId
+     * @param array<string,mixed> $options
+     * @return array<string,mixed>
+     */
+    public static function terminateMerchantPermanently(array $admin, int $merchantId, array $options = []): array
+    {
+        if (($admin['role'] ?? '') !== 'admin') {
+            return ['ok' => false, 'error' => 'Only administrators can permanently terminate merchant accounts.'];
+        }
+        if ($merchantId <= 0) {
+            return ['ok' => false, 'error' => 'Invalid merchant account specified.'];
+        }
+
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare("SELECT * FROM users WHERE id = ? AND role = 'merchant' LIMIT 1");
+        $stmt->execute([$merchantId]);
+        $target = $stmt->fetch();
+        if (!is_array($target)) {
+            return ['ok' => false, 'error' => 'Target merchant account was not found.'];
+        }
+
+        $mEmail = (string) ($target['email'] ?? '');
+        $mName = (string) ($target['name'] ?? 'Merchant');
+        $mIp = (string) ($target['registration_ip'] ?? $target['last_login_ip'] ?? '');
+        $domain = '';
+        if (strpos($mEmail, '@') !== false) {
+            $domain = strtolower(substr(strrchr($mEmail, '@') ?: '', 1));
+        }
+
+        // Find sub-accounts
+        $subStmt = $pdo->prepare("SELECT id FROM users WHERE parent_user_id = ?");
+        $subStmt->execute([$merchantId]);
+        $subIds = array_map('intval', $subStmt->fetchAll(\PDO::FETCH_COLUMN, 0) ?: []);
+        $allTargetIds = array_merge([$merchantId], $subIds);
+
+        $pdo->beginTransaction();
+        try {
+            foreach ($allTargetIds as $uid) {
+                // 1. Delete encrypted KYC documents from disk
+                $kStmt = $pdo->prepare('SELECT document_file, selfie_file, business_file FROM merchant_kyc WHERE user_id = ?');
+                $kStmt->execute([$uid]);
+                $kycRow = $kStmt->fetch();
+                if (is_array($kycRow)) {
+                    KycService::remove($kycRow['document_file'] ?? null);
+                    KycService::remove($kycRow['selfie_file'] ?? null);
+                    KycService::remove($kycRow['business_file'] ?? null);
+                }
+                $pdo->prepare('DELETE FROM merchant_kyc WHERE user_id = ?')->execute([$uid]);
+
+                // 2. Delete transactions
+                $pdo->prepare('DELETE FROM transactions WHERE user_id = ?')->execute([$uid]);
+
+                // 3. Delete invoices and dependent claims / provider attempts / events
+                $invStmt = $pdo->prepare('SELECT id FROM invoices WHERE user_id = ?');
+                $invStmt->execute([$uid]);
+                $invIds = array_map('intval', $invStmt->fetchAll(\PDO::FETCH_COLUMN, 0) ?: []);
+                if (!empty($invIds)) {
+                    $invPh = implode(',', array_fill(0, count($invIds), '?'));
+                    $pdo->prepare("DELETE FROM chain_tx_claims WHERE invoice_id IN ({$invPh})")->execute($invIds);
+                    $pdo->prepare("DELETE FROM provider_payment_events WHERE attempt_id IN (SELECT id FROM provider_payment_attempts WHERE invoice_id IN ({$invPh}))")->execute($invIds);
+                    $pdo->prepare("DELETE FROM provider_payment_attempts WHERE invoice_id IN ({$invPh})")->execute($invIds);
+                }
+                $pdo->prepare('DELETE FROM invoices WHERE user_id = ?')->execute([$uid]);
+
+                // 4. Delete payment links
+                $pdo->prepare('DELETE FROM payment_links WHERE user_id = ?')->execute([$uid]);
+
+                // 5. Delete merchant wallets and balances
+                $pdo->prepare('DELETE FROM merchant_wallets WHERE user_id = ?')->execute([$uid]);
+                $pdo->prepare('DELETE FROM merchant_balances WHERE user_id = ?')->execute([$uid]);
+
+                // 6. Delete provider accounts & outbox
+                $pdo->prepare('DELETE FROM provider_accounts WHERE user_id = ?')->execute([$uid]);
+                $pdo->prepare('DELETE FROM merchant_outbox WHERE user_id = ?')->execute([$uid]);
+
+                // 7. Delete security entries, challenges, toggle requests & password reset tokens
+                $pdo->prepare('DELETE FROM security_challenges WHERE user_id = ?')->execute([$uid]);
+                $pdo->prepare('DELETE FROM user_security WHERE user_id = ?')->execute([$uid]);
+                $pdo->prepare('DELETE FROM security_toggle_requests WHERE target_user_id = ?')->execute([$uid]);
+                $pdo->prepare('DELETE FROM antimalware_findings WHERE user_id = ?')->execute([$uid]);
+                $pdo->prepare('DELETE FROM password_reset_tokens WHERE user_id = ?')->execute([$uid]);
+                $pdo->prepare('DELETE FROM referrals WHERE user_id = ? OR source_user_id = ?')->execute([$uid, $uid]);
+                $pdo->prepare('DELETE FROM notification_logs WHERE user_id = ?')->execute([$uid]);
+
+                // If sub-account, delete from users
+                if ($uid !== $merchantId) {
+                    $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$uid]);
+                }
+            }
+
+            // Wipe notification logs by merchant email
+            if ($mEmail !== '') {
+                try {
+                    $pdo->prepare('DELETE FROM notification_logs WHERE recipient_email = ?')->execute([$mEmail]);
+                } catch (\Throwable) {}
+            }
+
+            // Delete the primary merchant account
+            $pdo->prepare("DELETE FROM users WHERE id = ? AND role = 'merchant'")->execute([$merchantId]);
+
+            // Automatic domain & IP pool bans if requested (default true)
+            $banDomain = !empty($options['ban_domain'] ?? true);
+            $banIpPool = !empty($options['ban_ip_pool'] ?? true);
+            $banDetails = [];
+
+            $publicDoms = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'icloud.com', 'proton.me', 'protonmail.com', 'mail.com', 'aol.com'];
+            if ($banDomain && $domain !== '' && !in_array($domain, $publicDoms, true)) {
+                $cur = array_filter(array_map('trim', explode(',', Settings::get('blocked_registration_domains', ''))));
+                if (!in_array($domain, $cur, true)) {
+                    $cur[] = $domain;
+                    Settings::set('blocked_registration_domains', implode(',', array_unique($cur)));
+                }
+                $banDetails[] = "domain @{$domain} banned";
+            }
+
+            if ($banIpPool) {
+                // Collect IPs
+                $ipList = [];
+                if ($mIp !== '' && !in_array($mIp, ['127.0.0.1', '::1', '0.0.0.0'], true)) {
+                    $ipList[] = $mIp;
+                }
+                try {
+                    $sStmt = $pdo->prepare("SELECT DISTINCT ip_address FROM security_logs WHERE username_attempted = ? AND ip_address IS NOT NULL AND ip_address <> ''");
+                    $sStmt->execute([$mEmail]);
+                    foreach ($sStmt->fetchAll() as $sr) {
+                        $cand = trim((string) $sr['ip_address']);
+                        if ($cand !== '' && !in_array($cand, ['127.0.0.1', '::1', '0.0.0.0'], true)) {
+                            $ipList[] = $cand;
+                        }
+                    }
+                } catch (\Throwable) {}
+                $ipList = array_values(array_unique($ipList));
+
+                foreach ($ipList as $tgtIp) {
+                    \App\Http\Middleware\BruteForceProtection::blockIp($tgtIp, 'permanent', "Merchant #{$merchantId} ({$mEmail}) permanently terminated & banned");
+                    $pool = \App\Http\Middleware\BruteForceProtection::computeSubnetPool($tgtIp);
+                    if ($pool !== '') {
+                        \App\Http\Middleware\BruteForceProtection::blockIp($pool, 'permanent', "Merchant #{$merchantId} ({$mEmail}) subnet pool permanently terminated & banned");
+                        $banDetails[] = "IP pool {$pool} banned";
+                    }
+                }
+            }
+
+            $banSuffix = !empty($banDetails) ? ' (' . implode(', ', array_unique($banDetails)) . ')' : '';
+
+            // Security audit log
+            try {
+                $pdo->prepare(
+                    'INSERT INTO security_logs (ip_address, username_attempted, event_type, details, created_at)
+                     VALUES (?, ?, ?, ?, ?)'
+                )->execute([
+                    Security::clientIp(),
+                    (string) ($admin['email'] ?? ($admin['name'] ?? 'admin')),
+                    'admin_alert',
+                    "merchant_terminated_permanently: Admin permanently terminated merchant {$mName} (#{$merchantId}, {$mEmail}). All records, KYC documents, transactions, and sub-accounts were completely wiped.{$banSuffix}",
+                    bp_now(),
+                ]);
+            } catch (\Throwable) {}
+
+            $pdo->commit();
+
+            return [
+                'ok'      => true,
+                'message' => "Merchant {$mName} ({$mEmail}) has been securely and permanently terminated. All merchant records, files, wallets, and transactions have been completely wiped.{$banSuffix}",
+            ];
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return ['ok' => false, 'error' => 'Failed to permanently terminate merchant: ' . $e->getMessage()];
+        }
+    }
+
+    /**
      * Super Admin approves permanent deletion of a merchant account.
      *
      * @param array<string,mixed> $admin
@@ -380,26 +724,7 @@ final class DashboardManager
      */
     private static function approveDeleteMerchant(array $admin, int $merchantId): array
     {
-        if (($admin['role'] ?? '') !== 'admin') {
-            return ['ok' => false, 'error' => 'Only administrators can approve account deletions.'];
-        }
-        $pdo = Database::connection();
-        $stmt = $pdo->prepare("SELECT id, name, email, status FROM users WHERE id = ? AND role = 'merchant' AND status = 'pending_deletion' LIMIT 1");
-        $stmt->execute([$merchantId]);
-        $target = $stmt->fetch();
-        if (!is_array($target)) {
-            return ['ok' => false, 'error' => 'Target merchant is not found or is not pending deletion.'];
-        }
-
-        $del = $pdo->prepare('DELETE FROM users WHERE id = ?');
-        $del->execute([$merchantId]);
-
-        try {
-            $pdo->prepare("INSERT INTO security_logs (ip_address, username_attempted, event_type, details, created_at) VALUES (?, ?, 'admin_alert', ?, ?)")
-                ->execute([Security::clientIp(), (string) ($admin['email'] ?? ($admin['name'] ?? 'admin')), "merchant_deleted_permanently: Admin approved permanent deletion of merchant {$target['name']} ({$target['email']})", bp_now()]);
-        } catch (\Throwable) {}
-
-        return ['ok' => true, 'message' => "Merchant {$target['name']} ({$target['email']}) has been permanently deleted from the platform."];
+        return self::terminateMerchantPermanently($admin, $merchantId, ['ban_domain' => true, 'ban_ip_pool' => true]);
     }
 
     /**
@@ -463,6 +788,13 @@ final class DashboardManager
             }
             if (strlen($data) > 3 * 1024 * 1024) {
                 return ['ok' => false, 'error' => 'Uploaded logo exceeds maximum size limit (3MB).'];
+            }
+
+            // Antivirus inspection of uploaded logo payload
+            $av = \App\Services\AntimalwareService::scanBytes($data, 'custom-logo.' . $ext);
+            if (!$av['clean']) {
+                \App\Services\AntimalwareService::quarantine($data, 'custom-logo.' . $ext, $av['signature'], (int) $user['id']);
+                return ['ok' => false, 'error' => 'Antivirus blocked malicious logo file (' . $av['reason'] . '). File quarantined.'];
             }
 
             $uploadDir = BP_PUBLIC . '/assets/uploads';
@@ -552,28 +884,29 @@ final class DashboardManager
             if (strlen($newPass) < 8) {
                 return ['ok' => false, 'error' => 'New password must be at least 8 characters.'];
             }
-            $row = $pdo->query("SELECT password_hash FROM users WHERE id = {$adminId}")->fetch();
-            if (!is_array($row) || !password_verify($currentPass, (string) $row['password_hash'])) {
+            $row = $pdo->query("SELECT password FROM users WHERE id = {$adminId}")->fetch();
+            if (!is_array($row) || !password_verify($currentPass, (string) $row['password'])) {
                 return ['ok' => false, 'error' => 'Current administrator password is incorrect.'];
             }
-            $pUpd = $pdo->prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?');
-            $pUpd->execute([password_hash($newPass, PASSWORD_DEFAULT), bp_now(), $adminId]);
+            $pUpd = $pdo->prepare('UPDATE users SET password = ?, updated_at = ? WHERE id = ?');
+            $pUpd->execute([Security::hashPassword($newPass), bp_now(), $adminId]);
         }
 
         // Change Master Security PIN if requested
         $currentPin = (string) ($payload['current_pin'] ?? '');
         $newPin = (string) ($payload['new_pin'] ?? '');
         if ($newPin !== '') {
-            if (!preg_match('/^[0-9]{6}$/', $newPin)) {
-                return ['ok' => false, 'error' => 'Security PIN must be exactly 6 digits.'];
+            if (!preg_match('/^[0-9]{6,12}$/', $newPin)) {
+                return ['ok' => false, 'error' => 'Security PIN must be 6 to 12 digits.'];
             }
-            $secRow = $pdo->query("SELECT pin_hash FROM account_security WHERE user_id = {$adminId}")->fetch();
+            $secRow = $pdo->query("SELECT pin_hash FROM user_security WHERE user_id = {$adminId}")->fetch();
             if (is_array($secRow) && !empty($secRow['pin_hash'])) {
                 if (!password_verify($currentPin, (string) $secRow['pin_hash'])) {
-                    return ['ok' => false, 'error' => 'Current 6-digit Master PIN is incorrect.'];
+                    return ['ok' => false, 'error' => 'Current Master Security PIN is incorrect.'];
                 }
             }
-            AccountSecurity::enrollPin($adminId, $newPin);
+            $pdo->prepare('UPDATE user_security SET pin_hash = ?, updated_at = ? WHERE user_id = ?')
+                ->execute([Security::hashPassword($newPin), bp_now(), $adminId]);
         }
 
         try {
@@ -584,6 +917,16 @@ final class DashboardManager
         return ['ok' => true, 'message' => 'Administrator profile and security settings saved successfully!'];
     }
 
+    private function saveAntimalwareFrequency(array $user, array $payload): array
+    {
+        if (($user['role'] ?? '') !== 'admin' || !AccountSecurity::isUnlocked($user)) {
+            return ['ok' => false, 'error' => 'Only unlocked administrators can configure scanner settings.'];
+        }
+        $hours = (string) max(0, (int) ($payload['interval_hours'] ?? 6));
+        Settings::set('antimalware_scan_interval_hours', $hours);
+        return ['ok' => true, 'message' => "Antivirus scan frequency updated to every {$hours} hour(s)."];
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -591,6 +934,7 @@ final class DashboardManager
     {
         // Merchants list with balances & invoice counts (excluding Super Administrator accounts)
         $mSql = "SELECT u.id, u.name, u.email, u.role, u.status, u.failed_login_attempts, u.created_at,
+                        u.company_name, u.callback_url, u.exchange_markup_percent, u.enable_login_notifications,
                         COALESCE(mb.balance, 0) AS prefund_balance,
                         (SELECT COUNT(*) FROM invoices i WHERE i.user_id = u.id AND i.status = 'confirmed') AS paid_invoices
                  FROM users u
@@ -600,15 +944,19 @@ final class DashboardManager
         $merchants = [];
         foreach ($pdo->query($mSql)->fetchAll() as $m) {
             $merchants[] = [
-                'id'                    => (int) $m['id'],
-                'name'                  => (string) $m['name'],
-                'email'                 => (string) $m['email'],
-                'role'                  => (string) $m['role'],
-                'status'                => (string) $m['status'],
-                'failed_login_attempts' => (int) $m['failed_login_attempts'],
-                'prefund_balance'       => number_format((float) $m['prefund_balance'], 2, '.', ''),
-                'paid_invoices'         => (int) $m['paid_invoices'],
-                'created_at'            => (string) $m['created_at'],
+                'id'                         => (int) $m['id'],
+                'name'                       => (string) $m['name'],
+                'email'                      => (string) $m['email'],
+                'role'                       => (string) $m['role'],
+                'status'                     => (string) $m['status'],
+                'failed_login_attempts'      => (int) $m['failed_login_attempts'],
+                'company_name'               => (string) ($m['company_name'] ?? ''),
+                'callback_url'               => (string) ($m['callback_url'] ?? ''),
+                'exchange_markup_percent'    => (float) ($m['exchange_markup_percent'] ?? 0.0),
+                'enable_login_notifications' => !empty($m['enable_login_notifications']),
+                'prefund_balance'            => number_format((float) $m['prefund_balance'], 2, '.', ''),
+                'paid_invoices'              => (int) $m['paid_invoices'],
+                'created_at'                 => (string) $m['created_at'],
             ];
         }
 
@@ -653,7 +1001,7 @@ final class DashboardManager
         // RPC URLs often contain provider tokens in their paths/query strings. Do not
         // embed any configured payment/provider endpoint or key in dashboard JSON/HTML.
         foreach (['payhub_secret_key', 'blockbee_api_key', 'payhub_base_url',
-            'btc_rpc_or_api_url', 'ltc_api_url', 'eth_rpc_url', 'tron_api_url'] as $privateKey) {
+            'btc_rpc_or_api_url', 'ltc_api_url', 'eth_rpc_url', 'tron_api_url', 'smtp_pass'] as $privateKey) {
             unset($publicSettings[$privateKey]);
         }
         $unlockedAdmin = AccountSecurity::isUnlocked($admin);
@@ -696,6 +1044,34 @@ final class DashboardManager
             }
         } catch (\Throwable) {}
 
+        $adminTransactions = [];
+        try {
+            $adminTxStmt = $pdo->query(
+                "SELECT t.*, u.name AS merchant_name, u.email AS merchant_email
+                 FROM transactions t
+                 LEFT JOIN users u ON u.id = t.user_id
+                 ORDER BY t.id DESC LIMIT 500"
+            );
+            if ($adminTxStmt) {
+                foreach ($adminTxStmt->fetchAll() as $t) {
+                    $adminTransactions[] = [
+                        'id'             => (int) $t['id'],
+                        'user_id'        => (int) ($t['user_id'] ?? 0),
+                        'merchant_name'  => (string) ($t['merchant_name'] ?? 'Unknown Merchant'),
+                        'merchant_email' => (string) ($t['merchant_email'] ?? ''),
+                        'type'           => (string) $t['type'],
+                        'amount'         => number_format((float) $t['amount'], 4, '.', ''),
+                        'currency'       => (string) $t['currency'],
+                        'tx_hash'        => (string) ($t['tx_hash'] ?? ''),
+                        'gateway'        => (string) ($t['gateway'] ?? ''),
+                        'description'    => (string) ($t['description'] ?? ''),
+                        'status'         => (string) $t['status'],
+                        'created_at'     => (string) $t['created_at'],
+                    ];
+                }
+            }
+        } catch (\Throwable) {}
+
         $out = [
             'stats' => [
                 'total_merchants'     => count($merchants),
@@ -706,10 +1082,13 @@ final class DashboardManager
                 'pending_deletions_count' => count($pendingDeletions),
             ],
             'merchants'     => $merchants,
+            'transactions'  => $adminTransactions,
             'security_logs' => $secLogs,
+            'security_policies' => \App\Services\SecurityPolicyService::getPoliciesSummary(),
             'ip_rules'      => $ipRules,
             'settings'      => $publicSettings,
             'kyc_submissions' => $unlockedAdmin ? KycService::forAdmin($admin) : [],
+            'antimalware'   => \App\Services\AntimalwareService::getForensicReport(),
             'manual_payments' => $manualPayments,
             'pending_deletions' => $pendingDeletions,
             'admin_profile' => [

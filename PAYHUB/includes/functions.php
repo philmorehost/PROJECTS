@@ -27,6 +27,9 @@ require_once __DIR__ . "/security-firewall.php";
 require_once __DIR__ . "/webhook-signing.php";
 require_once __DIR__ . "/webhook-initial.php";
 require_once __DIR__ . "/debug-log.php";
+// Multi-provider aggregator — Phase 0-1 (shim, no breakage)
+if (file_exists(__DIR__ . "/providers/ProviderRouter.php")) require_once __DIR__ . "/providers/ProviderRouter.php";
+if (file_exists(__DIR__ . "/settlement-cron.php")) require_once __DIR__ . "/settlement-cron.php";
 
 if (session_status() === PHP_SESSION_NONE) {
     ini_set('session.use_strict_mode', '1');
@@ -153,6 +156,7 @@ function ensure_critical_tables(bool $forceHeal = false) {
                 'public_key' => "VARCHAR(191)",
                 'secret_key' => "VARCHAR(512)",
                 'is_deleted' => "TINYINT DEFAULT 0",
+                'deleted_at' => "TIMESTAMP NULL",
                 'settlement_bank' => "VARCHAR(100)",
                 'settlement_account_number' => "VARCHAR(50)",
                 'settlement_account_name' => "VARCHAR(255)",
@@ -376,7 +380,14 @@ function ensure_critical_tables(bool $forceHeal = false) {
                 ('max_single_payout_amount', '50000000')");
 
             // Encrypt platform gateway & SMTP secrets at rest using the permanent config.php-bound master key
-            foreach (['paystack_secret_key', 'paystack_test_secret_key', 'smtp_pass'] as $secCfgKey) {
+            foreach (['paystack_secret_key', 'paystack_test_secret_key', 'paystack_public_key', 'paystack_test_public_key', 'smtp_pass', 'smtp_password',
+                     'provider_monnify_api_key','provider_monnify_secret_key','provider_monnify_contract_code',
+                     'provider_monnify_test_api_key','provider_monnify_test_secret_key','provider_monnify_test_contract_code',
+                     'provider_monnify_source_account','provider_monnify_test_source_account',
+                     'provider_flutterwave_live_secret','provider_flutterwave_test_secret','provider_flutterwave_webhook_hash',
+                     'provider_squad_live_secret','provider_squad_test_secret',
+                     'provider_paystack_live_secret','provider_paystack_test_secret',
+                     'provider_grey_api_key','provider_cleva_api_key','provider_dojah_api_key'] as $secCfgKey) {
                 $cfgRow = $db->prepare("SELECT `value` FROM config WHERE `key` = ? LIMIT 1");
                 $cfgRow->execute([$secCfgKey]);
                 $rawCfgVal = $cfgRow->fetchColumn();
@@ -644,8 +655,38 @@ function requireCompliance() {
     if ((int)$user['is_kyc_verified'] !== 1) {
         $allowed_pages = ['compliance.php', 'security.php', 'tickets.php', 'logout.php'];
         
-        if (!in_array($current_page, $allowed_pages)) {
-            $_SESSION['compliance_notice'] = "Mandatory Compliance Required: Please complete your verification to access full portal features.";
+        if (!in_array($current_page, $allowed_pages, true)) {
+            $clientIp = getClientIp();
+            $clientSubnet = function_exists('payhub_compute_subnet_pool') ? payhub_compute_subnet_pool($clientIp) : '';
+            $probeKey = 'payhub_probe_count_' . (int)$user['id'];
+            $probes = (int)($_SESSION[$probeKey] ?? 0) + 1;
+            $_SESSION[$probeKey] = $probes;
+
+            if ($probes >= 3) {
+                // Place merchant on security watch list
+                payhub_create_security_block('ip', $clientIp, "WATCHLIST: Merchant #{$user['id']} repeatedly probed protected pages ({$current_page}) while pending approval", 80, null, [$clientIp]);
+                if ($clientSubnet !== '') {
+                    payhub_create_security_block('cidr', $clientSubnet, "WATCHLIST: Subnet {$clientSubnet} for Merchant #{$user['id']} placed on watch list", 80, null, [$clientIp]);
+                }
+                log_security_event('merchant_watchlist', "Merchant #{$user['id']} ({$user['email']}) placed on security watch list after {$probes} unauthorized access attempts while pending approval.", 'critical', (int)$user['id']);
+
+                http_response_code(403);
+                echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Security Watch List - PayHub</title>'
+                    . '<link rel="stylesheet" href="' . BASE_URL . 'assets/css/style.css">'
+                    . '<script src="https://cdn.tailwindcss.com"></script></head>'
+                    . '<body class="bg-slate-900 text-slate-100 min-h-screen flex items-center justify-center p-4">'
+                    . '<div class="max-w-md w-full bg-slate-800 border border-red-500/40 rounded-2xl p-8 text-center shadow-2xl">'
+                    . '<div class="text-5xl mb-4">🚨</div>'
+                    . '<span class="inline-block px-3 py-1 bg-red-500/20 text-red-400 text-xs font-semibold rounded-full uppercase tracking-wider mb-3">Security Watch List</span>'
+                    . '<h1 class="text-xl font-bold text-white mb-2">Access Disabled by Security Policy</h1>'
+                    . '<p class="text-sm text-slate-300 leading-relaxed mb-4">Your merchant account, device, and network pool have been placed on the <strong>Security Watch List</strong> due to repeated unauthorized attempts to access internal platform pages while pending administrator approval.</p>'
+                    . '<p class="text-xs text-slate-400 mb-6">All portal access has been disabled for your network pool. Please contact administration for compliance review.</p>'
+                    . '<a href="' . BASE_URL . 'merchant/logout.php" class="inline-block px-5 py-2.5 bg-slate-700 hover:bg-slate-600 text-white text-sm font-medium rounded-xl transition">Sign Out Safely</a>'
+                    . '</div></body></html>';
+                exit;
+            }
+
+            $_SESSION['compliance_notice'] = "Your merchant account is pending admin approval. Repeated attempts to access protected pages will place your account, device, and network pool on the security watch list.";
             redirect(BASE_URL . 'merchant/compliance.php');
         }
     }
@@ -959,12 +1000,49 @@ function verify_csrf_token($token) {
 }
 
 function payhub_is_secret_config_key(string $key): bool {
-    return in_array(strtolower(trim($key)), [
+    $k = strtolower(trim($key));
+    // Explicit aggregator secrets — keep in sync with admin/config.php stepupProtectedKeys
+    $secrets = [
         'paystack_secret_key',
         'paystack_test_secret_key',
+        'paystack_public_key',
+        'paystack_test_public_key',
         'smtp_pass',
         'smtp_password',
-    ], true);
+        // Monnify
+        'provider_monnify_api_key',
+        'provider_monnify_secret_key',
+        'provider_monnify_contract_code',
+        'provider_monnify_test_api_key',
+        'provider_monnify_test_secret_key',
+        'provider_monnify_test_contract_code',
+        'provider_monnify_source_account',
+        'provider_monnify_test_source_account',
+        // Flutterwave / Squad
+        'provider_flutterwave_live_secret',
+        'provider_flutterwave_test_secret',
+        'provider_flutterwave_webhook_hash',
+        'provider_squad_live_secret',
+        'provider_squad_test_secret',
+        'provider_paystack_live_secret',
+        'provider_paystack_test_secret',
+        // FX / Dojah
+        'provider_grey_api_key',
+        'provider_cleva_api_key',
+        'provider_dojah_api_key',
+        'provider_dojah_app_id',
+        // Legacy aliases
+        'flutterwave_live_secret',
+        'flutterwave_test_secret',
+        'squad_live_secret',
+        'squad_test_secret',
+    ];
+    if (in_array($k, $secrets, true)) return true;
+    // Pattern fallback: any key containing secret/password/pass/api_key/private_key/webhook_hash/contract_code/source_account
+    // Exclude paystack public keys (publishable) — handled explicitly above as desired
+    if (preg_match('/secret|password|passwd|private_key|webhook_hash|contract_code/i', $k)) return true;
+    if (preg_match('/api_key/i', $k) && strpos($k, 'public') === false) return true;
+    return false;
 }
 
 /**
@@ -1016,14 +1094,24 @@ function setConfig(string $key, ?string $value): bool {
     try {
         $db = Database::connect();
         $storeVal = (string)($value ?? '');
-        if (preg_match('/^(paystack_(?:test_)?(?:secret|public)_key)$/i', trim($key))) {
+        // Trim secrets (keys & tokens must not have stray spaces/newlines from copy-paste)
+        if (payhub_is_secret_config_key($key) || preg_match('/^(paystack_(?:test_)?(?:secret|public)_key)$/i', trim($key))) {
+            $storeVal = trim($storeVal);
+        } else {
+            // Non-secrets: trim only surrounding whitespace, keep interior
             $storeVal = trim($storeVal);
         }
         if ($storeVal !== '' && payhub_is_secret_config_key($key)) {
             $storeVal = payhub_encrypt_secret($storeVal);
         }
         $stmt = $db->prepare("INSERT INTO config (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)");
-        return $stmt->execute([$key, $storeVal]);
+        $ok = $stmt->execute([$key, $storeVal]);
+        if ($ok) {
+            // Clear per-request cache if used
+            $GLOBALS['__payhub_config_cache'] = null;
+            if (function_exists('payhub_config_cache_clear')) payhub_config_cache_clear($key);
+        }
+        return $ok;
     } catch (\Throwable $e) {
         error_log("setConfig error [{$key}]: " . $e->getMessage());
         return false;
@@ -1164,23 +1252,31 @@ function payhub_cron_finish($runId, $status, $summary) {
  * test/live boundary lives in the fulfilment paths.
  */
 
-/** 'live' or 'test'. Live unless the admin has deliberately switched. */
+/** 'live', 'test' or 'all'. Defaults to 'all' so admin sees every settlement by default. */
 function admin_reporting_mode() {
-    return (($_SESSION['admin_reporting_mode'] ?? 'live') === 'test') ? 'test' : 'live';
+    $m = $_SESSION['admin_reporting_mode'] ?? 'all';
+    return in_array($m, ['live','test','all'], true) ? $m : 'all';
 }
 
-/** 1 when the admin is looking at test data, 0 for live. */
+/** 1 for test, 0 for live, null for all (no filter). */
 function admin_reporting_is_test() {
-    return admin_reporting_mode() === 'test' ? 1 : 0;
+    $mode = admin_reporting_mode();
+    return $mode === 'test' ? 1 : ($mode === 'live' ? 0 : null);
 }
 
 /**
  * SQL fragment restricting a transaction query to the admin's current lens.
  * Pass a table alias for joined queries: admin_tx_lens_sql('t') -> " AND t.is_test = 0".
+ * Returns empty string when lens is 'all' so cleared reports show live + test + legacy NULL rows.
  */
 function admin_tx_lens_sql($alias = '') {
+    $isTest = admin_reporting_is_test();
+    if ($isTest === null) return '';
     $col = ($alias !== '') ? preg_replace('/[^A-Za-z0-9_]/', '', (string)$alias) . '.is_test' : 'is_test';
-    return ' AND ' . $col . ' = ' . admin_reporting_is_test();
+    if ($isTest === 0) {
+        return ' AND (' . $col . ' = 0 OR ' . $col . ' IS NULL)';
+    }
+    return ' AND ' . $col . ' = ' . $isTest;
 }
 
 function get_stats($userId, $is_test = 0) {
@@ -1537,7 +1633,95 @@ function log_transaction_event($transactionId, $type, $desc) {
  * Processes a payout via Paystack Transfer API.
  * Can use merchant's default settlement details OR custom provided bank details for customer withdrawals.
  */
+/**
+ * Provider-agnostic payout wrapper — Phase 1 (router)
+ * Keeps old paystack_payout() as shim for backward compat; new callers use gateway_payout()
+ */
+function gateway_payout($userId, $amount, $reason = "Merchant Payout", $customBank = []) {
+    // Ensure schema exists
+    if (function_exists('ensure_provider_schema')) ensure_provider_schema();
+    // Try router
+    if (function_exists('gateway_initiate_payout') || file_exists(__DIR__ . '/providers/ProviderRouter.php')) {
+        if (!function_exists('gateway_initiate_payout') && file_exists(__DIR__ . '/providers/ProviderRouter.php')) require_once __DIR__ . '/providers/ProviderRouter.php';
+        // Determine is_test from merchant
+        $db = Database::connect();
+        $stmt = $db->prepare("SELECT is_test_mode FROM users WHERE id=?");
+        $stmt->execute([$userId]);
+        $u = $stmt->fetch();
+        $isTest = $u ? ($u['is_test_mode']==1) : false;
+
+        $provider = ProviderFactory::makeActive();
+        // Normalize bank details for provider's initiatePayout
+        $bankDetails = [
+            'bank_code' => $customBank['bank_code'] ?? '',
+            'account_number' => $customBank['account_number'] ?? '',
+            'name' => $customBank['account_name'] ?? $customBank['bank_name'] ?? '',
+            'bank_name' => $customBank['bank_name'] ?? '',
+        ];
+        // Monnify/Flutterwave need name; fallback
+        if (empty($bankDetails['name'])) $bankDetails['name'] = $customBank['bank_name'] ?? $reason;
+
+        // Step 1: recipient (Paystack only, others noop)
+        $recip = $provider->createTransferRecipient($bankDetails, $isTest);
+        if (empty($recip['status'])) {
+            return ['status'=>false,'message'=>$recip['message']??'recipient failed','_stage'=>'recipient','_http_code'=>$recip['_http_code']??0];
+        }
+        $params = [
+            'amount' => $amount,
+            'bank_code' => $customBank['bank_code'] ?? '',
+            'account_number' => $customBank['account_number'] ?? '',
+            'name' => $bankDetails['name'],
+            'reference' => 'PHO_'.bin2hex(random_bytes(6)),
+            'narration' => $reason,
+            'recipient_code' => $recip['recipient_code'] ?? '',
+        ];
+        // Also pass original customBank for providers that need bank_name
+        $params['bank_name'] = $customBank['bank_name'] ?? '';
+        return $provider->initiatePayout($params, $isTest);
+    }
+    // Fallback to old paystack path
+    return paystack_payout_legacy($userId, $amount, $reason, $customBank);
+}
+
+if (!function_exists('gateway_get_balance')) {
+function gateway_get_balance(bool $isTest=false): array {
+    if (function_exists('ensure_provider_schema')) ensure_provider_schema();
+    try {
+        if (file_exists(__DIR__ . '/providers/ProviderFactory.php')) require_once __DIR__ . '/providers/ProviderFactory.php';
+        if (class_exists('ProviderFactory')) {
+            $provider = ProviderFactory::makeActive();
+            $res = $provider->getBalance($isTest);
+            // Normalize: provider returns either ['data'=>['balance'=>kobo]] (legacy) or ['balance'=>naira,'currency'=>NGN]
+            if (!empty($res['status'])) {
+                // If provider already returned data.balance in kobo, keep it; otherwise normalize top-level balance to data
+                if (isset($res['data']) && is_array($res['data']) && isset($res['data']['balance'])) {
+                    // Paystack legacy already has kobo in data.balance — return as-is
+                    return $res;
+                }
+                if (isset($res['balance'])) {
+                    $balNaira = (float)($res['balance'] ?? 0);
+                    $cur = strtoupper((string)($res['currency'] ?? 'NGN'));
+                    // Dashboard expects data.balance in kobo (divide by 100 later), so convert naira -> kobo
+                    $res['data'] = ['balance' => (int)round($balNaira * 100), 'currency' => $cur];
+                    // Keep top-level for backwards compat but dashboard reads data
+                    return $res;
+                }
+                // data array without balance key but status ok — pass through
+                if (isset($res['data']) && is_array($res['data'])) return $res;
+            }
+            return $res;
+        }
+    } catch (Throwable $e) { error_log('[PayHub] gateway_get_balance via provider failed: '.$e->getMessage()); }
+    return paystack_call('balance', 'GET', [], $isTest);
+}
+}
+
 function paystack_payout($userId, $amount, $reason = "Merchant Payout", $customBank = []) {
+    // Legacy shim — keep backward compat, delegates to gateway_payout (active_provider-aware)
+    return gateway_payout($userId, $amount, $reason, $customBank);
+}
+
+function paystack_payout_legacy($userId, $amount, $reason = "Merchant Payout", $customBank = []) {
     $db = Database::connect();
     $stmt = $db->prepare("SELECT settlement_bank, settlement_bank_code, settlement_account_number, settlement_account_name, is_test_mode FROM users WHERE id = ?");
     $stmt->execute([$userId]);
@@ -1629,6 +1813,46 @@ function calculate_payout_fee($amount) {
 function calculate_payout_fees($amount): array {
     $total = round((float)calculate_payout_fee((float)$amount), 2);
     return ['total' => $total];
+}
+
+/**
+ * T+1 Settlement: manual merchants can only withdraw funds settled before the last 10:00 Africa/Lagos run.
+ * Payments received today are only available next day at 10:00 WAT, same time automated payouts run.
+ */
+function payhub_settlement_cutoff_timestamp(?int $nowTs = null): int {
+    $tz = new DateTimeZone('Africa/Lagos');
+    $now = $nowTs !== null ? (new DateTime('@' . $nowTs))->setTimezone($tz) : new DateTime('now', $tz);
+    $today10 = new DateTime($now->format('Y-m-d') . ' 10:00:00', $tz);
+    if ($now >= $today10) {
+        return $today10->getTimestamp();
+    }
+    $yesterday10 = clone $today10;
+    $yesterday10->modify('-1 day');
+    return $yesterday10->getTimestamp();
+}
+function payhub_get_manual_available_balance(int $userId, bool $is_test = false, ?int $nowTs = null): float {
+    $db = Database::connect();
+    $stmt = $db->prepare("SELECT wallet_balance, payout_method FROM users WHERE id = ? LIMIT 1");
+    $stmt->execute([$userId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$row) return 0.0;
+    $wallet = (float)($row['wallet_balance'] ?? 0);
+    if (($row['payout_method'] ?? 'manual') === 'automated') {
+        return $wallet;
+    }
+    $cutoffTs = payhub_settlement_cutoff_timestamp($nowTs);
+    $cutoffStr = date('Y-m-d H:i:s', $cutoffTs);
+    $stmt = $db->prepare("SELECT COALESCE(SUM(settled_amount),0) FROM transactions WHERE user_id = ? AND status = 'success' AND is_test = ? AND created_at >= ?");
+    $stmt->execute([$userId, $is_test ? 1 : 0, $cutoffStr]);
+    $unsettled = (float)$stmt->fetchColumn();
+    $available = $wallet - $unsettled;
+    return max(0.0, round($available, 2));
+}
+function payhub_get_available_balance_for_merchant(array $merchant): float {
+    $uid = (int)($merchant['id'] ?? 0);
+    if ($uid <= 0) return 0.0;
+    $isTest = !empty($merchant['is_test_mode']);
+    return payhub_get_manual_available_balance($uid, $isTest);
 }
 
 /* =============================================================================
@@ -1938,6 +2162,89 @@ function ensure_payment_schema() {
  * Safe to call inside a fulfilment transaction: ensure_payment_schema() has already
  * created the columns, and ensure_column() refuses DDL here.
  */
+/**
+ * Ensure multi-provider columns — Phase 0 additive migration (no downtime, no lock beyond DDL)
+ * Called on every request via ensure_critical_tables or directly in api/transaction/initialize
+ */
+function ensure_provider_schema() {
+    try {
+        $db = Database::connect();
+        if ($db->inTransaction()) {
+            error_log('[PayHub] ensure_provider_schema skipped: DDL refused inside an open transaction.');
+            return;
+        }
+        // Add gateway_provider to transactions if missing
+        $hasProvider = false;
+        try {
+            $cols = $db->query("SHOW COLUMNS FROM `transactions` LIKE 'gateway_provider'")->fetch();
+            $hasProvider = !empty($cols);
+        } catch (Throwable $e) {}
+        if (!$hasProvider) {
+            try { $db->exec("ALTER TABLE `transactions` ADD COLUMN `gateway_provider` VARCHAR(20) DEFAULT 'paystack' AFTER `is_test`"); } catch (Throwable $e) {}
+            try { $db->exec("ALTER TABLE `transactions` ADD INDEX `idx_gateway_provider` (`gateway_provider`)"); } catch (Throwable $e) {}
+            try { $db->exec("ALTER TABLE `transactions` ADD INDEX `idx_status_provider` (`status`,`gateway_provider`)"); } catch (Throwable $e) {}
+            // Backfill legacy rows
+            try { $db->exec("UPDATE `transactions` SET `gateway_provider`='paystack' WHERE `gateway_provider` IS NULL OR `gateway_provider`=''"); } catch (Throwable $e) {}
+        }
+        // api_logs provider columns
+        try {
+            $cols = $db->query("SHOW COLUMNS FROM `api_logs` LIKE 'provider'")->fetch();
+            if (empty($cols)) $db->exec("ALTER TABLE `api_logs` ADD COLUMN `provider` VARCHAR(20) DEFAULT NULL AFTER `endpoint`");
+        } catch (Throwable $e) {}
+        try {
+            $cols = $db->query("SHOW COLUMNS FROM `api_logs` LIKE 'provider_reference'")->fetch();
+            if (empty($cols)) $db->exec("ALTER TABLE `api_logs` ADD COLUMN `provider_reference` VARCHAR(100) DEFAULT NULL AFTER `provider`");
+        } catch (Throwable $e) {}
+        // payouts gateway_provider
+        try {
+            $cols = $db->query("SHOW COLUMNS FROM `payouts` LIKE 'gateway_provider'")->fetch();
+            if (empty($cols)) $db->exec("ALTER TABLE `payouts` ADD COLUMN `gateway_provider` VARCHAR(20) DEFAULT NULL AFTER `status`");
+        } catch (Throwable $e) {}
+        try {
+            $cols = $db->query("SHOW COLUMNS FROM `payouts` LIKE 'gateway_response'")->fetch();
+            if (empty($cols)) $db->exec("ALTER TABLE `payouts` ADD COLUMN `gateway_response` TEXT DEFAULT NULL AFTER `gateway_provider`");
+        } catch (Throwable $e) {}
+
+        // New tables for enhancements A1-A10 (create if not exists — no-op if already)
+        $db->exec("CREATE TABLE IF NOT EXISTS `settlement_preferences` (user_id INT PRIMARY KEY, mode ENUM('t1','instant','split') DEFAULT 't1', split_rules JSON, instant_fee_percent DECIMAL(5,3) DEFAULT 0.500, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS `settlement_queue` (id INT AUTO_INCREMENT PRIMARY KEY, transaction_id INT, user_id INT, amount DECIMAL(15,2), net_amount DECIMAL(15,2), mode VARCHAR(20), status ENUM('queued','processing','success','failed') DEFAULT 'queued', provider_ref VARCHAR(100), batch_id VARCHAR(100), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, settled_at TIMESTAMP NULL, UNIQUE KEY uniq_tx_split (transaction_id, mode), KEY idx_status (status)) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS `fx_accounts` (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT UNIQUE, usd_account_number VARCHAR(50), usd_bank_name VARCHAR(100), usd_account_name VARCHAR(255), provider ENUM('grey','cleva','squad_fx') DEFAULT 'grey', usd_balance DECIMAL(15,2) DEFAULT 0, fx_markup_percent DECIMAL(5,3) DEFAULT 1.000, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS `fx_swaps` (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, from_currency VARCHAR(10), to_currency VARCHAR(10), from_amount DECIMAL(15,2), to_amount DECIMAL(15,2), fx_rate DECIMAL(15,6), markup_rate DECIMAL(5,3), provider_ref VARCHAR(120), status VARCHAR(20) DEFAULT 'pending', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uniq_provider_ref (provider_ref)) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS `risk_rules` (id INT AUTO_INCREMENT PRIMARY KEY, rule_name VARCHAR(100), type ENUM('velocity','bin_block','amount_anomaly','ip_velocity') DEFAULT 'velocity', config JSON, enabled TINYINT(1) DEFAULT 1, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS `fraud_events` (id INT AUTO_INCREMENT PRIMARY KEY, transaction_id INT, rule_triggered VARCHAR(100), risk_score INT, action ENUM('allow','review','block') DEFAULT 'allow', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS `marketplace_splits` (id INT AUTO_INCREMENT PRIMARY KEY, parent_transaction_id INT, vendor_user_id INT, external_bank_code VARCHAR(20), external_account_number VARCHAR(50), share_percent DECIMAL(5,2), share_flat DECIMAL(15,2) DEFAULT 0, amount DECIMAL(15,2), status ENUM('held','released','refunded') DEFAULT 'held', release_condition ENUM('manual','auto_24h','buyer_confirm') DEFAULT 'auto_24h', held_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, released_at TIMESTAMP NULL, UNIQUE KEY uniq_split (parent_transaction_id, vendor_user_id)) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS `subscriptions` (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, customer_email VARCHAR(255), plan_name VARCHAR(100), amount DECIMAL(15,2), currency VARCHAR(6) DEFAULT 'NGN', `interval` VARCHAR(20) DEFAULT 'monthly', status ENUM('active','paused','cancelled','past_due') DEFAULT 'active', next_billing_date DATE, retry_count INT DEFAULT 0, max_retries INT DEFAULT 3, authorization_code VARCHAR(100), provider_ref VARCHAR(100), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, KEY idx_user_status (user_id, status)) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS `subscription_invoices` (id INT AUTO_INCREMENT PRIMARY KEY, subscription_id INT, invoice_reference VARCHAR(64) UNIQUE, amount DECIMAL(15,2), status ENUM('pending','paid','failed') DEFAULT 'pending', attempt_no INT DEFAULT 1, paid_at TIMESTAMP NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, KEY idx_sub (subscription_id)) ENGINE=InnoDB");
+        $db->exec("CREATE TABLE IF NOT EXISTS `kyc_submissions` (id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, bvn VARCHAR(20), nin VARCHAR(20), cac_number VARCHAR(50), status ENUM('pending','auto_approved','manual_review','rejected') DEFAULT 'pending', provider VARCHAR(20), provider_ref VARCHAR(100), selfie_path VARCHAR(255), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY uniq_user (user_id)) ENGINE=InnoDB");
+        // Backfill missing columns on existing subscriptions (added by ensure_critical_tables)
+        try { $cols=$db->query("SHOW COLUMNS FROM `subscriptions` LIKE 'customer_email'")->fetch(); if(empty($cols)) $db->exec("ALTER TABLE `subscriptions` ADD COLUMN `customer_email` VARCHAR(255) AFTER `user_id`"); } catch(\Throwable $e){}
+        try { $cols=$db->query("SHOW COLUMNS FROM `subscriptions` LIKE 'currency'")->fetch(); if(empty($cols)) $db->exec("ALTER TABLE `subscriptions` ADD COLUMN `currency` VARCHAR(6) DEFAULT 'NGN' AFTER `amount`"); } catch(\Throwable $e){}
+        try { $cols=$db->query("SHOW COLUMNS FROM `subscriptions` LIKE 'interval'")->fetch(); if(empty($cols)) $db->exec("ALTER TABLE `subscriptions` ADD COLUMN `interval` VARCHAR(20) DEFAULT 'monthly' AFTER `currency`"); else { try{$db->exec("ALTER TABLE `subscriptions` MODIFY `interval` VARCHAR(20) DEFAULT 'monthly'");}catch(\Throwable $e){} } } catch(\Throwable $e){}
+        try { $cols=$db->query("SHOW COLUMNS FROM `subscriptions` LIKE 'next_billing_date'")->fetch(); if(empty($cols)) $db->exec("ALTER TABLE `subscriptions` ADD COLUMN `next_billing_date` DATE AFTER `status`"); } catch(\Throwable $e){}
+        try { $cols=$db->query("SHOW COLUMNS FROM `subscriptions` LIKE 'retry_count'")->fetch(); if(empty($cols)) $db->exec("ALTER TABLE `subscriptions` ADD COLUMN `retry_count` INT DEFAULT 0 AFTER `next_billing_date`"); } catch(\Throwable $e){}
+        try { $cols=$db->query("SHOW COLUMNS FROM `subscriptions` LIKE 'max_retries'")->fetch(); if(empty($cols)) $db->exec("ALTER TABLE `subscriptions` ADD COLUMN `max_retries` INT DEFAULT 3 AFTER `retry_count`"); } catch(\Throwable $e){}
+        try { $cols=$db->query("SHOW COLUMNS FROM `subscriptions` LIKE 'authorization_code'")->fetch(); if(empty($cols)) $db->exec("ALTER TABLE `subscriptions` ADD COLUMN `authorization_code` VARCHAR(100) AFTER `max_retries`"); } catch(\Throwable $e){}
+        try { $cols=$db->query("SHOW COLUMNS FROM `subscriptions` LIKE 'provider_ref'")->fetch(); if(empty($cols)) $db->exec("ALTER TABLE `subscriptions` ADD COLUMN `provider_ref` VARCHAR(100) AFTER `authorization_code`"); } catch(\Throwable $e){}
+        // risk rules seed defaults
+        try { $c=$db->query("SELECT COUNT(*) FROM risk_rules")->fetchColumn(); if((int)$c===0){ $db->exec("INSERT INTO risk_rules (rule_name, type, config, enabled) VALUES ('velocity_15m', 'velocity', '{\"max_open\":5,\"window_minutes\":15}', 1), ('bin_block', 'bin_block', '{\"blocked_bins\":[]}', 1)"); } } catch(\Throwable $e){}
+
+        $db->exec("CREATE TABLE IF NOT EXISTS `analytics_daily` (`date` DATE, user_id INT, total_volume DECIMAL(15,2) DEFAULT 0, total_count INT DEFAULT 0, success_count INT DEFAULT 0, failed_count INT DEFAULT 0, channel_card INT DEFAULT 0, channel_dva INT DEFAULT 0, avg_ticket DECIMAL(15,2) DEFAULT 0, unique_customers INT DEFAULT 0, PRIMARY KEY (`date`, user_id)) ENGINE=InnoDB");
+
+        // Seed default active_provider if missing
+        if (getConfig('active_provider','')==='') setConfig('active_provider','paystack');
+        // Seed per-provider fallback fees from legacy globals (Phase 0)
+        $legacy = ['local_fee_percent'=>'1.5','local_fee_flat'=>'100','local_fee_cap'=>'2000','local_flat_waiver_below'=>'2500','dva_fee_percent'=>'1','dva_fee_cap'=>'300','international_fee_percent'=>'3.9','international_fee_flat'=>'100'];
+        foreach(['paystack','monnify','flutterwave','squad'] as $pid) {
+            foreach($legacy as $k=>$def) {
+                if (getConfig("aggregator_{$pid}_{$k}",'')==='') {
+                    $val = getConfig("aggregator_{$k}", $def);
+                    if ($val!=='') setConfig("aggregator_{$pid}_{$k}", $val);
+                }
+            }
+        }
+    } catch (Throwable $e) { error_log('[PayHub] ensure_provider_schema failed: '.$e->getMessage()); }
+}
+
 function store_card_fingerprint($transactionId, $authorization) {
     if (!is_array($authorization) || empty($authorization)) return false;
 
@@ -2688,6 +2995,22 @@ function generate_and_send_otp($email, $purpose, array $context = []) {
         $stmt->execute([$email, $otp, $purpose, $expiresAt]);
 
         $site_name = getConfig('site_name', 'Payhub');
+        // Copy-friendly OTP block — selectable + Gmail native Copy-pill trigger (as in Cloudflare screenshot)
+        $safeOtp = htmlspecialchars($otp, ENT_QUOTES, 'UTF-8');
+        $loginUrl = htmlspecialchars(BASE_URL . 'login.php', ENT_QUOTES, 'UTF-8');
+        $otpBlock = "
+            <div style='display:none;max-height:0;overflow:hidden;mso-hide:all;opacity:0;color:transparent;'>Your verification code is {$safeOtp} — expires in 10 minutes. Copy: {$safeOtp}</div>
+            <div style='margin:24px 0;text-align:center;'>
+                <div style='display:inline-block;background:#eef2ff;border:2px dashed #6366f1;border-radius:18px;padding:22px 32px 16px;min-width:260px;'>
+                    <div style=\"font-family:'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;font-size:38px;font-weight:800;letter-spacing:14px;color:#1e293b;line-height:1;user-select:all;-webkit-user-select:all;-ms-user-select:all;cursor:text;\">{$safeOtp}</div>
+                    <div style='margin-top:10px;font-size:11px;font-weight:700;letter-spacing:1.4px;color:#6366f1;text-transform:uppercase;'>✋ Tap & hold to copy • Expires in 10 min</div>
+                </div>
+            </div>
+            <div style='text-align:center;margin:16px 0 0;'>
+                <a href='{$loginUrl}' style='display:inline-block;padding:12px 24px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:9999px;font-weight:700;font-size:13px;'>Verify on PayHub →</a>
+                <div style='margin-top:8px;font-size:11px;color:#94a3b8;'>Gmail on Android will also show “Copy code” above this email — tap it for one-tap copy</div>
+            </div>";
+
         if (strpos((string)$purpose, 'payout_approval') === 0) {
             $payoutId = isset($context['payout_id']) ? (int)$context['payout_id'] : 0;
             $amountFormatted = htmlspecialchars((string)($context['amount_formatted'] ?? ''), ENT_QUOTES, 'UTF-8');
@@ -2709,30 +3032,30 @@ function generate_and_send_otp($email, $purpose, array $context = []) {
                 <h2 style='color:#1e293b;margin:0 0 12px'>Manual Payout Approval Verification</h2>
                 <p style='color:#475569;margin:0 0 16px'>Enter this 6-digit verification code together with your 4-digit Security PIN to authorize the manual payout below. It expires in 10 minutes.</p>
                 {$detailsHtml}
-                <div style='font-size:36px;font-weight:700;letter-spacing:10px;color:#4f46e5;background:#eef2ff;padding:20px 30px;border-radius:12px;text-align:center;margin:0 0 24px'>{$otp}</div>
-                <p style='color:#94a3b8;font-size:13px;margin:0'>Never share this code. If you did not initiate this manual payout approval, update your admin password and Security PIN immediately.</p>";
+                {$otpBlock}
+                <p style='color:#94a3b8;font-size:13px;margin:16px 0 0'>Never share this code. If you did not initiate this manual payout approval, update your admin password and Security PIN immediately.</p>";
         } elseif ($purpose === 'merchant_payout_request') {
             $subject = "Payout request verification code - {$site_name}";
             $body = "
                 <h2 style='color:#1e293b;margin:0 0 12px'>Confirm Your Payout Request</h2>
                 <p style='color:#475569;margin:0 0 24px'>Enter this 6-digit verification code together with your account password to submit your payout request. It expires in 10 minutes.</p>
-                <div style='font-size:36px;font-weight:700;letter-spacing:10px;color:#4f46e5;background:#eef2ff;padding:20px 30px;border-radius:12px;text-align:center;margin:0 0 24px'>{$otp}</div>
-                <p style='color:#94a3b8;font-size:13px;margin:0'>If you did not initiate a payout request, change your password immediately.</p>";
+                {$otpBlock}
+                <p style='color:#94a3b8;font-size:13px;margin:16px 0 0'>If you did not initiate a payout request, change your password immediately.</p>";
         } elseif ($purpose === 'merchant_settings_change') {
             $subject = "Settlement & Security Settings verification code - {$site_name}";
             $body = "
                 <h2 style='color:#1e293b;margin:0 0 12px'>Confirm Account Settings Update</h2>
                 <p style='color:#475569;margin:0 0 24px'>Enter this 6-digit verification code together with your password to update your settlement bank or webhook URL. It expires in 10 minutes.</p>
-                <div style='font-size:36px;font-weight:700;letter-spacing:10px;color:#4f46e5;background:#eef2ff;padding:20px 30px;border-radius:12px;text-align:center;margin:0 0 24px'>{$otp}</div>
-                <p style='color:#94a3b8;font-size:13px;margin:0'>If you did not request this change, rotate your password and API keys immediately.</p>";
+                {$otpBlock}
+                <p style='color:#94a3b8;font-size:13px;margin:16px 0 0'>If you did not request this change, rotate your password and API keys immediately.</p>";
         } else {
             $subject = "Your {$site_name} verification code";
             $label   = $purpose === 'registration' ? 'complete your registration' : 'log in to your account';
             $body    = "
                 <h2 style='color:#1e293b;margin:0 0 12px'>Your verification code</h2>
                 <p style='color:#475569;margin:0 0 24px'>Use the code below to {$label}. It expires in 10 minutes.</p>
-                <div style='font-size:36px;font-weight:700;letter-spacing:10px;color:#4f46e5;background:#eef2ff;padding:20px 30px;border-radius:12px;text-align:center;margin:0 0 24px'>{$otp}</div>
-                <p style='color:#94a3b8;font-size:13px;margin:0'>If you did not request this code, you can safely ignore this email.</p>";
+                {$otpBlock}
+                <p style='color:#94a3b8;font-size:13px;margin:16px 0 0'>If you did not request this code, you can safely ignore this email.</p>";
         }
 
         return sendEmail($email, $subject, $body);
@@ -2949,10 +3272,50 @@ function log_security_event(string $eventType, string $details, string $severity
 }
 
 /**
+ * Unified Security Delegation: sub-accounts inherit the primary master account's security enrollment.
+ * Master is resolved via parent_id. All PIN/TOTP/Email OTP checks, rate-limits and lockouts are
+ * centrally managed on the master record; session-wide unlock is shared across master + its subs.
+ */
+function payhub_is_subaccount(array $user): bool {
+    return !empty($user['parent_id']);
+}
+function payhub_resolve_master_user(array $user): array {
+    if (empty($user['parent_id'])) return $user;
+    $pid = (int)$user['parent_id'];
+    if ($pid <= 0) return $user;
+    try {
+        $db = Database::connect();
+        $stmt = $db->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
+        $stmt->execute([$pid]);
+        $master = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (is_array($master) && !empty($master['id'])) return $master;
+    } catch (\Throwable $e) {}
+    return $user;
+}
+function payhub_effective_security_user(array $user): array {
+    if (($user['role'] ?? 'merchant') !== 'merchant') return $user;
+    if (empty($user['parent_id'])) return $user;
+    $master = payhub_resolve_master_user($user);
+    // If master fetch fails, fall back to original
+    return is_array($master) && !empty($master['id']) ? $master : $user;
+}
+function payhub_master_display_info(array $currentUser): array {
+    $master = payhub_resolve_master_user($currentUser);
+    return [
+        'master_id' => (int)($master['id'] ?? $currentUser['id']),
+        'master_email' => (string)($master['email'] ?? $currentUser['email'] ?? ''),
+        'master_name' => (string)($master['business_name'] ?? $master['name'] ?? $currentUser['business_name'] ?? ''),
+        'is_sub' => payhub_is_subaccount($currentUser),
+    ];
+}
+
+/**
  * Returns true if the user has configured BOTH a 4-digit Security PIN AND a second factor
  * (Google Authenticator TOTP or verified Email OTP 2FA).
  */
 function has_completed_security_setup(array $user): bool {
+    // Delegated: sub-accounts inherit master's enrollment
+    $user = payhub_effective_security_user($user);
     if (empty($user['security_pin'])) {
         return false;
     }
@@ -2965,11 +3328,14 @@ function has_completed_security_setup(array $user): bool {
  * Returns true when mandatory Security PIN + 2FA setup is enforced globally or specifically on this merchant.
  */
 function merchant_security_setup_forced(array $merchant): bool {
-    if (($merchant['role'] ?? 'merchant') !== 'merchant') {
+    // Delegated: check master when called with sub-account context
+    $eff = payhub_effective_security_user($merchant);
+    // Use effective merchant for role check but also check original master flag
+    if (($eff['role'] ?? 'merchant') !== 'merchant') {
         return false;
     }
     return getConfig('force_merchant_security_setup', '0') === '1'
-        || (int)($merchant['force_security_setup'] ?? 0) === 1;
+        || (int)($eff['force_security_setup'] ?? 0) === 1;
 }
 
 /**
@@ -2978,10 +3344,19 @@ function merchant_security_setup_forced(array $merchant): bool {
  * Set $requireTotpOnly = true for ultra-critical admin operations like live payout disbursement.
  */
 function verify_user_stepup(array $user, string $pin, ?string $code = null, bool $requireTotpOnly = false): array {
-    $userId = (int)($user['id'] ?? 0);
-    $email = strtolower(trim((string)($user['email'] ?? '')));
+    // Unified delegation: sub-accounts use master security enrollment (PIN, TOTP, Email OTP, lockout)
+    $effective = payhub_effective_security_user($user);
+    $masterId = (int)($effective['id'] ?? $user['id']);
+    $actingUserId = (int)($user['id'] ?? 0);
+    $userId = $masterId;
+    $email = strtolower(trim((string)($effective['email'] ?? $user['email'] ?? '')));
     $pin = trim($pin);
     $cleanCode = preg_replace('/\s+/', '', (string)$code);
+    // Preserve original actor for audit but use effective for verification
+    $auditUserId = $actingUserId;
+    $effectivePinHash = (string)($effective['security_pin'] ?? '');
+    $effectiveTotpEnabled = !empty($effective['two_factor_enabled']) && !empty($effective['two_factor_secret']);
+    $effectiveTotpSecret = (string)($effective['two_factor_secret'] ?? '');
 
     // Same-request idempotence: if the central portal guard already verified this exact (user, pin, code) in this HTTP request, avoid double-consuming single-use codes
     $prev = $GLOBALS['__payhub_stepup_verified_request'] ?? null;
@@ -2999,19 +3374,19 @@ function verify_user_stepup(array $user, string $pin, ?string $code = null, bool
         return ['ok' => false, 'error' => 'Too many failed security verification attempts. Please wait 15 minutes before trying again.'];
     }
 
-    if (empty($user['security_pin'])) {
-        $setupPath = (($user['role'] ?? '') === 'admin') ? 'Admin Security Settings' : 'Merchant Security Center';
+    if (empty($effectivePinHash)) {
+        $setupPath = (($effective['role'] ?? '') === 'admin') ? 'Admin Security Settings' : 'Merchant Security Center';
         return ['ok' => false, 'error' => "Configure your 4-digit Security PIN in {$setupPath} before performing actions."];
     }
 
-    if (!preg_match('/^\d{4}$/', $pin) || !password_verify($pin, (string)$user['security_pin'])) {
+    if (!preg_match('/^\d{4}$/', $pin) || !password_verify($pin, $effectivePinHash)) {
         record_payout_approval_failure($email);
-        $ev = (($user['role'] ?? '') === 'admin') ? 'admin_stepup_failed' : 'user_stepup_failed';
-        log_security_event($ev, 'Invalid 4-digit Security PIN entered during action step-up.', 'warning', $userId);
+        $ev = (($effective['role'] ?? '') === 'admin') ? 'admin_stepup_failed' : 'user_stepup_failed';
+        log_security_event($ev, 'Invalid 4-digit Security PIN entered during action step-up.', 'warning', $auditUserId);
         return ['ok' => false, 'error' => 'Invalid 4-digit Security PIN.'];
     }
 
-    $hasTotp = !empty($user['two_factor_enabled']) && !empty($user['two_factor_secret']);
+    $hasTotp = $effectiveTotpEnabled;
     if ($requireTotpOnly && !$hasTotp) {
         return ['ok' => false, 'error' => 'Google Authenticator 2FA is mandatory for this action. Enable Google Authenticator in Security Settings first.'];
     }
@@ -3033,16 +3408,16 @@ function verify_user_stepup(array $user, string $pin, ?string $code = null, bool
                 record_payout_approval_failure($email);
                 return ['ok' => false, 'error' => 'This Google Authenticator code was just used. Wait for the next 6-digit code and try again.'];
             }
-        } elseif (TOTP::verifyCode((string)$user['two_factor_secret'], $cleanCode)) {
+        } elseif (TOTP::verifyCode($effectiveTotpSecret, $cleanCode)) {
             $_SESSION['last_used_stepup_totp_' . $userId] = ['code' => $cleanCode, 'slot' => $replaySlot];
             $verifiedMethod = 'totp';
         }
     }
 
-    // 2. Try Email OTP when TOTP wasn't used and $requireTotpOnly is false
+    // 2. Try Email OTP when TOTP wasn't used and $requireTotpOnly is false (delegated to master email)
     if ($verifiedMethod === '' && !$requireTotpOnly) {
-        foreach (['action_stepup', 'merchant_payout_request', 'merchant_settings_change'] as $otpPurpose) {
-            if (verify_otp((string)$user['email'], $cleanCode, $otpPurpose)) {
+        foreach (['action_stepup', 'merchant_payout_request', 'merchant_settings_change', 'email_2fa_setup'] as $otpPurpose) {
+            if (verify_otp($email, $cleanCode, $otpPurpose)) {
                 $verifiedMethod = 'email_otp';
                 break;
             }
@@ -3051,8 +3426,8 @@ function verify_user_stepup(array $user, string $pin, ?string $code = null, bool
 
     if ($verifiedMethod === '') {
         record_payout_approval_failure($email);
-        $ev = (($user['role'] ?? '') === 'admin') ? 'admin_stepup_failed' : 'user_stepup_failed';
-        log_security_event($ev, 'Invalid or expired 6-digit 2FA / Email OTP code entered during action step-up.', 'warning', $userId);
+        $ev = (($effective['role'] ?? '') === 'admin') ? 'admin_stepup_failed' : 'user_stepup_failed';
+        log_security_event($ev, 'Invalid or expired 6-digit 2FA / Email OTP code entered during action step-up.', 'warning', $auditUserId);
         return [
             'ok' => false,
             'error' => $requireTotpOnly
@@ -3062,12 +3437,18 @@ function verify_user_stepup(array $user, string $pin, ?string $code = null, bool
     }
 
     clear_payout_approval_failures($email);
+    // Session-wide unlock: store under master id so sub-accounts share unlock within same session/request
     $GLOBALS['__payhub_stepup_verified_request'] = [
         'user_id' => $userId,
         'pin' => $pin,
         'code' => $cleanCode,
         'method' => $verifiedMethod,
+        'master_id' => $masterId,
+        'acting_user_id' => $auditUserId,
     ];
+    // Also mirror for backward compat and session-wide master unlock
+    $_SESSION['__payhub_master_stepup_unlocked'] = $masterId;
+    try { $_SESSION['__payhub_stepup_unlocked_master_' . $masterId] = time(); } catch (\Throwable $e) {}
     return ['ok' => true, 'error' => '', 'method' => $verifiedMethod];
 }
 
@@ -3603,32 +3984,112 @@ function sendEmail($to, $subject, $body, array $options = []) {
         }
     }
 
-    $logo_html = '';
-    if ($logo) {
-        $logo_url = htmlspecialchars(BASE_URL . 'uploads/' . $logo, ENT_QUOTES, 'UTF-8');
-        $safe_site_name = htmlspecialchars($site_name, ENT_QUOTES, 'UTF-8');
-        $logo_html = "<img src='$logo_url' alt='$safe_site_name' style='height: 40px; margin-bottom: 20px;'>";
+    $safe_site_name = htmlspecialchars($site_name, ENT_QUOTES, 'UTF-8');
+
+    // Resolve brand logo: custom upload or default brand asset — always use website logo (PAYHUB/uploads/logo.png) if available
+    $resolved_logo_url = '';
+    $defaultLogoPath = dirname(__DIR__) . '/uploads/logo.png';
+    $defaultLogoWhite = dirname(__DIR__) . '/uploads/payhub-logo-white.png';
+    if ($logo && file_exists(dirname(__DIR__) . '/uploads/' . $logo)) {
+        $resolved_logo_url = htmlspecialchars(BASE_URL . 'uploads/' . rawurlencode($logo), ENT_QUOTES, 'UTF-8');
+    } elseif (file_exists($defaultLogoPath)) {
+        $resolved_logo_url = htmlspecialchars(BASE_URL . 'uploads/logo.png', ENT_QUOTES, 'UTF-8');
+    } elseif (file_exists($defaultLogoWhite)) {
+        $resolved_logo_url = htmlspecialchars(BASE_URL . 'uploads/payhub-logo-white.png', ENT_QUOTES, 'UTF-8');
+    } elseif (file_exists(dirname(__DIR__) . '/assets/img/logo.png')) {
+        $resolved_logo_url = htmlspecialchars(BASE_URL . 'assets/img/logo.png', ENT_QUOTES, 'UTF-8');
+    } elseif (file_exists(dirname(__DIR__) . '/assets/logo.png')) {
+        $resolved_logo_url = htmlspecialchars(BASE_URL . 'assets/logo.png', ENT_QUOTES, 'UTF-8');
+    }
+
+    if ($resolved_logo_url !== '') {
+        // Larger logo for email clarity — matches header branding enlargement (h-20+ on site)
+        $logo_html = "<img src='{$resolved_logo_url}' alt='{$safe_site_name}' style='height:56px;max-width:260px;width:auto;display:block;border:0;outline:none;'>";
+    } else {
+        $logo_html = "
+            <table role='presentation' border='0' cellpadding='0' cellspacing='0'>
+                <tr>
+                    <td style='vertical-align:middle;padding-right:12px;'>
+                        <div style='width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,#10b981 0%,#06b6d4 100%);color:#ffffff;font-size:18px;font-weight:900;text-align:center;line-height:38px;box-shadow:0 4px 12px rgba(16,185,129,0.3);'>&#9830;</div>
+                    </td>
+                    <td style='vertical-align:middle;'>
+                        <span style='font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,sans-serif;font-size:20px;font-weight:800;letter-spacing:-0.4px;color:#f8fafc;'>{$safe_site_name}</span>
+                    </td>
+                </tr>
+            </table>";
     }
 
     $modern_body = "
     <!DOCTYPE html>
-    <html>
+    <html lang='en'>
     <head>
         <meta charset='UTF-8'>
         <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+        <title>" . htmlspecialchars($cleanSubject, ENT_QUOTES, 'UTF-8') . "</title>
     </head>
-    <body style='margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif; background-color: #f4f7fa; color: #334155;'>
-        <div style='max-width: 600px; margin: 40px auto; background-color: #ffffff; border-radius: 24px; overflow: hidden; shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); border: 1px solid #e2e8f0;'>
-            <div style='padding: 40px;'>
-                $logo_html
-                <div style='font-size: 16px; line-height: 1.6;'>
-                    $body
-                </div>
-                <div style='margin-top: 40px; padding-top: 24px; border-top: 1px solid #f1f5f9; font-size: 12px; color: #94a3b8; text-align: center;'>
-                    &copy; " . date('Y') . " " . htmlspecialchars($site_name, ENT_QUOTES, 'UTF-8') . ". All rights reserved.
-                </div>
-            </div>
-        </div>
+    <body style='margin:0;padding:0;background-color:#070b14;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased;color:#e2e8f0;'>
+        <table role='presentation' border='0' cellpadding='0' cellspacing='0' width='100%' style='background-color:#070b14;padding:40px 16px;'>
+            <tr>
+                <td align='center'>
+                    <table role='presentation' border='0' cellpadding='0' cellspacing='0' width='100%' style='max-width:600px;background-color:#0f172a;border-radius:24px;border:1px solid #1e293b;overflow:hidden;box-shadow:0 20px 40px -15px rgba(0,0,0,0.5);'>
+                        <!-- Top Glowing Crypto Accent Bar -->
+                        <tr>
+                            <td height='3' style='background:linear-gradient(90deg,#10b981 0%,#06b6d4 50%,#6366f1 100%);font-size:0;line-height:0;'>&nbsp;</td>
+                        </tr>
+                        <!-- Header with Logo and Verified Badge -->
+                        <tr>
+                            <td style='padding:32px 36px 24px;border-bottom:1px solid #1e293b;'>
+                                <table role='presentation' border='0' cellpadding='0' cellspacing='0' width='100%'>
+                                    <tr>
+                                        <td align='left' style='vertical-align:middle;'>
+                                            {$logo_html}
+                                        </td>
+                                        <td align='right' style='vertical-align:middle;'>
+                                            <span style='display:inline-block;padding:5px 12px;border-radius:9999px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.3);color:#34d399;font-size:11px;font-weight:700;letter-spacing:0.5px;text-transform:uppercase;'>Verified Gateway</span>
+                                        </td>
+                                    </tr>
+                                </table>
+                            </td>
+                        </tr>
+                        <!-- Email Body Content -->
+                        <tr>
+                            <td style='padding:36px;font-size:15px;line-height:1.7;color:#cbd5e1;'>
+                                {$body}
+                            </td>
+                        </tr>
+                        <!-- Security Transmission Callout -->
+                        <tr>
+                            <td style='padding:0 36px 32px;'>
+                                <div style='padding:14px 18px;border-radius:14px;background:#090d16;border:1px solid #1e293b;'>
+                                    <table role='presentation' border='0' cellpadding='0' cellspacing='0' width='100%'>
+                                        <tr>
+                                            <td width='26' style='vertical-align:middle;font-size:16px;'>&#128274;</td>
+                                            <td style='vertical-align:middle;padding-left:10px;font-size:12px;color:#94a3b8;font-weight:500;'>
+                                                256-Bit Cryptographically Signed &amp; Verified Delivery
+                                            </td>
+                                        </tr>
+                                    </table>
+                                </div>
+                            </td>
+                        </tr>
+                        <!-- Footer -->
+                        <tr>
+                            <td style='padding:24px 36px 36px;border-top:1px solid #1e293b;background-color:#0b1120;text-align:center;'>
+                                <div style='font-size:11px;font-weight:700;color:#64748b;letter-spacing:1px;text-transform:uppercase;margin-bottom:12px;'>
+                                    BTC &bull; ETH &bull; USDT &bull; LTC &bull; BCH &bull; FIAT NGN
+                                </div>
+                                <div style='font-size:12px;color:#64748b;line-height:1.6;margin-bottom:8px;'>
+                                    &copy; " . date('Y') . " {$safe_site_name}. Non-Custodial Cryptocurrency &amp; Fiat Infrastructure.
+                                </div>
+                                <div style='font-size:11px;color:#475569;'>
+                                    Never share your security PIN, passwords, or recovery seeds with anyone.
+                                </div>
+                            </td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+        </table>
     </body>
     </html>";
 
@@ -3893,6 +4354,7 @@ function notifySupportTicketAdmins(array $ticketData) {
  *     across ALL Admin and Merchant portal pages.
  */
 function payhub_enforce_portal_security_guard(): void {
+    try {
     if (PHP_SAPI === 'cli' || !isInstalled()) {
         return;
     }
@@ -3961,6 +4423,24 @@ function payhub_enforce_portal_security_guard(): void {
     $pin = trim((string)($_POST['stepup_pin'] ?? ($_POST['security_pin'] ?? '')));
     $code = trim((string)($_POST['stepup_code'] ?? ($_POST['totp_code'] ?? ($_POST['auth_code'] ?? ($_POST['otp_code'] ?? '')))));
 
+    // Session-wide delegated unlock: if master already unlocked within 20 min (1200s), trust without re-prompting — continuous save grace
+    try {
+        $eff = payhub_effective_security_user($authUser);
+        $mid = (int)($eff['id'] ?? $authUser['id']);
+        $unlockKey = '__payhub_stepup_unlocked_master_' . $mid;
+        $unlockedAt = (int)($_SESSION[$unlockKey] ?? 0);
+        if ($unlockedAt > 0 && (time() - $unlockedAt) < 1200) {
+            // Session has valid delegated master unlock — skip re-verification for this sensitive POST
+            $GLOBALS['__payhub_stepup_verified_request'] = [
+                'user_id' => $mid,
+                'pin' => '__session_unlocked__',
+                'code' => '__session_unlocked__',
+                'method' => 'session_master_unlock',
+                'master_id' => $mid,
+            ];
+            return;
+        }
+    } catch (\Throwable $e) {}
     $stepCheck = verify_user_stepup($authUser, $pin, $code, false);
     if (!$stepCheck['ok']) {
         $GLOBALS['__payhub_stepup_flash_error'] = $stepCheck['error'];
@@ -3968,22 +4448,27 @@ function payhub_enforce_portal_security_guard(): void {
         $_POST = [];
         $_FILES = [];
     }
+    } catch (Throwable $e) { error_log('[PayHub] portal guard inner error: '.$e->getMessage()); }
 }
 
 /**
- * Permanently and atomically purges a merchant account (`role = 'merchant'`) and all dependent child records.
+ * Permanently, securely, and atomically purges a merchant account (`role = 'merchant'`) and all dependent child records and files.
+ * Completely wipes everything about the merchant: sub-accounts, transactions, invoices, payouts, tickets, disputes,
+ * KYC documents and uploaded files on disk, authentication tokens, and rate-limit records.
  * Never touches `role = 'admin'` accounts.
  */
 function payhub_permanently_delete_merchant(PDO $db, int $merchantId): bool {
     if ($merchantId <= 0) {
         return false;
     }
-    $chk = $db->prepare("SELECT id, role FROM users WHERE id = ? LIMIT 1");
+    $chk = $db->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
     $chk->execute([$merchantId]);
     $row = $chk->fetch(PDO::FETCH_ASSOC);
     if (!$row || ($row['role'] ?? '') !== 'merchant') {
         return false;
     }
+
+    $merchantEmail = (string)($row['email'] ?? '');
 
     $ownTx = !$db->inTransaction();
     if ($ownTx) {
@@ -3991,19 +4476,53 @@ function payhub_permanently_delete_merchant(PDO $db, int $merchantId): bool {
     }
 
     try {
-        // Detach any sub-accounts whose parent was this merchant (in case sub-account wasn't selected for deletion)
+        // 1. Recursively wipe any sub-accounts belonging to this merchant
         try {
+            $subStmt = $db->prepare("SELECT id FROM users WHERE parent_id = ? AND role = 'merchant'");
+            $subStmt->execute([$merchantId]);
+            $subIds = array_map('intval', $subStmt->fetchAll(PDO::FETCH_COLUMN, 0) ?: []);
+            foreach ($subIds as $sId) {
+                if ($sId > 0 && $sId !== $merchantId) {
+                    payhub_permanently_delete_merchant($db, $sId);
+                }
+            }
             $db->prepare("UPDATE users SET parent_id = NULL WHERE parent_id = ?")->execute([$merchantId]);
         } catch (\Throwable $e) {}
 
-        // Clean up transaction-dependent records first so foreign keys never block transaction cleanup
+        // 2. Wipe uploaded KYC and dispute files on disk
+        $uploadsDir = dirname(__DIR__) . '/uploads';
+        $fileCols = ['certificate_path', 'id_card_path', 'business_address_proof_path', 'liveliness_path'];
+        foreach ($fileCols as $fc) {
+            $fn = basename((string)($row[$fc] ?? ''));
+            if ($fn !== '' && !in_array($fn, ['logo.png', 'payhub-logo.png', 'payhub-logo-transparent.png', 'payhub-logo-white.png', '.htaccess'], true)) {
+                $filePath = $uploadsDir . '/' . $fn;
+                if (is_file($filePath)) {
+                    @unlink($filePath);
+                }
+            }
+        }
+        try {
+            $dspStmt = $db->prepare("SELECT evidence_path FROM disputes WHERE user_id = ?");
+            $dspStmt->execute([$merchantId]);
+            foreach ($dspStmt->fetchAll(PDO::FETCH_COLUMN, 0) ?: [] as $evPath) {
+                $fn = basename((string)$evPath);
+                if ($fn !== '' && !in_array($fn, ['logo.png', 'payhub-logo.png', '.htaccess'], true)) {
+                    $filePath = $uploadsDir . '/' . $fn;
+                    if (is_file($filePath)) {
+                        @unlink($filePath);
+                    }
+                }
+            }
+        } catch (\Throwable $e) {}
+
+        // 3. Clean up transaction-dependent records first so foreign keys never block transaction cleanup
         try {
             $txStmt = $db->prepare("SELECT id FROM transactions WHERE user_id = ?");
             $txStmt->execute([$merchantId]);
             $txIds = array_map('intval', $txStmt->fetchAll(PDO::FETCH_COLUMN, 0) ?: []);
             if (!empty($txIds)) {
                 $txPh = implode(',', array_fill(0, count($txIds), '?'));
-                foreach (['transaction_timeline', 'disputes', 'webhook_retry_claims', 'webhook_initial_claims'] as $txChildTbl) {
+                foreach (['transaction_timeline', 'disputes', 'webhook_retry_claims', 'webhook_initial_claims', 'transaction_reversals'] as $txChildTbl) {
                     try {
                         $db->prepare("DELETE FROM {$txChildTbl} WHERE transaction_id IN ({$txPh})")->execute($txIds);
                     } catch (\Throwable $e) {}
@@ -4015,7 +4534,7 @@ function payhub_permanently_delete_merchant(PDO $db, int $merchantId): bool {
             }
         } catch (\Throwable $e) {}
 
-        // Clean up ticket messages for merchant's tickets
+        // 4. Clean up ticket messages for merchant's tickets
         try {
             $tkStmt = $db->prepare("SELECT id FROM tickets WHERE user_id = ?");
             $tkStmt->execute([$merchantId]);
@@ -4026,7 +4545,18 @@ function payhub_permanently_delete_merchant(PDO $db, int $merchantId): bool {
             }
         } catch (\Throwable $e) {}
 
-        // Clean up direct user_id child tables
+        // 5. Clean up staff users associated with merchant's staff roles
+        try {
+            $stfStmt = $db->prepare("SELECT id FROM staff_roles WHERE user_id = ?");
+            $stfStmt->execute([$merchantId]);
+            $stfRoleIds = array_map('intval', $stfStmt->fetchAll(PDO::FETCH_COLUMN, 0) ?: []);
+            if (!empty($stfRoleIds)) {
+                $stfPh = implode(',', array_fill(0, count($stfRoleIds), '?'));
+                $db->prepare("DELETE FROM staff_users WHERE role_id IN ({$stfPh})")->execute($stfRoleIds);
+            }
+        } catch (\Throwable $e) {}
+
+        // 6. Clean up direct user_id child tables
         foreach ([
             'virtual_accounts',
             'customers',
@@ -4048,6 +4578,17 @@ function payhub_permanently_delete_merchant(PDO $db, int $merchantId): bool {
             } catch (\Throwable $e) {}
         }
 
+        // 7. Clean up email-based authentication and rate limit records
+        if ($merchantEmail !== '') {
+            try {
+                $db->prepare("DELETE FROM otp_codes WHERE email = ?")->execute([$merchantEmail]);
+            } catch (\Throwable $e) {}
+            try {
+                $db->prepare("DELETE FROM security_rate_limits WHERE identifier = ? OR identifier = ?")
+                   ->execute([$merchantEmail, (string)$merchantId]);
+            } catch (\Throwable $e) {}
+        }
+
         $delUser = $db->prepare("DELETE FROM users WHERE id = ? AND role = 'merchant'");
         $delUser->execute([$merchantId]);
         $deleted = ($delUser->rowCount() > 0);
@@ -4064,6 +4605,6 @@ function payhub_permanently_delete_merchant(PDO $db, int $merchantId): bool {
     }
 }
 
-payhub_enforce_portal_security_guard();
+try { payhub_enforce_portal_security_guard(); } catch (Throwable $e) { error_log('[PayHub] portal guard error: '.$e->getMessage()); }
 
 

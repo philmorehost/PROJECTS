@@ -2,6 +2,13 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
     include("../func/bc-admin-config.php");
+
+    if (empty($_SESSION['saas_marketplace_synced_v2'])) {
+        require_once __DIR__ . '/../func/bc-marketplace-catalog.php';
+        if (bc_marketplace_sync_bundled($connection_server)) {
+            $_SESSION['saas_marketplace_synced_v2'] = true;
+        }
+    }
     
     if(isset($_SESSION["spadmin_vendor_auth"]) && ($_SESSION["spadmin_vendor_auth"] == true)){
 		$status_statement = "(status='1' OR status='2')";
@@ -20,15 +27,15 @@ bc_adm_head("API MarketPlace | " . ($get_all_super_admin_site_details["site_titl
         
         <?php
             if(!isset($_GET["searchq"]) && isset($_GET["page"]) && !empty(trim(strip_tags($_GET["page"]))) && is_numeric(trim(strip_tags($_GET["page"]))) && (trim(strip_tags($_GET["page"])) >= 1)){
-                $page_num = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["page"])));
-                $offset_statement = " OFFSET ".((10 * $page_num) - 10);
+                $page_num = (int)trim(strip_tags($_GET["page"]));
+                $offset_statement = " OFFSET ".((20 * $page_num) - 20);
             }else{
                 $offset_statement = "";
             }
             
             // §28 marketplace category filter (chips below). Values map to api_type slugs.
         $market_cat = trim(strip_tags(strtolower($_GET["cat"] ?? "")));
-        $market_cat_allowed = array("airtime","shared-data","sme-data","cg-data","dd-data","betting","datacard","rechargecard","electric","cable","exam","bulk-sms","finance-hub","gift-card","identity-verification","esim","virtual-card","intl-transfer","payment-gateway");
+        $market_cat_allowed = array("airtime","intl-airtime","shared-data","sme-data","cg-data","dd-data","betting","datacard","rechargecard","electric","cable","exam","bulk-sms","finance-hub","gift-card","identity-verification","esim","virtual-card","intl-transfer","payment-gateway");
         if (!in_array($market_cat, $market_cat_allowed, true)) $market_cat = "";
         $cat_statement = ($market_cat !== "") ? " && api_type='".mysqli_real_escape_string($connection_server, $market_cat)."'" : "";
         $cat_parameter = ($market_cat !== "") ? "cat=".$market_cat."&&" : "";
@@ -78,7 +85,7 @@ bc_adm_head("API MarketPlace | " . ($get_all_super_admin_site_details["site_titl
         </div>
         <?php
         // §28: category filter chips. eSIM included; the Custom Gateway card below is SAAS-only.
-        $market_chips = array("" => "All APIs", "airtime" => "Airtime", "shared-data" => "Data", "electric" => "Electricity", "cable" => "Cable TV", "exam" => "Exam Pins", "bulk-sms" => "Bulk SMS", "identity-verification" => "Identity", "esim" => "eSIM", "virtual-card" => "Virtual Card", "intl-transfer" => "International Transfer", "payment-gateway" => "Payment Gateway");
+        $market_chips = array("" => "All APIs", "airtime" => "Airtime", "intl-airtime" => "Global Airtime", "shared-data" => "Shared Data", "sme-data" => "SME Data", "cg-data" => "Corporate Data", "dd-data" => "Direct Data", "electric" => "Electricity", "cable" => "Cable TV", "exam" => "Exam Pins", "betting" => "Betting", "bulk-sms" => "Bulk SMS", "datacard" => "Data Card", "rechargecard" => "Recharge Card", "gift-card" => "Gift Card", "identity-verification" => "Identity", "esim" => "eSIM", "virtual-card" => "Virtual Card", "intl-transfer" => "International Transfer", "payment-gateway" => "Payment Gateway");
         ?>
         <div class="card shadow-sm border-0 rounded-4 mb-4">
             <div class="card-body py-3 px-4">

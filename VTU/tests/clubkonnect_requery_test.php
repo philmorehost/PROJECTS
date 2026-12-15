@@ -74,7 +74,7 @@ foreach (array('SAAS','NON-SAAS') as $ed) {
     $connect=file_get_contents($base.'/func/bc-connect.php');
     ck_check(strpos($connect,"!defined('BC_CRON_WORKER')")!==false,'bc-connect skips www redirect for BC_CRON_WORKER');
     ck_check(is_file($base.'/func/api-gateway/requery/dd-data-vtpass-com.php'),'dd-data-vtpass-com requery adapter present');
-    ck_check(is_file($base.'/func/api-gateway/requery/dd-data-grecians-ng.php'),'dd-data-grecians-ng requery adapter present');
+    ck_check(is_file($base.'/func/api-gateway/requery/dd-data-clubkonnect-com.php'),'dd-data-clubkonnect-com requery adapter present');
 }
 $expiry=file_get_contents(dirname(__DIR__).'/DGV7.0-SAAS/func/bc-vendor-expiry.php');
 ck_check(strpos($expiry,"defined('BC_CRON_WORKER')")!==false,'bc_enforce_vendor_expiry exempts BC_CRON_WORKER');

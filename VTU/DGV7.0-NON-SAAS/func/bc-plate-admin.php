@@ -234,16 +234,16 @@ if (!function_exists('bc_adm_item_icon')) {
             'StatusMessage.php' => 'megaphone', 'EmailTemplates.php' => 'envelope-paper', 'SendMail.php' => 'envelope',
             'AppUpdateBroadcast.php' => 'broadcast', 'IDBlockingSystem.php' => 'shield-lock', 'TransactionLimits.php' => 'sliders',
             'SalesCalculator.php' => 'calculator', 'SenderIDRequests.php' => 'send-check', 'SelfSubmitPayment.php' => 'cash-stack',
-            'PaymentGateway.php' => 'credit-card', 'LoyaltySettings.php' => 'award', 'CoinConversions.php' => 'arrow-repeat',
+            'PaymentGateway.php' => 'credit-card', 'LoyaltySettings.php' => 'award', 'LoyaltyOverview.php' => 'graph-up-arrow', 'CoinConversions.php' => 'arrow-repeat',
             'CryptoHub.php' => 'currency-bitcoin', 'CryptoInvoices.php' => 'file-earmark-text', 'FloatServiceIcons.php' => 'grid-1x2',
             'KYCManagement.php' => 'person-check', 'BusinessKYB.php' => 'building-check', 'SupportChat.php' => 'chat-dots', 'AccountDeletionRequests.php' => 'person-x',
             'ChatSettings.php' => 'chat-square-text', 'BruteForceSecurity.php' => 'shield-exclamation', 'ServiceControl.php' => 'toggles', 'FestiveCelebrations.php' => 'stars',
-            'MarketPlace.php' => 'shop', 'ProductSetUp.php' => 'box-seam', 'IdentityAPI.php' => 'fingerprint',
-            'Airtime.php' => 'phone', 'SharedData.php' => 'diagram-3', 'SmeData.php' => 'database', 'CorporateData.php' => 'building',
+            'ProductSetUp.php' => 'box-seam', 'IdentityAPI.php' => 'fingerprint',
+            'Airtime.php' => 'phone', 'GlobalAirtime.php' => 'globe2', 'SharedData.php' => 'diagram-3', 'SmeData.php' => 'database', 'CorporateData.php' => 'building',
             'DirectData.php' => 'hdd-network', 'Cable.php' => 'tv', 'Electric.php' => 'plug', 'Exam.php' => 'pencil-square',
             'Betting.php' => 'trophy', 'BulkSMS.php' => 'chat-square-text', 'DataBundleCard.php' => 'printer',
             'NINCard.php' => 'person-vcard', 'BVNVerification.php' => 'shield-check', 'GiftCard.php' => 'gift',
-            'VirtualCard.php' => 'credit-card-2-front', 'RenewSubscription.php' => 'arrow-clockwise', 'SubscriptionHistory.php' => 'clock-history',
+            'VirtualCard.php' => 'credit-card-2-front', 'ESIM.php' => 'sim', 'RenewSubscription.php' => 'arrow-clockwise', 'SubscriptionHistory.php' => 'clock-history',
             'BlogPosts.php' => 'journal-text', 'BlogCategories.php' => 'tags', 'BlogPostEdit.php' => 'pencil-square',
             'VendorReg.php' => 'person-plus', 'Vendors.php' => 'people', 'VendorRegistrations.php' => 'hourglass-split',
             'UnblockRequests.php' => 'unlock', 'DomainSettings.php' => 'globe', 'DomainChangeRequests.php' => 'arrow-repeat',
@@ -409,7 +409,7 @@ if (!function_exists('bc_adm_menu')) {
                     array('label' => 'Fund User',             'href' => 'ShareFund.php',            'match' => array('ShareFund.php')),
                 )),
                 array('label' => 'System Function', 'icon' => 'menu-button-wide',
-                      'match' => array('AccountSettings.php','Fund.php','StatusMessage.php','EmailTemplates.php','SendMail.php','AppUpdateBroadcast.php','IDBlockingSystem.php','TransactionLimits.php','SalesCalculator.php','SenderIDRequests.php','SelfTransactions.php','SelfSubmitPayment.php','SelfPaymentOrders.php','PaymentGateway.php','LoyaltySettings.php','CoinConversions.php','CryptoHub.php','FloatServiceIcons.php','KYCManagement.php','BusinessKYB.php','ServiceReconciliation.php','SupportChat.php','ChatSettings.php','BruteForceSecurity.php','ServiceControl.php'),
+                      'match' => array('AccountSettings.php','Fund.php','StatusMessage.php','EmailTemplates.php','SendMail.php','AppUpdateBroadcast.php','IDBlockingSystem.php','TransactionLimits.php','SalesCalculator.php','SenderIDRequests.php','SelfTransactions.php','SelfSubmitPayment.php','SelfPaymentOrders.php','PaymentGateway.php','LoyaltySettings.php','LoyaltyOverview.php','CoinConversions.php','CryptoHub.php','FloatServiceIcons.php','KYCManagement.php','BusinessKYB.php','ServiceReconciliation.php','SupportChat.php','ChatSettings.php','BruteForceSecurity.php','ServiceControl.php'),
                       'children' => array(
                     array('label' => 'Account Settings',     'href' => 'AccountSettings.php',     'match' => array('AccountSettings.php')),
                     array('label' => 'Fund Wallet',          'href' => 'Fund.php',                'match' => array('Fund.php')),
@@ -426,6 +426,7 @@ if (!function_exists('bc_adm_menu')) {
                     array('label' => 'My Payment Orders',    'href' => 'SelfPaymentOrders.php',   'match' => array('SelfPaymentOrders.php')),
                     array('label' => 'Payment Gateway',      'href' => 'PaymentGateway.php',      'match' => array('PaymentGateway.php')),
                     array('label' => 'Loyalty Settings',     'href' => 'LoyaltySettings.php',     'match' => array('LoyaltySettings.php')),
+                    array('label' => 'User Spending & Coins','href' => 'LoyaltyOverview.php',     'match' => array('LoyaltyOverview.php')),
                     array('label' => 'Coin Conversions',     'href' => 'CoinConversions.php',     'match' => array('CoinConversions.php')),
                     array('label' => 'Crypto operations', 'href' => 'CryptoOverview.php', 'icon' => 'currency-bitcoin', 'match' => array('CryptoOverview.php')),
                     array('label' => 'Crypto',               'href' => 'CryptoHub.php',           'match' => array('CryptoHub.php')),
@@ -441,12 +442,12 @@ if (!function_exists('bc_adm_menu')) {
             )),
             array('label' => 'Service Operations', 'items' => array(
                 array('label' => 'API Manager', 'icon' => 'menu-button-wide',
-                      'match' => array('MarketPlace.php','ProductSetUp.php','IdentityAPI.php','Airtime.php','SharedData.php','SmeData.php','CorporateData.php','DirectData.php','Cable.php','Electric.php','Exam.php','Betting.php','BulkSMS.php','DataBundleCard.php','NINCard.php','BVNVerification.php','GiftCard.php','VirtualCard.php'),
+                      'match' => array('ProductSetUp.php','IdentityAPI.php','Airtime.php','GlobalAirtime.php','SharedData.php','SmeData.php','CorporateData.php','DirectData.php','Cable.php','Electric.php','Exam.php','Betting.php','BulkSMS.php','DataBundleCard.php','NINCard.php','BVNVerification.php','GiftCard.php','VirtualCard.php','ESIM.php'),
                       'children' => array(
-                    array('label' => 'MarketPlace',              'href' => 'MarketPlace.php',      'match' => array('MarketPlace.php')),
                     array('label' => 'Product SetUp',            'href' => 'ProductSetUp.php',     'match' => array('ProductSetUp.php')),
                     array('label' => 'Identity Services Manager','href' => 'IdentityAPI.php',      'match' => array('IdentityAPI.php')),
                     array('label' => 'Airtime',                  'href' => 'Airtime.php',          'match' => array('Airtime.php')),
+                    array('label' => 'Global Airtime API',       'href' => 'GlobalAirtime.php',    'match' => array('GlobalAirtime.php')),
                     array('label' => 'Shared Data',              'href' => 'SharedData.php',       'match' => array('SharedData.php')),
                     array('label' => 'SME Data',                 'href' => 'SmeData.php',          'match' => array('SmeData.php')),
                     array('label' => 'Corporate Data',           'href' => 'CorporateData.php',    'match' => array('CorporateData.php')),
@@ -466,6 +467,7 @@ if (!function_exists('bc_adm_menu')) {
                     array('label' => 'BVN Verify Requests',      'href' => 'BVNVerification.php',  'match' => array('BVNVerification.php')),
                     array('label' => 'Gift Card',                'href' => 'GiftCard.php',         'match' => array('GiftCard.php')),
                     array('label' => 'Virtual Card',             'href' => 'VirtualCard.php',      'match' => array('VirtualCard.php')),
+                    array('label' => 'Travel eSIM API',          'href' => 'ESIM.php',             'match' => array('ESIM.php')),
                 )),
                 array('label' => 'Subscription Manager', 'icon' => 'gem',
                       'match' => array('RenewSubscription.php','SubscriptionHistory.php','VendorPortal.php'), 'children' => $bc_menu_is_saas ? array(
@@ -676,6 +678,7 @@ if (!function_exists('bc_adm_css')) {
         .pk-app__wrap .dropdown-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 65; display: none; min-width: 220px;
             background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 6px; list-style: none; margin: 0; }
         .pk-app__wrap .dropdown-menu.show { display: block; }
+        .swal2-container { z-index: 2500 !important; }
         .pk-app__wrap .dropdown-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 12px; border: 0; background: none;
             border-radius: 10px; color: var(--ink); text-decoration: none; font-size: .88rem; text-align: left; cursor: pointer; }
         .pk-app__wrap .dropdown-item:hover { background: var(--wash); color: var(--brand-ink, var(--brand)); }
@@ -941,7 +944,7 @@ if (!function_exists('bc_adm_flash')) {
         $icon  = $is_fail ? 'error' : ($is_ok ? 'success' : 'info');
         $title = $is_fail ? 'Processing Error!' : ($is_ok ? 'Successful!' : 'Notice');
         $body  = $message;
-        if ($ref !== '') $body .= '<br><small style="opacity:.7">Ref: ' . htmlspecialchars($ref, ENT_QUOTES, 'UTF-8') . '</small>';
+        if ($ref !== '' && stripos($message, $ref) === false) $body .= '<br><small style="opacity:.7">Ref: ' . htmlspecialchars($ref, ENT_QUOTES, 'UTF-8') . '</small>';
         unset($_SESSION['product_purchase_response'], $_SESSION['product_purchase_status'], $_SESSION['last_transaction_ref']);
         ?>
 <script data-pk-flash-script="1">
@@ -1726,7 +1729,10 @@ if (!function_exists('bc_adm_foot')) {
         'spadmin-logout.php': 1, 'admin-logout.php': 1, 'logout.php': 1
     };
     var NO_CACHE_FILES = {
-        'ShareFund.php': 1
+        'ShareFund.php': 1, 'ShareFund': 1,
+        'BusinessKYB.php': 1, 'BusinessKYB': 1,
+        'VendorKYC.php': 1, 'VendorKYC': 1,
+        'UserUpgrade.php': 1, 'UserUpgrade': 1
     };
     function isNoCacheUrl(urlStr) {
         return !!NO_CACHE_FILES[fileOf(urlStr)];
@@ -2062,6 +2068,9 @@ if (!function_exists('bc_adm_foot')) {
             if (el.classList.contains('modal-backdrop')) el.remove();
             else el.classList.remove('show');
         });
+        if (window.Swal && typeof window.Swal.isVisible === 'function' && window.Swal.isVisible()) {
+            try { window.Swal.close(); } catch (e) {}
+        }
         var scrim = document.getElementById('pkAppScrim');
         var burger = document.getElementById('pkAppBurger');
         sideEl.classList.remove('is-open');
@@ -2274,7 +2283,7 @@ if (!function_exists('bc_adm_foot')) {
             if (el.hasAttribute('data-pk-shell-style')) return;
             if (el.id === 'pkShellBaseCss') return;
             var txt = el.textContent || '';
-            if (txt.indexOf('--brand:') !== -1 || txt.indexOf('.pk-app__side') !== -1 || txt.indexOf('#sec33UserModal') !== -1) return;
+            if (txt.indexOf('--brand:') !== -1 || txt.indexOf('.pk-app__side') !== -1 || txt.indexOf('#sec33UserModal') !== -1 || txt.indexOf('.swal2-') !== -1) return;
             el.remove();
         });
         var existingLinks = {};
@@ -2298,7 +2307,7 @@ if (!function_exists('bc_adm_foot')) {
             if (st.hasAttribute('data-pk-shell-style') || st.id === 'pkShellBaseCss') return;
             if (st.closest && st.closest('[data-pk-shell-region]')) return;
             var txt = st.textContent || '';
-            if (txt.indexOf('--brand:') !== -1 || txt.indexOf('.pk-app__side') !== -1 || txt.indexOf('#sec33UserModal') !== -1) return;
+            if (txt.indexOf('--brand:') !== -1 || txt.indexOf('.pk-app__side') !== -1 || txt.indexOf('#sec33UserModal') !== -1 || txt.indexOf('.swal2-') !== -1) return;
             var newSt = document.createElement('style');
             newSt.setAttribute('data-pk-spa-style', '1');
             newSt.textContent = txt;
@@ -2616,7 +2625,7 @@ if (!function_exists('bc_adm_assets')) {
         $area_prefix = $area === 'spadmin' ? 'super' : 'vendor';
 
         $charts = array('Dashboard.php', 'SalesAnalysis.php', 'SalesCalculator.php', 'SubscriptionReports.php');
-        $tables = array('Transactions.php', 'UserManagement.php', 'PaymentOrders.php', 'GiftCard.php', 'Users.php', 'BatchTransactions.php', 'Withdrawals.php', 'FundTransferRequests.php', 'MarketPlace.php', 'APIRequests.php', 'KnowledgeBase.php', 'BlogPosts.php', 'TransactionLimits.php');
+        $tables = array('Transactions.php', 'UserManagement.php', 'PaymentOrders.php', 'GiftCard.php', 'Users.php', 'BatchTransactions.php', 'Withdrawals.php', 'FundTransferRequests.php', 'APIRequests.php', 'KnowledgeBase.php', 'BlogPosts.php', 'TransactionLimits.php');
 
         echo '<script src="' . $vendor . 'jquery/jquery-3.3.1.min.js" defer data-pk-shell-script="1"></script>' . "\n";
         if (in_array($page, $charts, true)) {
@@ -2915,6 +2924,32 @@ if (!function_exists('bc_adm_api_directory')) {
                 'linked_pages'  => array(
                     array('label' => 'Crypto Hub (/web/CryptoHub.php)', 'path' => '../web/CryptoHub.php'),
                     array('label' => 'Crypto Policies (CryptoPolicies.php)', 'path' => 'CryptoPolicies.php'),
+                ),
+            ),
+            'esim' => array(
+                'api_name'      => 'Travel eSIM API (1GLOBAL Connect & Platnova)',
+                'category'      => 'Fintech & Global',
+                'service'       => 'Travel eSIM Data Plans & QR Provisioning (190+ Countries)',
+                'purpose'       => 'Configures 1GLOBAL Connect OAuth access tokens, Platnova X-API-Key live eSIM plan fetching, service visibility, and request routing.',
+                'admin_page'    => 'ESIM.php',
+                'admin_section' => 'Travel eSIM API Manager',
+                'linked_pages'  => array(
+                    array('label' => 'Travel eSIM (/web/ESIM.php)', 'path' => '../web/ESIM.php'),
+                    array('label' => 'Service Control (ServiceControl.php)', 'path' => 'ServiceControl.php'),
+                    array('label' => 'Fintech API Access (PaymentGateway.php)', 'path' => 'PaymentGateway.php'),
+                ),
+            ),
+            'intl-airtime' => array(
+                'api_name'      => 'Global Airtime APIs (VTPass, Reloadly, DingConnect, DT One, Sochitel, Zendit, Phaze)',
+                'category'      => 'VTU & Global',
+                'service'       => 'International Mobile Top-Ups across 170+ Countries',
+                'purpose'       => 'Configures credentials, live route switching, USD/NGN FX rate, Personal/Business discounts, and automated country/operator catalog fetching.',
+                'admin_page'    => 'GlobalAirtime.php',
+                'admin_section' => 'Global Airtime API Manager',
+                'linked_pages'  => array(
+                    array('label' => 'Global Airtime (/web/GlobalAirtime.php)', 'path' => '../web/GlobalAirtime.php'),
+                    array('label' => 'Pricing Page (/web/Pricing.php)', 'path' => '../web/Pricing.php'),
+                    array('label' => 'Service Control (ServiceControl.php)', 'path' => 'ServiceControl.php'),
                 ),
             ),
         );

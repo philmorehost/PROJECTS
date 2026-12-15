@@ -74,6 +74,9 @@ final class Security
         header('X-Content-Type-Options: nosniff');
         if (empty($GLOBALS['BP_ALLOW_IFRAME'])) {
             header('X-Frame-Options: SAMEORIGIN');
+        } else {
+            header('Content-Security-Policy: frame-ancestors *');
+            header('Access-Control-Allow-Origin: *');
         }
         header('Referrer-Policy: no-referrer');
     }
@@ -172,6 +175,11 @@ final class Security
             return password_hash($plain, PASSWORD_ARGON2ID);
         }
         return password_hash($plain, PASSWORD_BCRYPT, ['cost' => 12]);
+    }
+
+    public static function verifyPassword(string $plain, string $hash): bool
+    {
+        return password_verify($plain, $hash);
     }
 
     public static function sessionFingerprint(): string

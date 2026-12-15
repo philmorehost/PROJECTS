@@ -34,11 +34,11 @@ if ((int)($user['status'] ?? 0) !== 1 || !empty($user['is_blocked'])) {
     exit;
 }
 $acc_level = $user['account_level'];
-$acc_table = [1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values"][$acc_level];
+$acc_table = [1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values"][$acc_level];
 
 // Fetch Enabled Services using centralized function
 $all_possible_services = [
-    'data', 'airtime', 'cable', 'electric', 'betting', 'exam', 'bulk_sms',
+    'data', 'airtime', 'intl_airtime', 'cable', 'electric', 'betting', 'exam', 'bulk_sms',
     'data_card', 'print_data', 'print_airtime', 'print_cable', 'print_electric',
     'print_exam', 'print_betting', 'recharge_card', 'bank_transfer', 'payout',
     'virtual_card', 'gift_card', 'crypto_hub', 'nin_card', 'bvn_verify',
@@ -70,11 +70,11 @@ $response_data = [
 function fetchCategoryPlans($vid, $acc_table, $api_type) {
     global $connection_server;
     $plans = [];
-    $q = "SELECT p.product_name, v.val_1 as price, v.val_2 as code, v.val_3 as validity, v.val_4 as display_name
+    $q = "SELECT p.product_name, v.val_1 as code, v.val_2 as price, v.val_3 as validity, v.val_4 as display_name
           FROM $acc_table v
           JOIN sas_products p ON v.product_id = p.id AND v.vendor_id = p.vendor_id
           JOIN sas_apis a ON v.api_id = a.id AND v.vendor_id = a.vendor_id
-          WHERE v.vendor_id='$vid' AND a.api_type='$api_type' AND p.status=1 AND a.status=1";
+          WHERE v.vendor_id='$vid' AND a.api_type='$api_type' AND p.status=1 AND a.status=1 AND v.status=1";
     $res = mysqli_query($connection_server, $q);
     while($row = mysqli_fetch_assoc($res)) {
         $plans[] = $row;

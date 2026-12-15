@@ -22,9 +22,14 @@ $pageTitle = 'Security PIN & 2FA - Payhub';
 $success_msg = '';
 $error_msg = '';
 
-$hasPin = !empty($user['security_pin']);
-$hasTotp = !empty($user['two_factor_enabled']) && !empty($user['two_factor_secret']);
-$hasEmail2fa = !empty($user['email_otp_2fa_enabled']);
+// Unified Security Delegation: resolve master for sub-accounts
+$isSubAccount = function_exists('payhub_is_subaccount') ? payhub_is_subaccount($user) : !empty($user['parent_id']);
+$masterUser = function_exists('payhub_effective_security_user') ? payhub_effective_security_user($user) : $user;
+$masterInfo = function_exists('payhub_master_display_info') ? payhub_master_display_info($user) : ['master_email'=>($masterUser['email'] ?? $user['email'])];
+
+$hasPin = !empty($masterUser['security_pin']);
+$hasTotp = !empty($masterUser['two_factor_enabled']) && !empty($masterUser['two_factor_secret']);
+$hasEmail2fa = !empty($masterUser['email_otp_2fa_enabled']);
 $setupComplete = has_completed_security_setup($user);
 $isForced = merchant_security_setup_forced($user);
 
@@ -45,11 +50,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
+        if ($isSubAccount) {
+            $error_msg = 'Security is managed by your primary master account (' . htmlspecialchars($masterInfo['master_email'] ?? $masterUser['email'] ?? '', ENT_QUOTES, 'UTF-8') . '). Please switch to your master account to manage the Security PIN and 2FA — all sub-accounts share the same credentials.';
+            $action = '';
+        }
+
         if ($action === 'set_pin') {
             $currentPassword = (string)($_POST['current_password'] ?? '');
             $newPin = trim((string)($_POST['new_pin'] ?? ''));
             $confirmPin = trim((string)($_POST['confirm_pin'] ?? ''));
 
+            // Current password is always verified against the acting user's own password (sub or master)
             if (!password_verify($currentPassword, (string)$user['password_hash'])) {
                 $error_msg = 'Incorrect account password.';
             } elseif (!preg_match('/^\d{4}$/', $newPin)) {
@@ -60,7 +71,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error_msg = 'PIN confirmation does not match.';
             } else {
                 $pinHash = password_hash($newPin, PASSWORD_DEFAULT);
-                $db->prepare("UPDATE users SET security_pin = ? WHERE id = ?")->execute([$pinHash, (int)$user['id']]);
+                $masterIdForUpdate = (int)($masterUser['id'] ?? $user['id']);
+                $db->prepare("UPDATE users SET security_pin = ? WHERE id = ?")->execute([$pinHash, $masterIdForUpdate]);
                 log_security_event('merchant_pin_configured', "Merchant #{$user['id']} configured/updated their 4-digit Security PIN.", 'info', (int)$user['id']);
                 $success_msg = '4-digit Security PIN saved successfully!';
                 $user = getAuthUser(true);
@@ -74,8 +86,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } elseif (!preg_match('/^\d{6}$/', $verifyCode) || !TOTP::verifyCode($pendingSecret, $verifyCode)) {
                 $error_msg = 'Invalid 6-digit Google Authenticator code. Check your phone clock and try again.';
             } else {
+                $masterIdForUpdate = (int)($masterUser['id'] ?? $user['id']);
                 $db->prepare("UPDATE users SET two_factor_secret = ?, two_factor_enabled = 1 WHERE id = ?")
-                   ->execute([$pendingSecret, (int)$user['id']]);
+                   ->execute([$pendingSecret, $masterIdForUpdate]);
                 unset($_SESSION['merchant_pending_totp_secret']);
                 log_security_event('merchant_totp_enabled', "Merchant #{$user['id']} enabled Google Authenticator 2FA.", 'info', (int)$user['id']);
                 $success_msg = 'Google Authenticator 2FA enabled successfully!';
@@ -85,8 +98,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$hasEmail2fa && $isForced) {
                 $error_msg = 'Enable Verified Email OTP 2FA first before turning off Google Authenticator while mandatory 2FA is active.';
             } else {
+                $masterIdForUpdate = (int)($masterUser['id'] ?? $user['id']);
                 $db->prepare("UPDATE users SET two_factor_enabled = 0, two_factor_secret = NULL WHERE id = ?")
-                   ->execute([(int)$user['id']]);
+                   ->execute([$masterIdForUpdate]);
                 log_security_event('merchant_totp_disabled', "Merchant #{$user['id']} disabled Google Authenticator 2FA.", 'warning', (int)$user['id']);
                 $success_msg = 'Google Authenticator has been turned off.';
                 $user = getAuthUser(true);
@@ -96,8 +110,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!verify_otp((string)$user['email'], $emailCode, 'email_2fa_setup') && !verify_otp((string)$user['email'], $emailCode, 'action_stepup')) {
                 $error_msg = 'Invalid or expired 6-digit email verification code. Click "Send Setup Code" and enter the fresh code.';
             } else {
+                $masterIdForUpdate = (int)($masterUser['id'] ?? $user['id']);
                 $db->prepare("UPDATE users SET email_otp_2fa_enabled = 1 WHERE id = ?")
-                   ->execute([(int)$user['id']]);
+                   ->execute([$masterIdForUpdate]);
                 log_security_event('merchant_email_2fa_enabled', "Merchant #{$user['id']} enrolled Verified Email OTP 2FA.", 'info', (int)$user['id']);
                 $success_msg = 'Verified Email OTP 2FA enabled successfully!';
                 $user = getAuthUser(true);
@@ -106,10 +121,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$hasPin = !empty($user['security_pin']);
-$hasTotp = !empty($user['two_factor_enabled']) && !empty($user['two_factor_secret']);
-$hasEmail2fa = !empty($user['email_otp_2fa_enabled']);
+$hasPin = !empty($masterUser['security_pin']);
+$hasTotp = !empty($masterUser['two_factor_enabled']) && !empty($masterUser['two_factor_secret']);
+$hasEmail2fa = !empty($masterUser['email_otp_2fa_enabled']);
 $setupComplete = has_completed_security_setup($user);
+$isSubAccount = function_exists('payhub_is_subaccount') ? payhub_is_subaccount($user) : !empty($user['parent_id']);
 
 $pendingTotpSecret = '';
 $totpQrUrl = '';
@@ -119,7 +135,8 @@ if (!$hasTotp) {
     }
     $pendingTotpSecret = (string)$_SESSION['merchant_pending_totp_secret'];
     $issuer = getConfig('site_name', 'Payhub');
-    $totpQrUrl = TOTP::getQRCodeUrl((string)$user['email'], $pendingTotpSecret, $issuer);
+    $effectiveEmailForTotp = (string)($masterUser['email'] ?? $user['email']);
+    $totpQrUrl = TOTP::getQRCodeUrl($effectiveEmailForTotp, $pendingTotpSecret, $issuer);
 }
 
 include '../includes/dashboard-head.php';
@@ -173,7 +190,18 @@ include '../includes/dashboard-head.php';
                     </div>
                 <?php endif; ?>
 
-                <div class="grid lg:grid-cols-2 gap-8">
+                <?php if ($isSubAccount): ?>
+                    <div class="p-6 rounded-3xl bg-indigo-900 text-white shadow-xl relative overflow-hidden flex gap-4 items-start">
+                        <div class="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center shrink-0 mt-0.5"><i data-lucide="shield-check" class="w-5 h-5 text-indigo-200"></i></div>
+                        <div>
+                            <h3 class="font-bold text-base">Unified Master Account Security</h3>
+                            <p class="text-sm text-indigo-100 mt-1 leading-relaxed">This company (<strong><?php echo htmlspecialchars($user['business_name'] ?? $user['email'], ENT_QUOTES, 'UTF-8'); ?></strong>) is protected under your primary master account's single Security PIN and Email OTP / Authenticator (<strong><?php echo htmlspecialchars($masterInfo['master_email'], ENT_QUOTES, 'UTF-8'); ?></strong>). Any verification code requested while managing this sub-account is delivered to your master email, and the 6-digit code from your master Authenticator app validates across all companies. Unlocking step-up for the master unlocks all sub-account views within this session — no redundant prompts when switching. Rate limiting &amp; lockouts are centrally managed on the master.</p>
+                            <p class="text-xs text-indigo-200 mt-3">Need to update PIN or 2FA? <a href="<?php echo BASE_URL; ?>merchant/sub-accounts.php" class="underline font-bold">Switch to your master account</a> and manage it in Security Settings — changes apply instantly to all sub-accounts.</p>
+                        </div>
+                    </div>
+                <?php endif; ?>
+
+                <div class="grid lg:grid-cols-2 gap-8 <?php echo $isSubAccount ? 'opacity-60 pointer-events-none select-none' : ''; ?>">
                     <!-- Step 1: 4-Digit Security PIN -->
                     <div class="bg-white p-8 rounded-[2rem] border border-slate-200 shadow-sm space-y-6">
                         <div class="flex items-center justify-between">

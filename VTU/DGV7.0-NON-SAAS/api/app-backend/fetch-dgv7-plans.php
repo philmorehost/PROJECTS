@@ -75,7 +75,7 @@ try {
     
     $table_map = [
         1 => 'sas_smart_parameter_values',
-        2 => 'sas_agent_parameter_values',
+        2 => 'sas_smart_parameter_values',
         3 => 'sas_api_parameter_values'
     ];
     $pricing_table = $table_map[$account_level] ?? 'sas_smart_parameter_values';

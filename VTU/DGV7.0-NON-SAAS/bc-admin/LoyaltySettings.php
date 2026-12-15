@@ -3,6 +3,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 
 bc_secure_session_start();
 include("../func/bc-admin-config.php");
+require_once __DIR__ . '/../func/bc-spend-milestone.php';
 
 // Migration: Create table if not exists
 mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_loyalty_bonus_settings (
@@ -29,6 +30,15 @@ $vendor_id = $get_logged_admin_details["id"];
 $check_exists = mysqli_query($connection_server, "SELECT id FROM sas_loyalty_bonus_settings WHERE vendor_id = '$vendor_id'");
 if ($check_exists && mysqli_num_rows($check_exists) == 0) {
     mysqli_query($connection_server, "INSERT INTO sas_loyalty_bonus_settings (vendor_id) VALUES ('$vendor_id')");
+}
+
+// Handle manual "Start Fresh" reset for Spend Milestone
+if (isset($_POST["reset-spend-milestone"])) {
+    bc_validate_csrf();
+    $new_started_at = bc_loyalty_reset_spend_milestone($connection_server, (int)$vendor_id);
+    $_SESSION["product_purchase_response"] = "Spend Milestone counter started fresh from {$new_started_at}. Old purchases will not count.";
+    header("Location: LoyaltySettings.php");
+    exit();
 }
 
 // Handle form submission to update loyalty settings
@@ -76,12 +86,26 @@ if (isset($_POST["update-loyalty-settings"])) {
     // Update conversion rate and minimum threshold in the key-value settings table
     $coins_email_threshold = (int)mysqli_real_escape_string($connection_server, $_POST["coins_email_threshold"] ?? 0);
 
+    $spend_enabled = isset($_POST["spend_milestone_enabled"]) ? '1' : '0';
+    $spend_target  = filter_var($_POST["spend_milestone_target_amount"] ?? '50000', FILTER_VALIDATE_FLOAT);
+    $spend_reward  = filter_var($_POST["spend_milestone_reward_coins"] ?? '50000', FILTER_VALIDATE_INT);
+    $spend_repeat  = (($_POST["spend_milestone_repeatable"] ?? '1') === '1') ? '1' : '0';
+    if ($spend_target === false || !is_finite($spend_target) || $spend_target < 1 || $spend_target > 1000000000
+        || $spend_reward === false || $spend_reward < 0 || $spend_reward > 1000000000) {
+        $_SESSION['product_purchase_response'] = 'Enter a valid Spend Target (₦) and Reward Coins amount.';
+        header('Location: LoyaltySettings.php'); exit;
+    }
+
     $settings_to_update = [
         'points_conversion_rate' => $conversion_rate,
         'min_points_conversion' => $min_conversion_threshold,
         'coins_email_threshold' => $coins_email_threshold,
         'referral_reward_coins' => $reward_coins,
         'referral_qualifying_usd' => 100,
+        'spend_milestone_enabled' => $spend_enabled,
+        'spend_milestone_target_amount' => (string)$spend_target,
+        'spend_milestone_reward_coins' => (string)$spend_reward,
+        'spend_milestone_repeatable' => $spend_repeat,
     ];
 
     foreach ($settings_to_update as $name => $value) {
@@ -89,6 +113,12 @@ if (isset($_POST["update-loyalty-settings"])) {
         $stmt_settings = mysqli_prepare($connection_server, $query_settings);
         mysqli_stmt_bind_param($stmt_settings, "isss", $vendor_id, $name, $value, $value);
         mysqli_stmt_execute($stmt_settings);
+    }
+
+    if (isset($_POST["spend_milestone_start_fresh"])) {
+        bc_loyalty_reset_spend_milestone($connection_server, (int)$vendor_id);
+    } else {
+        bc_loyalty_get_spend_milestone_settings($connection_server, (int)$vendor_id);
     }
 
     $_SESSION["product_purchase_response"] = "Loyalty settings updated successfully!";
@@ -117,6 +147,11 @@ $min_points_conversion = $settings['min_points_conversion'] ?? 100;
 $coins_email_threshold = $settings['coins_email_threshold'] ?? 0;
 $referral_reward_coins = $settings['referral_reward_coins'] ?? 1000;
 $referral_qualifying_usd = 100;
+
+$spend_cfg = bc_loyalty_get_spend_milestone_settings($connection_server, (int)$vendor_id);
+$dt_esc = mysqli_real_escape_string($connection_server, $spend_cfg['started_at']);
+$q_ms_stats = @mysqli_query($connection_server, "SELECT COUNT(*) AS unlocks, COUNT(DISTINCT username) AS users, COALESCE(SUM(coins_awarded), 0) AS coins FROM sas_spend_milestone_awards WHERE vendor_id='" . (int)$vendor_id . "' AND cycle_started_at='$dt_esc'");
+$ms_stats = ($q_ms_stats && ($rm = mysqli_fetch_assoc($q_ms_stats))) ? $rm : ['unlocks' => 0, 'users' => 0, 'coins' => 0];
 
 
 ?>
@@ -149,6 +184,66 @@ bc_adm_head("Loyalty Settings | " . ($get_all_super_admin_site_details["site_tit
                                     </div>
                                 <?php endfor; ?>
                             </div>
+                    </div>
+                </div>
+
+                <div class="card shadow-sm border-0 rounded-4 mb-4">
+                    <div class="card-header bg-white py-3 border-0 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div class="d-flex align-items-center">
+                            <div class="bg-danger bg-opacity-10 p-2 rounded-3 me-3"><i class="bi bi-trophy-fill text-danger"></i></div>
+                            <div>
+                                <h5 class="fw-bold mb-0">Spend &amp; Earn Milestone (Spend ₦50K, Get 50K Coins!)</h5>
+                                <div class="small text-muted">Automatically credits VTU Coins when cumulative new purchases hit your spend goal.</div>
+                            </div>
+                        </div>
+                        <div class="form-check form-switch m-0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="spend_milestone_enabled" name="spend_milestone_enabled" value="1" <?php echo $spend_cfg['enabled'] ? 'checked' : ''; ?>>
+                            <label class="form-check-label small fw-bold" for="spend_milestone_enabled"><?php echo $spend_cfg['enabled'] ? 'Active' : 'Paused'; ?></label>
+                        </div>
+                    </div>
+                    <div class="card-body p-4">
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-4">
+                                <label for="spend_milestone_target_amount" class="form-label small fw-bold text-muted text-uppercase">Spend Target (₦)</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-light fw-bold">₦</span>
+                                    <input type="number" step="1" min="1" max="1000000000" class="form-control fw-bold" id="spend_milestone_target_amount" name="spend_milestone_target_amount" value="<?php echo htmlspecialchars((string)(int)$spend_cfg['target_amount']); ?>" required>
+                                </div>
+                                <div class="form-text">Default: ₦50,000</div>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="spend_milestone_reward_coins" class="form-label small fw-bold text-muted text-uppercase">Reward Coins</label>
+                                <div class="input-group">
+                                    <input type="number" step="1" min="0" max="1000000000" class="form-control fw-bold" id="spend_milestone_reward_coins" name="spend_milestone_reward_coins" value="<?php echo htmlspecialchars((string)(int)$spend_cfg['reward_coins']); ?>" required>
+                                    <span class="input-group-text bg-light small">Coins</span>
+                                </div>
+                                <div class="form-text">Default: 50,000 Coins</div>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="spend_milestone_repeatable" class="form-label small fw-bold text-muted text-uppercase">Frequency</label>
+                                <select class="form-select fw-bold" id="spend_milestone_repeatable" name="spend_milestone_repeatable">
+                                    <option value="1" <?php echo $spend_cfg['repeatable'] ? 'selected' : ''; ?>>Repeatable (Every Target Met)</option>
+                                    <option value="0" <?php echo !$spend_cfg['repeatable'] ? 'selected' : ''; ?>>One-Time Per Campaign</option>
+                                </select>
+                                <div class="form-text">Awards per ₦50K tier or once</div>
+                            </div>
+                        </div>
+
+                        <div class="p-3 rounded-4 border bg-light d-flex flex-wrap justify-content-between align-items-center gap-3">
+                            <div>
+                                <div class="small fw-bold text-dark">
+                                    <i class="bi bi-clock-history text-primary me-1"></i>
+                                    Fresh Counting Started: <span class="text-primary"><?php echo htmlspecialchars($spend_cfg['started_at']); ?></span>
+                                </div>
+                                <div class="small text-muted">
+                                    Only completed purchases made <strong>after</strong> this timestamp count (old purchases are never counted).
+                                </div>
+                            </div>
+                            <div class="form-check m-0">
+                                <input class="form-check-input" type="checkbox" id="spend_milestone_start_fresh" name="spend_milestone_start_fresh" value="1">
+                                <label class="form-check-label small fw-bold text-danger" for="spend_milestone_start_fresh">Start Fresh Again on Save</label>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -217,11 +312,28 @@ bc_adm_head("Loyalty Settings | " . ($get_all_super_admin_site_details["site_tit
                             <span class="small opacity-75">Current Rate</span>
                             <span class="fw-bold small"><?php echo $points_conversion_rate; ?> Pts = ₦1.00</span>
                         </div>
-                        <div class="d-flex justify-content-between">
+                        <div class="d-flex justify-content-between mb-2">
                             <span class="small opacity-75">Min. Withdrawal</span>
                             <span class="fw-bold small"><?php echo $min_points_conversion; ?> Coins</span>
                         </div>
+                        <div class="d-flex justify-content-between mb-2">
+                            <span class="small opacity-75">Spend &amp; Earn Goal</span>
+                            <span class="fw-bold small text-warning">₦<?php echo number_format($spend_cfg['target_amount']); ?> &rarr; <?php echo number_format($spend_cfg['reward_coins']); ?> Coins</span>
+                        </div>
+                        <div class="d-flex justify-content-between">
+                            <span class="small opacity-75">Cycle Unlocks</span>
+                            <span class="fw-bold small"><?php echo (int)$ms_stats['unlocks']; ?> (<?php echo number_format((int)$ms_stats['coins']); ?> Coins)</span>
+                        </div>
                     </div>
+                    <a href="LoyaltyOverview.php" class="btn btn-primary btn-sm w-100 rounded-pill fw-bold mb-2">
+                        <i class="bi bi-graph-up-arrow me-1"></i>View User Spending &amp; Coins
+                    </a>
+                    <form method="post" onsubmit="return confirm('Reset all user spend milestone progress to ₦0 starting right now?');">
+                        <?php echo bc_csrf_field(); ?>
+                        <button type="submit" name="reset-spend-milestone" class="btn btn-outline-warning btn-sm w-100 rounded-pill fw-bold">
+                            <i class="bi bi-arrow-counterclockwise me-1"></i>Start Fresh Counter Now
+                        </button>
+                    </form>
                 </div>
             </div>
         </div>

@@ -45,50 +45,54 @@ if ($license) {
 
 // Handle domain change request
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['new_domain'])) {
-    $new_domain = strtolower(trim((string) $_POST['new_domain']));
-    $new_domain = preg_replace('#^https?://#', '', $new_domain);
-    $new_domain = rtrim($new_domain, '/');
-    $throttle = lm_rate_limit(lm_rate_limit_ip('domain-change'), 10, 3600, true);
-
-    // Validation
-    if (!$throttle['allowed']) {
-        $error = 'Too many domain changes in a short time. Try again later.';
-    } elseif (empty($new_domain)) {
-        $error = 'Domain name is required';
-    } elseif (strlen($new_domain) > 150
-        || !preg_match('/^([a-z0-9]+(-[a-z0-9]+)*\.)+[a-z]{2,}$/i', $new_domain)) {
-        $error = 'Please enter a valid domain name (e.g., example.com)';
-    } elseif ($new_domain === $license['domain']) {
-        $error = 'New domain must be different from current domain';
-    } elseif ($license['domain_change_count'] >= $license['max_domain_changes']) {
-        $error = 'You have reached the maximum number of domain changes (' . $license['max_domain_changes'] . ')';
+    if (!lm_verify_csrf()) {
+        $error = 'Your session expired. Please refresh the page and try again.';
     } else {
-        // Update domain
-        try {
-            $pdo->beginTransaction();
-            
-            $stmt = $pdo->prepare("UPDATE licenses SET domain = ?, domain_change_count = domain_change_count + 1 WHERE id = ?");
-            $stmt->execute([$new_domain, $license_id]);
-            
-            // Log the change (unchanged behaviour, one line per move).
-            $change_log = date('Y-m-d H:i:s') . " - Licence {$license_id} ({$user_email}) domain changed from "
-                . "'{$license['domain']}' to '{$new_domain}'\n";
-            @file_put_contents(__DIR__ . '/../domain-change.log', $change_log, FILE_APPEND);
-            
-            $pdo->commit();
-            
-            $message = 'Domain updated successfully to ' . $new_domain . '.';
-            
-            // Refresh license data
-            $stmt = $pdo->prepare("SELECT * FROM licenses WHERE id = ?");
-            $stmt->execute([$license_id]);
-            $license = $stmt->fetch(PDO::FETCH_ASSOC);
-            
-        } catch (Exception $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
+        $new_domain = strtolower(trim((string) $_POST['new_domain']));
+        $new_domain = preg_replace('#^https?://#', '', $new_domain);
+        $new_domain = rtrim($new_domain, '/');
+        $throttle = lm_rate_limit(lm_rate_limit_ip('domain-change'), 10, 3600, true);
+
+        // Validation
+        if (!$throttle['allowed']) {
+            $error = 'Too many domain changes in a short time. Try again later.';
+        } elseif (empty($new_domain)) {
+            $error = 'Domain name is required';
+        } elseif (strlen($new_domain) > 150
+            || !preg_match('/^([a-z0-9]+(-[a-z0-9]+)*\.)+[a-z]{2,}$/i', $new_domain)) {
+            $error = 'Please enter a valid domain name (e.g., example.com)';
+        } elseif ($new_domain === $license['domain']) {
+            $error = 'New domain must be different from current domain';
+        } elseif ($license['domain_change_count'] >= $license['max_domain_changes']) {
+            $error = 'You have reached the maximum number of domain changes (' . $license['max_domain_changes'] . ')';
+        } else {
+            // Update domain
+            try {
+                $pdo->beginTransaction();
+                
+                $stmt = $pdo->prepare("UPDATE licenses SET domain = ?, domain_change_count = domain_change_count + 1 WHERE id = ?");
+                $stmt->execute([$new_domain, $license_id]);
+                
+                // Log the change (unchanged behaviour, one line per move).
+                $change_log = date('Y-m-d H:i:s') . " - Licence {$license_id} ({$user_email}) domain changed from "
+                    . "'{$license['domain']}' to '{$new_domain}'\n";
+                @file_put_contents(__DIR__ . '/../domain-change.log', $change_log, FILE_APPEND);
+                
+                $pdo->commit();
+                
+                $message = 'Domain updated successfully to ' . $new_domain . '.';
+                
+                // Refresh license data
+                $stmt = $pdo->prepare("SELECT * FROM licenses WHERE id = ?");
+                $stmt->execute([$license_id]);
+                $license = $stmt->fetch(PDO::FETCH_ASSOC);
+                
+            } catch (Exception $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                $error = 'The domain could not be updated. Please try again, or contact support if it keeps happening.';
             }
-            $error = 'The domain could not be updated. Please try again, or contact support if it keeps happening.';
         }
     }
 }
@@ -155,6 +159,7 @@ $changes_remaining = $license ? ($license['max_domain_changes'] - $license['doma
 
                         <?php if ($changes_remaining > 0): ?>
                             <form class="lm-form" method="POST">
+                                <?= lm_csrf_field() ?>
                                 <div class="lm-field">
                                     <label for="new_domain">Domain name</label>
                                     <input class="lm-input" type="text" id="new_domain" name="new_domain"

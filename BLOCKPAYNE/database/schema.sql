@@ -13,8 +13,11 @@ CREATE TABLE IF NOT EXISTS `users` (
   `email` VARCHAR(191) UNIQUE NOT NULL,
   `password` VARCHAR(255) NOT NULL,
   `role` ENUM('admin', 'merchant') DEFAULT 'merchant',
-  `status` ENUM('active', 'suspended', 'locked', 'pending_deletion') DEFAULT 'active',
+  `status` ENUM('active', 'suspended', 'locked', 'pending_deletion', 'pending', 'pending_approval', 'watch_list') DEFAULT 'pending',
   `enable_login_notifications` BOOLEAN DEFAULT TRUE,
+  `registration_ip` VARCHAR(64) NULL,
+  `registration_subnet` VARCHAR(64) NULL,
+  `device_hash` VARCHAR(64) NULL,
   `failed_login_attempts` INT DEFAULT 0,
   `last_failed_login` TIMESTAMP NULL,
   `remember_token` VARCHAR(100) NULL,
@@ -24,7 +27,12 @@ CREATE TABLE IF NOT EXISTS `users` (
   `referral_code` VARCHAR(32) NULL,
   `referred_by_id` BIGINT NULL,
   `exchange_markup_percent` DECIMAL(5,2) DEFAULT 0.00,
+  `parent_user_id` BIGINT UNSIGNED NULL,
+  `company_name` VARCHAR(255) NULL,
+  `parent_cut_percent` DECIMAL(5,2) DEFAULT 0.00,
+  `parent_cut_mode` VARCHAR(30) DEFAULT 'balance_credit',
   `deletion_requested_at` TIMESTAMP NULL,
+  `malware_strikes` INT DEFAULT 0,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -134,6 +142,8 @@ CREATE TABLE IF NOT EXISTS `invoices` (
   `tx_hash` VARCHAR(191) NULL,
   `is_prefund` BOOLEAN DEFAULT FALSE,
   `fee_deducted` BOOLEAN DEFAULT FALSE,
+  `parent_cut_percent` DECIMAL(5,2) DEFAULT 0.00,
+  `parent_cut_amount` DECIMAL(18,8) DEFAULT 0.00,
   `status` ENUM('pending', 'detected', 'confirmed', 'expired') DEFAULT 'pending',
   `confirmations` INT DEFAULT 0,
   `callback_url` TEXT NULL,
@@ -146,6 +156,8 @@ CREATE TABLE IF NOT EXISTS `invoices` (
   `provider_account_id` BIGINT NULL,
   `idempotency_key` VARCHAR(120) NULL,
   `expires_at` TIMESTAMP NULL,
+  `last_notified_at` TIMESTAMP NULL,
+  `notify_count` INT DEFAULT 0,
   `confirmed_at` TIMESTAMP NULL,
   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   INDEX `idx_inv_user_status` (`user_id`, `status`),
@@ -332,3 +344,67 @@ CREATE TABLE IF NOT EXISTS `referrals` (
   FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
   FOREIGN KEY (`source_user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Multi-Factor Security Toggle Authorization Requests
+CREATE TABLE IF NOT EXISTS `security_toggle_requests` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `admin_id` BIGINT NOT NULL,
+  `target_scope` VARCHAR(40) NOT NULL,
+  `target_user_id` BIGINT NULL,
+  `feature` VARCHAR(40) NOT NULL,
+  `action_type` VARCHAR(10) NOT NULL,
+  `token` VARCHAR(64) UNIQUE NOT NULL,
+  `status` VARCHAR(20) DEFAULT 'pending',
+  `expires_at` TIMESTAMP NOT NULL,
+  `confirmed_at` TIMESTAMP NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_sec_toggle_token` (`token`),
+  FOREIGN KEY (`admin_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Antivirus & Anti-Malware Forensic Scan Runs
+CREATE TABLE IF NOT EXISTS `antimalware_scans` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `scan_type` VARCHAR(30) NOT NULL DEFAULT 'scheduled',
+  `files_scanned` INT NOT NULL DEFAULT 0,
+  `threats_found` INT NOT NULL DEFAULT 0,
+  `quarantined_files` INT NOT NULL DEFAULT 0,
+  `started_at` TIMESTAMP NULL,
+  `completed_at` TIMESTAMP NULL,
+  `status` VARCHAR(20) NOT NULL DEFAULT 'completed',
+  `report_summary` TEXT NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Antivirus & Anti-Malware Forensic Threat Findings & Quarantines
+CREATE TABLE IF NOT EXISTS `antimalware_findings` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `scan_id` BIGINT NULL,
+  `user_id` BIGINT NULL,
+  `filename` VARCHAR(255) NOT NULL,
+  `filepath` VARCHAR(500) NULL,
+  `signature` VARCHAR(100) NOT NULL,
+  `threat_level` VARCHAR(20) NOT NULL DEFAULT 'critical',
+  `sha256` VARCHAR(64) NOT NULL,
+  `status` VARCHAR(20) NOT NULL DEFAULT 'quarantined',
+  `quarantine_path` VARCHAR(500) NULL,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_am_user` (`user_id`),
+  INDEX `idx_am_sha` (`sha256`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Cryptographically Secure Password Reset Tokens (Self-Service Reset)
+CREATE TABLE IF NOT EXISTS `password_reset_tokens` (
+  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+  `user_id` BIGINT NOT NULL,
+  `token_hash` VARCHAR(64) NOT NULL,
+  `ip_address` VARCHAR(64) NULL,
+  `expires_at` TIMESTAMP NOT NULL,
+  `used` BOOLEAN NOT NULL DEFAULT FALSE,
+  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX `idx_pwd_reset_token` (`token_hash`),
+  INDEX `idx_pwd_reset_user` (`user_id`, `used`),
+  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+

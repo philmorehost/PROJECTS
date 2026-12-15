@@ -8,7 +8,11 @@ require_once('db.php');
 
 // Helper to log actions
 function download_log($message) {
-    file_put_contents('api_download.log', date('[Y-m-d H:i:s] ') . $message . "\n", FILE_APPEND);
+    $logDir = __DIR__ . '/storage/logs';
+    if (!is_dir($logDir)) {
+        @mkdir($logDir, 0750, true);
+    }
+    file_put_contents($logDir . '/api_download.log', date('[Y-m-d H:i:s] ') . $message . "\n", FILE_APPEND);
 }
 
 $token = trim($_GET['token'] ?? '');

@@ -10,6 +10,10 @@ if (!isset($_SESSION["user_session"]) || !isset($get_logged_user_details)) {
 }
 
 $vid = (int)$get_logged_user_details['vendor_id'];
+if (function_exists('isServiceEnabled') && (!isServiceEnabled('crypto_invoices', $vid) || !isServiceEnabled('crypto_hub', $vid))) {
+    header("Location: Dashboard.php");
+    exit();
+}
 $username = mysqli_real_escape_string($connection_server, $get_logged_user_details['username']);
 
 $sql = "SELECT * FROM `sas_crypto_transactions` WHERE `vendor_id`='$vid' AND `username`='$username' ORDER BY `id` DESC";
@@ -26,7 +30,7 @@ bc_app_head("Invoice History | " . ($get_all_site_details["site_title"]));
 <?php bc_app_sidebar(); ?>
 <?php bc_app_topbar(array("title" => "INVOICE HISTORY", "crumb" => "Home / Crypto / Invoices")); ?>
 
-    <section class="section p-4">
+    <section class="section p-0 p-md-4">
         <!-- Temporary Debug Info (Request by user) -->
         <!-- SQL Debug: <?php echo htmlspecialchars($sql); ?> -->
         <div class="alert alert-secondary border-0 rounded-4 mb-3 small py-2 px-3">

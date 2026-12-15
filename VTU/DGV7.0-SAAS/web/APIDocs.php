@@ -1,36 +1,31 @@
 <?php
 require_once __DIR__ . '/../func/bc-secure-session.php';
- bc_secure_session_start();
+bc_secure_session_start();
 include("../func/bc-config.php");
 
-$api_request_status = null;
-if (isset($get_logged_user_details)) {
-	$check_req = mysqli_query($connection_server, "SELECT status FROM sas_api_requests WHERE user_id='" . $get_logged_user_details['id'] . "' ORDER BY id DESC LIMIT 1");
-	if (mysqli_num_rows($check_req) > 0) {
-		$api_request_status = mysqli_fetch_assoc($check_req)['status'];
-	}
+// Strictly restrict Developer API Documentation to logged-in Business accounts.
+if (!isset($get_logged_user_details) || !is_array($get_logged_user_details) || empty($get_logged_user_details['id'])) {
+	$redir = $_SERVER["REQUEST_URI"] ?? "/web/APIDocs.php";
+	header("Location: /web/Login.php?redirecturl=" . urlencode($redir));
+	exit();
 }
 
-if (isset($_POST["request-api"])) {
-	if (function_exists('bc_validate_csrf')) bc_validate_csrf();
-	if (isset($get_logged_user_details) && $get_logged_user_details['account_level'] != 3) {
-		if ($api_request_status !== 'pending') {
-			$uid = $get_logged_user_details['id'];
-			$uname = $get_logged_user_details['username'];
-			$vid = $get_logged_user_details['vendor_id'];
-			$domain = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST['api_domain'] ?? '')));
-			mysqli_query($connection_server, "INSERT INTO sas_api_requests (vendor_id, user_id, username, api_domain, status) VALUES ('$vid', '$uid', '$uname', '$domain', 'pending')");
-			$_SESSION["product_purchase_response"] = "API Access Request Submitted Successfully!";
-			header("Location: " . $_SERVER["REQUEST_URI"]);
-			exit();
-		}
-	}
+$is_business_acct = ((int)($get_logged_user_details['account_level'] ?? 1) === 3)
+	&& (!function_exists('bc_fintech_account_type') || bc_fintech_account_type($get_logged_user_details) === 'business');
+if (!$is_business_acct) {
+	header("Location: /web/BusinessUpgrade.php?notice=api_business_only");
+	exit();
+}
+
+if (function_exists('isServiceEnabled') && !isServiceEnabled('developer_api')) {
+	$_SESSION["product_purchase_response"] = "Developer API documentation is currently disabled.";
+	header("Location: /web/Dashboard.php");
+	exit();
 }
 
 if (isset($_POST["update-domain"])) {
 	if (function_exists('bc_validate_csrf')) bc_validate_csrf();
-	$can_dev_api = isset($get_logged_user_details)
-		&& (int)($get_logged_user_details['account_level'] ?? 0) === 3
+	$can_dev_api = $is_business_acct
 		&& (int)($get_logged_user_details['api_status'] ?? 0) === 1
 		&& (!function_exists('bc_fintech_developer_api_allowed') || bc_fintech_developer_api_allowed($get_logged_user_details));
 	if ($can_dev_api) {
@@ -44,8 +39,7 @@ if (isset($_POST["update-domain"])) {
 
 if (isset($_POST["generate-apikey"])) {
 	if (function_exists('bc_validate_csrf')) bc_validate_csrf();
-	$can_dev_api = isset($get_logged_user_details)
-		&& (int)($get_logged_user_details['account_level'] ?? 0) === 3
+	$can_dev_api = $is_business_acct
 		&& (int)($get_logged_user_details['api_status'] ?? 0) === 1
 		&& (!function_exists('bc_fintech_developer_api_allowed') || bc_fintech_developer_api_allowed($get_logged_user_details));
 	if ($can_dev_api) {
@@ -382,31 +376,40 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 					<nav class="nav flex-column mb-4">
 						<a class="nav-link api-link" href="#profile">Profile & Wallet</a>
 						<a class="nav-link api-link" href="#virtual-banks">Virtual Banks</a>
+						<a class="nav-link api-link" href="#wallet-transfers-api">Bank Transfer & Checkout</a>
 						<a class="nav-link api-link" href="#funding">Webhooks & Funding</a>
 						<a class="nav-link api-link" href="#share-fund">Share Fund API</a>
+						<a class="nav-link api-link" href="#transactions-history">History, Limits &amp; Referrals</a>
 					</nav>
 
 					<h6 class="text-uppercase text-muted fw-bold mb-3 small">Core Services</h6>
 					<nav class="nav flex-column">
+						<a class="nav-link api-link" href="#plan-catalogs">Plan Catalogs &amp; Rates</a>
+						<a class="nav-link api-link" href="#verification-endpoints">Recipient &amp; Meter Verify</a>
 						<a class="nav-link api-link" href="#data-plans">Data Plans</a>
 						<a class="nav-link api-link" href="#airtime">Airtime VTU</a>
+						<a class="nav-link api-link" href="#global-airtime">Global Airtime (Intl)</a>
 						<a class="nav-link api-link" href="#data-bundle">Data Bundle</a>
 						<a class="nav-link api-link" href="#cable-tv">Cable TV</a>
 						<a class="nav-link api-link" href="#electricity">Electricity</a>
 						<a class="nav-link api-link" href="#exam-pins">Exam PINs</a>
-						<a class="nav-link api-link" href="#bulksms">Bulk SMS</a>
+						<a class="nav-link api-link" href="#bulksms">Bulk SMS &amp; Sender IDs</a>
 						<a class="nav-link api-link" href="#betting">Betting</a>
 						<a class="nav-link api-link" href="#gift-card">Gift Cards</a>
 						<a class="nav-link api-link" href="#virtual-card">Virtual Cards</a>
-						<a class="nav-link api-link" href="#printhub">Print Hub API</a>
+						<a class="nav-link api-link" href="#printhub">Print Hub &amp; Recharge Cards</a>
+						<a class="nav-link api-link" href="#nin-card">NIN Slip Print</a>
 						<a class="nav-link api-link" href="#bvn-verify">BVN Verification</a>
+						<a class="nav-link api-link" href="#global-fintech-api">Global Fintech, FX &amp; eSIM</a>
+						<a class="nav-link api-link" href="#crypto-api">Crypto Hub &amp; Swaps</a>
 						<a class="nav-link api-link" href="#requery">Requery API</a>
 						<a class="nav-link api-link" href="#ai-service">AI Assistant Service</a>
 					</nav>
 
-					<h6 class="text-uppercase text-muted fw-bold mb-3 mt-4 small">Mobile APK Support</h6>
+					<h6 class="text-uppercase text-muted fw-bold mb-3 mt-4 small">Mobile &amp; Auxiliary</h6>
 					<nav class="nav flex-column">
-						<a class="nav-link api-link" href="#mobile-app">APP Integration</a>
+						<a class="nav-link api-link" href="#mobile-app">APP &amp; Auth Endpoints</a>
+						<a class="nav-link api-link" href="#auxiliary-endpoints">Webhooks, USSD &amp; KYC</a>
 					</nav>
 				</div>
 			</div>
@@ -468,41 +471,11 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 							<?php } else { ?>
 								<div class="bg-light p-5 rounded-4 text-center mt-4 border">
 									<i class="bi bi-lock display-4 text-primary mb-3"></i>
-									<h5 class="fw-bold"><?php echo ($get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] != 1) ? 'API Access Disabled' : 'Upgrade to Business API Level Required'; ?></h5>
-									<p class="text-muted small mb-4">Integrate our services into your own apps and websites by becoming an approved Business account.</p>
-									<?php if ($get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] != 1): ?>
-										<div class="alert alert-warning py-2 mb-0 rounded-pill px-4 d-inline-block fw-bold small"><i class="bi bi-info-circle me-1"></i> Contact Administrator to enable your API access.</div>
-									<?php elseif ($api_request_status === 'pending'): ?>
-										<button class="btn btn-secondary rounded-pill px-5 fw-bold" disabled>
-											<i class="bi bi-hourglass-split me-2"></i> Request Pending Approval
-										</button>
-									<?php else: ?>
-										<form method="post">
-											<?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
-											<div class="row justify-content-center">
-												<div class="col-md-8">
-													<div class="mb-3 text-start">
-														<label class="form-label small fw-bold text-muted text-uppercase">Website Domain Name</label>
-														<input type="text" name="api_domain" class="form-control rounded-3" placeholder="e.g. yoursite.com" required>
-													</div>
-													<button name="request-api" class="btn btn-primary rounded-pill px-5 fw-bold shadow w-100">
-														<i class="bi bi-rocket-takeoff me-2"></i> Request API Access
-													</button>
-												</div>
-											</div>
-										</form>
-									<?php endif; ?>
+									<h5 class="fw-bold">Business API Access Disabled</h5>
+									<p class="text-muted small mb-4">Your account is registered as a Business account, but API key access is currently paused by an administrator or pending activation.</p>
+									<div class="alert alert-warning py-2 mb-0 rounded-pill px-4 d-inline-block fw-bold small"><i class="bi bi-info-circle me-1"></i> Contact Support or Administrator to enable your API access.</div>
 								</div>
 							<?php } ?>
-						<?php } else { ?>
-							<div class="bg-dark p-5 rounded-4 text-center mt-4">
-								<h5 class="fw-bold text-white mb-3">Join our Developer Community</h5>
-								<p class="text-white-50 mb-4">Login or Create an account to view your unique API credentials.</p>
-								<div class="d-flex gap-3 justify-content-center">
-									<a href="Login.php" class="btn btn-outline-light rounded-pill px-5">Login</a>
-									<?php if (!function_exists('bc_registration_enabled') || bc_registration_enabled((int)($select_vendor_table["id"] ?? 0))): ?><a href="Register.php" class="btn btn-primary rounded-pill px-5">Register</a><?php endif; ?>
-								</div>
-							</div>
 						<?php } ?>
 					</div>
 				</div>
@@ -782,6 +755,63 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 					</div>
 				</div>
 
+				<!-- Global Airtime (International Top-Up) -->
+				<div id="global-airtime" class="card card-api">
+					<div class="card-body">
+						<h3 class="fw-bold section-title">Global Airtime (International Top-Up)</h3>
+						<p>Send instant mobile airtime across 170+ countries and 800+ international operators, settled directly from your NGN wallet with your Business tier discount.</p>
+
+						<div class="endpoint-box">
+							<span class="badge-method badge-post">POST</span>
+							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/global-airtime.php</span>
+						</div>
+
+						<h6 class="fw-bold small text-muted text-uppercase mb-3">Supported Actions (POST JSON)</h6>
+						<div class="table-responsive mb-3">
+							<table class="table param-table">
+								<thead><tr><th>Action</th><th>Required Parameters</th><th>Description</th></tr></thead>
+								<tbody>
+									<tr><td><code>countries</code></td><td><code>api_key</code>, <code>action="countries"</code></td><td>Returns supported countries, ISO2 codes, dial prefixes, and currencies for the active route.</td></tr>
+									<tr><td><code>operators</code></td><td><code>api_key</code>, <code>action="operators"</code>, <code>country</code></td><td>Lists mobile network operators for the given 2-letter ISO country code (e.g. <code>GH</code>, <code>GB</code>, <code>US</code>).</td></tr>
+									<tr><td><code>products</code></td><td><code>api_key</code>, <code>action="products"</code>, <code>country</code>, <code>operator</code></td><td>Returns fixed packages or min/max send ranges along with your discounted NGN quotes.</td></tr>
+									<tr><td><code>quote</code></td><td><code>api_key</code>, <code>action="quote"</code>, <code>face_ngn</code></td><td>Calculates exact Personal/Business discounted NGN price for a given face value.</td></tr>
+									<tr><td><code>purchase</code></td><td><code>api_key</code>, <code>action="purchase"</code>, <code>country</code>, <code>operator</code>, <code>variation_code</code>, <code>phone</code>, optional <code>send_amount</code>, <code>request_key</code></td><td>Executes the international top-up, debits your NGN wallet at your discounted rate, and auto-refunds on upstream failure.</td></tr>
+								</tbody>
+							</table>
+						</div>
+
+						<div class="test-section">
+							<h5><i class="bi bi-play-circle-fill text-primary"></i> Try it out (Fetch Countries / Operators)</h5>
+							<form id="test-global-airtime-form" onsubmit="runTest(event, '/web/api/global-airtime.php', 'test-global-airtime-form', 'test-global-airtime-res', true)">
+								<div class="row g-3">
+									<div class="col-md-4">
+										<label class="small fw-bold">API Key</label>
+										<input type="text" name="api_key" class="form-control" required value="<?php echo (isset($get_logged_user_details) && $get_logged_user_details['account_level'] == 3 && $get_logged_user_details['api_status'] == 1) ? $get_logged_user_details['api_key'] : ''; ?>">
+									</div>
+									<div class="col-md-4">
+										<label class="small fw-bold">Action</label>
+										<select name="action" class="form-select">
+											<option value="countries">countries</option>
+											<option value="operators">operators</option>
+											<option value="products">products</option>
+										</select>
+									</div>
+									<div class="col-md-4">
+										<label class="small fw-bold">Country ISO (for operators/products)</label>
+										<input type="text" name="country" class="form-control" placeholder="e.g. GH, GB, US">
+									</div>
+									<div class="col-12 mt-4">
+										<button type="submit" class="btn btn-test">Test Global Airtime API</button>
+									</div>
+								</div>
+							</form>
+							<div id="test-global-airtime-res" class="test-response">
+								<pre><code class="language-json"></code></pre>
+							</div>
+						</div>
+					</div>
+				</div>
+
 				<!-- Data Bundle -->
 				<div id="data-bundle" class="card card-api">
 					<div class="card-body">
@@ -1003,7 +1033,7 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<thead><tr><th>Parameter</th><th>Required</th><th>Description</th></tr></thead>
 								<tbody>
 									<tr><td><code>api_key</code></td><td>Yes</td><td>Your API Key</td></tr>
-									<tr><td><code>type</code></td><td>Yes</td><td><code>waec</code>, <code>neco</code>, <code>nabteb</code></td></tr>
+									<tr><td><code>type</code></td><td>Yes</td><td><code>waec</code>, <code>neco</code>, <code>nabteb</code>, <code>jamb</code>, <code>nbais</code>, <code>examinify</code></td></tr>
 									<tr><td><code>quantity</code></td><td>Yes</td><td>Number of pins required</td></tr>
 								</tbody>
 							</table>
@@ -1024,6 +1054,9 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 											<option value="waec">WAEC</option>
 											<option value="neco">NECO</option>
 											<option value="nabteb">NABTEB</option>
+											<option value="jamb">JAMB</option>
+											<option value="nbais">NBAIS</option>
+											<option value="examinify">EXAMINIFY</option>
 										</select>
 									</div>
 									<div class="col-md-3">
@@ -1229,15 +1262,15 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 				<!-- Print Hub API -->
 				<div id="printhub" class="card card-api">
 					<div class="card-body">
-						<h3 class="fw-bold section-title">Print Hub (Universal EPIN API)</h3>
-						<p>Generate printable EPINs for Data, Airtime, and other services in bulk.</p>
+						<h3 class="fw-bold section-title">Print Hub &amp; Recharge Card EPINs</h3>
+						<p>Generate printable EPINs for Data bundles and Airtime recharge cards in bulk.</p>
 
 						<div class="endpoint-box">
 							<span class="badge-method badge-post">POST</span>
 							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/databundle-card.php</span>
 						</div>
 
-						<h6 class="fw-bold small text-muted text-uppercase mb-3">Parameters</h6>
+						<h6 class="fw-bold small text-muted text-uppercase mb-3">Data Bundle Card Parameters</h6>
 						<div class="table-responsive">
 							<table class="table param-table">
 								<thead><tr><th>Parameter</th><th>Required</th><th>Description</th></tr></thead>
@@ -1250,6 +1283,13 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								</tbody>
 							</table>
 						</div>
+
+						<h5 class="fw-bold mt-4 mb-2">Recharge Card EPIN Printing</h5>
+						<div class="endpoint-box">
+							<span class="badge-method badge-post">POST</span>
+							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/card.php</span>
+						</div>
+						<p class="small text-muted">JSON body: <code>api_key</code>, <code>network</code> (<code>mtn</code>, <code>airtel</code>, <code>glo</code>, <code>9mobile</code>), <code>type</code> (<code>100</code>, <code>200</code>, <code>500</code>, <code>1000</code>), <code>quantity</code> (1–40), and optional <code>card_name</code> (business name printed on slip).</p>
 
 						<!-- Test Section -->
 						<div class="test-section">
@@ -1291,6 +1331,156 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 								<pre><code class="language-json"></code></pre>
 							</div>
 						</div>
+					</div>
+				</div>
+
+				<!-- Plan Catalogs & Rates -->
+				<div id="plan-catalogs" class="card card-api">
+					<div class="card-body">
+						<h3 class="fw-bold section-title">Plan Catalogs, Networks &amp; Charges</h3>
+						<p>Retrieve active plan prices for your Business tier, detect mobile network operators, and fetch platform deposit fees or FX rates.</p>
+						<div class="table-responsive">
+							<table class="table param-table">
+								<thead><tr><th>Endpoint</th><th>Method</th><th>Parameters</th><th>Description</th></tr></thead>
+								<tbody>
+									<tr><td><code>/web/api/airtime-plans.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code></td><td>Active airtime discounts and network status.</td></tr>
+									<tr><td><code>/web/api/cable-plans.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code></td><td>Cable TV providers and bouquet pricing.</td></tr>
+									<tr><td><code>/web/api/electric-plans.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code></td><td>Electricity DISCOs and commissions.</td></tr>
+									<tr><td><code>/web/api/betting-plans.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code></td><td>Supported betting providers and discounts.</td></tr>
+									<tr><td><code>/web/api/exam-plans.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code></td><td>Exam PIN providers (WAEC, NECO, NABTEB) and pricing.</td></tr>
+									<tr><td><code>/web/api/sms-plans.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code></td><td>Bulk SMS unit rates.</td></tr>
+									<tr><td><code>/web/api/card-plans.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code></td><td>Recharge card printing denominations and pricing.</td></tr>
+									<tr><td><code>/web/api/databundle-card-plans.php</code></td><td><span class="badge-method badge-get">GET</span></td><td><code>api_key</code></td><td>PrintHub data bundle card plans.</td></tr>
+									<tr><td><code>/web/api/sms-sender-ids.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code></td><td>List approved Bulk SMS sender IDs for your account.</td></tr>
+									<tr><td><code>/web/api/submit-sender-id.php</code></td><td><span class="badge-method badge-post">POST</span></td><td><code>api_key</code>, <code>sender_id</code>, <code>sample_message</code></td><td>Submit a new Bulk SMS sender ID for approval.</td></tr>
+									<tr><td><code>/web/api/identify-network.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>phone</code> (comma-separated)</td><td>Detect Nigerian carrier (MTN, Airtel, Glo, 9mobile) from MSISDN(s).</td></tr>
+									<tr><td><code>/web/api/get-charges.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code></td><td>Funding gateway percentage charges.</td></tr>
+									<tr><td><code>/web/api/platform-banks.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code></td><td>Vendor bank accounts for manual wallet funding.</td></tr>
+									<tr><td><code>/web/api/funding-config.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code></td><td>Enabled funding methods and gateway public config.</td></tr>
+									<tr><td><code>/web/api/exchange-rate.php</code></td><td><span class="badge-method badge-get">GET</span></td><td><code>from</code>, <code>to</code>, <code>type</code></td><td>Current FX / gift-card conversion rates.</td></tr>
+									<tr><td><code>/web/api/site-info.php</code></td><td><span class="badge-method badge-get">GET</span></td><td>—</td><td>Public vendor branding, support contact, and site metadata.</td></tr>
+								</tbody>
+							</table>
+						</div>
+					</div>
+				</div>
+
+				<!-- Recipient & Meter Verification -->
+				<div id="verification-endpoints" class="card card-api">
+					<div class="card-body">
+						<h3 class="fw-bold section-title">Recipient, Meter &amp; Limit Verification</h3>
+						<p>Validate smartcard/IUC numbers, electricity meters, betting customer IDs, bank accounts, and daily abuse limits before submitting purchases.</p>
+						<div class="table-responsive">
+							<table class="table param-table">
+								<thead><tr><th>Endpoint</th><th>Method</th><th>Parameters (JSON POST)</th><th>Description</th></tr></thead>
+								<tbody>
+									<tr><td><code>/web/api/verify-bank.php</code></td><td><span class="badge-method badge-post">POST</span></td><td><code>api_key</code>, <code>bank_code</code>, <code>account_number</code></td><td>Resolve Nigerian bank account holder name and <code>enquiry_id</code>.</td></tr>
+									<tr><td><code>/web/api/verify-cable.php</code></td><td><span class="badge-method badge-post">POST</span></td><td><code>api_key</code>, <code>type</code> (<code>dstv</code>/<code>gotv</code>/<code>startimes</code>), <code>iuc_number</code></td><td>Verify decoder smartcard/IUC owner name and bouquet status.</td></tr>
+									<tr><td><code>/web/api/verify-electric.php</code></td><td><span class="badge-method badge-post">POST</span></td><td><code>api_key</code>, <code>provider</code>, <code>type</code> (<code>prepaid</code>/<code>postpaid</code>), <code>meter_number</code></td><td>Verify electricity meter number and customer name/address.</td></tr>
+									<tr><td><code>/web/api/verify-betting.php</code></td><td><span class="badge-method badge-post">POST</span></td><td><code>api_key</code>, <code>provider</code>, <code>customer_id</code></td><td>Verify sportsbook wallet customer ID before funding.</td></tr>
+									<tr><td><code>/web/api/check-limit.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code>, <code>type</code>, <code>id</code></td><td>Check whether a recipient ID has hit the platform daily purchase limit.</td></tr>
+								</tbody>
+							</table>
+						</div>
+					</div>
+				</div>
+
+				<!-- Wallet Transfers & Checkout -->
+				<div id="wallet-transfers-api" class="card card-api">
+					<div class="card-body">
+						<h3 class="fw-bold section-title">Bank Transfer (Withdrawal), Checkout &amp; Coins</h3>
+						<p>Disburse funds from your wallet to external Nigerian bank accounts, create online payment checkouts, verify deposits, and convert VTU reward coins.</p>
+
+						<h5 class="fw-bold mt-3 mb-2">1. Wallet-to-Bank Transfer</h5>
+						<div class="endpoint-box">
+							<span class="badge-method badge-post">POST</span>
+							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/withdrawal.php</span>
+						</div>
+						<p class="small text-muted">JSON body: <code>api_key</code>, <code>bank_code</code>, <code>account_number</code>, <code>account_name</code>, <code>amount</code>, <code>pin</code>, plus optional <code>narration</code>, <code>enquiry_id</code>, <code>request_key</code>, and step-up <code>totp_code</code> or <code>otp_code</code> (when prompted with <code>code: "totp_required"</code> or <code>"otp_required"</code>).</p>
+
+						<h5 class="fw-bold mt-4 mb-2">2. Payment Gateway Checkout &amp; Verification</h5>
+						<div class="table-responsive">
+							<table class="table param-table">
+								<thead><tr><th>Endpoint</th><th>Method</th><th>Parameters</th><th>Description</th></tr></thead>
+								<tbody>
+									<tr><td><code>/web/api/create-checkout.php</code></td><td><span class="badge-method badge-get">GET</span></td><td><code>api_key</code>, <code>amount</code>, <code>gateway</code>/<code>provider</code>, <code>reference</code>, <code>fee_mode</code></td><td>Initialize Monnify/Paystack/Flutterwave/Beewave/PayHub checkout session.</td></tr>
+									<tr><td><code>/web/api/payhub-checkout.php</code></td><td><span class="badge-method badge-get">GET</span></td><td><code>api_key</code>, <code>amount</code>, <code>reference</code></td><td>Generate a dedicated PayHub card/transfer checkout URL.</td></tr>
+									<tr><td><code>/web/api/verify-funding.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code>, <code>reference</code> (or <code>tx_ref</code>), <code>gateway</code></td><td>Verify and credit a completed gateway funding reference.</td></tr>
+									<tr><td><code>/web/api/coin-conversion.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code>; POST adds <code>action=submit</code>, <code>points</code></td><td>Check VTU coin balance/rate or convert coins into wallet balance.</td></tr>
+									<tr><td><code>/web/api/contacts.php</code></td><td><span class="badge-method badge-post">POST</span></td><td><code>api_key</code>, <code>action</code> (<code>list</code>, <code>add</code>, <code>delete</code>), <code>name</code>, <code>phone</code>, <code>id</code></td><td>Manage saved beneficiary phone numbers.</td></tr>
+								</tbody>
+							</table>
+						</div>
+					</div>
+				</div>
+
+				<!-- History, Limits & Referrals -->
+				<div id="transactions-history" class="card card-api">
+					<div class="card-body">
+						<h3 class="fw-bold section-title">Transactions, Batches, Points &amp; Referrals</h3>
+						<p>Query paginated transaction history, batch execution status, VTU points ledger, and referral earnings.</p>
+						<div class="table-responsive">
+							<table class="table param-table">
+								<thead><tr><th>Endpoint</th><th>Method</th><th>Parameters</th><th>Description</th></tr></thead>
+								<tbody>
+									<tr><td><code>/web/api/transactions.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code>, <code>limit</code> (1–100), <code>offset</code></td><td>Paginated transaction history with structured receipt fields.</td></tr>
+									<tr><td><code>/web/api/batch-status.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code>, <code>batch_number</code></td><td>Retrieve all line items and statuses for a bulk batch reference.</td></tr>
+									<tr><td><code>/web/api/points-history.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code>, <code>limit</code>, <code>offset</code></td><td>Paginated VTU loyalty coin/point ledger.</td></tr>
+									<tr><td><code>/web/api/referral.php</code></td><td><span class="badge-method badge-get">GET/POST</span></td><td><code>api_key</code></td><td>Referral code, referred users count, and earned bonus summary.</td></tr>
+								</tbody>
+							</table>
+						</div>
+					</div>
+				</div>
+
+				<!-- NIN Card Print -->
+				<div id="nin-card" class="card card-api">
+					<div class="card-body">
+						<h3 class="fw-bold section-title">NIN Slip Lookup &amp; Print</h3>
+						<p>Verify an 11-digit National Identification Number (NIN) and generate printable slip data.</p>
+						<div class="endpoint-box">
+							<span class="badge-method badge-post">POST</span>
+							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/nin-card.php</span>
+						</div>
+						<p class="small text-muted">JSON body: <code>api_key</code>, <code>nin</code> (11 digits). Returns demographic identity payload, transaction reference, and fee charged.</p>
+					</div>
+				</div>
+
+				<!-- Global Fintech, FX & eSIM -->
+				<div id="global-fintech-api" class="card card-api">
+					<div class="card-body">
+						<h3 class="fw-bold section-title">Global Fintech, Multi-Currency, Tuition, eSIM &amp; POS</h3>
+						<p>Access cross-border payouts, multi-currency payment links, live FX quotes, global tuition settlement, travel eSIM provisioning, and POS hardware requests. All endpoints accept POST JSON with <code>api_key</code>, <code>action</code>, and transaction <code>pin</code> (for state-changing actions).</p>
+						<div class="table-responsive">
+							<table class="table param-table">
+								<thead><tr><th>Endpoint</th><th>Actions</th><th>Key Parameters</th><th>Description</th></tr></thead>
+								<tbody>
+									<tr><td><code>/web/api/finpay.php</code></td><td><code>info</code>, <code>fx_quote</code>, <code>create_va</code>, <code>create_payment_link</code>, <code>verify_collection</code>, <code>submit_wire</code>, <code>submit_china</code>, <code>submit_stablecoin</code></td><td><code>amount</code>/<code>amount_usd</code>, <code>source_currency</code>, <code>destination_currency</code>, <code>recipient_name</code>, <code>recipient_account</code>, <code>recipient_bank</code>, <code>recipient_country</code>, <code>wallet_address</code>, <code>network</code>, <code>bvn</code>, <code>request_key</code>, <code>pin</code></td><td>FinPay multi-currency accounts, collection links, wire/China/stablecoin payouts.</td></tr>
+									<tr><td><code>/web/api/receive.php</code></td><td><code>create</code></td><td><code>api_key</code>, <code>action=create</code>, <code>amount</code>, <code>payer_email</code></td><td>Generate a shareable USD/multi-currency payment collection link.</td></tr>
+									<tr><td><code>/web/api/live-rates.php</code></td><td><code>quote</code></td><td><code>api_key</code>, <code>action=quote</code>, <code>from</code>, <code>to</code>, <code>amount</code></td><td>Fetch real-time cross-currency conversion quotes.</td></tr>
+									<tr><td><code>/web/api/intl-transfer.php</code></td><td><code>info</code>, <code>quote</code>, <code>create_va</code>, <code>submit</code></td><td><code>amount_usd</code>, <code>currency</code>, <code>recipient_country</code>, <code>recipient_name</code>, <code>recipient_account</code>, <code>service</code>, <code>network</code>, <code>bvn</code>, <code>request_key</code>, <code>pin</code></td><td>Send Money Abroad &amp; cross-border remittance rails.</td></tr>
+									<tr><td><code>/web/api/tuition.php</code></td><td><code>info</code>, <code>submit</code></td><td><code>university</code>, <code>student_name</code>, <code>student_id</code>, <code>fee_type</code>, <code>settlement_currency</code>, <code>amount_usd</code>, <code>request_key</code>, <code>pin</code></td><td>Pay international school and university tuition fees.</td></tr>
+									<tr><td><code>/web/api/esim.php</code></td><td><code>info</code>, <code>submit</code></td><td><code>plan_id</code>, <code>plan</code>, <code>email</code>, <code>request_key</code>, <code>pin</code></td><td>Purchase international travel eSIM QR profiles.</td></tr>
+									<tr><td><code>/web/api/global-airtime.php</code></td><td><code>info</code>, <code>countries</code>, <code>operators</code>, <code>products</code>, <code>quote</code>, <code>purchase</code></td><td><code>country</code>, <code>operator</code>, <code>variation_code</code>, <code>phone</code>, <code>send_amount</code>, <code>request_key</code>, <code>pin</code></td><td>International mobile airtime top-ups across 170+ countries settled in NGN.</td></tr>
+									<tr><td><code>/web/api/pos-request.php</code></td><td><code>info</code>, <code>submit</code></td><td><code>business_name</code>, <code>contact_phone</code>, <code>device_type</code>, <code>quantity</code> (1–20), <code>delivery_address</code>, <code>request_key</code>, <code>pin</code></td><td>Request Android or mPOS merchant terminals.</td></tr>
+									<tr><td><code>/web/api/virtual-card-info.php</code></td><td>GET/POST</td><td><code>api_key</code></td><td>List issued v2 virtual cards (masked PAN, expiry, balance, status).</td></tr>
+									<tr><td><code>/web/api/virtual-card-v2.php</code></td><td>POST</td><td><code>api_key</code>, card action payload</td><td>Next-generation virtual card operations (active when worker flag enabled).</td></tr>
+								</tbody>
+							</table>
+						</div>
+					</div>
+				</div>
+
+				<!-- Crypto Hub & Swaps -->
+				<div id="crypto-api" class="card card-api">
+					<div class="card-body">
+						<h3 class="fw-bold section-title">Crypto Hub, Invoices &amp; Swaps</h3>
+						<p>Manage crypto wallets, live quotes, instant buy/sell/swap desks, and BlockPayne crypto payment invoices.</p>
+						<div class="endpoint-box">
+							<span class="badge-method badge-post">POST</span>
+							<span class="endpoint-url"><?php echo $web_http_host; ?>/web/api/crypto.php</span>
+						</div>
+						<p class="small text-muted">Supported <code>action</code> values: <code>get_currencies</code>, <code>sync_currencies</code>, <code>get_rate</code>, <code>get_a2p_rate</code>, <code>get_wallets</code>, <code>coins</code>, <code>accepted_currencies</code>, <code>history</code>, <code>create_invoice</code>, <code>bp_deposit</code>, <code>bp_verify</code>, <code>a2p_buy</code>, <code>a2p_desk</code>, <code>a2p_swap</code>, <code>p2a_sell</code>, <code>swap</code>. Pass <code>api_key</code>, <code>asset</code>/<code>from</code>/<code>to</code>, <code>amount</code>, <code>reference</code>, and <code>pin</code> where required. Web checkout companion: <code>/web/api/crypto-buysell.php</code>.</p>
 					</div>
 				</div>
 
@@ -1426,6 +1616,51 @@ bc_app_head("Developer API Documentation | " . ($get_all_site_details["site_titl
 										<td><code><?php echo $web_http_host; ?>/users-payhub.php</code></td>
 										<td>Secret Hash Verification</td>
 									</tr>
+								</tbody>
+							</table>
+						</div>
+
+						<h5 class="fw-bold mt-4 mb-3">7. Mobile Account, Security &amp; Onboarding Endpoints</h5>
+						<div class="table-responsive">
+							<table class="table table-sm small table-bordered">
+								<thead class="bg-light">
+									<tr><th>Endpoint</th><th>Purpose</th><th>Key Parameters</th></tr>
+								</thead>
+								<tbody>
+									<tr><td><code>/web/api/app-update.php</code></td><td>Latest mobile APK/iOS build metadata</td><td>—</td></tr>
+									<tr><td><code>/web/api/mobile-home.php</code></td><td>Home dashboard summary &amp; quick services</td><td><code>api_key</code> / Bearer token</td></tr>
+									<tr><td><code>/web/api/account-settings.php</code></td><td>Update profile details &amp; account preferences</td><td><code>firstname</code>, <code>lastname</code>, <code>home_address</code>, <code>pin</code></td></tr>
+									<tr><td><code>/web/api/set-pin.php</code></td><td>Create or rotate 4-digit transaction PIN</td><td><code>api_key</code>, <code>pin</code>, <code>current_pin</code>/<code>old_pin</code></td></tr>
+									<tr><td><code>/web/api/totp-setup.php</code></td><td>Authenticator TOTP enrollment &amp; verification</td><td><code>api_key</code>, <code>action</code>, <code>totp_code</code>, <code>email_code</code>, <code>pin</code></td></tr>
+									<tr><td><code>/web/api/security-quest.php</code></td><td>Manage security recovery question</td><td><code>action</code>, <code>quest_id</code>, <code>answer</code>, <code>password</code></td></tr>
+									<tr><td><code>/web/api/register-device.php</code></td><td>Register FCM push notification token</td><td><code>api_key</code>, <code>fcm_token</code></td></tr>
+									<tr><td><code>/web/api/refresh-token.php</code></td><td>Rotate active mobile Bearer token</td><td><code>app_token</code></td></tr>
+									<tr><td><code>/web/api/logout.php</code></td><td>Revoke active mobile session token</td><td>Bearer token</td></tr>
+									<tr><td><code>/web/api/forgot-password.php</code></td><td>Password reset OTP &amp; confirmation</td><td><code>user</code>/<code>username</code>, <code>otp</code>, <code>new_password</code></td></tr>
+									<tr><td><code>/web/api/send-reg-otp.php</code>, <code>/web/api/register-otp.php</code>, <code>/web/api/verify-reg-otp.php</code></td><td>Registration email/SMS OTP verification flow</td><td><code>email</code>/<code>user</code>, <code>registration_token</code>, <code>otp</code></td></tr>
+									<tr><td><code>/web/api/share-fund-otp.php</code></td><td>Step-up OTP challenge for Share Fund transfers</td><td><code>api_key</code>, <code>user</code>, <code>amount</code>, <code>pin</code></td></tr>
+									<tr><td><code>/web/api/theme.php</code></td><td>Vendor mobile UI theme configuration</td><td>—</td></tr>
+								</tbody>
+							</table>
+						</div>
+					</div>
+				</div>
+
+				<!-- Auxiliary Webhooks, USSD & KYC -->
+				<div id="auxiliary-endpoints" class="card card-api">
+					<div class="card-body">
+						<h3 class="fw-bold section-title">Webhooks, USSD &amp; Identity Callbacks</h3>
+						<p>Dedicated gateway webhook receivers, VoveID KYC session initialization, and SIM-server / USSD fulfillment bridges.</p>
+						<div class="table-responsive">
+							<table class="table param-table">
+								<thead><tr><th>Endpoint</th><th>Method</th><th>Description</th></tr></thead>
+								<tbody>
+									<tr><td><code>/web/api/voveid-session.php</code> &amp; <code>/web/api/voveid-webhook.php</code></td><td><span class="badge-method badge-post">POST</span></td><td>Create VoveID liveness/ID session (<code>api_key</code>) and receive verification webhooks.</td></tr>
+									<tr><td><code>/web/api/monnify-webhook.php</code>, <code>/web/api/paystack-webhook.php</code>, <code>/web/api/flutterwave_webhook.php</code>, <code>/web/api/beewave-webhook.php</code></td><td><span class="badge-method badge-post">POST</span></td><td>Signed API-namespace payment gateway webhook callbacks.</td></tr>
+									<tr><td><code>/web/api/endpoint.php</code></td><td><span class="badge-method badge-post">POST</span></td><td>EPIN/SMS modem fulfillment bridge (<code>action</code>, <code>secret</code>, <code>sender</code>, <code>message</code>).</td></tr>
+									<tr><td><code>/web/api/ussd-endpoint.php</code></td><td><span class="badge-method badge-post">POST</span></td><td>USSD gateway session handler (<code>session_id</code>, <code>session_msisdn</code>, <code>session_msg</code>, <code>session_operation</code>).</td></tr>
+									<tr><td><code>/web/api/ai-budgeting.php</code></td><td><span class="badge-method badge-get">GET</span> / <span class="badge-method badge-post">POST</span></td><td>30-day spend summary, savings forecast, and burn-rate analytics (<code>api_key</code>; Standalone edition).</td></tr>
+									<tr><td><code>/web/api/batch-list.php</code></td><td><span class="badge-method badge-get">GET</span> / <span class="badge-method badge-post">POST</span></td><td>List bulk transaction batch numbers for the account (<code>api_key</code>; Standalone edition).</td></tr>
 								</tbody>
 							</table>
 						</div>

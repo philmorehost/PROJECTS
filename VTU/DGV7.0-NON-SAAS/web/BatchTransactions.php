@@ -2,6 +2,10 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
 include("../func/bc-config.php");
+if (function_exists('isServiceEnabled') && !isServiceEnabled('batch_transactions')) {
+    header("Location: Dashboard.php");
+    exit();
+}
 ?>
 <?php
 // Plate app shell: one shared chrome for the signed-in console.
@@ -16,7 +20,7 @@ bc_app_head("Batch Transactions | " . ($get_all_site_details["site_title"]));
       <div class="col-12">
 
     <?php
-    $select_user_requeried_transaction_details = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && username='" . $get_logged_user_details["username"] . "' && reference='" . trim(strip_tags($_GET["requery"])) . "'");
+    $select_user_requeried_transaction_details = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && username='" . $get_logged_user_details["username"] . "' && reference='" . mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["requery"] ?? ''))) . "'");
     if (mysqli_num_rows($select_user_requeried_transaction_details) == 1) {
         $purchase_method = "web";
         include("func/requery-transaction.php");

@@ -40,9 +40,8 @@ final class NowPaymentsClient
     }
 
     /**
-     * Assets we are willing to quote. The public estimate list is broader than
-     * the create endpoint's production support, so the adapter starts narrow and
-     * refuses anything a live account has not proven.
+     * Complete list of supported assets quoted through NOWPayments.
+     * Includes native platform currencies and top high-volume cryptocurrencies.
      *
      * @return array<string,string> pay currency => network label
      */
@@ -51,6 +50,41 @@ final class NowPaymentsClient
         return [
             'btc'         => 'Bitcoin',
             'usdttrc20'   => 'USDT (TRC-20)',
+            'eth'         => 'Ethereum',
+            'ltc'         => 'Litecoin',
+            'bch'         => 'Bitcoin Cash',
+            'usdterc20'   => 'USDT (ERC-20)',
+            'usdc'        => 'USD Coin',
+            'trx'         => 'Tron',
+            'sol'         => 'Solana',
+            'doge'        => 'Dogecoin',
+            'xrp'         => 'XRP',
+            'bnbbsc'      => 'BNB (BSC)',
+            'matic'       => 'Polygon (MATIC)',
+        ];
+    }
+
+    /**
+     * Detailed metadata for all supported custody assets.
+     *
+     * @return array<string, array{pay:string, name:string, network:string, decimals:int, uri_scheme:string}>
+     */
+    public static function supportedSymbols(): array
+    {
+        return [
+            'BTC'        => ['pay' => 'btc',       'name' => 'Bitcoin',            'network' => 'Bitcoin Mainnet',        'decimals' => 8, 'uri_scheme' => 'bitcoin'],
+            'USDT-TRC20' => ['pay' => 'usdttrc20', 'name' => 'Tether USDT (TRC-20)', 'network' => 'Tron TRC-20',           'decimals' => 2, 'uri_scheme' => 'tron'],
+            'ETH'        => ['pay' => 'eth',       'name' => 'Ethereum',           'network' => 'Ethereum (native ETH)',  'decimals' => 6, 'uri_scheme' => 'ethereum'],
+            'LTC'        => ['pay' => 'ltc',       'name' => 'Litecoin',           'network' => 'Litecoin',               'decimals' => 8, 'uri_scheme' => 'litecoin'],
+            'BCH'        => ['pay' => 'bch',       'name' => 'Bitcoin Cash',       'network' => 'Bitcoin Cash',           'decimals' => 8, 'uri_scheme' => 'bitcoincash'],
+            'USDT-ERC20' => ['pay' => 'usdterc20', 'name' => 'Tether USDT (ERC-20)', 'network' => 'Ethereum ERC-20',       'decimals' => 2, 'uri_scheme' => 'ethereum'],
+            'USDC'       => ['pay' => 'usdc',      'name' => 'USD Coin',           'network' => 'Ethereum ERC-20',       'decimals' => 2, 'uri_scheme' => 'ethereum'],
+            'TRX'        => ['pay' => 'trx',       'name' => 'Tron',               'network' => 'Tron Mainnet',           'decimals' => 6, 'uri_scheme' => 'tron'],
+            'SOL'        => ['pay' => 'sol',       'name' => 'Solana',             'network' => 'Solana Mainnet',         'decimals' => 6, 'uri_scheme' => 'solana'],
+            'DOGE'       => ['pay' => 'doge',      'name' => 'Dogecoin',           'network' => 'Dogecoin Network',       'decimals' => 8, 'uri_scheme' => 'dogecoin'],
+            'XRP'        => ['pay' => 'xrp',       'name' => 'XRP (Ripple)',       'network' => 'XRP Ledger',             'decimals' => 6, 'uri_scheme' => 'ripple'],
+            'BNB'        => ['pay' => 'bnbbsc',    'name' => 'BNB (BSC)',          'network' => 'BNB Smart Chain BEP-20', 'decimals' => 8, 'uri_scheme' => 'binance'],
+            'MATIC'      => ['pay' => 'matic',     'name' => 'Polygon (MATIC)',    'network' => 'Polygon Mainnet',        'decimals' => 6, 'uri_scheme' => 'polygon'],
         ];
     }
 
@@ -59,8 +93,39 @@ final class NowPaymentsClient
         return isset(self::assetMap()[strtolower(trim($payCurrency))]);
     }
 
+    public static function isSupportedSymbol(string $sym): bool
+    {
+        return self::payCurrencyFor($sym) !== null;
+    }
+
     /**
-     * Normalize an internal coin symbol (`USDT-TRC20`) to a provider pay currency.
+     * Map a provider pay currency to its canonical BlockPayne symbol.
+     */
+    public static function canonicalSymbolFor(string $payCurrency): ?string
+    {
+        $pay = strtolower(trim($payCurrency));
+        $reverse = [
+            'btc'         => 'BTC',
+            'usdttrc20'   => 'USDT-TRC20',
+            'eth'         => 'ETH',
+            'ltc'         => 'LTC',
+            'bch'         => 'BCH',
+            'usdterc20'   => 'USDT-ERC20',
+            'usdc'        => 'USDC',
+            'trx'         => 'TRX',
+            'sol'         => 'SOL',
+            'doge'        => 'DOGE',
+            'xrp'         => 'XRP',
+            'bnbbsc'      => 'BNB',
+            'bnb'         => 'BNB',
+            'matic'       => 'MATIC',
+            'pol'         => 'MATIC',
+        ];
+        return $reverse[$pay] ?? (isset(self::assetMap()[$pay]) ? strtoupper($pay) : null);
+    }
+
+    /**
+     * Normalize an internal coin symbol (`USDT-TRC20`, `SOL`, `ETH`, etc.) to a provider pay currency.
      */
     public static function payCurrencyFor(string $coin): ?string
     {
@@ -68,9 +133,25 @@ final class NowPaymentsClient
             'BTC'        => 'btc',
             'USDT-TRC20' => 'usdttrc20',
             'USDT'       => 'usdttrc20',
+            'ETH'        => 'eth',
+            'LTC'        => 'ltc',
+            'BCH'        => 'bch',
+            'USDT-ERC20' => 'usdterc20',
+            'USDC'       => 'usdc',
+            'TRX'        => 'trx',
+            'SOL'        => 'sol',
+            'DOGE'       => 'doge',
+            'XRP'        => 'xrp',
+            'BNB'        => 'bnbbsc',
+            'BNBBSC'     => 'bnbbsc',
+            'MATIC'      => 'matic',
+            'POL'        => 'matic',
         ];
         $key = strtoupper(trim($coin));
         $value = $map[$key] ?? null;
+        if ($value === null && isset(self::assetMap()[strtolower($key)])) {
+            $value = strtolower($key);
+        }
         return $value !== null && self::isAllowedAsset($value) ? $value : null;
     }
 

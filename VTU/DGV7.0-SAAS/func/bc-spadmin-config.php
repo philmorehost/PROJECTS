@@ -50,16 +50,23 @@ if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === tr
             // and assigning false used to leave the stale verdict in place.
             unset($GLOBALS['bc_integrity_checked']);
             foreach (array_keys($_SESSION ?? array()) as $bc_sk) { if (strpos((string)$bc_sk, 'bc_integrity_ok_') === 0) unset($_SESSION[$bc_sk]); }
+            $GLOBALS['bc_integrity_skip_db_fallback'] = true;
             if (bc_verify_integrity()) {
+                unset($GLOBALS['bc_integrity_skip_db_fallback']);
                 // Validated: now persist to the database. That copy (plus the file
                 // bc_write_activation() just wrote) is what stops the site asking for
                 // the key again after the next file update.
+                $db_write_err = '';
                 if (isset($connection_server) && $connection_server) {
                     $current_domain = preg_replace('/^www\./i', '', str_replace(["https://", "http://"], "", $_SERVER['HTTP_HOST'] ?? 'localhost'));
                     if (!bc_store_license_option($connection_server, 'license_key', $code)) {
                         $db_write_err = mysqli_error($connection_server) ?: 'unknown database error';
                     } elseif (!bc_store_license_option($connection_server, 'license_domain', $current_domain)) {
                         $db_write_err = mysqli_error($connection_server) ?: 'unknown database error';
+                    } else {
+                        bc_store_license_option($connection_server, 'license_status', 'valid');
+                        bc_store_license_option($connection_server, 'license_last_check', date('Y-m-d H:i:s'));
+                        @mysqli_query($connection_server, "DELETE FROM sas_super_admin_options WHERE option_name='license_invalid_since'");
                     }
                 } else {
                     $db_write_err = 'no database connection available';
@@ -70,6 +77,7 @@ if (isset($GLOBALS['bc_integrity_fail']) && $GLOBALS['bc_integrity_fail'] === tr
                 header("Location: " . $_SERVER['REQUEST_URI']);
                 exit;
             } else {
+                unset($GLOBALS['bc_integrity_skip_db_fallback']);
                 $act_error = 'The activation code is invalid for this domain.';
                 if (isset($_SESSION['bc_integrity_debug_err']) && !empty($_SESSION['bc_integrity_debug_err'])) {
                     $act_error .= '<br/><span style="font-size: 13px; opacity: 0.85;">Details: ' . htmlspecialchars($_SESSION['bc_integrity_debug_err']) . '</span>';

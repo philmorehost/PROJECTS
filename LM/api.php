@@ -1,11 +1,30 @@
 <?php
-header('Content-Type: application/json');
+header('Content-Type: application/json; charset=utf-8');
 
-require_once('db.php');
+require_once __DIR__ . '/includes/security.php';
+require_once __DIR__ . '/db.php';
+
+// Rate limiting: 60 checks per minute per IP
+$throttle = lm_rate_limit(lm_rate_limit_ip('api-verify'), 60, 60, true);
+if (!$throttle['allowed']) {
+    http_response_code(429);
+    echo json_encode(['status' => 0, 'message' => 'Too many requests. Please wait a moment.']);
+    exit;
+}
 
 // Function to log debug messages
 function api_log($message) {
-    file_put_contents('api_debug.log', date('[Y-m-d H:i:s] ') . $message . "\n", FILE_APPEND);
+    $logDir = __DIR__ . '/storage/logs';
+    if (!is_dir($logDir)) {
+        @mkdir($logDir, 0750, true);
+    }
+    file_put_contents($logDir . '/api_debug.log', date('[Y-m-d H:i:s] ') . $message . "\n", FILE_APPEND);
+}
+
+function api_mask_key($k) {
+    $len = strlen($k);
+    if ($len <= 6) return '***';
+    return substr($k, 0, 4) . '…' . substr($k, -4);
 }
 
 api_log("--- New API Request ---");
@@ -13,9 +32,10 @@ api_log("--- New API Request ---");
 $response = ['status' => 0, 'message' => 'Invalid license key or domain.'];
 
 if (isset($_POST['key']) && isset($_POST['domain'])) {
-    $key = $_POST['key'];
-    $domain = $_POST['domain'];
-    api_log("Received key: {$key}, domain: {$domain}");
+    $key = trim((string) $_POST['key']);
+    $domain = trim((string) $_POST['domain']);
+    $maskedKey = api_mask_key($key);
+    api_log("Received check for key: {$maskedKey}, domain: {$domain}");
 
     try {
         $stmt = $pdo->prepare("SELECT * FROM licenses WHERE license_key = ?");
@@ -26,11 +46,11 @@ if (isset($_POST['key']) && isset($_POST['domain'])) {
             if ($license['status'] === 'suspended') {
                 $response['status'] = 'suspended';
                 $response['message'] = 'This license has been suspended by the administrator.';
-                api_log("FAILURE: License key '{$key}' is suspended.");
+                api_log("FAILURE: License key '{$maskedKey}' is suspended.");
             } elseif ($license['status'] !== 'active') {
                 $response['status'] = 0;
                 $response['message'] = 'This license is inactive.';
-                api_log("FAILURE: License key '{$key}' is inactive. Status: {$license['status']}");
+                api_log("FAILURE: License key '{$maskedKey}' is inactive. Status: {$license['status']}");
             } else {
                 $license_type = $license['license_type'] ?? 'standard';
                 // Check domains in licensed_domains normalized table
@@ -55,16 +75,16 @@ if (isset($_POST['key']) && isset($_POST['domain'])) {
                         $register_stmt->execute([$license['id'], $domain]);
                         $response['status'] = 1;
                         $response['message'] = 'License is valid (Domain registered).';
-                        api_log("SUCCESS: Registered and validated domain '{$domain}' for key '{$key}'.");
+                        api_log("SUCCESS: Registered and validated domain '{$domain}' for key '{$maskedKey}'.");
                     } else {
                         $response['status'] = 0;
                         $response['message'] = 'Domain not authorized. Limit exceeded.';
-                        api_log("FAILURE: Domain '{$domain}' not authorized for key '{$key}'. Limit is {$max_domains}.");
+                        api_log("FAILURE: Domain '{$domain}' not authorized for key '{$maskedKey}'. Limit is {$max_domains}.");
                     }
                 }
             }
         } else {
-            api_log("FAILURE: License key '{$key}' does not exist.");
+            api_log("FAILURE: License key '{$maskedKey}' does not exist.");
         }
     } catch (PDOException $e) {
         $response['message'] = 'A database error occurred.';
@@ -72,7 +92,7 @@ if (isset($_POST['key']) && isset($_POST['domain'])) {
     }
 } else {
     $response['message'] = 'Missing key or domain parameter.';
-    api_log("ERROR: Missing key or domain in POST request. Data: " . json_encode($_POST));
+    api_log("ERROR: Missing key or domain in POST request.");
 }
 
 api_log("Responding with: " . json_encode($response));

@@ -139,7 +139,7 @@ switch ($service) {
     }
 
     case 'exam': {
-        $exams = ['waec', 'neco', 'nabteb', 'jamb'];
+        $exams = ['waec', 'neco', 'nabteb', 'jamb', 'nbais', 'examinify'];
         $plans_response = ["EXAM_PIN" => []];
         global $connection_server;
         foreach ($exams as $exam) {

@@ -50,6 +50,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } elseif ((int)($user['is_suspended'] ?? 0) === 1) {
                     log_security_event('login_blocked_suspended', "Suspended account #{$user['id']} attempted login.", 'warning', (int)$user['id']);
                     $error = "Your account has been suspended. Please contact support.";
+                } elseif (($user['role'] ?? '') === 'merchant' && !empty($user['parent_id'])) {
+                    $parentId = (int)$user['parent_id'];
+                    $parentEmail = '';
+                    $parentName = '';
+                    try {
+                        $pDb = $db ?? Database::connect();
+                        $pStmt = $pDb->prepare("SELECT email, business_name FROM users WHERE id = ? LIMIT 1");
+                        $pStmt->execute([$parentId]);
+                        $pRow = $pStmt->fetch(PDO::FETCH_ASSOC);
+                        if ($pRow) { $parentEmail = (string)($pRow['email'] ?? ''); $parentName = (string)($pRow['business_name'] ?? ''); }
+                    } catch (\Throwable $e) {}
+                    log_security_event('subaccount_direct_login_blocked', "Direct login blocked for sub-account #{$user['id']} (parent #{$parentId}); instructed to use main " . ($parentEmail ?: 'unknown'), 'info', (int)$user['id']);
+                    if ($parentEmail !== '') {
+                        $error = "This is a sub-account" . ($parentName !== '' ? " of \"" . $parentName . "\"" : "") . ". Please log in with your main account (" . $parentEmail . ") and use Accounts & Branches or the account switcher to access this business. Direct sub-account login is disabled.";
+                    } else {
+                        $error = "This is a sub-account. Please log in with your main account and use Accounts & Branches to switch. Direct sub-account login is disabled.";
+                    }
                 } elseif (!email_send_allowed((string)$user['email'], 'login')) {
                     $error = "Too many verification codes requested recently. Please wait before trying again.";
                 } else {
@@ -83,6 +100,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if (!$user_data || (int)($user_data['is_deleted'] ?? 0) === 1 || (int)($user_data['is_suspended'] ?? 0) === 1) {
                         unset($_SESSION['pending_login_user_id'], $_SESSION['pending_login_role'], $_SESSION['pending_login_email']);
                         $error = 'Account is unavailable or suspended.';
+                        $step = 'credentials';
+                    } elseif (($user_data['role'] ?? '') === 'merchant' && !empty($user_data['parent_id'])) {
+                        $parentId2 = (int)$user_data['parent_id'];
+                        $parentEmail2 = '';
+                        try { $pDb2 = Database::connect(); $pStmt2 = $pDb2->prepare("SELECT email FROM users WHERE id = ? LIMIT 1"); $pStmt2->execute([$parentId2]); $pRow2 = $pStmt2->fetch(PDO::FETCH_ASSOC); if ($pRow2) $parentEmail2 = (string)($pRow2['email'] ?? ''); } catch (\Throwable $e) {}
+                        unset($_SESSION['pending_login_user_id'], $_SESSION['pending_login_role'], $_SESSION['pending_login_email']);
+                        log_security_event('subaccount_direct_login_blocked', "OTP stage blocked for sub-account #{$user_data['id']}", 'info', (int)$user_data['id']);
+                        $error = $parentEmail2 !== '' ? "This is a sub-account. Please log in with your main account (" . $parentEmail2 . ") and use Accounts & Branches to switch." : "This is a sub-account. Please log in with your main account and use Accounts & Branches to switch.";
                         $step = 'credentials';
                     } else {
                         $needs2fa = (!empty($user_data['two_factor_enabled']) && !empty($user_data['two_factor_secret']))
@@ -126,6 +151,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!$user || (int)($user['is_deleted'] ?? 0) === 1 || (int)($user['is_suspended'] ?? 0) === 1) {
                     unset($_SESSION['pending_2fa_user_id'], $_SESSION['pending_2fa_role'], $_SESSION['pending_2fa_email']);
                     $error = 'Account is unavailable or suspended.';
+                    $step = 'credentials';
+                } elseif (($user['role'] ?? '') === 'merchant' && !empty($user['parent_id'])) {
+                    $parentId3 = (int)$user['parent_id'];
+                    $parentEmail3 = '';
+                    try { $pDb3 = Database::connect(); $pStmt3 = $pDb3->prepare("SELECT email FROM users WHERE id = ? LIMIT 1"); $pStmt3->execute([$parentId3]); $pRow3 = $pStmt3->fetch(PDO::FETCH_ASSOC); if ($pRow3) $parentEmail3 = (string)($pRow3['email'] ?? ''); } catch (\Throwable $e) {}
+                    unset($_SESSION['pending_2fa_user_id'], $_SESSION['pending_2fa_role'], $_SESSION['pending_2fa_email']);
+                    log_security_event('subaccount_direct_login_blocked', "2FA stage blocked for sub-account #{$user['id']}", 'info', (int)$user['id']);
+                    $error = $parentEmail3 !== '' ? "This is a sub-account. Please log in with your main account (" . $parentEmail3 . ") and use Accounts & Branches to switch." : "This is a sub-account. Please log in with your main account and use Accounts & Branches to switch.";
                     $step = 'credentials';
                 } elseif (security_rate_limit_exceeded('login_2fa_fail', (string)$user['email'], 5, 900)) {
                     $error = 'Too many failed two-factor attempts. Please wait 15 minutes.';
@@ -228,22 +261,19 @@ if ($pending_user_id) {
         body { font-family: 'Inter', sans-serif; }
     </style>
     <?php echo payhub_render_head_device_guard(); ?>
-    <script defer src="assets/js/upload-shield.js"></script>
-    <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js"></script>
+    <script defer src="assets/js/upload-shield.js?v=1.3.5"></script>
+    <script defer src="<?php echo BASE_URL; ?>assets/js/instant-nav.js?v=1.3.5"></script>
 </head>
 <body class="min-h-screen bg-slate-50 flex items-center justify-center p-4 font-sans">
     <div class="max-w-md w-full">
         <div class="text-center mb-10">
-            <a href="index.php" class="inline-flex items-center gap-2 mb-6">
+            <a href="index.php" class="inline-flex items-center justify-center gap-3 mb-8 w-full">
                 <?php $logo = getConfig('site_logo'); ?>
                 <?php if ($logo): ?>
-                    <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars($logo); ?>" alt="Logo" class="h-12 object-contain">
+                    <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars((string)$logo, ENT_QUOTES,'UTF-8'); ?>" alt="<?php echo htmlspecialchars((string)getConfig('site_name','PayHub'), ENT_QUOTES,'UTF-8'); ?>" class="h-24 sm:h-28 max-h-[112px] sm:max-h-[132px] w-auto max-w-[360px] sm:max-w-[420px] object-contain drop-shadow-sm">
                 <?php else: ?>
-                    <div class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center">
-                        <i data-lucide="credit-card" class="text-white w-6 h-6"></i>
-                    </div>
+                    <span class="inline-flex items-center gap-2"><span class="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center shrink-0"><i data-lucide="credit-card" class="text-white w-6 h-6"></i></span><span class="text-2xl font-bold tracking-tight text-slate-900"><?php echo htmlspecialchars((string)getConfig('site_name', 'Payhub'), ENT_QUOTES,'UTF-8'); ?></span></span>
                 <?php endif; ?>
-                <span class="text-2xl font-bold tracking-tight text-slate-900"><?php echo htmlspecialchars(getConfig('site_name', 'Payhub')); ?></span>
             </a>
             <?php if ($step === 'otp'): ?>
                 <h1 class="text-3xl font-bold text-slate-900">Check your email</h1>

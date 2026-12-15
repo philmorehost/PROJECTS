@@ -322,6 +322,9 @@ NotificationService::setImmediateTransport(static function (string $to, string $
     if (preg_match('/\\b([0-9]{6})\\b/', $body, $matches)) {
         error_log('[Preview-only email OTP for ' . $to . '] ' . $matches[1]);
     }
+    if (preg_match('/reset-password\\?token=[a-f0-9]{64}/i', $body, $matches)) {
+        error_log('[Preview-only Password Reset Link for ' . $to . '] ' . $matches[0]);
+    }
     return true;
 });
 

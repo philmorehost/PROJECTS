@@ -31,5 +31,12 @@ vr_check(strpos(file_get_contents($root.'web/WebsiteOrderRequest.php'),'INSERT I
 vr_check(strpos(file_get_contents(__DIR__.'/../DGV7.0-NON-SAAS/web/WebsiteOrderRequest.php'),'http_response_code(410)')!==false,'single-owner public signup closed');
 vr_check(strpos(file_get_contents($root.'bc-spadmin/VendorRegistrationSettings.php'),'bc_paid_fields(')!==false,'settings action verification UI');
 vr_check(file_get_contents($root.'func/bc-vendor-registration.php')===file_get_contents(__DIR__.'/../DGV7.0-NON-SAAS/func/bc-vendor-registration.php'),'shared helper parity');
+$mailer=file_get_contents($root.'func/bc-mailer.php');
+vr_check($mailer===file_get_contents(__DIR__.'/../DGV7.0-NON-SAAS/func/bc-mailer.php'),'mailer parity');
+vr_check(strpos($mailer,'if ($platform_only && (!$smtp_config')===false,'platform OTP delivery allows mail() fallback when SMTP is unset or uses non-email username');
+vr_check(strpos($mailer,"if (\$platform_only && !in_array(\$smtp_sec,['tls','ssl'],true))")===false,'platform OTP delivery accepts None/case-insensitive SMTP security');
+vr_check(strpos($mailer,'Platform verification SMTP delivery failed.')===false,'platform OTP delivery falls back to mail() with full error logging on SMTP failure');
+vr_check(strpos($mailer,'bc_resolve_safe_from_address($connection_server, $smtp_auth_user, $platform_only)')!==false,'platform OTP separates SMTP auth user from platform From address');
+vr_check(strpos($reg,'bc_adm_flash();')!==false,'public VendorReg renders flash alerts for verification feedback');
 foreach(['SAAS','NON-SAAS'] as $edition){$schema=file_get_contents(__DIR__.'/../DGV7.0-'.$edition.'/func/bc-tables.php');vr_check(strpos($schema,'CREATE TABLE IF NOT EXISTS sas_pending_vendors')<strpos($schema,'// Add columns to pending vendors as well'),'fresh pending table exists before additive migration');}
 echo "$n vendor registration boundary checks passed\n";

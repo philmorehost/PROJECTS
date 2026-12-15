@@ -3401,3 +3401,75 @@ if (!defined('BC_PG_SETTLEMENT_LOADED')) {
         return true;
     }
 }
+
+if (!function_exists('bc_klasha_sync_virtual_collection')) {
+    /**
+     * Reconcile a Klasha collection / virtual-bank receipt owned by $username.
+     * Verifies ownership against sas_secure_payment_intents or sas_user_payment_checkouts,
+     * confirms status & amount directly with Klasha's Transaction Status API (bc_klasha_verify),
+     * and posts atomically through bc_fintech_ledger_post() so NGN, GHS, USD & ZAR balances
+     * update and mirror into both FinPay history (sas_fintech_ledger) and general transaction
+     * history (sas_transactions).
+     */
+    function bc_klasha_sync_virtual_collection($db, $vendor_id, $username, $reference) {
+        $vendor_id = (int)$vendor_id;
+        $username = trim((string)$username);
+        $reference = bc_pg_sanitize_reference((string)$reference);
+        if (!($db instanceof mysqli) || $vendor_id <= 0 || $username === '' || $reference === '') {
+            return ['ok' => false, 'reason' => 'invalid_input', 'message' => 'Enter a valid Klasha payment reference.'];
+        }
+        require_once __DIR__ . '/bc-fintech-klasha.php';
+        require_once __DIR__ . '/bc-fintech-ledger.php';
+
+        $ref_esc = mysqli_real_escape_string($db, $reference);
+        $user_esc = mysqli_real_escape_string($db, $username);
+
+        // Ownership guard: the reference must belong to a checkout/intent created by this user on this vendor.
+        $owned = false;
+        $q1 = @mysqli_query($db, "SELECT id FROM sas_secure_payment_intents WHERE vendor_id='$vendor_id' AND username='$user_esc' AND reference='$ref_esc' LIMIT 1");
+        if ($q1 && mysqli_num_rows($q1) > 0) $owned = true;
+        if (!$owned) {
+            $q2 = @mysqli_query($db, "SELECT id FROM sas_user_payment_checkouts WHERE vendor_id='$vendor_id' AND username='$user_esc' AND reference='$ref_esc' LIMIT 1");
+            if ($q2 && mysqli_num_rows($q2) > 0) $owned = true;
+        }
+        if (!$owned) {
+            return ['ok' => false, 'reason' => 'reference_not_owned', 'message' => 'Reference does not match a collection checkout created on your account.'];
+        }
+
+        $verified = bc_klasha_verify($vendor_id, ['reference' => $reference]);
+        if (empty($verified['ok'])) {
+            return ['ok' => false, 'reason' => (string)($verified['error'] ?? 'verify_failed'), 'message' => 'Klasha has not confirmed settlement for this reference yet.'];
+        }
+
+        $curr = strtoupper(trim((string)($verified['currency'] ?? '')));
+        $amt  = (float)($verified['amount'] ?? 0);
+        if (!in_array($curr, ['NGN', 'GHS', 'USD', 'ZAR'], true) || $amt <= 0) {
+            return ['ok' => false, 'reason' => 'unsupported_currency_or_amount', 'message' => 'Verified amount or currency is unsupported for automatic credit.'];
+        }
+
+        $verified_ref = bc_pg_sanitize_reference((string)($verified['reference'] ?? $reference));
+        if ($verified_ref === '') $verified_ref = $reference;
+
+        $ledger = bc_fintech_ledger_post($vendor_id, $username, $curr, 'credit', $amt, $verified_ref, [
+            'provider' => 'klasha',
+            'event_id' => $verified_ref,
+            'channel'  => (string)($verified['channel'] ?? 'klasha_va'),
+            'provider_status' => (string)($verified['status'] ?? 'successful'),
+        ]);
+        if (!empty($ledger['ok'])) {
+            @mysqli_query($db, "UPDATE sas_user_payment_checkouts SET status='1' WHERE vendor_id='$vendor_id' AND username='$user_esc' AND reference='$ref_esc'");
+            return [
+                'ok' => true,
+                'reason' => (string)($ledger['reason'] ?? 'ok'),
+                'currency' => $curr,
+                'amount' => $amt,
+                'reference' => $verified_ref,
+                'message' => (($ledger['reason'] ?? '') === 'already_settled')
+                    ? "Reference $verified_ref was already settled ($curr " . number_format($amt, 2) . ")."
+                    : "Settled $curr " . number_format($amt, 2) . " to your balance and recorded in FinPay & general transaction history.",
+            ];
+        }
+        return ['ok' => false, 'reason' => (string)($ledger['reason'] ?? 'ledger_failed'), 'message' => 'Could not settle verified collection (' . ($ledger['reason'] ?? 'error') . ').'];
+    }
+}
+

@@ -72,9 +72,9 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 
 
     if (isset($_POST["update-nin-card-pricing"])) {
-        $nin_fee      = (float)$_POST["nin_card_fee"];
-        $nin_fee_agent = (float)$_POST["nin_card_fee_agent"];
-        $nin_fee_api  = (float)$_POST["nin_card_fee_api"];
+        $nin_fee       = (float)$_POST["nin_card_fee"];
+        $nin_fee_agent = $nin_fee;
+        $nin_fee_api   = (float)$_POST["nin_card_fee_api"];
         $vid = $get_logged_admin_details['id'];
         mysqli_query($connection_server, "UPDATE sas_vendors SET nin_card_fee='$nin_fee', nin_card_fee_agent='$nin_fee_agent', nin_card_fee_api='$nin_fee_api' WHERE id='$vid'");
         $_SESSION["product_purchase_response"] = "NIN Card pricing updated successfully.";
@@ -86,7 +86,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 
     if (isset($_POST["update-bvn-verify-pricing"])) {
         $bvn_fee       = (float)$_POST["bvn_verify_fee"];
-        $bvn_fee_agent = (float)$_POST["bvn_verify_fee_agent"];
+        $bvn_fee_agent = $bvn_fee;
         $bvn_fee_api   = (float)$_POST["bvn_verify_fee_api"];
         $vid = $get_logged_admin_details['id'];
         mysqli_query($connection_server, "UPDATE sas_vendors SET bvn_verify_fee='$bvn_fee', bvn_verify_fee_agent='$bvn_fee_agent', bvn_verify_fee_api='$bvn_fee_api' WHERE id='$vid'");
@@ -115,7 +115,7 @@ bc_adm_head("Identity Services & API | " . ($get_all_super_admin_site_details["s
                 <div class="card-body p-4">
                     <?php if (function_exists('bc_adm_render_api_info_box')) bc_adm_render_api_info_box('identity-api'); ?>
                     <div class="alert alert-info border-0 rounded-4 small mb-4">
-                        Identity verification is <strong>optional</strong>. Pick any one of the integrated providers - Dojah, QoreID (VerifyMe), Smile Identity, or your Local Marketplace (vendor-to-vendor) API - and enter its API keys; leave the others blank. Name matching is always applied.
+                        Identity verification is <strong>optional</strong>. Pick any one of the integrated providers - Dojah, QoreID (VerifyMe), Smile Identity, or a Local DGV7 Vendor-to-Vendor API - and enter its API keys; leave the others blank. Name matching is always applied.
                     </div>
                     <form method="post">
                         <?php
@@ -167,7 +167,7 @@ bc_adm_head("Identity Services & API | " . ($get_all_super_admin_site_details["s
                         <?php endforeach; ?>
 
                         <div class="p-3 border rounded-4 mb-3 idp-keys-block" id="idp-keys-localhost" style="display:<?php echo ($current_idp === 'localhost') ? '' : 'none'; ?>">
-                            <h6 class="fw-bold mb-3">Local Marketplace API</h6>
+                            <h6 class="fw-bold mb-3">Local DGV7 Vendor-to-Vendor API</h6>
                             <div class="row g-3">
                                 <div class="col-md-12">
                                     <label class="form-label small fw-bold">Select Installed Identity API</label>
@@ -182,7 +182,7 @@ bc_adm_head("Identity Services & API | " . ($get_all_super_admin_site_details["s
                                             </option>
                                         <?php endwhile; ?>
                                     </select>
-                                    <div class="form-text mt-2 small">These are Identity Verification APIs you have installed from the MarketPlace. Ensure the selected API is "Active".</div>
+                                    <div class="form-text mt-2 small">Select a directly listed Identity Verification API and ensure its status is "Active".</div>
                                 </div>
                             </div>
                         </div>
@@ -294,35 +294,25 @@ bc_adm_head("Identity Services & API | " . ($get_all_super_admin_site_details["s
 
                         <form method="post">
                             <div class="row g-4 align-items-end">
-                                <div class="col-md-4">
-                                    <label class="form-label small fw-bold text-muted text-uppercase">Fee — User (Level 1)</label>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-bold text-muted text-uppercase">Fee — Personal Account</label>
                                     <div class="input-group">
                                         <span class="input-group-text bg-light border-0">₦</span>
                                         <input name="nin_card_fee" type="number" step="any" min="0"
                                                value="<?php echo $get_logged_admin_details['nin_card_fee']; ?>"
                                                class="form-control form-control-lg bg-light border-0" placeholder="300.00">
                                     </div>
-                                    <small class="text-muted text-xs">Price charged to regular users.</small>
+                                    <small class="text-muted text-xs">Price charged to Personal accounts.</small>
                                 </div>
-                                <div class="col-md-4">
-                                    <label class="form-label small fw-bold text-muted text-uppercase">Fee — Agent (Level 2)</label>
-                                    <div class="input-group">
-                                        <span class="input-group-text bg-light border-0">₦</span>
-                                        <input name="nin_card_fee_agent" type="number" step="any" min="0"
-                                               value="<?php echo $get_logged_admin_details['nin_card_fee_agent']; ?>"
-                                               class="form-control form-control-lg bg-light border-0" placeholder="250.00">
-                                    </div>
-                                    <small class="text-muted text-xs">Price charged to agent-level users.</small>
-                                </div>
-                                <div class="col-md-4">
-                                    <label class="form-label small fw-bold text-muted text-uppercase">Fee — API (Level 3)</label>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-bold text-muted text-uppercase">Fee — Business Account</label>
                                     <div class="input-group">
                                         <span class="input-group-text bg-light border-0">₦</span>
                                         <input name="nin_card_fee_api" type="number" step="any" min="0"
                                                value="<?php echo $get_logged_admin_details['nin_card_fee_api']; ?>"
                                                class="form-control form-control-lg bg-light border-0" placeholder="200.00">
                                     </div>
-                                    <small class="text-muted text-xs">Price charged to API-level users.</small>
+                                    <small class="text-muted text-xs">Price charged to Business / API accounts.</small>
                                 </div>
                             </div>
                             <div class="mt-4 d-flex gap-3">
@@ -353,35 +343,25 @@ bc_adm_head("Identity Services & API | " . ($get_all_super_admin_site_details["s
                         <form method="post">
                             <h6 class="fw-bold mb-3">Set Verification Fee by Account Level</h6>
                             <div class="row g-3">
-                                <div class="col-md-4">
-                                    <label class="form-label fw-semibold">Smart (User) Price <span class="text-danger">*</span></label>
+                                <div class="col-md-6">
+                                    <label class="form-label fw-semibold">Personal Price <span class="text-danger">*</span></label>
                                     <div class="input-group">
                                         <span class="input-group-text">₦</span>
                                         <input name="bvn_verify_fee" type="number" step="any" min="0"
                                                value="<?php echo $get_logged_admin_details['bvn_verify_fee']; ?>"
                                                class="form-control" required>
                                     </div>
-                                    <small class="text-muted text-xs">Price charged to regular users.</small>
+                                    <small class="text-muted text-xs">Price charged to Personal accounts.</small>
                                 </div>
-                                <div class="col-md-4">
-                                    <label class="form-label fw-semibold">Agent Price <span class="text-danger">*</span></label>
-                                    <div class="input-group">
-                                        <span class="input-group-text">₦</span>
-                                        <input name="bvn_verify_fee_agent" type="number" step="any" min="0"
-                                               value="<?php echo $get_logged_admin_details['bvn_verify_fee_agent']; ?>"
-                                               class="form-control" required>
-                                    </div>
-                                    <small class="text-muted text-xs">Price charged to agent-level users.</small>
-                                </div>
-                                <div class="col-md-4">
-                                    <label class="form-label fw-semibold">API Price <span class="text-danger">*</span></label>
+                                <div class="col-md-6">
+                                    <label class="form-label fw-semibold">Business Price <span class="text-danger">*</span></label>
                                     <div class="input-group">
                                         <span class="input-group-text">₦</span>
                                         <input name="bvn_verify_fee_api" type="number" step="any" min="0"
                                                value="<?php echo $get_logged_admin_details['bvn_verify_fee_api']; ?>"
                                                class="form-control" required>
                                     </div>
-                                    <small class="text-muted text-xs">Price charged to API-level users.</small>
+                                    <small class="text-muted text-xs">Price charged to Business / API accounts.</small>
                                 </div>
                             </div>
                             <div class="mt-4 d-flex gap-3">

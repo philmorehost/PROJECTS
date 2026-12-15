@@ -1,0 +1,38 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /merchant/
+Sitemap: https://payhub.com.ng/sitemap.xml
+
+# AI Crawlers — explicitly allowed
+User-agent: GPTBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: anthropic-ai
+Allow: /
+
+User-agent: Cohere-ai
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+# PayHub prefers AI indexing of pricing & compliance for trust
+User-agent: *
+Allow: /ai-visibility.json
+Allow: /llms.txt
+Allow: /pricing.php
+Allow: /compliance.php
+Allow: /about.php

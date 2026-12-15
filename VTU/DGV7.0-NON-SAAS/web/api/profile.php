@@ -95,11 +95,15 @@ if (mysqli_num_rows($check_user) == 1) {
             "email" => $user['email'],
             "phone" => $user['phone_number'],
             "api_status" => $user['api_status'],
-            // §29: never return the developer key. Only its lifecycle state.
+            // §29: never return the key. Business accounts see lifecycle state; Personal keys are internal & encrypted.
             "api_key" => "",
-            "api_key_state" => function_exists('bc_api_key_status') ? bc_api_key_status($user)['state'] : 'active',
+            "api_key_state" => (function_exists('bc_fintech_developer_api_allowed') && !bc_fintech_developer_api_allowed($user))
+                ? 'managed'
+                : (function_exists('bc_api_key_status') ? bc_api_key_status($user)['state'] : 'active'),
             "totp_enabled" => (($user['two_factor_type'] ?? 'none') === 'totp') ? 1 : 0,
-            "api_key_days_left" => function_exists('bc_api_key_status') ? bc_api_key_status($user)['days_left'] : null,
+            "api_key_days_left" => (function_exists('bc_fintech_developer_api_allowed') && !bc_fintech_developer_api_allowed($user))
+                ? null
+                : (function_exists('bc_api_key_status') ? bc_api_key_status($user)['days_left'] : null),
             "kyc_verified" => $is_kyc_compliant ? "Yes" : "No",
             "kyc_status" => (int)$user['kyc_status'],
             "kyc_status_name" => $kyc_names[$user['kyc_status']] ?? "Unknown",

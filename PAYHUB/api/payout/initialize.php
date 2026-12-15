@@ -90,9 +90,9 @@ try {
         ) {
             $db->rollBack();
             log_security_event(
-                'payout_bank_override_blocked',
-                "Blocked API attempt to override settlement bank to {$reqBankCode}/{$reqAccNum} for merchant #{$lockedUser['id']}",
-                'critical',
+                'custom_payout_bank_disabled',
+                "Rejected API payout to custom bank {$reqBankCode}/{$reqAccNum} for merchant #{$lockedUser['id']} because allow_custom_api_payout_bank=0",
+                'warning',
                 (int)$lockedUser['id']
             );
             http_response_code(403);

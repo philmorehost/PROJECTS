@@ -34,11 +34,11 @@ for name, pkg_path, pkg in android_apps:
     norm_kt.append(kt.replace(pkg, "PKG"))
     xmls.append(xml)
 
-    for tok in ['"a2p_desk"', '"a2p_buy"', '"p2a_sell"', '"a2p_swap"', 'R.id.nav_withdraw', '"international"', 'R.id.nav_kyc', 'R.id.nav_set_pin']:
+    for tok in ['"a2p_desk"', '"a2p_buy"', '"p2a_sell"', '"a2p_swap"', 'R.id.nav_withdraw', '"international"', 'R.id.nav_kyc', 'R.id.nav_set_pin', '"bp_deposit"', '"bp_verify"', 'openBlockPayneCheckoutDialog']:
         check(tok in kt, f"{name} CryptoFragment.kt wires {tok}")
     for retired in ['"create_invoice"', '"get_rate"', '"action" to "withdraw"', '"action" to "swap"', 'buy_markup_pct', 'sell_markdown_pct']:
         check(retired not in kt, f"{name} CryptoFragment.kt removes retired/hidden field {retired}")
-    for vid in ['btn_tab_buy', 'btn_tab_sell', 'btn_tab_swap', 'panel_buy', 'panel_sell', 'panel_swap', 'btn_withdraw_local', 'btn_withdraw_intl', 'card_admin_deposit', 'card_kyc_notice']:
+    for vid in ['btn_tab_buy', 'btn_tab_sell', 'btn_tab_swap', 'panel_buy', 'panel_sell', 'panel_swap', 'btn_withdraw_local', 'btn_withdraw_intl', 'card_admin_deposit', 'card_kyc_notice', 'btn_bp_deposit']:
         check(vid in xml, f"{name} fragment_crypto.xml includes {vid}")
     check("Buy, sell &amp; swap crypto" in svc_xml, f"{name} fragment_services.xml updated")
     check("Buy, sell &amp; swap crypto" in wal_xml, f"{name} fragment_wallet.xml updated")
@@ -55,5 +55,6 @@ for name, sub in ios_apps:
     dash = (root / name / sub / "Views/DashboardView.swift").read_text()
     check('shortcut("Crypto", "bitcoinsign.circle", "crypto")' in dash, f"{name} routes crypto via MobilePortalView")
     check('.sheet(item: $portal, onDismiss: { reload() })' in dash, f"{name} reloads dashboard on portal dismiss")
+    check('url.path.hasPrefix("/pay/")' in dash, f"{name} allows BlockPayne inline checkout inside MobilePortalBrowser")
 
 print(f"{checks} mobile CryptoHub A2P/P2A source/XML checks passed")

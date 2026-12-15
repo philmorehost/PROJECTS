@@ -56,6 +56,18 @@ final class BruteForceProtection
                 }
             }
 
+            // 1b. Check CIDR subnet pool blocks (e.g. 10.0.0.0/24)
+            $cRows = $pdo->query("SELECT ip_address, expires_at FROM ip_firewall WHERE rule_type = 'block' AND ip_address LIKE '%/%'")->fetchAll();
+            foreach ($cRows as $cRow) {
+                $cExp = $cRow['expires_at'] ?? null;
+                if ($cExp !== null && strtotime((string) $cExp) <= time()) {
+                    continue;
+                }
+                if (self::ipInCidr($ip, (string) $cRow['ip_address'])) {
+                    self::denyAccess('Your IP address pool (' . $cRow['ip_address'] . ') is blocked by the security firewall.');
+                }
+            }
+
             // 2. Check Country Firewall rule
             if ($country !== '') {
                 $cStmt = $pdo->prepare('SELECT action, country_name FROM country_firewall WHERE country_code = ? LIMIT 1');
@@ -397,6 +409,58 @@ final class BruteForceProtection
         $stmt = $pdo->prepare("SELECT COUNT(*) FROM ip_firewall WHERE rule_type = 'whitelist' AND ip_address LIKE ?");
         $stmt->execute([$prefix]);
         return ((int) $stmt->fetchColumn()) > 0;
+    }
+
+    public static function ipInCidr(string $ip, string $cidr): bool
+    {
+        if (strpos($cidr, '/') === false) {
+            return $ip === $cidr;
+        }
+        [$subnet, $maskRaw] = explode('/', $cidr, 2);
+        $subBin = @inet_pton($subnet);
+        $ipBin = @inet_pton($ip);
+        if ($subBin === false || $ipBin === false || strlen($subBin) !== strlen($ipBin)) {
+            return false;
+        }
+        $bits = (int) $maskRaw;
+        $fullBytes = intdiv($bits, 8);
+        $remBits = $bits % 8;
+        if ($fullBytes > 0 && substr($ipBin, 0, $fullBytes) !== substr($subBin, 0, $fullBytes)) {
+            return false;
+        }
+        if ($remBits > 0) {
+            $maskByte = (0xFF << (8 - $remBits)) & 0xFF;
+            if ((ord($ipBin[$fullBytes]) & $maskByte) !== (ord($subBin[$fullBytes]) & $maskByte)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public static function computeSubnetPool(string $ip, ?int $prefixLen = null): string
+    {
+        $bin = @inet_pton($ip);
+        if ($bin === false) {
+            return '';
+        }
+        $isV6 = (strlen($bin) === 16);
+        $bits = $prefixLen ?? ($isV6 ? 64 : 24);
+        $maxBits = $isV6 ? 128 : 32;
+        $bits = max(8, min($maxBits, $bits));
+
+        $fullBytes = intdiv($bits, 8);
+        $remBits = $bits % 8;
+        $masked = substr($bin, 0, $fullBytes);
+        if ($fullBytes < strlen($bin)) {
+            if ($remBits > 0) {
+                $maskByte = (0xFF << (8 - $remBits)) & 0xFF;
+                $masked .= chr(ord($bin[$fullBytes]) & $maskByte);
+                $fullBytes++;
+            }
+            $masked .= str_repeat("\0", strlen($bin) - $fullBytes);
+        }
+        $netAddr = @inet_ntop($masked);
+        return $netAddr !== false ? ($netAddr . '/' . $bits) : '';
     }
 
     private static function denyAccess(string $message): never

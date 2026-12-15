@@ -15,7 +15,7 @@ $role = $_SESSION['role'] ?? 'merchant';
      x-transition:leave-start="opacity-100"
      x-transition:leave-end="opacity-0"
      @click="$store.nav.mobileMenuOpen = false"
-     class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 md:hidden" x-cloak></div>
+     class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-30 md:hidden" x-cloak></div>
 
 <aside
     x-data
@@ -23,19 +23,19 @@ $role = $_SESSION['role'] ?? 'merchant';
         ($store.nav && $store.nav.mobileMenuOpen) ? '!translate-x-0' : '-translate-x-full md:translate-x-0',
         ($store.nav && $store.nav.desktopCollapsed) ? 'md:hidden' : ''
     ]"
-    class="fixed md:static inset-y-0 left-0 w-64 bg-white border-r border-slate-200 flex flex-col z-[60] transition-transform duration-300 shrink-0 -translate-x-full md:translate-x-0"
+    class="fixed md:static inset-y-0 left-0 w-64 bg-white border-r border-slate-200 flex flex-col z-40 md:z-auto transition-transform duration-300 shrink-0 -translate-x-full md:translate-x-0"
 >
-    <div class="p-6 border-b border-slate-100 flex items-center justify-between">
+    <div class="p-5 border-b border-slate-100 flex items-center justify-between">
         <a href="<?php echo BASE_URL; ?>index.php" class="flex items-center gap-2">
             <?php $logo = getConfig('site_logo'); ?>
             <?php if ($logo): ?>
-                <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars((string)$logo, ENT_QUOTES, 'UTF-8'); ?>" alt="Logo" class="h-10 object-contain">
+                <img src="<?php echo BASE_URL; ?>uploads/<?php echo htmlspecialchars((string)$logo, ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars((string)getConfig('site_name','PayHub'), ENT_QUOTES,'UTF-8'); ?>" class="h-16 sm:h-20 max-h-[72px] sm:max-h-[84px] w-auto max-w-[240px] sm:max-w-[300px] object-contain">
             <?php else: ?>
-                <div class="w-10 h-10 bg-indigo-600 rounded-lg flex items-center justify-center">
+                <div class="w-10 h-10 bg-indigo-600 rounded-lg flex items-center justify-center shrink-0">
                     <i data-lucide="credit-card" class="text-white w-6 h-6"></i>
                 </div>
+                <span class="text-xl font-bold tracking-tight text-slate-900"><?php echo htmlspecialchars((string)getConfig('site_name', 'Payhub'), ENT_QUOTES, 'UTF-8'); ?></span>
             <?php endif; ?>
-            <span class="text-xl font-bold tracking-tight text-slate-900"><?php echo htmlspecialchars((string)getConfig('site_name', 'Payhub'), ENT_QUOTES, 'UTF-8'); ?></span>
         </a>
         <button type="button" @click="$store.nav.close()" aria-label="Close sidebar" class="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-full transition-all">
             <i data-lucide="x" class="w-5 h-5"></i>
@@ -49,11 +49,8 @@ $role = $_SESSION['role'] ?? 'merchant';
                 <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
                 Overview
             </a>
-            <?php /* Was not linked from anywhere, so the full transaction history - the place to
-                     check whether merchants are running tests - was only reachable by typing the
-                     URL. Scoped to the reporting lens, so in test mode it lists test data only. */ ?>
-            <a href="<?php echo BASE_URL; ?>admin/transactions.php" class="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'transactions.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
-                <i data-lucide="receipt" class="w-5 h-5"></i>
+            <a href="<?php echo BASE_URL; ?>admin/transaction-history.php" class="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo in_array($current_page, ['transaction-history.php','transactions.php']) ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
+                <i data-lucide="history" class="w-5 h-5"></i>
                 Transactions
                 <?php if (admin_reporting_is_test()): ?>
                     <span class="ml-auto text-[8px] font-bold bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-md">TEST</span>
@@ -161,9 +158,9 @@ $role = $_SESSION['role'] ?? 'merchant';
             </a>
 
             <div class="pt-4 pb-2 px-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Collections</div>
-            <a href="<?php echo BASE_URL; ?>merchant/transactions.php" class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'transactions.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
+            <a href="<?php echo BASE_URL; ?>merchant/transaction-history.php" class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo in_array($current_page, ['transaction-history.php','transactions.php']) ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
                 <div class="flex items-center gap-3">
-                    <i data-lucide="arrow-up-right" class="w-5 h-5"></i>
+                    <i data-lucide="history" class="w-5 h-5"></i>
                     Transactions
                 </div>
                 <?php if (!$is_verified): ?><i data-lucide="lock" class="w-4 h-4 text-slate-400"></i><?php endif; ?>
@@ -198,6 +195,18 @@ $role = $_SESSION['role'] ?? 'merchant';
                 </div>
                 <?php if (!$is_verified): ?><i data-lucide="lock" class="w-4 h-4 text-slate-400"></i><?php endif; ?>
             </a>
+            <a href="<?php echo BASE_URL; ?>merchant/settlement.php" class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'settlement.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
+                <div class="flex items-center gap-3">
+                    <i data-lucide="zap" class="w-5 h-5"></i>
+                    Settlement <span class="text-[8px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full">NEW</span>
+                </div>
+            </a>
+            <a href="<?php echo BASE_URL; ?>merchant/analytics.php" class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'analytics.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
+                <div class="flex items-center gap-3">
+                    <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+                    Analytics
+                </div>
+            </a>
             <a href="<?php echo BASE_URL; ?>merchant/disputes.php" class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'disputes.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
                 <div class="flex items-center gap-3">
                     <i data-lucide="shield-check" class="w-5 h-5"></i>
@@ -213,6 +222,17 @@ $role = $_SESSION['role'] ?? 'merchant';
                     Customers
                 </div>
                 <?php if (!$is_verified): ?><i data-lucide="lock" class="w-4 h-4 text-slate-400"></i><?php endif; ?>
+            </a>
+            <a href="<?php echo BASE_URL; ?>merchant/fx.php" class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'fx.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
+                <div class="flex items-center gap-3">
+                    <i data-lucide="globe" class="w-5 h-5"></i>
+                    FX & USD
+                </div>
+            </a>
+            <!-- QR POS — A7 -->
+            <a href="<?= $mBase ?>/qr-pos.php" class="flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl <?= str_contains($currentPage, 'qr-pos') ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100' ?>">
+                <i data-lucide="qr-code" class="w-4 h-4 shrink-0"></i>
+                <span x-show="!$store.nav.desktopCollapsed">QR POS</span>
             </a>
             <a href="<?php echo BASE_URL; ?>merchant/tickets.php" class="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold transition-all <?php echo $current_page === 'tickets.php' ? 'bg-indigo-50 text-indigo-600' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'; ?>">
                 <i data-lucide="ticket" class="w-5 h-5"></i>

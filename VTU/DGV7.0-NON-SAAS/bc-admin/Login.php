@@ -101,6 +101,12 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 				if(mysqli_num_rows($check_admin_password_details) == 1){
 					while($admin_detail = mysqli_fetch_assoc($check_admin_password_details)){
 						if($admin_detail["status"] == 1){
+                            if (function_exists('bc_mod_is_domain_blocked') && ($vDomBlk = (bc_mod_is_domain_blocked($connection_server, (string)($admin_detail['email'] ?? ''), 0, 'vendor') ?: bc_mod_is_domain_blocked($connection_server, (string)($admin_detail['website_url'] ?? ''), 0, 'vendor')))) {
+                                recordLoginAttempt($email, $ip, 0, $vendor_id);
+                                $json_response_array = array("desc" => "Access Denied: Domain " . ($vDomBlk['domain'] ?? '') . " is blocked.");
+                                $json_response_encode = json_encode($json_response_array,true);
+                                continue;
+                            }
                             recordLoginAttempt($email, $ip, 1, $vendor_id);
 
 

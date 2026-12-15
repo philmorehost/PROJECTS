@@ -48,49 +48,104 @@ mysqli_query($connection_server, "UPDATE sas_vendor_banks SET gateway_name='pays
 mysqli_query($connection_server, "UPDATE sas_user_banks SET status=1 WHERE status IS NULL");
 mysqli_query($connection_server, "UPDATE sas_vendor_banks SET status=1 WHERE status IS NULL");
 
-
-$services = [
-    'data' => 'Buy Data Bundle',
-    'sme-data' => 'Data Type — SME DATA',
-    'cg-data' => 'Data Type — CORPORATE DATA',
-    'shared-data' => 'Data Type — SHARED DATA',
-    'dd-data' => 'Data Type — DIRECT DATA',
-    'airtime' => 'Buy Airtime VTU',
-    'cable' => 'Buy CableTv Sub',
-    'electric' => 'Buy Electric Token',
-    'betting' => 'Fund Betting',
-    'exam' => 'Buy Exam PIN',
-    'bulk_sms' => 'Bulk SMS',
-    'data_card' => 'Print Hub (Master Switch)',
-    'print_data' => 'Print Hub — Data Cards',
-    'print_airtime' => 'Print Hub — Airtime Cards',
-    'print_cable' => 'Print Hub — Cable Cards',
-    'print_electric' => 'Print Hub — Electric Cards',
-    'print_exam' => 'Print Hub — Exam Pin Cards',
-    'print_betting' => 'Print Hub — Betting Cards',
-    'recharge_card' => 'Recharge Card Printing',
-    'bank_transfer' => 'Bank Transfer Service',
-    'payout' => 'Payout (API & Web)',
-    'withdraw' => 'Wallet to Bank (W2B)',
-    'share_fund' => 'Share Funds (User-to-User Transfer)',
-    'password_reset' => 'Password Reset',
-    'registration' => 'User Registration - Platform-wide (Website & Mobile App)',
-    'virtual_card' => 'Virtual Card System',
-    'gift_card' => 'Gift Cards',
-    'crypto_hub' => 'Crypto Service',
-    'intl_transfer' => 'Send Money Abroad (International Transfer)',
-    'tuition' => 'Pay Tuition Worldwide',
-    'esim' => 'Travel eSIM',
-    'pos_request' => 'POS Device Requests',
-    'currency_conversion' => 'Currency Conversion (Live FX Rates)',
-    'nin_card' => 'Digital NIN Slip',
-    'bvn_verify' => 'BVN Verification',
-    'virtual_bank_display' => 'Virtual Bank Button (Off by Default)',
-    'ai_suite' => 'AI Business Suite',
-    'vtu_coins' => 'VTU Coins & Loyalty Program',
-    'referral' => 'Refer & Earn (Referral Program)',
-    'festive_celebrations' => 'Global Festive Celebrations (Auto Landing Themes)'
+$service_categories = [
+    'bills' => [
+        'title' => 'Telecoms & Utility Bills',
+        'icon' => 'bi-lightning-charge',
+        'items' => [
+            'data' => 'Buy Data Bundle',
+            'sme-data' => 'Data Type — SME DATA',
+            'cg-data' => 'Data Type — CORPORATE DATA',
+            'shared-data' => 'Data Type — SHARED DATA',
+            'dd-data' => 'Data Type — DIRECT DATA',
+            'bulk_data' => 'Bulk Data Bundle Purchase',
+            'airtime' => 'Buy Airtime VTU',
+            'bulk_airtime' => 'Bulk Airtime VTU Purchase',
+            'intl_airtime' => 'Global Airtime (International Top-Up)',
+            'cable' => 'Buy CableTv Sub',
+            'electric' => 'Buy Electric Token',
+            'betting' => 'Fund Betting',
+            'exam' => 'Buy Exam PIN',
+            'bulk_sms' => 'Bulk SMS',
+        ],
+    ],
+    'printhub' => [
+        'title' => 'Print Hub & PIN Cards',
+        'icon' => 'bi-printer',
+        'items' => [
+            'data_card' => 'Print Hub (Master Switch)',
+            'print_data' => 'Print Hub — Data Cards',
+            'print_airtime' => 'Print Hub — Airtime Cards',
+            'print_cable' => 'Print Hub — Cable Cards',
+            'print_electric' => 'Print Hub — Electric Cards',
+            'print_exam' => 'Print Hub — Exam Pin Cards',
+            'print_betting' => 'Print Hub — Betting Cards',
+            'recharge_card' => 'Recharge Card Printing',
+        ],
+    ],
+    'fintech' => [
+        'title' => 'Wallet, Transfers & Global Fintech',
+        'icon' => 'bi-globe2',
+        'items' => [
+            'wallet_funding_card' => 'Fund Wallet with ATM Card',
+            'virtual_bank_display' => 'Virtual Bank Button (Off by Default)',
+            'receive_payment' => 'Receive Payment / Payment Links',
+            'bank_transfer' => 'Bank Transfer Service',
+            'payout' => 'Payout (API & Web)',
+            'withdraw' => 'Wallet to Bank (W2B)',
+            'share_fund' => 'Share Funds (User-to-User Transfer)',
+            'virtual_card' => 'Virtual Card System',
+            'gift_card' => 'Gift Cards',
+            'crypto_hub' => 'Crypto Service',
+            'crypto_invoices' => 'Crypto Invoices & Checkout',
+            'finpay' => 'FinPay Multi-Currency Wallet',
+            'intl_transfer' => 'Send Money Abroad (International Transfer)',
+            'tuition' => 'Pay Tuition Worldwide',
+            'esim' => 'Travel eSIM',
+            'pos_request' => 'POS Device Requests',
+            'currency_conversion' => 'Currency Conversion (Live FX Rates)',
+            'live_rates' => 'Live Exchange & Crypto Rates Page',
+        ],
+    ],
+    'identity' => [
+        'title' => 'Identity, Security & Accounts',
+        'icon' => 'bi-shield-check',
+        'items' => [
+            'nin_card' => 'Digital NIN Slip',
+            'bvn_verify' => 'BVN Verification',
+            'kyc_verification' => 'KYC Identity Verification',
+            'business_upgrade' => 'Business Account Upgrade Requests',
+            'registration' => 'User Registration - Platform-wide (Website & Mobile App)',
+            'password_reset' => 'Password Reset',
+            'biometric_auth' => 'Biometric / Passkey Login',
+            'developer_api' => 'Developer API & Documentation',
+        ],
+    ],
+    'tools' => [
+        'title' => 'AI, Loyalty, Tools & Growth',
+        'icon' => 'bi-stars',
+        'items' => [
+            'ai_suite' => 'AI Business Suite',
+            'ai_budgeting' => 'AI Budgeting & Spend Insights',
+            'vtu_coins' => 'VTU Coins & Loyalty Program',
+            'referral' => 'Refer & Earn (Referral Program)',
+            'batch_transactions' => 'Batch Transaction History',
+            'transaction_calculator' => 'Transaction Fee Calculator',
+            'number_checker' => 'Number Credit / Carrier Checker',
+            'number_filter' => 'Phone Number List Filter',
+            'support_chat' => 'Live Support Chat & Widget',
+            'website_order_request' => 'Website Order Request Form',
+            'festive_celebrations' => 'Global Festive Celebrations (Auto Landing Themes)',
+        ],
+    ],
 ];
+
+$services = [];
+foreach ($service_categories as $cat) {
+    foreach ($cat['items'] as $k => $v) {
+        $services[$k] = $v;
+    }
+}
 
 $gateways = [
     'paystack' => 'Paystack',
@@ -99,6 +154,7 @@ $gateways = [
     'payvessel' => 'PayVessel',
     'beewave' => 'BeeWave',
     'payhub' => 'PayHub',
+    'blockpayne' => 'BlockPayne (Crypto)',
     // 'plisio' => 'Plisio (Crypto)', // DGV7: retired, provider defunct
     'manual_funding' => 'Manual Bank Funding'
 ];
@@ -151,6 +207,17 @@ $matrix_return_url = 'ServiceControl.php';
 include(__DIR__ . "/../func/bc-service-matrix.php");
 include(__DIR__ . "/../func/bc-account-backfill.php");
 
+$total_services = count($services);
+$active_services_count = 0;
+foreach ($services as $k => $_lbl) {
+    $st = isset($global_settings[$k]) ? (int)$global_settings[$k] : 1;
+    if ($st) $active_services_count++;
+}
+$active_gateways_count = 0;
+foreach ($gateways as $gk => $_gl) {
+    $gst = isset($global_settings[$gk]) ? (int)$global_settings[$gk] : 1;
+    if ($gst) $active_gateways_count++;
+}
 ?>
 <?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
 bc_adm_head("Global Service Control | Super Admin", array("area" => "spadmin"));
@@ -170,12 +237,49 @@ bc_adm_head("Global Service Control | Super Admin", array("area" => "spadmin"));
 .pk-app__wrap .form-check-input{width:2.6rem;height:1.4rem;border-radius:999px}
 .pk-app__wrap .form-switch .form-check-input:checked{background-color:var(--brand);border-color:var(--brand)}
 </style>
+<style>
+    .sc-stat-card {
+        border: 1px solid rgba(15, 23, 42, 0.08);
+        border-radius: 18px;
+        padding: 1rem 1.25rem;
+        background: #fff;
+        box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
+    }
+    .sc-cat-pill.active {
+        background: var(--bs-primary);
+        color: #fff !important;
+        border-color: var(--bs-primary);
+    }
+    .sc-service-item {
+        transition: background-color 0.15s ease;
+    }
+    .sc-service-item:hover {
+        background-color: rgba(13, 110, 253, 0.03);
+    }
+    .sc-code-pill {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.72rem;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: #f1f5f9;
+        color: #475569;
+    }
+</style>
 <?php bc_adm_sidebar(array("area" => "spadmin")); ?>
 <?php bc_adm_topbar(array("area" => "spadmin", "title" => "GLOBAL SERVICE CONTROL", "crumb" => "Home / Global Service Control")); ?>
 
     <section class="section dashboard">
-        <p><a class="btn btn-outline-primary" href="VendorRegistrationSettings.php">Vendor registration ON/OFF &amp; security</a></p>
-<div class="row mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <a class="btn btn-outline-primary" href="VendorRegistrationSettings.php">Vendor registration ON/OFF &amp; security</a>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="#sp-matrix-section" class="btn btn-sm btn-outline-primary rounded-pill px-3"><i class="bi bi-diagram-3 me-1"></i>Tenant Tier Matrix</a>
+                <a href="#sp-services-section" class="btn btn-sm btn-outline-primary rounded-pill px-3"><i class="bi bi-cpu me-1"></i>Global Services</a>
+                <a href="#sp-gateways-section" class="btn btn-sm btn-outline-primary rounded-pill px-3"><i class="bi bi-credit-card me-1"></i>Global Gateways</a>
+                <a href="#sp-banks-section" class="btn btn-sm btn-outline-primary rounded-pill px-3"><i class="bi bi-bank me-1"></i>Vendor Accounts</a>
+            </div>
+        </div>
+
+        <div class="row mb-4">
             <div class="col-12">
                 <div class="card bg-primary bg-opacity-10 border-primary border-start border-4 rounded-4 shadow-sm">
                     <div class="card-body py-3 d-flex align-items-center">
@@ -189,48 +293,126 @@ bc_adm_head("Global Service Control | Super Admin", array("area" => "spadmin"));
             </div>
         </div>
 
-        <?php include(__DIR__ . "/../func/bc-service-matrix-render.php"); ?>
-        <?php include(__DIR__ . "/../func/bc-account-backfill-render.php"); ?>
+        <!-- Summary Metrics -->
+        <div class="row g-3 mb-4">
+            <div class="col-md-4">
+                <div class="sc-stat-card d-flex align-items-center justify-content-between">
+                    <div>
+                        <div class="small text-muted fw-bold text-uppercase">Global Services</div>
+                        <div class="fs-4 fw-bold text-dark mt-1"><?php echo $active_services_count; ?> <span class="fs-6 text-muted fw-normal">/ <?php echo $total_services; ?> ON</span></div>
+                    </div>
+                    <div class="bg-primary bg-opacity-10 text-primary rounded-circle d-flex align-items-center justify-content-center" style="width:46px;height:46px;">
+                        <i class="bi bi-toggles fs-5"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="sc-stat-card d-flex align-items-center justify-content-between">
+                    <div>
+                        <div class="small text-muted fw-bold text-uppercase">Global Payment Gateways</div>
+                        <div class="fs-4 fw-bold text-dark mt-1"><?php echo $active_gateways_count; ?> <span class="fs-6 text-muted fw-normal">/ <?php echo count($gateways); ?> ON</span></div>
+                    </div>
+                    <div class="bg-success bg-opacity-10 text-success rounded-circle d-flex align-items-center justify-content-center" style="width:46px;height:46px;">
+                        <i class="bi bi-credit-card-2-front fs-5"></i>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="sc-stat-card d-flex align-items-center justify-content-between">
+                    <div>
+                        <div class="small text-muted fw-bold text-uppercase">Vendor Bank Accounts</div>
+                        <div class="fs-4 fw-bold text-dark mt-1"><?php echo count($vendor_banks); ?> <span class="fs-6 text-muted fw-normal">tracked</span></div>
+                    </div>
+                    <div class="bg-info bg-opacity-10 text-info rounded-circle d-flex align-items-center justify-content-center" style="width:46px;height:46px;">
+                        <i class="bi bi-bank fs-5"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
 
-        <div class="row">
-            <!-- Core Services -->
-            <div class="col-lg-6">
+        <div id="sp-matrix-section" class="mb-4">
+            <?php include(__DIR__ . "/../func/bc-service-matrix-render.php"); ?>
+            <?php include(__DIR__ . "/../func/bc-account-backfill-render.php"); ?>
+        </div>
+
+        <div class="row g-4">
+            <!-- Core Services (Categorized + Searchable) -->
+            <div class="col-lg-7" id="sp-services-section">
                 <div class="card shadow-sm border-0 rounded-4">
                     <div class="card-header bg-white py-3 border-0">
-                        <h5 class="fw-bold mb-0 text-primary"><i class="bi bi-cpu me-2"></i>Global Service Visibility</h5>
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                            <div>
+                                <h5 class="fw-bold mb-0 text-primary"><i class="bi bi-cpu me-2"></i>Global Service Visibility</h5>
+                                <p class="small text-muted mb-0">Platform-wide defaults for all tenants.</p>
+                            </div>
+                            <span class="badge bg-primary bg-opacity-10 text-primary px-3 py-2"><?php echo $active_services_count; ?> / <?php echo $total_services; ?> Active</span>
+                        </div>
+                        <div class="input-group input-group-sm mb-3">
+                            <span class="input-group-text bg-light border-end-0"><i class="bi bi-search text-muted"></i></span>
+                            <input type="search" id="sc-search-input" class="form-control bg-light border-start-0" placeholder="Search global service name or ID...">
+                        </div>
+                        <div class="d-flex flex-wrap gap-1" id="sc-cat-pills">
+                            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill sc-cat-pill active" data-cat="all">All (<?php echo $total_services; ?>)</button>
+                            <?php foreach ($service_categories as $cat_slug => $cat_meta): ?>
+                                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill sc-cat-pill" data-cat="<?php echo htmlspecialchars($cat_slug); ?>">
+                                    <i class="bi <?php echo htmlspecialchars($cat_meta['icon']); ?> me-1"></i><?php echo htmlspecialchars($cat_meta['title']); ?> (<?php echo count($cat_meta['items']); ?>)
+                                </button>
+                            <?php endforeach; ?>
+                        </div>
                     </div>
                     <div class="card-body p-0">
-                        <div class="list-group list-group-flush">
-                            <?php foreach($services as $key => $label):
-                                $status = isset($global_settings[$key]) ? $global_settings[$key] : 1;
-                            ?>
-                            <div class="list-group-item d-flex justify-content-between align-items-center py-3 px-4">
-                                <div>
-                                    <h6 class="mb-0 fw-bold"><?php echo $label; ?></h6>
-                                    <span class="small text-muted">ID: <?php echo $key; ?></span>
-                                    <?php if ($key === 'festive_celebrations'): ?>
-                                        <div class="mt-1"><a href="FestiveCelebrations.php" class="btn btn-outline-primary btn-sm py-0 px-2"><i class="bi bi-stars me-1"></i>Configure Festive Designs</a></div>
-                                    <?php endif; ?>
-                                </div>
-                                <form method="post" action="">
-                                    <input type="hidden" name="service_name" value="<?php echo $key; ?>">
-                                    <input type="hidden" name="status" value="<?php echo $status ? 0 : 1; ?>">
-                                    <div class="form-check form-switch">
-                                        <input class="form-check-input h4 mb-0 cursor-pointer" type="checkbox" role="switch"
-                                            <?php echo $status ? 'checked' : ''; ?>
-                                            onchange="this.form.submit()">
-                                        <input type="hidden" name="toggle_global_service" value="1">
-                                    </div>
-                                </form>
+                        <?php foreach ($service_categories as $cat_slug => $cat_meta):
+                            $cat_on = 0;
+                            foreach ($cat_meta['items'] as $k => $_lbl) {
+                                $st = isset($global_settings[$k]) ? (int)$global_settings[$k] : 1;
+                                if ($st) $cat_on++;
+                            }
+                        ?>
+                        <div class="sc-category-block border-top" data-cat="<?php echo htmlspecialchars($cat_slug); ?>">
+                            <div class="d-flex justify-content-between align-items-center px-4 py-2 bg-light">
+                                <span class="small fw-bold text-uppercase text-secondary">
+                                    <i class="bi <?php echo htmlspecialchars($cat_meta['icon']); ?> me-2 text-primary"></i><?php echo htmlspecialchars($cat_meta['title']); ?>
+                                </span>
+                                <span class="badge bg-white text-dark border"><?php echo $cat_on; ?> / <?php echo count($cat_meta['items']); ?> ON</span>
                             </div>
-                            <?php endforeach; ?>
+                            <div class="list-group list-group-flush">
+                                <?php foreach ($cat_meta['items'] as $key => $label):
+                                    $status = isset($global_settings[$key]) ? $global_settings[$key] : 1;
+                                ?>
+                                <div class="list-group-item sc-service-item d-flex justify-content-between align-items-center py-3 px-4" data-search="<?php echo htmlspecialchars(strtolower($label . ' ' . $key)); ?>">
+                                    <div class="pe-3">
+                                        <h6 class="mb-1 fw-bold"><?php echo $label; ?></h6>
+                                        <div class="d-flex flex-wrap align-items-center gap-2">
+                                            <span class="sc-code-pill">ID: <?php echo $key; ?></span>
+                                            <?php if ($key === 'festive_celebrations'): ?>
+                                                <a href="FestiveCelebrations.php" class="btn btn-outline-primary btn-sm py-0 px-2"><i class="bi bi-stars me-1"></i>Configure Festive Designs</a>
+                                            <?php endif; ?>
+                                        </div>
+                                    </div>
+                                    <form method="post" action="">
+                                        <input type="hidden" name="service_name" value="<?php echo $key; ?>">
+                                        <input type="hidden" name="status" value="<?php echo $status ? 0 : 1; ?>">
+                                        <div class="form-check form-switch">
+                                            <input class="form-check-input h4 mb-0 cursor-pointer" type="checkbox" role="switch"
+                                                <?php echo $status ? 'checked' : ''; ?>
+                                                onchange="this.form.submit()">
+                                            <input type="hidden" name="toggle_global_service" value="1">
+                                        </div>
+                                    </form>
+                                </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                        <?php endforeach; ?>
+                        <div id="sc-search-empty" class="text-center text-muted py-4 d-none">
+                            No services match your search filter.
                         </div>
                     </div>
                 </div>
             </div>
 
             <!-- Payment Gateways -->
-            <div class="col-lg-6">
+            <div class="col-lg-5" id="sp-gateways-section">
                 <div class="card shadow-sm border-0 rounded-4">
                     <div class="card-header bg-white py-3 border-0">
                         <h5 class="fw-bold mb-0 text-primary"><i class="bi bi-credit-card-2-front me-2"></i>Global Payment Gateways</h5>
@@ -243,7 +425,7 @@ bc_adm_head("Global Service Control | Super Admin", array("area" => "spadmin"));
                             <div class="list-group-item d-flex justify-content-between align-items-center py-3 px-4">
                                 <div>
                                     <h6 class="mb-0 fw-bold"><?php echo $label; ?></h6>
-                                    <span class="small text-muted">ID: <?php echo $key; ?></span>
+                                    <span class="sc-code-pill">ID: <?php echo $key; ?></span>
                                 </div>
                                 <form method="post" action="">
                                     <input type="hidden" name="service_name" value="<?php echo $key; ?>">
@@ -262,7 +444,7 @@ bc_adm_head("Global Service Control | Super Admin", array("area" => "spadmin"));
                 </div>
             </div>
         </div>
-        <div class="row mt-4">
+        <div class="row mt-4" id="sp-banks-section">
             <!-- Vendor Virtual Accounts Management -->
             <div class="col-12">
                 <div class="card shadow-sm border-0 rounded-4">
@@ -317,6 +499,45 @@ bc_adm_head("Global Service Control | Super Admin", array("area" => "spadmin"));
     </section>
 
     <script>
+    (function () {
+        var searchEl = document.getElementById('sc-search-input');
+        var pills = document.querySelectorAll('.sc-cat-pill');
+        var blocks = document.querySelectorAll('.sc-category-block');
+        var emptyEl = document.getElementById('sc-search-empty');
+        var activeCat = 'all';
+
+        function filterServices() {
+            var q = (searchEl ? searchEl.value : '').trim().toLowerCase();
+            var visibleTotal = 0;
+            blocks.forEach(function (block) {
+                var catMatch = (activeCat === 'all' || block.dataset.cat === activeCat);
+                var items = block.querySelectorAll('.sc-service-item');
+                var blockVisible = 0;
+                items.forEach(function (item) {
+                    var textMatch = !q || (item.dataset.search || '').indexOf(q) !== -1;
+                    var show = catMatch && textMatch;
+                    item.classList.toggle('d-none', !show);
+                    if (show) {
+                        blockVisible++;
+                        visibleTotal++;
+                    }
+                });
+                block.classList.toggle('d-none', blockVisible === 0);
+            });
+            if (emptyEl) emptyEl.classList.toggle('d-none', visibleTotal > 0);
+        }
+
+        if (searchEl) searchEl.addEventListener('input', filterServices);
+        pills.forEach(function (pill) {
+            pill.addEventListener('click', function () {
+                pills.forEach(function (p) { p.classList.remove('active'); });
+                pill.classList.add('active');
+                activeCat = pill.dataset.cat || 'all';
+                filterServices();
+            });
+        });
+    })();
+
     document.addEventListener('DOMContentLoaded', function() {
         document.querySelectorAll('.toggle-bank').forEach(toggle => {
             toggle.addEventListener('change', function() {
@@ -344,9 +565,5 @@ bc_adm_head("Global Service Control | Super Admin", array("area" => "spadmin"));
         });
     });
     </script>
-
-    
-
-
 
 <?php bc_adm_foot(array("area" => "spadmin")); ?>

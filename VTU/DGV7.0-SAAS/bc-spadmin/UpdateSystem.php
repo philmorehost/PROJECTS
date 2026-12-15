@@ -12,7 +12,11 @@ if (isset($_SESSION)) {
 
 $current_version = getSuperAdminOption('system_version', '7.00');
 $license_key = getSuperAdminOption('license_key', '');
-$license_domain = getSuperAdminOption('license_domain', $_SERVER['HTTP_HOST']);
+if (empty($license_key) && function_exists('bc_read_activation')) {
+    $license_key = bc_read_activation();
+}
+$license_domain = getSuperAdminOption('license_domain', $_SERVER['HTTP_HOST'] ?? 'localhost');
+$license_domain = preg_replace('/^www\./i', '', strtolower(trim((string)$license_domain)));
 
 // Check for updates from License Manager
 $api_url = "https://manager.pmhserver.name.ng/check-update.php";

@@ -17,6 +17,19 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit();
 }
 
+if (!lm_verify_csrf()) {
+    $_SESSION['error'] = 'Your session expired. Please refresh the page and try again.';
+    header('Location: order.php');
+    exit();
+}
+
+$throttle = lm_rate_limit(lm_rate_limit_ip('request-license'), 10, 3600, true);
+if (!$throttle['allowed']) {
+    $_SESSION['error'] = 'Too many requests from this address. Please wait a few minutes and try again.';
+    header('Location: order.php');
+    exit();
+}
+
 $email = trim($_POST['email'] ?? '');
 $domain = trim($_POST['domain'] ?? '');
 
@@ -67,9 +80,12 @@ try {
         $q->execute([$admin_email, $subject, $body]);
     }
 
-    // Auto-login the user and redirect to dashboard
-    $_SESSION['user_email'] = $email;
-    header('Location: user/index.php');
+    // Keep active session if already authenticated as this email; otherwise route to reference receipt
+    if (lm_public_user() === $email) {
+        header('Location: user/index.php');
+    } else {
+        header('Location: success_manual.php?ref=' . urlencode($ref));
+    }
     exit();
 } catch (Exception $e) {
     error_log('Failed to create license request: ' . $e->getMessage());

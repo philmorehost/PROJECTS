@@ -90,7 +90,7 @@ struct LoginView: View {
                 if canBiometricSignIn {
                     Button(action: biometricSignIn) {
                         Label("Sign in with Face ID / Touch ID", systemImage: "faceid")
-                            .fontWeight(.semibold)
+                            .font(.body.weight(.semibold))
                             .frame(maxWidth: .infinity)
                     }
                     .padding()

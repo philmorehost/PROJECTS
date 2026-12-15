@@ -769,7 +769,7 @@
     }
 
     function carrierExamInfo(ispName,productAmount,emptyInfo){
-        var ispNames = ["waec","neco","nabteb","jamb"];
+        var ispNames = ["waec","neco","nabteb","jamb","nbais","examinify"];
         var amount = document.getElementById("product-amount");
         var proceedBtn = document.getElementById("proceedBtn");
         var isprovider = document.getElementById("examname");
@@ -822,7 +822,7 @@
     }
 
     function pickExamQty(){
-        var ispNames = ["waec","neco","nabteb","jamb"];
+        var ispNames = ["waec","neco","nabteb","jamb","nbais","examinify"];
         var amount = document.getElementById("product-amount");
         var proceedBtn = document.getElementById("proceedBtn");
         var isprovider = document.getElementById("examname");

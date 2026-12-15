@@ -233,6 +233,12 @@ interface VtuApiService {
     suspend fun coinConversion(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
 
     // ── Global & Business Services ────────────────────────────────────────
+    @POST("web/api/finpay.php")
+    suspend fun finpay(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
+    @POST("web/api/virtual-card-info.php")
+    suspend fun virtualCardInfo(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
     @POST("web/api/intl-transfer.php")
     suspend fun intlTransfer(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
 
@@ -242,7 +248,19 @@ interface VtuApiService {
     @POST("web/api/esim.php")
     suspend fun esim(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
 
+    @POST("web/api/global-airtime.php")
+    suspend fun globalAirtime(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
     @POST("web/api/pos-request.php")
     suspend fun posRequest(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
-}
 
+    // ── Live FX, Payment Links & Account Settings ─────────────────────────
+    @POST("web/api/live-rates.php")
+    suspend fun liveRates(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
+    @POST("web/api/receive.php")
+    suspend fun receiveInvoice(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+
+    @POST("web/api/account-settings.php")
+    suspend fun accountSettings(@Body body: @JvmSuppressWildcards Map<String, Any>): Response<Map<String, Any>>
+}

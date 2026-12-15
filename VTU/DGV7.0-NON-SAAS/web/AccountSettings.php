@@ -283,14 +283,13 @@ if (isset($_POST["buy-user-ai-tokens"])) {
         $ref = "AI_TKN_" . time() . rand(10, 99);
         $desc = "Purchase of $token_amount AI Tokens";
         
-        // Use the platform's chargeUser logic or manual query
-        $new_bal = $get_logged_user_details['balance'] - $cost;
-        $new_token_bal = $get_logged_user_details['ai_token_balance'] + $token_amount;
-        
-        $upd = mysqli_query($connection_server, "UPDATE sas_users SET balance='$new_bal', ai_token_balance='$new_token_bal' WHERE id='$uid'");
-        if ($upd) {
-        mysqli_query($connection_server, "INSERT INTO sas_transactions (vendor_id, product_unique_id, type_alternative, reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status, date) VALUES ('$vid', 'AI_TOKEN', 'AI Token Purchase', '$ref', '".$get_logged_user_details['username']."', '$token_amount', '$cost', '".$get_logged_user_details['balance']."', '$new_bal', '$desc', 'web', '".$_SERVER['HTTP_HOST']."', 1, NOW())");
+        $safe_host = mysqli_real_escape_string($connection_server, preg_replace('/[^a-zA-Z0-9.\-]/', '', $_SERVER['HTTP_HOST'] ?? 'localhost'));
+        $upd = mysqli_query($connection_server, "UPDATE sas_users SET balance = balance - $cost, ai_token_balance = ai_token_balance + $token_amount WHERE id='$uid' AND balance >= $cost");
+        if ($upd && mysqli_affected_rows($connection_server) > 0) {
+            mysqli_query($connection_server, "INSERT INTO sas_transactions (vendor_id, product_unique_id, type_alternative, reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status, date) VALUES ('$vid', 'AI_TOKEN', 'AI Token Purchase', '$ref', '".$get_logged_user_details['username']."', '$token_amount', '$cost', '".$get_logged_user_details['balance']."', '$new_bal', '$desc', 'web', '$safe_host', 1, NOW())");
             $_SESSION["product_purchase_response"] = "✅ $token_amount AI Tokens purchased successfully!";
+        } else {
+            $_SESSION["product_purchase_response"] = "❌ Insufficient balance or invalid amount.";
         }
     } else {
         $_SESSION["product_purchase_response"] = "❌ Insufficient balance or invalid amount.";
@@ -306,189 +305,357 @@ bc_app_head("Account Settings | " . ($get_all_site_details["site_title"]));
 ?>
 <?php bc_app_sidebar(); ?>
 <?php bc_app_topbar(array("title" => "USER ACCOUNT SETTINGS", "crumb" => "Home / Account Settings")); ?><!-- End Page Title -->
+<?php
+$acct_first = trim((string)($get_logged_user_details['firstname'] ?? ''));
+$acct_last = trim((string)($get_logged_user_details['lastname'] ?? ''));
+$acct_fullname = trim($acct_first . ' ' . $acct_last);
+if ($acct_fullname === '') $acct_fullname = (string)($get_logged_user_details['username'] ?? 'Account');
+$acct_initials = strtoupper(substr($acct_first !== '' ? $acct_first : $acct_fullname, 0, 1) . substr($acct_last, 0, 1));
+if ($acct_initials === '') $acct_initials = 'U';
+$acct_pin_set = !empty($get_logged_user_details['security_pin']) || !empty($get_logged_user_details['transaction_pin']);
+$sec29_q = mysqli_query($connection_server, "SELECT two_factor_type, totp_secret FROM sas_users WHERE id='" . (int)$get_logged_user_details['id'] . "' LIMIT 1");
+$sec29_row = $sec29_q ? mysqli_fetch_assoc($sec29_q) : array('two_factor_type' => 'none', 'totp_secret' => '');
+$sec29_state = (string)($sec29_row['two_factor_type'] ?? 'none');
+$acct_2fa_on = ($sec29_state === 'totp');
+?>
+<style data-pkx="account-settings">
+.pk-app__wrap .acct-hero {
+    background: linear-gradient(135deg, color-mix(in srgb, var(--brand) 10%, var(--surface)) 0%, var(--surface) 65%);
+    border: 1px solid color-mix(in srgb, var(--brand) 18%, var(--line));
+    border-radius: 20px;
+    padding: 20px 22px;
+}
+.pk-app__wrap .acct-avatar {
+    width: 56px; height: 56px; flex: 0 0 56px; border-radius: 16px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, var(--brand), var(--brand-dark));
+    color: var(--brand-fg, #fff); font-weight: 800; font-size: 1.2rem; letter-spacing: .04em;
+    box-shadow: 0 10px 22px -10px color-mix(in srgb, var(--brand) 75%, transparent);
+}
+.pk-app__wrap .acct-card {
+    border-radius: 20px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: 0 2px 6px rgba(15, 23, 42, .04), 0 14px 32px -18px rgba(15, 23, 42, .16);
+    overflow: hidden;
+}
+.pk-app__wrap .acct-card__head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 18px 22px;
+    border-bottom: 1px solid var(--line);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--wash) 75%, var(--surface)) 0%, var(--surface) 100%);
+}
+.pk-app__wrap .acct-card__titlegrp { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.pk-app__wrap .acct-card__body { padding: 22px; }
+.pk-app__wrap .acct-icon {
+    width: 42px; height: 42px; flex: 0 0 42px; border-radius: 12px;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 1.15rem;
+    background: color-mix(in srgb, var(--brand) 12%, var(--surface)); color: var(--brand-ink);
+}
+.pk-app__wrap .acct-icon--danger { background: rgba(220, 38, 38, .1); color: var(--bad); }
+.pk-app__wrap .acct-icon--warning { background: rgba(217, 119, 6, .12); color: var(--warn); }
+.pk-app__wrap .acct-icon--success { background: rgba(21, 128, 61, .12); color: var(--ok); }
+.pk-app__wrap .acct-subpanel {
+    background: var(--wash); border: 1px solid var(--line); border-radius: 14px; padding: 16px;
+}
+.pk-app__wrap .acct-pin-input {
+    text-align: center; font-weight: 800; letter-spacing: .38em; font-size: 1.05rem;
+}
+.pk-app__wrap .acct-help-card {
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%);
+    color: var(--brand-fg, #fff);
+    border: 0; border-radius: 20px; padding: 22px;
+    box-shadow: 0 18px 36px -18px color-mix(in srgb, var(--brand) 75%, transparent);
+}
+.pk-app__wrap .acct-help-card .acct-help-icon {
+    width: 42px; height: 42px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center;
+    background: rgba(255, 255, 255, .18); color: #fff; font-size: 1.2rem;
+}
+.pk-app__wrap .acct-bio-card {
+    border: 1px solid color-mix(in srgb, var(--brand) 20%, var(--line));
+    background: linear-gradient(135deg, color-mix(in srgb, var(--brand) 5%, var(--surface)) 0%, var(--surface) 70%);
+}
+.pk-app__wrap .acct-bio-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.pk-app__wrap .bc-totp-setup {
+    background: var(--wash); border: 1px solid var(--line) !important; border-radius: 14px !important; padding: 16px !important; margin: 0 !important;
+}
+.pk-app__wrap .bc-totp-setup h5 { font-size: .95rem; font-weight: 700; margin-bottom: 6px; }
+.pk-app__wrap .bc-totp-setup p { font-size: .82rem; color: var(--muted); }
+.pk-app__wrap .bc-totp-setup code { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; font-size: .84rem; word-break: break-all; }
+.pk-app__wrap .bc-totp-setup .btn { width: 100%; }
+@media (max-width: 575.98px) {
+    .pk-app__wrap .acct-hero { padding: 16px; }
+    .pk-app__wrap .acct-card__head { padding: 15px 16px; flex-wrap: wrap; }
+    .pk-app__wrap .acct-card__body { padding: 16px; }
+    .pk-app__wrap .acct-bio-actions .btn { width: 100%; }
+}
+</style>
 
     <section class="section dashboard">
-      <div class="row">
+      <div class="card acct-hero mb-4">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+          <div class="d-flex align-items-center gap-3" style="min-width:0;">
+            <div class="acct-avatar" aria-hidden="true"><?php echo htmlspecialchars($acct_initials, ENT_QUOTES, 'UTF-8'); ?></div>
+            <div style="min-width:0;">
+              <h5 class="fw-bold mb-1 text-truncate"><?php echo htmlspecialchars($acct_fullname, ENT_QUOTES, 'UTF-8'); ?></h5>
+              <div class="small text-muted text-truncate">@<?php echo htmlspecialchars((string)($get_logged_user_details['username'] ?? ''), ENT_QUOTES, 'UTF-8'); ?> &middot; <?php echo htmlspecialchars((string)($get_logged_user_details['email'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></div>
+            </div>
+          </div>
+          <div class="d-flex flex-wrap gap-2">
+            <span class="badge <?php echo $acct_pin_set ? 'bg-success' : 'bg-warning'; ?>">
+              <i class="bi bi-shield-lock me-1"></i><?php echo $acct_pin_set ? 'PIN Active' : 'PIN Not Set'; ?>
+            </span>
+            <span class="badge <?php echo $acct_2fa_on ? 'bg-success' : 'bg-secondary'; ?>">
+              <i class="bi bi-phone-lock me-1"></i><?php echo $acct_2fa_on ? '2FA Enabled' : '2FA Off'; ?>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="row g-4 align-items-start">
         <div class="col-lg-8">
-            <div class="card shadow-sm border-0 p-4 mb-4 rounded-4">
-                <h5 class="fw-bold mb-4"><i class="bi bi-person-badge me-2 text-primary"></i>Personal Profile</h5>
-                <form method="post" action="">
-                    <div class="row">
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label small fw-bold text-uppercase text-muted">First Name</label>
-                            <input name="first" type="text" value="<?php echo $get_logged_user_details['firstname']; ?>" class="form-control" required/>
-                        </div>
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label small fw-bold text-uppercase text-muted">Last Name</label>
-                            <input name="last" type="text" value="<?php echo $get_logged_user_details['lastname']; ?>" class="form-control" required/>
+            <div class="card acct-card mb-4">
+                <div class="acct-card__head">
+                    <div class="acct-card__titlegrp">
+                        <span class="acct-icon"><i class="bi bi-person-badge"></i></span>
+                        <div>
+                            <h5 class="fw-bold mb-0">Personal Profile</h5>
+                            <p class="small text-muted mb-0">Update your identity, contact details and recovery question.</p>
                         </div>
                     </div>
-                    <div class="row">
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label small fw-bold text-uppercase text-muted">Other Name</label>
-                            <input name="other" type="text" value="<?php echo $get_logged_user_details['othername']; ?>" class="form-control" />
+                </div>
+                <div class="acct-card__body">
+                    <form method="post" action="">
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label">First Name</label>
+                                <input name="first" type="text" value="<?php echo htmlspecialchars((string)$get_logged_user_details['firstname'], ENT_QUOTES, 'UTF-8'); ?>" class="form-control" required/>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Last Name</label>
+                                <input name="last" type="text" value="<?php echo htmlspecialchars((string)$get_logged_user_details['lastname'], ENT_QUOTES, 'UTF-8'); ?>" class="form-control" required/>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Other Name</label>
+                                <input name="other" type="text" value="<?php echo htmlspecialchars((string)$get_logged_user_details['othername'], ENT_QUOTES, 'UTF-8'); ?>" class="form-control" placeholder="Optional" />
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Phone Number</label>
+                                <input name="phone" type="tel" value="<?php echo htmlspecialchars((string)$get_logged_user_details['phone_number'], ENT_QUOTES, 'UTF-8'); ?>" class="form-control" required/>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Country</label>
+                                <select name="country" class="form-select">
+                                    <option value="">Select Country</option>
+                                    <?php
+                                        if (function_exists('bc_world_countries')) {
+                                            $acct_country_info = bc_world_country_lookup((string)($get_logged_user_details['country'] ?? ''));
+                                            $acct_country_code = $acct_country_info ? $acct_country_info['code'] : '';
+                                            foreach (bc_world_countries() as $c) {
+                                                $sel = ($acct_country_code !== '' && $c['code'] === $acct_country_code) ? 'selected' : '';
+                                                echo '<option value="'.htmlspecialchars($c['code'], ENT_QUOTES, 'UTF-8').'" '.$sel.'>'.htmlspecialchars($c['name'].' (+'.$c['dial'].')', ENT_QUOTES, 'UTF-8').'</option>';
+                                            }
+                                        }
+                                    ?>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Home Address</label>
+                                <input name="address" type="text" value="<?php echo htmlspecialchars((string)$get_logged_user_details['home_address'], ENT_QUOTES, 'UTF-8'); ?>" class="form-control" required/>
+                            </div>
                         </div>
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label small fw-bold text-uppercase text-muted">Phone Number</label>
-                            <input name="phone" type="tel" value="<?php echo htmlspecialchars((string)$get_logged_user_details['phone_number'], ENT_QUOTES, 'UTF-8'); ?>" class="form-control" required/>
-                        </div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label small fw-bold text-uppercase text-muted">Country</label>
-                        <select name="country" class="form-select">
-                            <option value="">Select Country</option>
-                            <?php
-                                if (function_exists('bc_world_countries')) {
-                                    $acct_country_info = bc_world_country_lookup((string)($get_logged_user_details['country'] ?? ''));
-                                    $acct_country_code = $acct_country_info ? $acct_country_info['code'] : '';
-                                    foreach (bc_world_countries() as $c) {
-                                        $sel = ($acct_country_code !== '' && $c['code'] === $acct_country_code) ? 'selected' : '';
-                                        echo '<option value="'.htmlspecialchars($c['code'], ENT_QUOTES, 'UTF-8').'" '.$sel.'>'.htmlspecialchars($c['name'].' (+'.$c['dial'].')', ENT_QUOTES, 'UTF-8').'</option>';
-                                    }
-                                }
-                            ?>
-                        </select>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label small fw-bold text-uppercase text-muted">Home Address</label>
-                        <input name="address" type="text" value="<?php echo $get_logged_user_details['home_address']; ?>" class="form-control" required/>
-                    </div>
 
-                    <hr class="my-4 opacity-25">
-                    <h6 class="fw-bold mb-3">Security Question</h6>
+                        <div class="acct-subpanel mb-4">
+                            <div class="d-flex align-items-center gap-2 mb-3">
+                                <i class="bi bi-patch-question-fill text-primary"></i>
+                                <h6 class="fw-bold mb-0">Account Recovery Question</h6>
+                            </div>
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label">Security Question</label>
+                                    <select name="quest" class="form-select" required>
+                                        <option value="" default hidden selected>Choose Question</option>
+                                        <?php
+                                            $get_security_quest_details = mysqli_query($connection_server, "SELECT * FROM sas_security_quests");
+                                            while($security_details = mysqli_fetch_assoc($get_security_quest_details)){
+                                                $selected = ($security_details["id"] == $get_logged_user_details['security_quest']) ? 'selected' : '';
+                                                echo '<option value="'.$security_details["id"].'" '.$selected.'>'.htmlspecialchars((string)$security_details["quest"], ENT_QUOTES, 'UTF-8').'</option>';
+                                            }
+                                        ?>
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label">Secret Answer</label>
+                                    <input name="answer" type="text" value="<?php echo htmlspecialchars((string)$get_logged_user_details['security_answer'], ENT_QUOTES, 'UTF-8'); ?>" class="form-control" placeholder="Your secret answer" required/>
+                                </div>
+                            </div>
+                        </div>
 
-                    <div class="mb-3">
-                        <label class="form-label small fw-bold text-uppercase text-muted">Question</label>
-                        <select name="quest" class="form-select" required>
-                            <option value="" default hidden selected>Choose Question</option>
-                            <?php
-                                $get_security_quest_details = mysqli_query($connection_server, "SELECT * FROM sas_security_quests");
-                                while($security_details = mysqli_fetch_assoc($get_security_quest_details)){
-                                    $selected = ($security_details["id"] == $get_logged_user_details['security_quest']) ? 'selected' : '';
-                                    echo '<option value="'.$security_details["id"].'" '.$selected.'>'.$security_details["quest"].'</option>';
-                                }
-                            ?>
-                        </select>
-                    </div>
-                    <div class="mb-4">
-                        <label class="form-label small fw-bold text-uppercase text-muted">Answer</label>
-                        <input name="answer" type="text" value="<?php echo $get_logged_user_details['security_answer']; ?>" class="form-control" placeholder="Your secret answer" required/>
-                    </div>
-
-                    <button name="update-profile" type="submit" class="btn btn-primary btn-lg w-100 shadow-sm rounded-3 py-3 fw-bold">
-                        UPDATE PROFILE
-                    </button>
-                </form>
+                        <button name="update-profile" type="submit" class="btn btn-primary btn-lg w-100 py-3 fw-bold">
+                            <i class="bi bi-check2-circle me-1"></i>Update Profile
+                        </button>
+                    </form>
+                </div>
             </div>
 
+            <div class="card acct-card acct-bio-card mb-4" id="biometric-settings-card">
+                <div class="acct-card__head">
+                    <div class="acct-card__titlegrp">
+                        <span class="acct-icon"><i class="bi bi-fingerprint"></i></span>
+                        <div>
+                            <h5 class="fw-bold mb-0">Biometric / Passkey Login</h5>
+                            <p class="small text-muted mb-0">Sign in faster with your device fingerprint or face recognition.</p>
+                        </div>
+                    </div>
+                    <span class="badge bg-secondary" id="biometric-status-badge">Checking</span>
+                </div>
+                <div class="acct-card__body">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+                        <p class="small text-muted mb-0" id="biometric-status-text">Checking device biometric availability…</p>
+                        <div class="acct-bio-actions">
+                            <button type="button" id="btn-enable-biometric" class="btn btn-primary fw-bold" style="display:none;"><i class="bi bi-plus-circle me-1"></i>Enable Biometric Login</button>
+                            <button type="button" id="btn-remove-biometric" class="btn btn-outline-danger fw-bold" style="display:none;"><i class="bi bi-trash3 me-1"></i>Remove Passkeys</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <div class="col-lg-4">
-            <div class="card shadow-sm border-0 p-4 rounded-4 mb-4">
-                <h5 class="fw-bold mb-4"><i class="bi bi-shield-lock me-2 text-danger"></i>Security PIN Setup</h5>
-                <form method="post" action="">
-                    <div class="mb-3">
-                        <label class="form-label small fw-bold text-muted">NEW 4-DIGIT PIN</label>
-                        <input name="new_pin" type="password" maxlength="4" pattern="[0-9]{4}" class="form-control bg-light" placeholder="Leave empty to keep current" inputmode="numeric"/>
+            <div class="card acct-card mb-4">
+                <div class="acct-card__head">
+                    <div class="acct-card__titlegrp">
+                        <span class="acct-icon acct-icon--danger"><i class="bi bi-shield-lock"></i></span>
+                        <div>
+                            <h5 class="fw-bold mb-0">Security PIN Setup</h5>
+                            <p class="small text-muted mb-0">4-digit transaction authorization PIN</p>
+                        </div>
                     </div>
-                    <div class="mb-4">
-                        <label class="form-label small fw-bold text-muted">CONFIRM PIN</label>
-                        <input name="con_pin" type="password" maxlength="4" pattern="[0-9]{4}" class="form-control bg-light" placeholder="Repeat new PIN" inputmode="numeric"/>
-                    </div>
-                    <button name="update-user-security" type="submit" class="btn btn-danger btn-lg w-100 shadow-sm rounded-3 py-3 fw-bold">
-                        SAVE SECURITY SETTINGS
-                    </button>
-                </form>
+                </div>
+                <div class="acct-card__body">
+                    <form method="post" action="">
+                        <div class="mb-3">
+                            <label class="form-label">New 4-Digit PIN</label>
+                            <input name="new_pin" type="password" maxlength="4" pattern="[0-9]{4}" class="form-control acct-pin-input" placeholder="••••" inputmode="numeric"/>
+                        </div>
+                        <div class="mb-4">
+                            <label class="form-label">Confirm PIN</label>
+                            <input name="con_pin" type="password" maxlength="4" pattern="[0-9]{4}" class="form-control acct-pin-input" placeholder="••••" inputmode="numeric"/>
+                        </div>
+                        <button name="update-user-security" type="submit" class="btn btn-danger btn-lg w-100 py-3 fw-bold">
+                            <i class="bi bi-shield-check me-1"></i>Save Security Settings
+                        </button>
+                    </form>
+                </div>
             </div>
 
             <?php if (function_exists('bc_password_change_required') && bc_password_change_required($get_logged_user_details)): ?>
-            <div class="alert alert-danger rounded-4 mb-4"><i class="bi bi-exclamation-triangle-fill me-2"></i><strong>Password change required.</strong> An administrator requires you to set a new password now. Use the Change Password form below before doing anything else.</div>
+            <div class="alert alert-danger mb-4"><i class="bi bi-exclamation-triangle-fill me-2"></i><strong>Password change required.</strong> An administrator requires you to set a new password now. Use the Change Password form below before doing anything else.</div>
             <?php endif; ?>
 
-            <div class="card shadow-sm border-0 p-4 rounded-4 mb-4">
-                <h5 class="fw-bold mb-3"><i class="bi bi-phone-lock me-2 text-primary"></i>Authenticator App (2FA)</h5>
-                <?php
-                $sec29_q = mysqli_query($connection_server, "SELECT two_factor_type, totp_secret FROM sas_users WHERE id='" . (int)$get_logged_user_details['id'] . "' LIMIT 1");
-                $sec29_row = $sec29_q ? mysqli_fetch_assoc($sec29_q) : array('two_factor_type' => 'none', 'totp_secret' => '');
-                $sec29_state = (string)($sec29_row['two_factor_type'] ?? 'none');
-                ?>
-                <?php if ($sec29_state === 'totp'): ?>
-                    <p class="small text-success fw-bold mb-3"><i class="bi bi-check-circle-fill me-1"></i>Enabled — a code is required with your PIN for transfers and withdrawals.</p>
-                    <form method="post" action="">
-                        <?php echo bc_csrf_field(); ?>
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold text-muted">PIN (REQUIRED TO DISABLE)</label>
-                            <input name="pin" type="password" maxlength="4" pattern="[0-9]{4}" class="form-control bg-light" inputmode="numeric" required/>
+            <div class="card acct-card mb-4">
+                <div class="acct-card__head">
+                    <div class="acct-card__titlegrp">
+                        <span class="acct-icon"><i class="bi bi-phone-lock"></i></span>
+                        <div>
+                            <h5 class="fw-bold mb-0">Authenticator App (2FA)</h5>
+                            <p class="small text-muted mb-0">Two-step transfer protection</p>
                         </div>
-                        <button name="totp-disable" type="submit" class="btn btn-outline-danger w-100 rounded-3 fw-bold" onclick="return confirm('Disable authenticator protection?')">DISABLE AUTHENTICATOR</button>
-                    </form>
-                <?php else: ?>
+                    </div>
+                    <span class="badge <?php echo $acct_2fa_on ? 'bg-success' : 'bg-secondary'; ?>"><?php echo $acct_2fa_on ? 'Enabled' : 'Off'; ?></span>
+                </div>
+                <div class="acct-card__body">
+                    <?php if ($sec29_state === 'totp'): ?>
+                        <p class="small text-success fw-bold mb-3"><i class="bi bi-check-circle-fill me-1"></i>Enabled — a code is required with your PIN for transfers and withdrawals.</p>
+                        <form method="post" action="">
+                            <?php echo bc_csrf_field(); ?>
+                            <div class="mb-3">
+                                <label class="form-label">PIN (Required to Disable)</label>
+                                <input name="pin" type="password" maxlength="4" pattern="[0-9]{4}" class="form-control acct-pin-input" placeholder="••••" inputmode="numeric" required/>
+                            </div>
+                            <button name="totp-disable" type="submit" class="btn btn-outline-danger w-100 fw-bold" onclick="return confirm('Disable authenticator protection?')">Disable Authenticator</button>
+                        </form>
+                    <?php else: ?>
 <?php bc_totp_setup_widget(); ?>
 <?php endif; ?>
+                </div>
             </div>
 
-            <div class="card shadow-sm border-0 p-4 rounded-4">
-                <h5 class="fw-bold mb-4"><i class="bi bi-key me-2 text-warning"></i>Change Password</h5>
-                <form method="post" action="">
-                    <div class="mb-3">
-                        <label class="form-label small fw-bold text-uppercase text-muted">Current Password</label>
-                        <input name="old-pass" type="password" class="form-control bg-light" required/>
+            <div class="card acct-card mb-4">
+                <div class="acct-card__head">
+                    <div class="acct-card__titlegrp">
+                        <span class="acct-icon acct-icon--warning"><i class="bi bi-key"></i></span>
+                        <div>
+                            <h5 class="fw-bold mb-0">Change Password</h5>
+                            <p class="small text-muted mb-0">Use a strong, unique password</p>
+                        </div>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label small fw-bold text-uppercase text-muted">New Password</label>
-                        <input name="new-pass" type="password" class="form-control bg-light" required/>
-                    </div>
-                    <div class="mb-4">
-                        <label class="form-label small fw-bold text-uppercase text-muted">Confirm Password</label>
-                        <input name="con-new-pass" type="password" class="form-control bg-light" required/>
-                    </div>
-                    <button name="change-password" type="submit" class="btn btn-warning btn-lg w-100 shadow-sm rounded-3 py-3 fw-bold">
-                        UPDATE PASSWORD
-                    </button>
-                </form>
+                </div>
+                <div class="acct-card__body">
+                    <form method="post" action="">
+                        <div class="mb-3">
+                            <label class="form-label">Current Password</label>
+                            <input name="old-pass" type="password" class="form-control" required/>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">New Password</label>
+                            <input name="new-pass" type="password" class="form-control" required/>
+                        </div>
+                        <div class="mb-4">
+                            <label class="form-label">Confirm Password</label>
+                            <input name="con-new-pass" type="password" class="form-control" required/>
+                        </div>
+                        <button name="change-password" type="submit" class="btn btn-warning btn-lg w-100 py-3 fw-bold">
+                            <i class="bi bi-lock-fill me-1"></i>Update Password
+                        </button>
+                    </form>
+                </div>
             </div>
 
-            <div class="card shadow-sm border-0 p-4 rounded-4 mt-4 bg-primary text-white">
-                <h6 class="fw-bold mb-2">Need Help?</h6>
-                <p class="small opacity-75 mb-3">If you're having trouble updating your profile or KYC details, please reach out to our support team.</p>
+            <div class="acct-help-card">
+                <div class="d-flex align-items-center gap-3 mb-3">
+                    <span class="acct-help-icon"><i class="bi bi-headset"></i></span>
+                    <div>
+                        <h6 class="fw-bold mb-0 text-white">Need Help?</h6>
+                        <span class="small" style="opacity:.82;">Support team is ready to assist</span>
+                    </div>
+                </div>
+                <p class="small mb-3" style="opacity:.86;">If you're having trouble updating your profile or KYC details, please reach out to our support team.</p>
                 <?php
                     $get_support_phone = mysqli_fetch_array(mysqli_query($connection_server, "SELECT phone_number FROM sas_admin_payments WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' LIMIT 1"));
                     $support_phone = !empty($get_support_phone['phone_number']) ? $get_support_phone['phone_number'] : $select_vendor_table['phone_number'];
                     $wa_phone = (substr($support_phone, 0, 1) == '0') ? "234" . substr($support_phone, 1) : $support_phone;
                 ?>
-                <a href="https://wa.me/<?php echo $wa_phone; ?>" target="_blank" class="btn btn-light btn-sm fw-bold rounded-pill px-3">Contact Support</a>
+                <a href="https://wa.me/<?php echo htmlspecialchars((string)$wa_phone, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer" class="btn btn-light btn-sm fw-bold rounded-pill px-3">
+                    <i class="bi bi-whatsapp me-1 text-success"></i>Contact Support
+                </a>
             </div>
         </div>
-      </div>
       </div>
     </section>
 
-    <div class="card shadow-sm border-0 p-4 rounded-4 mt-4" id="biometric-settings-card">
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
-            <div>
-                <h5 class="fw-bold mb-1"><i class="bi bi-fingerprint me-2 text-primary"></i>Biometric / Passkey Login</h5>
-                <p class="small text-muted mb-0" id="biometric-status-text">Checking device biometric availability…</p>
-            </div>
-            <div class="d-flex gap-2">
-                <button type="button" id="btn-enable-biometric" class="btn btn-primary rounded-3 fw-bold" style="display:none;">Enable Biometric Login</button>
-                <button type="button" id="btn-remove-biometric" class="btn btn-outline-danger rounded-3 fw-bold" style="display:none;">Remove Passkeys</button>
-            </div>
-        </div>
-    </div>
     <script src="/asset/biometric-handler.js" defer></script>
     <script>
     (function(){
         var statusEl = document.getElementById('biometric-status-text');
+        var badgeEl = document.getElementById('biometric-status-badge');
         var enableBtn = document.getElementById('btn-enable-biometric');
         var removeBtn = document.getElementById('btn-remove-biometric');
+        function setBioBadge(label, cls) {
+            if (!badgeEl) return;
+            badgeEl.textContent = label;
+            badgeEl.className = 'badge ' + cls;
+        }
         function refreshBioStatus() {
             if (!window.PublicKeyCredential || !window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) {
                 if (statusEl) statusEl.textContent = 'This browser or device does not support platform biometrics.';
+                setBioBadge('Unavailable', 'bg-secondary');
                 return;
             }
             window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(function(avail){
                 if (!avail) {
                     if (statusEl) statusEl.textContent = 'No fingerprint or face recognition sensor is available on this device.';
+                    setBioBadge('Unavailable', 'bg-secondary');
                     return null;
                 }
                 return fetch('biometric-ajax.php?action=status', { credentials: 'same-origin' }).then(function(r){ return r.json(); });
@@ -496,11 +663,13 @@ bc_app_head("Account Settings | " . ($get_all_site_details["site_title"]));
                 if (!d || d.status !== 'success') return;
                 if (d.registered) {
                     if (statusEl) statusEl.innerHTML = '<span class="text-success fw-bold">Enabled</span> — You can sign in using fingerprint or face recognition.';
-                    if (enableBtn) { enableBtn.textContent = 'Add Another Passkey'; enableBtn.style.display = 'inline-block'; }
-                    if (removeBtn) removeBtn.style.display = 'inline-block';
+                    setBioBadge('Enabled', 'bg-success');
+                    if (enableBtn) { enableBtn.innerHTML = '<i class="bi bi-plus-circle me-1"></i>Add Another Passkey'; enableBtn.style.display = 'inline-flex'; }
+                    if (removeBtn) removeBtn.style.display = 'inline-flex';
                 } else {
                     if (statusEl) statusEl.textContent = 'Not yet enabled on this account. Enable fingerprint or face sign-in for faster access.';
-                    if (enableBtn) { enableBtn.textContent = 'Enable Biometric Login'; enableBtn.style.display = 'inline-block'; }
+                    setBioBadge('Not Set', 'bg-warning');
+                    if (enableBtn) { enableBtn.innerHTML = '<i class="bi bi-fingerprint me-1"></i>Enable Biometric Login'; enableBtn.style.display = 'inline-flex'; }
                     if (removeBtn) removeBtn.style.display = 'none';
                 }
             }).catch(function(){});
@@ -524,7 +693,11 @@ bc_app_head("Account Settings | " . ($get_all_site_details["site_title"]));
                     });
             });
         }
-        document.addEventListener('DOMContentLoaded', refreshBioStatus);
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', refreshBioStatus);
+        } else {
+            refreshBioStatus();
+        }
     })();
     </script>
 	

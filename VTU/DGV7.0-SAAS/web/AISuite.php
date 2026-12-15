@@ -7,6 +7,10 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         header("Location: Login.php");
         exit();
     }
+    if (function_exists('isServiceEnabled') && !isServiceEnabled('ai_suite', (int)($get_logged_user_details['vendor_id'] ?? 0))) {
+        header("Location: Dashboard.php");
+        exit();
+    }
 
     // User details are already fetched in bc-config.php as $get_logged_user_details
     $site_q = mysqli_query($connection_server, "SELECT * FROM sas_site_details WHERE vendor_id='".$get_logged_user_details["vendor_id"]."'");
@@ -67,12 +71,14 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
             $new_token_bal = $get_logged_user_details['ai_token_balance'] + $final_tokens;
             
             // Branch DGV7-NEW-1.2: Automatically activate AI status when tokens are bought
-            $upd = mysqli_query($connection_server, "UPDATE sas_users SET balance='$new_bal', ai_token_balance='$new_token_bal', ai_status=1 WHERE id='$uid'");
-            if ($upd) {
+            $upd = mysqli_query($connection_server, "UPDATE sas_users SET balance = balance - $cost, ai_token_balance = ai_token_balance + $final_tokens, ai_status=1 WHERE id='$uid' AND balance >= $cost");
+            if ($upd && mysqli_affected_rows($connection_server) > 0) {
                 mysqli_query($connection_server, "UPDATE sas_vendors SET ai_token_balance = ai_token_balance - $final_tokens WHERE id='$vid'");
+                mysqli_query($connection_server, "INSERT INTO sas_transactions (vendor_id, product_unique_id, type_alternative, reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status, date) VALUES ('$vid', 'AI_TOKEN', 'AI Token Purchase', '$ref', '".$get_logged_user_details['username']."', '$token_amount', '$cost', '".$get_logged_user_details['balance']."', '$new_bal', '$desc', 'web', '".bc_safe_host_sql($connection_server)."', 1, NOW())");
+                $_SESSION["product_purchase_response"] = "✅ $token_amount AI Tokens purchased successfully!";
+            } else {
+                $_SESSION["product_purchase_response"] = "❌ Insufficient balance or invalid amount.";
             }
-            mysqli_query($connection_server, "INSERT INTO sas_transactions (vendor_id, product_unique_id, type_alternative, reference, username, amount, discounted_amount, balance_before, balance_after, description, mode, api_website, status, date) VALUES ('$vid', 'AI_TOKEN', 'AI Token Purchase', '$ref', '".$get_logged_user_details['username']."', '$token_amount', '$cost', '".$get_logged_user_details['balance']."', '$new_bal', '$desc', 'web', '".bc_safe_host_sql($connection_server)."', 1, NOW())");
-            $_SESSION["product_purchase_response"] = "✅ $token_amount AI Tokens purchased successfully!";
         } else {
             $_SESSION["product_purchase_response"] = "❌ Insufficient balance or invalid amount.";
         }

@@ -1,5 +1,6 @@
 <?php
 require_once '../includes/functions.php';
+require_once '../includes/transaction-report.php';
 if (!isLoggedIn() || isAdmin()) { http_response_code(403); exit; }
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -9,7 +10,7 @@ $user = getAuthUser();
 requireCompliance();
 $db = Database::connect();
 try {
-    $stmt = $db->prepare('SELECT * FROM transactions WHERE id = ? AND user_id = ? AND is_test = ? LIMIT 1');
+    $stmt = $db->prepare('SELECT t.*, u.business_name FROM transactions t LEFT JOIN users u ON u.id = t.user_id WHERE t.id = ? AND t.user_id = ? AND t.is_test = ? LIMIT 1');
     $stmt->execute([$id, $user['id'], (int)$user['is_test_mode']]);
     $transaction = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$transaction) { http_response_code(404); echo json_encode(['error' => 'Transaction not found']); exit; }
@@ -29,7 +30,16 @@ try {
         $reversalStmt->execute([$id]);
         $reversals = $reversalStmt->fetchAll(PDO::FETCH_ASSOC);
     } catch (Throwable $ignored) { $reversals = []; }
-    echo json_encode(['transaction' => $transaction, 'timeline' => $timeline, 'webhooks' => $webhooks, 'reversals' => $reversals], JSON_INVALID_UTF8_SUBSTITUTE);
+
+    $paystackReport = payhub_format_paystack_report($transaction, $timeline, $webhooks, $reversals);
+
+    echo json_encode([
+        'transaction' => $transaction,
+        'timeline' => $timeline,
+        'webhooks' => $webhooks,
+        'reversals' => $reversals,
+        'paystack_report' => $paystackReport,
+    ], JSON_INVALID_UTF8_SUBSTITUTE);
 } catch (Throwable $e) {
     error_log('[PayHub] Merchant transaction detail error: ' . $e->getMessage());
     http_response_code(500);

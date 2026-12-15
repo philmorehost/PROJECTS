@@ -32,6 +32,8 @@ class WithdrawFragment : Fragment(R.layout.fragment_withdraw) {
     private var selectedBankCode = ""
     private var selectedBankName = ""
     private var verifiedAccountName = ""
+    private var verifiedBankCode = ""
+    private var verifiedEnquiryId = ""
     private var verifyJob: Job? = null
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -84,6 +86,8 @@ class WithdrawFragment : Fragment(R.layout.fragment_withdraw) {
             override fun afterTextChanged(s: Editable?) {
                 if (s?.toString()?.trim() != selectedBankName) {
                     selectedBankCode = ""
+                    verifiedBankCode = ""
+                    verifiedEnquiryId = ""
                     binding.tvVerifiedName.visibility = View.GONE
                     verifiedAccountName = ""
                 }
@@ -96,6 +100,10 @@ class WithdrawFragment : Fragment(R.layout.fragment_withdraw) {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
+                verifiedAccountName = ""
+                verifiedBankCode = ""
+                verifiedEnquiryId = ""
+                binding.tvVerifiedName.visibility = View.GONE
                 val accNo = s?.toString()?.trim() ?: ""
                 if (accNo.length == 10 && selectedBankCode.isNotEmpty()) {
                     triggerVerify(accNo)
@@ -122,24 +130,39 @@ class WithdrawFragment : Fragment(R.layout.fragment_withdraw) {
                 "bank_code" to selectedBankCode,
                 "account_number" to accountNumber
             ))
-            val name = resp.body()?.get("account_name") as? String
-                ?: resp.body()?.get("name") as? String ?: ""
-            val resolvedCode = resp.body()?.get("mapped_bank_code") as? String ?: selectedBankCode
-            if (resolvedCode.isNotEmpty()) selectedBankCode = resolvedCode
+            val body = resp.body()
+            val name = (body?.get("account_name") as? String)?.takeIf { it.isNotBlank() }
+                ?: (body?.get("name") as? String)?.takeIf { it.isNotBlank() } ?: ""
+            val resolvedCode = (body?.get("mapped_bank_code") as? String)?.takeIf { it.isNotBlank() }
+                ?: (body?.get("bank_code") as? String)?.takeIf { it.isNotBlank() } ?: selectedBankCode
+            val enquiryId = (body?.get("enquiry_id") as? String) ?: ""
+            val errDesc = (body?.get("desc") as? String)?.takeIf { it.isNotBlank() }
+                ?: (body?.get("message") as? String)?.takeIf { it.isNotBlank() }
+                ?: "Account could not be verified"
             verifiedAccountName = name
+            verifiedBankCode = if (name.isNotEmpty()) resolvedCode else ""
+            verifiedEnquiryId = if (name.isNotEmpty()) enquiryId else ""
             activity?.runOnUiThread {
+                if (_binding == null) return@runOnUiThread
                 binding.tvVerifyProgress.visibility = View.GONE
                 if (name.isNotEmpty()) {
+                    binding.tvVerifiedName.setTextColor(requireContext().getColor(R.color.success))
                     binding.tvVerifiedName.text = "✓ $name"
                     binding.tvVerifiedName.visibility = View.VISIBLE
                 } else {
-                    binding.tvVerifiedName.text = "⚠ Account not found"
+                    binding.tvVerifiedName.text = "⚠ $errDesc"
                     binding.tvVerifiedName.setTextColor(requireContext().getColor(R.color.error))
                     binding.tvVerifiedName.visibility = View.VISIBLE
                 }
             }
-        } catch (_: Exception) {
-            activity?.runOnUiThread { binding.tvVerifyProgress.visibility = View.GONE }
+        } catch (e: Exception) {
+            activity?.runOnUiThread {
+                if (_binding == null) return@runOnUiThread
+                binding.tvVerifyProgress.visibility = View.GONE
+                binding.tvVerifiedName.text = "⚠ Verification error: ${e.message ?: "Network error"}"
+                binding.tvVerifiedName.setTextColor(requireContext().getColor(R.color.error))
+                binding.tvVerifiedName.visibility = View.VISIBLE
+            }
         }
     }
 
@@ -167,23 +190,55 @@ class WithdrawFragment : Fragment(R.layout.fragment_withdraw) {
             .show()
     }
 
-    private fun doWithdraw(accountNumber: String, amount: String, pin: String) {
+    private fun showStepUpDialog(accountNumber: String, amount: String, pin: String, isTotp: Boolean, promptMsg: String) {
+        val input = android.widget.EditText(requireContext()).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = if (isTotp) "6-digit Authenticator code" else "6-digit Email OTP"
+            setPadding(48, 32, 48, 32)
+        }
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(if (isTotp) "Authenticator Verification" else "Email OTP Verification")
+            .setMessage(promptMsg.ifBlank { if (isTotp) "Enter your 6-digit authenticator code." else "Enter the 6-digit OTP sent to your email." })
+            .setView(input)
+            .setPositiveButton("Verify & Withdraw") { _, _ ->
+                val code = input.text?.toString()?.trim() ?: ""
+                if (code.isBlank()) {
+                    snack("Verification code is required")
+                } else {
+                    doWithdraw(accountNumber, amount, pin, otpCode = if (isTotp) null else code, totpCode = if (isTotp) code else null)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun doWithdraw(accountNumber: String, amount: String, pin: String, otpCode: String? = null, totpCode: String? = null) {
         LoadingOverlay.show(requireContext(), "Processing withdrawal...")
         binding.btnWithdraw.isEnabled = false
         lifecycleScope.launch {
             try {
                 val api = RetrofitClient.getService()
-                val resp = api.withdrawToBank(mapOf(
+                val payload = mutableMapOf(
                     "api_key" to prefs.getApiKey(),
-                    "bank_code" to selectedBankCode,
+                    "bank_code" to (verifiedBankCode.ifBlank { selectedBankCode }),
                     "account_number" to accountNumber,
+                    "account_name" to verifiedAccountName,
+                    "enquiry_id" to verifiedEnquiryId,
+                    "narration" to "Wallet Withdrawal",
                     "amount" to amount,
                     "pin" to pin
-                ))
-                val status = resp.body()?.get("status") as? String ?: "failed"
-                val msg = resp.body()?.get("message") as? String ?: resp.body()?.get("desc") as? String ?: ""
+                )
+                if (!otpCode.isNullOrBlank()) payload["otp_code"] = otpCode
+                if (!totpCode.isNullOrBlank()) payload["totp_code"] = totpCode
+                val resp = api.withdrawToBank(payload)
+                val body = resp.body()
+                val status = body?.get("status") as? String ?: "failed"
+                val code = body?.get("code") as? String ?: ""
+                val msg = (body?.get("message") as? String)?.takeIf { it.isNotBlank() }
+                    ?: (body?.get("desc") as? String) ?: "Withdrawal failed"
                 activity?.runOnUiThread {
                     LoadingOverlay.dismiss()
+                    if (_binding == null) return@runOnUiThread
                     binding.btnWithdraw.isEnabled = true
                     if (status.contains("success", true)) {
                         MaterialAlertDialogBuilder(requireContext())
@@ -191,11 +246,14 @@ class WithdrawFragment : Fragment(R.layout.fragment_withdraw) {
                             .setMessage(msg)
                             .setPositiveButton("Done") { _, _ -> requireActivity().onBackPressedDispatcher.onBackPressed() }
                             .show()
+                    } else if (code == "otp_required" || code == "otp_invalid" || code == "totp_required" || code == "totp_invalid") {
+                        showStepUpDialog(accountNumber, amount, pin, code.startsWith("totp"), msg)
                     } else snack(msg)
                 }
             } catch (e: Exception) {
                 activity?.runOnUiThread {
                     LoadingOverlay.dismiss()
+                    if (_binding == null) return@runOnUiThread
                     binding.btnWithdraw.isEnabled = true
                     snack("Error: ${e.message}")
                 }

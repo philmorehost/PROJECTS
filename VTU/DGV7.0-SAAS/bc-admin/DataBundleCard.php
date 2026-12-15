@@ -132,7 +132,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $plan_code = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["plan_code"])));
         $validity = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["validity_days"])));
         $price = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["price"])));
-        $price_agent = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["price_agent"])));
+        $price_agent = $price;
         $price_api = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["price_api"])));
 
         $check = mysqli_query($connection_server, "SELECT * FROM sas_databundle_plans WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_id='$network_id' && service_type='$s_type' && data_type='$d_type' && plan_code='$plan_code'");
@@ -405,9 +405,8 @@ bc_adm_head(($current_title) . " Card EPIN | " . ($get_all_super_admin_site_deta
                     <th>Type</th>
                     <th>Plan</th>
                     <th>Validity</th>
-                    <th>Smart (N)</th>
-                    <th>Agent (N)</th>
-                    <th>API (N)</th>
+                    <th>Personal (N)</th>
+                    <th>Business (N)</th>
                     <th>Status</th>
                     <th class="pe-4 text-end">Action</th>
                   </tr>
@@ -425,7 +424,6 @@ bc_adm_head(($current_title) . " Card EPIN | " . ($get_all_super_admin_site_deta
                               <td class="small fw-semibold">'.strtoupper($plan['plan_code']).'</td>
                               <td class="small text-muted">'.$plan['validity_days'].' Days</td>
                               <td class="fw-bold text-primary">'.number_format($plan['price'], 2).'</td>
-                              <td class="fw-bold text-success">'.number_format($plan['price_agent'], 2).'</td>
                               <td class="fw-bold text-info">'.number_format($plan['price_api'], 2).'</td>
                               <td>'.$status_text.'</td>
                               <td class="pe-4 text-end">
@@ -492,16 +490,12 @@ bc_adm_head(($current_title) . " Card EPIN | " . ($get_all_super_admin_site_deta
                     <input type="hidden" id="new_validity_days" name="validity_days">
                 <?php endif; ?>
               </div>
-              <div class="col-md-3">
-                <label class="form-label small fw-bold text-primary">Smart Level (N)</label>
+              <div class="col-md-4">
+                <label class="form-label small fw-bold text-primary">Personal Level (N)</label>
                 <input type="number" step="any" id="new_price" name="price" class="form-control rounded-3" placeholder="0.00" required>
               </div>
-              <div class="col-md-3">
-                <label class="form-label small fw-bold text-success">Agent Level (N)</label>
-                <input type="number" step="any" id="new_price_agent" name="price_agent" class="form-control rounded-3" placeholder="0.00" required>
-              </div>
-              <div class="col-md-2">
-                <label class="form-label small fw-bold text-info">API Level (N)</label>
+              <div class="col-md-4">
+                <label class="form-label small fw-bold text-info">Business Level (N)</label>
                 <input type="number" step="any" id="new_price_api" name="price_api" class="form-control rounded-3" placeholder="0.00" required>
               </div>
               <div class="col-12">
@@ -722,7 +716,6 @@ bc_adm_head(($current_title) . " Card EPIN | " . ($get_all_super_admin_site_deta
             document.getElementById('new_plan_code').value = selectedOption.value;
             document.getElementById('new_validity_days').value = selectedOption.dataset.validity || '0';
             document.getElementById('new_price').value = selectedOption.dataset.price || '0';
-            document.getElementById('new_price_agent').value = selectedOption.dataset.price || '0';
             document.getElementById('new_price_api').value = selectedOption.dataset.price || '0';
         }
     </script>

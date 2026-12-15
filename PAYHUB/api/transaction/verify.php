@@ -69,7 +69,13 @@ if ($tx['status'] !== 'success') {
 
 if ($tx['status'] !== 'success') {
     $is_test = (bool)$tx['is_test'];
-    $response = paystack_call("transaction/verify/" . urlencode($ref), 'GET', [], $is_test);
+    // Provider-aware verify — uses tx's original provider, not active (ensures Paystack pending still verifies via Paystack after switch)
+    if (function_exists('gateway_verify_for_tx') && function_exists('ensure_provider_schema')) {
+        ensure_provider_schema();
+        $response = gateway_verify_for_tx($tx);
+    } else {
+        $response = paystack_call("transaction/verify/" . urlencode($ref), 'GET', [], $is_test);
+    }
 
     if ($response && $response['status'] && $response['data']['status'] === 'success') {
         $data = $response['data'];

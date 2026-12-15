@@ -139,6 +139,34 @@ if (str_starts_with($subRoute, 'v1/')) {
         ]);
     }
 
+    // Dynamic Sync of Accepted Cryptocurrencies (Supports public query & merchant-authenticated sync)
+    if (in_array($subRoute, ['v1/currencies', 'v1/coins', 'v1/accepted-currencies', 'currencies', 'coins'], true) && $method === 'GET') {
+        $keyAttempt = '';
+        $authH = trim((string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ''));
+        $xKey = trim((string) ($_SERVER['HTTP_X_API_KEY'] ?? ''));
+        if (preg_match('/^Bearer\s+(bp_live_[a-f0-9]+)$/i', $authH, $km)) {
+            $keyAttempt = $km[1];
+        } elseif (preg_match('/^(bp_live_[a-f0-9]+)$/i', $xKey, $km2)) {
+            $keyAttempt = $km2[1];
+        } elseif (!empty($_GET['api_key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', (string) $_GET['api_key'], $km3)) {
+            $keyAttempt = $km3[1];
+        } elseif (!empty($_GET['key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', (string) $_GET['key'], $km4)) {
+            $keyAttempt = $km4[1];
+        }
+
+        $merchantId = 0;
+        if ($keyAttempt !== '') {
+            $pdo = Database::connection();
+            $uStmt = $pdo->prepare("SELECT id FROM users WHERE api_key = ? AND status = 'active' LIMIT 1");
+            $uStmt->execute([$keyAttempt]);
+            $merchantId = (int) ($uStmt->fetchColumn() ?: 0);
+        }
+
+        $gw = new GatewayController();
+        $res = $gw->getAcceptedCurrencies($merchantId);
+        bp_json($res, 200);
+    }
+
     $authHeader = trim((string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ''));
     $xApiKey = trim((string) ($_SERVER['HTTP_X_API_KEY'] ?? ''));
     $apiKey = '';
@@ -196,7 +224,7 @@ if (str_starts_with($subRoute, 'v1/')) {
         bp_json([
             'ok'                  => true,
             'prefund_balance_usd' => number_format($bal, 2, '.', ''),
-            'fee_percent'         => Settings::get('gateway_fee_percent', '1.00'),
+            'fee_percent'         => Settings::get('gateway_fee_percent', '0.50'),
             'active_wallets'      => $wallets,
         ]);
     }
@@ -414,6 +442,15 @@ if ($subRoute === 'switch-coin' && $method === 'POST') {
     bp_json($res, ($res['ok'] ?? false) ? 200 : 422);
 }
 
+if ($subRoute === 'kyc/camera-nonce' && $method === 'GET') {
+    $user = AuthController::user();
+    if ($user === null) {
+        bp_json(['ok' => false, 'error' => 'Sign in first.', 'redirect' => bp_url('login')], 401);
+    }
+    $masterId = !empty($user['parent_user_id']) ? (int) $user['parent_user_id'] : (int) $user['id'];
+    bp_json(['ok' => true, 'camera_nonce' => KycService::cameraNonce($masterId)]);
+}
+
 // 4. Account security challenge, fresh step-up and private identity upload.
 if (in_array($subRoute, ['security/code', 'security/unlock', 'kyc/submit'], true) && $method === 'POST') {
     Security::requireCsrf();
@@ -456,6 +493,31 @@ if ($subRoute === 'spa' && $method === 'POST') {
     $user = AuthController::user();
     if ($user === null) {
         bp_json(['ok' => false, 'error' => 'Session expired. Please sign in again.', 'redirect' => bp_url('login')], 401);
+    }
+    if (($user['status'] ?? '') === 'watch_list') {
+        bp_json(['ok' => false, 'error' => 'Your account, device, and network pool are on the security watch list. Access is disabled.', 'watch_list' => true], 403);
+    }
+    if (($user['role'] ?? '') === 'merchant' && (($user['status'] ?? '') !== 'active' || KycService::status((int) $user['id']) !== 'approved')) {
+        $probeKey = 'bp_probe_count_' . (int) $user['id'];
+        $probes = (int) ($_SESSION[$probeKey] ?? 0) + 1;
+        $_SESSION[$probeKey] = $probes;
+
+        if ($probes >= 3) {
+            $pdo = Database::connection();
+            $pdo->prepare("UPDATE users SET status = 'watch_list', updated_at = ? WHERE id = ?")->execute([bp_now(), (int) $user['id']]);
+
+            $clientIp = Security::clientIp();
+            $clientSubnet = BruteForceProtection::computeSubnetPool($clientIp);
+            BruteForceProtection::blockIp($clientIp, '1_month', "WATCHLIST: Merchant #{$user['id']} repeatedly probed /api/spa while pending approval");
+            if ($clientSubnet !== '') {
+                BruteForceProtection::blockIp($clientSubnet, '1_month', "WATCHLIST: Subnet {$clientSubnet} for Merchant #{$user['id']}");
+            }
+            BruteForceProtection::logEvent($clientIp, (string) $user['email'], 'admin_alert', "merchant_watchlist: Placed on security watch list after {$probes} unauthorized attempts to dispatch SPA actions while pending approval.");
+
+            bp_json(['ok' => false, 'error' => 'Security Alert: Your account, device, and network pool have been placed on the security watch list due to repeated unauthorized access attempts while pending administrator approval.', 'watch_list' => true], 403);
+        }
+
+        bp_json(['ok' => false, 'error' => 'Your merchant account is pending administrator approval. Access to internal platform features is disabled until verified.', 'pending_approval' => true, 'redirect' => bp_url('onboarding?pending_alert=1')], 403);
     }
     if (AccountSecurity::needsOnboarding($user)) {
         bp_json(['ok' => false, 'error' => 'Complete security enrollment and any required identity review first.', 'redirect' => bp_url('onboarding')], 403);

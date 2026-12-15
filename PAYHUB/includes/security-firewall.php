@@ -307,6 +307,23 @@ if (!function_exists('payhub_compute_subnet_pool')) {
         ])));
     }
 
+    /**
+     * Returns true when a server-to-server /api/* request carries no browser device cookies or headers,
+     * meaning only a shared HTTP User-Agent string exists and must never be banned globally as a device.
+     */
+    function payhub_is_stateless_api_request(): bool {
+        $script = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? ''));
+        if (strpos($script, '/api/') === false) {
+            return false;
+        }
+        $hasClientVec = !empty($_COOKIE['__ph_did'])
+            || !empty($_COOKIE['__ph_hw'])
+            || !empty($_COOKIE['__ph_ls'])
+            || !empty($_SERVER['HTTP_X_PAYHUB_DEVICE'])
+            || !empty($_SERVER['HTTP_X_PAYHUB_LS']);
+        return !$hasClientVec;
+    }
+
     function payhub_ensure_firewall_tables(): void {
         static $readyForPdo = null;
         if (!function_exists('isInstalled') || !isInstalled()) {
@@ -859,6 +876,7 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             return;
         }
 
+        $statelessApi = ($overrideDevice === null) && payhub_is_stateless_api_request();
         $device = $overrideDevice ?? payhub_device_fingerprint();
         $pool = payhub_compute_subnet_pool($ip);
         $now = date('Y-m-d H:i:s');
@@ -872,44 +890,48 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             $ins = $db->prepare("INSERT INTO security_device_sightings (device_hash, ip_address, subnet_pool, user_id, event_type, risk_weight, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
             $ins->execute([$device, $ip, $pool, $userId, substr($eventType, 0, 64), $weight, $now]);
 
-            // 1. Illegal / Critical exploit (weight >= 100) -> Instant permanent IP + Device block
+            // 1. Illegal / Critical exploit (weight >= 100) -> Instant permanent IP (+ Device when browser-bound) block
             if ($weight >= 100) {
                 $blockReason = $isIllegal ? ('[ILLEGAL] ' . $reason) : $reason;
-                payhub_create_security_block('ip', $ip, $blockReason, $weight, null, [$ip], $device);
-                payhub_create_security_block('device', $device, $blockReason . ' (Device Fingerprint)', $weight, null, [$ip], $device);
+                payhub_create_security_block('ip', $ip, $blockReason, $weight, null, [$ip], $statelessApi ? null : $device);
+                if (!$statelessApi) {
+                    payhub_create_security_block('device', $device, $blockReason . ' (Device Fingerprint)', $weight, null, [$ip], $device);
+                }
             } else {
                 // 2. Single-IP cumulative risk score >= 100 in 30 minutes -> Auto-block IP
                 $ipStmt = $db->prepare("SELECT COALESCE(SUM(risk_weight), 0) FROM security_device_sightings WHERE ip_address = ? AND created_at >= ?");
                 $ipStmt->execute([$ip, $windowStart]);
                 $ipScore = (int)$ipStmt->fetchColumn();
                 if ($ipScore >= 100) {
-                    payhub_create_security_block('ip', $ip, "Automated IP block: {$reason} (score {$ipScore})", $ipScore, 86400, [$ip], $device);
+                    payhub_create_security_block('ip', $ip, "Automated IP block: {$reason} (score {$ipScore})", $ipScore, 86400, [$ip], $statelessApi ? null : $device);
                 }
             }
 
             // 3. Computer System Multi-IP Evasion Detection:
             //    Same computer device seen failing/attacking across 2+ distinct IPs within 30 minutes ->
             //    Block the Computer System AND block the non-whitelisted IP Pool(s) it is rotating through!
-            $devStmt = $db->prepare("SELECT DISTINCT ip_address, subnet_pool FROM security_device_sightings WHERE device_hash = ? AND created_at >= ?");
-            $devStmt->execute([$device, $windowStart]);
-            $devRows = $devStmt->fetchAll(PDO::FETCH_ASSOC);
-            $distinctDevIps = array_values(array_unique(array_column($devRows, 'ip_address')));
-            $distinctDevPools = array_values(array_unique(array_filter(array_column($devRows, 'subnet_pool'))));
+            if (!$statelessApi) {
+                $devStmt = $db->prepare("SELECT DISTINCT ip_address, subnet_pool FROM security_device_sightings WHERE device_hash = ? AND created_at >= ?");
+                $devStmt->execute([$device, $windowStart]);
+                $devRows = $devStmt->fetchAll(PDO::FETCH_ASSOC);
+                $distinctDevIps = array_values(array_unique(array_column($devRows, 'ip_address')));
+                $distinctDevPools = array_values(array_unique(array_filter(array_column($devRows, 'subnet_pool'))));
 
-            $devScoreStmt = $db->prepare("SELECT COALESCE(SUM(risk_weight), 0) FROM security_device_sightings WHERE device_hash = ? AND created_at >= ?");
-            $devScoreStmt->execute([$device, $windowStart]);
-            $devScore = (int)$devScoreStmt->fetchColumn();
+                $devScoreStmt = $db->prepare("SELECT COALESCE(SUM(risk_weight), 0) FROM security_device_sightings WHERE device_hash = ? AND created_at >= ?");
+                $devScoreStmt->execute([$device, $windowStart]);
+                $devScore = (int)$devScoreStmt->fetchColumn();
 
-            if (count($distinctDevIps) >= 2 && $devScore >= 60) {
-                $rotReason = 'Multi-IP evasion detected from same computer system (' . count($distinctDevIps) . ' rotating IPs)';
-                payhub_create_security_block('device', $device, $rotReason, max(120, $devScore), null, $distinctDevIps, $device);
-                foreach ($distinctDevIps as $rotIp) {
-                    if (payhub_is_ip_whitelisted((string)$rotIp) === null) {
-                        payhub_create_security_block('ip', (string)$rotIp, $rotReason, max(120, $devScore), null, $distinctDevIps, $device);
+                if (count($distinctDevIps) >= 2 && $devScore >= 60) {
+                    $rotReason = 'Multi-IP evasion detected from same computer system (' . count($distinctDevIps) . ' rotating IPs)';
+                    payhub_create_security_block('device', $device, $rotReason, max(120, $devScore), null, $distinctDevIps, $device);
+                    foreach ($distinctDevIps as $rotIp) {
+                        if (payhub_is_ip_whitelisted((string)$rotIp) === null) {
+                            payhub_create_security_block('ip', (string)$rotIp, $rotReason, max(120, $devScore), null, $distinctDevIps, $device);
+                        }
                     }
-                }
-                foreach ($distinctDevPools as $rotPool) {
-                    payhub_create_security_block('cidr', (string)$rotPool, 'IP Pool blocked due to multi-IP attack rotation (' . $rotPool . ')', max(130, $devScore), null, $distinctDevIps, $device);
+                    foreach ($distinctDevPools as $rotPool) {
+                        payhub_create_security_block('cidr', (string)$rotPool, 'IP Pool blocked due to multi-IP attack rotation (' . $rotPool . ')', max(130, $devScore), null, $distinctDevIps, $device);
+                    }
                 }
             }
 
@@ -1572,8 +1594,9 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             }
         }
 
-        // 3. IP Address Blocking
+        // 3. IP Address & IP Pool / Subnet CIDR Blocking (e.g. 10.0.0.0/24)
         if ($blockIp) {
+            $bannedSubnets = [];
             foreach ($targets['ips'] as $mIp) {
                 if (isset($protectedIps[$mIp])) {
                     $result['skipped_notes'][] = "Skipped protected Admin IP ({$mIp}).";
@@ -1585,6 +1608,26 @@ if (!function_exists('payhub_compute_subnet_pool')) {
                 }
                 payhub_create_security_block('ip', $mIp, $baseReason . ' [IP Ban]', 500, null, [$mIp], $targets['devices'][0] ?? null);
                 $result['ips_blocked'][] = $mIp;
+
+                // Automatically detect and ban the merchant's pool of IPs (e.g. 10.0.0.0/24 for IPv4, /64 for IPv6)
+                $subnetPool = payhub_compute_subnet_pool($mIp);
+                if ($subnetPool !== '' && !isset($bannedSubnets[$subnetPool])) {
+                    $bannedSubnets[$subnetPool] = true;
+                    // Safety check: Never ban an IP pool if an active Admin IP or whitelisted IP resides inside it
+                    $adminInPool = false;
+                    foreach (array_keys($protectedIps) as $protIp) {
+                        if (payhub_ip_in_cidr($protIp, $subnetPool)) {
+                            $adminInPool = true;
+                            break;
+                        }
+                    }
+                    if (!$adminInPool) {
+                        payhub_create_security_block('cidr', $subnetPool, $baseReason . ' [IP Pool Subnet Ban ' . $subnetPool . ']', 500, null, [$mIp], $targets['devices'][0] ?? null);
+                        $result['ips_blocked'][] = $subnetPool;
+                    } else {
+                        $result['skipped_notes'][] = "Skipped CIDR subnet pool ({$subnetPool}) because it contains a protected Admin IP.";
+                    }
+                }
             }
         }
 
@@ -1614,7 +1657,8 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             return null;
         }
 
-        $deviceKeys = payhub_candidate_device_keys($device);
+        $skipPassiveApiDevice = ($device === null) && payhub_is_stateless_api_request();
+        $deviceKeys = $skipPassiveApiDevice ? [] : payhub_candidate_device_keys($device);
         if ($isLoopback && empty($deviceKeys)) {
             return null;
         }
@@ -1785,7 +1829,7 @@ if (!function_exists('payhub_compute_subnet_pool')) {
         $gateUrl = (defined('BASE_URL') ? BASE_URL : '/') . 'device-gate.php';
         $gateJson = json_encode($gateUrl, JSON_UNESCAPED_SLASHES);
 
-        return '<style id="ph-dev-cloak">html{visibility:hidden!important;opacity:0!important}</style>'
+        return '<style id="ph-dev-cloak" data-ph-no-sync="1">html{visibility:hidden!important;opacity:0!important}</style>'
             . '<noscript><style>#ph-dev-cloak{visibility:visible!important;opacity:1!important}</style></noscript>'
             . '<script>(function(){'
             . 'var revealed=false,gateUrl=' . $gateJson . ';'

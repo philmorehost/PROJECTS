@@ -91,20 +91,27 @@ if (isset($_POST["save-license-key"])) {
         $_SESSION["product_purchase_response"] = "Please enter a license key to save.";
     } else {
         bc_clear_integrity_cache();
+        unset($_SESSION['sys_integrity_verified'], $_SESSION['sys_integrity_cached_at']);
         if (bc_validate_activation_code($new_license_key, $license_domain)) {
             // §34: persist to the database as well as the encrypted file — the
             // file copy alone vanished on redeploys/host changes, leaving the
             // License field empty and the updater sending an empty key.
-            if (function_exists('bc_license_db_store')) bc_license_db_store($new_license_key, $license_domain);
-            if (bc_write_activation($new_license_key)) {
-                bc_write_integrity_cache(true);
-                $_SESSION["product_purchase_response"] = "License key updated and validated successfully.";
+            $db_ok = function_exists('bc_license_db_store') ? bc_license_db_store($new_license_key, $license_domain) : false;
+            $file_ok = bc_write_activation($new_license_key);
+            if ($file_ok || $db_ok) {
+                bc_write_integrity_cache(true, $license_domain, $new_license_key);
+                $_SESSION['sys_integrity_verified'] = true;
+                $_SESSION['sys_integrity_cached_at'] = time();
+                $GLOBALS['bc_integrity_fail'] = false;
+                $_SESSION["product_purchase_response"] = $file_ok
+                    ? "License key updated and validated successfully."
+                    : "License key validated and saved to database (Note: func/levelup.php is not writable; check func/ permissions).";
                 $license_code = $new_license_key;
                 $license_valid = true;
                 $license_status_label = 'Valid';
                 $license_status_class = 'success';
             } else {
-                $_SESSION["product_purchase_response"] = "Unable to save the license key. Check file permissions.";
+                $_SESSION["product_purchase_response"] = "Unable to save the license key. Check database connection and file permissions.";
             }
         } else {
             $_SESSION["product_purchase_response"] = "License validation failed for the provided key. Please verify the activation code and domain assignment.";
@@ -116,6 +123,7 @@ if (isset($_POST["save-license-key"])) {
 
 if (isset($_POST["refresh-license-status"])) {
     bc_clear_integrity_cache();
+    unset($_SESSION['sys_integrity_verified'], $_SESSION['sys_integrity_cached_at']);
     $license_valid = bc_verify_integrity();
     $license_status_label = $license_valid ? 'Valid' : 'Invalid';
     $license_status_class = $license_valid ? 'success' : 'danger';
@@ -1202,75 +1210,7 @@ if (isset($_POST["update-security-settings"])) {
     exit();
 }
 
-if (isset($_POST["update-upgrade-details"])) {
-    require_once __DIR__ . '/../func/bc-price-input.php';
-    $level_id = $_POST["level-id"] ?? [];
-    $level_percent = $_POST["level-price"] ?? [];
-    if (!is_array($level_id) || !is_array($level_percent) || count($level_id)!==count($level_percent) || array_filter($level_percent, function($price){ return bc_price_input($price) === null; })) {
-        $level_id=[]; $level_percent=[];
-        $json_response_encode=json_encode(['desc'=>'Invalid upgrade prices. Enter zero or a positive amount with at most two decimals.']);
-    }
-    $referral_level_array = array(1, 2, 3);
 
-    if ((count($level_id) > 0) && (count($level_percent) > 0) && (count($level_id) == count($level_percent))) {
-        foreach ($level_id as $index => $id) {
-            $each_level_id = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($level_id[$index]))));
-            $each_level_percent = bc_price_input($level_percent[$index] ?? null);
-            if ($each_level_percent === null) {
-                $json_response_encode = json_encode(['desc' => 'Invalid upgrade price. Enter zero or a positive amount with at most two decimals.']);
-                break;
-            }
-            // Smart Earner is always free, independent of submitted configuration.
-            if ((string)$each_level_id === '1') $each_level_percent = '0';
-            if (in_array($each_level_id, $referral_level_array)) {
-                $get_referral_percent_details = mysqli_query($connection_server, "SELECT * FROM sas_user_upgrade_price WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && account_type='$each_level_id'");
-                if (mysqli_num_rows($get_referral_percent_details) == 1) {
-                    mysqli_query($connection_server, "UPDATE sas_user_upgrade_price SET `price`='$each_level_percent' WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && account_type='$each_level_id'");
-                    //User Upgrade Price Information Updated Successfully
-                    $json_response_array = array("desc" => "User Upgrade Price Information Updated Successfully");
-                    $json_response_encode = json_encode($json_response_array, true);
-                } else {
-                    if (mysqli_num_rows($get_referral_percent_details) == 0) {
-                        mysqli_query($connection_server, "INSERT INTO sas_user_upgrade_price (vendor_id, account_type, `price`) VALUES ('" . $get_logged_admin_details["id"] . "', '$each_level_id', '$each_level_percent')");
-                        //User Upgrade Price Information Created Successfully
-                        $json_response_array = array("desc" => "User Upgrade Price Information Created Successfully");
-                        $json_response_encode = json_encode($json_response_array, true);
-                    } else {
-                        if (mysqli_num_rows($get_referral_percent_details) > 1) {
-                            //Duplicated Details, Contact Admin
-                            $json_response_array = array("desc" => "Duplicated Details, Contact Admin");
-                            $json_response_encode = json_encode($json_response_array, true);
-                        }
-                    }
-                }
-            } else {
-                //cannot show the error once
-            }
-        }
-    } else {
-        if ((count($level_id) < 1)) {
-            //Level Field Not Available
-            $json_response_array = array("desc" => "Level Field Not Available");
-            $json_response_encode = json_encode($json_response_array, true);
-        } else {
-            if ((count($level_percent) < 1)) {
-                //Level Price Field Not Available
-                $json_response_array = array("desc" => "Level Price Field Not Available");
-                $json_response_encode = json_encode($json_response_array, true);
-            } else {
-                if (count($level_id) !== count($level_percent)) {
-                    //Incomplete Field
-                    $json_response_array = array("desc" => "Incomplete Field");
-                    $json_response_encode = json_encode($json_response_array, true);
-                }
-            }
-        }
-    }
-
-    $_SESSION["product_purchase_response"] = $json_response_array["desc"] ?? "Settings saved";
-    header("Location: " . $_SERVER["REQUEST_URI"]);
-    exit;
-}
 
 if (isset($_POST["update-referral-details"])) {
     $level_id = $_POST["level-id"];
@@ -1711,29 +1651,6 @@ bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_tit
                         </div>
                     </div>
 
-                    <div class="card shadow-sm border-0 rounded-4 mb-4">
-                        <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0">User Account Upgrade Prices</h5></div>
-                        <div class="card-body p-4">
-                            <form method="post"><?php echo bc_csrf_field(); ?>
-                                <div class="row g-3">
-                                    <?php
-                                    $account_type_array = array(1 => "Smart User", 2 => "Smart Reseller", 3 => "Smart API");
-                                    foreach ($account_type_array as $type_id => $type_name) {
-                                        $get_price = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT price FROM sas_user_upgrade_price WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && account_type='$type_id'"));
-                                        echo '
-                                        <div class="col-md-4">
-                                            <label class="form-label small fw-bold text-uppercase">' . $type_name . ' Price (₦)</label>
-                                            <input type="hidden" name="level-id[]" value="' . $type_id . '">
-                                            <input name="level-price[]" type="number" value="' . ($get_price['price'] ?? 0) . '" class="form-control" required />
-                                        </div>';
-                                    }
-                                    ?>
-                                </div>
-                                <button name="update-upgrade-details" class="btn btn-primary mt-4 px-5 rounded-pill fw-bold">Update Upgrade Prices</button>
-                            </form>
-                        </div>
-                    </div>
-
                 </div>
 
                 <!-- Profile Tab -->
@@ -2098,7 +2015,8 @@ bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_tit
                 <div class="tab-pane fade" id="tab-security">
                     <?php bc_enrollment_policy_form(false, (int)$get_logged_admin_details['id']); ?>
                     <?php bc_action_policy_form(false,$get_logged_admin_details); bc_question_policy_form($get_logged_admin_details); ?>
-                    <script src="../asset/bc-admin-wallet.js" defer></script>
+                    <?php $bc_wallet_js_file = __DIR__ . '/../asset/bc-admin-wallet.js'; $bc_wallet_js_ver = is_file($bc_wallet_js_file) ? substr(hash_file('sha256', $bc_wallet_js_file), 0, 12) : '3'; ?>
+                    <script src="../asset/bc-admin-wallet.js?v=<?php echo $bc_wallet_js_ver; ?>" defer></script>
                     <div class="card shadow-sm border-0 rounded-4 mb-4">
                         <div class="card-header bg-white py-3 border-0"><h5 class="fw-bold mb-0 text-primary"><i class="bi bi-info-circle me-2"></i>Google Client ID Setup Guide</h5></div>
                         <div class="card-body p-4">
@@ -2374,6 +2292,20 @@ bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_tit
                                     </div>
                                     <button type="submit" name="set-mail-batch-size" class="btn btn-primary btn-sm fw-bold">Save</button>
                                 </form>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Gift Card Order Fulfillment Worker Cron Path</label>
+                                <?php $gc_cron_vid = (int)($get_logged_admin_details['id'] ?? 1); ?>
+                                <div class="input-group">
+                                    <input type="text" value="php <?php echo htmlspecialchars(realpath(__DIR__ . '/../cron/process_giftcard_orders.php') ?: (__DIR__ . '/../cron/process_giftcard_orders.php'), ENT_QUOTES, 'UTF-8'); ?> --vendor=<?php echo $gc_cron_vid; ?> --limit=10" class="form-control bg-light" readonly />
+                                    <button class="btn btn-outline-secondary" type="button" onclick="navigator.clipboard.writeText(this.previousElementSibling.value)"><i class="bi bi-clipboard"></i></button>
+                                </div>
+                                <div class="small text-muted mt-1">
+                                    Run every 1 minute to fulfill queued <code>held</code> gift-card purchases. Current gate status:
+                                    <strong><?php echo (getenv('BC_GIFTCARD_WORKER_ENABLED') === '1') ? 'ENABLED' : 'PAUSED (set BC_GIFTCARD_WORKER_ENABLED=1)'; ?></strong>.
+                                    Requires <code>BC_GIFTCARD_WORKER_ENABLED=1</code>, <code>BC_GIFTCARD_KMS_KEY</code> (&ge; 32 chars), <code>BC_GIFTCARD_PROVIDER_ENDPOINT</code>, and <code>BC_GIFTCARD_PROVIDER_HMAC_SECRET</code> in both web PHP and CLI cron.
+                                </div>
                             </div>
 
                             <div class="mb-3">

@@ -1,0 +1,12 @@
+{
+  "name": "PayHub — Naira & Crypto Payment Hub",
+  "short_name": "PayHub",
+  "description": "Nigeria’s transparent hub: Naira via Paystack CBN-licensed PSSP (1.5%+₦100) + crypto via BlockPayne non-custodial (1% direct).",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#4f46e5",
+  "icons": [
+    {"src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"}
+  ]
+}

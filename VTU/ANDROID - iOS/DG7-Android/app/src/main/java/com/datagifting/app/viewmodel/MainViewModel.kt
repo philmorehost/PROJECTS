@@ -53,7 +53,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         lastname = d["lastname"] as? String ?: "",
                         email = d["email"] as? String ?: "",
                         phone = d["phone"] as? String ?: "",
-                        balance = (d["balance"] as? String)?.toDoubleOrNull() ?: 0.0,
+                        balance = d["balance"]?.toString()?.replace(",", "")?.trim()?.toDoubleOrNull() ?: 0.0,
                         apiKey = d["api_key"] as? String ?: "",
                         accountLevel = (d["account_level"] as? Double)?.toInt() ?: 1,
                         levelName = d["level_name"] as? String ?: "",

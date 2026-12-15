@@ -24,13 +24,21 @@ struct DashboardView: View {
     @State private var services: [MobileService] = []
     @State private var selectedCurrency = "NGN"
     @State private var balanceVisible = true
+    @State private var profileBalance: Double = UserDefaults.standard.double(forKey: "cached_ngn_balance")
+    @State private var hasAuthoritativeWallets = false
     @State private var recent: [[String: Any]] = []
     @State private var error = ""
     @State private var portal: MobileService?
+    @State private var showLiveRates = false
     @State private var receipt: MobileReceipt?
     @State private var showNotifications = false
     @State private var showBiometricOptInAlert = false
     @State private var locked = UserDefaults.standard.bool(forKey: "mobile_biometric_lock")
+    @State private var promoAd: PromoAdData?
+    @State private var promoTargetSlug = ""
+    @State private var showPromoDestination = false
+    @State private var spendMilestone: [String: Any]?
+    private static var lastShownPromoKey = ""
     private var orange: Color { brandTheme.ink }
 
     var body: some View {
@@ -40,10 +48,12 @@ struct DashboardView: View {
                     ScrollView {
                         VStack(spacing: 18) {
                             hero
+                            NavigationLink(destination: LiveRatesView(), isActive: $showLiveRates) { EmptyView() }
+                            NavigationLink(destination: Group { if let v = nativeView(for: promoTargetSlug) { v } else { EmptyView() } }, isActive: $showPromoDestination) { EmptyView() }
                             HStack(spacing: 8) {
-                                shortcut("Crypto", "bitcoinsign.circle", "crypto")
-                                shortcut("Virtual card", "creditcard", "cards")
-                                shortcut("Gift card", "gift", "giftcards")
+                                NavigationLink(destination: CryptoView()) { tile("Crypto", "bitcoinsign.circle") }
+                                NavigationLink(destination: serviceList(group: "Cards")) { tile("Cards", "creditcard") }
+                                NavigationLink(destination: FinPayView()) { tile("FinPay", "arrow.left.arrow.right.circle") }
                                 NavigationLink(destination: serviceList(group: "VTU")) { tile("VTU", "square.grid.2x2") }
                             }
                             HStack(spacing: 8) {
@@ -51,6 +61,28 @@ struct DashboardView: View {
                                 NavigationLink(destination: TuitionView()) { tile("Tuition", "graduationcap") }
                                 NavigationLink(destination: EsimView()) { tile("eSIM", "simcard") }
                                 NavigationLink(destination: PosRequestView()) { tile("POS Device", "creditcard.and.123") }
+                            }
+                            NavigationLink(destination: GlobalAirtimeView()) {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "phone.arrow.up.right")
+                                        .foregroundColor(brandTheme.ink)
+                                    Text("Global Airtime · Top up 170+ countries in Naira")
+                                        .font(.caption.bold())
+                                        .foregroundColor(brandTheme.onSurface)
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                                .background(brandTheme.surface)
+                                .cornerRadius(16)
+                            }
+                            if let ms = spendMilestone {
+                                NavigationLink(destination: PointsHistoryView()) {
+                                    SpendMilestoneCard(data: ms)
+                                }
                             }
                             transactionCard
                             if !error.isEmpty { Text(error).font(.caption).foregroundColor(.orange).padding() }
@@ -75,6 +107,21 @@ struct DashboardView: View {
                     Button("Unlock securely") { authenticate(enable: false) }.buttonStyle(.borderedProminent)
                     Button("Sign out") { session.logout() }
                 }
+            }
+            if !locked, let activeAd = promoAd {
+                PromoAdOverlayView(
+                    ad: activeAd,
+                    onClose: { promoAd = nil },
+                    onCta: { slug in
+                        promoAd = nil
+                        if nativeView(for: slug) != nil {
+                            promoTargetSlug = slug
+                            showPromoDestination = true
+                        } else {
+                            open(slug)
+                        }
+                    }
+                )
             }
         }
         .sheet(item: $portal, onDismiss: { reload() }) { service in MobilePortalView(service: service) }
@@ -132,7 +179,7 @@ struct DashboardView: View {
                 Spacer()
                 Menu {
                     ForEach(wallets) { wallet in Button(wallet.code) { selectedCurrency = wallet.code } }
-                    Button("Live currency conversion") { open("fx") }
+                    Button("Live currency conversion") { showLiveRates = true }
                 } label: { HStack { Text(selectedCurrency); Image(systemName: "chevron.down") }.font(.caption.bold()).padding(10).background(brandTheme.primary).clipShape(Capsule()) }
                 .accessibilityLabel("Switch existing currency wallet")
             }
@@ -145,9 +192,9 @@ struct DashboardView: View {
             HStack {
                 NavigationLink(destination: serviceList(group: "Send")) { quick("Send", "arrow.up.right") }
                 Spacer()
-                Button { open("invoice") } label: { quick("Receive", "arrow.down.left") }
+                NavigationLink(destination: ReceiveView()) { quick("Receive", "arrow.down.left") }
                 Spacer()
-                Button { open("fund") } label: { quick("Top up", "plus") }
+                NavigationLink(destination: FundWalletView()) { quick("Top up", "plus") }
                 Spacer()
                 NavigationLink(destination: serviceList(group: nil)) { quick("More", "ellipsis") }
             }
@@ -156,11 +203,26 @@ struct DashboardView: View {
         .background(brandTheme.primary)
         .cornerRadius(32)
     }
+    private func parseBalance(_ raw: Any?) -> Double? {
+        if let num = raw as? NSNumber { return num.doubleValue }
+        if let str = raw as? String {
+            let cleaned = str.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if cleaned.isEmpty { return nil }
+            return Double(cleaned)
+        }
+        return nil
+    }
     private var balanceText: String {
         if !balanceVisible { return "••••••" }
-        guard let wallet = wallets.first(where: { $0.code == selectedCurrency }), let value = Double(wallet.balance) else { return "Unavailable" }
+        let value: Double = {
+            if let wallet = wallets.first(where: { $0.code == selectedCurrency }),
+               let parsed = parseBalance(wallet.balance) {
+                return parsed
+            }
+            return selectedCurrency == "NGN" ? profileBalance : 0.0
+        }()
         let fmt = NumberFormatter(); fmt.numberStyle = .decimal; fmt.minimumFractionDigits = 2; fmt.maximumFractionDigits = 2
-        return "\(selectedCurrency) \(fmt.string(from: NSNumber(value: value)) ?? wallet.balance)"
+        return "\(selectedCurrency) \(fmt.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value))"
     }
     private func quick(_ title: String, _ icon: String) -> some View {
         VStack(spacing: 8) { Image(systemName: icon).font(.title2).frame(width: 52, height: 52).background(brandTheme.primary).clipShape(Circle()); Text(title).font(.caption) }
@@ -190,20 +252,22 @@ struct DashboardView: View {
     }
     private func serviceList(group: String?) -> some View {
         List {
-            if services.isEmpty { Text("Services unavailable. Refresh Home to retry.") }
+            if group == "Cards" && services.filter({ $0.group == "Cards" }).isEmpty {
+                Section(header: Text("Cards")) {
+                    NavigationLink("Virtual Cards", destination: VirtualCardView())
+                    NavigationLink("Gift Cards", destination: GiftCardView())
+                }
+            } else if services.isEmpty {
+                Text("Services unavailable. Refresh Home to retry.")
+            }
             ForEach(Array(Set(services.filter { group == nil || $0.group == group }.map { $0.group })).sorted(), id: \.self) { category in
                 Section(header: Text(category)) {
                     ForEach(services.filter { $0.group == category }) { service in
-                        if service.id == "airtime" { NavigationLink(service.title, destination: AirtimeView()) }
-                        else if service.id == "data" { NavigationLink(service.title, destination: DataView()) }
-                        else if service.id == "electric" || service.id == "cable" { NavigationLink(service.title, destination: BillPaymentView(serviceType: service.id)) }
-                        else if service.id == "kyc" { NavigationLink(service.title, destination: KYCView()) }
-                        else if service.id == "cards" { NavigationLink(service.title, destination: VirtualCardView()) }
-                        else if service.id == "international" { NavigationLink(service.title, destination: IntlTransferView()) }
-                        else if service.id == "tuition" { NavigationLink(service.title, destination: TuitionView()) }
-                        else if service.id == "esim" { NavigationLink(service.title, destination: EsimView()) }
-                        else if service.id == "pos" { NavigationLink(service.title, destination: PosRequestView()) }
-                        else { Button(service.title) { portal = service } }
+                        if let dest = nativeView(for: service.id) {
+                            NavigationLink(service.title, destination: dest)
+                        } else {
+                            Button(service.title) { portal = service }
+                        }
                     }
                 }
             }
@@ -213,11 +277,11 @@ struct DashboardView: View {
         List {
             Section(header: Text("Your account")) {
                 NavigationLink("Identity verification", destination: KYCView())
-                Button("Referral growth") { open("referral") }
-                Button("Rewards and coins") { open("coins") }
-                Button("Points history") { open("points") }
-                Button("Update PIN and security") { open("pin") }
-                Button("Account settings and support chat") { open("settings") }
+                NavigationLink("Referral growth", destination: ReferralView())
+                NavigationLink("Rewards and coins", destination: CoinsView())
+                NavigationLink("Points history", destination: PointsHistoryView())
+                NavigationLink("Update PIN and security", destination: PinSetupView(onComplete: { reload() }, onLogout: { session.logout() }))
+                NavigationLink("Account settings and support chat", destination: AccountSettingsView())
                 NavigationLink("AI assistant", destination: AIChatView())
             }
             Section(header: Text("Device security")) {
@@ -226,20 +290,95 @@ struct DashboardView: View {
             Button("Sign out", role: .destructive) { session.logout() }
         }.navigationTitle("Account")
     }
+    private func nativeView(for slug: String) -> AnyView? {
+        switch slug {
+        case "airtime": return AnyView(AirtimeView())
+        case "data": return AnyView(DataView())
+        case "electric", "cable": return AnyView(BillPaymentView(serviceType: slug))
+        case "exam": return AnyView(ExamView())
+        case "betting": return AnyView(BettingView())
+        case "sms": return AnyView(BulkSmsView())
+        case "print": return AnyView(PrintHubView())
+        case "nin": return AnyView(NINCardView())
+        case "bvn": return AnyView(BVNVerifyView())
+        case "crypto": return AnyView(CryptoView())
+        case "cards": return AnyView(VirtualCardView())
+        case "giftcards": return AnyView(GiftCardView())
+        case "finpay": return AnyView(FinPayView())
+        case "international": return AnyView(IntlTransferView())
+        case "tuition": return AnyView(TuitionView())
+        case "esim": return AnyView(EsimView())
+        case "intl_airtime": return AnyView(GlobalAirtimeView())
+        case "pos": return AnyView(PosRequestView())
+        case "kyc": return AnyView(KYCView())
+        case "pin": return AnyView(PinSetupView(onComplete: { reload() }, onLogout: { session.logout() }))
+        case "history": return AnyView(TransactionHistoryView())
+        case "fund", "accounts": return AnyView(FundWalletView(initialTab: 0))
+        case "local": return AnyView(WithdrawView())
+        case "share": return AnyView(ShareFundView())
+        case "coins": return AnyView(CoinsView())
+        case "points": return AnyView(PointsHistoryView())
+        case "referral": return AnyView(ReferralView())
+        case "fx": return AnyView(LiveRatesView())
+        case "invoice": return AnyView(ReceiveView())
+        case "settings": return AnyView(AccountSettingsView())
+        case "assistant": return AnyView(AIChatView())
+        default: return nil
+        }
+    }
     private func open(_ slug: String) {
         guard let item = services.first(where: { $0.id == slug }) else { error = "This service is not available on your platform yet."; return }
         portal = item
     }
     private func reload() {
+        AppNetworkService.shared.requestObject("profile.php", params: [:]) { result in
+            if case .success(let body) = result,
+               body["status"] as? String == "success",
+               let data = body["data"] as? [String: Any] {
+                if name.isEmpty { name = data["firstname"] as? String ?? "" }
+                if let bal = parseBalance(data["balance"]) {
+                    profileBalance = bal
+                    UserDefaults.standard.set(bal, forKey: "cached_ngn_balance")
+                    if !hasAuthoritativeWallets || !wallets.contains(where: { $0.code == "NGN" }) {
+                        wallets.removeAll { $0.code == "NGN" }
+                        wallets.insert(MobileWallet(code: "NGN", balance: String(bal)), at: 0)
+                    }
+                }
+            }
+        }
         AppNetworkService.shared.requestObject("mobile-home.php", params: [:]) { result in
             switch result {
             case .success(let body):
-                guard body["status"] as? String == "success" else { wallets = []; services = []; error = body["message"] as? String ?? "Account data unavailable"; return }
+                guard body["status"] as? String == "success" else {
+                    hasAuthoritativeWallets = false
+                    if wallets.isEmpty { wallets = [MobileWallet(code: "NGN", balance: String(profileBalance))] }
+                    services = []; error = body["message"] as? String ?? "Account data unavailable"; return
+                }
                 name = body["name"] as? String ?? ""; error = ""
-                wallets = (body["wallets"] as? [[String: Any]] ?? []).compactMap { row in guard let code=row["code"] as? String, let balance=row["balance"] as? String else { return nil }; return MobileWallet(code: code, balance: balance) }
+                let parsed = (body["wallets"] as? [[String: Any]] ?? []).compactMap { row -> MobileWallet? in
+                    guard let code = row["code"] as? String, let val = parseBalance(row["balance"]) else { return nil }
+                    return MobileWallet(code: code, balance: String(val))
+                }
+                hasAuthoritativeWallets = !parsed.isEmpty
+                wallets = parsed.isEmpty ? [MobileWallet(code: "NGN", balance: String(profileBalance))] : parsed
+                if let ngn = wallets.first(where: { $0.code == "NGN" }), let ngnVal = parseBalance(ngn.balance) {
+                    profileBalance = ngnVal
+                    UserDefaults.standard.set(ngnVal, forKey: "cached_ngn_balance")
+                }
                 services = (body["services"] as? [[String: String]] ?? []).compactMap { row in guard let id=row["id"], let title=row["title"], let group=row["group"] else { return nil }; return MobileService(id: id, title: title, group: group) }
                 if !wallets.contains(where: { $0.code == selectedCurrency }) { selectedCurrency = wallets.first?.code ?? "NGN" }
-            case .failure: error = "Unable to refresh. Check your connection."; wallets = []
+                if let rawPromo = body["promo_ad"] as? [String: Any], let parsedAd = PromoAdData.from(rawPromo) {
+                    let sig = "\(AppNetworkService.shared.apiKey.suffix(8)):\(parsedAd.mode):\(parsedAd.mode == "single" ? "\(parsedAd.id)_\(parsedAd.updatedAt)" : "active")"
+                    if Self.lastShownPromoKey != sig {
+                        Self.lastShownPromoKey = sig
+                        promoAd = parsedAd
+                    }
+                }
+                spendMilestone = body["spend_milestone"] as? [String: Any]
+            case .failure:
+                hasAuthoritativeWallets = false
+                error = "Unable to refresh. Check your connection."
+                if wallets.isEmpty { wallets = [MobileWallet(code: "NGN", balance: String(profileBalance))] }
             }
         }
         AppNetworkService.shared.requestObject("transactions.php", params: ["limit": 5]) { result in
@@ -316,6 +455,7 @@ struct MobilePortalBrowser: UIViewRepresentable {
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy)->Void) {
             guard let url=navigationAction.request.url, let base=URL(string:AppNetworkService.shared.mobileOrigin) else { decisionHandler(.cancel); return }
             if url.scheme=="https" && url.host==base.host && url.port==base.port { decisionHandler(.allow); return }
+            if url.scheme=="https" && (!(navigationAction.targetFrame?.isMainFrame ?? true) || url.path.hasPrefix("/pay/")) { decisionHandler(.allow); return }
             if url.scheme=="https" || url.scheme=="mailto" { UIApplication.shared.open(url) }
             decisionHandler(.cancel)
         }
@@ -373,5 +513,345 @@ struct ComplianceNotificationsSheet: View {
                 ComplianceGateState.shared.unreadNotifications = 0
             }
         }
+    }
+}
+
+struct PromoAdData {
+    let id: Int
+    let mode: String
+    let colorTheme: String
+    let topHeadline: String
+    let badgeLabel: String
+    let heroValue: String
+    let subValue: String
+    let tagline: String
+    let ctaText: String
+    let mobileSlug: String
+    let updatedAt: String
+
+    static func from(_ dict: [String: Any]) -> PromoAdData? {
+        let hero = (dict["hero_value"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let head = (dict["top_headline"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if hero.isEmpty && head.isEmpty { return nil }
+        return PromoAdData(
+            id: (dict["id"] as? NSNumber)?.intValue ?? Int("\(dict["id"] ?? 0)") ?? 0,
+            mode: dict["mode"] as? String ?? "single",
+            colorTheme: dict["color_theme"] as? String ?? "purple_glow",
+            topHeadline: head,
+            badgeLabel: dict["badge_label"] as? String ?? "",
+            heroValue: hero,
+            subValue: (dict["sub_value"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+            tagline: (dict["tagline"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+            ctaText: (dict["cta_text"] as? String ?? "Explore Now").isEmpty ? "Explore Now" : (dict["cta_text"] as? String ?? "Explore Now"),
+            mobileSlug: (dict["mobile_slug"] as? String ?? "data").isEmpty ? "data" : (dict["mobile_slug"] as? String ?? "data"),
+            updatedAt: dict["updated_at"] as? String ?? ""
+        )
+    }
+}
+
+private struct PromoAdOverlayView: View {
+    let ad: PromoAdData
+    let onClose: () -> Void
+    let onCta: (String) -> Void
+
+    private var spec: (cardStart: Color, cardEnd: Color, headlineTop: Color, headlineBot: Color, ctaStart: Color, ctaEnd: Color, ctaText: Color, pillBg: Color, pillText: Color, motif: String, goldHero: Bool) {
+        switch ad.colorTheme {
+        case "emerald_wallet":
+            return (Color(red: 0.13, green: 0.77, blue: 0.37), Color(red: 0.02, green: 0.37, blue: 0.27),
+                    Color(red: 1.0, green: 0.96, blue: 0.65), Color(red: 0.96, green: 0.62, blue: 0.04),
+                    Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.96, green: 0.62, blue: 0.04), Color(red: 0.27, green: 0.10, blue: 0.01),
+                    Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.27, green: 0.10, blue: 0.01), "wallet_cash", true)
+        case "coral_gold":
+            return (Color(red: 0.97, green: 0.44, blue: 0.44), Color(red: 0.73, green: 0.11, blue: 0.11),
+                    Color(red: 1.0, green: 0.95, blue: 0.78), Color(red: 0.98, green: 0.45, blue: 0.09),
+                    Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.96, green: 0.62, blue: 0.04), Color(red: 0.27, green: 0.10, blue: 0.01),
+                    Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.27, green: 0.10, blue: 0.01), "gifts_coins", true)
+        case "ocean_blue":
+            return (Color(red: 0.05, green: 0.65, blue: 0.91), Color(red: 0.12, green: 0.23, blue: 0.54),
+                    Color(red: 0.88, green: 0.95, blue: 1.0), Color(red: 0.22, green: 0.74, blue: 0.97),
+                    Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.92, green: 0.70, blue: 0.03), Color(red: 0.06, green: 0.09, blue: 0.16),
+                    Color.white.opacity(0.22), .white, "wifi_coins", false)
+        case "sunset_amber":
+            return (Color(red: 0.98, green: 0.57, blue: 0.24), Color(red: 0.76, green: 0.25, blue: 0.05),
+                    Color(red: 1.0, green: 0.98, blue: 0.76), Color(red: 0.98, green: 0.75, blue: 0.14),
+                    .white, Color(red: 1.0, green: 0.95, blue: 0.78), Color(red: 0.60, green: 0.20, blue: 0.07),
+                    Color(red: 1.0, green: 0.94, blue: 0.54), Color(red: 0.49, green: 0.18, blue: 0.07), "gifts_coins", true)
+        case "midnight_neon":
+            return (Color(red: 0.20, green: 0.25, blue: 0.33), Color(red: 0.06, green: 0.09, blue: 0.16),
+                    Color(red: 0.40, green: 0.91, blue: 0.98), Color(red: 0.66, green: 0.33, blue: 0.97),
+                    Color(red: 0.22, green: 0.74, blue: 0.97), Color(red: 0.39, green: 0.40, blue: 0.95), .white,
+                    Color(red: 0.22, green: 0.74, blue: 0.97), Color(red: 0.06, green: 0.09, blue: 0.16), "wifi_coins", false)
+        default:
+            return (Color(red: 0.55, green: 0.36, blue: 0.96), Color(red: 0.30, green: 0.11, blue: 0.58),
+                    Color(red: 0.97, green: 0.98, blue: 1.0), Color(red: 0.49, green: 0.83, blue: 0.99),
+                    Color(red: 0.22, green: 0.74, blue: 0.97), Color(red: 0.01, green: 0.52, blue: 0.78), .white,
+                    Color.white.opacity(0.22), .white, "wifi_coins", false)
+        }
+    }
+
+    private var isPriceSub: Bool {
+        ad.subValue.count <= 14 && ad.subValue.contains(where: { $0.isNumber || "₦$€£".contains($0) })
+    }
+
+    private var splitHero: (main: String, unit: String) {
+        let trimmed = ad.heroValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        for suffix in ["COINS", "POINTS", "CASH", "BONUS"] {
+            if trimmed.uppercased().hasSuffix(" " + suffix) {
+                let main = String(trimmed.dropLast(suffix.count + 1)).trimmingCharacters(in: .whitespaces)
+                return (main, suffix)
+            }
+        }
+        return (trimmed, "")
+    }
+
+    private var cardTilt: Double {
+        switch spec.motif {
+        case "wallet_cash": return -5
+        case "gifts_coins": return -2.5
+        default: return 0
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.74).ignoresSafeArea()
+            Rectangle().fill(.ultraThinMaterial).opacity(0.28).ignoresSafeArea().onTapGesture { onClose() }
+
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(colors: [spec.cardStart.opacity(0.55), .clear], center: .center, startRadius: 10, endRadius: 185))
+                    .frame(width: 370, height: 370)
+                    .overlay(
+                        AngularGradient(
+                            gradient: Gradient(stops: [
+                                .init(color: .white.opacity(0.14), location: 0.0),
+                                .init(color: .clear, location: 0.05),
+                                .init(color: .white.opacity(0.12), location: 0.14),
+                                .init(color: .clear, location: 0.20),
+                                .init(color: .white.opacity(0.14), location: 0.33),
+                                .init(color: .clear, location: 0.40),
+                                .init(color: .white.opacity(0.12), location: 0.55),
+                                .init(color: .clear, location: 0.62),
+                                .init(color: .white.opacity(0.14), location: 0.78),
+                                .init(color: .clear, location: 0.86),
+                                .init(color: .white.opacity(0.12), location: 1.0)
+                            ]),
+                            center: .center
+                        )
+                        .mask(RadialGradient(colors: [.white, .clear], center: .center, startRadius: 20, endRadius: 185))
+                    )
+                    .allowsHitTesting(false)
+
+                VStack(spacing: 14) {
+                    if !ad.topHeadline.isEmpty {
+                        Text(ad.topHeadline)
+                            .font(.system(size: 28, weight: .black, design: .rounded))
+                            .foregroundStyle(LinearGradient(colors: [spec.headlineTop, spec.headlineBot], startPoint: .top, endPoint: .bottom))
+                            .multilineTextAlignment(.center)
+                            .shadow(color: spec.cardStart.opacity(0.9), radius: 14, x: 0, y: 4)
+                    }
+
+                    ZStack {
+                        motifArtworkLayer
+
+                        ZStack(alignment: .trailing) {
+                            VStack(spacing: 4) {
+                                if !ad.badgeLabel.isEmpty {
+                                    Text(ad.badgeLabel)
+                                        .font(.subheadline.bold())
+                                        .foregroundColor(.white.opacity(0.96))
+                                }
+                                Text(splitHero.main)
+                                    .font(.system(size: 42, weight: .black, design: .rounded))
+                                    .foregroundStyle(
+                                        spec.goldHero
+                                        ? LinearGradient(colors: [Color(red: 1.0, green: 0.98, blue: 0.76), Color(red: 0.98, green: 0.80, blue: 0.08), Color(red: 0.96, green: 0.62, blue: 0.04)], startPoint: .top, endPoint: .bottom)
+                                        : LinearGradient(colors: [.white, Color(red: 0.88, green: 0.95, blue: 1.0)], startPoint: .top, endPoint: .bottom)
+                                    )
+                                    .minimumScaleFactor(0.55)
+                                    .lineLimit(1)
+                                    .shadow(color: .black.opacity(0.32), radius: 6, x: 0, y: 3)
+                                if !splitHero.unit.isEmpty {
+                                    Text(splitHero.unit)
+                                        .font(.system(size: 19, weight: .black, design: .rounded))
+                                        .tracking(1.5)
+                                        .foregroundColor(.white)
+                                }
+
+                                if !ad.subValue.isEmpty {
+                                    if isPriceSub {
+                                        Text(ad.subValue)
+                                            .font(.system(size: 24, weight: .black, design: .rounded))
+                                            .foregroundColor(.white)
+                                    } else {
+                                        Text(ad.subValue)
+                                            .font(.caption.bold())
+                                            .foregroundColor(spec.pillText)
+                                            .padding(.horizontal, 14)
+                                            .padding(.vertical, 6)
+                                            .background(spec.pillBg)
+                                            .clipShape(Capsule())
+                                    }
+                                }
+                                if !ad.tagline.isEmpty {
+                                    Text(ad.tagline)
+                                        .font(.footnote.weight(.bold))
+                                        .foregroundColor(.white.opacity(0.94))
+                                        .padding(.top, 4)
+                                }
+                            }
+                            .frame(width: spec.motif == "wifi_coins" ? 236 : 262)
+                            .padding(.vertical, 22)
+                            .padding(.horizontal, 18)
+                            .background(
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 26).fill(.ultraThinMaterial)
+                                    RoundedRectangle(cornerRadius: 26).fill(LinearGradient(colors: [spec.cardStart.opacity(0.82), spec.cardEnd.opacity(0.90)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    RoundedRectangle(cornerRadius: 26).fill(LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.06), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                }
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 26)
+                                    .stroke(Color.white.opacity(0.56), lineWidth: 2)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 21)
+                                    .strokeBorder(style: StrokeStyle(lineWidth: 1.2, dash: spec.motif == "wallet_cash" ? [6, 4] : []))
+                                    .foregroundColor(.white.opacity(0.30))
+                                    .padding(5)
+                            )
+                            .shadow(color: spec.cardStart.opacity(0.65), radius: 24, x: 0, y: 12)
+
+                            if spec.motif == "wallet_cash" {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .fill(LinearGradient(colors: [Color(red: 0.13, green: 0.77, blue: 0.37), Color(red: 0.08, green: 0.50, blue: 0.24)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                        .frame(width: 38, height: 34)
+                                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.6), lineWidth: 2))
+                                    Circle()
+                                        .fill(LinearGradient(colors: [Color(red: 0.99, green: 0.94, blue: 0.54), Color(red: 0.85, green: 0.47, blue: 0.02)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                        .frame(width: 11, height: 11)
+                                        .overlay(Circle().stroke(Color.white, lineWidth: 1))
+                                }
+                                .offset(x: 13)
+                            }
+                        }
+                        .rotationEffect(.degrees(cardTilt))
+                    }
+                    .frame(width: 340, height: 248)
+
+                    Button {
+                        onCta(ad.mobileSlug)
+                    } label: {
+                        Text(ad.ctaText)
+                            .font(.title3.bold())
+                            .foregroundColor(spec.ctaText)
+                            .padding(.horizontal, 46)
+                            .padding(.vertical, 14)
+                            .background(
+                                ZStack(alignment: .top) {
+                                    Capsule().fill(LinearGradient(colors: [spec.ctaStart, spec.ctaEnd], startPoint: .top, endPoint: .bottom))
+                                    Capsule().fill(LinearGradient(colors: [.white.opacity(0.52), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom))
+                                        .padding(.horizontal, 12)
+                                        .padding(.top, 2)
+                                        .frame(height: 22)
+                                }
+                            )
+                            .overlay(Capsule().stroke(Color.white.opacity(0.68), lineWidth: 2))
+                            .shadow(color: spec.cardStart.opacity(0.65), radius: 16, x: 0, y: 8)
+                    }
+
+                    Button {
+                        onClose()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.headline.bold())
+                            .foregroundColor(.white)
+                            .frame(width: 42, height: 42)
+                            .background(.ultraThinMaterial)
+                            .background(Color.white.opacity(0.12))
+                            .clipShape(Circle())
+                            .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 1.5))
+                    }
+                }
+            }
+            .padding(20)
+        }
+    }
+
+    @ViewBuilder
+    private var motifArtworkLayer: some View {
+        ZStack {
+            if spec.motif == "wallet_cash" {
+                billChip("$", color: Color(red: 0.29, green: 0.87, blue: 0.50)).scaleEffect(1.35).rotationEffect(.degrees(-15)).offset(x: -44, y: -90)
+                billChip("$", color: Color(red: 0.13, green: 0.77, blue: 0.37)).scaleEffect(1.35).rotationEffect(.degrees(13)).offset(x: 42, y: -92)
+                billChip("$", color: Color(red: 0.29, green: 0.87, blue: 0.50)).rotationEffect(.degrees(20)).offset(x: -130, y: -62)
+                billChip("$", color: Color(red: 0.29, green: 0.87, blue: 0.50)).rotationEffect(.degrees(-22)).offset(x: 132, y: -62)
+                billChip("$", color: Color(red: 0.13, green: 0.77, blue: 0.37)).rotationEffect(.degrees(-20)).offset(x: -134, y: 54)
+                billChip("$", color: Color(red: 0.13, green: 0.77, blue: 0.37)).rotationEffect(.degrees(18)).offset(x: 134, y: 50)
+                coinBadge("$", size: 32).offset(x: -14, y: -92)
+                coinBadge("$", size: 28).offset(x: -142, y: -6)
+                coinBadge("$", size: 28).offset(x: 142, y: -4)
+                coinBadge("$", size: 32).offset(x: -120, y: 92)
+                coinBadge("$", size: 42).offset(x: 118, y: 84)
+            } else if spec.motif == "gifts_coins" {
+                glassChip("gift.fill", bg: Color(red: 0.98, green: 0.44, blue: 0.52)).rotationEffect(.degrees(-14)).offset(x: -96, y: -82)
+                glassChip("gift.fill", bg: Color(red: 0.98, green: 0.44, blue: 0.52)).rotationEffect(.degrees(14)).offset(x: 96, y: -82)
+                billChip("₦", color: Color(red: 0.99, green: 0.95, blue: 0.78), textColor: Color(red: 0.57, green: 0.25, blue: 0.05)).rotationEffect(.degrees(-20)).offset(x: -136, y: -22)
+                billChip("₦", color: Color(red: 0.99, green: 0.95, blue: 0.78), textColor: Color(red: 0.57, green: 0.25, blue: 0.05)).rotationEffect(.degrees(22)).offset(x: 136, y: -26)
+                glassChip("envelope.fill", bg: Color(red: 0.94, green: 0.27, blue: 0.27)).rotationEffect(.degrees(-16)).offset(x: -136, y: 32)
+                glassChip("envelope.fill", bg: Color(red: 0.94, green: 0.27, blue: 0.27)).rotationEffect(.degrees(18)).offset(x: 136, y: 28)
+                coinBadge("₵", size: 30).offset(x: -34, y: -94)
+                coinBadge("₵", size: 36).offset(x: 8, y: -100)
+                coinBadge("₵", size: 30).offset(x: 46, y: -92)
+                coinBadge("★", size: 38).offset(x: -116, y: 88)
+                coinBadge("₵", size: 40).offset(x: 116, y: 86)
+            } else {
+                Image(systemName: "wifi").font(.system(size: 36, weight: .bold)).foregroundColor(Color(red: 0.49, green: 0.83, blue: 0.99)).rotationEffect(.degrees(-22)).offset(x: -120, y: -82)
+                Image(systemName: "wifi").font(.system(size: 36, weight: .bold)).foregroundColor(Color(red: 0.77, green: 0.71, blue: 0.99)).rotationEffect(.degrees(22)).offset(x: 120, y: -82)
+                Image(systemName: "chart.bar.fill").font(.system(size: 28, weight: .bold)).foregroundColor(Color(red: 0.22, green: 0.74, blue: 0.97)).offset(x: -134, y: 12)
+                Image(systemName: "waveform.path.ecg").font(.system(size: 28, weight: .bold)).foregroundColor(Color(red: 0.49, green: 0.83, blue: 0.99)).offset(x: 134, y: 36)
+                glassChip("doc.text.fill", bg: Color(red: 0.65, green: 0.95, blue: 0.99).opacity(0.32)).rotationEffect(.degrees(-14)).offset(x: -44, y: -92)
+                glassChip("simcard.fill", bg: Color(red: 0.77, green: 0.71, blue: 0.99).opacity(0.32)).rotationEffect(.degrees(-18)).offset(x: -128, y: 58)
+                glassChip("creditcard.fill", bg: Color(red: 0.49, green: 0.83, blue: 0.99).opacity(0.32)).rotationEffect(.degrees(14)).offset(x: 130, y: -12)
+                coinBadge("₦", size: 26).offset(x: 24, y: -92)
+                coinBadge("₦", size: 36).offset(x: -120, y: 90)
+                coinBadge("★", size: 32).offset(x: 118, y: 80)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func coinBadge(_ text: String, size: CGFloat) -> some View {
+        Text(text)
+            .font(.system(size: size * 0.48, weight: .black))
+            .foregroundColor(Color(red: 0.47, green: 0.21, blue: 0.06))
+            .frame(width: size, height: size)
+            .background(LinearGradient(colors: [Color(red: 0.99, green: 0.94, blue: 0.54), Color(red: 0.96, green: 0.62, blue: 0.04)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .clipShape(Circle())
+            .overlay(Circle().stroke(Color.white.opacity(0.88), lineWidth: 2))
+            .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 4)
+    }
+
+    private func billChip(_ text: String, color: Color, textColor: Color = Color(red: 0.02, green: 0.37, blue: 0.27)) -> some View {
+        Text(text)
+            .font(.caption.bold())
+            .foregroundColor(textColor)
+            .frame(width: 50, height: 28)
+            .background(color)
+            .cornerRadius(6)
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(0.8), lineWidth: 1.5))
+            .shadow(color: .black.opacity(0.28), radius: 5, x: 0, y: 3)
+    }
+
+    private func glassChip(_ sfSymbol: String, bg: Color) -> some View {
+        Image(systemName: sfSymbol)
+            .font(.system(size: 16, weight: .bold))
+            .foregroundColor(.white)
+            .frame(width: 42, height: 34)
+            .background(bg)
+            .cornerRadius(8)
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.75), lineWidth: 1.5))
+            .shadow(color: .black.opacity(0.28), radius: 5, x: 0, y: 3)
     }
 }

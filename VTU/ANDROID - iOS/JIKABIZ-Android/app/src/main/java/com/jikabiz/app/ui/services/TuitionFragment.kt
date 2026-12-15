@@ -34,21 +34,47 @@ class TuitionFragment : Fragment(R.layout.fragment_tuition) {
     private var requestKey: String = ""
     private var kycRequired: Boolean = false
     private var pinRequired: Boolean = true
-    private var universities: List<String> = emptyList()
+    private var universities: List<String> = listOf(
+        "University of Toronto (Canada)",
+        "University of Manchester (UK)",
+        "Arizona State University (USA)",
+        "Other Institution (Type Name Below)"
+    )
+    private var feeTypes: List<String> = listOf(
+        "Tuition Fee",
+        "Accommodation / Housing",
+        "Application / Acceptance Deposit",
+        "Health Insurance / Student Levy"
+    )
+    private var settlementCurrencies: List<String> = listOf("USD", "NGN", "GHS", "USDC")
+    private var balances: Map<String, Double> = emptyMap()
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         _binding = FragmentTuitionBinding.bind(view)
 
-        binding.btnBack.setOnClickListener { requireActivity().onBackPressedDispatcher.onBackPressed() }
+        binding.btnBack.setOnClickListener { findNavController().popBackStack() }
         binding.btnGoKyc.setOnClickListener { findNavController().safeNavigate(R.id.nav_kyc) }
         binding.btnSubmit.setOnClickListener { validateAndConfirm() }
+
+        binding.spinnerUniversity.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                val chosen = universities.getOrNull(pos) ?: ""
+                val isCustom = chosen.startsWith("Other Institution")
+                binding.tilUniversity.visibility = if (isCustom) View.VISIBLE else View.GONE
+                if (!isCustom) binding.etUniversity.setText(chosen)
+                else if (binding.etUniversity.text?.toString()?.startsWith("Other Institution") == true) {
+                    binding.etUniversity.setText("")
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
 
         loadInfo()
     }
 
     private fun loadInfo() {
-        LoadingOverlay.show(requireContext(), "Loading tuition institutions...")
+        LoadingOverlay.show(requireContext(), "Loading tuition payment desk...")
         lifecycleScope.launch {
             try {
                 val prefs = PreferenceManager(requireContext())
@@ -59,8 +85,7 @@ class TuitionFragment : Fragment(R.layout.fragment_tuition) {
                 if (_binding == null) return@launch
                 LoadingOverlay.dismiss()
                 if (!resp.isSuccessful || body?.get("status") != "success") {
-                    val msg = body?.get("message") as? String ?: "Unable to load tuition service."
-                    binding.tvProviderInfo.text = msg
+                    binding.tvProviderInfo.text = body?.get("message") as? String ?: "Service unavailable"
                     binding.btnSubmit.isEnabled = false
                     return@launch
                 }
@@ -69,31 +94,52 @@ class TuitionFragment : Fragment(R.layout.fragment_tuition) {
                 requestKey = body["request_key"] as? String ?: ""
                 kycRequired = body["kyc_required"] as? Boolean ?: false
                 pinRequired = body["pin_required"] as? Boolean ?: true
-                val providerLabel = body["provider_label"] as? String ?: ""
-                val routingAvailable = body["routing_available"] as? Boolean ?: false
 
+                val kycNote = body["kyc_notice"] as? String ?: ""
                 binding.cardKycNotice.visibility = if (kycRequired) View.VISIBLE else View.GONE
-                binding.btnSubmit.isEnabled = routingAvailable && !kycRequired
-                binding.tvProviderInfo.text = if (routingAvailable) {
-                    "Routed via $providerLabel. Student ID is validated before settlement."
-                } else {
-                    "Tuition payment routing is temporarily unavailable."
-                }
+                if (kycNote.isNotEmpty()) binding.tvKycDetail.text = kycNote
+
+                val subNote = body["sub_note"] as? String ?: ""
+                binding.tvProviderInfo.text = subNote.ifBlank { "Pay university tuition & accommodation directly in USD, GBP, CAD or EUR." }
 
                 @Suppress("UNCHECKED_CAST")
-                val unis = body["universities"] as? List<String> ?: emptyList()
-                universities = listOf("Select from quick list or type below...") + unis
+                val rawBal = body["balances"] as? Map<String, Any> ?: emptyMap()
+                balances = rawBal.mapValues { (_, v) -> (v as? Number)?.toDouble() ?: 0.0 }
+                renderBalances()
+
+                @Suppress("UNCHECKED_CAST")
+                val uniRaw = body["universities"] as? List<Map<String, Any>> ?: emptyList()
+                val uniNames = mutableListOf<String>()
+                uniRaw.forEach { u ->
+                    val name = u["name"] as? String ?: ""
+                    val country = u["country"] as? String ?: ""
+                    if (name.isNotBlank()) uniNames.add(if (country.isNotBlank()) "$name ($country)" else name)
+                }
+                uniNames.add("Other Institution (Type Name Below)")
+                universities = uniNames
                 binding.spinnerUniversity.adapter = ArrayAdapter(
                     requireContext(),
                     android.R.layout.simple_spinner_dropdown_item,
                     universities
                 )
-                binding.spinnerUniversity.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                    override fun onItemSelected(parent: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                        if (pos > 0) binding.etUniversity.setText(universities[pos])
-                    }
-                    override fun onNothingSelected(parent: AdapterView<*>?) {}
-                }
+
+                @Suppress("UNCHECKED_CAST")
+                val ftRaw = body["fee_types"] as? List<String>
+                if (!ftRaw.isNullOrEmpty()) feeTypes = ftRaw
+                binding.spinnerFeeType.adapter = ArrayAdapter(
+                    requireContext(),
+                    android.R.layout.simple_spinner_dropdown_item,
+                    feeTypes
+                )
+
+                @Suppress("UNCHECKED_CAST")
+                val scRaw = body["settlement_currencies"] as? List<String>
+                if (!scRaw.isNullOrEmpty()) settlementCurrencies = scRaw
+                binding.spinnerSettlementCurrency.adapter = ArrayAdapter(
+                    requireContext(),
+                    android.R.layout.simple_spinner_dropdown_item,
+                    settlementCurrencies
+                )
 
                 @Suppress("UNCHECKED_CAST")
                 val history = body["requests"] as? List<Map<String, Any>> ?: emptyList()
@@ -107,12 +153,48 @@ class TuitionFragment : Fragment(R.layout.fragment_tuition) {
         }
     }
 
+    private fun renderBalances() {
+        val box = binding.llBalances
+        box.removeAllViews()
+        listOf("NGN", "USD", "GHS", "USDC").forEach { cur ->
+            val amt = balances[cur] ?: 0.0
+            val card = LinearLayout(requireContext()).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(22, 14, 22, 14)
+                tag = "brand:bg=surface"
+                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                lp.marginEnd = 14
+                layoutParams = lp
+            }
+            card.addView(TextView(requireContext()).apply {
+                text = cur
+                textSize = 11f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                tag = "brand:text=on_surface"
+            })
+            card.addView(TextView(requireContext()).apply {
+                text = String.format("%.2f", amt)
+                textSize = 14f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                tag = "brand:text=on_surface"
+            })
+            box.addView(card)
+        }
+    }
+
     private fun validateAndConfirm() {
         if (kycRequired) {
             snack("Complete KYC verification first")
             return
         }
-        val uni = binding.etUniversity.text?.toString()?.trim() ?: ""
+        val chosen = universities.getOrNull(binding.spinnerUniversity.selectedItemPosition) ?: ""
+        val uni = if (chosen.startsWith("Other Institution")) {
+            binding.etUniversity.text?.toString()?.trim() ?: ""
+        } else {
+            binding.etUniversity.text?.toString()?.trim()?.ifBlank { chosen } ?: chosen
+        }
+        val feeType = feeTypes.getOrNull(binding.spinnerFeeType.selectedItemPosition) ?: "Tuition Fee"
+        val settleCur = settlementCurrencies.getOrNull(binding.spinnerSettlementCurrency.selectedItemPosition) ?: "USD"
         val studentName = binding.etStudentName.text?.toString()?.trim() ?: ""
         val studentId = binding.etStudentId.text?.toString()?.trim() ?: ""
         val amt = binding.etAmountUsd.text?.toString()?.trim()?.toDoubleOrNull() ?: 0.0
@@ -123,13 +205,23 @@ class TuitionFragment : Fragment(R.layout.fragment_tuition) {
         }
 
         if (pinRequired) {
-            promptPin("Confirm Tuition Request") { pin -> submitTuition(uni, studentName, studentId, amt, pin) }
+            promptPin("Confirm Tuition Request") { pin ->
+                submitTuition(uni, feeType, settleCur, studentName, studentId, amt, pin)
+            }
         } else {
-            submitTuition(uni, studentName, studentId, amt, "")
+            submitTuition(uni, feeType, settleCur, studentName, studentId, amt, "")
         }
     }
 
-    private fun submitTuition(uni: String, studentName: String, studentId: String, amt: Double, pin: String) {
+    private fun submitTuition(
+        uni: String,
+        feeType: String,
+        settleCur: String,
+        studentName: String,
+        studentId: String,
+        amt: Double,
+        pin: String
+    ) {
         LoadingOverlay.show(requireContext(), "Submitting tuition request...")
         lifecycleScope.launch {
             try {
@@ -140,6 +232,8 @@ class TuitionFragment : Fragment(R.layout.fragment_tuition) {
                     "route_snapshot" to routeSnapshot,
                     "request_key" to requestKey,
                     "university" to uni,
+                    "fee_type" to feeType,
+                    "settlement_currency" to settleCur,
                     "student_name" to studentName,
                     "student_id" to studentId,
                     "amount_usd" to amt
@@ -161,7 +255,7 @@ class TuitionFragment : Fragment(R.layout.fragment_tuition) {
                     snack(msg)
                 } else {
                     val code = body?.get("code") as? String ?: ""
-                    val msg = body?.get("message") as? String ?: "Tuition submission failed"
+                    val msg = extractError(resp, "Tuition submission failed")
                     snack(msg)
                     if (code == "ROUTE_CHANGED") loadInfo()
                 }
@@ -189,6 +283,9 @@ class TuitionFragment : Fragment(R.layout.fragment_tuition) {
                 orientation = LinearLayout.VERTICAL
                 setPadding(16, 12, 16, 12)
                 tag = "brand:bg=surface"
+                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                lp.bottomMargin = 8
+                layoutParams = lp
             }
             val ref = row["reference"] as? String ?: ""
             val status = row["status"] as? String ?: "pending"
@@ -234,6 +331,18 @@ class TuitionFragment : Fragment(R.layout.fragment_tuition) {
             .setNegativeButton("Cancel", null)
             .show()
         dlg.window?.decorView?.let { BrandTheme.applyView(it) }
+    }
+
+    private fun extractError(resp: retrofit2.Response<Map<String, Any>>, fallback: String): String {
+        val bodyMsg = resp.body()?.get("message") as? String
+        if (!bodyMsg.isNullOrBlank()) return bodyMsg
+        return try {
+            val raw = resp.errorBody()?.string().orEmpty()
+            if (raw.isNotBlank()) org.json.JSONObject(raw).optString("message").ifBlank { fallback }
+            else fallback
+        } catch (_: Exception) {
+            fallback
+        }
     }
 
     private fun snack(msg: String) {

@@ -56,12 +56,18 @@ if ($encoding === '' && isset($_POST['_encoding'])) {
     $encoding = (string) $_POST['_encoding'];
 }
 
+$isAdmin = false;
+if (isset($_COOKIE['lm_session']) || isset($_COOKIE[session_name()])) {
+    @session_start();
+    $isAdmin = !empty($_SESSION['admin_logged_in']);
+}
+
 echo json_encode(array(
     'ok' => true,
     'method' => $method,
-    'php' => PHP_VERSION,
-    'sapi' => PHP_SAPI,
-    'server' => isset($_SERVER['SERVER_SOFTWARE']) ? (string) $_SERVER['SERVER_SOFTWARE'] : '',
+    'php' => $isAdmin ? PHP_VERSION : 'enabled',
+    'sapi' => $isAdmin ? PHP_SAPI : 'standard',
+    'server' => $isAdmin ? (isset($_SERVER['SERVER_SOFTWARE']) ? (string) $_SERVER['SERVER_SOFTWARE'] : '') : 'protected',
     'lm_version' => $version,
     'build_version' => $manifestVersion,
     'session_name' => session_status() === PHP_SESSION_ACTIVE ? session_name() : '',

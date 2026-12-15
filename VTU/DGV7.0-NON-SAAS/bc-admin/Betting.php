@@ -76,7 +76,6 @@ if (isset($_POST["update-price"])) {
     $product_id_array = $_POST["product-id"];
     $product_name_array = $_POST["product-name"];
     $smart_price_array = $_POST["smart-price"];
-    $agent_price_array = $_POST["agent-price"];
     $api_price_array = $_POST["api-price"];
     $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
     if (count($api_id_array) == count($product_id_array)) {
@@ -85,7 +84,7 @@ if (isset($_POST["update-price"])) {
             $product_id = $product_id_array[$index];
             $product_name_4 = mysqli_real_escape_string($connection_server, $product_name_array[$index]);
             $smart_price = $smart_price_array[$index];
-            $agent_price = $agent_price_array[$index];
+            $agent_price = $smart_price;
             $api_price = $api_price_array[$index];
             $get_selected_api_list = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && id='$api_id'"));
             $select_api_list_with_api_type = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && api_type='" . $get_selected_api_list["api_type"] . "'");
@@ -129,7 +128,7 @@ if (isset($_POST["update-price"])) {
 }
 
 $csv_price_level_array = [];
-$csv_price_level_array[] = "product_name,smart_level,agent_level,api_level";
+$csv_price_level_array[] = "product_name,personal_level,business_level";
 
 ?>
 <?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
@@ -144,22 +143,17 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
         <?php
             $is_fetcher_allowed = false;
             $current_api_type = 'betting';
-            // Only these gateways actually support live plan/price fetching -- every other configured
-            // API has no fetch endpoint, so it's deliberately excluded from this dropdown rather than
-            // listed and left to fail when selected.
             $installed_gateways = [];
             $check_fetcher_query = mysqli_query($connection_server, "SELECT id, api_base_url FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' AND api_type='$current_api_type'");
             while($api_row = mysqli_fetch_assoc($check_fetcher_query)){
                 $url = $api_row['api_base_url'];
-                if(stripos($url, 'vtpass.com') !== false) {
-                    $installed_gateways['vtpass'] = 'VTPASS';
+                $url_esc = mysqli_real_escape_string($connection_server, $url);
+                $is_local = (mysqli_num_rows(mysqli_query($connection_server, "SELECT id FROM sas_vendors WHERE website_url='$url_esc'")) > 0);
+                $is_dgv7 = bc_remote_vendor_is_candidate($url);
+
+                if($is_local || $is_dgv7){
                     $is_fetcher_allowed = true;
-                } elseif(stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false) {
-                    $installed_gateways['clubkonnect'] = 'CLUBKONNECT';
-                    $is_fetcher_allowed = true;
-                } elseif(stripos($url, 'v6.datagifting.com.ng') !== false) {
-                    $installed_gateways[$url] = 'V6.DATAGIFTING.COM.NG';
-                    $is_fetcher_allowed = true;
+                    $installed_gateways[$url] = ['label' => strtoupper($url) . ($is_dgv7 ? ' (DGV7)' : ''), 'api_id' => (int)$api_row['id']];
                 }
             }
         ?>
@@ -179,7 +173,7 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                             <h6 class="fw-bold mb-2 text-dark"><i class="bi bi-lightbulb me-2"></i>Usage Guide:</h6>
                             <ol class="small mb-0 text-dark">
                                 <li>Select the <strong>Platform</strong> and <strong>Gateway</strong> provider.</li>
-                                <li>Enter your desired <strong>Adjustment</strong> percentages (e.g., set Smart % to 1 to apply a 1% discount rate).</li>
+                                <li>Enter your desired <strong>Adjustment</strong> percentages (e.g., set Personal % to 1 to apply a 1% discount rate).</li>
                                 <li>Click <strong>Fetch Plans</strong> to load the latest discount settings from the provider.</li>
                                 <li>Click <strong>Apply</strong> on a plan to update the discount field in the pricing table below, or click <strong>Apply All</strong> to save directly to your database.</li>
                                 <li><strong>Important:</strong> If you use "Apply" for individual plans, remember to click <strong>Save All Changes</strong> at the bottom of the pricing table to permanently save them.</li>
@@ -212,8 +206,8 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                         <div class="col-md-3">
                             <label class="form-label small fw-bold">Select Gateway</label>
                             <select id="fetch-gateway" class="form-select">
-                                <?php foreach($installed_gateways as $val => $name): ?>
-                                    <option value="<?php echo $val; ?>"><?php echo $name; ?></option>
+                                <?php foreach($installed_gateways as $val => $gw_info): ?>
+                                    <option value="<?php echo htmlspecialchars($val); ?>" data-api-id="<?php echo (int)$gw_info['api_id']; ?>"><?php echo htmlspecialchars($gw_info['label']); ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -222,15 +216,11 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                             <input type="number" id="provider-disc" class="form-control" value="0" step="any">
                         </div>
                         <div class="col-md-1">
-                            <label class="form-label small fw-bold">Smart %</label>
+                            <label class="form-label small fw-bold">Personal %</label>
                             <input type="number" id="smart-disc" class="form-control" value="0" step="any">
                         </div>
                         <div class="col-md-1">
-                            <label class="form-label small fw-bold">Agent %</label>
-                            <input type="number" id="agent-disc" class="form-control" value="0" step="any">
-                        </div>
-                        <div class="col-md-1">
-                            <label class="form-label small fw-bold">API %</label>
+                            <label class="form-label small fw-bold">Business %</label>
                             <input type="number" id="api-disc" class="form-control" value="0" step="any">
                         </div>
                         <div class="col-md-2 d-flex align-items-end">
@@ -419,7 +409,7 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                         <table class="table table-hover align-middle mb-0">
                             <thead class="bg-light">
                             <tr>
-                                <th>Biller Name</th><th>Smart (%)</th><th>Agent (%)</th><th>API (%)</th><th class="text-end">Actions</th>
+                                <th>Biller Name</th><th>Personal (%)</th><th>Business (%)</th><th class="text-end">Actions</th>
                             </tr>
                             </thead>
                             <tbody>
@@ -428,9 +418,11 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                                         $get_item_status_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_betting_status WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_name='$products'"));
                                         $product_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='".$get_logged_admin_details["id"]."' && product_name='$products' LIMIT 1"));
 
-                                        $product_smart_table = mysqli_query($connection_server, "SELECT * FROM sas_smart_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".($get_item_status_details["api_id"] ?? "")."' && product_id='".($product_table["id"] ?? "")."'");
-                                        $product_agent_table = mysqli_query($connection_server, "SELECT * FROM sas_agent_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".($get_item_status_details["api_id"] ?? "")."' && product_id='".($product_table["id"] ?? "")."'");
-                                        $product_api_table = mysqli_query($connection_server, "SELECT * FROM sas_api_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".($get_item_status_details["api_id"] ?? "")."' && product_id='".($product_table["id"] ?? "")."'");
+                                        if(empty($get_item_status_details) || empty($product_table)) continue;
+
+                                        $product_smart_table = mysqli_query($connection_server, "SELECT * FROM sas_smart_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$get_item_status_details["api_id"]."' && product_id='".$product_table["id"]."'");
+                                        $product_agent_table = mysqli_query($connection_server, "SELECT * FROM sas_agent_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$get_item_status_details["api_id"]."' && product_id='".$product_table["id"]."'");
+                                        $product_api_table = mysqli_query($connection_server, "SELECT * FROM sas_api_parameter_values WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_id='".$get_item_status_details["api_id"]."' && product_id='".$product_table["id"]."'");
 
                                         if(mysqli_num_rows($product_smart_table) > 0){
                                             while(($product_smart_details = mysqli_fetch_assoc($product_smart_table)) && ($product_agent_details = mysqli_fetch_assoc($product_agent_table)) && ($product_api_details = mysqli_fetch_assoc($product_api_table))){
@@ -444,13 +436,12 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                                                         <input name="product-name[]" type="hidden" class="product-name-val" value="'.$product_smart_details["val_4"].'"/>
                                                     </td>
                                                     <td><input id="'.strtolower($products).'_smart_level" name="smart-price[]" type="number" step="any" value="'.$product_smart_details["val_1"].'" class="form-control form-control-sm text-center" style="max-width:100px"></td>
-                                                    <td><input id="'.strtolower($products).'_agent_level" name="agent-price[]" type="number" step="any" value="'.$product_agent_details["val_1"].'" class="form-control form-control-sm text-center" style="max-width:100px"></td>
                                                     <td><input id="'.strtolower($products).'_api_level" name="api-price[]" type="number" step="any" value="'.$product_api_details["val_1"].'" class="form-control form-control-sm text-center" style="max-width:100px"></td>
                                                     <td class="text-end pe-3">
                                                         <a href="Betting.php?action=delete&product_id='.$product_smart_details["product_id"].'&api_id='.$product_smart_details["api_id"].'" class="btn btn-sm btn-light border text-danger" onclick="return confirm(\'Delete this biller?\')"><i class="bi bi-trash"></i></a>
                                                     </td>
                                                 </tr>';
-                                                $csv_price_level_array[] = strtolower($products).",".$product_smart_details["val_1"].",".$product_agent_details["val_1"].",".$product_api_details["val_1"];
+                                                $csv_price_level_array[] = strtolower($products).",".$product_smart_details["val_1"].",".$product_api_details["val_1"];
                                             }
                                         }
                                     }
@@ -474,7 +465,7 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                     <form method="post" enctype="multipart/form-data">
                         <div class="input-group">
                             <input id="csv-chooser" type="file" class="form-control rounded-start-3" required/>
-                            <button data-no-lock onclick="getCSVDetails('4');" type="button" class="btn btn-primary px-4 fw-bold">Process CSV Upload</button>
+                            <button data-no-lock onclick="getCSVDetails('3');" type="button" class="btn btn-primary px-4 fw-bold">Process CSV Upload</button>
                         </div>
                         <p class="small text-muted mt-2 mb-0"><i class="bi bi-info-circle me-1"></i>Ensure the biller names match exactly with the CSV header column.</p>
                     </form>
@@ -482,25 +473,27 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
             </div>
         </div>
       </div>
-    </div>
-  </div>
 </section>
     
 
     <?php if($is_fetcher_allowed): ?>
     <script>
     let fetchedPlans = [];
+    function escHtml(str) {
+        return String(str ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
 
     async function fetchVariations() {
         const network = document.getElementById('fetch-network').value;
         const gateway = document.getElementById('fetch-gateway').value;
         const pDisc = parseFloat(document.getElementById('provider-disc').value) || 0;
         const sDisc = parseFloat(document.getElementById('smart-disc').value) || 0;
-        const aDisc = parseFloat(document.getElementById('agent-disc').value) || 0;
         const apiDisc = parseFloat(document.getElementById('api-disc').value) || 0;
 
         const resultsDiv = document.getElementById('fetch-results');
         const tbody = document.getElementById('fetch-tbody');
+        const oldNote = document.getElementById('fetch-note-banner');
+        if (oldNote) oldNote.remove();
         tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4"><div class="spinner-border text-primary"></div><br>Fetching latest plans...</td></tr>';
         resultsDiv.style.display = 'block';
 
@@ -510,6 +503,10 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
 
             if(!data.success) throw new Error(data.message || 'Fetch failed');
 
+            if (data.note) {
+                resultsDiv.insertAdjacentHTML('afterbegin', `<div id="fetch-note-banner" class="alert alert-info py-2 small mb-3"><i class="bi bi-info-circle me-1"></i>${escHtml(data.note)}</div>`);
+            }
+
             fetchedPlans = data.plans;
             tbody.innerHTML = '';
 
@@ -518,15 +515,15 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
                 const costRate = vendorRate * (1 - (pDisc / 100));
 
                 plan.smartPrice = vendorRate * (1 - (sDisc / 100));
-                plan.agentPrice = vendorRate * (1 - (aDisc / 100));
+                plan.agentPrice = plan.smartPrice;
                 plan.apiPrice = vendorRate * (1 - (apiDisc / 100));
 
                 const margin = plan.smartPrice - costRate;
 
                 const row = `
                     <tr>
-                        <td class="fw-bold">${plan.name}</td>
-                        <td><code>${plan.code}</code></td>
+                        <td class="fw-bold">${escHtml(plan.name)}</td>
+                        <td><code>${escHtml(plan.code)}</code></td>
                         <td>${vendorRate.toFixed(2)}%</td>
                         <td class="text-primary fw-bold">${plan.smartPrice.toFixed(2)}%</td>
                         <td class="text-success fw-bold">${margin.toFixed(2)}%</td>
@@ -539,7 +536,7 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
             });
 
         } catch (err) {
-            tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4"><i class="bi bi-exclamation-triangle fs-2"></i><br>${err.message}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4"><i class="bi bi-exclamation-triangle fs-2"></i><br>${escHtml(err.message)}</td></tr>`;
         }
     }
 
@@ -550,9 +547,7 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
         const input = document.getElementById(inputId);
         if(input) {
             input.value = plan.smartPrice.toFixed(2);
-            const agentInput = document.getElementById(inputId.replace('smart_level', 'agent_level'));
             const apiInput = document.getElementById(inputId.replace('smart_level', 'api_level'));
-            if(agentInput) agentInput.value = plan.agentPrice.toFixed(2);
             if(apiInput) apiInput.value = plan.apiPrice.toFixed(2);
 
             const row = input.closest('tr');
@@ -569,7 +564,10 @@ bc_adm_head("Betting API | " . ($get_all_super_admin_site_details["site_title"])
 
     async function applyAllFetched() {
         const network = document.getElementById('fetch-network').value;
-        const api_id = document.querySelector('select[name="api-id"]').value;
+        const gwSelect = document.getElementById('fetch-gateway');
+        const gwApiId = gwSelect && gwSelect.selectedOptions[0] ? gwSelect.selectedOptions[0].dataset.apiId : '';
+        const apiSelect = document.querySelector('select[name="api-id"]');
+        const api_id = (apiSelect ? apiSelect.value : '') || gwApiId;
 
         if(!api_id) {
             alert("Please select an API Gateway first in the API Setting card.");

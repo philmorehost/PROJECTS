@@ -66,12 +66,14 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     }
 
     if(isset($_POST["install-product"])){
-        $products_array = array("waec", "neco", "nabteb", "jamb");
+        $products_array = array("waec", "neco", "nabteb", "jamb", "nbais", "examinify");
         $product_varieties = array(
-            "waec" => array("result_checker"),
-            "neco" => array("result_checker"),
+            "waec" => array("result_checker", "verification_pin", "gce_pin"),
+            "neco" => array("result_checker", "verification_pin", "admission_verification_pin"),
             "nabteb" => array("result_checker"),
-            "jamb" => array("direct_entry", "utme_with_mock", "utme_without_mock")
+            "jamb" => array("direct_entry", "utme_with_mock", "utme_without_mock"),
+            "nbais" => array("result_checker"),
+            "examinify" => array("biometric_token")
         );
         $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
         install_product($connection_server, $get_logged_admin_details, "exam", "sas_exam_status", $products_array, $product_varieties, $account_level_table_name_arrays);
@@ -83,7 +85,6 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $product_code_1_array = $_POST["product-code-1"];
         $product_name_array = $_POST["product-name"];
         $smart_price_array = $_POST["smart-price"];
-        $agent_price_array = $_POST["agent-price"];
         $api_price_array = $_POST["api-price"];
         $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
         if(count($api_id_array) == count($product_id_array)){
@@ -93,7 +94,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                 $product_code_1 = $product_code_1_array[$index];
                 $product_name_4 = mysqli_real_escape_string($connection_server, $product_name_array[$index]);
                 $smart_price = $smart_price_array[$index];
-                $agent_price = $agent_price_array[$index];
+                $agent_price = $smart_price;
                 $api_price = $api_price_array[$index];
                 $get_selected_api_list = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='$api_id'"));
                 $select_api_list_with_api_type = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_type='".$get_selected_api_list["api_type"]."'");
@@ -123,6 +124,21 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                 }
             }
             //Price Updated Successfully
+            if (function_exists('bc_exam_save_fetch_discounts') && isset($_POST['exam_smart_disc']) && is_array($_POST['exam_smart_disc'])) {
+                $posted_smart_disc = $_POST['exam_smart_disc'];
+                $posted_api_disc = (isset($_POST['exam_api_disc']) && is_array($_POST['exam_api_disc'])) ? $_POST['exam_api_disc'] : [];
+                foreach (['waec', 'neco', 'nabteb', 'jamb', 'nbais', 'examinify'] as $e_board) {
+                    if (isset($posted_smart_disc[$e_board]) || isset($posted_api_disc[$e_board])) {
+                        bc_exam_save_fetch_discounts(
+                            $connection_server,
+                            (int)$get_logged_admin_details["id"],
+                            $e_board,
+                            $posted_smart_disc[$e_board] ?? 0,
+                            $posted_api_disc[$e_board] ?? 0
+                        );
+                    }
+                }
+            }
             $json_response_array = array("desc" => "Price Updated Successfully");
             $json_response_encode = json_encode($json_response_array,true);
         }else{
@@ -137,7 +153,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     }
     
     $csv_price_level_array = [];
-    $csv_price_level_array[] = "product_name,smart_level,agent_level,api_level";
+    $csv_price_level_array[] = "product_name,personal_level,business_level";
     
 ?>
 <?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
@@ -152,20 +168,35 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
             $is_fetcher_allowed = false;
             $current_api_type = 'exam';
             $installed_gateways = [];
+            $has_any_exam_api = false;
             $check_fetcher_query = mysqli_query($connection_server, "SELECT id, api_base_url FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' AND api_type='$current_api_type'");
             while($api_row = mysqli_fetch_assoc($check_fetcher_query)){
+                $has_any_exam_api = true;
                 $url = $api_row['api_base_url'];
                 $url_esc = mysqli_real_escape_string($connection_server, $url);
                 $is_local = (mysqli_num_rows(mysqli_query($connection_server, "SELECT id FROM sas_vendors WHERE website_url='$url_esc'")) > 0);
-
-                // Same-script sellers belong here as well: one DGV7 install can be the provider for
-                // another, and without this the fetcher card was hidden for exactly that case.
                 $is_dgv7 = bc_remote_vendor_is_candidate($url);
 
-                if($is_local || $is_dgv7){
+                if(stripos($url, 'naijaresultpins') !== false){
                     $is_fetcher_allowed = true;
-                    $installed_gateways[$url] = strtoupper($url) . ($is_dgv7 ? ' (DGV7)' : '');
+                    $installed_gateways['naijaresultpins'] = array('label' => 'NAIJARESULTPINS (Live Prices)', 'api_id' => $api_row['id']);
+                } elseif(stripos($url, 'vtpass') !== false){
+                    $is_fetcher_allowed = true;
+                    $installed_gateways['vtpass'] = array('label' => 'VTPASS (Live Prices)', 'api_id' => $api_row['id']);
+                } elseif(stripos($url, 'clubkonnect.com') !== false || stripos($url, 'nellobytesystems.com') !== false){
+                    $is_fetcher_allowed = true;
+                    $installed_gateways['clubkonnect'] = array('label' => 'CLUBKONNECT (Plan Codes)', 'api_id' => $api_row['id']);
+                } elseif(stripos($url, 'abumpay') !== false){
+                    $is_fetcher_allowed = true;
+                    $installed_gateways[$url] = array('label' => strtoupper($url) . ' (Plan Codes)', 'api_id' => $api_row['id']);
+                } elseif($is_local || $is_dgv7){
+                    $is_fetcher_allowed = true;
+                    $installed_gateways[$url] = array('label' => strtoupper($url) . ($is_dgv7 ? ' (DGV7)' : ''), 'api_id' => $api_row['id']);
                 }
+            }
+            if (!isset($installed_gateways['vtpass'])) {
+                $is_fetcher_allowed = true;
+                $installed_gateways['vtpass'] = array('label' => 'VTPASS (Live JAMB / WAEC Prices)', 'api_id' => 0);
             }
         ?>
         <?php if($is_fetcher_allowed): ?>
@@ -183,10 +214,10 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                         <div class="alert alert-info border-0 shadow-sm rounded-4 mb-0">
                             <h6 class="fw-bold mb-2 text-dark"><i class="bi bi-lightbulb me-2"></i>Usage Guide:</h6>
                             <ol class="small mb-0 text-dark">
-                                <li>Select the <strong>Exam Body</strong> and <strong>Gateway</strong> provider.</li>
-                                <li>Enter your desired <strong>Markup</strong> percentages (e.g., set Smart % to 5 to add a 5% markup).</li>
-                                <li>Click <strong>Fetch Plans</strong> to load the latest available exam card packages from the provider.</li>
-                                <li>Click <strong>Apply</strong> on a single plan to preview it in the pricing table below, or click <strong>Apply All</strong> to save all fetched plans directly to your database.</li>
+                                <li>Select the <strong>Exam Body</strong> (or <strong>All Exam Boards</strong>) and <strong>Gateway</strong> provider.</li>
+                                <li>Enter your desired <strong>Markup</strong> percentages (e.g., set Personal % to 5 to add a 5% markup).</li>
+                                <li>Click <strong>Fetch Plans</strong> to load the latest available exam card packages and prices from the provider.</li>
+                                <li>Click <strong>Apply</strong> on a single plan to preview it in the pricing table below, or click <strong>Apply All</strong> to save all fetched plans directly to your database under their matching exam boards.</li>
                                 <li><strong>Important:</strong> If you use "Apply" for individual plans, remember to click <strong>Save All Changes</strong> at the bottom of the pricing table to permanently save them.</li>
                             </ol>
                         </div>
@@ -195,17 +226,20 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                         <div class="col-md-3">
                             <label class="form-label small fw-bold">Select Exam Body</label>
                             <select id="fetch-network" class="form-select">
+                                <option value="all">ALL EXAM BOARDS</option>
                                 <option value="waec">WAEC</option>
                                 <option value="neco">NECO</option>
                                 <option value="nabteb">NABTEB</option>
                                 <option value="jamb">JAMB</option>
+                                <option value="nbais">NBAIS</option>
+                                <option value="examinify">EXAMINIFY</option>
                             </select>
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small fw-bold">Select Gateway</label>
                             <select id="fetch-gateway" class="form-select">
-                                <?php foreach($installed_gateways as $val => $name): ?>
-                                    <option value="<?php echo $val; ?>"><?php echo $name; ?></option>
+                                <?php foreach($installed_gateways as $val => $gw_info): ?>
+                                    <option value="<?php echo htmlspecialchars($val, ENT_QUOTES, 'UTF-8'); ?>" data-api-id="<?php echo (int)$gw_info['api_id']; ?>"><?php echo htmlspecialchars($gw_info['label'], ENT_QUOTES, 'UTF-8'); ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -214,15 +248,11 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                             <input type="number" id="provider-disc" class="form-control" value="0" step="any">
                         </div>
                         <div class="col-md-1">
-                            <label class="form-label small fw-bold">Smart %</label>
+                            <label class="form-label small fw-bold">Personal %</label>
                             <input type="number" id="smart-disc" class="form-control" value="0" step="any">
                         </div>
                         <div class="col-md-1">
-                            <label class="form-label small fw-bold">Agent %</label>
-                            <input type="number" id="agent-disc" class="form-control" value="0" step="any">
-                        </div>
-                        <div class="col-md-1">
-                            <label class="form-label small fw-bold">API %</label>
+                            <label class="form-label small fw-bold">Business %</label>
                             <input type="number" id="api-disc" class="form-control" value="0" step="any">
                         </div>
                         <div class="col-md-2 d-flex align-items-end">
@@ -320,6 +350,8 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                     <img alt="Neco" id="neco-lg" src="/asset/neco.jpg" onclick="tickProduct(this, 'neco', 'api-product-name', 'install-product', 'jpg');" class="rounded-3 border p-1 cursor-pointer" style="width: 60px; height: 60px; object-fit: contain;"/>
                     <img alt="Nabteb" id="nabteb-lg" src="/asset/nabteb.jpg" onclick="tickProduct(this, 'nabteb', 'api-product-name', 'install-product', 'jpg');" class="rounded-3 border p-1 cursor-pointer" style="width: 60px; height: 60px; object-fit: contain;"/>
                     <img alt="Jamb" id="jamb-lg" src="/asset/jamb.jpg" onclick="tickProduct(this, 'jamb', 'api-product-name', 'install-product', 'jpg');" class="rounded-3 border p-1 cursor-pointer" style="width: 60px; height: 60px; object-fit: contain;"/>
+                    <img alt="Nbais" id="nbais-lg" src="/asset/nbais.jpg" onclick="tickProduct(this, 'nbais', 'api-product-name', 'install-product', 'jpg');" class="rounded-3 border p-1 cursor-pointer" style="width: 60px; height: 60px; object-fit: contain;"/>
+                    <img alt="Examinify" id="examinify-lg" src="/asset/examinify.jpg" onclick="tickProduct(this, 'examinify', 'api-product-name', 'install-product', 'jpg');" class="rounded-3 border p-1 cursor-pointer" style="width: 60px; height: 60px; object-fit: contain;"/>
                 </div>
               </div>
               <form method="post" action="">
@@ -367,7 +399,7 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                         </thead>
                         <tbody>
                         <?php
-                            $item_name_array = array("waec", "neco", "nabteb", "jamb");
+                            $item_name_array = array("waec", "neco", "nabteb", "jamb", "nbais", "examinify");
                             $items_statement = "product_name IN ('" . implode("','", $item_name_array) . "')";
                             $select_item_lists = mysqli_query($connection_server, "SELECT * FROM sas_exam_status WHERE vendor_id='".$get_logged_admin_details["id"]."' && $items_statement");
                             if(mysqli_num_rows($select_item_lists) >= 1){
@@ -418,11 +450,22 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                     </div>
 
                     <form method="post" action="">
+                        <?php
+                            $saved_exam_discounts = function_exists('bc_exam_get_fetch_discounts')
+                                ? bc_exam_get_fetch_discounts($connection_server, (int)$get_logged_admin_details["id"])
+                                : [];
+                            foreach (['waec', 'neco', 'nabteb', 'jamb', 'nbais', 'examinify'] as $e_board) {
+                                $s_val = isset($saved_exam_discounts[$e_board]['smart']) ? $saved_exam_discounts[$e_board]['smart'] : 0;
+                                $a_val = isset($saved_exam_discounts[$e_board]['api']) ? $saved_exam_discounts[$e_board]['api'] : 0;
+                                echo '<input type="hidden" name="exam_smart_disc['.$e_board.']" id="exam_smart_disc_'.$e_board.'" value="'.htmlspecialchars((string)$s_val, ENT_QUOTES, 'UTF-8').'">';
+                                echo '<input type="hidden" name="exam_api_disc['.$e_board.']" id="exam_api_disc_'.$e_board.'" value="'.htmlspecialchars((string)$a_val, ENT_QUOTES, 'UTF-8').'">';
+                            }
+                        ?>
                         <div class="table-responsive">
                         <table class="table table-hover align-middle mb-0">
                             <thead class="bg-light">
                             <tr>
-                                <th>Package Name</th><th>Smart (₦)</th><th>Agent (₦)</th><th>API (₦)</th><th class="text-end">Actions</th>
+                                <th>Package Name</th><th>Personal (₦)</th><th>Business (₦)</th><th class="text-end">Actions</th>
                             </tr>
                             </thead>
                             <tbody>
@@ -451,13 +494,12 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                                                         <input name="product-name[]" type="hidden" class="product-name-val" value="'.$product_smart_details["val_4"].'"/>
                                                     </td>
                                                     <td><input id="'.strtolower($products).'_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).'_smart_level" name="smart-price[]" type="number" step="any" value="'.$product_smart_details["val_2"].'" class="form-control form-control-sm text-center" style="max-width:100px"></td>
-                                                    <td><input id="'.strtolower($products).'_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).'_agent_level" name="agent-price[]" type="number" step="any" value="'.$product_agent_details["val_2"].'" class="form-control form-control-sm text-center" style="max-width:100px"></td>
                                                     <td><input id="'.strtolower($products).'_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).'_api_level" name="api-price[]" type="number" step="any" value="'.$product_api_details["val_2"].'" class="form-control form-control-sm text-center" style="max-width:100px"></td>
                                                     <td class="text-end pe-3">
                                                         <a href="Exam.php?action=delete&product_id='.$product_smart_details["product_id"].'&api_id='.$product_smart_details["api_id"].'" class="btn btn-sm btn-light border text-danger" onclick="return confirm(\'Delete this package?\')"><i class="bi bi-trash"></i></a>
                                                     </td>
                                                 </tr>';
-                                                $csv_price_level_array[] = strtolower($products).'_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).",".$product_smart_details["val_2"].",".$product_agent_details["val_2"].",".$product_api_details["val_2"];
+                                                $csv_price_level_array[] = strtolower($products).'_'.str_replace(["_","-"],"_",$product_smart_details["val_1"]).",".$product_smart_details["val_2"].",".$product_api_details["val_2"];
                                             }
                                         }
                                     }
@@ -481,7 +523,7 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                     <form method="post" enctype="multipart/form-data">
                         <div class="input-group">
                             <input id="csv-chooser" type="file" class="form-control rounded-start-3" required/>
-                            <button data-no-lock onclick="getCSVDetails('4');" type="button" class="btn btn-primary px-4 fw-bold">Process CSV Upload</button>
+                            <button data-no-lock onclick="getCSVDetails('3');" type="button" class="btn btn-primary px-4 fw-bold">Process CSV Upload</button>
                         </div>
                         <p class="small text-muted mt-2 mb-0"><i class="bi bi-info-circle me-1"></i>Ensure the package names match exactly with the CSV header column.</p>
                     </form>
@@ -489,29 +531,65 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
             </div>
         </div>
       </div>
-      </div>
     </section>
     
 
     <?php if($is_fetcher_allowed): ?>
     <script>
     let fetchedPlans = [];
+    const savedExamDiscounts = <?php echo json_encode(
+        function_exists('bc_exam_get_fetch_discounts')
+            ? bc_exam_get_fetch_discounts($connection_server, (int)$get_logged_admin_details["id"])
+            : [],
+        JSON_HEX_TAG | JSON_HEX_AMP
+    ); ?>;
+    function syncFetcherDiscountsForBoard() {
+        const netEl = document.getElementById('fetch-network');
+        const smartEl = document.getElementById('smart-disc');
+        const apiEl = document.getElementById('api-disc');
+        if (!netEl || !smartEl || !apiEl) return;
+        const board = netEl.value;
+        const entry = savedExamDiscounts[board];
+        if (entry) {
+            if (typeof entry.smart !== 'undefined') smartEl.value = entry.smart;
+            if (typeof entry.api !== 'undefined') apiEl.value = entry.api;
+        } else {
+            smartEl.value = 0;
+            apiEl.value = 0;
+        }
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+        const netEl = document.getElementById('fetch-network');
+        if (netEl) {
+            netEl.addEventListener('change', syncFetcherDiscountsForBoard);
+            syncFetcherDiscountsForBoard();
+        }
+    });
+
+    function escExamHtml(val) {
+        return String(val ?? '').replace(/[&<>"']/g, function(c) {
+            return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+        });
+    }
 
     async function fetchVariations() {
         const network = document.getElementById('fetch-network').value;
-        const gateway = document.getElementById('fetch-gateway').value;
+        const gwSelect = document.getElementById('fetch-gateway');
+        const gateway = gwSelect.value;
+        const gwApiId = gwSelect && gwSelect.selectedOptions && gwSelect.selectedOptions[0] ? (gwSelect.selectedOptions[0].dataset.apiId || '') : '';
         const pDisc = parseFloat(document.getElementById('provider-disc').value) || 0;
         const sDisc = parseFloat(document.getElementById('smart-disc').value) || 0;
-        const aDisc = parseFloat(document.getElementById('agent-disc').value) || 0;
         const apiDisc = parseFloat(document.getElementById('api-disc').value) || 0;
 
         const resultsDiv = document.getElementById('fetch-results');
         const tbody = document.getElementById('fetch-tbody');
+        const existingNote = resultsDiv.querySelector('.fetch-note-alert');
+        if(existingNote) existingNote.remove();
         tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4"><div class="spinner-border text-primary"></div><br>Fetching latest plans...</td></tr>';
         resultsDiv.style.display = 'block';
 
         try {
-            const response = await fetch(`ajax-fetch-plans.php?gateway=${encodeURIComponent(gateway)}&network=${encodeURIComponent(network)}&type=exam`);
+            const response = await fetch(`ajax-fetch-plans.php?gateway=${encodeURIComponent(gateway)}&network=${encodeURIComponent(network)}&type=exam&api_id=${encodeURIComponent(gwApiId)}`);
             const data = await response.json();
 
             if(!data.success) throw new Error(data.message || 'Fetch failed');
@@ -519,31 +597,33 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
             fetchedPlans = data.plans;
             tbody.innerHTML = '';
 
-            const existingNote = resultsDiv.querySelector('.fetch-note-alert');
-            if(existingNote) existingNote.remove();
             if(data.note) {
-                resultsDiv.insertAdjacentHTML('afterbegin', `<div class="alert alert-warning small mb-2 fetch-note-alert">${data.note}</div>`);
+                const noteDiv = document.createElement('div');
+                noteDiv.className = 'alert alert-warning small mb-2 fetch-note-alert';
+                noteDiv.textContent = data.note;
+                resultsDiv.insertBefore(noteDiv, resultsDiv.firstChild);
             }
 
             fetchedPlans.forEach((plan, index) => {
-                const providerPrice = parseFloat(plan.price);
+                const providerPrice = parseFloat(plan.price) || 0;
                 const costPrice = providerPrice * (1 + (pDisc / 100));
 
                 plan.smartPrice = providerPrice * (1 + (sDisc / 100));
-                plan.agentPrice = providerPrice * (1 + (aDisc / 100));
+                plan.agentPrice = plan.smartPrice;
                 plan.apiPrice = providerPrice * (1 + (apiDisc / 100));
 
                 const profit = plan.smartPrice - costPrice;
+                const boardBadge = plan.exam_type ? `<span class="badge bg-light text-dark border me-1">${escExamHtml(String(plan.exam_type).toUpperCase())}</span>` : '';
 
                 const row = `
                     <tr>
-                        <td class="fw-bold">${plan.name}</td>
-                        <td><code>${plan.code}</code></td>
+                        <td class="fw-bold">${boardBadge}${escExamHtml(plan.name)}</td>
+                        <td><code>${escExamHtml(plan.code)}</code></td>
                         <td>₦${providerPrice.toLocaleString()}</td>
                         <td class="text-primary fw-bold">₦${plan.smartPrice.toFixed(2)}</td>
                         <td class="text-success fw-bold">₦${profit.toFixed(2)}</td>
                         <td>
-                            <button onclick="applySinglePlan(${index})" class="btn btn-sm btn-outline-primary">Apply</button>
+                            <button type="button" onclick="applySinglePlan(${index})" class="btn btn-sm btn-outline-primary">Apply</button>
                         </td>
                     </tr>
                 `;
@@ -551,19 +631,22 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
             });
 
         } catch (err) {
-            tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4"><i class="bi bi-exclamation-triangle fs-2"></i><br>${err.message}</td></tr>`;
+            fetchedPlans = [];
+            tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4"><i class="bi bi-exclamation-triangle fs-2"></i><br>${escExamHtml(err.message)}</td></tr>`;
         }
     }
 
     function applySinglePlan(index) {
         const plan = fetchedPlans[index];
-        const network = document.getElementById('fetch-network').value;
-        const inputId = `${network}_${plan.code.toLowerCase().replace(/[\s\-]/g, '_')}_smart_level`;
+        if(!plan) return;
+        const selectedNetwork = document.getElementById('fetch-network').value;
+        const board = (plan.exam_type || selectedNetwork).toLowerCase();
+        const inputId = `${board}_${plan.code.toLowerCase().replace(/[\s\-]/g, '_')}_smart_level`;
         const input = document.getElementById(inputId);
         if(input) {
             input.value = plan.smartPrice.toFixed(2);
-            document.getElementById(inputId.replace('smart_level', 'agent_level')).value = plan.agentPrice.toFixed(2);
-            document.getElementById(inputId.replace('smart_level', 'api_level')).value = plan.apiPrice.toFixed(2);
+            const apiInput = document.getElementById(inputId.replace('smart_level', 'api_level'));
+            if(apiInput) apiInput.value = plan.apiPrice.toFixed(2);
 
             const row = input.closest('tr');
             const nameText = row ? row.querySelector('.package-name-text') : null;
@@ -571,22 +654,44 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
             if(nameText) nameText.innerText = plan.name;
             if(nameInput) nameInput.value = plan.name;
 
+            const sDiscVal = parseFloat(document.getElementById('smart-disc').value) || 0;
+            const aDiscVal = parseFloat(document.getElementById('api-disc').value) || 0;
+            const sHidden = document.getElementById('exam_smart_disc_' + board);
+            const aHidden = document.getElementById('exam_api_disc_' + board);
+            if (sHidden) sHidden.value = sDiscVal;
+            if (aHidden) aHidden.value = aDiscVal;
+
             alert(`Applied ${plan.name} with tiered pricing to pricing table. Remember to click Save All Changes.`);
         } else {
-            alert(`Plan code ${plan.code} not found in current installation for ${network.toUpperCase()}. Install it first.`);
+            alert(`Plan code ${plan.code} not found in current installation for ${board.toUpperCase()}. Click "Apply All to Pricing Table" or install it first.`);
         }
     }
 
     async function applyAllFetched() {
+        if(!fetchedPlans || fetchedPlans.length === 0) {
+            alert("Please fetch plans first.");
+            return;
+        }
         const network = document.getElementById('fetch-network').value;
-        const api_id = document.querySelector('select[name="api-id"]').value;
+        const sDiscVal = parseFloat(document.getElementById('smart-disc').value) || 0;
+        const aDiscVal = parseFloat(document.getElementById('api-disc').value) || 0;
+        const gwSelect = document.getElementById('fetch-gateway');
+        const gwApiId = gwSelect && gwSelect.selectedOptions && gwSelect.selectedOptions[0] ? gwSelect.selectedOptions[0].dataset.apiId : '';
+        const settingSelect = document.querySelector('select[name="api-id"]');
+        let api_id = settingSelect ? settingSelect.value : '';
+        if (!api_id && Number(gwApiId) > 0) api_id = gwApiId;
+        if (!api_id && settingSelect) {
+            const realOpts = Array.from(settingSelect.options).filter(o => o.value && !o.disabled);
+            if (realOpts.length === 1) api_id = realOpts[0].value;
+        }
 
         if(!api_id) {
-            alert("Please select an API Gateway first in the API Setting card.");
+            alert("Please select an Exam API Gateway in the API Setting card on the left before saving.");
             return;
         }
 
-        if(!confirm(`This will save/update ${fetchedPlans.length} plan(s) for ${network.toUpperCase()} to the database. Continue?`)) return;
+        const targetDesc = network === 'all' ? 'ALL EXAM BOARDS' : network.toUpperCase();
+        if(!confirm(`This will save/update ${fetchedPlans.length} plan(s) for ${targetDesc} to the database. Continue?`)) return;
 
         try {
             const response = await fetch('ajax-save-plans.php', {
@@ -596,6 +701,8 @@ bc_adm_head("Exam API | " . ($get_all_super_admin_site_details["site_title"]), a
                     network: network,
                     api_id: api_id,
                     type: 'exam',
+                    smart_disc: sDiscVal,
+                    api_disc: aDiscVal,
                     plans: fetchedPlans
                 })
             });

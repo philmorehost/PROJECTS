@@ -27,7 +27,11 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
             if(!is_string($_POST['_csrf_token']??null))throw new RuntimeException('Invalid form token. Reload and try again.');
             bc_validate_csrf();
-            bc_vreg_limit('request_ip',(string)($_SERVER['REMOTE_ADDR']??'unknown'),30,900);
+            $vreg_ip = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+            if (function_exists('bc_mod_is_ip_pool_blocked') && bc_mod_is_ip_pool_blocked($connection_server, $vreg_ip, 0, 'vendor')) {
+                throw new RuntimeException('Vendor registration from this network/IP pool has been blocked.');
+            }
+            bc_vreg_limit('request_ip',($vreg_ip !== '' ? $vreg_ip : 'unknown'),30,900);
             $policy_lock=bc_q_row("SELECT GET_LOCK('bc_vendor_registration_settings',2) AS acquired");
             if((int)($policy_lock['acquired']??0)!==1)throw new RuntimeException('Registration is busy. Please try later.');
             register_shutdown_function(function(){bc_q_row("SELECT RELEASE_LOCK('bc_vendor_registration_settings') AS released");});
@@ -161,6 +165,11 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
             header("Location: ".$_SERVER["REQUEST_URI"]);
             exit();
         }
+        if (function_exists('bc_mod_is_domain_blocked') && (bc_mod_is_domain_blocked($connection_server, $website_url, 0, 'vendor') || (!empty($app_base_url) && bc_mod_is_domain_blocked($connection_server, $app_base_url, 0, 'vendor')))) {
+            $_SESSION["product_purchase_response"] = "This website domain has been blocked from vendor registration.";
+            header("Location: ".$_SERVER["REQUEST_URI"]);
+            exit();
+        }
 
         // Validate against the same live extension list displayed in the selector.
         $has_extension = false;
@@ -256,6 +265,14 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                         $business_registration_no=mysqli_real_escape_string($connection_server,trim($_POST['business_registration_no']??''));
                         $sql = "INSERT INTO sas_pending_vendors (price_snapshot,email_verified_at,business_name,business_registration_no,website_url, email, password, firstname, lastname, phone_number, home_address, billing_package_id, payment_method, status, min_withdrawal_amount, max_withdrawal_amount, daily_payout_limit, app_base_url, order_apk, order_ios, order_playstore, order_sms_bridge, selected_addons, domain_registration_fee, total_amount) VALUES ('$price_snapshot',NOW(),'$business_name','$business_registration_no','$website_url', '$email', '$md5_pass', '$first', '$last', '$phone', '$address', '$billing_package_id', '$payment_method', '0', '$def_min', '$def_max', '$def_limit', '$app_base_url', '$order_apk', '$order_ios', '$order_playstore', '$order_sms_bridge', '$selected_addons_str', '$domain_fee', '$total_amount')";
                         if($pending_id=bc_vreg_insert_application($sql,$vreg_email,$normalized_phone,$vreg_device,$vreg_policy)) {
+                            $vreg_client_ip = trim((string)($_SERVER['REMOTE_ADDR'] ?? ''));
+                            if ($vreg_client_ip !== '' && filter_var($vreg_client_ip, FILTER_VALIDATE_IP)) {
+                                $colChk = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_pending_vendors LIKE 'reg_ip'");
+                                if (!$colChk || mysqli_num_rows($colChk) === 0) {
+                                    @mysqli_query($connection_server, "ALTER TABLE sas_pending_vendors ADD COLUMN reg_ip VARCHAR(64) NULL");
+                                }
+                                bc_q("UPDATE sas_pending_vendors SET reg_ip=? WHERE id=?", [$vreg_client_ip, (int)$pending_id]);
+                            }
                             $_SESSION['vreg_application']=['id'=>(int)$pending_id,'email_hash'=>hash('sha256',$vreg_email),'until'=>time()+86400];
 
                             // Send admin notification email
@@ -1135,4 +1152,4 @@ bc_adm_head("Vendor Onboarding | Platform Registration", array("area" => "spadmi
     updateDomainExtensionCatalog();
     </script>
     <?php endif; ?>
-<?php if($is_admin_session) { bc_adm_foot(array("area" => "spadmin")); } else { echo '</main></body></html>'; } ?>
+<?php if($is_admin_session) { bc_adm_foot(array("area" => "spadmin")); } else { ?><script src="../assets-2/vendor/sweetalert2/sweetalert2.all.min.js?v=11.0.16" defer></script><?php bc_adm_flash(); echo '</main></body></html>'; } ?>

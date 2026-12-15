@@ -214,6 +214,7 @@ $h = $web_http_host . '/bc-admin/';
     <div class="col-md-4 ps-md-2">
       <?php adm_card('megaphone','#6f42c1','Status Message','Set a global banner/announcement shown to all users.',$h.'StatusMessage.php'); ?>
       <?php adm_card('star','#20c997','Loyalty Settings','Configure cashback and loyalty points rules.',$h.'LoyaltySettings.php'); ?>
+      <?php adm_card('graph-up-arrow','#0d6efd','User Spending & Coins','Inspect user spending flows, milestone progress, and VTU coins earned.',$h.'LoyaltyOverview.php'); ?>
     </div>
   </div>
 </div>
@@ -243,6 +244,7 @@ $h = $web_http_host . '/bc-admin/';
     </div>
     <div class="col-md-4 ps-md-2">
       <?php adm_card('currency-dollar','#dc3545','Virtual Card Manager','Configure virtual card products and provider integration.',$h.'VirtualCard.php'); ?>
+      <?php adm_card('sim','#0f766e','Travel eSIM API','Configure 1GLOBAL & Platnova eSIM credentials, routing, and orders.',$h.'ESIM.php'); ?>
     </div>
   </div>
 </div>

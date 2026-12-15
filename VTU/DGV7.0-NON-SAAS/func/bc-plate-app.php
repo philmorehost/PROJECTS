@@ -132,13 +132,33 @@ if (!function_exists('bc_app_tier_service')) {
     }
 }
 
+if (!function_exists('bc_app_is_business_user')) {
+    /** Strictly true only for logged-in Business-level accounts (level 3 + business type). */
+    function bc_app_is_business_user($user = null) {
+        if ($user === null) {
+            $site = bc_app_site();
+            $user = $site['user'];
+        }
+        if (!is_array($user) || empty($user)) return false;
+        if ((int)($user['account_level'] ?? 1) !== 3) return false;
+        if (function_exists('bc_fintech_account_type') && bc_fintech_account_type($user) !== 'business') return false;
+        return true;
+    }
+}
+
 if (!function_exists('bc_app_service_on')) {
     /**
-     * Vendor-wide service switch. The old header called isServiceEnabled() directly; this wrapper
-     * keeps a page that has not loaded bc-func.php working instead of fataling.
+     * Vendor-wide service switch. Accepts a single service slug or an array of slugs
+     * (all must be enabled). Keeps a page without bc-func.php working instead of fataling.
      */
     function bc_app_service_on($service) {
         if (!function_exists('isServiceEnabled')) return true;
+        if (is_array($service)) {
+            foreach ($service as $s) {
+                if (!isServiceEnabled($s)) return false;
+            }
+            return true;
+        }
         return (bool)isServiceEnabled($service);
     }
 }
@@ -158,6 +178,17 @@ if (!function_exists('bc_app_menu')) {
      * Groups carry `match`, the list of page filenames that expand and highlight the group.
      */
     function bc_app_menu() {
+        $ga_label = 'Global Airtime';
+        global $connection_server, $get_logged_user_details;
+        $ga_vid = (int)($get_logged_user_details['vendor_id'] ?? (function_exists('resolveVendorID') ? resolveVendorID() : 0));
+        if ($ga_vid > 0 && isset($connection_server) && $connection_server instanceof mysqli) {
+            if (!function_exists('bc_intl_airtime_service_branding') && is_file(__DIR__ . '/bc-intl-airtime.php')) {
+                include_once __DIR__ . '/bc-intl-airtime.php';
+            }
+            if (function_exists('bc_intl_airtime_service_branding')) {
+                $ga_label = bc_intl_airtime_service_branding($connection_server, $ga_vid)['title'];
+            }
+        }
         return array(
             array(
                 'items' => array(
@@ -166,12 +197,13 @@ if (!function_exists('bc_app_menu')) {
             ),
             array(
                 'label' => 'Pay Bills', 'icon' => 'lightning-charge', 'id' => 'pay-bills',
-                'match' => array('Data.php', 'Airtime.php', 'BulkData.php', 'BulkAirtime.php', 'Cable.php', 'Electric.php', 'Betting.php', 'Exam.php'),
+                'match' => array('Data.php', 'Airtime.php', 'BulkData.php', 'BulkAirtime.php', 'GlobalAirtime.php', 'Cable.php', 'Electric.php', 'Betting.php', 'Exam.php'),
                 'items' => array(
                     array('label' => 'Buy Data Bundle', 'href' => 'Data.php', 'icon' => 'diagram-3', 'service' => 'data'),
                     array('label' => 'Buy Airtime VTU', 'href' => 'Airtime.php', 'icon' => 'phone', 'service' => 'airtime'),
-                    array('label' => 'Buy Bulk Data Bundle', 'href' => 'BulkData.php', 'icon' => 'collection', 'service' => 'data'),
-                    array('label' => 'Buy Bulk Airtime VTU', 'href' => 'BulkAirtime.php', 'icon' => 'collection-play', 'service' => 'airtime'),
+                    array('label' => 'Buy Bulk Data Bundle', 'href' => 'BulkData.php', 'icon' => 'collection', 'service' => array('data', 'bulk_data')),
+                    array('label' => 'Buy Bulk Airtime VTU', 'href' => 'BulkAirtime.php', 'icon' => 'collection-play', 'service' => array('airtime', 'bulk_airtime')),
+                    array('label' => $ga_label, 'href' => 'GlobalAirtime.php', 'icon' => 'globe2', 'badge' => 'NEW', 'service' => 'intl_airtime'),
                     array('label' => 'Buy CableTv Sub(s)', 'href' => 'Cable.php', 'icon' => 'tv', 'service' => 'cable'),
                     array('label' => 'Buy Electric Token', 'href' => 'Electric.php', 'icon' => 'plug', 'service' => 'electric'),
                     array('label' => 'Fund Betting', 'href' => 'Betting.php', 'icon' => 'trophy', 'service' => 'betting'),
@@ -180,9 +212,9 @@ if (!function_exists('bc_app_menu')) {
             ),
             array(
                 'label' => 'Wallet & Transfers', 'icon' => 'wallet2', 'id' => 'wallet-transfers',
-                'match' => array('Fund.php', 'VirtualBanks.php', 'SendFund.php', 'ShareFund.php', 'CoinConversion.php', 'VirtualCard.php', 'GiftCard.php', 'CryptoHub.php', 'IntlTransfer.php', 'Tuition.php', 'ESIM.php', 'POSRequest.php'),
+                'match' => array('Fund.php', 'VirtualBanks.php', 'SendFund.php', 'ShareFund.php', 'CoinConversion.php', 'VirtualCard.php', 'GiftCard.php', 'CryptoHub.php', 'FinPay.php', 'IntlTransfer.php', 'Tuition.php', 'ESIM.php', 'POSRequest.php'),
                 'items' => array(
-                    array('label' => 'Fund with ATM Card', 'href' => 'Fund.php', 'icon' => 'credit-card-2-front'),
+                    array('label' => 'Fund with ATM Card', 'href' => 'Fund.php', 'icon' => 'credit-card-2-front', 'service' => 'wallet_funding_card'),
                     array('label' => 'Fund via Bank Transfer', 'href' => 'VirtualBanks.php', 'icon' => 'bank', 'service' => 'virtual_bank_display'),
                     array('label' => 'Wallet to Bank', 'href' => 'SendFund.php', 'icon' => 'arrow-up-right-circle', 'service' => 'withdraw'),
                     array('label' => 'Share Fund', 'href' => 'ShareFund.php', 'icon' => 'share', 'service' => 'share_fund'),
@@ -191,10 +223,11 @@ if (!function_exists('bc_app_menu')) {
                     array('label' => 'Gift Card', 'href' => 'GiftCard.php', 'icon' => 'gift', 'service' => 'gift_card'),
                     array('label' => 'Crypto overview', 'href' => 'CryptoOverview.php', 'icon' => 'shield-check', 'service' => 'crypto_hub'),
                     array('label' => 'Crypto', 'href' => 'CryptoHub.php', 'icon' => 'currency-bitcoin', 'service' => 'crypto_hub'),
-                    array('label' => 'Send Money Abroad', 'href' => 'IntlTransfer.php', 'icon' => 'globe', 'service' => 'intl_transfer'),
-                    array('label' => 'Pay Tuition Worldwide', 'href' => 'Tuition.php', 'icon' => 'mortarboard', 'service' => 'tuition'),
-                    array('label' => 'eSIM', 'href' => 'ESIM.php', 'icon' => 'sim', 'service' => 'esim'),
-                    array('label' => 'Request POS Device', 'href' => 'POSRequest.php', 'icon' => 'calculator', 'service' => 'pos_request'),
+                    array('label' => 'FinPay Multi-Currency', 'href' => 'FinPay.php', 'icon' => 'currency-exchange', 'badge' => 'NEW', 'service' => array('intl_transfer', 'finpay')),
+                    array('label' => 'Send Money Abroad', 'href' => 'IntlTransfer.php', 'icon' => 'globe', 'badge' => 'NEW', 'service' => 'intl_transfer'),
+                    array('label' => 'Pay Tuition Worldwide', 'href' => 'Tuition.php', 'icon' => 'mortarboard', 'badge' => 'NEW', 'service' => 'tuition'),
+                    array('label' => 'eSIM', 'href' => 'ESIM.php', 'icon' => 'sim', 'badge' => 'NEW', 'service' => 'esim'),
+                    array('label' => 'Request POS Device', 'href' => 'POSRequest.php', 'icon' => 'calculator', 'badge' => 'NEW', 'service' => 'pos_request'),
                 ),
             ),
             array(
@@ -213,19 +246,20 @@ if (!function_exists('bc_app_menu')) {
             ),
             array(
                 'label' => 'Tools & API', 'icon' => 'building', 'id' => 'tools-api',
-                'match' => array('Referral.php', 'BulkSMS.php', 'SubmitSenderID.php', 'Pricing.php', 'handle_upgrade.php', 'BusinessUpgrade.php', 'APIDocs.php'),
+                'match' => array('Referral.php', 'BulkSMS.php', 'SubmitSenderID.php', 'Pricing.php', 'BusinessUpgrade.php', 'APIDocs.php'),
                 'items' => array(
                     array('label' => 'Refer & Earn', 'href' => 'Referral.php', 'icon' => 'gift', 'badge' => 'NEW', 'service' => 'referral'),
                     array('label' => 'Bulk SMS', 'href' => 'BulkSMS.php', 'icon' => 'chat-square-text', 'service' => 'bulk_sms'),
                     array('label' => 'Submit SMS ID', 'href' => 'SubmitSenderID.php', 'icon' => 'send-check', 'service' => 'bulk_sms'),
                     array('label' => 'Account Pricing', 'href' => 'Pricing.php', 'icon' => 'tags'),
-                    array('label' => 'Pricing Level', 'href' => 'handle_upgrade.php', 'icon' => 'arrow-up-circle'),
-                    array('label' => 'Business Upgrade', 'href' => 'BusinessUpgrade.php', 'icon' => 'arrow-up-circle',
+                    array('label' => 'Upgrade to Business', 'href' => 'BusinessUpgrade.php', 'icon' => 'arrow-up-circle', 'service' => 'business_upgrade',
                           'when' => function ($user) {
-                              $tier = function_exists('bc_fintech_account_type') ? bc_fintech_account_type($user) : 'personal';
-                              return $tier !== 'business' && (int)($user['kyb_status'] ?? 0) !== 1;
+                              return !empty($user) && !bc_app_is_business_user($user);
                           }),
-                    array('label' => 'Developer API', 'href' => 'APIDocs.php', 'icon' => 'braces', 'tier' => 'developer_api'),
+                    array('label' => 'Developer API', 'href' => 'APIDocs.php', 'icon' => 'braces', 'service' => 'developer_api', 'tier' => 'developer_api',
+                          'when' => function ($user) {
+                              return bc_app_is_business_user($user);
+                          }),
                 ),
             ),
             array(
@@ -233,24 +267,31 @@ if (!function_exists('bc_app_menu')) {
                 'match' => array('Transactions.php', 'BatchTransactions.php', 'PointsHistory.php', 'TransactionCalculator.php', 'NumberChecker.php', 'NumberFilter.php', 'PaymentOrders.php', 'SubmitPayment.php', 'ShareFundHistory.php'),
                 'items' => array(
                     array('label' => 'All Transactions', 'href' => 'Transactions.php', 'icon' => 'list-ul'),
-                    array('label' => 'Share Fund History', 'href' => 'ShareFundHistory.php', 'icon' => 'clock-history'),
-                    array('label' => 'Batch Transactions', 'href' => 'BatchTransactions.php', 'icon' => 'layers'),
-                    array('label' => 'Points History', 'href' => 'PointsHistory.php', 'icon' => 'star'),
-                    array('label' => 'Transaction Calculator', 'href' => 'TransactionCalculator.php', 'icon' => 'calculator'),
-                    array('label' => 'Number Credit Checker', 'href' => 'NumberChecker.php', 'icon' => 'phone-flip'),
-                    array('label' => 'Number Filter', 'href' => 'NumberFilter.php', 'icon' => 'funnel'),
+                    array('label' => 'Share Fund History', 'href' => 'ShareFundHistory.php', 'icon' => 'clock-history', 'service' => 'share_fund'),
+                    array('label' => 'Batch Transactions', 'href' => 'BatchTransactions.php', 'icon' => 'layers', 'service' => 'batch_transactions'),
+                    array('label' => 'Points History', 'href' => 'PointsHistory.php', 'icon' => 'star', 'service' => 'vtu_coins'),
+                    array('label' => 'Transaction Calculator', 'href' => 'TransactionCalculator.php', 'icon' => 'calculator', 'service' => 'transaction_calculator'),
+                    array('label' => 'Number Credit Checker', 'href' => 'NumberChecker.php', 'icon' => 'phone-flip', 'service' => 'number_checker'),
+                    array('label' => 'Number Filter', 'href' => 'NumberFilter.php', 'icon' => 'funnel', 'service' => 'number_filter'),
                     array('label' => 'Payment Orders', 'href' => 'PaymentOrders.php', 'icon' => 'receipt'),
                     array('label' => 'Submit Payment', 'href' => 'SubmitPayment.php', 'icon' => 'cash-stack', 'service' => 'manual_funding'),
                 ),
             ),
             array(
                 'label' => 'Settings & Help', 'icon' => 'gear', 'id' => 'settings-help',
-                'match' => array('AccountSettings.php', 'SiteMap.php', 'APIDocs.php'),
+                'match' => array('AccountSettings.php', 'SiteMap.php', 'APIDocs.php', 'BusinessUpgrade.php'),
                 'items' => array(
                     array('label' => 'Account Settings', 'href' => 'AccountSettings.php', 'icon' => 'person-gear'),
-                    array('label' => 'Support', 'href' => 'Hub.php?g=settings-help#bcSupportSection', 'icon' => 'chat-dots'),
+                    array('label' => 'Support', 'href' => 'Hub.php?g=settings-help#bcSupportSection', 'icon' => 'chat-dots', 'service' => 'support_chat'),
                     array('label' => 'Platform Guide', 'href' => 'SiteMap.php', 'icon' => 'map'),
-                    array('label' => 'Developer API', 'href' => 'APIDocs.php', 'icon' => 'braces', 'tier' => 'developer_api'),
+                    array('label' => 'Upgrade to Business', 'href' => 'BusinessUpgrade.php', 'icon' => 'arrow-up-circle', 'service' => 'business_upgrade',
+                          'when' => function ($user) {
+                              return !empty($user) && !bc_app_is_business_user($user);
+                          }),
+                    array('label' => 'Developer API', 'href' => 'APIDocs.php', 'icon' => 'braces', 'service' => 'developer_api', 'tier' => 'developer_api',
+                          'when' => function ($user) {
+                              return bc_app_is_business_user($user);
+                          }),
                 ),
             ),
         );
@@ -751,6 +792,23 @@ if (!function_exists('bc_app_css')) {
         .pk-app__wrap .col-md-8 { flex: 1 1 480px; }
         .pk-app__wrap .col-lg-4 { flex: 1 1 260px; }
         .pk-app__wrap .col-lg-8 { flex: 1 1 560px; }
+        .pk-app__wrap .col-4 { flex: 0 0 calc(33.3333% - 10px); max-width: calc(33.3333% - 10px); }
+        @media (max-width: 575.98px) {
+            .pk-app__wrap [class*="col-sm-"]:not(.col-6):not(.col-4) { flex: 0 0 100%; max-width: 100%; }
+        }
+        @media (min-width: 576px) {
+            .pk-app__wrap .col-sm-6 { flex: 1 1 calc(50% - 12px); max-width: calc(50% - 7px); }
+        }
+        @media (max-width: 767.98px) {
+            .pk-app__wrap [class*="col-md-"]:not(.col-6):not(.col-4):not([class*="col-sm-"]) { flex: 0 0 100%; max-width: 100%; }
+        }
+        @media (max-width: 991.98px) {
+            .pk-app__wrap [class*="col-lg-"]:not(.col-6):not(.col-4):not([class*="col-sm-"]):not([class*="col-md-"]) { flex: 0 0 100%; max-width: 100%; }
+        }
+        @media (min-width: 1200px) {
+            .pk-app__wrap .col-xl-3 { flex: 1 1 calc(25% - 16px); max-width: calc(25% - 10px); }
+            .pk-app__wrap .col-xl-4 { flex: 1 1 calc(33.3333% - 15px); max-width: calc(33.3333% - 9px); }
+        }
         .pk-app__wrap .row-cols-2 > * { flex: 1 1 calc(50% - 7px); }
         .pk-app__wrap .row-cols-3 > * { flex: 1 1 calc(33.3333% - 10px); }
         .pk-app__wrap .row-cols-4 > * { flex: 1 1 calc(25% - 11px); }
@@ -764,8 +822,24 @@ if (!function_exists('bc_app_css')) {
         .pk-app__wrap .d-block { display: block; }
         .pk-app__wrap .d-flex { display: flex; }
         .pk-app__wrap .d-inline-flex { display: inline-flex; }
-        .pk-app__wrap .d-md-block { display: block; }
-        .pk-app__wrap .d-md-none { display: none; }
+        @media (min-width: 768px) {
+            .pk-app__wrap .d-md-block { display: block !important; }
+            .pk-app__wrap .d-md-flex { display: flex !important; }
+            .pk-app__wrap .d-md-none { display: none !important; }
+            .pk-app__wrap .text-md-start { text-align: left; }
+            .pk-app__wrap .text-md-end { text-align: right; }
+            .pk-app__wrap .justify-content-md-start { justify-content: flex-start; }
+            .pk-app__wrap .mb-md-0 { margin-bottom: 0; }
+            .pk-app__wrap .p-md-4 { padding: 18px; }
+            .pk-app__wrap .p-md-5 { padding: 26px; }
+            .pk-app__wrap .py-md-5 { padding-top: 26px; padding-bottom: 26px; }
+        }
+        @media (min-width: 992px) {
+            .pk-app__wrap .text-lg-end { text-align: right; }
+            .pk-app__wrap .mb-lg-0 { margin-bottom: 0; }
+            .pk-app__wrap .mt-lg-0 { margin-top: 0; }
+        }
+        .pk-app__wrap .btn, .pk-app__wrap .form-control, .pk-app__wrap .form-select { min-width: 0; max-width: 100%; }
         .pk-app__wrap .flex-column { flex-direction: column; }
         .pk-app__wrap .flex-wrap { flex-wrap: wrap; }
         .pk-app__wrap .flex-grow-1 { flex: 1; }
@@ -816,10 +890,6 @@ if (!function_exists('bc_app_css')) {
         .pk-app__wrap .text-center { text-align: center; }
         .pk-app__wrap .text-start { text-align: left; }
         .pk-app__wrap .text-end { text-align: right; }
-        .pk-app__wrap .text-md-start { text-align: left; }
-        .pk-app__wrap .justify-content-md-start { justify-content: flex-start; }
-        .pk-app__wrap .mb-md-0 { margin-bottom: 0; }
-        .pk-app__wrap .py-md-5 { padding-top: 26px; padding-bottom: 26px; }
         /* Typography */
         .pk-app__wrap .fw-bold { font-weight: 700; }
         .pk-app__wrap .fw-semibold { font-weight: 600; }
@@ -987,9 +1057,11 @@ if (!function_exists('bc_app_css')) {
             border-color: var(--brand-ink); box-shadow: 0 0 0 3px rgba(<?php echo $bc_brand_rgb; ?>, .14); background: #fff;
         }
         .pk-app__wrap .form-control::placeholder { color: #94a3b8; }
-        .pk-app__wrap .input-group { display: flex; }
-        .pk-app__wrap .input-group .form-control { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-        .pk-app__wrap .input-group .btn { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+        .pk-app__wrap .input-group { display: flex; flex-wrap: nowrap; align-items: stretch; width: 100%; }
+        .pk-app__wrap .input-group > .form-control, .pk-app__wrap .input-group > .form-select { flex: 1 1 auto; width: 1%; min-width: 0; }
+        .pk-app__wrap .input-group > .form-control:not(:last-child), .pk-app__wrap .input-group > .form-select:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+        .pk-app__wrap .input-group > .btn { flex: 0 0 auto; white-space: nowrap; position: relative; z-index: 2; cursor: pointer; pointer-events: auto; }
+        .pk-app__wrap .input-group > .btn:not(:first-child) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
         .pk-app__wrap .form-check { display: flex; align-items: center; gap: 8px; font-size: .9rem; }
         .pk-app__wrap .form-check-input { width: 16px; height: 16px; accent-color: var(--brand); }
         .pk-app__wrap .progress { display: flex; height: 8px; overflow: hidden; border-radius: 999px; background: #e2e8f0; }
@@ -1395,6 +1467,7 @@ if (!function_exists('bc_app_css')) {
         .pk-app__wrap :is(.btn-primary,.nav-pills .nav-link.active) :is(.text-primary,.text-dark,.text-dark-primary,.text-white,.text-muted) { color: var(--bc-context-fg) !important; }
 
         /* ── Center Footer Menu Dock & Responsive Submenu Pop-Up ─────────── */
+        .swal2-container { z-index: 2500 !important; }
         #pkSpaBar {
             position: fixed; top: 0; left: 0; height: 2.5px; width: 0;
             background: var(--brand); z-index: 9999; opacity: 0; pointer-events: none;
@@ -1538,6 +1611,15 @@ if (!function_exists('bc_app_head')) {
             $site_details = $GLOBALS['get_all_site_details'];
         }
         $site  = bc_app_site();
+        if (!$is_prefetch && $req_method === 'GET' && $cur_page !== '' && !empty($site['user']['vendor_id'])) {
+            if (!function_exists('bc_promo_track_traffic') && is_file(__DIR__ . '/bc-promo-ads.php')) {
+                include_once __DIR__ . '/bc-promo-ads.php';
+            }
+            if (function_exists('bc_promo_track_traffic')) {
+                global $connection_server;
+                bc_promo_track_traffic($connection_server, (int)$site['user']['vendor_id'], $cur_page, 'web');
+            }
+        }
         $brand = bc_app_colour(is_array($site_details) ? $site_details : null);
         $title = $title !== '' ? (string)$title : $site['title'];
         ?><!DOCTYPE html>
@@ -1726,11 +1808,16 @@ if (!function_exists('bc_app_topbar')) {
                 <?php
                 $actions = isset($opts['actions']) && is_array($opts['actions']) ? $opts['actions'] : array();
                 if (!$actions) {
-                    $actions = array(
-                        array('href' => 'APIDocs.php', 'label' => 'API Documentation', 'icon' => 'braces'),
-                        array('href' => 'AccountSettings.php', 'label' => 'Account Settings', 'icon' => 'person-gear'),
-                        array('label' => 'Log Out', 'icon' => 'box-arrow-right', 'danger' => true, 'logout' => true),
-                    );
+                    $actions = array();
+                    if (bc_app_is_business_user($site['user'])) {
+                        if (bc_app_service_on('developer_api')) {
+                            $actions[] = array('href' => 'APIDocs.php', 'label' => 'API Documentation', 'icon' => 'braces');
+                        }
+                    } elseif (!empty($site['user']) && bc_app_service_on('business_upgrade')) {
+                        $actions[] = array('href' => 'BusinessUpgrade.php', 'label' => 'Upgrade to Business', 'icon' => 'arrow-up-circle');
+                    }
+                    $actions[] = array('href' => 'AccountSettings.php', 'label' => 'Account Settings', 'icon' => 'person-gear');
+                    $actions[] = array('label' => 'Log Out', 'icon' => 'box-arrow-right', 'danger' => true, 'logout' => true);
                 }
                 foreach ($actions as $a) {
                     $label  = isset($a['label']) ? (string)$a['label'] : '';
@@ -2719,6 +2806,9 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
             if (el.classList.contains('modal-backdrop')) el.remove();
             else el.classList.remove('show');
         });
+        if (window.Swal && typeof window.Swal.isVisible === 'function' && window.Swal.isVisible()) {
+            try { window.Swal.close(); } catch (e) {}
+        }
         if (typeof window.pkQuickPopClose === 'function') window.pkQuickPopClose();
         var side = document.getElementById('pkAppSide');
         var scrim = document.getElementById('pkAppScrim');
@@ -2970,6 +3060,8 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
         // Page-specific <link rel="stylesheet"> + <style> sync
         document.head.querySelectorAll('style').forEach(function (el) {
             if (el.id === 'pkShellBaseCss' || el.hasAttribute('data-pk-shell-style')) return;
+            var txt = el.textContent || '';
+            if (txt.indexOf('.swal2-') !== -1) return;
             el.remove();
         });
         var existingLinks = {};
@@ -2992,9 +3084,11 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
         doc.querySelectorAll('style').forEach(function (st) {
             if (st.id === 'pkShellBaseCss' || st.hasAttribute('data-pk-shell-style')) return;
             if (st.closest && st.closest('[data-pk-shell-region]')) return;
+            var txt = st.textContent || '';
+            if (txt.indexOf('.swal2-') !== -1) return;
             var newSt = document.createElement('style');
             newSt.setAttribute('data-pk-spa-style', '1');
-            newSt.textContent = st.textContent;
+            newSt.textContent = txt;
             document.head.appendChild(newSt);
         });
 

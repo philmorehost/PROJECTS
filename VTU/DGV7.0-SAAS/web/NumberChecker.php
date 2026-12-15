@@ -2,6 +2,10 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
 include("../func/bc-config.php");
+if (function_exists('isServiceEnabled') && !isServiceEnabled('number_checker')) {
+    header("Location: Dashboard.php");
+    exit();
+}
 include_once("../func/bc-number-checker.php");
 
 $checker_vendor = $get_logged_user_details["vendor_id"] ?? '';

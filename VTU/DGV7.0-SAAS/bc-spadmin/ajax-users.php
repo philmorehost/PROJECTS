@@ -52,6 +52,11 @@ while ($row = mysqli_fetch_assoc($result)) {
     $row['balance_formatted'] = number_format((float)($row['balance'] ?? 0), 2);
     $row['level_name'] = accountLevel($row['account_level'] ?? 1);
     $row['referral_username'] = $row['referral_username_raw'] ? "@" . $row['referral_username_raw'] : 'None';
+    $is_biz_user = function_exists('bc_fintech_developer_api_allowed')
+        ? bc_fintech_developer_api_allowed($row)
+        : ((int)($row['account_level'] ?? 1) === 3);
+    $row['api_key'] = $is_biz_user ? ($row['api_key'] ?? '') : '';
+    unset($row['password'], $row['security_pin'], $row['transaction_pin'], $row['totp_secret']);
     
     $users[] = $row;
 }

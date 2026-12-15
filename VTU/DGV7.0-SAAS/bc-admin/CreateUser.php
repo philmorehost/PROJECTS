@@ -28,17 +28,23 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
             if(mysqli_num_rows($check_user_details) == 0){
                 if(!filter_var($user, FILTER_VALIDATE_EMAIL)){
                     if(filter_var($email, FILTER_VALIDATE_EMAIL)){
-                        if($country_raw !== '' && $country_info === null){
+                        if (function_exists('bc_mod_is_domain_blocked') && ($domBlk = bc_mod_is_domain_blocked($connection_server, $email, (int)$get_logged_admin_details["id"], 'user'))) {
+                            $_SESSION["product_purchase_response"] = "Email domain @" . ($domBlk['domain'] ?? '') . " is blocked by moderation policy.";
+                        }elseif($country_raw !== '' && $country_info === null){
                             $_SESSION["product_purchase_response"] = "Invalid country selected.";
                         }elseif($phone !== ''){
                             $md5_pass = md5($pass);
-                            $api_key = bin2hex(random_bytes(25));
+                            $api_key_raw = function_exists('bc_api_key_generate_personal_stored')
+                                ? bc_api_key_generate_personal_stored()
+                                : (function_exists('bc_stepup_seal_secret') ? bc_stepup_seal_secret(bin2hex(random_bytes(25))) : bin2hex(random_bytes(25)));
+                            $api_key = mysqli_real_escape_string($connection_server, $api_key_raw);
+                            $personal_key_secs = defined('BC_PERSONAL_API_KEY_ROTATE_SECONDS') ? max(60, (int)BC_PERSONAL_API_KEY_ROTATE_SECONDS) : 300;
                             $last_login = date('Y-m-d H:i:s');
                             $has_country_col = function_exists('bc_ensure_user_country_column') && bc_ensure_user_country_column($connection_server);
                             $country_col_sql = $has_country_col ? ", country" : "";
                             $country_val_sql = $has_country_col ? ", '$country'" : "";
                             
-                            $insert = mysqli_query($connection_server, "INSERT INTO sas_users (vendor_id, email, username, password, phone_number, balance, firstname, lastname, othername, security_quest, security_answer, home_address{$country_col_sql}, account_level, api_key, last_login, api_status, status) VALUES ('".$get_logged_admin_details["id"]."', '$email', '$user', '$md5_pass', '$phone', '0', '$first', '$last', '$other', '$quest', '$answer', '$address'{$country_val_sql}, '1', '$api_key', '$last_login', '2', '1')");
+                            $insert = mysqli_query($connection_server, "INSERT INTO sas_users (vendor_id, email, username, password, phone_number, balance, firstname, lastname, othername, security_quest, security_answer, home_address{$country_col_sql}, account_level, api_key, api_key_created_at, api_key_expires_at, last_login, api_status, status) VALUES ('".$get_logged_admin_details["id"]."', '$email', '$user', '$md5_pass', '$phone', '0', '$first', '$last', '$other', '$quest', '$answer', '$address'{$country_val_sql}, '1', '$api_key', NOW(), DATE_ADD(NOW(), INTERVAL $personal_key_secs SECOND), '$last_login', '2', '1')");
                             
                             if($insert){
                                 // Email Beginning
@@ -112,7 +118,7 @@ bc_adm_head("Create User | " . ($get_all_super_admin_site_details["site_title"])
                     <p class="opacity-75">Manually create a new user account and assign initial details.</p>
                     <div class="mt-4 pt-4 border-top border-white border-opacity-25 w-100">
                         <div class="small opacity-75">DEFAULT ACCOUNT LEVEL</div>
-                        <div class="fw-bold">Smart User (Level 1)</div>
+                        <div class="fw-bold">Personal Account (Level 1)</div>
                     </div>
                 </div>
                 <div class="col-md-8 p-4 p-md-5 bg-white">

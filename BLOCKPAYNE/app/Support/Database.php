@@ -70,6 +70,7 @@ final class Database
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES   => false,
             PDO::ATTR_PERSISTENT         => $persistent,
+            PDO::ATTR_TIMEOUT            => 4,
         ]);
         self::useUtc($pdo);
 
@@ -269,6 +270,8 @@ final class Database
                 $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS metadata TEXT NULL');
                 $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS callback_token_hash VARCHAR(64) NULL');
                 $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS manual_review BOOLEAN NOT NULL DEFAULT TRUE');
+                $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS last_notified_at TIMESTAMP NULL');
+                $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS notify_count INT DEFAULT 0');
                 $conn->exec('ALTER TABLE transactions ADD COLUMN IF NOT EXISTS gateway_amount_minor BIGINT NULL');
                 $conn->exec('ALTER TABLE transactions ADD COLUMN IF NOT EXISTS gateway_currency VARCHAR(8) NULL');
                 foreach (self::providerPostgresDdls() as $sql) {
@@ -278,10 +281,19 @@ final class Database
                 $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS referral_code VARCHAR(32) NULL');
                 $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_id BIGINT NULL');
                 $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS exchange_markup_percent DECIMAL(5,2) DEFAULT 0.00');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS parent_user_id BIGINT NULL');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS company_name VARCHAR(255) NULL');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS parent_cut_percent DECIMAL(5,2) DEFAULT 0.00');
+                $conn->exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS parent_cut_mode VARCHAR(30) DEFAULT 'balance_credit'");
+                $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS parent_cut_percent DECIMAL(5,2) DEFAULT 0.00');
+                $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS parent_cut_amount DECIMAL(18,8) DEFAULT 0.00');
                 $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS deletion_requested_at TIMESTAMP NULL');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS registration_ip VARCHAR(64) NULL');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS registration_subnet VARCHAR(64) NULL');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS device_hash VARCHAR(64) NULL');
                 try {
                     $conn->exec('ALTER TABLE users DROP CONSTRAINT IF EXISTS users_status_check');
-                    $conn->exec("ALTER TABLE users ADD CONSTRAINT users_status_check CHECK (status IN ('active', 'suspended', 'locked', 'pending_deletion'))");
+                    $conn->exec("ALTER TABLE users ADD CONSTRAINT users_status_check CHECK (status IN ('active', 'suspended', 'locked', 'pending_deletion', 'pending', 'pending_approval', 'watch_list'))");
                 } catch (\Throwable) {}
                 $conn->exec("CREATE TABLE IF NOT EXISTS referrals (
                     id BIGSERIAL PRIMARY KEY,
@@ -289,10 +301,67 @@ final class Database
                     source_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                     type VARCHAR(32) NOT NULL DEFAULT 'referrer_bonus',
                     reward_amount DECIMAL(18,2) NOT NULL DEFAULT 5.00,
-                    status VARCHAR(20) NOT NULL DEFAULT 'available',
+                    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+                    settled_volume DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+                    qualified_at TIMESTAMP NULL,
                     converted_at TIMESTAMP NULL,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )");
+                try {
+                    $conn->exec("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS settled_volume DECIMAL(18,2) NOT NULL DEFAULT 0.00");
+                    $conn->exec("ALTER TABLE referrals ADD COLUMN IF NOT EXISTS qualified_at TIMESTAMP NULL");
+                    $conn->exec("ALTER TABLE referrals ALTER COLUMN status SET DEFAULT 'pending'");
+                } catch (\Throwable) {}
+                $conn->exec("CREATE TABLE IF NOT EXISTS security_toggle_requests (
+                    id BIGSERIAL PRIMARY KEY,
+                    admin_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    target_scope VARCHAR(40) NOT NULL,
+                    target_user_id BIGINT NULL,
+                    feature VARCHAR(40) NOT NULL,
+                    action_type VARCHAR(10) NOT NULL,
+                    token VARCHAR(64) UNIQUE NOT NULL,
+                    status VARCHAR(20) DEFAULT 'pending',
+                    expires_at TIMESTAMP NOT NULL,
+                    confirmed_at TIMESTAMP NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )");
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS malware_strikes INT DEFAULT 0');
+                $conn->exec("CREATE TABLE IF NOT EXISTS antimalware_scans (
+                    id BIGSERIAL PRIMARY KEY,
+                    scan_type VARCHAR(30) NOT NULL DEFAULT 'scheduled',
+                    files_scanned INT NOT NULL DEFAULT 0,
+                    threats_found INT NOT NULL DEFAULT 0,
+                    quarantined_files INT NOT NULL DEFAULT 0,
+                    started_at TIMESTAMP NULL,
+                    completed_at TIMESTAMP NULL,
+                    status VARCHAR(20) NOT NULL DEFAULT 'completed',
+                    report_summary TEXT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )");
+                $conn->exec("CREATE TABLE IF NOT EXISTS antimalware_findings (
+                    id BIGSERIAL PRIMARY KEY,
+                    scan_id BIGINT NULL,
+                    user_id BIGINT NULL,
+                    filename VARCHAR(255) NOT NULL,
+                    filepath VARCHAR(500) NULL,
+                    signature VARCHAR(100) NOT NULL,
+                    threat_level VARCHAR(20) NOT NULL DEFAULT 'critical',
+                    sha256 VARCHAR(64) NOT NULL,
+                    status VARCHAR(20) NOT NULL DEFAULT 'quarantined',
+                    quarantine_path VARCHAR(500) NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )");
+                $conn->exec("CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    token_hash VARCHAR(64) NOT NULL,
+                    ip_address VARCHAR(64) NULL,
+                    expires_at TIMESTAMP NOT NULL,
+                    used BOOLEAN NOT NULL DEFAULT FALSE,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )");
+                $conn->exec("CREATE INDEX IF NOT EXISTS idx_pwd_reset_token ON password_reset_tokens (token_hash)");
+                $conn->exec("CREATE INDEX IF NOT EXISTS idx_pwd_reset_user ON password_reset_tokens (user_id, used)");
             } else {
                 if (!$conn->query("SHOW COLUMNS FROM `invoices` LIKE 'metadata'")->fetch()) {
                     $conn->exec('ALTER TABLE `invoices` ADD COLUMN `metadata` TEXT NULL AFTER `redirect_url`');
@@ -319,11 +388,38 @@ final class Database
                 if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'exchange_markup_percent'")->fetch()) {
                     $conn->exec('ALTER TABLE `users` ADD COLUMN `exchange_markup_percent` DECIMAL(5,2) DEFAULT 0.00 AFTER `referred_by_id`');
                 }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'parent_user_id'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `parent_user_id` BIGINT UNSIGNED NULL AFTER `referred_by_id`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'company_name'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `company_name` VARCHAR(255) NULL AFTER `name`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'parent_cut_percent'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `parent_cut_percent` DECIMAL(5,2) DEFAULT 0.00 AFTER `exchange_markup_percent`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'parent_cut_mode'")->fetch()) {
+                    $conn->exec("ALTER TABLE `users` ADD COLUMN `parent_cut_mode` VARCHAR(30) DEFAULT 'balance_credit' AFTER `parent_cut_percent`");
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `invoices` LIKE 'parent_cut_percent'")->fetch()) {
+                    $conn->exec('ALTER TABLE `invoices` ADD COLUMN `parent_cut_percent` DECIMAL(5,2) DEFAULT 0.00 AFTER `fee_deducted`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `invoices` LIKE 'parent_cut_amount'")->fetch()) {
+                    $conn->exec('ALTER TABLE `invoices` ADD COLUMN `parent_cut_amount` DECIMAL(18,8) DEFAULT 0.00 AFTER `parent_cut_percent`');
+                }
                 if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'deletion_requested_at'")->fetch()) {
                     $conn->exec('ALTER TABLE `users` ADD COLUMN `deletion_requested_at` TIMESTAMP NULL AFTER `referred_by_id`');
                 }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'registration_ip'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `registration_ip` VARCHAR(64) NULL AFTER `deletion_requested_at`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'registration_subnet'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `registration_subnet` VARCHAR(64) NULL AFTER `registration_ip`');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'device_hash'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `device_hash` VARCHAR(64) NULL AFTER `registration_subnet`');
+                }
                 try {
-                    $conn->exec("ALTER TABLE `users` MODIFY COLUMN `status` ENUM('active', 'suspended', 'locked', 'pending_deletion') DEFAULT 'active'");
+                    $conn->exec("ALTER TABLE `users` MODIFY COLUMN `status` ENUM('active', 'suspended', 'locked', 'pending_deletion', 'pending', 'pending_approval', 'watch_list') DEFAULT 'pending'");
                 } catch (\Throwable) {}
                 $conn->exec("CREATE TABLE IF NOT EXISTS `referrals` (
                   `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -331,12 +427,79 @@ final class Database
                   `source_user_id` BIGINT NOT NULL,
                   `type` ENUM('referrer_bonus', 'referred_bonus') NOT NULL DEFAULT 'referrer_bonus',
                   `reward_amount` DECIMAL(18,2) NOT NULL DEFAULT 5.00,
-                  `status` ENUM('available', 'converted') NOT NULL DEFAULT 'available',
+                  `status` VARCHAR(20) NOT NULL DEFAULT 'pending',
+                  `settled_volume` DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+                  `qualified_at` TIMESTAMP NULL,
                   `converted_at` TIMESTAMP NULL,
                   `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                   INDEX `idx_ref_user` (`user_id`, `status`),
                   FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
                   FOREIGN KEY (`source_user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                try {
+                    if (!$conn->query("SHOW COLUMNS FROM `referrals` LIKE 'settled_volume'")->fetch()) {
+                        $conn->exec("ALTER TABLE `referrals` ADD COLUMN `settled_volume` DECIMAL(18,2) NOT NULL DEFAULT 0.00 AFTER `status`");
+                    }
+                    if (!$conn->query("SHOW COLUMNS FROM `referrals` LIKE 'qualified_at'")->fetch()) {
+                        $conn->exec("ALTER TABLE `referrals` ADD COLUMN `qualified_at` TIMESTAMP NULL AFTER `settled_volume`");
+                    }
+                    $conn->exec("ALTER TABLE `referrals` MODIFY COLUMN `status` VARCHAR(20) NOT NULL DEFAULT 'pending'");
+                } catch (\Throwable) {}
+                $conn->exec("CREATE TABLE IF NOT EXISTS `security_toggle_requests` (
+                  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+                  `admin_id` BIGINT NOT NULL,
+                  `target_scope` VARCHAR(40) NOT NULL,
+                  `target_user_id` BIGINT NULL,
+                  `feature` VARCHAR(40) NOT NULL,
+                  `action_type` VARCHAR(10) NOT NULL,
+                  `token` VARCHAR(64) UNIQUE NOT NULL,
+                  `status` VARCHAR(20) DEFAULT 'pending',
+                  `expires_at` TIMESTAMP NOT NULL,
+                  `confirmed_at` TIMESTAMP NULL,
+                  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  INDEX `idx_sec_toggle_token` (`token`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'malware_strikes'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `malware_strikes` INT DEFAULT 0 AFTER `deletion_requested_at`');
+                }
+                $conn->exec("CREATE TABLE IF NOT EXISTS `antimalware_scans` (
+                  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+                  `scan_type` VARCHAR(30) NOT NULL DEFAULT 'scheduled',
+                  `files_scanned` INT NOT NULL DEFAULT 0,
+                  `threats_found` INT NOT NULL DEFAULT 0,
+                  `quarantined_files` INT NOT NULL DEFAULT 0,
+                  `started_at` TIMESTAMP NULL,
+                  `completed_at` TIMESTAMP NULL,
+                  `status` VARCHAR(20) NOT NULL DEFAULT 'completed',
+                  `report_summary` TEXT NULL,
+                  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                $conn->exec("CREATE TABLE IF NOT EXISTS `antimalware_findings` (
+                  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+                  `scan_id` BIGINT NULL,
+                  `user_id` BIGINT NULL,
+                  `filename` VARCHAR(255) NOT NULL,
+                  `filepath` VARCHAR(500) NULL,
+                  `signature` VARCHAR(100) NOT NULL,
+                  `threat_level` VARCHAR(20) NOT NULL DEFAULT 'critical',
+                  `sha256` VARCHAR(64) NOT NULL,
+                  `status` VARCHAR(20) NOT NULL DEFAULT 'quarantined',
+                  `quarantine_path` VARCHAR(500) NULL,
+                  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  INDEX `idx_am_user` (`user_id`),
+                  INDEX `idx_am_sha` (`sha256`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                $conn->exec("CREATE TABLE IF NOT EXISTS `password_reset_tokens` (
+                  `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+                  `user_id` BIGINT NOT NULL,
+                  `token_hash` VARCHAR(64) NOT NULL,
+                  `ip_address` VARCHAR(64) NULL,
+                  `expires_at` TIMESTAMP NOT NULL,
+                  `used` BOOLEAN NOT NULL DEFAULT FALSE,
+                  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  INDEX `idx_pwd_reset_token` (`token_hash`),
+                  INDEX `idx_pwd_reset_user` (`user_id`, `used`),
+                  FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
             }
             self::upsert('settings', [
@@ -345,7 +508,128 @@ final class Database
                 'updated_at' => bp_now(),
             ], ['key_name'], ['key_value', 'updated_at'], $conn);
         }
+
+        // Self-heal: ensure antimalware tables exist even on legacy/partially migrated systems
+        self::ensureAntimalwareTables($conn);
+
+        // Auto-heal deposit limits affected by legacy HTML5 step increment artifact
+        try {
+            $conn->exec("UPDATE settings SET key_value = '10.00' WHERE key_name = 'min_prefund_deposit_usd' AND key_value IN ('10.10', '10.1')");
+            $conn->exec("UPDATE settings SET key_value = '100000.00' WHERE key_name = 'max_prefund_deposit_usd' AND key_value IN ('100001.00', '100001')");
+        } catch (\Throwable) {}
+
+        // Ensure incomplete transaction notification columns exist on invoices
+        try {
+            if (self::isPostgres($conn)) {
+                $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS last_notified_at TIMESTAMP NULL');
+                $conn->exec('ALTER TABLE invoices ADD COLUMN IF NOT EXISTS notify_count INT DEFAULT 0');
+            } else {
+                try { $conn->exec('ALTER TABLE `invoices` ADD COLUMN `last_notified_at` TIMESTAMP NULL'); } catch (\Throwable) {}
+                try { $conn->exec('ALTER TABLE `invoices` ADD COLUMN `notify_count` INT DEFAULT 0'); } catch (\Throwable) {}
+            }
+        } catch (\Throwable) {}
+
+        // Ensure password_reset_tokens table exists for secure password recovery
+        try {
+            if (self::isPostgres($conn)) {
+                $conn->exec("CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    token_hash VARCHAR(64) NOT NULL,
+                    ip_address VARCHAR(64) NULL,
+                    expires_at TIMESTAMP NOT NULL,
+                    used BOOLEAN NOT NULL DEFAULT FALSE,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )");
+                $conn->exec("CREATE INDEX IF NOT EXISTS idx_pwd_reset_token ON password_reset_tokens (token_hash)");
+                $conn->exec("CREATE INDEX IF NOT EXISTS idx_pwd_reset_user ON password_reset_tokens (user_id, used)");
+            } else {
+                $conn->exec("CREATE TABLE IF NOT EXISTS `password_reset_tokens` (
+                    `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+                    `user_id` BIGINT NOT NULL,
+                    `token_hash` VARCHAR(64) NOT NULL,
+                    `ip_address` VARCHAR(64) NULL,
+                    `expires_at` TIMESTAMP NOT NULL,
+                    `used` BOOLEAN NOT NULL DEFAULT FALSE,
+                    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    INDEX `idx_pwd_reset_token` (`token_hash`),
+                    INDEX `idx_pwd_reset_user` (`user_id`, `used`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            }
+        } catch (\Throwable) {}
+
         self::$securitySchemaChecked = true;
+    }
+
+    /**
+     * Self-healing table creation for antimalware scans and findings.
+     */
+    public static function ensureAntimalwareTables(PDO $conn): void
+    {
+        if (self::isPostgres($conn)) {
+            $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS malware_strikes INT DEFAULT 0');
+            $conn->exec("CREATE TABLE IF NOT EXISTS antimalware_scans (
+                id BIGSERIAL PRIMARY KEY,
+                scan_type VARCHAR(30) NOT NULL DEFAULT 'scheduled',
+                files_scanned INT NOT NULL DEFAULT 0,
+                threats_found INT NOT NULL DEFAULT 0,
+                quarantined_files INT NOT NULL DEFAULT 0,
+                started_at TIMESTAMP NULL,
+                completed_at TIMESTAMP NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'completed',
+                report_summary TEXT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )");
+            $conn->exec("CREATE TABLE IF NOT EXISTS antimalware_findings (
+                id BIGSERIAL PRIMARY KEY,
+                scan_id BIGINT NULL,
+                user_id BIGINT NULL,
+                filename VARCHAR(255) NOT NULL,
+                filepath VARCHAR(500) NULL,
+                signature VARCHAR(100) NOT NULL,
+                threat_level VARCHAR(20) NOT NULL DEFAULT 'critical',
+                sha256 VARCHAR(64) NOT NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'quarantined',
+                quarantine_path VARCHAR(500) NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )");
+        } else {
+            try {
+                $hasAm = (bool) $conn->query("SHOW TABLES LIKE 'antimalware_scans'")->fetch();
+                if (!$hasAm) {
+                    if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'malware_strikes'")->fetch()) {
+                        $conn->exec('ALTER TABLE `users` ADD COLUMN `malware_strikes` INT DEFAULT 0 AFTER `deletion_requested_at`');
+                    }
+                    $conn->exec("CREATE TABLE IF NOT EXISTS `antimalware_scans` (
+                      `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+                      `scan_type` VARCHAR(30) NOT NULL DEFAULT 'scheduled',
+                      `files_scanned` INT NOT NULL DEFAULT 0,
+                      `threats_found` INT NOT NULL DEFAULT 0,
+                      `quarantined_files` INT NOT NULL DEFAULT 0,
+                      `started_at` TIMESTAMP NULL,
+                      `completed_at` TIMESTAMP NULL,
+                      `status` VARCHAR(20) NOT NULL DEFAULT 'completed',
+                      `report_summary` TEXT NULL,
+                      `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                    $conn->exec("CREATE TABLE IF NOT EXISTS `antimalware_findings` (
+                      `id` BIGINT AUTO_INCREMENT PRIMARY KEY,
+                      `scan_id` BIGINT NULL,
+                      `user_id` BIGINT NULL,
+                      `filename` VARCHAR(255) NOT NULL,
+                      `filepath` VARCHAR(500) NULL,
+                      `signature` VARCHAR(100) NOT NULL,
+                      `threat_level` VARCHAR(20) NOT NULL DEFAULT 'critical',
+                      `sha256` VARCHAR(64) NOT NULL,
+                      `status` VARCHAR(20) NOT NULL DEFAULT 'quarantined',
+                      `quarantine_path` VARCHAR(500) NULL,
+                      `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                      INDEX `idx_am_user` (`user_id`),
+                      INDEX `idx_am_sha` (`sha256`)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                }
+            } catch (\Throwable) {}
+        }
     }
 
     /**
@@ -366,8 +650,11 @@ final class Database
                 email VARCHAR(191) UNIQUE NOT NULL,
                 password VARCHAR(255) NOT NULL,
                 role VARCHAR(20) DEFAULT 'merchant' CHECK (role IN ('admin', 'merchant')),
-                status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'locked', 'pending_deletion')),
+                status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('active', 'suspended', 'locked', 'pending_deletion', 'pending', 'pending_approval', 'watch_list')),
                 enable_login_notifications BOOLEAN DEFAULT TRUE,
+                registration_ip VARCHAR(64) NULL,
+                registration_subnet VARCHAR(64) NULL,
+                device_hash VARCHAR(64) NULL,
                 failed_login_attempts INT DEFAULT 0,
                 last_failed_login TIMESTAMP NULL,
                 remember_token VARCHAR(100) NULL,
@@ -377,6 +664,10 @@ final class Database
                 referral_code VARCHAR(32) NULL,
                 referred_by_id BIGINT NULL,
                 exchange_markup_percent DECIMAL(5,2) DEFAULT 0.00,
+                parent_user_id BIGINT NULL,
+                company_name VARCHAR(255) NULL,
+                parent_cut_percent DECIMAL(5,2) DEFAULT 0.00,
+                parent_cut_mode VARCHAR(30) DEFAULT 'balance_credit',
                 deletion_requested_at TIMESTAMP NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -403,7 +694,7 @@ final class Database
             "CREATE TABLE IF NOT EXISTS transactions (
                 id BIGSERIAL PRIMARY KEY,
                 user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                type VARCHAR(30) NOT NULL CHECK (type IN ('prefund_deposit', 'fee_debit', 'withdrawal')),
+                type VARCHAR(40) NOT NULL,
                 amount DECIMAL(18,8) NOT NULL,
                 currency VARCHAR(20) NOT NULL,
                 tx_hash VARCHAR(191) NULL,
@@ -432,6 +723,8 @@ final class Database
                 tx_hash VARCHAR(191) NULL,
                 is_prefund BOOLEAN DEFAULT FALSE,
                 fee_deducted BOOLEAN DEFAULT FALSE,
+                parent_cut_percent DECIMAL(5,2) DEFAULT 0.00,
+                parent_cut_amount DECIMAL(18,8) DEFAULT 0.00,
                 status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'detected', 'confirmed', 'expired')),
                 confirmations INT DEFAULT 0,
                 callback_url TEXT NULL,
@@ -440,6 +733,8 @@ final class Database
                 redirect_url TEXT NULL,
                 metadata TEXT NULL,
                 expires_at TIMESTAMP NULL,
+                last_notified_at TIMESTAMP NULL,
+                notify_count INT DEFAULT 0,
                 confirmed_at TIMESTAMP NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )",
@@ -503,8 +798,57 @@ final class Database
                 source_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
                 type VARCHAR(32) NOT NULL DEFAULT 'referrer_bonus',
                 reward_amount DECIMAL(18,2) NOT NULL DEFAULT 5.00,
-                status VARCHAR(20) NOT NULL DEFAULT 'available',
+                status VARCHAR(20) NOT NULL DEFAULT 'pending',
+                settled_volume DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+                qualified_at TIMESTAMP NULL,
                 converted_at TIMESTAMP NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )",
+            "CREATE TABLE IF NOT EXISTS security_toggle_requests (
+                id BIGSERIAL PRIMARY KEY,
+                admin_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                target_scope VARCHAR(40) NOT NULL,
+                target_user_id BIGINT NULL,
+                feature VARCHAR(40) NOT NULL,
+                action_type VARCHAR(10) NOT NULL,
+                token VARCHAR(64) UNIQUE NOT NULL,
+                status VARCHAR(20) DEFAULT 'pending',
+                expires_at TIMESTAMP NOT NULL,
+                confirmed_at TIMESTAMP NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )",
+            "CREATE TABLE IF NOT EXISTS antimalware_scans (
+                id BIGSERIAL PRIMARY KEY,
+                scan_type VARCHAR(30) NOT NULL DEFAULT 'scheduled',
+                files_scanned INT NOT NULL DEFAULT 0,
+                threats_found INT NOT NULL DEFAULT 0,
+                quarantined_files INT NOT NULL DEFAULT 0,
+                started_at TIMESTAMP NULL,
+                completed_at TIMESTAMP NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'completed',
+                report_summary TEXT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )",
+            "CREATE TABLE IF NOT EXISTS antimalware_findings (
+                id BIGSERIAL PRIMARY KEY,
+                scan_id BIGINT NULL,
+                user_id BIGINT NULL,
+                filename VARCHAR(255) NOT NULL,
+                filepath VARCHAR(500) NULL,
+                signature VARCHAR(100) NOT NULL,
+                threat_level VARCHAR(20) NOT NULL DEFAULT 'critical',
+                sha256 VARCHAR(64) NOT NULL,
+                status VARCHAR(20) NOT NULL DEFAULT 'quarantined',
+                quarantine_path VARCHAR(500) NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )",
+            "CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                id BIGSERIAL PRIMARY KEY,
+                user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                token_hash VARCHAR(64) NOT NULL,
+                ip_address VARCHAR(64) NULL,
+                expires_at TIMESTAMP NOT NULL,
+                used BOOLEAN NOT NULL DEFAULT FALSE,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )",
         ];
@@ -518,6 +862,12 @@ final class Database
             $conn->exec($sql);
         }
         self::ensureProviderPostgres($conn);
+        try {
+            $conn->exec("ALTER TABLE referrals ADD COLUMN settled_volume DECIMAL(18,2) NOT NULL DEFAULT 0.00");
+        } catch (\Throwable) {}
+        try {
+            $conn->exec("ALTER TABLE referrals ADD COLUMN qualified_at TIMESTAMP NULL");
+        } catch (\Throwable) {}
     }
 
     /**

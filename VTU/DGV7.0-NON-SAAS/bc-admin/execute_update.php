@@ -68,15 +68,39 @@ function bc_assert_update_edition($manifest, $staging_dir_actual, $expected) {
 $backup_zip = $_POST['backup_zip'] ?? null;
 $backup_sql = $_POST['backup_sql'] ?? null;
 
+function bc_is_protected_runtime_path($rel) {
+    $norm = strtolower(ltrim(str_replace('\\', '/', (string)$rel), '/'));
+    if ($norm === '') return false;
+    $exact = [
+        'func/db-json.php',
+        'func/bc-activation.php',
+        'func/levelup.php',
+        'func/.license.lock',
+        'installed.lock',
+    ];
+    if (in_array($norm, $exact, true)) return true;
+    $prefixes = ['func/cache/', 'backups/', 'tmp_update/'];
+    foreach ($prefixes as $prefix) {
+        if ($norm === rtrim($prefix, '/') || strpos($norm, $prefix) === 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Helper functions for directory copy and clean up
-function recursive_copy($src, $dst) {
+function recursive_copy($src, $dst, $rel_prefix = '') {
     if (!is_dir($src)) return;
     $dir = opendir($src);
     @mkdir($dst, 0755, true);
     while (false !== ($file = readdir($dir))) {
         if (($file !== '.') && ($file !== '..')) {
+            $rel = ltrim($rel_prefix . '/' . $file, '/');
+            if (bc_is_protected_runtime_path($rel)) {
+                continue;
+            }
             if (is_dir($src . '/' . $file)) {
-                recursive_copy($src . '/' . $file, $dst . '/' . $file);
+                recursive_copy($src . '/' . $file, $dst . '/' . $file, $rel);
             } else {
                 copy($src . '/' . $file, $dst . '/' . $file);
             }
@@ -212,6 +236,9 @@ try {
         foreach ($manifest['files_to_delete'] as $file) {
             // Directory Traversal Prevention: Clean paths to contain only allowed sub-files
             $clean_path = str_replace(['../', '..\\'], '', $file);
+            if (bc_is_protected_runtime_path($clean_path)) {
+                continue;
+            }
             $target_file = ROOT_DIR . '/' . ltrim($clean_path, '/\\');
             if (file_exists($target_file) && is_file($target_file)) {
                 @unlink($target_file);
@@ -225,6 +252,14 @@ try {
     $source_files = $staging_dir_actual . '/files';
     if (is_dir($source_files)) {
         recursive_copy($source_files, ROOT_DIR);
+    }
+
+    // Ensure the live activation file stays synced with the authoritative DB license_key
+    if ($connection_server && function_exists('bc_license_option_read') && function_exists('bc_write_activation')) {
+        $db_key = bc_license_option_read('license_key');
+        if ($db_key !== false && $db_key !== '') {
+            @bc_write_activation($db_key);
+        }
     }
 
     // ---------------------------------------------------------

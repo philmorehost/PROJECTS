@@ -21,6 +21,9 @@ if (file_exists(__DIR__ . '/installed.lock') && file_exists(__DIR__ . '/func/db-
 // output) instead of the JSON response the installer's JS expects. Restore the classic
 // "return false on failure" behavior for this script.
 mysqli_report(MYSQLI_REPORT_OFF);
+if (session_status() === PHP_SESSION_NONE) {
+    @session_start();
+}
 
 define('__INSTALLER_SCRIPTS__', <<<'JS'
 
@@ -157,6 +160,7 @@ async function runInstall() {
         admin_phone: document.getElementById('admin_phone').value,
         admin_pass:  document.getElementById('admin_pass').value,
         admin_pin:   document.getElementById('admin_pin').value,
+        activation_code: (document.getElementById('activation_code') ? document.getElementById('activation_code').value.trim() : ''),
     });
 
     try {
@@ -267,8 +271,9 @@ if (isset($_POST['action']) && $_POST['action'] === 'check_activation') {
         echo json_encode(['ok' => false, 'msg' => 'Please enter a valid activation code.']);
         exit();
     }
-    
-    $domain = $_SERVER['HTTP_HOST'] ?? 'localhost';
+
+    include_once(__DIR__ . '/func/bc-integrity.php');
+    $domain = preg_replace('/^www\./i', '', bc_canonical_host());
     $api_url = 'https://manager.pmhserver.name.ng/api.php';
     
     $ch = curl_init();
@@ -287,12 +292,18 @@ if (isset($_POST['action']) && $_POST['action'] === 'check_activation') {
     
     if ($http_code === 200 && !empty($response)) {
         $res_data = json_decode($response, true);
-        $status = isset($res_data['status']) ? (int)$res_data['status'] : 0;
-        if ($status === 1) {
+        $raw_status = is_array($res_data) ? ($res_data['status'] ?? 0) : 0;
+        $norm_status = strtolower(trim((string)$raw_status));
+        $is_valid = is_array($res_data) && (
+            (int)$raw_status === 1
+            || in_array($norm_status, ['active', 'valid', '1'], true)
+        );
+        if ($is_valid) {
+            $_SESSION['install_license_key'] = $activation_code;
+            $_SESSION['install_license_domain'] = $domain;
             // Write activation code and seed the 48-hour integrity cache immediately
-            include_once(__DIR__ . '/func/bc-integrity.php');
             if (bc_write_activation($activation_code)) {
-                bc_write_integrity_cache(true);
+                bc_write_integrity_cache(true, $domain, $activation_code);
                 echo json_encode(['ok' => true, 'msg' => 'Activation successful!']);
             } else {
                 echo json_encode(['ok' => false, 'msg' => 'Could not write activation state file. Check directory permissions.']);
@@ -439,28 +450,39 @@ if (isset($_POST['action']) && $_POST['action'] === 'install') {
             WHERE vendor_id=1");
     }
 
-    // Save activation code in sas_super_admin_options
+    // Save activation code and domain permanently in sas_super_admin_options + levelup.php
     include_once(__DIR__ . '/func/bc-integrity.php');
-    $auth_token = bc_read_activation();
-    if (!empty($auth_token)) {
-        $auth_token_esc = mysqli_real_escape_string($conn, $auth_token);
-        mysqli_query($conn, "UPDATE sas_super_admin_options SET option_value='$auth_token_esc' WHERE option_name='system_auth_token'");
-        mysqli_query($conn, "UPDATE sas_super_admin_options SET option_value='1' WHERE option_name='integrity_status'");
+    $connection_server = $conn;
+    $auth_token = trim((string)($_POST['activation_code'] ?? ($_SESSION['install_license_key'] ?? '')));
+    if ($auth_token === '') {
+        $auth_token = bc_read_activation();
     }
+    $auth_domain = preg_replace('/^www\./i', '', bc_canonical_host($_SESSION['install_license_domain'] ?? null));
+    if (!empty($auth_token)) {
+        bc_license_db_store($auth_token, $auth_domain);
+        bc_write_activation($auth_token);
+        bc_write_integrity_cache(true, $auth_domain, $auth_token);
+        $auth_token_esc = mysqli_real_escape_string($conn, $auth_token);
+        @mysqli_query($conn, "UPDATE sas_super_admin_options SET option_value='$auth_token_esc' WHERE option_name='system_auth_token'");
+        @mysqli_query($conn, "UPDATE sas_super_admin_options SET option_value='1' WHERE option_name='integrity_status'");
+    }
+    unset($_SESSION['install_license_key'], $_SESSION['install_license_domain']);
 
-    // ── Step 5: Seed all API providers into sas_apis for vendor_id=1 ──────────
+    // ── Step 5: Seed all directly supported API providers into sas_apis for vendor_id=1 ──
     $api_seeds = [
-        'airtime'      => ['vtpass.com','clubkonnect.com','husmodataapi.com','kvdata.net','mobileone.ng','paygold.ng','smartrecharge.ng','smartrechargeapi.com'],
-        'sme-data'     => ['vtpass.com','clubkonnect.com','abumpay.com','benzoni.ng','datastationapi.com','gladtidingsapihub.com','grecians.ng','hdkdata.com','husmodataapi.com','kvdata.net','mobileone.ng','rpidatang.com','smartrecharge.ng','smartrechargeapi.com'],
-        'cg-data'      => ['vtpass.com','clubkonnect.com','abumpay.com','benzoni.ng','datastationapi.com','gladtidingsapihub.com','grecians.ng','hdkdata.com','husmodataapi.com','kvdata.net','mobileone.ng','rpidatang.com','smartrecharge.ng','smartrechargeapi.com'],
-        'dd-data'      => ['benzoni.ng','clubkonnect.com','grecians.ng','mobileone.ng','smartrecharge.ng','smartrechargeapi.com','vtpass.com'],
-        'shared-data'  => ['datastationapi.com','gladtidingsapihub.com','hdkdata.com','husmodataapi.com','kvdata.net'],
-        'cable'        => ['vtpass.com','clubkonnect.com','mobileone.ng','smartrecharge.ng','smartrechargeapi.com'],
-        'electric'     => ['vtpass.com','clubkonnect.com','smartrecharge.ng','smartrechargeapi.com'],
-        'exam'         => ['clubkonnect.com','abumpay.com','naijaresultpins.com'],
-        'rechargecard' => ['alrahuzdata.com','clubkonnect.com'],
-        'betting'      => ['clubkonnect.com'],
-        'sms'          => ['app.philmoresms.com','kudisms.net','termii.com'],
+        'airtime'               => ['v6.datagifting.com.ng','vtpass.com','clubkonnect.com','husmodataapi.com','kvdata.net','mobileone.ng','smartrecharge.ng','smeplug.ng'],
+        'sme-data'              => ['v6.datagifting.com.ng','clubkonnect.com','abumpay.com','benzoni.ng','datastationapi.com','gladtidingsapihub.com','hdkdata.com','husmodataapi.com','kvdata.net','mobileone.ng','rpidatang.com','smartrecharge.ng','smeplug.ng'],
+        'cg-data'               => ['v6.datagifting.com.ng','abumpay.com','benzoni.ng','datastationapi.com','gladtidingsapihub.com','hdkdata.com','husmodataapi.com','kvdata.net','mobileone.ng','rpidatang.com','smartrecharge.ng','smeplug.ng'],
+        'dd-data'               => ['v6.datagifting.com.ng','benzoni.ng','clubkonnect.com','hdkdata.com','mobileone.ng','rpidatang.com','smartrecharge.ng','smeplug.ng','vtpass.com'],
+        'shared-data'           => ['v6.datagifting.com.ng','datastationapi.com','gladtidingsapihub.com','hdkdata.com','husmodataapi.com','kvdata.net','rpidatang.com'],
+        'cable'                 => ['v6.datagifting.com.ng','vtpass.com','clubkonnect.com','mobileone.ng','smartrecharge.ng'],
+        'electric'              => ['v6.datagifting.com.ng','vtpass.com','clubkonnect.com','smartrecharge.ng'],
+        'exam'                  => ['v6.datagifting.com.ng','clubkonnect.com','abumpay.com','naijaresultpins.com','vtpass.com'],
+        'rechargecard'          => ['alrahuzdata.com','clubkonnect.com'],
+        'betting'               => ['v6.datagifting.com.ng','clubkonnect.com'],
+        'bulk-sms'              => ['v6.datagifting.com.ng','app.philmoresms.com','philmoresms.com','kudisms.net','termii.com'],
+        'gift-card'             => ['reloadly.com'],
+        'identity-verification' => ['v6.datagifting.com.ng'],
     ];
 
     foreach ($api_seeds as $api_type => $providers) {

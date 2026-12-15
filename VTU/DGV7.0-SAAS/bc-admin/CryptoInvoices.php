@@ -3,8 +3,18 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
 include("../func/bc-admin-config.php");
 include("../func/bc-crypto-func.php");
+require_once __DIR__ . '/../func/bc-blockpayne.php';
 
 $vid = $get_logged_admin_details['id'];
+$bpFlash = null;
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['bp_sync_ref'] ?? '') !== '') {
+    if (function_exists('bc_validate_csrf')) {
+        bc_validate_csrf();
+    }
+    $syncRes = bc_bp_sync_and_settle_transaction($connection_server, $vid, (string)$_POST['bp_sync_ref']);
+    $bpFlash = $syncRes['message'] ?? 'Sync completed.';
+}
 
 // Search/Filter
 $where = "WHERE vendor_id='$vid'";
@@ -42,6 +52,9 @@ bc_adm_head("Crypto Invoices | Admin", array("area" => "admin"));
 <?php bc_adm_topbar(array("area" => "admin", "title" => "CRYPTO INVOICE HISTORY", "crumb" => "Home / Crypto Invoices")); ?>
 
     <section class="section p-4">
+        <?php if ($bpFlash !== null): ?>
+            <div class="alert alert-info border-0 rounded-4 mb-3"><?php echo htmlspecialchars($bpFlash, ENT_QUOTES, 'UTF-8'); ?></div>
+        <?php endif; ?>
         <div class="card shadow-sm border-0 rounded-4">
             <div class="card-header bg-white py-3">
                 <form class="row g-2">
@@ -76,16 +89,31 @@ bc_adm_head("Crypto Invoices | Admin", array("area" => "admin"));
                         </thead>
                         <tbody>
                             <?php if($res && mysqli_num_rows($res) > 0): while($row = mysqli_fetch_assoc($res)):
+                                $meta = !empty($row['metadata']) ? json_decode((string)$row['metadata'], true) : [];
+                                if (!is_array($meta)) $meta = [];
+                                $isBp = (($meta['gateway'] ?? '') === 'blockpayne');
                                 $s = $row['status'];
                                 $c = ($s == 1) ? 'success' : (($s == 2) ? 'warning' : 'danger');
                                 $txt = ($s == 1) ? 'Success' : (($s == 2) ? 'Pending' : 'Expired');
                             ?>
                             <tr>
-                                <td class="ps-4">@<?php echo $row['username']; ?></td>
-                                <td><small class="text-muted"><?php echo $row['reference']; ?></small></td>
-                                <td><?php echo $row['currency_code']; ?></td>
+                                <td class="ps-4">@<?php echo htmlspecialchars((string)$row['username'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td>
+                                    <small class="text-muted"><?php echo htmlspecialchars((string)$row['reference'], ENT_QUOTES, 'UTF-8'); ?></small>
+                                    <?php if ($isBp): ?><span class="badge bg-primary bg-opacity-10 text-primary ms-1">BlockPayne</span><?php endif; ?>
+                                </td>
+                                <td><?php echo htmlspecialchars((string)$row['currency_code'], ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td class="fw-bold"><?php echo (float)$row['amount']; ?></td>
-                                <td><span class="badge bg-<?php echo $c; ?> bg-opacity-10 text-<?php echo $c; ?>"><?php echo $txt; ?></span></td>
+                                <td>
+                                    <span class="badge bg-<?php echo $c; ?> bg-opacity-10 text-<?php echo $c; ?>"><?php echo $txt; ?></span>
+                                    <?php if ($isBp && (string)$s === '2'): ?>
+                                    <form method="post" class="d-inline ms-1">
+                                        <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
+                                        <input type="hidden" name="bp_sync_ref" value="<?php echo htmlspecialchars((string)$row['reference'], ENT_QUOTES, 'UTF-8'); ?>">
+                                        <button type="submit" class="btn btn-sm btn-outline-primary py-0 px-2" style="font-size:.72rem;">Sync</button>
+                                    </form>
+                                    <?php endif; ?>
+                                </td>
                                 <td class="pe-4"><small><?php echo date('M d, Y H:i', strtotime($row['created_at'])); ?></small></td>
                             </tr>
                             <?php endwhile; else: ?>

@@ -50,6 +50,11 @@ if (function_exists('bc_registration_enabled') && !bc_registration_enabled($vend
     exit;
 }
 
+if (function_exists('isIPBlocked') && ($ipBlkMsg = isIPBlocked($_SERVER['REMOTE_ADDR'] ?? '', (int)$vendor_id))) {
+    echo json_encode(["status" => "error", "message" => "Registration restricted: " . $ipBlkMsg]);
+    exit;
+}
+
 // Validation
 if (strlen($user) < 6) {
     echo json_encode(["status" => "error", "message" => "Username must be at least 6 characters"]);
@@ -58,6 +63,10 @@ if (strlen($user) < 6) {
 
 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
     echo json_encode(["status" => "error", "message" => "Invalid email address"]);
+    exit;
+}
+if (function_exists('bc_mod_is_domain_blocked') && ($domBlk = bc_mod_is_domain_blocked($connection_server, $email, (int)$vendor_id, 'user'))) {
+    echo json_encode(["status" => "error", "message" => "Registrations from @" . ($domBlk['domain'] ?? 'this domain') . " are blocked."]);
     exit;
 }
 
@@ -83,16 +92,24 @@ $referral_id = function_exists('bc_resolve_referral_id')
 
 // §29: bcrypt at rest.
 $md5_pass = function_exists('bc_hash_password') ? bc_hash_password($pass) : md5($pass);
-$api_key = substr(str_shuffle("abdcefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ12345678901234567890"), 0, 50);
+$api_key = function_exists('bc_api_key_generate_personal_stored')
+    ? bc_api_key_generate_personal_stored()
+    : (function_exists('bc_stepup_seal_secret') ? bc_stepup_seal_secret(bin2hex(random_bytes(25))) : bin2hex(random_bytes(25)));
+$api_key_sql = mysqli_real_escape_string($connection_server, $api_key);
+$personal_key_secs = defined('BC_PERSONAL_API_KEY_ROTATE_SECONDS') ? max(60, (int)BC_PERSONAL_API_KEY_ROTATE_SECONDS) : 300;
 $last_login = date('Y-m-d H:i:s.u');
 
 $has_country_col = function_exists('bc_ensure_user_country_column') && bc_ensure_user_country_column($connection_server);
 $country_col_sql = $has_country_col ? ", country" : "";
 $country_val_sql = $has_country_col ? ", '$country'" : "";
 $query = "INSERT INTO sas_users (vendor_id, email, username, password, phone_number, balance, firstname, lastname, home_address{$country_col_sql}, referral_id, account_level, api_key, api_key_created_at, api_key_expires_at, last_login, api_status, status)
-          VALUES ('$vendor_id', '$email', '$user', '$md5_pass', '$phone', '0', '$first', '$last', '$address'{$country_val_sql}, '$referral_id', '1', '$api_key', NOW(), DATE_ADD(NOW(), INTERVAL 60 DAY), '$last_login', '1', '1')";
+          VALUES ('$vendor_id', '$email', '$user', '$md5_pass', '$phone', '0', '$first', '$last', '$address'{$country_val_sql}, '$referral_id', '1', '$api_key_sql', NOW(), DATE_ADD(NOW(), INTERVAL $personal_key_secs SECOND), '$last_login', '1', '1')";
 
 if (mysqli_query($connection_server, $query)) {
+    $new_id = (int)mysqli_insert_id($connection_server);
+    if ($new_id > 0 && function_exists('bc_mod_record_account_ip')) {
+        bc_mod_record_account_ip($connection_server, 'sas_users', $new_id, bc_mod_client_ip(), true);
+    }
     // Email Notification
     $raw_reg_template_subject = getUserEmailTemplate('user-reg','subject');
     $raw_reg_template_body = getUserEmailTemplate('user-reg','body');
@@ -103,7 +120,6 @@ if (mysqli_query($connection_server, $query)) {
     }
     sendVendorEmail($email, $raw_reg_template_subject, $raw_reg_template_body);
 
-    $new_id = (int)mysqli_insert_id($connection_server);
     $new_user_q = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE id='$new_id' LIMIT 1");
     $new_user = ($new_user_q && mysqli_num_rows($new_user_q) === 1)
         ? mysqli_fetch_assoc($new_user_q)

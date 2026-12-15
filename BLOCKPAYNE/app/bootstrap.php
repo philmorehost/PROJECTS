@@ -35,16 +35,39 @@ if (!function_exists('mb_strtolower')) {
     }
 }
 
-// Self-contained PSR-4 autoloader for App\* -> app/*
+// Self-contained PSR-4 autoloader for App\* -> app/* with graceful global alias fallback for view templates
 spl_autoload_register(static function (string $class): void {
     $prefix = 'App\\';
-    if (strncmp($prefix, $class, strlen($prefix)) !== 0) {
+    if (strncmp($prefix, $class, strlen($prefix)) === 0) {
+        $relative = substr($class, strlen($prefix));
+        $file = BP_ROOT . '/app/' . str_replace('\\', '/', $relative) . '.php';
+        if (is_file($file)) {
+            require_once $file;
+        }
         return;
     }
-    $relative = substr($class, strlen($prefix));
-    $file = BP_ROOT . '/app/' . str_replace('\\', '/', $relative) . '.php';
-    if (is_file($file)) {
-        require_once $file;
+
+    // Graceful fallback for unqualified class names in view templates (e.g. ProviderAccounts, Icons, Settings)
+    if (!str_contains($class, '\\')) {
+        $subdirs = [
+            'Services/Providers',
+            'Services',
+            'Support',
+            'Http/Controllers',
+            'Http/Middleware',
+            'Livewire',
+        ];
+        foreach ($subdirs as $subdir) {
+            $file = BP_ROOT . '/app/' . $subdir . '/' . $class . '.php';
+            if (is_file($file)) {
+                require_once $file;
+                $namespaced = 'App\\' . str_replace('/', '\\', $subdir) . '\\' . $class;
+                if (class_exists($namespaced, false) && !class_exists($class, false)) {
+                    class_alias($namespaced, $class);
+                }
+                return;
+            }
+        }
     }
 });
 

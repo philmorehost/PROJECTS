@@ -22,41 +22,45 @@ $error = '';
 $username = '';
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
-    $username = trim((string) ($_POST['username'] ?? ''));
-    $password = (string) ($_POST['password'] ?? '');
-
-    require_once __DIR__ . '/../db.php';
-
-    $throttle = lm_rate_limit(lm_rate_limit_ip('admin-login'), 8, 600, true);
-
-    if (!$throttle['allowed']) {
-        $error = 'Too many sign-in attempts from this address. Wait a few minutes and try again.';
-    } elseif ($username === '' || $password === '') {
-        $error = 'Enter both your username and password.';
+    if (!lm_verify_csrf()) {
+        $error = 'Your session expired. Please reload and try again.';
     } else {
-        try {
-            $stmt = $pdo->prepare('SELECT id, username, password FROM admins WHERE username = ?');
-            $stmt->execute(array($username));
-            $admin = $stmt->fetch(PDO::FETCH_ASSOC);
+        $username = trim((string) ($_POST['username'] ?? ''));
+        $password = (string) ($_POST['password'] ?? '');
 
-            if ($admin && password_verify($password, $admin['password'])) {
-                lm_session_start(true);
-                $_SESSION['admin_logged_in'] = true;
-                $_SESSION['admin_id'] = (int) $admin['id'];
-                $_SESSION['admin_username'] = (string) $admin['username'];
-                lm_rate_limit_reset(lm_rate_limit_ip('admin-login'));
+        require_once __DIR__ . '/../db.php';
 
-                // Let the password gate run on the next request, not this one.
-                if (!empty($_SESSION['lm_password_change_required'])) {
-                    $_SESSION['lm_gate_armed'] = true;
+        $throttle = lm_rate_limit(lm_rate_limit_ip('admin-login'), 8, 600, true);
+
+        if (!$throttle['allowed']) {
+            $error = 'Too many sign-in attempts from this address. Wait a few minutes and try again.';
+        } elseif ($username === '' || $password === '') {
+            $error = 'Enter both your username and password.';
+        } else {
+            try {
+                $stmt = $pdo->prepare('SELECT id, username, password FROM admins WHERE username = ?');
+                $stmt->execute(array($username));
+                $admin = $stmt->fetch(PDO::FETCH_ASSOC);
+
+                if ($admin && password_verify($password, $admin['password'])) {
+                    lm_session_start(true);
+                    $_SESSION['admin_logged_in'] = true;
+                    $_SESSION['admin_id'] = (int) $admin['id'];
+                    $_SESSION['admin_username'] = (string) $admin['username'];
+                    lm_rate_limit_reset(lm_rate_limit_ip('admin-login'));
+
+                    // Let the password gate run on the next request, not this one.
+                    if (!empty($_SESSION['lm_password_change_required'])) {
+                        $_SESSION['lm_gate_armed'] = true;
+                    }
+
+                    lm_safe_redirect('dashboard.php');
                 }
 
-                lm_safe_redirect('dashboard.php');
+                $error = 'That username and password do not match an administrator.';
+            } catch (PDOException $e) {
+                $error = 'The database is not answering right now. Check db.php and try again.';
             }
-
-            $error = 'That username and password do not match an administrator.';
-        } catch (PDOException $e) {
-            $error = 'The database is not answering right now. Check db.php and try again.';
         }
     }
 }
@@ -81,6 +85,7 @@ $siteName = function_exists('lm_site_name') ? lm_site_name() : 'License Manager'
                     <?php endif; ?>
 
                     <form class="lm-form" method="POST" action="<?= lm_e(lm_public_url('admin/index.php')) ?>">
+                        <?= lm_csrf_field() ?>
                         <div class="lm-field">
                             <label for="username">Username</label>
                             <input class="lm-input" type="text" id="username" name="username"

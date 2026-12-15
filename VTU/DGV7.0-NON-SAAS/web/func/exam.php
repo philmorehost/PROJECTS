@@ -18,7 +18,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
     $description = "Exam Charges";
     $status = 3;
 
-    $exam_type_array = array("waec", "neco", "nabteb", "jamb");
+    $exam_type_array = array("waec", "neco", "nabteb", "jamb", "nbais", "examinify");
     if (in_array($epp, $exam_type_array)) {
         // Transaction PIN enforcement - only for a PERSON buying: our own website ("WEB") or the
         // mobile app ("APP"). External API integrations ("API") are deliberately EXEMPT: one merchant
@@ -37,7 +37,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
         } elseif (!empty(userBalance(1)) && is_numeric(userBalance(1)) && (userBalance(1) > 0)) {
             if (!empty($epp) && !empty($quantity)) {
 
-                $exam_type_table_name_arrays = array("waec" => "sas_exam_status", "neco" => "sas_exam_status", "nabteb" => "sas_exam_status", "jamb" => "sas_exam_status");
+                $exam_type_table_name_arrays = array("waec" => "sas_exam_status", "neco" => "sas_exam_status", "nabteb" => "sas_exam_status", "jamb" => "sas_exam_status", "nbais" => "sas_exam_status", "examinify" => "sas_exam_status");
                 $get_item_status_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM " . $exam_type_table_name_arrays[$epp] . " WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && product_name='$epp'"));
                 $get_api_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='" . $get_item_status_details["api_id"] . "' && api_type='exam'");
                 $get_api_enabled_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='" . $get_item_status_details["api_id"] . "' && api_type='exam' && status='1'");
@@ -52,7 +52,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                             }
                             if (!empty($api_detail["api_key"])) {
                                 if ($api_detail["status"] == 1) {
-                                    $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values");
+                                    $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values");
                                     if ($account_level_table_name_arrays[$get_logged_user_details["account_level"]] == true) {
                                         $acc_level_table_name = $account_level_table_name_arrays[$get_logged_user_details["account_level"]];
                                         $exam_type_table_name = $exam_type_table_name_arrays[$epp];

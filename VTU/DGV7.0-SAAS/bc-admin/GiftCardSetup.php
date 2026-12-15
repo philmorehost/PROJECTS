@@ -1,16 +1,63 @@
 <?php
 require_once __DIR__ . '/../func/bc-secure-session.php';
- bc_secure_session_start();
+bc_secure_session_start();
 include("../func/bc-admin-config.php");
 include("../func/bc-giftcard-func.php");
 
 $vid = (int)$get_logged_admin_details['id'];
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') bc_validate_csrf(true);
 
+$gc_cache_dir = __DIR__ . '/../asset/gift-card/';
+$gc_resolve_setup_img = static function ($pid, $logoUrl = '') use ($gc_cache_dir) {
+    $pid = (int)$pid;
+    if ($pid > 0 && is_file($gc_cache_dir . $pid . '.png')) {
+        return '../asset/gift-card/' . $pid . '.png';
+    }
+    $cand = trim((string)$logoUrl);
+    if ($cand !== '' && preg_match('#^https?://#i', $cand)) {
+        return $cand;
+    }
+    return '../asset/dash_unknown.jpg';
+};
+
+$gc_format_global_row = static function (array $r) use ($gc_resolve_setup_img) {
+    $pid = (int)$r['reloadly_product_id'];
+    $logo = (string)($r['logo_url'] ?? '');
+    return [
+        'productId' => $pid,
+        'productName' => (string)($r['product_name'] ?? ''),
+        'logoUrls' => $logo !== '' ? [$logo] : [],
+        'img' => $gc_resolve_setup_img($pid, $logo),
+        'minRecipientDenomination' => (float)($r['min_value'] ?? 0),
+        'maxRecipientDenomination' => (float)($r['max_value'] ?? 0),
+        'recipientCurrencyCode' => (string)(($r['currency_code'] ?? '') ?: 'USD'),
+        'brand' => [
+            'categoryId' => (int)($r['category_id'] ?? 0),
+            'categoryName' => (string)(($r['category_name'] ?? '') ?: 'General')
+        ],
+        'denominationType' => (string)(($r['denomination_type'] ?? '') ?: 'FIXED'),
+        'fixedRecipientDenominations' => json_decode((string)($r['fixed_values'] ?? '[]'), true) ?: [],
+        'country' => ['isoName' => (string)($r['country_code'] ?? '')],
+        'redeemInstruction' => [
+            'concise' => (string)($r['description'] ?? ''),
+            'verbose' => (string)($r['redemption_instructions'] ?? '')
+        ]
+    ];
+};
+
+$gc_format_reloadly_row = static function (array $p) use ($gc_resolve_setup_img) {
+    $pid = (int)($p['productId'] ?? 0);
+    $logo = (string)($p['logoUrls'][0] ?? '');
+    $p['productId'] = $pid;
+    $p['img'] = $gc_resolve_setup_img($pid, $logo);
+    return $p;
+};
+
 // AJAX: Bulk Install
 if (isset($_POST['action']) && $_POST['action'] == 'bulk_install') {
     $products = json_decode($_POST['products_json'], true);
     $success_count = 0;
+    $installed_pids = [];
     $errors = [];
 
     if (is_array($products)) {
@@ -20,7 +67,6 @@ if (isset($_POST['action']) && $_POST['action'] == 'bulk_install') {
             $name = mysqli_real_escape_string($connection_server, $product['productName'] ?? $product['product_name'] ?? 'Unknown Product');
             $logo = mysqli_real_escape_string($connection_server, ($product['logoUrls'][0] ?? $product['logo_url'] ?? ''));
 
-            // Extract brand/category info if available
             $brand = $product['brand'] ?? [];
             $cat_id = (int)($brand['categoryId'] ?? 0);
             $cat_name = mysqli_real_escape_string($connection_server, $brand['categoryName'] ?? 'General');
@@ -35,30 +81,22 @@ if (isset($_POST['action']) && $_POST['action'] == 'bulk_install') {
                     ON DUPLICATE KEY UPDATE product_name='$name', logo_url='$logo', category_id='$cat_id', category_name='$cat_name', description='$desc', redemption_instructions='$instr', status=1";
 
             if (mysqli_query($connection_server, $sql)) {
-                $min = (float)($product['minRecipientDenomination'] ?? 0);
-                $max = (float)($product['maxRecipientDenomination'] ?? 0);
-                $curr = mysqli_real_escape_string($connection_server, $product['recipientCurrencyCode'] ?? 'USD');
-                $country = mysqli_real_escape_string($connection_server, $product['country']['isoName'] ?? '');
-                $type = mysqli_real_escape_string($connection_server, $product['denominationType'] ?? 'FIXED');
-                $fixed = mysqli_real_escape_string($connection_server, json_encode($product['fixedRecipientDenominations'] ?? []));
-                // Vendor input must never mutate the platform catalogue.
-
                 $success_count++;
+                $installed_pids[] = $pid;
             } else {
                 $errors[] = "$name: " . mysqli_error($connection_server);
             }
         }
     }
 
-    if(count($errors) > 0) {
-    }
-
-    echo json_encode(['status' => ($success_count > 0 ? 'success' : 'error'), 'count' => $success_count, 'errors' => $errors]);
+    header('Content-Type: application/json');
+    echo json_encode(['status' => ($success_count > 0 ? 'success' : 'error'), 'count' => $success_count, 'installed_ids' => $installed_pids, 'errors' => $errors]);
     exit;
 }
 
 // AJAX: Install Product
 if (isset($_POST['action']) && $_POST['action'] == 'install') {
+    header('Content-Type: application/json');
     $product = json_decode($_POST['product_data'], true);
     if ($product) {
         $pid = (int)($product['productId'] ?? $product['reloadly_product_id'] ?? 0);
@@ -83,76 +121,118 @@ if (isset($_POST['action']) && $_POST['action'] == 'install') {
                 ON DUPLICATE KEY UPDATE product_name='$name', logo_url='$logo', category_id='$cat_id', category_name='$cat_name', description='$desc', redemption_instructions='$instr', status=1";
 
         if (mysqli_query($connection_server, $sql)) {
-            // Also cache globally if not exists
-            $min = (float)($product['minRecipientDenomination'] ?? 0);
-            $max = (float)($product['maxRecipientDenomination'] ?? 0);
-            $curr = mysqli_real_escape_string($connection_server, $product['recipientCurrencyCode'] ?? 'USD');
-            $country = mysqli_real_escape_string($connection_server, $product['country']['isoName'] ?? '');
-            $type = mysqli_real_escape_string($connection_server, $product['denominationType'] ?? 'FIXED');
-            $fixed = mysqli_real_escape_string($connection_server, json_encode($product['fixedRecipientDenominations'] ?? []));
-                // Vendor input must never mutate the platform catalogue.
-
-            echo json_encode(['status' => 'success']);
+            echo json_encode(['status' => 'success', 'product_id' => $pid]);
         } else {
             echo json_encode(['status' => 'error', 'message' => mysqli_error($connection_server)]);
         }
+    } else {
+        echo json_encode(['status' => 'error', 'message' => 'Invalid product payload.']);
     }
     exit;
 }
 
-// Search Logic
+$gc_load_country_payload = static function ($country, $search, $page, $source) use ($connection_server, $vid, $gc_format_global_row, $gc_format_reloadly_row) {
+    $page = max(1, (int)$page);
+    $livePageSize = 48;
+
+    $installed_ids = [];
+    $q_inst = mysqli_query($connection_server, "SELECT reloadly_product_id FROM `sas_vendor_giftcard_products` WHERE vendor_id='$vid'");
+    if ($q_inst) {
+        while ($r = mysqli_fetch_assoc($q_inst)) {
+            $installed_ids[] = (int)$r['reloadly_product_id'];
+        }
+    }
+
+    if ($source !== 'live') {
+        $q_cached = bc_q("SELECT * FROM sas_global_giftcard_products WHERE country_code=? ORDER BY product_name ASC", [$country]);
+        $cached_items = [];
+        if ($q_cached) {
+            while ($r = mysqli_fetch_assoc($q_cached)) {
+                $cached_items[] = $gc_format_global_row($r);
+            }
+        }
+        if (!empty($cached_items)) {
+            return [
+                'mode' => 'cache',
+                'country' => $country,
+                'page' => $page,
+                'totalPages' => max(1, (int)ceil(count($cached_items) / 24)),
+                'totalElements' => count($cached_items),
+                'items' => $cached_items,
+                'installedIds' => $installed_ids,
+            ];
+        }
+    }
+
+    // Fallback to live Reloadly API when global cache for this country is empty or live requested
+    $token = getReloadlyAccessToken($vid);
+    $live_items = [];
+    $totalPages = 1;
+    $totalElements = 0;
+    if ($token && $token != "MOCK_TOKEN") {
+        $resp = fetchReloadlyProducts($token, $country, $page, $livePageSize, $search);
+        if (is_array($resp) && !empty($resp['content']) && is_array($resp['content'])) {
+            foreach ($resp['content'] as $p) {
+                $live_items[] = $gc_format_reloadly_row($p);
+            }
+            $totalPages = max(1, (int)($resp['totalPages'] ?? 1));
+            $totalElements = (int)($resp['totalElements'] ?? count($live_items));
+        }
+    }
+
+    return [
+        'mode' => 'live',
+        'country' => $country,
+        'page' => $page,
+        'totalPages' => $totalPages,
+        'totalElements' => $totalElements,
+        'items' => $live_items,
+        'installedIds' => $installed_ids,
+    ];
+};
+
+// Search & Filter Params
 $country = strtoupper((string)($_GET['country'] ?? 'US'));
 if (!preg_match('/^[A-Z]{2}$/D', $country)) $country = 'US';
+$search = substr((string)($_GET['search'] ?? ''), 0, 150);
+$page = max(1, (int)($_GET['page'] ?? 1));
+$source = (($_GET['source'] ?? '') === 'live') ? 'live' : 'cache';
+
+// Fast AJAX JSON endpoint for 0-reload country/page switching & prefetching
+if (isset($_GET['ajax']) && $_GET['ajax'] === 'list') {
+    if (ob_get_length()) ob_clean();
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode($gc_load_country_payload($country, $search, $page, $source), JSON_UNESCAPED_SLASHES);
+    exit;
+}
 
 // Diagnostic: Check if global library is empty
 $q_global_check = mysqli_query($connection_server, "SELECT id FROM `sas_global_giftcard_products` LIMIT 1");
-$global_is_empty = (mysqli_num_rows($q_global_check) == 0);
-$search = substr((string)($_GET['search'] ?? ''), 0, 150);
-$page = (int)($_GET['page'] ?? 1);
+$global_is_empty = (!$q_global_check || mysqli_num_rows($q_global_check) == 0);
 
-// Get Token
-$token = getReloadlyAccessToken($vid);
-$products = [];
-if($token && $token != "MOCK_TOKEN") {
-    $products = fetchReloadlyProducts($token, $country, $page, 50, $search);
-} else {
-    // For development/mock, let's use global cache if empty
-    $q_global = bc_q("SELECT * FROM sas_global_giftcard_products WHERE country_code=? AND product_name LIKE ? LIMIT 50", array($country, '%'.$search.'%'));
-    while($r = mysqli_fetch_assoc($q_global)) {
-        $products['content'][] = [
-            'productId' => $r['reloadly_product_id'],
-            'productName' => $r['product_name'],
-            'logoUrls' => [$r['logo_url']],
-            'minRecipientDenomination' => $r['min_value'],
-            'maxRecipientDenomination' => $r['max_value'],
-            'recipientCurrencyCode' => $r['currency_code'],
-            'brand' => [
-                'categoryId' => $r['category_id'],
-                'categoryName' => $r['category_name']
-            ],
-            'denominationType' => $r['denomination_type'],
-            'fixedRecipientDenominations' => json_decode($r['fixed_values'], true),
-            'country' => ['isoName' => $r['country_code']],
-            'redeemInstruction' => [
-                'concise' => $r['description'],
-                'verbose' => $r['redemption_instructions']
-            ]
-        ];
-    }
+$initial_payload = $gc_load_country_payload($country, $search, $page, $source);
+$installed_lookup = array_flip($initial_payload['installedIds']);
+$page_size = 24;
+
+$initial_items = $initial_payload['items'];
+if ($initial_payload['mode'] === 'cache' && $search !== '') {
+    $qLower = strtolower($search);
+    $initial_items = array_values(array_filter($initial_items, static function ($p) use ($qLower) {
+        return strpos(strtolower((string)($p['productName'] ?? '')), $qLower) !== false;
+    }));
 }
-
-// Get already installed IDs
-$installed_ids = [];
-$q_inst = mysqli_query($connection_server, "SELECT reloadly_product_id FROM `sas_vendor_giftcard_products` WHERE vendor_id='$vid'");
-while($r = mysqli_fetch_assoc($q_inst)) $installed_ids[] = $r['reloadly_product_id'];
+$initial_slice = ($initial_payload['mode'] === 'cache')
+    ? array_slice($initial_items, ($page - 1) * $page_size, $page_size)
+    : array_slice($initial_items, 0, $page_size);
 ?>
 <?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
 bc_adm_head("Gift Card Setup | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin"));
 ?>
 <style>
-        .product-card { transition: all 0.3s; border: 1px solid #eee; }
-        .product-card:hover { transform: translateY(-5px); box-shadow: 0 10px 20px rgba(0,0,0,0.05); }
+        .product-card { transition: all 0.25s; border: 1px solid #eee; }
+        .product-card:hover { transform: translateY(-4px); box-shadow: 0 10px 20px rgba(0,0,0,0.05); }
         .logo-placeholder { width: 60px; height: 60px; object-fit: contain; }
+        .gc-setup-pager .btn { border-radius: 0.75rem; font-weight: 600; min-width: 38px; }
     </style>
 <?php bc_adm_sidebar(array("area" => "admin")); ?>
 <?php bc_adm_topbar(array("area" => "admin", "title" => "GIFT CARD SETUP", "crumb" => "Home / Gift Card Setup")); ?>
@@ -163,8 +243,6 @@ bc_adm_head("Gift Card Setup | " . ($get_all_super_admin_site_details["site_titl
           <strong>Global Library Empty:</strong> Please go to <a href="GiftCard.php" class="fw-bold text-decoration-underline">API Manager</a> and click "Sync Global Library" to populate product details.
       </div>
       <?php endif; ?>
-      
-    
 
     <section class="section">
         <div class="card shadow-sm border-0 rounded-4 mb-4">
@@ -172,7 +250,7 @@ bc_adm_head("Gift Card Setup | " . ($get_all_super_admin_site_details["site_titl
                 <form method="get" id="filterForm" class="row g-3">
                     <div class="col-md-3">
                         <label class="form-label small fw-bold">Country</label>
-                        <select name="country" class="form-select" onchange="document.getElementById('filterForm').submit()">
+                        <select name="country" id="countrySelect" class="form-select">
                             <option value="US" <?php echo $country=='US'?'selected':''; ?>>United States</option>
                             <option value="NG" <?php echo $country=='NG'?'selected':''; ?>>Nigeria</option>
                             <option value="GB" <?php echo $country=='GB'?'selected':''; ?>>United Kingdom</option>
@@ -219,55 +297,60 @@ bc_adm_head("Gift Card Setup | " . ($get_all_super_admin_site_details["site_titl
                             <option value="KW" <?php echo $country=='KW'?'selected':''; ?>>Kuwait</option>
                         </select>
                     </div>
-                    <div class="col-md-7">
+                    <div class="col-md-6">
                         <label class="form-label small fw-bold">Search Product</label>
-                        <input type="text" name="search" value="<?php echo htmlspecialchars($search); ?>" class="form-control" placeholder="Amazon, iTunes, Steam...">
+                        <input type="text" name="search" id="searchInput" value="<?php echo htmlspecialchars($search); ?>" class="form-control" placeholder="Amazon, iTunes, Steam...">
                     </div>
-                    <div class="col-md-2 d-flex align-items-end">
-                        <button type="submit" class="btn btn-primary w-100">Filter</button>
+                    <div class="col-md-3 d-flex align-items-end gap-2">
+                        <button type="submit" class="btn btn-primary flex-fill">Filter</button>
+                        <button type="button" id="btnLiveReloadly" class="btn btn-outline-secondary" title="Fetch latest directly from Reloadly API">Live Sync</button>
                     </div>
                 </form>
             </div>
         </div>
 
-        <div class="d-flex justify-content-between align-items-center mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
             <div class="d-flex align-items-center gap-3">
                 <div class="form-check">
                     <input class="form-check-input" type="checkbox" id="selectAll">
-                    <label class="form-check-label fw-bold" for="selectAll">Select All</label>
+                    <label class="form-check-label fw-bold" for="selectAll">Select All (Page)</label>
                 </div>
                 <button id="btnBulkInstall" class="btn btn-success rounded-pill px-4 shadow-sm" style="display:none;">
                     <i class="bi bi-download me-2"></i>Install Selected (<span id="selectedCount">0</span>)
                 </button>
             </div>
+            <div id="setupStatusText" class="small text-muted fw-semibold"></div>
         </div>
 
-        <div class="row g-3">
-            <?php if(!empty($products['content'])): foreach($products['content'] as $p):
-                $is_installed = in_array($p['productId'], $installed_ids);
+        <div class="row g-3" id="setupGrid">
+            <?php if(!empty($initial_slice)): foreach($initial_slice as $p):
                 $pid = (int)$p['productId'];
+                $is_installed = isset($installed_lookup[$pid]);
+                $img = $p['img'] ?? $gc_resolve_setup_img($pid, $p['logoUrls'][0] ?? '');
             ?>
-            <div class="col-lg-4 col-md-6">
+            <div class="col-lg-4 col-md-6 gc-setup-card" data-pid="<?php echo $pid; ?>">
                 <div class="card product-card h-100 rounded-4 overflow-hidden position-relative">
                     <?php if(!$is_installed): ?>
-                    <div class="position-absolute top-0 end-0 p-3" style="z-index:10;">
-                        <input class="form-check-input product-check" type="checkbox" data-product='<?php echo json_encode($p, JSON_HEX_APOS); ?>'>
+                    <div class="position-absolute top-0 end-0 p-3 gc-check-wrap" style="z-index:10;">
+                        <input class="form-check-input product-check" type="checkbox" data-pid="<?php echo $pid; ?>">
                     </div>
                     <?php endif; ?>
                     <div class="card-body p-4">
                         <div class="d-flex align-items-center mb-3">
-                            <img src="../web/func/giftcard-image.php?id=<?php echo $pid; ?>" class="logo-placeholder me-3 rounded" >
+                            <img src="<?php echo htmlspecialchars($img, ENT_QUOTES, 'UTF-8'); ?>" loading="lazy" decoding="async" class="logo-placeholder me-3 rounded" onerror="this.onerror=null;this.src='../asset/dash_unknown.jpg'">
                             <div>
                                 <h6 class="fw-bold mb-0"><?php echo htmlspecialchars((string)$p['productName'], ENT_QUOTES, 'UTF-8'); ?></h6>
-                                <small class="text-muted"><?php echo $p['recipientCurrencyCode']; ?> <?php echo $p['minRecipientDenomination']; ?> - <?php echo $p['maxRecipientDenomination']; ?></small>
+                                <small class="text-muted"><?php echo htmlspecialchars((string)($p['recipientCurrencyCode'] ?? 'USD'), ENT_QUOTES, 'UTF-8'); ?> <?php echo (float)($p['minRecipientDenomination'] ?? 0); ?> - <?php echo (float)($p['maxRecipientDenomination'] ?? 0); ?></small>
                             </div>
                         </div>
 
+                        <div class="gc-install-action">
                         <?php if($is_installed): ?>
                             <button class="btn btn-success w-100 rounded-pill disabled"><i class="bi bi-check-circle-fill me-2"></i>Installed</button>
                         <?php else: ?>
-                            <button class="btn btn-outline-primary w-100 rounded-pill btn-install" data-product='<?php echo json_encode($p, JSON_HEX_APOS); ?>'>Install Product</button>
+                            <button type="button" class="btn btn-outline-primary w-100 rounded-pill btn-install" data-pid="<?php echo $pid; ?>">Install Product</button>
                         <?php endif; ?>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -278,91 +361,387 @@ bc_adm_head("Gift Card Setup | " . ($get_all_super_admin_site_details["site_titl
             </div>
             <?php endif; ?>
         </div>
+
+        <div id="setupPagination" class="gc-setup-pager d-flex flex-wrap justify-content-between align-items-center gap-3 mt-4"></div>
     </section>
 
-    
+    <script id="gcSetupData" type="application/json"><?php echo json_encode([
+        'payload' => $initial_payload,
+        'search' => $search,
+        'pageSize' => $page_size,
+        'csrf' => bc_generate_csrf_token(),
+    ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES); ?></script>
 
     <script>
-    document.querySelectorAll('.btn-install').forEach(btn => {
-        btn.onclick = function() {
-            const data = this.getAttribute('data-product');
-            this.disabled = true;
-            this.innerText = 'Installing...';
+    const SETUP_BOOT = (() => {
+        try {
+            return JSON.parse(document.getElementById('gcSetupData').textContent || '{}');
+        } catch (e) {
+            return { payload: { mode: 'cache', country: 'US', page: 1, totalPages: 1, items: [], installedIds: [] }, search: '', pageSize: 24, csrf: '' };
+        }
+    })();
 
-            const fd = new FormData();
-            fd.append('_csrf_token', <?php echo json_encode(bc_generate_csrf_token()); ?>);
-            fd.append('action', 'install');
-            fd.append('product_data', data);
+    const CSRF_TOKEN = SETUP_BOOT.csrf || '';
+    const PAGE_SIZE = Number(SETUP_BOOT.pageSize || 24);
+    const installedSet = new Set((SETUP_BOOT.payload.installedIds || []).map(Number));
+    const productById = new Map();
+    const countryCache = new Map();
+    const livePageCache = new Map();
 
-            fetch('GiftCardSetup.php', {
-                method: 'POST',
-                body: fd
-            }).then(r => r.json()).then(res => {
-                if(res.status === 'success') {
-                    location.reload();
-                } else {
-                    alert('Error: ' + res.message);
-                    this.disabled = false;
-                    this.innerText = 'Install Product';
+    let state = {
+        mode: SETUP_BOOT.payload.mode || 'cache',
+        country: SETUP_BOOT.payload.country || 'US',
+        page: Number(SETUP_BOOT.payload.page || 1),
+        totalPages: Number(SETUP_BOOT.payload.totalPages || 1),
+        items: SETUP_BOOT.payload.items || [],
+        search: SETUP_BOOT.search || ''
+    };
+
+    function indexProducts(items) {
+        (items || []).forEach(p => productById.set(Number(p.productId), p));
+    }
+
+    if (state.mode === 'cache') {
+        countryCache.set(state.country, { ...SETUP_BOOT.payload });
+    } else {
+        livePageCache.set(`${state.country}|${state.search}|${state.page}`, { ...SETUP_BOOT.payload });
+    }
+    indexProducts(state.items);
+
+    function esc(s) {
+        return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function prefetchSetupImages(items) {
+        if (!items || !items.length) return;
+        const run = () => items.forEach(p => {
+            if (p && p.img && !p.img.endsWith('dash_unknown.jpg')) {
+                const im = new Image();
+                im.decoding = 'async';
+                im.src = p.img;
+            }
+        });
+        if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(run, { timeout: 600 });
+        else setTimeout(run, 40);
+    }
+
+    function getVisibleCacheItems() {
+        const q = (state.search || '').toLowerCase().trim();
+        if (!q) return state.items;
+        return state.items.filter(p => (p.productName || '').toLowerCase().indexOf(q) !== -1);
+    }
+
+    function prefetchNextLivePage() {
+        if (state.mode !== 'live' || state.page >= state.totalPages) return;
+        const nextPage = state.page + 1;
+        const key = `${state.country}|${state.search}|${nextPage}`;
+        if (livePageCache.has(key)) return;
+        fetch(`GiftCardSetup.php?ajax=list&source=live&country=${encodeURIComponent(state.country)}&search=${encodeURIComponent(state.search)}&page=${nextPage}`)
+            .then(r => r.json())
+            .then(res => {
+                if (res && Array.isArray(res.items)) {
+                    livePageCache.set(key, res);
+                    indexProducts(res.items);
+                    prefetchSetupImages(res.items.slice(0, PAGE_SIZE));
                 }
+            }).catch(() => {});
+    }
+
+    function renderSetup(options = {}) {
+        const { renderGrid = true, scrollTop = false } = options;
+        let pageItems = [];
+        let totalCount = 0;
+        let totalPages = 1;
+
+        if (state.mode === 'cache') {
+            const filtered = getVisibleCacheItems();
+            totalCount = filtered.length;
+            totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+            if (state.page > totalPages) state.page = totalPages;
+            const start = (state.page - 1) * PAGE_SIZE;
+            pageItems = filtered.slice(start, start + PAGE_SIZE);
+            prefetchSetupImages(filtered.slice(start + PAGE_SIZE, start + (PAGE_SIZE * 2)));
+        } else {
+            totalCount = Number(SETUP_BOOT.payload.totalElements || state.items.length);
+            totalPages = Math.max(1, Number(state.totalPages || 1));
+            pageItems = state.items;
+            prefetchNextLivePage();
+        }
+
+        if (renderGrid) {
+            const grid = document.getElementById('setupGrid');
+            if (grid) {
+                if (!pageItems.length) {
+                    grid.innerHTML = `
+                        <div class="col-12 text-center py-5">
+                            <i class="bi bi-search fs-1 text-muted opacity-25"></i>
+                            <p class="mt-3">No products found. Make sure your Reloadly API keys are configured.</p>
+                        </div>`;
+                } else {
+                    grid.innerHTML = pageItems.map(p => {
+                        const pid = Number(p.productId);
+                        const isInst = installedSet.has(pid);
+                        const curr = esc(p.recipientCurrencyCode || 'USD');
+                        const minV = Number(p.minRecipientDenomination || 0);
+                        const maxV = Number(p.maxRecipientDenomination || 0);
+                        return `
+                        <div class="col-lg-4 col-md-6 gc-setup-card" data-pid="${pid}">
+                            <div class="card product-card h-100 rounded-4 overflow-hidden position-relative">
+                                ${isInst ? '' : `<div class="position-absolute top-0 end-0 p-3 gc-check-wrap" style="z-index:10;"><input class="form-check-input product-check" type="checkbox" data-pid="${pid}"></div>`}
+                                <div class="card-body p-4">
+                                    <div class="d-flex align-items-center mb-3">
+                                        <img src="${esc(p.img || '../asset/dash_unknown.jpg')}" loading="lazy" decoding="async" class="logo-placeholder me-3 rounded" onerror="this.onerror=null;this.src='../asset/dash_unknown.jpg'">
+                                        <div>
+                                            <h6 class="fw-bold mb-0">${esc(p.productName)}</h6>
+                                            <small class="text-muted">${curr} ${minV} - ${maxV}</small>
+                                        </div>
+                                    </div>
+                                    <div class="gc-install-action">
+                                        ${isInst
+                                            ? '<button class="btn btn-success w-100 rounded-pill disabled"><i class="bi bi-check-circle-fill me-2"></i>Installed</button>'
+                                            : `<button type="button" class="btn btn-outline-primary w-100 rounded-pill btn-install" data-pid="${pid}">Install Product</button>`}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>`;
+                    }).join('');
+                }
+            }
+            const selectAll = document.getElementById('selectAll');
+            if (selectAll) selectAll.checked = false;
+            updateBulkUI();
+            if (scrollTop) window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        const statusEl = document.getElementById('setupStatusText');
+        if (statusEl) {
+            statusEl.textContent = totalCount > 0
+                ? `${totalCount} products (${state.mode === 'cache' ? 'Instant Cache' : 'Live Reloadly'})`
+                : '0 products';
+        }
+
+        const pager = document.getElementById('setupPagination');
+        if (pager) {
+            if (totalPages <= 1 && totalCount === 0) {
+                pager.innerHTML = '';
+            } else {
+                let btns = '';
+                if (totalPages > 1) {
+                    btns += `<button type="button" class="btn btn-sm btn-outline-secondary" ${state.page <= 1 ? 'disabled' : ''} onclick="goSetupPage(${state.page - 1})">&laquo; Prev</button>`;
+                    const pages = new Set([1, totalPages]);
+                    for (let i = Math.max(1, state.page - 2); i <= Math.min(totalPages, state.page + 2); i++) pages.add(i);
+                    const sorted = Array.from(pages).sort((a, b) => a - b);
+                    let prev = 0;
+                    for (const pg of sorted) {
+                        if (prev && pg - prev > 1) btns += '<span class="px-1 text-muted">&hellip;</span>';
+                        const active = pg === state.page;
+                        btns += `<button type="button" class="btn btn-sm ${active ? 'btn-primary' : 'btn-outline-secondary'}" ${active ? 'disabled' : ''} onclick="goSetupPage(${pg})">${pg}</button>`;
+                        prev = pg;
+                    }
+                    btns += `<button type="button" class="btn btn-sm btn-outline-secondary" ${state.page >= totalPages ? 'disabled' : ''} onclick="goSetupPage(${state.page + 1})">Next &raquo;</button>`;
+                }
+                pager.innerHTML = `
+                    <div class="small text-muted fw-semibold">Page ${state.page} of ${totalPages}</div>
+                    <div class="d-flex flex-wrap align-items-center gap-1">${btns}</div>
+                `;
+            }
+        }
+
+        if (window.history && window.history.replaceState) {
+            const qs = `?country=${encodeURIComponent(state.country)}&search=${encodeURIComponent(state.search)}&page=${state.page}` + (state.mode === 'live' ? '&source=live' : '');
+            window.history.replaceState(null, '', 'GiftCardSetup.php' + qs);
+        }
+    }
+
+    async function loadSetupCountryOrPage(country, search, page, source = 'cache') {
+        if (source === 'cache' && countryCache.has(country)) {
+            const cached = countryCache.get(country);
+            state = { mode: 'cache', country, page, totalPages: cached.totalPages, items: cached.items, search };
+            renderSetup({ renderGrid: true, scrollTop: page > 1 });
+            return;
+        }
+        const liveKey = `${country}|${search}|${page}`;
+        if (source === 'live' && livePageCache.has(liveKey)) {
+            const cachedLive = livePageCache.get(liveKey);
+            state = { mode: 'live', country, page, totalPages: cachedLive.totalPages, items: cachedLive.items, search };
+            SETUP_BOOT.payload.totalElements = cachedLive.totalElements;
+            renderSetup({ renderGrid: true, scrollTop: page > 1 });
+            return;
+        }
+
+        const grid = document.getElementById('setupGrid');
+        if (grid) grid.style.opacity = '0.6';
+        try {
+            const res = await fetch(`GiftCardSetup.php?ajax=list&country=${encodeURIComponent(country)}&search=${encodeURIComponent(search)}&page=${page}&source=${encodeURIComponent(source)}`).then(r => r.json());
+            if (Array.isArray(res.installedIds)) res.installedIds.forEach(id => installedSet.add(Number(id)));
+            indexProducts(res.items || []);
+            if (res.mode === 'cache') {
+                countryCache.set(country, res);
+            } else {
+                livePageCache.set(liveKey, res);
+                SETUP_BOOT.payload.totalElements = res.totalElements;
+            }
+            state = {
+                mode: res.mode || source,
+                country,
+                page: Number(res.page || page),
+                totalPages: Number(res.totalPages || 1),
+                items: res.items || [],
+                search
+            };
+            renderSetup({ renderGrid: true, scrollTop: page > 1 });
+        } catch (e) {
+            alert('Failed to load products.');
+        } finally {
+            if (grid) grid.style.opacity = '1';
+        }
+    }
+
+    function goSetupPage(pg) {
+        pg = Math.max(1, Number(pg) || 1);
+        if (state.mode === 'cache') {
+            state.page = pg;
+            renderSetup({ renderGrid: true, scrollTop: true });
+        } else {
+            loadSetupCountryOrPage(state.country, state.search, pg, 'live');
+        }
+    }
+
+    function markCardsInstalledInDom(pids) {
+        pids.forEach(pid => {
+            pid = Number(pid);
+            installedSet.add(pid);
+            const card = document.querySelector(`.gc-setup-card[data-pid="${pid}"]`);
+            if (!card) return;
+            const checkWrap = card.querySelector('.gc-check-wrap');
+            if (checkWrap) checkWrap.remove();
+            const actionWrap = card.querySelector('.gc-install-action');
+            if (actionWrap) {
+                actionWrap.innerHTML = '<button class="btn btn-success w-100 rounded-pill disabled"><i class="bi bi-check-circle-fill me-2"></i>Installed</button>';
+            }
+        });
+        updateBulkUI();
+    }
+
+    function updateBulkUI() {
+        const checked = document.querySelectorAll('#setupGrid .product-check:checked');
+        const selectedCount = document.getElementById('selectedCount');
+        const bulkBtn = document.getElementById('btnBulkInstall');
+        if (selectedCount) selectedCount.innerText = checked.length;
+        if (bulkBtn) bulkBtn.style.display = checked.length > 0 ? 'block' : 'none';
+    }
+
+    document.getElementById('setupGrid').addEventListener('click', function(e) {
+        const btn = e.target.closest('.btn-install');
+        if (!btn) return;
+        const pid = Number(btn.getAttribute('data-pid'));
+        const product = productById.get(pid);
+        if (!product) return;
+
+        btn.disabled = true;
+        btn.innerText = 'Installing...';
+        const fd = new FormData();
+        fd.append('_csrf_token', CSRF_TOKEN);
+        fd.append('action', 'install');
+        fd.append('product_data', JSON.stringify(product));
+
+        fetch('GiftCardSetup.php', { method: 'POST', body: fd })
+            .then(r => r.json())
+            .then(res => {
+                if (res.status === 'success') {
+                    markCardsInstalledInDom([pid]);
+                } else {
+                    alert('Error: ' + (res.message || 'Install failed'));
+                    btn.disabled = false;
+                    btn.innerText = 'Install Product';
+                }
+            }).catch(() => {
+                btn.disabled = false;
+                btn.innerText = 'Install Product';
+                alert('A network error occurred.');
             });
-        };
     });
 
-    const selectAll = document.getElementById('selectAll');
-    const bulkBtn = document.getElementById('btnBulkInstall');
-    const selectedCount = document.getElementById('selectedCount');
-    const checkboxes = document.querySelectorAll('.product-check');
+    document.getElementById('setupGrid').addEventListener('change', function(e) {
+        if (e.target.classList.contains('product-check')) updateBulkUI();
+    });
 
-    selectAll.onchange = function() {
-        checkboxes.forEach(cb => cb.checked = this.checked);
+    document.getElementById('selectAll').onchange = function() {
+        document.querySelectorAll('#setupGrid .product-check').forEach(cb => { cb.checked = this.checked; });
         updateBulkUI();
     };
 
-    checkboxes.forEach(cb => {
-        cb.onchange = updateBulkUI;
+    document.getElementById('countrySelect').onchange = function() {
+        const searchVal = document.getElementById('searchInput').value.trim();
+        loadSetupCountryOrPage(this.value, searchVal, 1, 'cache');
+    };
+
+    document.getElementById('searchInput').addEventListener('input', function() {
+        state.search = this.value;
+        if (state.mode === 'cache') {
+            state.page = 1;
+            renderSetup({ renderGrid: true });
+        }
     });
 
-    function updateBulkUI() {
-        const checked = document.querySelectorAll('.product-check:checked');
-        selectedCount.innerText = checked.length;
-        bulkBtn.style.display = checked.length > 0 ? 'block' : 'none';
-    }
+    document.getElementById('filterForm').onsubmit = function(e) {
+        e.preventDefault();
+        const country = document.getElementById('countrySelect').value;
+        const searchVal = document.getElementById('searchInput').value.trim();
+        if (state.mode === 'cache' && country === state.country) {
+            state.search = searchVal;
+            state.page = 1;
+            renderSetup({ renderGrid: true });
+        } else {
+            loadSetupCountryOrPage(country, searchVal, 1, state.mode);
+        }
+    };
 
-    bulkBtn.onclick = async function() {
-        const checked = document.querySelectorAll('.product-check:checked');
-        if(!confirm(`Install ${checked.length} selected products?`)) return;
+    document.getElementById('btnLiveReloadly').onclick = function() {
+        const country = document.getElementById('countrySelect').value;
+        const searchVal = document.getElementById('searchInput').value.trim();
+        loadSetupCountryOrPage(country, searchVal, 1, 'live');
+    };
+
+    document.getElementById('btnBulkInstall').onclick = async function() {
+        const checked = document.querySelectorAll('#setupGrid .product-check:checked');
+        if (!checked.length || !confirm(`Install ${checked.length} selected products?`)) return;
 
         this.disabled = true;
         this.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Installing...';
 
         const products = [];
         checked.forEach(cb => {
-            products.push(JSON.parse(cb.getAttribute('data-product')));
+            const p = productById.get(Number(cb.getAttribute('data-pid')));
+            if (p) products.push(p);
         });
 
         const fd = new FormData();
-            fd.append('_csrf_token', <?php echo json_encode(bc_generate_csrf_token()); ?>);
+        fd.append('_csrf_token', CSRF_TOKEN);
         fd.append('action', 'bulk_install');
         fd.append('products_json', JSON.stringify(products));
 
         try {
             const res = await fetch('GiftCardSetup.php', { method: 'POST', body: fd }).then(r => r.json());
-            if (res.status === 'success') {
-                location.reload();
-            } else {
-                alert('Installation completed with errors: ' + res.errors.join('\n'));
-                location.reload();
+            if (Array.isArray(res.installed_ids) && res.installed_ids.length) {
+                markCardsInstalledInDom(res.installed_ids);
+            }
+            if (res.status !== 'success') {
+                alert('Installation completed with errors: ' + ((res.errors || []).join('\n') || 'Unknown error'));
             }
         } catch (e) {
             console.error(e);
             alert('A network error occurred.');
+        } finally {
             this.disabled = false;
-            this.innerHTML = '<i class="bi bi-download me-2"></i>Install Selected';
+            this.innerHTML = '<i class="bi bi-download me-2"></i>Install Selected (<span id="selectedCount">0</span>)';
+            updateBulkUI();
         }
     };
+
+    renderSetup({ renderGrid: false });
     </script>
-
-
 
 <?php bc_adm_foot(array("area" => "admin")); ?>

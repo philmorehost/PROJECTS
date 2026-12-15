@@ -180,6 +180,71 @@ if (isset($_POST["unblock-session-ip"])) {
     exit();
 }
 
+if (isset($_POST["mod-block-domain"])) {
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    $dom = trim((string)($_POST['domain'] ?? ''));
+    $scope = (string)($_POST['scope'] ?? 'all');
+    $reason = trim((string)($_POST['reason'] ?? 'Platform domain block'));
+    $allowPub = !empty($_POST['allow_public']);
+    if (function_exists('bc_mod_block_domain')) {
+        $res = bc_mod_block_domain($connection_server, 0, $dom, $scope, $reason, $spadmin_actor_email, '', $allowPub);
+        $_SESSION["product_purchase_response"] = !empty($res['ok'])
+            ? ("Domain " . $res['domain'] . " blocked platform-wide (scope: " . $scope . ").")
+            : ("Error: " . ($res['message'] ?? 'Could not block domain.'));
+        if (!empty($res['ok']) && function_exists('bc_sec_audit')) {
+            bc_sec_audit(0, 'spadmin', $spadmin_actor_email, 'domain_blocked', $res['domain'], $reason);
+        }
+    }
+    header("Location: " . $redirect_url);
+    exit();
+}
+
+if (isset($_POST["mod-unblock-domain"])) {
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    $dom = trim((string)($_POST['domain'] ?? ''));
+    $domVid = max(0, (int)($_POST['domain_vendor_id'] ?? 0));
+    if (function_exists('bc_mod_unblock_domain') && bc_mod_unblock_domain($connection_server, $domVid, 0, $dom)) {
+        if (function_exists('bc_sec_audit')) bc_sec_audit($domVid, 'spadmin', $spadmin_actor_email, 'domain_unblocked', $dom, "Vendor #{$domVid}");
+        $_SESSION["product_purchase_response"] = "Domain {$dom} unblocked.";
+    } else {
+        $_SESSION["product_purchase_response"] = "Error: Could not unblock domain.";
+    }
+    header("Location: " . $redirect_url);
+    exit();
+}
+
+if (isset($_POST["mod-block-ip-pool"])) {
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    $rawIpOrCidr = trim((string)($_POST['ip_or_cidr'] ?? ''));
+    $role = (string)($_POST['target_role'] ?? 'all');
+    $reason = trim((string)($_POST['reason'] ?? 'Platform IP pool block'));
+    if (function_exists('bc_mod_block_ip_pool')) {
+        $res = bc_mod_block_ip_pool($connection_server, 0, $rawIpOrCidr, $role, $reason, $spadmin_actor_email, '', (string)($_SERVER['REMOTE_ADDR'] ?? ''));
+        $_SESSION["product_purchase_response"] = !empty($res['ok'])
+            ? ("IP pool " . $res['cidr'] . " blocked platform-wide (role: " . $role . ").")
+            : ("Error: " . ($res['message'] ?? 'Could not block IP pool.'));
+        if (!empty($res['ok']) && function_exists('bc_sec_audit')) {
+            bc_sec_audit(0, 'spadmin', $spadmin_actor_email, 'ip_pool_blocked', $res['cidr'], $reason);
+        }
+    }
+    header("Location: " . $redirect_url);
+    exit();
+}
+
+if (isset($_POST["mod-unblock-ip-pool"])) {
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    $cidr = trim((string)($_POST['cidr'] ?? ''));
+    $poolVid = max(0, (int)($_POST['pool_vendor_id'] ?? 0));
+    if (function_exists('bc_mod_unblock_ip_pool') && bc_mod_unblock_ip_pool($connection_server, $poolVid, 0, $cidr)) {
+        if (function_exists('bc_sec_audit')) bc_sec_audit($poolVid, 'spadmin', $spadmin_actor_email, 'ip_pool_unblocked', $cidr, "Vendor #{$poolVid}");
+        $_SESSION["product_purchase_response"] = "IP pool {$cidr} unblocked.";
+    } else {
+        $_SESSION["product_purchase_response"] = "Error: Could not unblock IP pool.";
+    }
+    header("Location: " . $redirect_url);
+    exit();
+}
+
 if (isset($_POST["prune-stale-sessions"])) {
     if (function_exists('bc_validate_csrf')) bc_validate_csrf();
     $closed = function_exists('bc_web_sessions_expire_stale') ? bc_web_sessions_expire_stale(86400) : 0;
@@ -198,6 +263,8 @@ if (!empty($_SESSION["product_purchase_response"])) {
 $live_sessions = array();
 $history_sessions = array();
 $blocked_ip_rows = array();
+$blocked_domain_rows = array();
+$blocked_pool_rows = array();
 $auth_history_rows = array();
 $kpi = array('live_web' => 0, 'live_app' => 0, 'history_24h' => 0, 'blocked_ips' => 0);
 
@@ -382,6 +449,37 @@ if ($connection_server instanceof mysqli) {
             while ($row = mysqli_fetch_assoc($q_blk)) {
                 $kpi['blocked_ips']++;
                 $blocked_ip_rows[] = $row;
+            }
+        }
+    }
+
+    if (function_exists('bc_mod_ensure_schema')) {
+        bc_mod_ensure_schema($connection_server);
+        $q_dom = @mysqli_query(
+            $connection_server,
+            "SELECT d.*, v.website_url AS vendor_domain
+             FROM sas_blocked_domains d
+             LEFT JOIN sas_vendors v ON v.id = d.vendor_id
+             ORDER BY d.vendor_id ASC, d.created_at DESC
+             LIMIT 200"
+        );
+        if ($q_dom) {
+            while ($row = mysqli_fetch_assoc($q_dom)) {
+                $blocked_domain_rows[] = $row;
+            }
+        }
+        $q_pool = @mysqli_query(
+            $connection_server,
+            "SELECT p.*, v.website_url AS vendor_domain
+             FROM sas_blocked_ip_pools p
+             LEFT JOIN sas_vendors v ON v.id = p.vendor_id
+             WHERE (p.block_until IS NULL OR p.block_until > NOW())
+             ORDER BY p.vendor_id ASC, p.created_at DESC
+             LIMIT 200"
+        );
+        if ($q_pool) {
+            while ($row = mysqli_fetch_assoc($q_pool)) {
+                $blocked_pool_rows[] = $row;
             }
         }
     }
@@ -706,6 +804,113 @@ $short_ua = function ($ua) {
           </div>
         </div>
         <?php endif; ?>
+
+        <!-- Blocked Domains & IP Pools (Platform & Vendor Moderation) -->
+        <div class="col-lg-6">
+          <div class="card rounded-4 border-0 shadow-sm h-100">
+            <div class="card-header bg-white py-3 border-0 d-flex align-items-center gap-2">
+              <i class="bi bi-envelope-slash text-danger"></i>
+              <h5 class="fw-bold mb-0">Blocked Email &amp; Site Domains (<?php echo count($blocked_domain_rows); ?>)</h5>
+            </div>
+            <div class="card-body p-4 pt-2">
+              <form method="post" class="row g-2 mb-3">
+                <?php echo function_exists('bc_csrf_field') ? bc_csrf_field() : ''; ?>
+                <div class="col-sm-5"><input type="text" name="domain" class="form-control form-control-sm" required placeholder="e.g. spamdomain.com"></div>
+                <div class="col-sm-3">
+                  <select name="scope" class="form-select form-select-sm">
+                    <option value="all">All (Users + Vendors)</option>
+                    <option value="user">Users only</option>
+                    <option value="vendor">Vendors only</option>
+                  </select>
+                </div>
+                <div class="col-sm-4"><input type="text" name="reason" class="form-control form-control-sm" placeholder="Reason (optional)"></div>
+                <div class="col-12 d-flex justify-content-between align-items-center">
+                  <div class="form-check small"><input class="form-check-input" type="checkbox" name="allow_public" value="1" id="spDomAllowPub"><label class="form-check-label" for="spDomAllowPub">Allow blocking public provider</label></div>
+                  <button type="submit" name="mod-block-domain" class="btn btn-danger btn-sm rounded-pill px-3">Block Domain</button>
+                </div>
+              </form>
+              <?php if (!$blocked_domain_rows): ?>
+                <p class="text-muted small mb-0">No domains are currently blocked.</p>
+              <?php else: ?>
+              <div class="table-responsive" style="max-height:280px;overflow-y:auto;">
+                <table class="table table-sm align-middle mb-0">
+                  <thead><tr><th>Domain</th><th>Scope / Tenant</th><th>Reason</th><th class="text-end">Action</th></tr></thead>
+                  <tbody>
+                  <?php foreach ($blocked_domain_rows as $dom): ?>
+                    <tr>
+                      <td class="small"><code><?php echo htmlspecialchars((string)$dom['domain'], ENT_QUOTES, 'UTF-8'); ?></code></td>
+                      <td class="small text-muted"><?php echo htmlspecialchars((string)$dom['scope'], ENT_QUOTES, 'UTF-8'); ?> · <?php echo ((int)$dom['vendor_id'] > 0) ? ('Vendor #' . (int)$dom['vendor_id'] . (!empty($dom['vendor_domain']) ? ' (' . htmlspecialchars((string)$dom['vendor_domain'], ENT_QUOTES, 'UTF-8') . ')' : '')) : 'Platform'; ?></td>
+                      <td class="small text-muted"><?php echo htmlspecialchars((string)($dom['reason'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
+                      <td class="text-end">
+                        <form method="post" class="d-inline">
+                          <?php echo function_exists('bc_csrf_field') ? bc_csrf_field() : ''; ?>
+                          <input type="hidden" name="domain" value="<?php echo htmlspecialchars((string)$dom['domain'], ENT_QUOTES, 'UTF-8'); ?>">
+                          <input type="hidden" name="domain_vendor_id" value="<?php echo (int)$dom['vendor_id']; ?>">
+                          <button name="mod-unblock-domain" class="btn btn-outline-success btn-sm rounded-pill px-2 py-0">Unblock</button>
+                        </form>
+                      </td>
+                    </tr>
+                  <?php endforeach; ?>
+                  </tbody>
+                </table>
+              </div>
+              <?php endif; ?>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-6">
+          <div class="card rounded-4 border-0 shadow-sm h-100">
+            <div class="card-header bg-white py-3 border-0 d-flex align-items-center gap-2">
+              <i class="bi bi-hdd-network text-danger"></i>
+              <h5 class="fw-bold mb-0">Blocked IP Pools / CIDR (<?php echo count($blocked_pool_rows); ?>)</h5>
+            </div>
+            <div class="card-body p-4 pt-2">
+              <form method="post" class="row g-2 mb-3">
+                <?php echo function_exists('bc_csrf_field') ? bc_csrf_field() : ''; ?>
+                <div class="col-sm-5"><input type="text" name="ip_or_cidr" class="form-control form-control-sm" required placeholder="IP or CIDR (e.g. 198.51.100.0/24)"></div>
+                <div class="col-sm-3">
+                  <select name="target_role" class="form-select form-select-sm">
+                    <option value="all">All (Users + Vendors)</option>
+                    <option value="user">Users only</option>
+                    <option value="vendor">Vendors only</option>
+                  </select>
+                </div>
+                <div class="col-sm-4"><input type="text" name="reason" class="form-control form-control-sm" placeholder="Reason (optional)"></div>
+                <div class="col-12 d-flex justify-content-between align-items-center">
+                  <span class="small text-muted">Single IPs auto-expand to /24 (IPv4) or /64 (IPv6).</span>
+                  <button type="submit" name="mod-block-ip-pool" class="btn btn-danger btn-sm rounded-pill px-3">Block IP Pool</button>
+                </div>
+              </form>
+              <?php if (!$blocked_pool_rows): ?>
+                <p class="text-muted small mb-0">No IP pools are currently blocked.</p>
+              <?php else: ?>
+              <div class="table-responsive" style="max-height:280px;overflow-y:auto;">
+                <table class="table table-sm align-middle mb-0">
+                  <thead><tr><th>CIDR</th><th>Role / Tenant</th><th>Reason</th><th class="text-end">Action</th></tr></thead>
+                  <tbody>
+                  <?php foreach ($blocked_pool_rows as $pool): ?>
+                    <tr>
+                      <td class="small"><code><?php echo htmlspecialchars((string)$pool['cidr'], ENT_QUOTES, 'UTF-8'); ?></code></td>
+                      <td class="small text-muted"><?php echo htmlspecialchars((string)$pool['target_role'], ENT_QUOTES, 'UTF-8'); ?> · <?php echo ((int)$pool['vendor_id'] > 0) ? ('Vendor #' . (int)$pool['vendor_id'] . (!empty($pool['vendor_domain']) ? ' (' . htmlspecialchars((string)$pool['vendor_domain'], ENT_QUOTES, 'UTF-8') . ')' : '')) : 'Platform'; ?></td>
+                      <td class="small text-muted"><?php echo htmlspecialchars((string)($pool['reason'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
+                      <td class="text-end">
+                        <form method="post" class="d-inline">
+                          <?php echo function_exists('bc_csrf_field') ? bc_csrf_field() : ''; ?>
+                          <input type="hidden" name="cidr" value="<?php echo htmlspecialchars((string)$pool['cidr'], ENT_QUOTES, 'UTF-8'); ?>">
+                          <input type="hidden" name="pool_vendor_id" value="<?php echo (int)$pool['vendor_id']; ?>">
+                          <button name="mod-unblock-ip-pool" class="btn btn-outline-success btn-sm rounded-pill px-2 py-0">Unblock</button>
+                        </form>
+                      </td>
+                    </tr>
+                  <?php endforeach; ?>
+                  </tbody>
+                </table>
+              </div>
+              <?php endif; ?>
+            </div>
+          </div>
+        </div>
 
         <!-- Recent Login Attempts & Session Audit Log -->
         <?php if ($recent_login_attempts || $auth_history_rows): ?>

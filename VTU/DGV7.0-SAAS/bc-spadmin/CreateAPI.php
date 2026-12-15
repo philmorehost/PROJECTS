@@ -4,7 +4,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     include("../func/bc-spadmin-config.php");
     
     require_once __DIR__ . '/../func/bc-price-input.php';
-    $product_type_array = array("airtime", "shared-data", "sme-data", "cg-data", "dd-data", "betting", "datacard", "rechargecard", "electric", "cable", "exam", "bulk-sms", "finance-hub", "gift-card", "identity-verification", "esim", "virtual-card", "intl-transfer", "payment-gateway");
+    $product_type_array = array("airtime", "intl-airtime", "shared-data", "sme-data", "cg-data", "dd-data", "betting", "datacard", "rechargecard", "electric", "cable", "exam", "bulk-sms", "finance-hub", "gift-card", "identity-verification", "esim", "virtual-card", "intl-transfer", "payment-gateway");
     $api_status_array = array(1 => "Public", 2 => "Private");
 
     if(isset($_POST["create-api"])){

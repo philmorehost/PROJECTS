@@ -188,7 +188,7 @@ if (json_last_error() === JSON_ERROR_NONE || (1 == 1)) {
                     "phone" => $user_det["phone"],
                     "address" => $user_det["address"],
                     "email" => $user_det["email"],
-                    "api-key" => $user_det["token"],
+                    "api-key" => "",
                     "account-type" => $user_det["account_type"],
                     "status" => $user_det["status"],
                     "referral-code" => base64_encode($user_det["username"]),

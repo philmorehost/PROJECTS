@@ -577,7 +577,15 @@ bc_adm_head("Payment Gateway | " . ($get_all_super_admin_site_details["site_titl
                                         </button>
                                     </form>
                                 <?php else: ?>
-                                    <div class="small text-success fw-bold"><i class="bi bi-check2-circle me-1"></i><?php echo bc_is_saas_edition() ? 'Purchased — save your keys below.' : 'Included by default — save your keys below.'; ?></div>
+                                    <?php if ($api_slug === 'blockpayne'): ?>
+                                        <div class="small text-success fw-bold mb-2"><i class="bi bi-check2-circle me-1"></i><?php echo bc_is_saas_edition() ? 'Purchased — configure in CryptoHub Settings.' : 'Included by default — configure in CryptoHub Settings.'; ?></div>
+                                        <?php if (function_exists('isServiceEnabled') && !isServiceEnabled('blockpayne', (int)$get_logged_admin_details['id'])): ?>
+                                            <div class="small text-warning fw-semibold mb-2"><i class="bi bi-exclamation-triangle me-1"></i>Disabled in <a href="ServiceControl.php" class="fw-bold">Service Control Center</a>.</div>
+                                        <?php endif; ?>
+                                        <a href="CryptoHub.php?tab=rates#blockpayneSettings" class="btn btn-outline-primary btn-sm rounded-pill fw-bold w-100">Configure BlockPayne</a>
+                                    <?php else: ?>
+                                        <div class="small text-success fw-bold"><i class="bi bi-check2-circle me-1"></i><?php echo bc_is_saas_edition() ? 'Purchased — save your keys below.' : 'Included by default — save your keys below.'; ?></div>
+                                    <?php endif; ?>
                                 <?php endif; ?>
                             </div>
                         </div>

@@ -225,6 +225,11 @@
         android:label="Points History"
         tools:layout="@layout/fragment_points_history" />
 
+    <fragment android:id="@+id/nav_finpay"
+        android:name="com.mzeevtu.ui.services.FinPayFragment"
+        android:label="FinPay Multi-Currency"
+        tools:layout="@layout/fragment_finpay" />
+
     <fragment android:id="@+id/nav_intl_transfer"
         android:name="com.mzeevtu.ui.services.IntlTransferFragment"
         android:label="Send Money Abroad"
@@ -240,9 +245,29 @@
         android:label="Travel eSIM"
         tools:layout="@layout/fragment_esim" />
 
+    <fragment android:id="@+id/nav_global_airtime"
+        android:name="com.mzeevtu.ui.services.GlobalAirtimeFragment"
+        android:label="Global Airtime"
+        tools:layout="@layout/fragment_global_airtime" />
+
     <fragment android:id="@+id/nav_pos_request"
         android:name="com.mzeevtu.ui.services.PosRequestFragment"
         android:label="Request POS Device"
         tools:layout="@layout/fragment_pos_request" />
+
+    <fragment android:id="@+id/nav_live_rates"
+        android:name="com.mzeevtu.ui.services.LiveRatesFragment"
+        android:label="Live Currency Converter"
+        tools:layout="@layout/fragment_live_rates" />
+
+    <fragment android:id="@+id/nav_receive"
+        android:name="com.mzeevtu.ui.services.ReceiveFragment"
+        android:label="Receive by Payment Link"
+        tools:layout="@layout/fragment_receive" />
+
+    <fragment android:id="@+id/nav_account_settings"
+        android:name="com.mzeevtu.ui.profile.AccountSettingsFragment"
+        android:label="Account Settings &amp; Support"
+        tools:layout="@layout/fragment_account_settings" />
 
 </navigation>

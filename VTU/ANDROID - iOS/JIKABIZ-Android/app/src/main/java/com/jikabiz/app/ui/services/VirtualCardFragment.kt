@@ -34,6 +34,8 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
     private var usdRate: Double = 0.0
     private var issuanceFeeUsd: Double = 2.0
     private var fundingFeePct: Double = 3.0
+    private var executionEnabled: Boolean = true
+    private var holdMessage: String = ""
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -54,25 +56,28 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         lifecycleScope.launch {
             try {
                 val prefs = PreferenceManager(requireContext())
-                val body = RetrofitClient.getService().virtualCardAction(
+                val resp = RetrofitClient.getService().virtualCardInfo(
                     mapOf("api_key" to prefs.getApiKey(), "action" to "list_cards")
-                ).body()
+                )
+                val body = resp.body()
 
-                if ((body?.get("status") as? String) == "success") {
+                if (resp.isSuccessful && (body?.get("status") as? String) == "success") {
                     @Suppress("UNCHECKED_CAST")
                     cards = (body["cards"] as? List<Map<String, Any>>) ?: emptyList()
                     @Suppress("UNCHECKED_CAST")
                     products = (body["available_products"] as? List<Map<String, Any>>) ?: emptyList()
-                    usdRate = (body["rate"] as? Double) ?: 0.0
-                    issuanceFeeUsd = (body["issuance_fee"] as? Double) ?: 2.0
-                    fundingFeePct = (body["funding_fee_pct"] as? Double) ?: 3.0
+                    usdRate = (body["rate"] as? Number)?.toDouble() ?: 0.0
+                    issuanceFeeUsd = (body["issuance_fee"] as? Number)?.toDouble() ?: 2.0
+                    fundingFeePct = (body["funding_fee_pct"] as? Number)?.toDouble() ?: 3.0
+                    executionEnabled = (body["execution_enabled"] as? Boolean) ?: true
+                    holdMessage = (body["hold_message"] as? String) ?: ""
 
                     activity?.runOnUiThread {
                         if (_binding == null) return@runOnUiThread
                         renderData()
                     }
                 } else {
-                    val msg = body?.get("message") as? String ?: "Failed to load data"
+                    val msg = extractErrorMessage(resp, "Failed to load data")
                     activity?.runOnUiThread {
                         if (_binding == null) return@runOnUiThread
                         snack(msg)
@@ -92,6 +97,22 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         }
     }
 
+    private fun extractErrorMessage(resp: retrofit2.Response<Map<String, Any>>, fallback: String): String {
+        val bodyMsg = resp.body()?.get("message") as? String
+        if (!bodyMsg.isNullOrBlank()) return bodyMsg
+        return try {
+            val raw = resp.errorBody()?.string().orEmpty()
+            if (raw.isNotBlank()) {
+                val json = org.json.JSONObject(raw)
+                json.optString("message").ifBlank { fallback }
+            } else {
+                fallback
+            }
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+
     // ─── Rendering ────────────────────────────────────────────────────────────
 
     private fun renderData() {
@@ -104,6 +125,9 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         binding.containerCards.removeAllViews()
         if (cards.isEmpty()) {
             binding.tvNoCards.visibility = View.VISIBLE
+            if (!executionEnabled && holdMessage.isNotBlank()) {
+                binding.tvNoCards.text = holdMessage
+            }
         } else {
             binding.tvNoCards.visibility = View.GONE
             cards.forEach { card -> binding.containerCards.addView(inflateCardItem(card)) }
@@ -154,6 +178,14 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
     // ─── Issue Card ───────────────────────────────────────────────────────────
 
     private fun showIssueDialog() {
+        if (!executionEnabled) {
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Virtual Card Service Notice")
+                .setMessage(holdMessage.ifBlank { "Virtual card issuance is currently paused." })
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
         if (products.isEmpty()) {
             snack("No card products available at this time")
             return
@@ -211,7 +243,7 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         lifecycleScope.launch {
             try {
                 val prefs = PreferenceManager(requireContext())
-                val body = RetrofitClient.getService().virtualCardAction(
+                val resp = RetrofitClient.getService().virtualCardAction(
                     mapOf(
                         "api_key" to prefs.getApiKey(),
                         "action" to "issue",
@@ -220,9 +252,10 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
                         "amount_usd" to amountUsd,
                         "pin" to pin
                     )
-                ).body()
+                )
+                val body = resp.body()
                 val status = body?.get("status") as? String ?: "error"
-                val msg = body?.get("message") as? String ?: "Failed to issue card"
+                val msg = extractErrorMessage(resp, "Failed to issue card")
 
                 activity?.runOnUiThread {
                     if (_binding == null) return@runOnUiThread
@@ -289,7 +322,7 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         lifecycleScope.launch {
             try {
                 val prefs = PreferenceManager(requireContext())
-                val body = RetrofitClient.getService().virtualCardAction(
+                val resp = RetrofitClient.getService().virtualCardAction(
                     mapOf(
                         "api_key" to prefs.getApiKey(),
                         "action" to "fund",
@@ -297,9 +330,10 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
                         "amount_usd" to amountUsd,
                         "pin" to pin
                     )
-                ).body()
+                )
+                val body = resp.body()
                 val status = body?.get("status") as? String ?: "error"
-                val msg = body?.get("message") as? String ?: "Funding failed"
+                val msg = extractErrorMessage(resp, "Funding failed")
 
                 activity?.runOnUiThread {
                     if (_binding == null) return@runOnUiThread
@@ -347,14 +381,15 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         lifecycleScope.launch {
             try {
                 val prefs = PreferenceManager(requireContext())
-                val body = RetrofitClient.getService().virtualCardAction(
+                val resp = RetrofitClient.getService().virtualCardAction(
                     mapOf(
                         "api_key" to prefs.getApiKey(),
                         "action" to "reveal",
                         "card_ref" to reference,
                         "pin" to pin
                     )
-                ).body()
+                )
+                val body = resp.body()
                 val status = body?.get("status") as? String ?: "error"
 
                 activity?.runOnUiThread {
@@ -365,7 +400,7 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
                         val data = body?.get("data") as? Map<String, Any> ?: emptyMap()
                         showCardDetailsDialog(data)
                     } else {
-                        snack(body?.get("message") as? String ?: "Could not reveal card details")
+                        snack(extractErrorMessage(resp, "Could not reveal card details"))
                     }
                 }
             } catch (e: Exception) {
@@ -447,15 +482,16 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
         lifecycleScope.launch {
             try {
                 val prefs = PreferenceManager(requireContext())
-                val body = RetrofitClient.getService().virtualCardAction(
+                val resp = RetrofitClient.getService().virtualCardAction(
                     mapOf(
                         "api_key" to prefs.getApiKey(),
                         "action" to "withdraw",
                         "card_ref" to reference
                     )
-                ).body()
+                )
+                val body = resp.body()
                 val status = body?.get("status") as? String ?: "error"
-                val msg = body?.get("message") as? String ?: "Withdrawal failed"
+                val msg = extractErrorMessage(resp, "Withdrawal failed")
 
                 activity?.runOnUiThread {
                     if (_binding == null) return@runOnUiThread

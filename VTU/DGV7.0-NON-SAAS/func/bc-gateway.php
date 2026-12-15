@@ -138,6 +138,87 @@ if (!function_exists('bc_gateway_provider_verdict')) {
     }
 }
 
+if (!function_exists('bc_hdk_flatten_strings')) {
+    function bc_hdk_flatten_strings($value, $depth = 0)
+    {
+        if ($depth > 4) {
+            return '';
+        }
+        if (is_scalar($value)) {
+            return trim((string)$value);
+        }
+        if (is_array($value)) {
+            $parts = array();
+            foreach ($value as $item) {
+                $flat = bc_hdk_flatten_strings($item, $depth + 1);
+                if ($flat !== '') {
+                    $parts[] = $flat;
+                }
+            }
+            return implode(' ', $parts);
+        }
+        return '';
+    }
+}
+
+if (!function_exists('bc_hdk_extract_error_message')) {
+    function bc_hdk_extract_error_message($payload, $fallback = '')
+    {
+        if (!is_array($payload)) {
+            return $fallback;
+        }
+        foreach (array('error', 'error_message', 'detail', 'message', 'Message', 'desc', 'description', 'non_field_errors', 'plan', 'network', 'mobile_number', 'Status', 'status') as $key) {
+            if (isset($payload[$key])) {
+                $msg = bc_hdk_flatten_strings($payload[$key]);
+                if ($msg !== '') {
+                    return $msg;
+                }
+            }
+        }
+        return $fallback;
+    }
+}
+
+if (!function_exists('bc_hdk_provider_verdict')) {
+    /**
+     * HDK / rPiDATANG sometimes puts the failure reason in a message/description or DRF array
+     * (e.g. {"error": ["..."]}) instead of using Status=failed. Recognise only explicit provider
+     * wording; unknown or transport replies remain unresolved and are reconciled by requery.
+     */
+    function bc_hdk_provider_verdict($payload)
+    {
+        $verdict = bc_gateway_provider_verdict($payload, 'Status');
+        if ($verdict !== null || !is_array($payload)) {
+            return $verdict;
+        }
+
+        $text = '';
+        foreach (array('Status', 'status', 'message', 'Message', 'desc', 'description', 'error', 'error_message', 'detail', 'msg', 'non_field_errors', 'plan', 'network', 'mobile_number') as $key) {
+            if (isset($payload[$key])) {
+                $flat = bc_hdk_flatten_strings($payload[$key]);
+                if ($flat !== '') {
+                    $text .= ' ' . strtolower($flat);
+                }
+            }
+        }
+        if ($text === '') {
+            return null;
+        }
+
+        if (preg_match('/\b(not available|unavailable|out of stock|sold out|no stock|insufficient balance|insufficient funds|not enough balance|invalid (plan|package|product|network|number|token|credentials)|plan (not found|does not exist|unavailable)|not a valid choice|may not be null|this field is required|failed|failure|rejected|declined|cancelled|canceled|refunded|error|unauthori[sz]ed)\b/i', $text)) {
+            return 'failed';
+        }
+        if (preg_match('/\b(pending|processing|queued|awaiting|submitted|in[- ]progress)\b/i', $text)) {
+            return 'pending';
+        }
+        if (preg_match('/\b(success|successful|completed|delivered|credited|done)\b/i', $text)) {
+            return 'successful';
+        }
+
+        return null;
+    }
+}
+
 
 if (!function_exists('bc_gateway_word_verdict')) {
     /**

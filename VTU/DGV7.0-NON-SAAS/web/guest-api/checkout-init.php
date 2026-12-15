@@ -186,7 +186,7 @@ switch ($service) {
         $epp = strtolower(trim(strip_tags($input['type'] ?? '')));
         $quantity = trim(strip_tags($input['quantity'] ?? ''));
 
-        if (!in_array($epp, ['waec', 'neco', 'nabteb', 'jamb'])) guest_fail("Invalid exam type");
+        if (!in_array($epp, ['waec', 'neco', 'nabteb', 'jamb', 'nbais', 'examinify'])) guest_fail("Invalid exam type");
         if (empty($quantity)) guest_fail("Incomplete Parameters");
         // Exam abuse tracking is keyed per exam-type in the authenticated flow too (no phone/meter identity exists).
         if (!guest_daily_abuse_check($vendor_id, 'exam', $epp)) guest_fail("ABUSE LIMIT: You have reached the maximum number of times you can buy exam pins today. Please try again tomorrow.");

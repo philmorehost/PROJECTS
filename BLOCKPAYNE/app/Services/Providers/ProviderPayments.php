@@ -62,7 +62,7 @@ final class ProviderPayments
         if ($payCurrency === null) {
             return [
                 'ok'    => false,
-                'error' => 'Provider checkout currently supports BTC and USDT-TRC20 only.',
+                'error' => 'Provider checkout does not support this asset. Supported assets: ' . implode(', ', array_keys(NowPaymentsClient::supportedSymbols())) . '.',
                 'code'  => 'asset_not_supported',
             ];
         }
@@ -82,8 +82,14 @@ final class ProviderPayments
         if (!$gate['ok']) {
             return ['ok' => false, 'error' => $gate['reason'], 'code' => 'provider_unavailable'];
         }
-        $allowed = array_map('strtolower', array_filter(array_map('trim', explode(',', (string) $account['allowed_assets']))));
-        if (!in_array($payCurrency, $allowed, true)) {
+        $allowedPay = [];
+        foreach (explode(',', (string) ($account['allowed_assets'] ?? '')) as $entry) {
+            $p = NowPaymentsClient::payCurrencyFor(trim($entry));
+            if ($p !== null) {
+                $allowedPay[$p] = true;
+            }
+        }
+        if (!isset($allowedPay[$payCurrency])) {
             return ['ok' => false, 'error' => 'That asset is not enabled on this provider account.', 'code' => 'asset_not_allowed'];
         }
 
@@ -413,25 +419,11 @@ final class ProviderPayments
             $pdo->prepare("UPDATE invoices SET status = 'confirmed', received_amount = ?, fee_deducted = ?, manual_review = ?, confirmed_at = ? WHERE id = ?")
                 ->execute([$received, Database::boolVal(false, $pdo), Database::boolVal(false, $pdo), bp_now(), (int) $current['id']]);
 
-            $feePercent = max(0.0, Settings::float('custody_fee_percent', Settings::float('gateway_fee_percent', 1.0)));
-            $feeMode = Settings::get('custody_fee_mode', 'prefund');
+            $feePercent = max(0.0, Settings::float('custody_fee_percent', 0.60));
             $feeUsd = round(((float) $current['fiat_amount']) * $feePercent / 100, 2);
 
-            if ($feeMode === 'markup') {
-                // Custody fee is charged separately as markup without debiting merchant's prefund wallet
-                $pdo->prepare(
-                    "INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
-                     VALUES (?, 'fee_debit', ?, 'USD', ?, 'nowpayments', ?, 'confirmed', ?)"
-                )->execute([
-                    (int) $current['user_id'],
-                    number_format($feeUsd, 8, '.', ''),
-                    'provider:' . (string) $attempt['provider_payment_id'],
-                    'Custody processed settlement ' . $current['invoice_id'] . ' — ' . $feePercent . '% fee collected via markup (zero prefund debit)',
-                    bp_now(),
-                ]);
-                $pdo->prepare('UPDATE invoices SET fee_deducted = ? WHERE id = ?')
-                    ->execute([Database::boolVal(true, $pdo), (int) $current['id']]);
-            } elseif ($feePercent > 0 && $feeUsd > 0) {
+            if ($feePercent > 0 && $feeUsd > 0) {
+                // Custody fee is billed directly from merchant's USD prefund wallet balance
                 $pdo->prepare("UPDATE merchant_balances SET balance = balance - ?, updated_at = ? WHERE user_id = ? AND currency = 'USD'")
                     ->execute([number_format($feeUsd, 8, '.', ''), bp_now(), (int) $current['user_id']]);
                 $pdo->prepare(
@@ -441,11 +433,52 @@ final class ProviderPayments
                     (int) $current['user_id'],
                     number_format($feeUsd, 8, '.', ''),
                     'provider:' . (string) $attempt['provider_payment_id'],
-                    'Provider processed settlement ' . $current['invoice_id'] . ' — ' . $feePercent . '% gateway fee',
+                    'Custody processed settlement ' . $current['invoice_id'] . ' — ' . number_format($feePercent, 2) . '% custody fee debited from prefund balance',
                     bp_now(),
                 ]);
-                $pdo->prepare('UPDATE invoices SET fee_deducted = ? WHERE id = ?')
-                    ->execute([Database::boolVal(true, $pdo), (int) $current['id']]);
+            }
+            $pdo->prepare('UPDATE invoices SET fee_deducted = ? WHERE id = ?')
+                ->execute([Database::boolVal(true, $pdo), (int) $current['id']]);
+
+            // Sub-account revenue cut to main account
+            $mStmt = $pdo->prepare('SELECT id, name, parent_user_id, parent_cut_percent, parent_cut_mode FROM users WHERE id = ? LIMIT 1');
+            $mStmt->execute([(int) $current['user_id']]);
+            $subUser = $mStmt->fetch();
+            if ($subUser && !empty($subUser['parent_user_id'])) {
+                $pId = (int) $subUser['parent_user_id'];
+                $cutPct = max(0.0, min(50.0, (float) ($subUser['parent_cut_percent'] ?? 0.0)));
+                if ($cutPct > 0.0) {
+                    $cutUsd = round(((float) $current['fiat_amount']) * ($cutPct / 100.0), 8);
+                    if ($cutUsd > 0.0) {
+                        $bCheck = $pdo->prepare("SELECT id FROM merchant_balances WHERE user_id = ? AND currency = 'USD' LIMIT 1");
+                        $bCheck->execute([$pId]);
+                        if (!$bCheck->fetchColumn()) {
+                            $pdo->prepare("INSERT INTO merchant_balances (user_id, currency, balance, updated_at) VALUES (?, 'USD', '0.00000000', ?)")->execute([$pId, bp_now()]);
+                        }
+                        $pdo->prepare("UPDATE merchant_balances SET balance = balance + ?, updated_at = ? WHERE user_id = ? AND currency = 'USD'")
+                            ->execute([number_format($cutUsd, 8, '.', ''), bp_now(), $pId]);
+                        $pdo->prepare("INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
+                             VALUES (?, 'subaccount_cut_credit', ?, 'USD', ?, 'subaccount_cut', ?, 'confirmed', ?)")
+                            ->execute([
+                                $pId,
+                                number_format($cutUsd, 8, '.', ''),
+                                'provider:' . (string) $attempt['provider_payment_id'],
+                                number_format($cutPct, 2) . '% cut from ' . $subUser['name'] . ' on invoice ' . $current['invoice_id'],
+                                bp_now(),
+                            ]);
+                        $pdo->prepare("INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at)
+                             VALUES (?, 'parent_cut_debit', ?, 'USD', ?, 'parent_cut', ?, 'confirmed', ?)")
+                            ->execute([
+                                (int) $current['user_id'],
+                                number_format($cutUsd, 8, '.', ''),
+                                'provider:' . (string) $attempt['provider_payment_id'],
+                                number_format($cutPct, 2) . '% cut to main account on invoice ' . $current['invoice_id'],
+                                bp_now(),
+                            ]);
+                        $pdo->prepare('UPDATE invoices SET parent_cut_percent = ?, parent_cut_amount = ? WHERE id = ?')
+                            ->execute([$cutPct, number_format($cutUsd, 8, '.', ''), (int) $current['id']]);
+                    }
+                }
             }
 
             MerchantOutbox::queue('invoice.confirmed', $current, [
@@ -459,6 +492,9 @@ final class ProviderPayments
             ]);
 
             $pdo->commit();
+            if (empty($current['is_prefund'])) {
+                \App\Services\ReferralService::onInvoiceConfirmed((int) $current['user_id']);
+            }
             return true;
         } catch (\Throwable) {
             if ($pdo->inTransaction()) {

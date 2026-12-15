@@ -108,7 +108,6 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         $product_id_array = $_POST["product-id"];
         $product_code_1_array = $_POST["product-code-1"];
         $smart_price_array = $_POST["smart-price"];
-        $agent_price_array = $_POST["agent-price"];
         $api_price_array = $_POST["api-price"];
         $account_level_table_name_arrays = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values");
         if(count($api_id_array) == count($product_id_array)){
@@ -117,7 +116,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                 $product_id = $product_id_array[$index];
                 $product_code_1 = $product_code_1_array[$index];
                 $smart_price = $smart_price_array[$index];
-                $agent_price = $agent_price_array[$index];
+                $agent_price = $smart_price;
                 $api_price = $api_price_array[$index];
                 $get_selected_api_list = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && id='$api_id'"));
                 $select_api_list_with_api_type = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='".$get_logged_admin_details["id"]."' && api_type='".$get_selected_api_list["api_type"]."'");
@@ -161,7 +160,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     }
     
     $csv_price_level_array = [];
-    $csv_price_level_array[] = "product_name,smart_level,agent_level,api_level";
+    $csv_price_level_array[] = "product_name,personal_level,business_level";
 ?>
 <?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
 bc_adm_head("Bulk SMS API | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin"));
@@ -187,7 +186,7 @@ bc_adm_head("Bulk SMS API | " . ($get_all_super_admin_site_details["site_title"]
 
                 if($is_local || $is_dgv7){
                     $is_fetcher_allowed = true;
-                    $installed_gateways[$url] = strtoupper($url) . ($is_dgv7 ? ' (DGV7)' : '');
+                    $installed_gateways[$url] = ['label' => strtoupper($url) . ($is_dgv7 ? ' (DGV7)' : ''), 'api_id' => (int)$api_row['id']];
                 }
             }
         ?>
@@ -207,7 +206,7 @@ bc_adm_head("Bulk SMS API | " . ($get_all_super_admin_site_details["site_title"]
                             <h6 class="fw-bold mb-2 text-dark"><i class="bi bi-lightbulb me-2"></i>Usage Guide:</h6>
                             <ol class="small mb-0 text-dark">
                                 <li>Select the <strong>Network</strong> and <strong>Gateway</strong> provider.</li>
-                                <li>Enter your desired <strong>Markup</strong> percentages (e.g., set Smart % to 5 to add a 5% markup).</li>
+                                <li>Enter your desired <strong>Markup</strong> percentages (e.g., set Personal % to 5 to add a 5% markup).</li>
                                 <li>Click <strong>Fetch Plans</strong> to load the latest SMS pricing from the provider.</li>
                                 <li>Click <strong>Apply</strong> on a plan to update the pricing table below, or click <strong>Apply All</strong> to save directly to your database.</li>
                                 <li><strong>Important:</strong> If you use "Apply" for individual plans, remember to click <strong>Save All Changes</strong> at the bottom of the pricing table to permanently save them.</li>
@@ -227,8 +226,8 @@ bc_adm_head("Bulk SMS API | " . ($get_all_super_admin_site_details["site_title"]
                         <div class="col-md-3">
                             <label class="form-label small fw-bold">Select Gateway</label>
                             <select id="fetch-gateway" class="form-select">
-                                <?php foreach($installed_gateways as $val => $name): ?>
-                                    <option value="<?php echo $val; ?>"><?php echo $name; ?></option>
+                                <?php foreach($installed_gateways as $val => $gw_info): ?>
+                                    <option value="<?php echo htmlspecialchars($val); ?>" data-api-id="<?php echo (int)$gw_info['api_id']; ?>"><?php echo htmlspecialchars($gw_info['label']); ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -237,15 +236,11 @@ bc_adm_head("Bulk SMS API | " . ($get_all_super_admin_site_details["site_title"]
                             <input type="number" id="provider-disc" class="form-control" value="0" step="any">
                         </div>
                         <div class="col-md-1">
-                            <label class="form-label small fw-bold">Smart %</label>
+                            <label class="form-label small fw-bold">Personal %</label>
                             <input type="number" id="smart-disc" class="form-control" value="0" step="any">
                         </div>
                         <div class="col-md-1">
-                            <label class="form-label small fw-bold">Agent %</label>
-                            <input type="number" id="agent-disc" class="form-control" value="0" step="any">
-                        </div>
-                        <div class="col-md-1">
-                            <label class="form-label small fw-bold">API %</label>
+                            <label class="form-label small fw-bold">Business %</label>
                             <input type="number" id="api-disc" class="form-control" value="0" step="any">
                         </div>
                         <div class="col-md-2 d-flex align-items-end">
@@ -445,7 +440,7 @@ bc_adm_head("Bulk SMS API | " . ($get_all_super_admin_site_details["site_title"]
                         <table class="table table-hover align-middle mb-0">
                             <thead class="bg-light">
                             <tr>
-                                <th>Network</th><th>Smart (₦)</th><th>Agent (₦)</th><th>API (₦)</th><th>Status</th><th class="text-end pe-3">Actions</th>
+                                <th>Network</th><th>Personal (₦)</th><th>Business (₦)</th><th>Status</th><th class="text-end pe-3">Actions</th>
                             </tr>
                             </thead>
                             <tbody>
@@ -477,12 +472,11 @@ bc_adm_head("Bulk SMS API | " . ($get_all_super_admin_site_details["site_title"]
                                                             <input name="product-code-1[]" type="hidden" value="'.$product_smart_details["val_1"].'"/>
                                                         </td>
                                                         <td><input id="'.strtolower($products).'_smart_level" name="smart-price[]" type="number" step="any" value="'.$product_smart_details["val_2"].'" class="form-control form-control-sm text-center mx-auto" style="max-width:80px"></td>
-                                                        <td><input id="'.strtolower($products).'_agent_level" name="agent-price[]" type="number" step="any" value="'.$product_agent_details["val_2"].'" class="form-control form-control-sm text-center mx-auto" style="max-width:80px"></td>
                                                         <td><input id="'.strtolower($products).'_api_level" name="api-price[]" type="number" step="any" value="'.$product_api_details["val_2"].'" class="form-control form-control-sm text-center mx-auto" style="max-width:80px"></td>
                                                         <td>'.$status_badge.'</td>
                                                         <td class="text-end pe-3">'.$actions.'</td>
                                                     </tr>';
-                                                $csv_price_level_array[] = strtolower($products).",".$product_smart_details["val_2"].",".$product_agent_details["val_2"].",".$product_api_details["val_2"];
+                                                $csv_price_level_array[] = strtolower($products).",".$product_smart_details["val_2"].",".$product_api_details["val_2"];
                                             }
                                         }
                                     }
@@ -506,7 +500,7 @@ bc_adm_head("Bulk SMS API | " . ($get_all_super_admin_site_details["site_title"]
                     <form method="post" enctype="multipart/form-data">
                         <div class="input-group">
                             <input id="csv-chooser" type="file" class="form-control rounded-start-3" required/>
-                            <button data-no-lock onclick="getCSVDetails('4');" type="button" class="btn btn-primary px-4 fw-bold">Process CSV Upload</button>
+                            <button data-no-lock onclick="getCSVDetails('3');" type="button" class="btn btn-primary px-4 fw-bold">Process CSV Upload</button>
                         </div>
                     </form>
                 </div>
@@ -519,17 +513,21 @@ bc_adm_head("Bulk SMS API | " . ($get_all_super_admin_site_details["site_title"]
     <?php if($is_fetcher_allowed): ?>
     <script>
     let fetchedPlans = [];
+    function escHtml(str) {
+        return String(str ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
 
     async function fetchVariations() {
         const network = document.getElementById('fetch-network').value;
         const gateway = document.getElementById('fetch-gateway').value;
         const pDisc = parseFloat(document.getElementById('provider-disc').value) || 0;
         const sDisc = parseFloat(document.getElementById('smart-disc').value) || 0;
-        const aDisc = parseFloat(document.getElementById('agent-disc').value) || 0;
         const apiDisc = parseFloat(document.getElementById('api-disc').value) || 0;
 
         const resultsDiv = document.getElementById('fetch-results');
         const tbody = document.getElementById('fetch-tbody');
+        const oldNote = document.getElementById('fetch-note-banner');
+        if (oldNote) oldNote.remove();
         tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4"><div class="spinner-border text-primary"></div><br>Fetching latest plans...</td></tr>';
         resultsDiv.style.display = 'block';
 
@@ -539,6 +537,10 @@ bc_adm_head("Bulk SMS API | " . ($get_all_super_admin_site_details["site_title"]
 
             if(!data.success) throw new Error(data.message || 'Fetch failed');
 
+            if (data.note) {
+                resultsDiv.insertAdjacentHTML('afterbegin', `<div id="fetch-note-banner" class="alert alert-info py-2 small mb-3"><i class="bi bi-info-circle me-1"></i>${escHtml(data.note)}</div>`);
+            }
+
             fetchedPlans = data.plans;
             tbody.innerHTML = '';
 
@@ -547,15 +549,15 @@ bc_adm_head("Bulk SMS API | " . ($get_all_super_admin_site_details["site_title"]
                 const costPrice = providerPrice * (1 + (pDisc / 100));
 
                 plan.smartPrice = providerPrice * (1 + (sDisc / 100));
-                plan.agentPrice = providerPrice * (1 + (aDisc / 100));
+                plan.agentPrice = plan.smartPrice;
                 plan.apiPrice = providerPrice * (1 + (apiDisc / 100));
 
                 const profit = plan.smartPrice - costPrice;
 
                 const row = `
                     <tr>
-                        <td class="fw-bold">${plan.name}</td>
-                        <td><code>${plan.code}</code></td>
+                        <td class="fw-bold">${escHtml(plan.name)}</td>
+                        <td><code>${escHtml(plan.code)}</code></td>
                         <td>₦${providerPrice.toFixed(4)}</td>
                         <td class="text-primary fw-bold">₦${plan.smartPrice.toFixed(4)}</td>
                         <td class="text-success fw-bold">₦${profit.toFixed(4)}</td>
@@ -568,7 +570,7 @@ bc_adm_head("Bulk SMS API | " . ($get_all_super_admin_site_details["site_title"]
             });
 
         } catch (err) {
-            tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4"><i class="bi bi-exclamation-triangle fs-2"></i><br>${err.message}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4"><i class="bi bi-exclamation-triangle fs-2"></i><br>${escHtml(err.message)}</td></tr>`;
         }
     }
 
@@ -579,9 +581,7 @@ bc_adm_head("Bulk SMS API | " . ($get_all_super_admin_site_details["site_title"]
         const input = document.getElementById(inputId);
         if(input) {
             input.value = plan.smartPrice.toFixed(4);
-            const agentInput = document.getElementById(inputId.replace('smart_level', 'agent_level'));
             const apiInput = document.getElementById(inputId.replace('smart_level', 'api_level'));
-            if(agentInput) agentInput.value = plan.agentPrice.toFixed(4);
             if(apiInput) apiInput.value = plan.apiPrice.toFixed(4);
 
             const row = input.closest('tr');
@@ -598,7 +598,10 @@ bc_adm_head("Bulk SMS API | " . ($get_all_super_admin_site_details["site_title"]
 
     async function applyAllFetched() {
         const network = document.getElementById('fetch-network').value;
-        const api_id = document.querySelector('select[name="api-id"]').value;
+        const gwSelect = document.getElementById('fetch-gateway');
+        const gwApiId = gwSelect && gwSelect.selectedOptions[0] ? gwSelect.selectedOptions[0].dataset.apiId : '';
+        const apiSelect = document.querySelector('select[name="api-id"]');
+        const api_id = (apiSelect ? apiSelect.value : '') || gwApiId;
 
         if(!api_id) {
             alert("Please select an API Gateway first in the API Setting card.");

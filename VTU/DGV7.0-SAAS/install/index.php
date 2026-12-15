@@ -37,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             $hostHeader = (string)($_SERVER['HTTP_HOST'] ?? 'localhost');
             $domain = parse_url('http://' . $hostHeader, PHP_URL_HOST);
-            $domain = strtolower(rtrim((string)($domain ?: preg_replace('/:\d+$/', '', $hostHeader)), '.'));
+            $domain = preg_replace('/^www\./i', '', strtolower(rtrim((string)($domain ?: preg_replace('/:\d+$/', '', $hostHeader)), '.')));
             if ($domain === '' || $domain === 'localhost') {
                 $error = 'Could not determine this installation domain. Open the installer using the site domain, then try again.';
             } else {
@@ -91,6 +91,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                     if (!bc_write_activation($code)) {
                                         throw new RuntimeException('Could not write the activation file. Check write permissions for the func/ folder.');
                                     }
+                                    $cache_dir = __DIR__ . '/../func/cache';
+                                    if (!is_dir($cache_dir)) {
+                                        @mkdir($cache_dir, 0755, true);
+                                    }
+                                    @file_put_contents($cache_dir . '/bc-core.cache', json_encode([
+                                        'last_check' => time(),
+                                        'status' => 1,
+                                        'domain' => $domain,
+                                        'code' => $code,
+                                    ]));
                                     $_SESSION['install_license_key'] = $code;
                                     $_SESSION['install_license_domain'] = $domain;
                                     header('Location: ?step=2');
@@ -139,6 +149,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     include("../func/bc-tables.php");
                 } catch (\Throwable $t) {
                     error_log("Schema setup notice: " . $t->getMessage());
+                }
+
+                // Persist license into sas_super_admin_options immediately upon DB creation
+                // so step 3 interruption cannot drop the validated key.
+                include_once('../func/bc-levelup.php');
+                $step2_key = trim((string)($_SESSION['install_license_key'] ?? ''));
+                if ($step2_key === '' && function_exists('bc_read_activation')) {
+                    $step2_key = bc_read_activation();
+                }
+                $step2_domain = preg_replace('/^www\./i', '', trim((string)($_SESSION['install_license_domain'] ?? ($_SERVER['HTTP_HOST'] ?? 'localhost'))));
+                if ($step2_key !== '' && function_exists('bc_store_license_option')) {
+                    bc_store_license_option($conn, 'license_key', $step2_key);
+                    bc_store_license_option($conn, 'license_domain', $step2_domain);
+                    bc_store_license_option($conn, 'license_status', 'valid');
+                    bc_store_license_option($conn, 'license_last_check', date('Y-m-d H:i:s'));
+                    @mysqli_query($conn, "DELETE FROM sas_super_admin_options WHERE option_name='license_invalid_since'");
                 }
                 
                 $_SESSION['install_db_host'] = $host;
@@ -190,12 +216,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // "suspended" the moment the license status was refreshed.
                     include_once('../func/bc-levelup.php');
                     $install_license_key = isset($_SESSION['install_license_key']) ? trim($_SESSION['install_license_key']) : '';
-                    $install_license_domain = isset($_SESSION['install_license_domain']) ? trim($_SESSION['install_license_domain']) : ($_SERVER['HTTP_HOST'] ?? 'localhost');
+                    if ($install_license_key === '' && function_exists('bc_read_activation')) {
+                        $install_license_key = bc_read_activation();
+                    }
+                    $install_license_domain = preg_replace('/^www\./i', '', isset($_SESSION['install_license_domain']) ? trim($_SESSION['install_license_domain']) : ($_SERVER['HTTP_HOST'] ?? 'localhost'));
                     if (!empty($install_license_key)) {
                         bc_store_license_option($conn, 'license_key', $install_license_key);
                         bc_store_license_option($conn, 'license_domain', $install_license_domain);
                         bc_store_license_option($conn, 'license_status', 'valid');
                         bc_store_license_option($conn, 'license_last_check', date('Y-m-d H:i:s'));
+                        @mysqli_query($conn, "DELETE FROM sas_super_admin_options WHERE option_name='license_invalid_since'");
                     }
                     unset($_SESSION['install_license_key'], $_SESSION['install_license_domain']);
 

@@ -263,42 +263,180 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
             <?php endif; ?>
         </div>
 
-        <!-- New Fintech Services -->
-        <div class="row g-3 mb-4">
-            <?php if(isServiceEnabled('intl_transfer')): ?>
-            <div class="col-md-4">
-                <a href="IntlTransfer.php" class="text-decoration-none">
-                    <div class="db-feature">
-                        <div class="svc-ic ic-teal mb-0"><i class="bi bi-globe"></i></div>
-                        <div><div class="svc-name">Send Money Abroad</div><div class="svc-sub">China payout, wire &amp; global transfers</div></div>
-                        <i class="bi bi-chevron-right chev"></i>
-                    </div>
-                </a>
+        <!-- Global & Fintech Services -->
+        <?php
+            $dash_has_fintech = isServiceEnabled('intl_airtime') || isServiceEnabled('intl_transfer') || isServiceEnabled('tuition') || isServiceEnabled('esim') || isServiceEnabled('virtual_bank_display') || isServiceEnabled('pos_request');
+            if ($dash_has_fintech):
+        ?>
+        <div class="db-card mb-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <div>
+                    <div class="db-card__title mb-0">Global &amp; Fintech Services</div>
+                    <p class="db-card__sub mb-0">Cross-border payouts, multi-currency accounts, worldwide tuition, and Travel eSIM.</p>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <?php if (isServiceEnabled('virtual_bank_display')): ?>
+                        <a href="VirtualBanks.php" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold">
+                            <i class="bi bi-bank me-1"></i>Virtual Accounts
+                        </a>
+                    <?php endif; ?>
+                    <?php if (isServiceEnabled('intl_transfer')): ?>
+                        <a href="FinPay.php" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold">
+                            <i class="bi bi-currency-exchange me-1"></i>FinPay Multi-Currency <span class="badge bg-success ms-1" style="font-size:.6rem;">NEW</span>
+                        </a>
+                        <a href="IntlTransfer.php" class="btn btn-sm btn-primary rounded-pill px-3 fw-bold">
+                            <i class="bi bi-send me-1"></i>Send Abroad <span class="badge bg-light text-primary ms-1" style="font-size:.6rem;">NEW</span>
+                        </a>
+                    <?php endif; ?>
+                </div>
             </div>
-            <?php endif; ?>
-            <?php if(isServiceEnabled('tuition')): ?>
-            <div class="col-md-4">
-                <a href="Tuition.php" class="text-decoration-none">
-                    <div class="db-feature">
-                        <div class="svc-ic ic-sky mb-0"><i class="bi bi-mortarboard"></i></div>
-                        <div><div class="svc-name">Pay Tuition Worldwide</div><div class="svc-sub">160+ universities, ID validated</div></div>
-                        <i class="bi bi-chevron-right chev"></i>
-                    </div>
-                </a>
+            <div class="row g-3">
+                <?php if(isServiceEnabled('virtual_bank_display')): ?>
+                <div class="col-md-6 col-xl-4">
+                    <a href="VirtualBanks.php" class="text-decoration-none">
+                        <div class="db-feature h-100">
+                            <div class="svc-ic ic-blue mb-0"><i class="bi bi-bank2"></i></div>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="svc-name">Virtual Accounts</span>
+                                    <span class="badge bg-success bg-opacity-10 text-success" style="font-size:.66rem;">NGN Banks</span>
+                                </div>
+                                <div class="svc-sub">Copyable bank details &amp; live inflow table</div>
+                            </div>
+                            <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                    </a>
+                </div>
+                <?php endif; ?>
+                <?php if(isServiceEnabled('intl_transfer') || isServiceEnabled('virtual_bank_display')): ?>
+                <div class="col-md-6 col-xl-4">
+                    <a href="FinPay.php" class="text-decoration-none">
+                        <div class="db-feature h-100">
+                            <div class="svc-ic ic-green mb-0"><i class="bi bi-currency-exchange"></i></div>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="svc-name">FinPay Multi-Currency</span>
+                                    <span class="badge bg-success bg-opacity-10 text-success" style="font-size:.66rem;">NEW · GHS / USD / China</span>
+                                </div>
+                                <div class="svc-sub">GHS &amp; USD virtual accounts, Wire &amp; Pay to China</div>
+                            </div>
+                            <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                    </a>
+                </div>
+                <?php endif; ?>
+                <?php if(isServiceEnabled('intl_transfer')): ?>
+                <div class="col-md-6 col-xl-4">
+                    <a href="IntlTransfer.php" class="text-decoration-none">
+                        <div class="db-feature h-100">
+                            <div class="svc-ic ic-teal mb-0"><i class="bi bi-globe"></i></div>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="svc-name">Send Money Abroad</span>
+                                    <span class="badge bg-primary bg-opacity-10 text-primary" style="font-size:.66rem;">NEW · Global &amp; USDC/RLUSD</span>
+                                </div>
+                                <div class="svc-sub">Global transfers, stablecoins, invoices &amp; virtual accounts</div>
+                            </div>
+                            <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                    </a>
+                </div>
+                <?php endif; ?>
+                <?php if(isServiceEnabled('tuition')): ?>
+                <div class="col-md-6 col-xl-4">
+                    <a href="Tuition.php" class="text-decoration-none">
+                        <div class="db-feature h-100">
+                            <div class="svc-ic ic-sky mb-0"><i class="bi bi-mortarboard"></i></div>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="svc-name">Pay Tuition Worldwide</span>
+                                    <span class="badge bg-info bg-opacity-10 text-info" style="font-size:.66rem;">NEW · 160+ Univ</span>
+                                </div>
+                                <div class="svc-sub">Global university fees with ID pre-validation</div>
+                            </div>
+                            <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                    </a>
+                </div>
+                <?php endif; ?>
+                <?php if(isServiceEnabled('intl_airtime')):
+                    if (!function_exists('bc_intl_airtime_service_branding') && is_file(__DIR__ . '/../func/bc-intl-airtime.php')) {
+                        include_once __DIR__ . '/../func/bc-intl-airtime.php';
+                    }
+                    $dash_ga_brand = function_exists('bc_intl_airtime_service_branding')
+                        ? bc_intl_airtime_service_branding($connection_server, (int)($get_logged_user_details['vendor_id'] ?? 0))
+                        : ['title' => 'Global Airtime', 'has_giftcards' => false];
+                ?>
+                <div class="col-md-6 col-xl-4">
+                    <a href="GlobalAirtime.php" class="text-decoration-none">
+                        <div class="db-feature h-100">
+                            <div class="svc-ic ic-sky mb-0"><i class="bi bi-globe2"></i></div>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="svc-name"><?php echo htmlspecialchars($dash_ga_brand['title'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                    <span class="badge bg-primary bg-opacity-10 text-primary" style="font-size:.66rem;">NEW · 170+ Countries</span>
+                                </div>
+                                <div class="svc-sub"><?php echo !empty($dash_ga_brand['has_giftcards']) ? 'Cross-border airtime &amp; digital gift cards in NGN' : 'Instant cross-border mobile top-ups in NGN'; ?></div>
+                            </div>
+                            <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                    </a>
+                </div>
+                <?php endif; ?>
+                <?php if(isServiceEnabled('esim')): ?>
+                <div class="col-md-6 col-xl-4">
+                    <a href="ESIM.php" class="text-decoration-none">
+                        <div class="db-feature h-100">
+                            <div class="svc-ic ic-violet mb-0"><i class="bi bi-sim"></i></div>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="svc-name">Travel eSIM</span>
+                                    <span class="badge bg-purple bg-opacity-10 text-primary" style="font-size:.66rem;">NEW · 190+ Countries</span>
+                                </div>
+                                <div class="svc-sub">Instant global data plans &amp; QR activation</div>
+                            </div>
+                            <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                    </a>
+                </div>
+                <?php endif; ?>
+                <?php if(isServiceEnabled('intl_transfer') || isServiceEnabled('virtual_bank_display')): ?>
+                <div class="col-md-6 col-xl-4">
+                    <a href="Receive.php" class="text-decoration-none">
+                        <div class="db-feature h-100">
+                            <div class="svc-ic ic-amber mb-0"><i class="bi bi-link-45deg"></i></div>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="svc-name">Payment Links</span>
+                                    <span class="badge bg-warning bg-opacity-10 text-warning" style="font-size:.66rem;">NEW · Instant</span>
+                                </div>
+                                <div class="svc-sub">Create shareable checkout &amp; invoice links</div>
+                            </div>
+                            <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                    </a>
+                </div>
+                <?php endif; ?>
+                <?php if(isServiceEnabled('pos_request')): ?>
+                <div class="col-md-6 col-xl-4">
+                    <a href="POSRequest.php" class="text-decoration-none">
+                        <div class="db-feature h-100">
+                            <div class="svc-ic ic-indigo mb-0"><i class="bi bi-credit-card"></i></div>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <span class="svc-name">POS Terminals</span>
+                                    <span class="badge bg-secondary bg-opacity-10 text-secondary" style="font-size:.66rem;">NEW · Merchant</span>
+                                </div>
+                                <div class="svc-sub">Request a business point-of-sale terminal</div>
+                            </div>
+                            <i class="bi bi-chevron-right chev"></i>
+                        </div>
+                    </a>
+                </div>
+                <?php endif; ?>
             </div>
-            <?php endif; ?>
-            <?php if(isServiceEnabled('esim')): ?>
-            <div class="col-md-4">
-                <a href="ESIM.php" class="text-decoration-none">
-                    <div class="db-feature">
-                        <div class="svc-ic ic-violet mb-0"><i class="bi bi-sim"></i></div>
-                        <div><div class="svc-name">Travel eSIM</div><div class="svc-sub">Data in 190+ countries, QR activation</div></div>
-                        <i class="bi bi-chevron-right chev"></i>
-                    </div>
-                </a>
-            </div>
-            <?php endif; ?>
         </div>
+        <?php endif; ?>
         <div class="row g-4">
             <!-- Services Grid -->
             <div class="col-lg-8">
@@ -418,6 +556,28 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                         <?php else: ?>
                             <div class="small text-success fw-bold"><i class="bi bi-check2-circle me-1"></i>Bonus Claimed</div>
                         <?php endif; ?>
+                        <?php
+                            if (!function_exists('bc_loyalty_get_user_spend_progress') && is_file(__DIR__ . '/../func/bc-spend-milestone.php')) {
+                                include_once __DIR__ . '/../func/bc-spend-milestone.php';
+                            }
+                            if (function_exists('bc_loyalty_get_user_spend_progress')):
+                                $dash_ms = bc_loyalty_get_user_spend_progress($connection_server, (int)$get_logged_user_details["vendor_id"], (string)$get_logged_user_details["username"]);
+                                if (!empty($dash_ms['enabled']) && (int)$dash_ms['reward_coins'] > 0):
+                        ?>
+                        <div class="mt-3 pt-2 border-top border-warning border-opacity-25">
+                            <div class="d-flex justify-content-between align-items-center mb-1" style="font-size:11px;">
+                                <span class="fw-bold text-danger">Spend ₦<?php echo number_format($dash_ms['target_amount']); ?> &rarr; <?php echo number_format($dash_ms['reward_coins']); ?> Coins</span>
+                                <span class="fw-bold text-dark"><?php echo (int)$dash_ms['percent']; ?>%</span>
+                            </div>
+                            <div class="progress bg-warning bg-opacity-25" style="height:6px;border-radius:999px;">
+                                <div class="progress-bar bg-danger" style="width:<?php echo (int)$dash_ms['percent']; ?>%;"></div>
+                            </div>
+                            <div class="d-flex justify-content-between text-muted mt-1" style="font-size:10px;">
+                                <span>₦<?php echo number_format($dash_ms['current_cycle_spend'], 0); ?> spent</span>
+                                <span>₦<?php echo number_format($dash_ms['remaining_amount'], 0); ?> left</span>
+                            </div>
+                        </div>
+                        <?php endif; endif; ?>
                     </div>
                 </a>
                 <?php endif; ?>
@@ -536,4 +696,18 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
 				.catch(() => {});
 		});
 	</script>
+	<?php
+	if (!function_exists('bc_promo_resolve_active_ad') && is_file(__DIR__ . '/../func/bc-promo-ads.php')) {
+		include_once __DIR__ . '/../func/bc-promo-ads.php';
+	}
+	if (function_exists('bc_promo_resolve_active_ad')) {
+		$__dash_promo_ad = bc_promo_resolve_active_ad($connection_server, (int)$get_logged_user_details['vendor_id']);
+		if ($__dash_promo_ad) {
+			$__promo_login_seq = !empty($_SESSION['promo_ad_login_seq'])
+				? (string)$_SESSION['promo_ad_login_seq']
+				: substr(hash('sha256', (string)session_id() . ':' . (string)$get_logged_user_details['username']), 0, 12);
+			echo bc_promo_ad_render_web_modal($__dash_promo_ad, $__promo_login_seq);
+		}
+	}
+	?>
 	<?php bc_app_foot(); ?>

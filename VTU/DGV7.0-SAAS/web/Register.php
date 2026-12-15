@@ -61,15 +61,29 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
                     if(mysqli_num_rows($check_user_details) == 0){
                         if(!filter_var($user, FILTER_VALIDATE_EMAIL)){
                             if(filter_var($email, FILTER_VALIDATE_EMAIL)){
-                                if($country_info !== null && $phone !== ''){
+                                if (function_exists('isIPBlocked') && ($ipBlkMsg = isIPBlocked($_SERVER['REMOTE_ADDR'] ?? '', (int)$vendor_id))) {
+                                    $json_response_array = array("desc" => "Registration restricted: " . $ipBlkMsg);
+                                    $json_response_encode = json_encode($json_response_array,true);
+                                }elseif(function_exists('bc_mod_is_domain_blocked') && ($domBlk = bc_mod_is_domain_blocked($connection_server, $email, (int)$vendor_id, 'user'))){
+                                    $json_response_array = array("desc" => "Registrations from @" . ($domBlk['domain'] ?? 'this domain') . " are blocked.");
+                                    $json_response_encode = json_encode($json_response_array,true);
+                                }elseif($country_info !== null && $phone !== ''){
                                     // §29: bcrypt at rest (login still accepts legacy MD5).
                                     $md5_pass = function_exists('bc_hash_password') ? bc_hash_password($pass) : md5($pass);
-                                    $api_key = bin2hex(random_bytes(25));
+                                    $api_key_raw = function_exists('bc_api_key_generate_personal_stored')
+                                        ? bc_api_key_generate_personal_stored()
+                                        : (function_exists('bc_stepup_seal_secret') ? bc_stepup_seal_secret(bin2hex(random_bytes(25))) : bin2hex(random_bytes(25)));
+                                    $api_key = mysqli_real_escape_string($connection_server, $api_key_raw);
+                                    $personal_key_secs = defined('BC_PERSONAL_API_KEY_ROTATE_SECONDS') ? max(60, (int)BC_PERSONAL_API_KEY_ROTATE_SECONDS) : 300;
                                     $last_login = date('Y-m-d H:i:s.u');
                                     $has_country_col = function_exists('bc_ensure_user_country_column') && bc_ensure_user_country_column($connection_server);
                                     $country_col_sql = $has_country_col ? ", country" : "";
                                     $country_val_sql = $has_country_col ? ", '$country'" : "";
-                                    mysqli_query($connection_server, "INSERT INTO sas_users (vendor_id, email, username, password, phone_number, balance, firstname, lastname, othername, home_address{$country_col_sql}, referral_id, account_level, api_key, api_key_created_at, api_key_expires_at, last_login, api_status, status) VALUES ('$vendor_id', '$email', '$user', '$md5_pass', '$phone', '0', '$first', '$last', '$other', '$address'{$country_val_sql}, '$referral_edited', '1', '$api_key', NOW(), DATE_ADD(NOW(), INTERVAL 60 DAY), '$last_login', '2', '1')");
+                                    mysqli_query($connection_server, "INSERT INTO sas_users (vendor_id, email, username, password, phone_number, balance, firstname, lastname, othername, home_address{$country_col_sql}, referral_id, account_level, api_key, api_key_created_at, api_key_expires_at, last_login, api_status, status) VALUES ('$vendor_id', '$email', '$user', '$md5_pass', '$phone', '0', '$first', '$last', '$other', '$address'{$country_val_sql}, '$referral_edited', '1', '$api_key', NOW(), DATE_ADD(NOW(), INTERVAL $personal_key_secs SECOND), '$last_login', '2', '1')");
+                                    $reg_new_uid = (int)mysqli_insert_id($connection_server);
+                                    if ($reg_new_uid > 0 && function_exists('bc_mod_record_account_ip')) {
+                                        bc_mod_record_account_ip($connection_server, 'sas_users', $reg_new_uid, bc_mod_client_ip(), true);
+                                    }
                                     
                                     // Email Beginning
                                     $reg_template_encoded_text_array = array("{firstname}" => $first, "{lastname}" => $last, "{username}" => $user, "{address}" => $address, "{email}" => $email, "{phone}" => $phone);

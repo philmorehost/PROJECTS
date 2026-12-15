@@ -16,7 +16,6 @@ function generateSitemap($vendor_id, $connection_server) {
         ['loc' => $base_url . '/web/Login.php', 'priority' => '0.8', 'changefreq' => 'weekly'],
         ['loc' => $base_url . '/web/Register.php', 'priority' => '0.8', 'changefreq' => 'weekly'],
         ['loc' => $base_url . '/web/Pricing.php', 'priority' => '0.9', 'changefreq' => 'daily'],
-        ['loc' => $base_url . '/web/APIDocs.php', 'priority' => '0.7', 'changefreq' => 'monthly'],
         ['loc' => $base_url . '/blog.php', 'priority' => '0.7', 'changefreq' => 'daily']
     ];
 

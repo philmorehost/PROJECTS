@@ -3,6 +3,7 @@ require_once __DIR__.'/bc-kyc-enforcement.php';
 require_once __DIR__.'/bc-google-signin.php';
 require_once __DIR__ . "/bc-incident-wallet.php";
 require_once __DIR__ . "/bc-world-countries.php";
+require_once __DIR__ . "/bc-account-moderation.php";
 
 /**
  * AI Edition: Smart Re-query Failure Explanation
@@ -86,7 +87,7 @@ function bc_get_ai_user_context($user_details) {
 
     // 5. Get current service prices for context (Data, Cable, Exam, etc.)
     $services_prices = [];
-    $levels = [1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values"];
+    $levels = [1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values"];
     $acc_level = (int)($user_details['account_level'] ?? 1);
     $price_table = $levels[$acc_level] ?? $levels[1];
     
@@ -705,7 +706,7 @@ function validateAPIDomain($user_details) {
 function accountLevel($levelNumber)
 {
 	if (is_numeric($levelNumber)) {
-		$account_level_details = array(1 => "Personal", 2 => "Personal (Agent legacy)", 3 => "Business");
+		$account_level_details = array(1 => "Personal", 2 => "Personal", 3 => "Business");
 		if ($account_level_details[$levelNumber] == true) {
 			return $account_level_details[$levelNumber];
 		} else {
@@ -987,6 +988,15 @@ if (!function_exists('bc_wallet_post_with_schema_heal')) {
                 $res = bc_incident_wallet_post($vendor, $username, $direction, $product, $label, $reference, $api_reference, $amount, $charged, $description, $mode, $website, $status, $is_vendor);
             }
         }
+        if ($res === 'success' && !$is_vendor && strtolower((string)$direction) === 'debit' && (int)$status === 1 && (string)$username !== '') {
+            global $connection_server;
+            if (!function_exists('bc_loyalty_evaluate_spend_milestone') && is_file(__DIR__ . '/bc-spend-milestone.php')) {
+                include_once __DIR__ . '/bc-spend-milestone.php';
+            }
+            if (function_exists('bc_loyalty_evaluate_spend_milestone')) {
+                bc_loyalty_evaluate_spend_milestone($connection_server, (int)$vendor, (string)$username, (string)$reference);
+            }
+        }
         return $res;
     }
 }
@@ -1047,9 +1057,17 @@ function addUserVirtualBank($reference, $bank_code, $bank_name, $account_number,
         $v_id = $get_logged_user_det["vendor_id"];
         $u_name = $get_logged_user_det["username"];
 
-		$select_banks = mysqli_query($connection_server, "SELECT 1 FROM sas_user_banks WHERE vendor_id='$v_id' AND username='$u_name' AND account_number='$account_number' LIMIT 1");
+		$select_banks = mysqli_query($connection_server, "SELECT id, gateway_name, status FROM sas_user_banks WHERE vendor_id='$v_id' AND username='$u_name' AND account_number='$account_number' LIMIT 1");
 		if (($select_banks !== false) && (mysqli_num_rows($select_banks) == 0)) {
 			mysqli_query($connection_server, "INSERT INTO sas_user_banks (vendor_id, username, reference, gateway_name, bank_code, bank_name, account_number, account_name, status) VALUES ('$v_id', '$u_name', '$reference', '$gateway_name', '$bank_code', '$bank_name', '$account_number', '$account_name', 1)");
+		} elseif (($select_banks !== false) && ($existing_bank = mysqli_fetch_assoc($select_banks))) {
+			$existing_id = (int)($existing_bank['id'] ?? 0);
+			$existing_gw = strtolower(trim((string)($existing_bank['gateway_name'] ?? '')));
+			if ($existing_id > 0 && $gateway_name === 'payhub' && ($existing_gw === '' || $existing_gw === 'monnify' || $existing_gw === 'paystack')) {
+				mysqli_query($connection_server, "UPDATE sas_user_banks SET gateway_name='payhub', status=1 WHERE id='$existing_id'");
+			} elseif ($existing_id > 0 && $existing_bank['status'] === null) {
+				mysqli_query($connection_server, "UPDATE sas_user_banks SET status=1 WHERE id='$existing_id'");
+			}
 		}
 	}
 }
@@ -1164,7 +1182,20 @@ function alterTransaction($reference, $column_name, $column_value)
     $vid = (int)resolveVendorID();
     $allowed = array('status','description','api_reference','api_website','api_id','product_id','balance_before','balance_after','mode');
     if ($vid <= 0 || !in_array($column_name, $allowed, true) || !is_scalar($column_value) || (string)$reference === '') return false;
-    return bc_q("UPDATE sas_transactions SET `$column_name`=? WHERE vendor_id=? AND reference=?", array((string)$column_value,$vid,(string)$reference));
+    $ok = bc_q("UPDATE sas_transactions SET `$column_name`=? WHERE vendor_id=? AND reference=?", array((string)$column_value,$vid,(string)$reference));
+    if ($ok && $column_name === 'status' && (int)$column_value === 1) {
+        $ref_esc = mysqli_real_escape_string($connection_server, (string)$reference);
+        $q_tx = @mysqli_query($connection_server, "SELECT username FROM sas_transactions WHERE vendor_id='$vid' AND reference='$ref_esc' LIMIT 1");
+        if ($q_tx && ($r_tx = mysqli_fetch_assoc($q_tx)) && !empty($r_tx['username'])) {
+            if (!function_exists('bc_loyalty_evaluate_spend_milestone') && is_file(__DIR__ . '/bc-spend-milestone.php')) {
+                include_once __DIR__ . '/bc-spend-milestone.php';
+            }
+            if (function_exists('bc_loyalty_evaluate_spend_milestone')) {
+                bc_loyalty_evaluate_spend_milestone($connection_server, $vid, (string)$r_tx['username'], (string)$reference);
+            }
+        }
+    }
+    return $ok;
 }
 
 function alterVendorTransaction($reference, $column_name, $column_value)
@@ -3733,11 +3764,12 @@ function makePaystackRequest($req_method, $parameter_url, $req_body, $vid = null
     }
 
     $msg = "HTTP $http_code - Paystack Error";
+    if (!empty($err)) $msg .= " (cURL Error: $err)";
     if (!empty($result)) {
         $json_err = json_decode($result, true);
         $msg .= ": " . ($json_err['message'] ?? substr(strip_tags($result), 0, 100));
     }
-    return json_encode(["status" => "failed", "message" => $msg]);
+    return json_encode(["status" => "failed", "http_code" => (int)$http_code, "message" => $msg]);
 }
 
 /**
@@ -4124,7 +4156,7 @@ function makePayhubRequest($req_method, $parameter_url, $req_body, $vid = null, 
               . "copy the current LIVE Secret Key from your PayHub dashboard (API Keys) and save it there.";
     }
 
-    return json_encode(["status" => "failed", "message" => $msg]);
+    return json_encode(["status" => "failed", "http_code" => (int)$http_code, "message" => $msg]);
 }
 
 function processPayhubSuccess($vendor_id, $transaction_ref, $data, $payhub_keys, $username = "") {
@@ -4653,10 +4685,12 @@ function payhubResolveBank($account_number, $bank_code, $vid = null) {
         ['ep' => 'api/resolve-account', 'method' => 'GET', 'params' => ['account' => $account_number, 'bank' => '']],
         ['ep' => 'api/resolve-account', 'method' => 'GET', 'params' => ['account_number' => $account_number, 'bank_code' => '']],
         ['ep' => 'api/resolve-account', 'method' => 'GET', 'params' => ['accountNumber' => $account_number, 'bankCode' => '']],
+        ['ep' => 'api/resolve-account', 'method' => 'POST', 'params' => ['account_number' => $account_number, 'bank_code' => '']],
 
-        // Strategy 2: verify-account endpoint
+        // Strategy 2: verify-account & bank/resolve endpoints
         ['ep' => 'api/verify-account', 'method' => 'GET', 'params' => ['account' => $account_number, 'bank' => '']],
         ['ep' => 'api/verify-account', 'method' => 'GET', 'params' => ['account_number' => $account_number, 'bank_code' => '']],
+        ['ep' => 'api/bank/resolve', 'method' => 'GET', 'params' => ['account_number' => $account_number, 'bank_code' => '']],
 
         // Strategy 3: resolve endpoint
         ['ep' => 'api/resolve', 'method' => 'GET', 'params' => ['account' => $account_number, 'bank' => '']],
@@ -4672,91 +4706,113 @@ function payhubResolveBank($account_number, $bank_code, $vid = null) {
 
         // Strategy 6: payout endpoints
         ['ep' => 'api/payout/resolve-account', 'method' => 'GET', 'params' => ['account_number' => $account_number, 'bank_code' => '']],
-    ['ep' => 'api/payout/resolve', 'method' => 'GET', 'params' => ['account_number' => $account_number, 'bank_code' => '']],
+        ['ep' => 'api/payout/resolve-account', 'method' => 'POST', 'params' => ['account_number' => $account_number, 'bank_code' => '']],
+        ['ep' => 'api/payout/resolve', 'method' => 'GET', 'params' => ['account_number' => $account_number, 'bank_code' => '']],
     ];
 
+    $wd_cfg = getWithdrawalGatewayDetails('payhub', $vid);
+    $use_withdrawal_keys = !empty($wd_cfg['secret_key']);
+    if (!$use_withdrawal_keys) {
+        $pg_cfg = getGatewayDetails('payhub', $vid);
+        $has_payhub_key = !empty($pg_cfg['secret_key']);
+    } else {
+        $has_payhub_key = true;
+    }
+    $dead_endpoints = [];
 
-    foreach ($try_codes as $code) {
-        $log("Trying Code: $code");
+    if ($has_payhub_key) {
+        foreach ($try_codes as $code) {
+            $log("Trying Code: $code");
 
-        foreach ($strategies as $strategy) {
-            $ep = str_replace('{code}', $code, $strategy['ep']);
-            $method = $strategy['method'];
-            $params = $strategy['params'];
+            foreach ($strategies as $strategy) {
+                $ep = str_replace('{code}', $code, $strategy['ep']);
+                $method = $strategy['method'];
+                $dead_key = $method . ' ' . $strategy['ep'];
+                if (isset($dead_endpoints[$dead_key])) continue;
 
-            // Map the code to the correct key in the strategy
-            if (array_key_exists('bank_code', $params)) $params['bank_code'] = $code;
-            elseif (array_key_exists('bankCode', $params)) $params['bankCode'] = $code;
-            elseif (array_key_exists('bankcode', $params)) $params['bankcode'] = $code;
-            elseif (array_key_exists('bank_id', $params)) $params['bank_id'] = $code;
-            elseif (array_key_exists('bank', $params)) $params['bank'] = $code;
+                $params = $strategy['params'];
 
-            if (array_key_exists('bank_name', $params)) {
-                $retrieve_bank_list = file_get_contents($_SERVER["DOCUMENT_ROOT"] . "/func/banks.json");
-                $banks = json_decode($retrieve_bank_list, true);
-                $found_bank_name = "";
-                if (is_array($banks)) {
-                    foreach($banks as $b) {
-                        if ($b['bankCode'] == $bank_code || $b['bankCode'] == $code) {
-                            $found_bank_name = $b['bankName'];
-                            break;
+                // Map the code to the correct key in the strategy
+                if (array_key_exists('bank_code', $params)) $params['bank_code'] = $code;
+                elseif (array_key_exists('bankCode', $params)) $params['bankCode'] = $code;
+                elseif (array_key_exists('bankcode', $params)) $params['bankcode'] = $code;
+                elseif (array_key_exists('bank_id', $params)) $params['bank_id'] = $code;
+                elseif (array_key_exists('bank', $params)) $params['bank'] = $code;
+
+                if (array_key_exists('bank_name', $params)) {
+                    $retrieve_bank_list = file_get_contents($_SERVER["DOCUMENT_ROOT"] . "/func/banks.json");
+                    $banks = json_decode($retrieve_bank_list, true);
+                    $found_bank_name = "";
+                    if (is_array($banks)) {
+                        foreach($banks as $b) {
+                            if ($b['bankCode'] == $bank_code || $b['bankCode'] == $code) {
+                                $found_bank_name = $b['bankName'];
+                                break;
+                            }
                         }
                     }
+                    $params['bank_name'] = $found_bank_name ?: $code;
                 }
-                $params['bank_name'] = $found_bank_name ?: $code;
-            }
 
-            if (array_key_exists('label', $params)) {
-                 $retrieve_bank_list = file_get_contents($_SERVER["DOCUMENT_ROOT"] . "/func/banks.json");
-                 $banks = json_decode($retrieve_bank_list, true);
-                 $found_bank_name = "";
-                 if (is_array($banks)) {
-                     foreach($banks as $b) {
-                         if ($b['bankCode'] == $bank_code || $b['bankCode'] == $code) {
-                             $found_bank_name = $b['bankName'];
-                             break;
+                if (array_key_exists('label', $params)) {
+                     $retrieve_bank_list = file_get_contents($_SERVER["DOCUMENT_ROOT"] . "/func/banks.json");
+                     $banks = json_decode($retrieve_bank_list, true);
+                     $found_bank_name = "";
+                     if (is_array($banks)) {
+                         foreach($banks as $b) {
+                             if ($b['bankCode'] == $bank_code || $b['bankCode'] == $code) {
+                                 $found_bank_name = $b['bankName'];
+                                 break;
+                             }
                          }
                      }
-                 }
-                 $params['label'] = $found_bank_name ?: $code;
-            }
-
-            if (array_key_exists('key', $params)) {
-                $ghd = getGatewayDetails('payhub', $vid);
-                $params['key'] = $ghd['secret_key'] ?? '';
-            }
-            if (array_key_exists('token', $params)) {
-                $ghd = getGatewayDetails('payhub', $vid);
-                $params['token'] = $ghd['secret_key'] ?? '';
-            }
-
-            $res_json = makePayhubRequest($method, $ep, $params, $vid, null, true);
-            $log("Attempt: $method $ep | Params: ".json_encode($params)." | Res: $res_json");
-            $res = json_decode($res_json, true);
-
-            if (($res['status'] ?? '') == 'success') {
-                $inner = json_decode($res['json_result'] ?? '{}', true);
-                $fallback_res = $inner;
-                // Check if PayHub returned success status in their inner JSON
-                if (isset($inner['status']) && ($inner['status'] === true || $inner['status'] === 'success' || $inner['status'] == 200)) {
-                        // Exhaustive account name extraction from all possible keys
-                        $account_name = extractNameFromResolutionResponse($inner);
-
-                        // Final check before returning success
-                        if (!empty($account_name)) {
-                            $log("Success: Code=$code | EP=$ep | Method=$method | Params=".json_encode($params)." | Name=$account_name");
-                            return [
-                            'status' => 'success',
-                            'account_name' => $account_name,
-                            'data' => $inner['data'] ?? $inner,
-                            'json_result' => $res['json_result'],
-                            'mapped_bank_code' => $code
-                            ];
-                        }
+                     $params['label'] = $found_bank_name ?: $code;
                 }
-                $last_res = $inner;
-            } else {
-                $last_res = $res;
+
+                if (array_key_exists('key', $params)) {
+                    $ghd = getGatewayDetails('payhub', $vid);
+                    $params['key'] = $ghd['secret_key'] ?? '';
+                }
+                if (array_key_exists('token', $params)) {
+                    $ghd = getGatewayDetails('payhub', $vid);
+                    $params['token'] = $ghd['secret_key'] ?? '';
+                }
+
+                $res_json = makePayhubRequest($method, $ep, $params, $vid, null, $use_withdrawal_keys);
+                $log("Attempt: $method $ep | Params: ".json_encode($params)." | Res: $res_json");
+                $res = json_decode($res_json, true);
+
+                if (($res['status'] ?? '') == 'success') {
+                    $inner = json_decode($res['json_result'] ?? '{}', true);
+                    $fallback_res = $inner;
+                    // Check if PayHub returned success status in their inner JSON
+                    if (isset($inner['status']) && ($inner['status'] === true || $inner['status'] === 'success' || $inner['status'] == 200)) {
+                            // Exhaustive account name extraction from all possible keys
+                            $account_name = extractNameFromResolutionResponse($inner);
+
+                            // Final check before returning success
+                            if (!empty($account_name)) {
+                                $log("Success: Code=$code | EP=$ep | Method=$method | Params=".json_encode($params)." | Name=$account_name");
+                                return [
+                                'status' => 'success',
+                                'account_name' => $account_name,
+                                'data' => $inner['data'] ?? $inner,
+                                'json_result' => $res['json_result'],
+                                'mapped_bank_code' => $code
+                                ];
+                            }
+                    }
+                    $last_res = $inner;
+                } else {
+                    $last_res = $res;
+                    $errMsg = (string)($res['message'] ?? '');
+                    if (stripos($errMsg, 'HTTP 401') !== false || stripos($errMsg, 'not configured') !== false || stripos($errMsg, 'Secret Key is empty') !== false) {
+                        break 2;
+                    }
+                    if (stripos($errMsg, 'HTTP 404') !== false || stripos($errMsg, 'HTTP 405') !== false) {
+                        $dead_endpoints[$dead_key] = true;
+                    }
+                }
             }
         }
     }
@@ -4776,6 +4832,31 @@ function payhubResolveBank($account_number, $bank_code, $vid = null) {
             'mapped_bank_code' => $ps_res['mapped_bank_code'] ?? $code,
             'is_fallback' => true
         ];
+    }
+
+    // Read-only NUBAN fallback via vendor payment gateway / super-admin Paystack (never used for payouts)
+    foreach ([['vid' => $vid, 'super' => false], ['vid' => $vid, 'super' => true]] as $ps_scope) {
+        foreach ($try_codes as $c) {
+            $ps_ro = json_decode(makePaystackRequest("GET", "bank/resolve?account_number=$account_number&bank_code=$c", "", $ps_scope['vid'], $ps_scope['super'], false), true);
+            if (($ps_ro['status'] ?? '') === 'success') {
+                $inner = json_decode($ps_ro['json_result'] ?? '{}', true);
+                if (isset($inner['status']) && $inner['status'] === true) {
+                    $account_name = extractNameFromResolutionResponse($inner);
+                    if (!empty($account_name)) {
+                        return [
+                            'status' => 'success',
+                            'account_name' => $account_name,
+                            'data' => $inner['data'] ?? [],
+                            'json_result' => $ps_ro['json_result'],
+                            'mapped_bank_code' => $c,
+                            'is_fallback' => true
+                        ];
+                    }
+                }
+            } elseif (stripos((string)($ps_ro['message'] ?? ''), 'not configured') !== false) {
+                break;
+            }
+        }
     }
 
     $log("✗ All resolution attempts failed.");
@@ -4802,11 +4883,24 @@ function payhubInitiatePayout($amount, $bank_code, $account_number, $account_nam
     ];
     $res_json = makePayhubRequest("POST", "api/payout/initialize", $payload, $vid, null, true);
     $res = json_decode($res_json, true);
-    if (($res['status'] ?? '') == 'success') {
+    if (($res['status'] ?? '') === 'success') {
         $inner = json_decode($res['json_result'] ?? '{}', true);
-        if (!empty($inner)) return $inner;
+        if (is_array($inner) && !empty($inner)) {
+            if (($inner['status'] ?? false) === true || strtolower((string)($inner['status'] ?? '')) === 'success') {
+                $inner['status'] = 'success';
+            }
+            return $inner;
+        }
     }
-    return $res;
+    if (is_array($res)) {
+        $http_code = (int)($res['http_code'] ?? 0);
+        $msg = (string)($res['message'] ?? '');
+        if ($http_code === 0 || $http_code >= 500 || preg_match('/^HTTP (0|5\d\d)\b|cURL Error/i', $msg)) {
+            $res['ambiguous'] = true;
+        }
+        return $res;
+    }
+    return ['status' => 'failed', 'ambiguous' => true, 'http_code' => 0, 'message' => 'Empty or malformed PayHub payout response'];
 }
 
 function syncPayhubVirtualAccounts($vendor_id, $email, $is_vendor = false, $target_username = "", $is_manual = false) {
@@ -5754,8 +5848,16 @@ function bc_tx_locked_users($vendor_id, $limit = 100)
 function isIPBlocked($ip, $vendor_id) {
     global $connection_server;
 
-    if ($vendor_id == 0) return false; // Exempt Super Admin
     if (!$connection_server) return false;
+
+    if (function_exists('bc_mod_is_ip_pool_blocked')) {
+        $poolHit = bc_mod_is_ip_pool_blocked($connection_server, (string)$ip, (int)$vendor_id);
+        if ($poolHit) {
+            return "IP Pool Blocked (" . (string)($poolHit['cidr'] ?? '') . ")";
+        }
+    }
+
+    if ($vendor_id == 0) return false; // Exempt Super Admin from brute-force auto-locks
 
     $settings = getBruteForceSettings($vendor_id);
     if ($settings['is_enabled'] == 0) return false;
@@ -5847,6 +5949,12 @@ function recordLoginAttempt($username, $ip, $success, $vendor_id) {
         mysqli_query($connection_server, "UPDATE sas_users SET failed_login_count = 0, is_blocked = 0 WHERE username = '$username' AND vendor_id = '$vendor_id'");
         mysqli_query($connection_server, "UPDATE sas_vendors SET failed_login_count = 0, is_blocked = 0 WHERE email = '$username' AND id = '$vendor_id'");
         mysqli_query($connection_server, "UPDATE sas_super_admin SET failed_login_count = 0, is_blocked = 0 WHERE email = '$username'");
+        if (function_exists('bc_mod_ensure_schema') && filter_var((string)$ip, FILTER_VALIDATE_IP) && bc_mod_ensure_schema($connection_server)) {
+            $ip_esc = mysqli_real_escape_string($connection_server, (string)$ip);
+            $u_esc = mysqli_real_escape_string($connection_server, (string)$username);
+            @mysqli_query($connection_server, "UPDATE sas_users SET last_login_ip = '$ip_esc' WHERE username = '$u_esc' AND vendor_id = '$vendor_id'");
+            @mysqli_query($connection_server, "UPDATE sas_vendors SET last_login_ip = '$ip_esc' WHERE email = '$u_esc' AND id = '$vendor_id'");
+        }
         return;
     }
 
@@ -6296,16 +6404,29 @@ function bc_user_login_otp_required($vendor) {
 /**
  * The JSON body returned to a mobile client after a fully authenticated login.
  * Shared by web/api/login.php (password step) and web/api/login-otp.php (code step) so both
- * paths return byte-identical fields - the app stores api_key/balance from whichever it gets.
+ * paths return byte-identical fields — api_key is always empty in the response; the mobile
+ * app authenticates strictly with the issued app_token while any internal Personal key
+ * remains AES-256-GCM encrypted in the database and auto-rotates every 5 minutes.
  */
 function bc_user_login_payload($user_detail, $vendor) {
-    if (empty($user_detail['api_key'])) {
+    $is_business = function_exists('bc_fintech_developer_api_allowed') && bc_fintech_developer_api_allowed($user_detail);
+    if (!$is_business && function_exists('bc_api_key_ensure_personal_fresh')) {
+        bc_api_key_ensure_personal_fresh($user_detail);
+    } elseif (empty($user_detail['api_key'])) {
         global $connection_server;
-        $new_key = bin2hex(random_bytes(25));
         $user_id = (int)($user_detail['id'] ?? 0);
         if ($connection_server && $user_id > 0) {
-            mysqli_query($connection_server, "UPDATE sas_users SET api_key='$new_key', api_key_created_at=NOW(), api_key_expires_at=DATE_ADD(NOW(), INTERVAL 60 DAY) WHERE id='$user_id'");
-            $user_detail['api_key'] = $new_key;
+            if ($is_business) {
+                $new_key = bin2hex(random_bytes(25));
+                mysqli_query($connection_server, "UPDATE sas_users SET api_key='$new_key', api_key_created_at=NOW(), api_key_expires_at=DATE_ADD(NOW(), INTERVAL 60 DAY) WHERE id='$user_id'");
+                $user_detail['api_key'] = $new_key;
+            } else {
+                $new_key = function_exists('bc_api_key_generate_personal_stored') ? bc_api_key_generate_personal_stored() : bin2hex(random_bytes(25));
+                $new_key_esc = mysqli_real_escape_string($connection_server, $new_key);
+                $secs = defined('BC_PERSONAL_API_KEY_ROTATE_SECONDS') ? max(60, (int)BC_PERSONAL_API_KEY_ROTATE_SECONDS) : 300;
+                mysqli_query($connection_server, "UPDATE sas_users SET api_key='$new_key_esc', api_key_created_at=NOW(), api_key_expires_at=DATE_ADD(NOW(), INTERVAL $secs SECOND) WHERE id='$user_id'");
+                $user_detail['api_key'] = $new_key;
+            }
         }
     }
     $kyc_enforced = false;
@@ -6413,7 +6534,7 @@ function seedVendorBlog($vendor_id) {
     <h4>Core Features</h4>
     <ul>
         <li><strong>Automated Fulfillment:</strong> Seamless integration with major API providers like VTPass, ClubKonnect, and more.</li>
-        <li><strong>Multi-Level Pricing:</strong> Support for Smart User, Agent, and API Vendor pricing tiers.</li>
+        <li><strong>Two-Tier Pricing:</strong> Simple, transparent Personal and Business pricing tiers.</li>
         <li><strong>Security Hardening:</strong> Anti-BruteForce protection, IP blocking, and KYC validation (BVN/NIN).</li>
         <li><strong>Fintech Modern UI:</strong> Clean, responsive Bootstrap 5 design optimized for mobile and desktop.</li>
     </ul>
@@ -6488,7 +6609,7 @@ function seedVendorBlog($vendor_id) {
     <p>Scale your business by integrating our lightning-fast VTU & Bill Payment API into your own applications. We provide a RESTful API that is easy to implement and robust.</p>
 
     <h4>Getting Started</h4>
-    <p>To start using our API, you must first be upgraded to the <b>API Vendor</b> level. You can request access via the 'API Docs' page in your dashboard.</p>
+    <p>To start using our Developer API, upgrade your account to the <b>Business</b> tier and verify your business details in the Business Upgrade portal.</p>
 
     <h4>Authentication</h4>
     <p>All API requests must include your unique <code>api_key</code>. This key should be kept secret and never shared publicly.</p>
@@ -6513,12 +6634,13 @@ function seedVendorBlog($vendor_id) {
     <h4>Key Endpoints</h4>
     <ul>
         <li><strong>Airtime:</strong> <code>/web/api/airtime.php</code></li>
+        <li><strong>Global Airtime:</strong> <code>/web/api/global-airtime.php</code></li>
         <li><strong>Data:</strong> <code>/web/api/data.php</code></li>
         <li><strong>Cable TV:</strong> <code>/web/api/cable.php</code></li>
         <li><strong>Electricity:</strong> <code>/web/api/electric.php</code></li>
     </ul>
 
-    <p>For a full list of parameters and interactive testing, please visit our <a href='/web/APIDocs.php'>API Documentation</a>.</p>";
+    <p>Approved Business accounts can access the full list of parameters and interactive testing in the <a href='/web/BusinessUpgrade.php'>Business Developer Portal</a>.</p>";
 
     $check_post3 = mysqli_query($connection_server, "SELECT id FROM blog_posts WHERE author_id='$vendor_id' AND title='$title3' LIMIT 1");
     if (mysqli_num_rows($check_post3) == 0) {
@@ -7150,4 +7272,356 @@ function fetchBVNProfileWithMonnify($bvn, $vid) {
         "level_of_account" => "",
         "provider" => "monnify"
     ];
+}
+
+if (!function_exists('bc_dd_format_percent')) {
+    function bc_dd_format_percent($val): string {
+        $num = round((float)$val, 2);
+        if (abs($num) < 0.005) {
+            return '0';
+        }
+        return rtrim(rtrim(number_format($num, 2, '.', ''), '0'), '.');
+    }
+}
+
+if (!function_exists('bc_dd_save_fetch_discounts')) {
+    function bc_dd_save_fetch_discounts($connection_server, int $vendor_id, string $network, $smart_disc, $api_disc): bool {
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0) {
+            return false;
+        }
+        $network = strtolower(trim($network));
+        if (!in_array($network, ['mtn', 'airtel', 'glo', '9mobile'], true)) {
+            return false;
+        }
+        $pairs = [
+            'dd_discount_smart_' . $network => bc_dd_format_percent($smart_disc),
+            'dd_discount_api_' . $network => bc_dd_format_percent($api_disc),
+        ];
+        $all_ok = true;
+        foreach ($pairs as $setting_name => $setting_value) {
+            $name_esc = mysqli_real_escape_string($connection_server, $setting_name);
+            $val_esc = mysqli_real_escape_string($connection_server, $setting_value);
+            $chk = @mysqli_query($connection_server, "SELECT id FROM sas_settings WHERE vendor_id='$vendor_id' AND setting_name='$name_esc' LIMIT 1");
+            if ($chk && mysqli_num_rows($chk) > 0) {
+                $ok = (bool)@mysqli_query($connection_server, "UPDATE sas_settings SET setting_value='$val_esc' WHERE vendor_id='$vendor_id' AND setting_name='$name_esc'");
+            } else {
+                $ok = (bool)@mysqli_query($connection_server, "INSERT INTO sas_settings (vendor_id, setting_name, setting_value) VALUES ('$vendor_id', '$name_esc', '$val_esc')");
+            }
+            if (!$ok) {
+                $all_ok = false;
+            }
+        }
+        return $all_ok;
+    }
+}
+
+if (!function_exists('bc_dd_get_fetch_discounts')) {
+    function bc_dd_get_fetch_discounts($connection_server, int $vendor_id): array {
+        $discounts = [];
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0) {
+            return $discounts;
+        }
+        $q = @mysqli_query($connection_server, "SELECT setting_name, setting_value FROM sas_settings WHERE vendor_id='$vendor_id' AND (setting_name LIKE 'dd_discount_smart_%' OR setting_name LIKE 'dd_discount_api_%')");
+        if (!$q) {
+            return $discounts;
+        }
+        while ($row = mysqli_fetch_assoc($q)) {
+            $name = (string)$row['setting_name'];
+            $val = (float)$row['setting_value'];
+            if (strpos($name, 'dd_discount_smart_') === 0) {
+                $net = substr($name, strlen('dd_discount_smart_'));
+                $discounts[$net]['smart'] = $val;
+            } elseif (strpos($name, 'dd_discount_api_') === 0) {
+                $net = substr($name, strlen('dd_discount_api_'));
+                $discounts[$net]['api'] = $val;
+            }
+        }
+        return $discounts;
+    }
+}
+
+if (!function_exists('bc_dd_format_discount_badge')) {
+    function bc_dd_format_discount_badge(float $val, string $tier_label): string {
+        $fmt = bc_dd_format_percent(abs($val));
+        if ($val > 0) {
+            return $tier_label . ': ' . $fmt . '% Off';
+        }
+        if ($val < 0) {
+            return $tier_label . ': +' . $fmt . '%';
+        }
+        return $tier_label . ': 0%';
+    }
+}
+
+if (!function_exists('bc_render_dd_discount_strip')) {
+    function bc_render_dd_discount_strip($connection_server, int $vendor_id): string {
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0) {
+            return '';
+        }
+        $dd_discounts = bc_dd_get_fetch_discounts($connection_server, $vendor_id);
+        $active_networks = [];
+        $q_st = @mysqli_query($connection_server, "SELECT product_name FROM sas_dd_data_status WHERE vendor_id='$vendor_id' AND status=1");
+        if ($q_st) {
+            while ($r_st = mysqli_fetch_assoc($q_st)) {
+                $active_networks[strtolower(trim((string)$r_st['product_name']))] = true;
+            }
+        }
+        $ordered_networks = ['mtn', 'airtel', '9mobile', 'glo'];
+        $chips = '';
+        foreach ($ordered_networks as $net) {
+            if (!isset($active_networks[$net]) && !isset($dd_discounts[$net])) {
+                continue;
+            }
+            $smart_val = isset($dd_discounts[$net]['smart']) ? (float)$dd_discounts[$net]['smart'] : 0.0;
+            $api_val = isset($dd_discounts[$net]['api']) ? (float)$dd_discounts[$net]['api'] : 0.0;
+            $smart_txt = htmlspecialchars(bc_dd_format_discount_badge($smart_val, 'Personal'), ENT_QUOTES, 'UTF-8');
+            $api_txt = htmlspecialchars(bc_dd_format_discount_badge($api_val, 'Business'), ENT_QUOTES, 'UTF-8');
+            $smart_cls = $smart_val > 0 ? 'text-success' : 'text-primary';
+            $api_cls = $api_val > 0 ? 'text-success' : 'text-dark';
+            $chips .= '<div class="d-inline-flex align-items-center gap-2 bg-white border rounded-pill px-3 py-1 shadow-sm small">'
+                . '<span class="badge bg-dark">' . strtoupper($net) . '</span>'
+                . '<span class="fw-semibold ' . $smart_cls . '">' . $smart_txt . '</span>'
+                . '<span class="text-muted">&middot;</span>'
+                . '<span class="fw-semibold ' . $api_cls . '">' . $api_txt . '</span>'
+                . '</div>';
+        }
+        if ($chips === '') {
+            return '';
+        }
+        return '<div class="p-3 bg-light border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2" id="dd-network-discounts">'
+            . '<div class="small fw-bold text-uppercase text-muted d-flex align-items-center gap-2">'
+            . '<i class="bi bi-percent text-primary"></i>'
+            . '<span>Direct Data Network Discounts</span>'
+            . '</div>'
+            . '<div class="d-flex flex-wrap gap-2">' . $chips . '</div>'
+            . '</div>';
+    }
+}
+
+if (!function_exists('bc_cable_save_fetch_discounts')) {
+    function bc_cable_save_fetch_discounts($connection_server, int $vendor_id, string $provider, $smart_disc, $api_disc): bool {
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0) {
+            return false;
+        }
+        $provider = strtolower(trim($provider));
+        if (!in_array($provider, ['dstv', 'gotv', 'startimes', 'showmax'], true)) {
+            return false;
+        }
+        $pairs = [
+            'cable_discount_smart_' . $provider => bc_dd_format_percent($smart_disc),
+            'cable_discount_api_' . $provider => bc_dd_format_percent($api_disc),
+        ];
+        $all_ok = true;
+        foreach ($pairs as $setting_name => $setting_value) {
+            $name_esc = mysqli_real_escape_string($connection_server, $setting_name);
+            $val_esc = mysqli_real_escape_string($connection_server, $setting_value);
+            $chk = @mysqli_query($connection_server, "SELECT id FROM sas_settings WHERE vendor_id='$vendor_id' AND setting_name='$name_esc' LIMIT 1");
+            if ($chk && mysqli_num_rows($chk) > 0) {
+                $ok = (bool)@mysqli_query($connection_server, "UPDATE sas_settings SET setting_value='$val_esc' WHERE vendor_id='$vendor_id' AND setting_name='$name_esc'");
+            } else {
+                $ok = (bool)@mysqli_query($connection_server, "INSERT INTO sas_settings (vendor_id, setting_name, setting_value) VALUES ('$vendor_id', '$name_esc', '$val_esc')");
+            }
+            if (!$ok) {
+                $all_ok = false;
+            }
+        }
+        return $all_ok;
+    }
+}
+
+if (!function_exists('bc_cable_get_fetch_discounts')) {
+    function bc_cable_get_fetch_discounts($connection_server, int $vendor_id): array {
+        $discounts = [];
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0) {
+            return $discounts;
+        }
+        $q = @mysqli_query($connection_server, "SELECT setting_name, setting_value FROM sas_settings WHERE vendor_id='$vendor_id' AND (setting_name LIKE 'cable_discount_smart_%' OR setting_name LIKE 'cable_discount_api_%')");
+        if (!$q) {
+            return $discounts;
+        }
+        while ($row = mysqli_fetch_assoc($q)) {
+            $name = (string)$row['setting_name'];
+            $val = (float)$row['setting_value'];
+            if (strpos($name, 'cable_discount_smart_') === 0) {
+                $prov = substr($name, strlen('cable_discount_smart_'));
+                $discounts[$prov]['smart'] = $val;
+            } elseif (strpos($name, 'cable_discount_api_') === 0) {
+                $prov = substr($name, strlen('cable_discount_api_'));
+                $discounts[$prov]['api'] = $val;
+            }
+        }
+        return $discounts;
+    }
+}
+
+if (!function_exists('bc_cable_format_discount_badge')) {
+    function bc_cable_format_discount_badge(float $val, string $tier_label): string {
+        $fmt = bc_dd_format_percent(abs($val));
+        if ($val < 0) {
+            return $tier_label . ': ' . $fmt . '% Off';
+        }
+        if ($val > 0) {
+            return $tier_label . ': +' . $fmt . '%';
+        }
+        return $tier_label . ': 0%';
+    }
+}
+
+if (!function_exists('bc_render_cable_discount_strip')) {
+    function bc_render_cable_discount_strip($connection_server, int $vendor_id): string {
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0) {
+            return '';
+        }
+        $cable_discounts = bc_cable_get_fetch_discounts($connection_server, $vendor_id);
+        $active_providers = [];
+        $q_st = @mysqli_query($connection_server, "SELECT product_name FROM sas_cable_status WHERE vendor_id='$vendor_id' AND status=1");
+        if ($q_st) {
+            while ($r_st = mysqli_fetch_assoc($q_st)) {
+                $active_providers[strtolower(trim((string)$r_st['product_name']))] = true;
+            }
+        }
+        $ordered_providers = ['dstv', 'gotv', 'startimes', 'showmax'];
+        $chips = '';
+        foreach ($ordered_providers as $prov) {
+            if (!isset($active_providers[$prov]) && !isset($cable_discounts[$prov])) {
+                continue;
+            }
+            $smart_val = isset($cable_discounts[$prov]['smart']) ? (float)$cable_discounts[$prov]['smart'] : 0.0;
+            $api_val = isset($cable_discounts[$prov]['api']) ? (float)$cable_discounts[$prov]['api'] : 0.0;
+            $smart_txt = htmlspecialchars(bc_cable_format_discount_badge($smart_val, 'Personal'), ENT_QUOTES, 'UTF-8');
+            $api_txt = htmlspecialchars(bc_cable_format_discount_badge($api_val, 'Business'), ENT_QUOTES, 'UTF-8');
+            $smart_cls = $smart_val < 0 ? 'text-success' : 'text-primary';
+            $api_cls = $api_val < 0 ? 'text-success' : 'text-dark';
+            $chips .= '<div class="d-inline-flex align-items-center gap-2 bg-white border rounded-pill px-3 py-1 shadow-sm small">'
+                . '<span class="badge bg-dark">' . strtoupper($prov) . '</span>'
+                . '<span class="fw-semibold ' . $smart_cls . '">' . $smart_txt . '</span>'
+                . '<span class="text-muted">&middot;</span>'
+                . '<span class="fw-semibold ' . $api_cls . '">' . $api_txt . '</span>'
+                . '</div>';
+        }
+        if ($chips === '') {
+            return '';
+        }
+        return '<div class="p-3 bg-light border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2" id="cable-provider-discounts">'
+            . '<div class="small fw-bold text-uppercase text-muted d-flex align-items-center gap-2">'
+            . '<i class="bi bi-percent text-primary"></i>'
+            . '<span>Cable TV Provider Discounts</span>'
+            . '</div>'
+            . '<div class="d-flex flex-wrap gap-2">' . $chips . '</div>'
+            . '</div>';
+    }
+}
+
+if (!function_exists('bc_exam_save_fetch_discounts')) {
+    function bc_exam_save_fetch_discounts($connection_server, int $vendor_id, string $exam_board, $smart_disc, $api_disc): bool {
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0) {
+            return false;
+        }
+        $exam_board = strtolower(trim($exam_board));
+        if (!in_array($exam_board, ['waec', 'neco', 'nabteb', 'jamb', 'nbais', 'examinify'], true)) {
+            return false;
+        }
+        $pairs = [
+            'exam_discount_smart_' . $exam_board => bc_dd_format_percent($smart_disc),
+            'exam_discount_api_' . $exam_board => bc_dd_format_percent($api_disc),
+        ];
+        $all_ok = true;
+        foreach ($pairs as $setting_name => $setting_value) {
+            $name_esc = mysqli_real_escape_string($connection_server, $setting_name);
+            $val_esc = mysqli_real_escape_string($connection_server, $setting_value);
+            $chk = @mysqli_query($connection_server, "SELECT id FROM sas_settings WHERE vendor_id='$vendor_id' AND setting_name='$name_esc' LIMIT 1");
+            if ($chk && mysqli_num_rows($chk) > 0) {
+                $ok = (bool)@mysqli_query($connection_server, "UPDATE sas_settings SET setting_value='$val_esc' WHERE vendor_id='$vendor_id' AND setting_name='$name_esc'");
+            } else {
+                $ok = (bool)@mysqli_query($connection_server, "INSERT INTO sas_settings (vendor_id, setting_name, setting_value) VALUES ('$vendor_id', '$name_esc', '$val_esc')");
+            }
+            if (!$ok) {
+                $all_ok = false;
+            }
+        }
+        return $all_ok;
+    }
+}
+
+if (!function_exists('bc_exam_get_fetch_discounts')) {
+    function bc_exam_get_fetch_discounts($connection_server, int $vendor_id): array {
+        $discounts = [];
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0) {
+            return $discounts;
+        }
+        $q = @mysqli_query($connection_server, "SELECT setting_name, setting_value FROM sas_settings WHERE vendor_id='$vendor_id' AND (setting_name LIKE 'exam_discount_smart_%' OR setting_name LIKE 'exam_discount_api_%')");
+        if (!$q) {
+            return $discounts;
+        }
+        while ($row = mysqli_fetch_assoc($q)) {
+            $name = (string)$row['setting_name'];
+            $val = (float)$row['setting_value'];
+            if (strpos($name, 'exam_discount_smart_') === 0) {
+                $board = substr($name, strlen('exam_discount_smart_'));
+                $discounts[$board]['smart'] = $val;
+            } elseif (strpos($name, 'exam_discount_api_') === 0) {
+                $board = substr($name, strlen('exam_discount_api_'));
+                $discounts[$board]['api'] = $val;
+            }
+        }
+        return $discounts;
+    }
+}
+
+if (!function_exists('bc_exam_format_discount_badge')) {
+    function bc_exam_format_discount_badge(float $val, string $tier_label): string {
+        $fmt = bc_dd_format_percent(abs($val));
+        if ($val < 0) {
+            return $tier_label . ': ' . $fmt . '% Off';
+        }
+        if ($val > 0) {
+            return $tier_label . ': +' . $fmt . '%';
+        }
+        return $tier_label . ': 0%';
+    }
+}
+
+if (!function_exists('bc_render_exam_discount_strip')) {
+    function bc_render_exam_discount_strip($connection_server, int $vendor_id): string {
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0) {
+            return '';
+        }
+        $exam_discounts = bc_exam_get_fetch_discounts($connection_server, $vendor_id);
+        $active_boards = [];
+        $q_st = @mysqli_query($connection_server, "SELECT product_name FROM sas_exam_status WHERE vendor_id='$vendor_id' AND status=1");
+        if ($q_st) {
+            while ($r_st = mysqli_fetch_assoc($q_st)) {
+                $active_boards[strtolower(trim((string)$r_st['product_name']))] = true;
+            }
+        }
+        $ordered_boards = ['waec', 'neco', 'nabteb', 'jamb', 'nbais', 'examinify'];
+        $chips = '';
+        foreach ($ordered_boards as $board) {
+            if (!isset($active_boards[$board]) && !isset($exam_discounts[$board])) {
+                continue;
+            }
+            $smart_val = isset($exam_discounts[$board]['smart']) ? (float)$exam_discounts[$board]['smart'] : 0.0;
+            $api_val = isset($exam_discounts[$board]['api']) ? (float)$exam_discounts[$board]['api'] : 0.0;
+            $smart_txt = htmlspecialchars(bc_exam_format_discount_badge($smart_val, 'Personal'), ENT_QUOTES, 'UTF-8');
+            $api_txt = htmlspecialchars(bc_exam_format_discount_badge($api_val, 'Business'), ENT_QUOTES, 'UTF-8');
+            $smart_cls = $smart_val < 0 ? 'text-success' : 'text-primary';
+            $api_cls = $api_val < 0 ? 'text-success' : 'text-dark';
+            $chips .= '<div class="d-inline-flex align-items-center gap-2 bg-white border rounded-pill px-3 py-1 shadow-sm small">'
+                . '<span class="badge bg-danger">' . strtoupper($board) . '</span>'
+                . '<span class="fw-semibold ' . $smart_cls . '">' . $smart_txt . '</span>'
+                . '<span class="text-muted">&middot;</span>'
+                . '<span class="fw-semibold ' . $api_cls . '">' . $api_txt . '</span>'
+                . '</div>';
+        }
+        if ($chips === '') {
+            return '';
+        }
+        return '<div class="p-3 bg-light border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2" id="exam-board-discounts">'
+            . '<div class="small fw-bold text-uppercase text-muted d-flex align-items-center gap-2">'
+            . '<i class="bi bi-percent text-primary"></i>'
+            . '<span>Exam PIN Board Discounts</span>'
+            . '</div>'
+            . '<div class="d-flex flex-wrap gap-2">' . $chips . '</div>'
+            . '</div>';
+    }
 }

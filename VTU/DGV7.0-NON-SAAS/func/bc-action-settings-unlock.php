@@ -101,5 +101,7 @@ function bc_action_settings_banner($scope,$actor) {
         $factor='';
         $desc='PIN-only mode selected; this is less secure.';
     }
-    return '<div class="alert alert-warning rounded-4 mb-4"><h5>Unlock settings using your action verification policy</h5><p>'.$desc.'</p><form method="post" data-channel-policy data-bc-nolock="1" data-bc-settings-unlock="1">'.$csrf.'<label class="d-block">Security PIN<input type="password" name="pin" class="form-control" required autocomplete="off"></label>'.$factor.'<p data-wallet-status role="status" aria-live="polite"></p><button type="submit" name="gauth-unlock" value="1" class="btn btn-primary">Unlock settings</button></form></div><script src="../asset/bc-admin-wallet.js?v=2" defer></script>';
+    $wallet_js_file=__DIR__.'/../asset/bc-admin-wallet.js';
+    $wallet_js_ver=is_file($wallet_js_file)?substr(hash_file('sha256',$wallet_js_file),0,12):'3';
+    return '<div class="alert alert-warning rounded-4 mb-4"><h5>Unlock settings using your action verification policy</h5><p>'.$desc.'</p><form method="post" data-channel-policy data-bc-nolock="1" data-bc-settings-unlock="1">'.$csrf.'<label class="d-block">Security PIN<input type="password" name="pin" class="form-control" required autocomplete="off"></label>'.$factor.'<p data-wallet-status role="status" aria-live="polite"></p><button type="submit" name="gauth-unlock" value="1" class="btn btn-primary">Unlock settings</button></form></div><script src="../asset/bc-admin-wallet.js?v='.$wallet_js_ver.'" defer></script>';
 }

@@ -110,6 +110,19 @@ require_once __DIR__.'/../func/bc-vendor-registration-commerce.php';
                 header('Location: VendorRegistrations.php');exit;
             }
             if($action == 'approve') {
+                if (function_exists('bc_mod_is_domain_blocked')) {
+                    if (bc_mod_is_domain_blocked($connection_server, (string)($pending_vendor['email'] ?? ''), 0, 'vendor')
+                        || bc_mod_is_domain_blocked($connection_server, (string)($pending_vendor['website_url'] ?? ''), 0, 'vendor')
+                        || (!empty($pending_vendor['app_base_url']) && bc_mod_is_domain_blocked($connection_server, (string)$pending_vendor['app_base_url'], 0, 'vendor'))) {
+                        $_SESSION['page_alert'] = 'Approval refused: applicant email or website domain is on the platform blocklist.';
+                        header('Location: VendorRegistrations.php'); exit;
+                    }
+                }
+                if (!empty($pending_vendor['reg_ip']) && function_exists('bc_mod_is_ip_pool_blocked')
+                    && bc_mod_is_ip_pool_blocked($connection_server, (string)$pending_vendor['reg_ip'], 0, 'vendor')) {
+                    $_SESSION['page_alert'] = 'Approval refused: applicant registration IP pool is on the platform blocklist.';
+                    header('Location: VendorRegistrations.php'); exit;
+                }
                 try{$approval_error=bc_vreg_approval_error($pending_vendor,bc_vreg_policy());}
                 catch(Throwable $e){$approval_error='Registration compliance policy unavailable. Approval refused.';}
                 if($approval_error!==''){$_SESSION['page_alert']=$approval_error;header('Location: VendorRegistrations.php');exit;}
@@ -167,6 +180,9 @@ require_once __DIR__.'/../func/bc-vendor-registration-commerce.php';
                         if(mysqli_stmt_execute($insert_stmt)) {
                         mysqli_stmt_close($insert_stmt);
                         $new_vendor_id = mysqli_insert_id($connection_server);
+                        if (!empty($pending_vendor['reg_ip']) && function_exists('bc_mod_record_account_ip')) {
+                            bc_mod_record_account_ip($connection_server, 'sas_vendors', (int)$new_vendor_id, (string)$pending_vendor['reg_ip'], true);
+                        }
                         $domain_registration_warning = '';
                         $addon_domain_warning = '';
 

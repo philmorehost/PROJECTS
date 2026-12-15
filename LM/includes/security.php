@@ -986,5 +986,105 @@ if (!function_exists('lm_ui_boot')) {
     }
 }
 
+if (!function_exists('lm_csrf_field')) {
+    /**
+     * Hidden form field carrying the session CSRF token.
+     *
+     * @return string
+     */
+    function lm_csrf_field()
+    {
+        return '<input type="hidden" name="csrf_token" value="'
+            . htmlspecialchars(lm_csrf_token(), ENT_QUOTES, 'UTF-8') . '">';
+    }
+}
+
+if (!function_exists('lm_csrf_token')) {
+    /**
+     * Session-bound CSRF token.
+     *
+     * @return string
+     */
+    function lm_csrf_token()
+    {
+        if (session_status() === PHP_SESSION_NONE) {
+            if (function_exists('lm_session_start')) {
+                lm_session_start();
+            } else {
+                @session_start();
+            }
+        }
+        if (empty($_SESSION['lm_csrf'])) {
+            try {
+                $_SESSION['lm_csrf'] = bin2hex(random_bytes(24));
+            } catch (Exception $e) {
+                $_SESSION['lm_csrf'] = hash('sha256', uniqid('csrf', true));
+            }
+        }
+        return $_SESSION['lm_csrf'];
+    }
+}
+
+if (!function_exists('lm_verify_csrf')) {
+    /**
+     * Validate a CSRF token supplied in POST or the X-CSRF-Token header.
+     *
+     * @param bool $required
+     * @return bool
+     */
+    function lm_verify_csrf($required = true)
+    {
+        if (session_status() === PHP_SESSION_NONE) {
+            if (function_exists('lm_session_start')) {
+                lm_session_start();
+            } else {
+                @session_start();
+            }
+        }
+        $sent = $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+        $stored = $_SESSION['lm_csrf'] ?? '';
+
+        if ($stored !== '' && is_string($sent) && $sent !== '' && hash_equals($stored, $sent)) {
+            return true;
+        }
+
+        return !$required;
+    }
+}
+
+if (!function_exists('lm_csrf_failure')) {
+    /**
+     * Why a CSRF check failed, as a sentence an admin can act on.
+     *
+     * @return string Empty when the token simply expired.
+     */
+    function lm_csrf_failure()
+    {
+        if (function_exists('lm_session_failure')) {
+            $problem = lm_session_failure();
+            if ($problem !== '') {
+                return $problem;
+            }
+        }
+
+        $sent = $_POST['csrf_token'] ?? $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+        $stored = $_SESSION['lm_csrf'] ?? '';
+
+        if (is_string($sent) && $sent !== '' && is_string($stored) && $stored !== '') {
+            return '';
+        }
+
+        if (!is_string($sent) || $sent === '') {
+            $cookie = isset($_COOKIE[function_exists('lm_session_name') ? lm_session_name() : session_name()]);
+            if (!$cookie) {
+                return 'This browser did not send the session cookie back, so the form could not be verified.';
+            }
+            return 'The form arrived without its security token. Reload the page and try again.';
+        }
+
+        return 'The session held no security token. Please reload and try again.';
+    }
+}
+
 // Registered on every request: a fatal must never be a blank page again.
 lm_fatal_boot();

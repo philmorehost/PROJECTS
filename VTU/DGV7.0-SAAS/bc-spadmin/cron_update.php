@@ -15,7 +15,7 @@ while (ob_get_level()) {
 
 // Load configurations and connections
 require_once __DIR__ . '/../func/bc-connect.php';
-require_once __DIR__ . '/../func/bc-integrity.php';
+require_once __DIR__ . '/../func/bc-levelup.php';
 
 define('ROOT_DIR', dirname(__DIR__));
 define('BACKUP_DIR', ROOT_DIR . '/backups');
@@ -81,15 +81,39 @@ function remove_directory($dir) {
     @rmdir($dir);
 }
 
+function bc_is_protected_runtime_path($rel) {
+    $norm = strtolower(ltrim(str_replace('\\', '/', (string)$rel), '/'));
+    if ($norm === '') return false;
+    $exact = [
+        'func/db-json.php',
+        'func/bc-activation.php',
+        'func/levelup.php',
+        'func/.license.lock',
+        'installed.lock',
+    ];
+    if (in_array($norm, $exact, true)) return true;
+    $prefixes = ['func/cache/', 'backups/', 'tmp_update/'];
+    foreach ($prefixes as $prefix) {
+        if ($norm === rtrim($prefix, '/') || strpos($norm, $prefix) === 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Helper for directory copying
-function recursive_copy($src, $dst) {
+function recursive_copy($src, $dst, $rel_prefix = '') {
     if (!is_dir($src)) return;
     @mkdir($dst, 0755, true);
     $dir = opendir($src);
     while (false !== ($file = readdir($dir))) {
         if (($file !== '.') && ($file !== '..')) {
+            $rel = ltrim($rel_prefix . '/' . $file, '/');
+            if (bc_is_protected_runtime_path($rel)) {
+                continue;
+            }
             if (is_dir($src . '/' . $file)) {
-                recursive_copy($src . '/' . $file, $dst . '/' . $file);
+                recursive_copy($src . '/' . $file, $dst . '/' . $file, $rel);
             } else {
                 copy($src . '/' . $file, $dst . '/' . $file);
             }
@@ -155,15 +179,16 @@ write_log("Starting SAAS OTA auto-updater CLI job.");
 // 1. Fetch activation and check update
 $current_version = getSuperAdminOption('system_version', '7.00');
 $license_key = bc_read_activation();
-$license_domain = 'localhost'; // fallback or domain resolved by vendor
-
-// Get vendor primary domain if available (Vendor ID 1 is usually first vendor in SAAS)
-$q_domain = mysqli_query($connection_server, "SELECT domain_name FROM sas_vendors WHERE id=1 LIMIT 1");
-if ($q_domain && $r_domain = mysqli_fetch_assoc($q_domain)) {
-    if (!empty($r_domain['domain_name'])) {
-        $license_domain = $r_domain['domain_name'];
+$license_domain = getSuperAdminOption('license_domain', '');
+if (empty($license_domain)) {
+    $q_domain = mysqli_query($connection_server, "SELECT domain_name FROM sas_vendors WHERE id=1 LIMIT 1");
+    if ($q_domain && $r_domain = mysqli_fetch_assoc($q_domain)) {
+        if (!empty($r_domain['domain_name'])) {
+            $license_domain = $r_domain['domain_name'];
+        }
     }
 }
+$license_domain = preg_replace('/^www\./i', '', strtolower(trim((string)($license_domain ?: 'localhost'))));
 
 write_log("Checking for updates. Current version: v{$current_version}. Domain: {$license_domain}");
 
@@ -376,6 +401,9 @@ try {
     if (!empty($manifest['files_to_delete'])) {
         foreach ($manifest['files_to_delete'] as $file_to_del) {
             $clean_path = str_replace(['../', '..\\'], '', $file_to_del);
+            if (bc_is_protected_runtime_path($clean_path)) {
+                continue;
+            }
             $target_file = ROOT_DIR . '/' . ltrim($clean_path, '/\\');
             if (file_exists($target_file) && is_file($target_file)) {
                 @unlink($target_file);
@@ -387,6 +415,14 @@ try {
     $source_files = $staging_dir_actual . '/files';
     if (is_dir($source_files)) {
         recursive_copy($source_files, ROOT_DIR);
+    }
+
+    // Ensure the live activation file stays synced with the authoritative DB license_key
+    if ($connection_server && function_exists('bc_write_activation')) {
+        $q_lic = @mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='license_key' LIMIT 1");
+        if ($q_lic && ($r_lic = mysqli_fetch_assoc($q_lic)) && !empty($r_lic['option_value'])) {
+            @bc_write_activation(trim((string)$r_lic['option_value']));
+        }
     }
 
     // D. DATABASE MIGRATIONS

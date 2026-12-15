@@ -14,7 +14,7 @@ try {
     $db->query('SELECT 1')->fetchColumn();
 
     $stalePending = (int)$db->query("SELECT COUNT(*) FROM transactions
-        WHERE status = 'pending' AND created_at < DATE_SUB(NOW(), INTERVAL 24 HOUR)")->fetchColumn();
+        WHERE status = 'pending' AND created_at < DATE_SUB(NOW(), INTERVAL 6 HOUR)")->fetchColumn();
     $pendingPayouts = (int)$db->query("SELECT COUNT(*) FROM payouts WHERE status = 'pending'")->fetchColumn();
     $uncertainPayouts = (int)$db->query("SELECT COUNT(*) FROM payouts WHERE status = 'pending'
         AND (status_details LIKE '%transfer outcome uncertain%' OR status_details LIKE '%transfer submission started%')")->fetchColumn();

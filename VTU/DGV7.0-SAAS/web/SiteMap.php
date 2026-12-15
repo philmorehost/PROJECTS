@@ -81,6 +81,18 @@ function sm_card($icon, $icon_bg, $title, $desc, $url, $service_key = null, $tag
   <div class="row g-0">
     <div class="col-md-6 pe-md-2">
       <?php sm_card('phone','#0d6efd','Buy Airtime','Instantly recharge any Nigerian network (MTN, Airtel, Glo, 9mobile).','/web/Airtime.php','airtime'); ?>
+      <?php
+        if (!function_exists('bc_intl_airtime_service_branding') && is_file(__DIR__ . '/../func/bc-intl-airtime.php')) {
+            include_once __DIR__ . '/../func/bc-intl-airtime.php';
+        }
+        $sm_ga_brand = function_exists('bc_intl_airtime_service_branding')
+            ? bc_intl_airtime_service_branding($connection_server, (int)($get_logged_user_details['vendor_id'] ?? 0))
+            : array('title' => 'Global Airtime', 'has_giftcards' => false);
+        $sm_ga_desc = !empty($sm_ga_brand['has_giftcards'])
+            ? 'Top up mobile phones &amp; buy digital gift cards across 170+ countries in Naira.'
+            : 'Top up mobile phones across 170+ countries in Naira.';
+        sm_card('globe2','#0dcaf0',$sm_ga_brand['title'],$sm_ga_desc,'/web/GlobalAirtime.php','intl_airtime');
+      ?>
       <?php sm_card('wifi','#198754','Buy Data Bundle','Purchase data plans: SME, CG, Direct Data and Shared Data.','/web/Data.php','data'); ?>
       <?php sm_card('tv','#dc3545','Cable TV Subscription','Pay DStv, GOtv or Startimes subscription easily.','/web/Cable.php','cable'); ?>
     </div>
@@ -187,7 +199,11 @@ function sm_card($icon, $icon_bg, $title, $desc, $url, $service_key = null, $tag
 </div>
 
 <!-- ── Developer API ─────────────────────────────────────────────── -->
-<?php if (($get_logged_user_details['account_level'] ?? 1) >= 2): ?>
+<?php
+$sm_is_business = ((int)($get_logged_user_details['account_level'] ?? 1) === 3)
+    && (!function_exists('bc_fintech_account_type') || bc_fintech_account_type($get_logged_user_details) === 'business');
+?>
+<?php if ($sm_is_business): ?>
 <div class="sm-section">
   <h4><i class="bi bi-code-slash me-2"></i>Developer &amp; API</h4>
   <div class="row g-0">
@@ -196,6 +212,18 @@ function sm_card($icon, $icon_bg, $title, $desc, $url, $service_key = null, $tag
     </div>
     <div class="col-md-6 ps-md-2">
       <?php sm_card('key','#198754','API Keys & Settings','Manage your API key and enable/disable API access.','/web/AccountSettings.php'); ?>
+    </div>
+  </div>
+</div>
+<?php else: ?>
+<div class="sm-section">
+  <h4><i class="bi bi-building me-2"></i>Business &amp; Developer API</h4>
+  <div class="row g-0">
+    <div class="col-md-6 pe-md-2">
+      <?php sm_card('arrow-up-circle','#0d6efd','Upgrade to Business','Apply for a Business account to unlock Developer API documentation and merchant pricing.','/web/BusinessUpgrade.php'); ?>
+    </div>
+    <div class="col-md-6 ps-md-2">
+      <?php sm_card('person-gear','#198754','Account Settings','Manage your profile, security PIN, and preferences.','/web/AccountSettings.php'); ?>
     </div>
   </div>
 </div>

@@ -1,6 +1,6 @@
 <?php
 function bc_kyb_review_fingerprint($row){
-    $state=[];foreach(['id','vendor_id','username','email','account_type','kyb_status','kyb_reference','kyb_document','kyb_business_name','kyb_registration_no','kyb_category','kyb_submitted_at','kyc_status','kyc_refresh_required','kyc_id_expiry','status','is_blocked'] as $field)$state[$field]=$row[$field]??null;
+    $state=[];foreach(['id','vendor_id','username','email','account_type','kyb_status','kyb_reference','kyb_document','kyb_business_name','kyb_registration_no','kyb_category','kyb_submitted_at','kyc_status','kyc_refresh_required','kyc_id_expiry','status','is_blocked'] as $field){$v=$row[$field]??null;$state[$field]=$v===null?null:(string)$v;}
     return hash('sha256',serialize($state));
 }
 function bc_kyb_reviewer_binding($actor){

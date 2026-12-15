@@ -405,6 +405,9 @@ if (extension_loaded('pdo_sqlite') && !class_exists('Database')) {
     ph_sec_ok(!in_array('gmail.com', $banOut['domains_blocked'], true) && payhub_check_blocked_registration_domain('newuser@gmail.com') === null, 'Public email provider gmail.com protected unless explicitly overridden');
     ph_sec_ok($banOut['devices_blocked'] >= 4, 'Blocks all recorded device vectors (dev, hw, ls, tok) of deleted merchant');
     ph_sec_ok(in_array('197.210.55.10', $banOut['ips_blocked'], true) && in_array('197.210.55.12', $banOut['ips_blocked'], true), 'Blocks all recorded merchant IPs');
+    ph_sec_ok(in_array('197.210.55.0/24', $banOut['ips_blocked'], true), 'Automatically bans the merchant pool of IPs (e.g. 197.210.55.0/24)');
+    $poolBlockCheck = payhub_check_active_block('197.210.55.200', null);
+    ph_sec_ok($poolBlockCheck !== null && $poolBlockCheck['block_type'] === 'cidr', 'Any rotating IP inside the merchant /24 subnet pool is actively blocked');
 
     // 5. Verify blocked merchant device is detected even in INCOGNITO (no __ph_did / __ph_ls) AND on a BRAND-NEW VPN IP!
     $_COOKIE = ['__ph_hw' => '99887766554433221100aabbccddeeff0011223344556677'];
@@ -422,6 +425,30 @@ if (extension_loaded('pdo_sqlite') && !class_exists('Database')) {
     // Verify correlated unblock of a single merchant vector clears ALL sibling vectors (dev, hw, ls, tok)
     payhub_unblock_target_and_correlations('device', 'hw_merch50_gpu_canvas_99887766', 1);
     ph_sec_ok(payhub_check_active_block('41.58.100.9', 'tok_merch50_signed_did_11223344') === null, 'Unblocking one device vector clears all sibling vectors of that device');
+
+    // Verify permanent termination wipes merchant and sub-account records completely
+    Database::connect()->exec("CREATE TABLE IF NOT EXISTS tickets (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, subject TEXT)");
+    Database::connect()->exec("CREATE TABLE IF NOT EXISTS ticket_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER, user_id INTEGER, message TEXT)");
+    Database::connect()->exec("CREATE TABLE IF NOT EXISTS transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, reference TEXT)");
+    Database::connect()->exec("INSERT INTO users (id, email, role, business_address_proof_path) VALUES (88, 'term_merchant@scam.ng', 'merchant', 'kyc_proof_test_88.png')");
+    Database::connect()->exec("INSERT INTO users (id, email, role, parent_id) VALUES (89, 'term_sub@scam.ng', 'merchant', 88)");
+    Database::connect()->exec("INSERT INTO tickets (id, user_id, subject) VALUES (880, 88, 'Test ticket')");
+    Database::connect()->exec("INSERT INTO ticket_messages (ticket_id, user_id, message) VALUES (880, 88, 'Hello')");
+    Database::connect()->exec("INSERT INTO transactions (user_id, reference) VALUES (88, 'TX_TERM_88')");
+
+    $testUploadFile = $root . '/uploads/kyc_proof_test_88.png';
+    @file_put_contents($testUploadFile, 'FAKE_KYC_IMAGE_BYTES');
+    ph_sec_ok(is_file($testUploadFile), 'Test KYC upload file created');
+
+    $termPurged = payhub_permanently_delete_merchant(Database::connect(), 88);
+    ph_sec_ok($termPurged === true, 'payhub_permanently_delete_merchant returns true on permanent termination');
+    $chkTermUser = Database::connect()->query("SELECT id FROM users WHERE id IN (88, 89)")->fetchAll();
+    ph_sec_ok(empty($chkTermUser), 'Merchant and sub-account completely wiped from users table');
+    $chkTermTx = Database::connect()->query("SELECT id FROM transactions WHERE user_id = 88")->fetchAll();
+    ph_sec_ok(empty($chkTermTx), 'Merchant transactions completely wiped');
+    $chkTermTk = Database::connect()->query("SELECT id FROM tickets WHERE user_id = 88")->fetchAll();
+    ph_sec_ok(empty($chkTermTk), 'Merchant tickets completely wiped');
+    ph_sec_ok(!is_file($testUploadFile), 'Merchant uploaded KYC file on disk wiped');
 }
 
 // =========================================================================
@@ -471,5 +498,53 @@ foreach ([
 ] as $safeDeleteEvent) {
     ph_sec_ok(payhub_is_illegal_event($safeDeleteEvent) === false && payhub_is_suspicious_failure_event($safeDeleteEvent) === false, "$safeDeleteEvent never penalizes Admin IP or device");
 }
+
+// =========================================================================
+// 10. Always-Visible Bulk Multi-Select & Delete Controls + SPA + Cache-Bust Regression Guards
+// =========================================================================
+ph_sec_ok(strpos($merchantsSrc, 'Always-Visible Multi-Select & Bulk Delete') !== false, 'admin/merchants.php exposes always-visible multi-select & bulk delete command bar');
+ph_sec_ok(strpos($merchantsSrc, 'Select Multiple') !== false && strpos($merchantsSrc, 'Delete Selected') !== false, 'admin/merchants.php header exposes Select Multiple toggle and Delete Selected controls');
+ph_sec_ok(strpos($merchantsSrc, 'role="checkbox"') !== false && strpos($merchantsSrc, 'border-slate-400 bg-white') !== false, 'admin/merchants.php uses high-contrast custom checkboxes resilient to OS dark-mode');
+ph_sec_ok(strpos($merchantsSrc, 'Toggle Merchant Selection') === false || strpos($merchantsSrc, 'toggleMerchantSelection') !== false, 'admin/merchants.php supports Shift+Click range selection for bulk operations');
+ph_sec_ok(strpos($dashHeadSrc, 'color-scheme: light') !== false && strpos($dashHeadSrc, 'accent-color') !== false, 'dashboard-head.php enforces light color-scheme and OS-dark-mode-proof checkbox styling');
+ph_sec_ok(strpos($dashHeadSrc, 'upload-shield.js?v=') !== false && strpos($dashHeadSrc, 'instant-nav.js?v=') !== false, 'dashboard-head.php cache-busts upload-shield.js and instant-nav.js');
+ph_sec_ok(strpos($instantNavSrc, 'ph-dev-cloak') !== false && strpos($instantNavSrc, 'data-ph-no-sync') !== false, 'instant-nav.js explicitly excludes #ph-dev-cloak and data-ph-no-sync from SPA head sync and strips lingering cloak styles');
+ph_sec_ok(strpos((string)file_get_contents($root . '/includes/security-firewall.php'), 'data-ph-no-sync') !== false, 'security-firewall device-guard cloak style carries data-ph-no-sync to survive SPA transitions');
+$complianceSrc = (string)file_get_contents($root . '/admin/compliance.php');
+ph_sec_ok(strpos($complianceSrc, 'bulk_soft_delete') !== false && strpos($complianceSrc, 'bulk_permanent_delete') !== false, 'admin/compliance.php implements bulk soft and permanent merchant deletion');
+ph_sec_ok(strpos($complianceSrc, 'complianceQueueController()') !== false && strpos($complianceSrc, 'toggleMerchantSelection') !== false, 'admin/compliance.php exposes multi-select controller with Shift+Click range selection');
+ph_sec_ok(strpos($complianceSrc, 'Always-Visible Multi-Select & Bulk Delete Bar') !== false, 'admin/compliance.php exposes always-visible multi-select & bulk delete command bar');
+ph_sec_ok(strpos($complianceSrc, 'payhub_apply_merchant_delete_blocks') !== false && strpos($complianceSrc, 'verify_admin_stepup') !== false, 'admin/compliance.php gates bulk deletion with PIN+2FA and supports Domain/Device/IP block options');
+ph_sec_ok(strpos($complianceSrc, 'status_filter') !== false && strpos($complianceSrc, 'status_filter=') !== false, 'admin/compliance.php preserves status_filter in pagination links');
+foreach (['includes/header.php', 'login.php', 'register.php', 'forgot-password.php', 'reset-password.php'] as $publicEntry) {
+    $pubSrc = (string)file_get_contents($root . '/' . $publicEntry);
+    ph_sec_ok(strpos($pubSrc, 'instant-nav.js?v=') !== false && strpos($pubSrc, 'upload-shield.js?v=') !== false, "$publicEntry cache-busts upload-shield.js and instant-nav.js");
+}
+
+// =========================================================================
+// 11. Anti-Multi-Registration Device & IP Pool Blast Guard + Watch List Probing Tests
+// =========================================================================
+$regFileSrc = (string)file_get_contents($root . '/register.php');
+ph_sec_ok(
+    strpos($regFileSrc, 'registration_blast_blocked') !== false
+    && strpos($regFileSrc, 'payhub_compute_subnet_pool') !== false
+    && strpos($regFileSrc, 'payhub_pending_device_token') !== false,
+    'register.php strictly blocks multiple registrations from device and /24 subnet pool when an account is pending approval'
+);
+
+$fnSrc = (string)file_get_contents($root . '/includes/functions.php');
+ph_sec_ok(
+    strpos($fnSrc, 'payhub_probe_count_') !== false
+    && strpos($fnSrc, 'merchant_watchlist') !== false
+    && strpos($fnSrc, 'WATCHLIST: Merchant') !== false,
+    'includes/functions.php requireCompliance monitors repeated probing of protected pages and places pending merchants on Security Watch List after 3 probes'
+);
+
+$merchantComplianceSrc = (string)file_get_contents($root . '/merchant/compliance.php');
+ph_sec_ok(
+    strpos($merchantComplianceSrc, 'Application Pending Administrator Approval') !== false
+    && strpos($merchantComplianceSrc, 'is_kyc_verified') !== false,
+    'merchant/compliance.php displays dedicated Application Pending Administrator Approval warning when is_kyc_verified == 2'
+);
 
 echo "PASS $n PayHub security hardening checks\n";

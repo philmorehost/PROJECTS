@@ -4029,6 +4029,31 @@ if (!function_exists('lm_github_pull')) {
             $filesToPackage = $selection['files'];
             $packageRoot = $selection['root'];
 
+            // Never include per-installation runtime/license/cache/config files in an update zip.
+            $filesToPackage = array_values(array_filter($filesToPackage, function ($pkgFile) use ($packageRoot) {
+                $rel = ltrim(str_replace('\\', '/', (string) $pkgFile), '/');
+                if ($packageRoot !== '' && strpos($rel, $packageRoot . '/') === 0) {
+                    $rel = substr($rel, strlen($packageRoot) + 1);
+                }
+                $relLower = strtolower($rel);
+                $exact = array(
+                    'func/db-json.php',
+                    'func/bc-activation.php',
+                    'func/levelup.php',
+                    'func/.license.lock',
+                    'installed.lock',
+                );
+                if (in_array($relLower, $exact, true)) {
+                    return false;
+                }
+                foreach (array('func/cache/', 'backups/', 'tmp_update/') as $prefix) {
+                    if ($relLower === rtrim($prefix, '/') || strpos($relLower, $prefix) === 0) {
+                        return false;
+                    }
+                }
+                return true;
+            }));
+
             if (empty($filesToPackage)) {
                 $result['message'] = 'The selected folders contain no files.';
                 return $result;

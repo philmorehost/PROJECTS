@@ -59,7 +59,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                 header("Location: DataBundleCard.php?type=$service_type");
                 exit();
             }
-            $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values");
+            $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values");
             $acc_level_table_name = $account_level_table_name_arrays[$get_logged_user_details["account_level"]];
 
             // Map data_type to status table based on service_type
@@ -81,7 +81,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 
             $acc_level = $get_logged_user_details["account_level"];
             if ($acc_level == 3) $unit_price = $get_plan['price_api'];
-            elseif ($acc_level == 2) $unit_price = $get_plan['price_agent'];
+            elseif ($acc_level == 2) $unit_price = $get_plan['price'];
             else $unit_price = $get_plan['price'];
 
             $total_price = $unit_price * $quantity;
@@ -238,7 +238,7 @@ bc_app_head("Buy " . ($current_title) . " | " . ($get_all_site_details["site_tit
                         <option value="">Select Option</option>
                         <?php
                             $vid = $get_logged_user_details["vendor_id"];
-                            $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_agent_parameter_values", 3 => "sas_api_parameter_values");
+                            $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values");
                             $acc_level_table_name = $account_level_table_name_arrays[$get_logged_user_details["account_level"]] ?? "sas_smart_parameter_values";
 
                             $bundle_plans_sql = "SELECT p.*, prod.product_name FROM sas_databundle_plans p JOIN sas_products prod ON p.product_id = prod.id WHERE p.vendor_id='$vid' && p.service_type='$service_type' && p.status=1";
@@ -286,7 +286,7 @@ bc_app_head("Buy " . ($current_title) . " | " . ($get_all_site_details["site_tit
 
                                     $acc_level = $get_logged_user_details["account_level"];
                                     if ($acc_level == 3) $price = $plan['price_api'];
-                                    elseif ($acc_level == 2) $price = $plan['price_agent'];
+                                    elseif ($acc_level == 2) $price = $plan['price'];
                                     else $price = $plan['price'];
 
                                     if($price > 0){

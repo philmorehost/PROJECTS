@@ -6,7 +6,7 @@ include("../func/bc-admin-config.php");
 $crypto_array = array("ngn", "usd", "gbp", "cad", "eur", "btc", "eth", "doge", "usdt", "usdc", "sol", "ada", "trx");
 $telecoms_array = array("mtn", "airtel", "glo", "9mobile");
 $cable_array = array("startimes", "dstv", "gotv", "showmax");
-$exam_array = array("waec", "neco", "nabteb", "jamb");
+$exam_array = array("waec", "neco", "nabteb", "jamb", "nbais", "examinify");
 $electric_array = array("ekedc", "eedc", "ikedc", "jedc", "kedco", "ibedc", "phed", "aedc", "yedc", "bedc", "kaedco", "aba");
 $betting_array = array("msport", "naijabet", "nairabet", "bet9ja-agent", "betland", "betlion", "supabet", "bet9ja", "bangbet", "betking", "1xbet", "betway", "merrybet", "mlotto", "western-lotto", "hallabet", "green-lotto");
 $products_array = array_merge($crypto_array, $telecoms_array, $cable_array, $exam_array, $electric_array, $betting_array);
@@ -83,6 +83,65 @@ if (isset($_POST["update-product"])) {
     header("Location: " . $_SERVER["REQUEST_URI"]);
     exit;
 }
+
+$direct_dgv7_service_types = array(
+    'airtime' => 'Airtime',
+    'shared-data' => 'Shared Data',
+    'sme-data' => 'SME Data',
+    'cg-data' => 'Corporate Data',
+    'dd-data' => 'Direct Data',
+    'cable' => 'Cable TV',
+    'electric' => 'Electricity',
+    'exam' => 'Exam PINs (incl. NBAIS & Examinify)',
+    'betting' => 'Betting',
+    'bulk-sms' => 'Bulk SMS',
+    'identity-verification' => 'Identity Verification (NIN/BVN)',
+);
+
+if (isset($_POST["add-direct-dgv7-vendor"])) {
+    if (function_exists('bc_validate_csrf')) bc_validate_csrf();
+    require_once __DIR__ . '/../func/bc-vtu-runtime.php';
+    $raw_host = trim((string)($_POST["dgv7_vendor_url"] ?? ""));
+    $api_key_val = trim((string)($_POST["dgv7_vendor_api_key"] ?? ""));
+    $selected_services = array_values(array_intersect(
+        array_keys($direct_dgv7_service_types),
+        array_map('strval', (array)($_POST["dgv7_services"] ?? array()))
+    ));
+    $parts = bc_vtu_base_parts($raw_host);
+    $clean_host = $parts ? preg_replace('/^www\./', '', $parts['host']) : '';
+    $self_host = strtolower(preg_replace('/:\d+$/', '', (string)($_SERVER['HTTP_HOST'] ?? '')));
+    $self_host = preg_replace('/^www\./', '', $self_host);
+
+    if ($clean_host === '' || $clean_host === $self_host || (function_exists('bc_retired_vtu_provider') && bc_retired_vtu_provider($clean_host))) {
+        $_SESSION["product_purchase_response"] = "Error: Enter a valid external DGV7 parent vendor domain (not your own domain).";
+    } elseif (empty($selected_services)) {
+        $_SESSION["product_purchase_response"] = "Error: Select at least one service to bind to this DGV7 vendor.";
+    } else {
+        $vid = (int)$get_logged_admin_details["id"];
+        $host_esc = mysqli_real_escape_string($connection_server, $clean_host);
+        $key_esc = mysqli_real_escape_string($connection_server, $api_key_val);
+        $status_val = ($api_key_val !== '') ? '1' : '0';
+        $added = 0;
+        $updated = 0;
+        foreach ($selected_services as $srv) {
+            $srv_esc = mysqli_real_escape_string($connection_server, $srv);
+            $chk = mysqli_query($connection_server, "SELECT id FROM sas_apis WHERE vendor_id='$vid' AND api_type='$srv_esc' AND api_base_url='$host_esc' LIMIT 1");
+            if ($chk && mysqli_num_rows($chk) > 0) {
+                $row = mysqli_fetch_assoc($chk);
+                if ($key_esc !== '') {
+                    mysqli_query($connection_server, "UPDATE sas_apis SET api_key='$key_esc', status='1' WHERE id='" . (int)$row['id'] . "'");
+                }
+                $updated++;
+            } else {
+                mysqli_query($connection_server, "INSERT INTO sas_apis (vendor_id, api_type, api_base_url, api_key, status) VALUES ('$vid', '$srv_esc', '$host_esc', '$key_esc', '$status_val')");
+                $added++;
+            }
+        }
+        $_SESSION["product_purchase_response"] = "DGV7 Parent Vendor ($clean_host) configured: $added added, $updated updated. Note: Global Airtime uses GlobalAirtime.php -> DGV7 Vendor / Reseller API.";
+    }
+    header("Location: " . $_SERVER["REQUEST_URI"]);
+    exit;
+}
 ?>
 <?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
 bc_adm_head("Product Function | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin"));
@@ -123,6 +182,48 @@ bc_adm_head("Product Function | " . ($get_all_super_admin_site_details["site_tit
                                 </div>
                             </div>
                         </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Connect DGV7 Parent Vendor / Same-Script Reseller API (NON-SAAS Direct Listing) -->
+            <div class="col-12">
+                <div class="card shadow-sm border-0 rounded-4 overflow-hidden">
+                    <div class="card-header bg-white py-3 border-0 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <h5 class="fw-bold text-dark mb-0"><i class="bi bi-hdd-network me-2 text-primary"></i>Connect DGV7 Parent Vendor / Same-Script API</h5>
+                            <p class="text-muted small mb-0">All third-party APIs are already listed directly on each service page. Use this to add another DGV7 vendor domain (on SAAS or another server) directly.</p>
+                        </div>
+                        <a href="GlobalAirtime.php" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold">Global Airtime DGV7 Setup</a>
+                    </div>
+                    <div class="card-body p-4 bg-light bg-opacity-50">
+                        <form method="post" action="" class="row g-3">
+                            <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-muted">PARENT VENDOR DOMAIN (DGV7 SAAS OR STANDALONE)</label>
+                                <input type="text" name="dgv7_vendor_url" class="form-control rounded-3" placeholder="e.g. v6.datagifting.com.ng or partner-vtu.com" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold text-muted">PARENT VENDOR API KEY (OPTIONAL NOW)</label>
+                                <input type="text" name="dgv7_vendor_api_key" class="form-control rounded-3" placeholder="Paste reseller API key from parent vendor">
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label small fw-bold text-muted d-block mb-2">SERVICES TO BIND</label>
+                                <div class="d-flex flex-wrap gap-3">
+                                    <?php foreach ($direct_dgv7_service_types as $srv_slug => $srv_label): ?>
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" name="dgv7_services[]" value="<?php echo htmlspecialchars($srv_slug, ENT_QUOTES, 'UTF-8'); ?>" id="dgv7_srv_<?php echo htmlspecialchars($srv_slug, ENT_QUOTES, 'UTF-8'); ?>" checked>
+                                            <label class="form-check-label small fw-semibold" for="dgv7_srv_<?php echo htmlspecialchars($srv_slug, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($srv_label, ENT_QUOTES, 'UTF-8'); ?></label>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+                            <div class="col-12">
+                                <button type="submit" name="add-direct-dgv7-vendor" class="btn btn-primary rounded-pill px-4 fw-bold">
+                                    <i class="bi bi-plug me-1"></i>Add / Update DGV7 Vendor APIs
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             </div>

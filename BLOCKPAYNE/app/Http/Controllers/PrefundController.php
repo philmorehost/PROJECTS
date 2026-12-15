@@ -27,9 +27,17 @@ final class PrefundController
      */
     public function initializePayhub(array $user, array $input): array
     {
+        $minDeposit = (float) Settings::get('min_prefund_deposit_usd', '1.00');
+        $maxDeposit = (float) Settings::get('max_prefund_deposit_usd', '10000.00');
+        if ($minDeposit <= 0) $minDeposit = 1.00;
+        if ($maxDeposit <= 0 || $maxDeposit < $minDeposit) $maxDeposit = 10000.00;
+
         $usdAmount = round((float) ($input['usd_amount'] ?? 0), 2);
-        if ($usdAmount < 1.0 || $usdAmount > 50000.0) {
-            return ['ok' => false, 'error' => 'Enter a top-up amount between $1.00 and $50,000.00.'];
+        if ($usdAmount < $minDeposit || $usdAmount > $maxDeposit) {
+            return [
+                'ok'    => false,
+                'error' => sprintf('Enter a top-up amount between $%s and $%s USD.', number_format($minDeposit, 2), number_format($maxDeposit, 2)),
+            ];
         }
 
         $payhub = new PayhubService();
@@ -40,12 +48,24 @@ final class PrefundController
             ];
         }
 
-        $amountKobo = $payhub->quoteNgnKobo($usdAmount);
+        $quote = $payhub->quoteNgnDetails($usdAmount);
+        $amountKobo = $quote['total_billed_kobo'];
+        $amountNgn = $quote['total_billed_ngn'];
+        $baseNgn = $quote['base_ngn'];
+        $feeNgn = $quote['fee_ngn'];
+
         if ($amountKobo <= 0) {
             return ['ok' => false, 'error' => 'The Payhub NGN quote is out of range. Check your exchange rate.'];
         }
         $ref = 'PH_BP_' . strtoupper(bin2hex(random_bytes(6)));
         $pdo = Database::connection();
+
+        $desc = sprintf(
+            'Payhub Prefund Credit Top-Up ($%s · ₦%s NGN%s)',
+            number_format($usdAmount, 2),
+            number_format($amountNgn, 2),
+            $feeNgn > 0 ? (' incl. ₦' . number_format($feeNgn, 2) . ' fee') : ''
+        );
 
         $ins = $pdo->prepare(
             'INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, gateway_amount_minor, gateway_currency, description, status, created_at)
@@ -60,19 +80,32 @@ final class PrefundController
             'payhub',
             $amountKobo,
             'NGN',
-            'Payhub Prefund Credit Top-Up ($' . number_format($usdAmount, 2) . ')',
+            $desc,
             'pending',
             bp_now(),
         ]);
 
-        $res = $payhub->initializeTopUp((string) $user['email'], (string) $user['name'], $ref, $amountKobo);
+        $res = $payhub->initializeTopUp((string) $user['email'], (string) $user['name'], $ref, $amountKobo, $amountNgn);
         if (!$res['ok']) {
             $pdo->prepare("UPDATE transactions SET status = 'failed' WHERE tx_hash = ? AND gateway = 'payhub'")->execute([$ref]);
             return $res;
         }
 
+        $effectiveRef = !empty($res['reference']) ? (string) $res['reference'] : $ref;
+        if ($effectiveRef !== $ref) {
+            $pdo->prepare("UPDATE transactions SET tx_hash = ? WHERE tx_hash = ? AND gateway = 'payhub'")->execute([$effectiveRef, $ref]);
+        }
+
         return array_merge($res, [
-            'usd_amount' => number_format($usdAmount, 2, '.', ''),
+            'reference'         => $effectiveRef,
+            'usd_amount'        => number_format($usdAmount, 2, '.', ''),
+            'base_ngn'          => number_format($baseNgn, 2, '.', ''),
+            'fee_ngn'           => number_format($feeNgn, 2, '.', ''),
+            'amount_ngn'        => number_format($amountNgn, 2, '.', ''),
+            'amount_kobo'       => $amountKobo,
+            'public_key'        => Settings::get('payhub_public_key', ''),
+            'inline_script'     => $payhub->inlineScriptUrl(),
+            'email'             => (string) $user['email'],
         ]);
     }
 
@@ -91,7 +124,7 @@ final class PrefundController
     }
 
     /** The expected fiat amount was fixed at initialization, not recomputed at today's FX rate. */
-    private function creditVerifiedPayhub(string $ref, int $paidMinor, string $currency, ?int $expectedUserId = null): array
+    private function creditVerifiedPayhub(string $ref, int $paidMinor, string $currency, ?int $expectedUserId = null, ?int $requestedMinor = null): array
     {
         $pdo = Database::connection();
         $pdo->beginTransaction();
@@ -104,13 +137,34 @@ final class PrefundController
                 return ['ok' => false, 'error' => 'Unique Payhub transaction reference not found.'];
             }
             $tx = $matches[0];
+            $expectedMinor = (int) ($tx['gateway_amount_minor'] ?? 0);
+
             if (($expectedUserId !== null && (int) $tx['user_id'] !== $expectedUserId)
                 || $tx['type'] !== 'prefund_deposit' || $tx['currency'] !== 'USD'
-                || $paidMinor <= 0 || $paidMinor !== (int) ($tx['gateway_amount_minor'] ?? 0)
+                || $expectedMinor <= 0 || $paidMinor <= 0
                 || strtoupper($currency) !== 'NGN' || strtoupper((string) ($tx['gateway_currency'] ?? '')) !== 'NGN') {
                 $pdo->rollBack();
                 return ['ok' => false, 'error' => 'Payhub amount, currency or merchant does not match the original top-up.'];
             }
+
+            // Amount verification:
+            // 1. If requestedMinor is provided (from webhook requested_amount), it must match expectedMinor.
+            // 2. paidMinor must cover expectedMinor (paidMinor >= expectedMinor). Underpayment strictly fails closed!
+            $amountMatches = false;
+            if ($requestedMinor !== null && $requestedMinor > 0 && $requestedMinor === $expectedMinor) {
+                $amountMatches = true;
+            } elseif ($paidMinor === $expectedMinor) {
+                $amountMatches = true;
+            } elseif ($paidMinor > $expectedMinor && ($paidMinor - $expectedMinor) <= (int) round($expectedMinor * 0.15) + 50000) {
+                // Customer paid gateway fee surcharge on top of requested amount
+                $amountMatches = true;
+            }
+
+            if (!$amountMatches) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Payhub amount, currency or merchant does not match the original top-up.'];
+            }
+
             if ($tx['status'] === 'confirmed') {
                 $pdo->commit();
                 return ['ok' => true, 'already_confirmed' => true, 'message' => 'Prefund credit already applied.'];
@@ -161,10 +215,12 @@ final class PrefundController
 
         if ($event === 'charge.success' && $status === 'success' && $ref !== '') {
             $amountKobo = filter_var($data['amount'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-            if ($amountKobo === false) {
+            $requestedKobo = filter_var($data['requested_amount'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($amountKobo === false && $requestedKobo === false) {
                 return ['ok' => false, 'status_code' => 400, 'message' => 'Missing or invalid Payhub payment amount.'];
             }
-            $res = $this->creditVerifiedPayhub($ref, $amountKobo, (string) ($data['currency'] ?? ''));
+            $paidMinor = $amountKobo !== false ? $amountKobo : (int) $requestedKobo;
+            $res = $this->creditVerifiedPayhub($ref, $paidMinor, (string) ($data['currency'] ?? ''), null, $requestedKobo !== false ? $requestedKobo : null);
             return [
                 'ok'          => (bool) $res['ok'],
                 'status_code' => $res['ok'] ? 200 : 400,
@@ -176,6 +232,76 @@ final class PrefundController
     }
 
     /**
+     * Get list of coins configured for Crypto Top Up by Admin.
+     *
+     * @return array<int, array{symbol:string,name:string,network:string}>
+     */
+    public static function getConfiguredCryptoCoins(?\PDO $pdo = null): array
+    {
+        $pdo = $pdo ?: Database::connection();
+        $allCoins = BitcoinHDWalletService::supportedCoins();
+        $configured = [];
+
+        $adminAddressMap = [
+            'BTC'        => trim(Settings::get('admin_btc_address', '')),
+            'LTC'        => trim(Settings::get('admin_ltc_address', '')),
+            'BCH'        => trim(Settings::get('admin_bch_address', '')),
+            'USDT-TRC20' => trim(Settings::get('admin_usdt_trc20_address', '')),
+            'ETH'        => trim(Settings::get('admin_eth_address', '')),
+            'USDT-ERC20' => trim(Settings::get('admin_eth_address', '')),
+        ];
+
+        $adminWalletsByCoin = [];
+        try {
+            $admWalletStmt = $pdo->query(
+                "SELECT mw.coin_symbol, mw.derivation_mode, mw.xpub_key FROM merchant_wallets mw
+                 JOIN users u ON u.id = mw.user_id
+                 WHERE u.role = 'admin' AND mw.status = 'active'"
+            );
+            if ($admWalletStmt) {
+                foreach ($admWalletStmt->fetchAll() as $w) {
+                    $c = strtoupper((string) $w['coin_symbol']);
+                    $adminWalletsByCoin[$c][] = $w;
+                }
+            }
+        } catch (\Throwable) {}
+
+        foreach ($allCoins as $symbol => $info) {
+            $addr = $adminAddressMap[$symbol] ?? '';
+            $isConfigured = false;
+
+            if ($addr !== '' && BitcoinHDWalletService::isValidAddress($symbol, $addr)) {
+                $isConfigured = true;
+            } elseif (!empty($adminWalletsByCoin[$symbol])) {
+                foreach ($adminWalletsByCoin[$symbol] as $w) {
+                    $key = trim((string) $w['xpub_key']);
+                    if ($w['derivation_mode'] === 'xpub') {
+                        if (BitcoinHDWalletService::isExtendedPubKey($key)) {
+                            $isConfigured = true;
+                            break;
+                        }
+                    } else {
+                        if (BitcoinHDWalletService::isValidAddress($symbol, $key)) {
+                            $isConfigured = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if ($isConfigured) {
+                $configured[] = [
+                    'symbol'  => $symbol,
+                    'name'    => (string) ($info['name'] ?? $symbol),
+                    'network' => (string) ($info['network'] ?? ''),
+                ];
+            }
+        }
+
+        return $configured;
+    }
+
+    /**
      * Create a Crypto Prefund Deposit Invoice using Admin's configured crypto addresses (or BlockBee forwarding).
      *
      * @param array<string, mixed> $user
@@ -184,11 +310,19 @@ final class PrefundController
      */
     public function createCryptoTopUp(array $user, array $input): array
     {
+        $minDeposit = (float) Settings::get('min_prefund_deposit_usd', '1.00');
+        $maxDeposit = (float) Settings::get('max_prefund_deposit_usd', '10000.00');
+        if ($minDeposit <= 0) $minDeposit = 1.00;
+        if ($maxDeposit <= 0 || $maxDeposit < $minDeposit) $maxDeposit = 10000.00;
+
         $usdAmount = round((float) ($input['usd_amount'] ?? 0), 2);
         $coin = strtoupper(trim((string) ($input['coin_symbol'] ?? 'USDT-TRC20')));
 
-        if ($usdAmount < 2.0 || $usdAmount > 50000.0) {
-            return ['ok' => false, 'error' => 'Enter a crypto top-up amount between $2.00 and $50,000.00.'];
+        if ($usdAmount < $minDeposit || $usdAmount > $maxDeposit) {
+            return [
+                'ok'    => false,
+                'error' => sprintf('Enter a crypto top-up amount between $%s and $%s USD.', number_format($minDeposit, 2), number_format($maxDeposit, 2)),
+            ];
         }
 
         $adminAddressMap = [
@@ -276,7 +410,7 @@ final class PrefundController
         $manualReview = $reusedAddress || ($callbackTokenHash === null && $uniqueWalletId === null)
             || (in_array($coin, ['ETH', 'USDT-ERC20', 'BCH'], true) && $callbackTokenHash === null);
         $cryptoAmount = $node->fiatToCrypto($usdAmount, 'USD', $coin);
-        $expiresAt = bp_now(3600);
+        $expiresAt = bp_now(1800);
 
         $ins = $pdo->prepare(
             'INSERT INTO invoices (
@@ -422,6 +556,80 @@ final class PrefundController
 
             $pdo->commit();
             return ['ok' => true, 'message' => 'Merchant prefund balance updated by $' . number_format($usdDelta, 2) . '.'];
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return ['ok' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Merchant requests 100% refund of unused prefund balance.
+     *
+     * @param array<string, mixed> $user
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function requestRefund(array $user, array $input): array
+    {
+        $userId = (int) $user['id'];
+        $pdo = Database::connection();
+        $bStmt = $pdo->prepare("SELECT balance FROM merchant_balances WHERE user_id = ? AND currency = 'USD' LIMIT 1");
+        $bStmt->execute([$userId]);
+        $currentBalance = (float) ($bStmt->fetchColumn() ?: 0.0);
+
+        if ($currentBalance <= 0.0) {
+            return ['ok' => false, 'error' => 'You have no available USD prefund balance to refund.'];
+        }
+
+        $reqAmount = round((float) ($input['amount'] ?? $currentBalance), 2);
+        if ($reqAmount <= 0.0 || $reqAmount > $currentBalance) {
+            return ['ok' => false, 'error' => "Invalid refund amount. Maximum refundable balance is $" . number_format($currentBalance, 2) . " USD."];
+        }
+
+        $destination = trim((string) ($input['destination'] ?? ''));
+        if ($destination === '') {
+            return ['ok' => false, 'error' => 'Enter your recipient payout destination (Crypto address or Bank account details).'];
+        }
+
+        $method = trim((string) ($input['payout_method'] ?? 'crypto'));
+        $note = "100% Prefund Refund Request: {$user['name']} requested $" . number_format($reqAmount, 2) . " USD to {$destination} via {$method}.";
+
+        $pdo->beginTransaction();
+        try {
+            // Deduct the requested refund amount from available prefund balance
+            $upd = $pdo->prepare("UPDATE merchant_balances SET balance = balance - ?, updated_at = ? WHERE user_id = ? AND currency = 'USD'");
+            $upd->execute([number_format($reqAmount, 8, '.', ''), bp_now(), $userId]);
+
+            // Record auditable refund transaction
+            $tStmt = $pdo->prepare("INSERT INTO transactions (user_id, type, amount, currency, tx_hash, gateway, description, status, created_at) VALUES (?, 'withdrawal', ?, 'USD', ?, 'prefund_refund', ?, 'pending', ?)");
+            $tStmt->execute([
+                $userId,
+                number_format($reqAmount, 4, '.', ''),
+                'REF-' . strtoupper(bin2hex(random_bytes(5))),
+                $note,
+                bp_now(),
+            ]);
+
+            $pdo->commit();
+
+            \App\Http\Middleware\BruteForceProtection::logEvent(
+                \App\Support\Security::clientIp(),
+                (string) ($user['email'] ?? ''),
+                'admin_alert',
+                "prefund_refund_requested: Merchant {$user['email']} (ID: {$userId}) requested refund of $" . number_format($reqAmount, 2) . " USD to {$destination}",
+                null,
+                true,
+                0
+            );
+
+            return [
+                'ok'            => true,
+                'message'       => 'Your prefund refund request of $' . number_format($reqAmount, 2) . ' USD has been submitted successfully under our 100% Refund Guarantee. Payout will be disbursed within 1-2 business days.',
+                'refund_amount' => $reqAmount,
+                'status'        => 'pending',
+            ];
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();

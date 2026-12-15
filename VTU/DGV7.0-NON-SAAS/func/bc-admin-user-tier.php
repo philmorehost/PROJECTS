@@ -15,7 +15,13 @@ function bc_admin_convert_user_to_personal($vendor_id, $user_id, $reviewer) {
         if (bc_fintech_account_type($row)!=='business') throw new RuntimeException('Only a Business account can be converted with this action.');
         // Pricing level, wallet, account status, KYC and historical KYB documents are untouched.
         // Cancel any pending KYB review so a stale approval cannot re-promote this account.
-        $ok=mysqli_query($connection_server,"UPDATE sas_users SET account_type='personal', account_type_source='admin_personal', account_type_at=NOW(), api_status=2, kyb_status=0 WHERE vendor_id='$vendor_id' AND id='$user_id'");
+        // Replace any Business developer api_key with an encrypted, 5-minute-rotating Personal key.
+        $personal_key = function_exists('bc_api_key_generate_personal_stored')
+            ? bc_api_key_generate_personal_stored()
+            : (function_exists('bc_stepup_seal_secret') ? bc_stepup_seal_secret(bin2hex(random_bytes(25))) : bin2hex(random_bytes(25)));
+        $personal_key_esc = mysqli_real_escape_string($connection_server, $personal_key);
+        $personal_secs = defined('BC_PERSONAL_API_KEY_ROTATE_SECONDS') ? max(60, (int)BC_PERSONAL_API_KEY_ROTATE_SECONDS) : 300;
+        $ok=mysqli_query($connection_server,"UPDATE sas_users SET account_type='personal', account_type_source='admin_personal', account_type_at=NOW(), api_status=2, kyb_status=0, api_key='$personal_key_esc', api_key_created_at=NOW(), api_key_expires_at=DATE_ADD(NOW(), INTERVAL $personal_secs SECOND) WHERE vendor_id='$vendor_id' AND id='$user_id'");
         if (!$ok || mysqli_affected_rows($connection_server)!==1) throw new RuntimeException('Could not change the account type.');
         if (!bc_app_token_revoke_all($user_id,$vendor_id,'account_type')) throw new RuntimeException('Could not revoke existing app sessions.');
         if (!bc_sec_audit($vendor_id,'admin',(string)$reviewer,'user_account_type_personal','user#'.$user_id,'Business to Personal; developer API disabled; pricing level unchanged')) throw new RuntimeException('Could not record the account change.');

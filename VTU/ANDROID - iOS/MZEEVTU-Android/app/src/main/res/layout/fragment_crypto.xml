@@ -723,15 +723,32 @@
                 </com.google.android.material.card.MaterialCardView>
 
                 <!-- My Wallets Section -->
-                <TextView
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="My CryptoHub Wallets"
-                    android:textSize="16sp"
-                    android:textStyle="bold"
-                    android:textColor="@color/text_primary"
-                    android:layout_marginBottom="8dp"
-                    android:tag="brand:text=on_surface" />
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginBottom="8dp">
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="My CryptoHub Wallets"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_primary"
+                        android:tag="brand:text=on_surface" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btn_bp_deposit"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="36dp"
+                        android:text="Deposit Crypto"
+                        android:textSize="12sp"
+                        android:visibility="gone"
+                        app:cornerRadius="10dp"
+                        android:tag="brand:button=outline" />
+                </LinearLayout>
 
                 <LinearLayout
                     android:id="@+id/container_wallets"
