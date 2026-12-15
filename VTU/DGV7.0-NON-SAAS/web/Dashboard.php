@@ -553,6 +553,28 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                         <?php else: ?>
                             <div class="small text-success fw-bold"><i class="bi bi-check2-circle me-1"></i>Bonus Claimed</div>
                         <?php endif; ?>
+                        <?php
+                            if (!function_exists('bc_loyalty_get_user_spend_progress') && is_file(__DIR__ . '/../func/bc-spend-milestone.php')) {
+                                include_once __DIR__ . '/../func/bc-spend-milestone.php';
+                            }
+                            if (function_exists('bc_loyalty_get_user_spend_progress')):
+                                $dash_ms = bc_loyalty_get_user_spend_progress($connection_server, (int)$get_logged_user_details["vendor_id"], (string)$get_logged_user_details["username"]);
+                                if (!empty($dash_ms['enabled']) && (int)$dash_ms['reward_coins'] > 0):
+                        ?>
+                        <div class="mt-3 pt-2 border-top border-warning border-opacity-25">
+                            <div class="d-flex justify-content-between align-items-center mb-1" style="font-size:11px;">
+                                <span class="fw-bold text-danger">Spend ₦<?php echo number_format($dash_ms['target_amount']); ?> &rarr; <?php echo number_format($dash_ms['reward_coins']); ?> Coins</span>
+                                <span class="fw-bold text-dark"><?php echo (int)$dash_ms['percent']; ?>%</span>
+                            </div>
+                            <div class="progress bg-warning bg-opacity-25" style="height:6px;border-radius:999px;">
+                                <div class="progress-bar bg-danger" style="width:<?php echo (int)$dash_ms['percent']; ?>%;"></div>
+                            </div>
+                            <div class="d-flex justify-content-between text-muted mt-1" style="font-size:10px;">
+                                <span>₦<?php echo number_format($dash_ms['current_cycle_spend'], 0); ?> spent</span>
+                                <span>₦<?php echo number_format($dash_ms['remaining_amount'], 0); ?> left</span>
+                            </div>
+                        </div>
+                        <?php endif; endif; ?>
                     </div>
                 </a>
 

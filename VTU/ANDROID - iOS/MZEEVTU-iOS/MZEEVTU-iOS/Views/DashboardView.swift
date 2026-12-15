@@ -37,6 +37,7 @@ struct DashboardView: View {
     @State private var promoAd: PromoAdData?
     @State private var promoTargetSlug = ""
     @State private var showPromoDestination = false
+    @State private var spendMilestone: [String: Any]?
     private static var lastShownPromoKey = ""
     private var orange: Color { brandTheme.ink }
 
@@ -77,6 +78,11 @@ struct DashboardView: View {
                                 .padding(.vertical, 12)
                                 .background(brandTheme.surface)
                                 .cornerRadius(16)
+                            }
+                            if let ms = spendMilestone {
+                                NavigationLink(destination: PointsHistoryView()) {
+                                    SpendMilestoneCard(data: ms)
+                                }
                             }
                             transactionCard
                             if !error.isEmpty { Text(error).font(.caption).foregroundColor(.orange).padding() }
@@ -368,6 +374,7 @@ struct DashboardView: View {
                         promoAd = parsedAd
                     }
                 }
+                spendMilestone = body["spend_milestone"] as? [String: Any]
             case .failure:
                 hasAuthoritativeWallets = false
                 error = "Unable to refresh. Check your connection."

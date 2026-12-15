@@ -65,4 +65,16 @@ if (function_exists('bc_promo_resolve_active_ad')) {
         );
     }
 }
-echo json_encode(array('status'=>'success','name'=>$u['firstname'],'wallets'=>$wallets,'services'=>$directory,'promo_ad'=>$promo_payload,'updated_at'=>gmdate('c')));
+$spend_milestone_payload = null;
+if (!function_exists('isServiceEnabled') || isServiceEnabled('vtu_coins', $vid)) {
+    if (!function_exists('bc_loyalty_get_user_spend_progress') && is_file(__DIR__ . '/../../func/bc-spend-milestone.php')) {
+        include_once __DIR__ . '/../../func/bc-spend-milestone.php';
+    }
+    if (function_exists('bc_loyalty_evaluate_spend_milestone')) {
+        bc_loyalty_evaluate_spend_milestone($connection_server, $vid, (string)$u['username']);
+    }
+    if (function_exists('bc_loyalty_get_user_spend_progress')) {
+        $spend_milestone_payload = bc_loyalty_get_user_spend_progress($connection_server, $vid, (string)$u['username']);
+    }
+}
+echo json_encode(array('status'=>'success','name'=>$u['firstname'],'wallets'=>$wallets,'services'=>$directory,'promo_ad'=>$promo_payload,'spend_milestone'=>$spend_milestone_payload,'updated_at'=>gmdate('c')));
