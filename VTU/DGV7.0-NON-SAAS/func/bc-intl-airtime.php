@@ -193,8 +193,8 @@ if (!function_exists('bc_intl_airtime_ensure_settings_value_column')) {
         $q = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_settings LIKE 'setting_value'");
         if ($q && ($row = mysqli_fetch_assoc($q))) {
             $type = strtolower((string)($row['Type'] ?? ''));
-            if (strpos($type, 'varchar') === 0 || strpos($type, 'char(') === 0) {
-                @mysqli_query($connection_server, "ALTER TABLE sas_settings MODIFY COLUMN setting_value TEXT NOT NULL");
+            if (strpos($type, 'varchar') === 0 || strpos($type, 'char(') === 0 || $type === 'text') {
+                @mysqli_query($connection_server, "ALTER TABLE sas_settings MODIFY COLUMN setting_value LONGTEXT NOT NULL");
             }
         }
     }
@@ -838,16 +838,206 @@ if (!function_exists('bc_intl_sochitel_call')) {
 }
 
 // ---------------------------------------------------------------------------
+// Installed Catalog Persistence (Curated / Bulk-Synced Countries & Operators)
+// ---------------------------------------------------------------------------
+
+if (!function_exists('bc_intl_airtime_get_installed_catalog')) {
+    function bc_intl_airtime_get_installed_catalog($connection_server, int $vendor_id, string $provider): array
+    {
+        $provider = strtolower(trim($provider));
+        $empty = [
+            'installed' => false,
+            'installed_at' => '',
+            'countries' => [],
+            'operators' => [],
+            'country_count' => 0,
+            'operator_count' => 0,
+        ];
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0 || $provider === '') {
+            return $empty;
+        }
+        $raw = bc_intl_airtime_get_setting($connection_server, $vendor_id, 'intl_airtime_installed_' . $provider, '');
+        if ($raw === '') {
+            return $empty;
+        }
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded) || empty($decoded['countries']) || !is_array($decoded['countries'])) {
+            return $empty;
+        }
+        $countries = [];
+        foreach ($decoded['countries'] as $code => $c) {
+            if (!is_array($c)) continue;
+            $cc = strtoupper(trim((string)($c['code'] ?? $code)));
+            if ($cc === '') continue;
+            $countries[$cc] = [
+                'code' => $cc,
+                'name' => (string)($c['name'] ?? $cc),
+                'prefix' => ltrim((string)($c['prefix'] ?? ''), '+'),
+                'currency' => (string)($c['currency'] ?? ''),
+                'flag_url' => (string)($c['flag_url'] ?? ''),
+                'emoji' => (string)($c['emoji'] ?? bc_intl_airtime_flag_emoji($cc)),
+            ];
+        }
+        if (empty($countries)) {
+            return $empty;
+        }
+        $operators = [];
+        $op_count = 0;
+        if (!empty($decoded['operators']) && is_array($decoded['operators'])) {
+            foreach ($decoded['operators'] as $cc => $list) {
+                $cc_u = strtoupper(trim((string)$cc));
+                if (!isset($countries[$cc_u]) || !is_array($list)) continue;
+                $clean_ops = [];
+                foreach ($list as $op) {
+                    if (!is_array($op)) continue;
+                    $oid = trim((string)($op['id'] ?? ''));
+                    if ($oid === '') continue;
+                    $clean_ops[] = [
+                        'id' => $oid,
+                        'operator_id' => (string)($op['operator_id'] ?? $oid),
+                        'product_type_id' => (string)($op['product_type_id'] ?? 'airtime'),
+                        'product_type_name' => (string)($op['product_type_name'] ?? 'Mobile Top-Up'),
+                        'name' => (string)($op['name'] ?? $oid),
+                        'logo' => (string)($op['logo'] ?? ''),
+                        'live_commission_pct' => isset($op['live_commission_pct']) && $op['live_commission_pct'] !== null ? (float)$op['live_commission_pct'] : null,
+                    ];
+                }
+                if (!empty($clean_ops)) {
+                    $operators[$cc_u] = $clean_ops;
+                    $op_count += count($clean_ops);
+                }
+            }
+        }
+        return [
+            'installed' => true,
+            'installed_at' => (string)($decoded['installed_at'] ?? ''),
+            'countries' => $countries,
+            'operators' => $operators,
+            'country_count' => count($countries),
+            'operator_count' => $op_count,
+        ];
+    }
+}
+
+if (!function_exists('bc_intl_airtime_save_installed_catalog')) {
+    function bc_intl_airtime_save_installed_catalog($connection_server, int $vendor_id, string $provider, array $countries_input, array $operators_input): array
+    {
+        $providers = bc_intl_airtime_providers();
+        $provider = strtolower(trim($provider));
+        if (!isset($providers[$provider])) {
+            return ['ok' => false, 'error' => 'Invalid provider.'];
+        }
+        $clean_countries = [];
+        foreach ($countries_input as $c) {
+            if (!is_array($c)) continue;
+            $cc = strtoupper(trim((string)($c['code'] ?? '')));
+            if ($cc === '') continue;
+            $clean_countries[$cc] = [
+                'code' => $cc,
+                'name' => (string)($c['name'] ?? $cc),
+                'prefix' => ltrim((string)($c['prefix'] ?? ''), '+'),
+                'currency' => (string)($c['currency'] ?? ''),
+                'flag_url' => (string)($c['flag_url'] ?? ''),
+                'emoji' => (string)($c['emoji'] ?? bc_intl_airtime_flag_emoji($cc)),
+            ];
+        }
+        if (empty($clean_countries)) {
+            return ['ok' => false, 'error' => 'Select at least one country to install.'];
+        }
+        $clean_operators = [];
+        $op_total = 0;
+        foreach ($operators_input as $cc => $list) {
+            $cc_u = strtoupper(trim((string)$cc));
+            if (!isset($clean_countries[$cc_u]) || !is_array($list)) continue;
+            $seen = [];
+            $ops_for_c = [];
+            foreach ($list as $op) {
+                if (!is_array($op)) continue;
+                $oid = trim((string)($op['id'] ?? ''));
+                if ($oid === '' || isset($seen[$oid])) continue;
+                $seen[$oid] = true;
+                $ops_for_c[] = [
+                    'id' => $oid,
+                    'operator_id' => (string)($op['operator_id'] ?? $oid),
+                    'product_type_id' => (string)($op['product_type_id'] ?? 'airtime'),
+                    'product_type_name' => (string)($op['product_type_name'] ?? 'Mobile Top-Up'),
+                    'name' => (string)($op['name'] ?? $oid),
+                    'logo' => (string)($op['logo'] ?? ''),
+                    'live_commission_pct' => isset($op['live_commission_pct']) && $op['live_commission_pct'] !== null && $op['live_commission_pct'] !== '' ? (float)$op['live_commission_pct'] : null,
+                ];
+            }
+            if (!empty($ops_for_c)) {
+                $clean_operators[$cc_u] = $ops_for_c;
+                $op_total += count($ops_for_c);
+            }
+        }
+        $installed_at = gmdate('Y-m-d H:i:s') . ' UTC';
+        $payload = json_encode([
+            'installed_at' => $installed_at,
+            'countries' => $clean_countries,
+            'operators' => $clean_operators,
+        ]);
+        if ($payload === false) {
+            return ['ok' => false, 'error' => 'Failed to encode catalog payload.'];
+        }
+        $saved = bc_intl_airtime_set_setting($connection_server, $vendor_id, 'intl_airtime_installed_' . $provider, $payload);
+        if (!$saved) {
+            $db_err = ($connection_server instanceof mysqli) ? mysqli_error($connection_server) : '';
+            return ['ok' => false, 'error' => 'Database save failed' . ($db_err !== '' ? ': ' . $db_err : '.')];
+        }
+        bc_intl_airtime_clear_cache();
+        return [
+            'ok' => true,
+            'installed_at' => $installed_at,
+            'country_count' => count($clean_countries),
+            'operator_count' => $op_total,
+        ];
+    }
+}
+
+if (!function_exists('bc_intl_airtime_clear_installed_catalog')) {
+    function bc_intl_airtime_clear_installed_catalog($connection_server, int $vendor_id, string $provider): bool
+    {
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0) {
+            return false;
+        }
+        $name_e = mysqli_real_escape_string($connection_server, 'intl_airtime_installed_' . strtolower(trim($provider)));
+        $ok = (bool)@mysqli_query($connection_server, "DELETE FROM sas_settings WHERE vendor_id='$vendor_id' AND setting_name='$name_e'");
+        bc_intl_airtime_clear_cache();
+        return $ok;
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Automated Country / Operator / Product Fetchers (Normalized Schema)
 // ---------------------------------------------------------------------------
 
 if (!function_exists('bc_intl_airtime_fetch_countries')) {
-    function bc_intl_airtime_fetch_countries($connection_server, int $vendor_id, ?string $provider_override = null): array
+    function bc_intl_airtime_fetch_countries($connection_server, int $vendor_id, ?string $provider_override = null, bool $bypass_installed = false): array
     {
         $provider = $provider_override ?: bc_intl_airtime_active_provider($connection_server, $vendor_id);
         $cfg = bc_intl_airtime_get_provider_config($connection_server, $vendor_id, $provider);
         if (!bc_intl_airtime_provider_is_configured($cfg)) {
             return ['ok' => false, 'configured' => false, 'provider' => $provider, 'countries' => [], 'error' => 'API credentials not configured for ' . strtoupper($provider) . '.'];
+        }
+
+        if (!$bypass_installed) {
+            $inst = bc_intl_airtime_get_installed_catalog($connection_server, $vendor_id, $provider);
+            if (!empty($inst['installed']) && !empty($inst['countries'])) {
+                $list = array_values($inst['countries']);
+                usort($list, function ($a, $b) {
+                    return strcmp((string)$a['name'], (string)$b['name']);
+                });
+                return [
+                    'ok' => true,
+                    'configured' => true,
+                    'provider' => $provider,
+                    'countries' => $list,
+                    'installed' => true,
+                    'installed_at' => $inst['installed_at'],
+                    'error' => '',
+                ];
+            }
         }
 
         $cache_key = "countries_{$vendor_id}_{$provider}_{$cfg['mode']}_" . substr(md5((string)$cfg['api_key'] . '|' . ($cfg['base_url'] ?? '')), 0, 8);
@@ -1051,13 +1241,27 @@ if (!function_exists('bc_intl_airtime_fetch_countries')) {
 }
 
 if (!function_exists('bc_intl_airtime_fetch_operators')) {
-    function bc_intl_airtime_fetch_operators($connection_server, int $vendor_id, string $country_code, ?string $provider_override = null): array
+    function bc_intl_airtime_fetch_operators($connection_server, int $vendor_id, string $country_code, ?string $provider_override = null, bool $bypass_installed = false): array
     {
         $provider = $provider_override ?: bc_intl_airtime_active_provider($connection_server, $vendor_id);
         $cfg = bc_intl_airtime_get_provider_config($connection_server, $vendor_id, $provider);
         $country_code = strtoupper(trim($country_code));
         if ($country_code === '' || !bc_intl_airtime_provider_is_configured($cfg)) {
             return ['ok' => false, 'provider' => $provider, 'operators' => [], 'error' => 'Missing country or provider credentials.'];
+        }
+
+        if (!$bypass_installed) {
+            $inst = bc_intl_airtime_get_installed_catalog($connection_server, $vendor_id, $provider);
+            if (!empty($inst['installed']) && !empty($inst['operators'][$country_code])) {
+                return [
+                    'ok' => true,
+                    'provider' => $provider,
+                    'country' => $country_code,
+                    'operators' => $inst['operators'][$country_code],
+                    'installed' => true,
+                    'error' => '',
+                ];
+            }
         }
 
         $cache_key = "ops_{$vendor_id}_{$provider}_{$cfg['mode']}_{$country_code}_" . substr(md5((string)$cfg['api_key'] . '|' . ($cfg['base_url'] ?? '')), 0, 8);
@@ -1332,7 +1536,7 @@ if (!function_exists('bc_intl_airtime_fetch_products')) {
                 $err = $res['json']['response_description'] ?? $res['error'] ?: 'Failed to load VTPass packages';
             }
         } elseif ($provider === 'reloadly') {
-            $ops_res = bc_intl_airtime_fetch_operators($connection_server, $vendor_id, $country_code, 'reloadly');
+            $ops_res = bc_intl_airtime_fetch_operators($connection_server, $vendor_id, $country_code, 'reloadly', true);
             $target = null;
             foreach ($ops_res['operators'] as $op) {
                 if ((string)$op['operator_id'] === $operator_id) {
