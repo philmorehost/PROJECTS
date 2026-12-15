@@ -641,6 +641,101 @@ if (!function_exists('bc_intl_airtime_http')) {
     }
 }
 
+if (!function_exists('bc_intl_airtime_http_multi')) {
+    /**
+     * Executes multiple HTTP requests in parallel via curl_multi (up to $max_concurrency).
+     *
+     * @param array<string,array{method?:string,url:string,headers?:array,body?:mixed}> $requests
+     * @return array<string,array{ok:bool,code:int,body:string,json:?array,error:string}>
+     */
+    function bc_intl_airtime_http_multi(array $requests, int $timeout = 12, int $max_concurrency = 12): array
+    {
+        $out = [];
+        if (empty($requests)) {
+            return $out;
+        }
+        if (!function_exists('curl_multi_init')) {
+            foreach ($requests as $k => $req) {
+                $out[$k] = bc_intl_airtime_http(
+                    (string)($req['method'] ?? 'GET'),
+                    (string)($req['url'] ?? ''),
+                    is_array($req['headers'] ?? null) ? $req['headers'] : [],
+                    $req['body'] ?? null,
+                    $timeout
+                );
+            }
+            return $out;
+        }
+
+        $chunks = array_chunk($requests, max(1, $max_concurrency), true);
+        foreach ($chunks as $chunk) {
+            $mh = curl_multi_init();
+            $handles = [];
+            foreach ($chunk as $k => $req) {
+                $ch = curl_init();
+                curl_setopt($ch, CURLOPT_URL, (string)($req['url'] ?? ''));
+                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
+                curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 6);
+                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+                curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+
+                $method = strtoupper((string)($req['method'] ?? 'GET'));
+                $body = $req['body'] ?? null;
+                if ($method === 'POST') {
+                    curl_setopt($ch, CURLOPT_POST, true);
+                    if ($body !== null) {
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, is_string($body) ? $body : json_encode($body));
+                    }
+                } elseif ($method !== 'GET') {
+                    curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
+                    if ($body !== null) {
+                        curl_setopt($ch, CURLOPT_POSTFIELDS, is_string($body) ? $body : json_encode($body));
+                    }
+                }
+                if (!empty($req['headers']) && is_array($req['headers'])) {
+                    curl_setopt($ch, CURLOPT_HTTPHEADER, $req['headers']);
+                }
+                curl_multi_add_handle($mh, $ch);
+                $handles[$k] = $ch;
+            }
+
+            $running = null;
+            do {
+                $mrc = curl_multi_exec($mh, $running);
+                if ($running > 0) {
+                    curl_multi_select($mh, 0.25);
+                }
+            } while ($running > 0 && ($mrc === CURLM_OK || $mrc === CURLM_CALL_MULTI_PERFORM));
+
+            foreach ($handles as $k => $ch) {
+                $resp = curl_multi_getcontent($ch);
+                $err = curl_error($ch);
+                $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                curl_multi_remove_handle($mh, $ch);
+                curl_close($ch);
+
+                if ($resp === false || $resp === null || ($resp === '' && $err !== '')) {
+                    $out[$k] = ['ok' => false, 'code' => $code, 'body' => '', 'json' => null, 'error' => $err ?: 'Network request failed'];
+                } else {
+                    $json = json_decode($resp, true);
+                    $ok = ($code >= 200 && $code < 300);
+                    $out[$k] = [
+                        'ok' => $ok,
+                        'code' => $code,
+                        'body' => $resp,
+                        'json' => is_array($json) ? $json : null,
+                        'error' => $ok ? '' : ('HTTP ' . $code . ': ' . substr(strip_tags($resp), 0, 220)),
+                    ];
+                }
+            }
+            curl_multi_close($mh);
+        }
+
+        return $out;
+    }
+}
+
 if (!function_exists('bc_intl_airtime_cache_get')) {
     function bc_intl_airtime_cache_get(string $key, int $ttl = 600)
     {
@@ -1472,6 +1567,497 @@ if (!function_exists('bc_intl_airtime_fetch_operators')) {
             return $out;
         }
         return ['ok' => false, 'provider' => $provider, 'country' => $country_code, 'operators' => [], 'error' => $err ?: 'No operators available for this country.'];
+    }
+}
+
+if (!function_exists('bc_intl_airtime_fetch_operators_bulk')) {
+    /**
+     * Fetches operators for multiple countries in parallel via curl_multi, honoring per-country cache.
+     *
+     * @return array<string,array{ok:bool,operators:array,error:string}>
+     */
+    function bc_intl_airtime_fetch_operators_bulk($connection_server, int $vendor_id, array $country_codes, ?string $provider_override = null): array
+    {
+        $provider = strtolower(trim($provider_override ?: bc_intl_airtime_active_provider($connection_server, $vendor_id)));
+        $cfg = bc_intl_airtime_get_provider_config($connection_server, $vendor_id, $provider);
+        $results = [];
+
+        $clean_codes = [];
+        foreach ($country_codes as $cc) {
+            $cc_u = strtoupper(trim((string)$cc));
+            if (preg_match('/^[A-Z]{2}$/', $cc_u) === 1 && !isset($clean_codes[$cc_u])) {
+                $clean_codes[$cc_u] = $cc_u;
+            }
+        }
+        $codes = array_values($clean_codes);
+        if (empty($codes) || !bc_intl_airtime_provider_is_configured($cfg)) {
+            foreach ($codes as $cc_u) {
+                $results[$cc_u] = ['ok' => false, 'operators' => [], 'error' => 'Missing provider credentials.'];
+            }
+            return $results;
+        }
+
+        $cfg_sig = substr(md5((string)$cfg['api_key'] . '|' . ($cfg['base_url'] ?? '')), 0, 8);
+        $uncached = [];
+        foreach ($codes as $cc_u) {
+            $cache_key = "ops_{$vendor_id}_{$provider}_{$cfg['mode']}_{$cc_u}_{$cfg_sig}";
+            $cached = bc_intl_airtime_cache_get($cache_key, 600);
+            if (is_array($cached) && !empty($cached['operators'])) {
+                $ops = [];
+                foreach ($cached['operators'] as $op) {
+                    if (!is_array($op)) continue;
+                    unset($op['raw_operator']);
+                    $ops[] = $op;
+                }
+                $results[$cc_u] = ['ok' => true, 'operators' => $ops, 'error' => ''];
+            } else {
+                $uncached[] = $cc_u;
+            }
+        }
+        if (empty($uncached)) {
+            return $results;
+        }
+
+        if ($provider === 'vtpass') {
+            $base = ($cfg['mode'] === 'sandbox') ? 'https://sandbox.vtpass.com/api' : 'https://vtpass.com/api';
+            $headers = bc_intl_vtpass_headers($cfg, false);
+            $pt_reqs = [];
+            foreach ($uncached as $cc_u) {
+                $pt_reqs[$cc_u] = [
+                    'method' => 'GET',
+                    'url' => $base . '/get-international-airtime-product-types?code=' . urlencode($cc_u),
+                    'headers' => $headers,
+                ];
+            }
+            $pt_resps = bc_intl_airtime_http_multi($pt_reqs, 10, 12);
+            $op_reqs = [];
+            $op_meta = [];
+            $pt_errs = [];
+            foreach ($uncached as $cc_u) {
+                $r = $pt_resps[$cc_u] ?? ['ok' => false, 'json' => null, 'error' => 'No response'];
+                $pts = $r['json']['content'] ?? [];
+                if ($r['ok'] && is_array($pts) && !empty($pts)) {
+                    $pt_count = count($pts);
+                    foreach ($pts as $pt) {
+                        $ptid = (string)($pt['product_type_id'] ?? '');
+                        $ptname = (string)($pt['name'] ?? '');
+                        if ($ptid === '') continue;
+                        $key = $cc_u . '::' . $ptid;
+                        $op_reqs[$key] = [
+                            'method' => 'GET',
+                            'url' => $base . '/get-international-airtime-operators?code=' . urlencode($cc_u) . '&product_type_id=' . urlencode($ptid),
+                            'headers' => $headers,
+                        ];
+                        $op_meta[$key] = ['cc' => $cc_u, 'ptid' => $ptid, 'ptname' => $ptname, 'pt_count' => $pt_count];
+                    }
+                } else {
+                    $pt_errs[$cc_u] = (string)($r['json']['response_description'] ?? $r['error'] ?? 'No product types');
+                }
+            }
+            $op_resps = !empty($op_reqs) ? bc_intl_airtime_http_multi($op_reqs, 10, 16) : [];
+            $by_cc = [];
+            foreach ($uncached as $cc_u) {
+                $by_cc[$cc_u] = [];
+            }
+            foreach ($op_resps as $key => $r) {
+                $meta = $op_meta[$key];
+                $cc_u = $meta['cc'];
+                $ops = $r['json']['content'] ?? [];
+                if ($r['ok'] && is_array($ops)) {
+                    foreach ($ops as $op) {
+                        $oid = (string)($op['operator_id'] ?? '');
+                        if ($oid === '') continue;
+                        $by_cc[$cc_u][] = [
+                            'id' => $oid . ':' . $meta['ptid'],
+                            'operator_id' => $oid,
+                            'product_type_id' => $meta['ptid'],
+                            'product_type_name' => $meta['ptname'],
+                            'name' => (string)($op['name'] ?? $oid) . (stripos($meta['ptname'], 'top') === false && $meta['pt_count'] > 1 ? ' (' . $meta['ptname'] . ')' : ''),
+                            'logo' => (string)($op['operator_image'] ?? ''),
+                            'live_commission_pct' => null,
+                        ];
+                    }
+                }
+            }
+            foreach ($uncached as $cc_u) {
+                $ops = $by_cc[$cc_u] ?? [];
+                if (!empty($ops)) {
+                    $cache_key = "ops_{$vendor_id}_{$provider}_{$cfg['mode']}_{$cc_u}_{$cfg_sig}";
+                    bc_intl_airtime_cache_set($cache_key, ['ok' => true, 'provider' => $provider, 'country' => $cc_u, 'operators' => $ops, 'error' => '']);
+                    $results[$cc_u] = ['ok' => true, 'operators' => $ops, 'error' => ''];
+                } else {
+                    $results[$cc_u] = ['ok' => false, 'operators' => [], 'error' => $pt_errs[$cc_u] ?? 'No operators available.'];
+                }
+            }
+            return $results;
+        }
+
+        if ($provider === 'reloadly') {
+            $auth = bc_intl_reloadly_token($connection_server, $vendor_id, $cfg);
+            if (!$auth['ok']) {
+                foreach ($uncached as $cc_u) {
+                    $results[$cc_u] = ['ok' => false, 'operators' => [], 'error' => (string)$auth['error']];
+                }
+                return $results;
+            }
+            $reqs = [];
+            foreach ($uncached as $cc_u) {
+                $reqs[$cc_u] = [
+                    'method' => 'GET',
+                    'url' => $auth['base_url'] . '/operators/countries/' . urlencode($cc_u) . '?includeBundles=true&includeData=true&includePin=true',
+                    'headers' => ['Authorization: Bearer ' . $auth['token'], 'Accept: application/com.reloadly.topups-v1+json'],
+                ];
+            }
+            $resps = bc_intl_airtime_http_multi($reqs, 12, 12);
+            foreach ($uncached as $cc_u) {
+                $r = $resps[$cc_u] ?? ['ok' => false, 'json' => null, 'error' => 'No response'];
+                $ops_full = [];
+                $ops_slim = [];
+                if ($r['ok'] && is_array($r['json'])) {
+                    foreach ($r['json'] as $op) {
+                        $oid = (string)($op['operatorId'] ?? '');
+                        if ($oid === '') continue;
+                        $logos = $op['logoUrls'] ?? [];
+                        $comm = isset($op['internationalDiscount']) ? (float)$op['internationalDiscount'] : (isset($op['commission']) ? (float)$op['commission'] : null);
+                        $slim = [
+                            'id' => $oid,
+                            'operator_id' => $oid,
+                            'product_type_id' => 'airtime',
+                            'product_type_name' => 'Mobile Top-Up',
+                            'name' => (string)($op['name'] ?? $oid),
+                            'logo' => (string)($logos[0] ?? ''),
+                            'live_commission_pct' => $comm,
+                        ];
+                        $ops_slim[] = $slim;
+                        $slim['raw_operator'] = $op;
+                        $ops_full[] = $slim;
+                    }
+                }
+                if (!empty($ops_slim)) {
+                    $cache_key = "ops_{$vendor_id}_{$provider}_{$cfg['mode']}_{$cc_u}_{$cfg_sig}";
+                    bc_intl_airtime_cache_set($cache_key, ['ok' => true, 'provider' => $provider, 'country' => $cc_u, 'operators' => $ops_full, 'error' => '']);
+                    $results[$cc_u] = ['ok' => true, 'operators' => $ops_slim, 'error' => ''];
+                } else {
+                    $results[$cc_u] = ['ok' => false, 'operators' => [], 'error' => (string)($r['json']['message'] ?? $r['error'] ?? 'No operators available.')];
+                }
+            }
+            return $results;
+        }
+
+        if (in_array($provider, ['dingconnect', 'dtone', 'zendit', 'phaze'], true)) {
+            $reqs = [];
+            foreach ($uncached as $cc_u) {
+                if ($provider === 'dingconnect') {
+                    $reqs[$cc_u] = [
+                        'method' => 'GET',
+                        'url' => 'https://api.dingconnect.com/api/V1/GetProviders?countryIsos=' . urlencode($cc_u),
+                        'headers' => ['api_key: ' . $cfg['api_key'], 'Accept: application/json'],
+                    ];
+                } elseif ($provider === 'dtone') {
+                    $base = ($cfg['mode'] === 'sandbox') ? 'https://preprod-dvs-api.dtone.com/v1' : 'https://dvs-api.dtone.com/v1';
+                    $reqs[$cc_u] = [
+                        'method' => 'GET',
+                        'url' => $base . '/operators?country_iso_code=' . urlencode($cc_u) . '&per_page=100',
+                        'headers' => ['Authorization: Basic ' . base64_encode($cfg['api_key'] . ':' . $cfg['api_secret']), 'Accept: application/json'],
+                    ];
+                } elseif ($provider === 'zendit') {
+                    $reqs[$cc_u] = [
+                        'method' => 'GET',
+                        'url' => 'https://api.zendit.io/v1/topups/offers?country=' . urlencode($cc_u) . '&_limit=100',
+                        'headers' => ['Authorization: Bearer ' . $cfg['api_key'], 'Accept: application/json'],
+                    ];
+                } else {
+                    $base = trim((string)($cfg['base_url'] ?? ''));
+                    if ($base === '') {
+                        $base = ($cfg['mode'] === 'sandbox') ? 'https://sandbox.api.phaze.io' : 'https://api.phaze.io';
+                    }
+                    $reqs[$cc_u] = [
+                        'method' => 'GET',
+                        'url' => rtrim($base, '/') . '/v1/airtime/operators?country=' . urlencode($cc_u),
+                        'headers' => ['API-Key: ' . $cfg['api_key'], 'API-Secret: ' . $cfg['api_secret'], 'Accept: application/json'],
+                    ];
+                }
+            }
+            $resps = bc_intl_airtime_http_multi($reqs, 12, 12);
+            foreach ($uncached as $cc_u) {
+                $r = $resps[$cc_u] ?? ['ok' => false, 'json' => null, 'error' => 'No response'];
+                $ops = [];
+                if ($r['ok'] && is_array($r['json'])) {
+                    if ($provider === 'dingconnect') {
+                        foreach (($r['json']['Items'] ?? []) as $op) {
+                            $oid = (string)($op['ProviderCode'] ?? '');
+                            if ($oid === '') continue;
+                            $ops[] = ['id' => $oid, 'operator_id' => $oid, 'product_type_id' => 'airtime', 'product_type_name' => 'Mobile Top-Up', 'name' => (string)($op['Name'] ?? $oid), 'logo' => (string)($op['LogoUrl'] ?? ''), 'live_commission_pct' => null];
+                        }
+                    } elseif ($provider === 'dtone') {
+                        foreach ($r['json'] as $op) {
+                            $oid = (string)($op['id'] ?? '');
+                            if ($oid === '') continue;
+                            $ops[] = ['id' => $oid, 'operator_id' => $oid, 'product_type_id' => 'airtime', 'product_type_name' => 'Mobile Top-Up', 'name' => (string)($op['name'] ?? $oid), 'logo' => '', 'live_commission_pct' => null];
+                        }
+                    } elseif ($provider === 'zendit') {
+                        $seen = [];
+                        foreach (($r['json']['list'] ?? []) as $offer) {
+                            $brand = trim((string)($offer['brand'] ?? ''));
+                            if ($brand === '' || isset($seen[$brand])) continue;
+                            $seen[$brand] = true;
+                            $ops[] = ['id' => $brand, 'operator_id' => $brand, 'product_type_id' => 'airtime', 'product_type_name' => 'Mobile Top-Up', 'name' => $brand, 'logo' => '', 'live_commission_pct' => null];
+                        }
+                    } else {
+                        $items = $r['json']['operators'] ?? $r['json']['data'] ?? $r['json'] ?? [];
+                        if (is_array($items)) {
+                            foreach ($items as $op) {
+                                if (!is_array($op)) continue;
+                                $oid = (string)($op['id'] ?? $op['operatorId'] ?? '');
+                                if ($oid === '') continue;
+                                $ops[] = ['id' => $oid, 'operator_id' => $oid, 'product_type_id' => 'airtime', 'product_type_name' => 'Mobile Top-Up', 'name' => (string)($op['name'] ?? $oid), 'logo' => (string)($op['logo'] ?? ''), 'live_commission_pct' => isset($op['discount']) ? (float)$op['discount'] : null];
+                            }
+                        }
+                    }
+                }
+                if (!empty($ops)) {
+                    $cache_key = "ops_{$vendor_id}_{$provider}_{$cfg['mode']}_{$cc_u}_{$cfg_sig}";
+                    bc_intl_airtime_cache_set($cache_key, ['ok' => true, 'provider' => $provider, 'country' => $cc_u, 'operators' => $ops, 'error' => '']);
+                    $results[$cc_u] = ['ok' => true, 'operators' => $ops, 'error' => ''];
+                } else {
+                    $results[$cc_u] = ['ok' => false, 'operators' => [], 'error' => (string)($r['error'] ?? 'No operators available.')];
+                }
+            }
+            return $results;
+        }
+
+        foreach ($uncached as $cc_u) {
+            $res = bc_intl_airtime_fetch_operators($connection_server, $vendor_id, $cc_u, $provider, true);
+            $ops = !empty($res['operators']) && is_array($res['operators']) ? $res['operators'] : [];
+            $results[$cc_u] = [
+                'ok' => !empty($res['ok']),
+                'operators' => $ops,
+                'error' => (string)($res['error'] ?? ''),
+            ];
+        }
+        return $results;
+    }
+}
+
+if (!function_exists('bc_intl_airtime_job_get')) {
+    function bc_intl_airtime_job_get($connection_server, int $vendor_id, string $provider): array
+    {
+        $provider = strtolower(trim($provider));
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0 || $provider === '') {
+            return ['exists' => false, 'status' => 'none'];
+        }
+        $raw = bc_intl_airtime_get_setting($connection_server, $vendor_id, 'intl_airtime_job_' . $provider, '');
+        if ($raw === '') {
+            return ['exists' => false, 'status' => 'none'];
+        }
+        $j = json_decode($raw, true);
+        if (!is_array($j)) {
+            return ['exists' => false, 'status' => 'none'];
+        }
+        $j['exists'] = true;
+        return $j;
+    }
+}
+
+if (!function_exists('bc_intl_airtime_job_public_view')) {
+    function bc_intl_airtime_job_public_view(array $job): array
+    {
+        $total = max(0, (int)($job['total_countries'] ?? 0));
+        $done = max(0, (int)($job['processed_countries'] ?? 0));
+        $pct = $total > 0 ? min(100, (int)round(($done / $total) * 100)) : 0;
+        return [
+            'ok' => true,
+            'exists' => !empty($job['exists']) || !empty($job['job_id']),
+            'job_id' => (string)($job['job_id'] ?? ''),
+            'provider' => (string)($job['provider'] ?? ''),
+            'status' => (string)($job['status'] ?? 'none'),
+            'total_countries' => $total,
+            'processed_countries' => $done,
+            'ok_countries' => (int)($job['ok_countries'] ?? 0),
+            'operator_count' => (int)($job['operator_count'] ?? 0),
+            'pct' => $pct,
+            'started_at' => (string)($job['started_at'] ?? ''),
+            'updated_at' => (string)($job['updated_at'] ?? ''),
+            'installed_at' => (string)($job['installed_at'] ?? ''),
+            'last_error' => (string)($job['last_error'] ?? ''),
+        ];
+    }
+}
+
+if (!function_exists('bc_intl_airtime_job_start')) {
+    function bc_intl_airtime_job_start($connection_server, int $vendor_id, string $provider, array $countries_in, array $preloaded_ops = []): array
+    {
+        $providers = bc_intl_airtime_providers();
+        $provider = strtolower(trim($provider));
+        if (!isset($providers[$provider])) {
+            return ['ok' => false, 'error' => 'Invalid provider.'];
+        }
+
+        $clean_countries = [];
+        foreach ($countries_in as $c) {
+            if (!is_array($c)) continue;
+            $cc = strtoupper(trim((string)($c['code'] ?? '')));
+            if (preg_match('/^[A-Z]{2}$/', $cc) !== 1) continue;
+            $clean_countries[$cc] = [
+                'code' => $cc,
+                'name' => (string)($c['name'] ?? $cc),
+                'prefix' => ltrim((string)($c['prefix'] ?? ''), '+'),
+                'currency' => (string)($c['currency'] ?? ''),
+                'flag_url' => (string)($c['flag_url'] ?? ''),
+                'emoji' => (string)($c['emoji'] ?? bc_intl_airtime_flag_emoji($cc)),
+            ];
+        }
+        if (empty($clean_countries)) {
+            return ['ok' => false, 'error' => 'Select at least one country to install.'];
+        }
+
+        $operators = [];
+        $queue = [];
+        $op_count = 0;
+        foreach ($clean_countries as $cc => $cmeta) {
+            if (isset($preloaded_ops[$cc]) && is_array($preloaded_ops[$cc])) {
+                $ops_clean = [];
+                foreach ($preloaded_ops[$cc] as $op) {
+                    if (!is_array($op)) continue;
+                    $oid = trim((string)($op['id'] ?? ''));
+                    if ($oid === '') continue;
+                    $ops_clean[] = [
+                        'id' => $oid,
+                        'operator_id' => (string)($op['operator_id'] ?? $oid),
+                        'product_type_id' => (string)($op['product_type_id'] ?? 'airtime'),
+                        'product_type_name' => (string)($op['product_type_name'] ?? 'Mobile Top-Up'),
+                        'name' => (string)($op['name'] ?? $oid),
+                        'logo' => (string)($op['logo'] ?? ''),
+                        'live_commission_pct' => isset($op['live_commission_pct']) && $op['live_commission_pct'] !== null && $op['live_commission_pct'] !== '' ? (float)$op['live_commission_pct'] : null,
+                    ];
+                }
+                if (!empty($ops_clean)) {
+                    $operators[$cc] = $ops_clean;
+                    $op_count += count($ops_clean);
+                }
+            } else {
+                $queue[] = $cc;
+            }
+        }
+
+        $total = count($clean_countries);
+        $processed = $total - count($queue);
+        $job = [
+            'exists' => true,
+            'job_id' => bin2hex(random_bytes(8)),
+            'provider' => $provider,
+            'status' => empty($queue) ? 'completed' : 'running',
+            'total_countries' => $total,
+            'processed_countries' => $processed,
+            'ok_countries' => count($operators),
+            'operator_count' => $op_count,
+            'countries' => $clean_countries,
+            'queue' => $queue,
+            'operators' => $operators,
+            'started_at' => gmdate('Y-m-d H:i:s') . ' UTC',
+            'updated_at' => gmdate('Y-m-d H:i:s') . ' UTC',
+            'installed_at' => '',
+            'last_error' => '',
+        ];
+
+        if (empty($queue)) {
+            $save_res = bc_intl_airtime_save_installed_catalog($connection_server, $vendor_id, $provider, array_values($clean_countries), $operators);
+            if (empty($save_res['ok'])) {
+                return ['ok' => false, 'error' => $save_res['error'] ?? 'Failed to save installed catalog.'];
+            }
+            $job['installed_at'] = (string)($save_res['installed_at'] ?? '');
+            bc_intl_airtime_set_setting($connection_server, $vendor_id, 'intl_airtime_job_' . $provider, json_encode($job));
+            return bc_intl_airtime_job_public_view($job);
+        }
+
+        if (!bc_intl_airtime_set_setting($connection_server, $vendor_id, 'intl_airtime_job_' . $provider, json_encode($job))) {
+            return ['ok' => false, 'error' => 'Failed to create background install job in database.'];
+        }
+
+        // Process the first parallel batch immediately so small installs finish in one round-trip
+        return bc_intl_airtime_job_step($connection_server, $vendor_id, $provider, 8);
+    }
+}
+
+if (!function_exists('bc_intl_airtime_job_step')) {
+    function bc_intl_airtime_job_step($connection_server, int $vendor_id, string $provider, int $batch_size = 8): array
+    {
+        $job = bc_intl_airtime_job_get($connection_server, $vendor_id, $provider);
+        if (empty($job['exists'])) {
+            return ['ok' => false, 'status' => 'none', 'error' => 'No active install job found.'];
+        }
+        if (($job['status'] ?? '') !== 'running') {
+            return bc_intl_airtime_job_public_view($job);
+        }
+
+        $queue = is_array($job['queue'] ?? null) ? array_values($job['queue']) : [];
+        $batch_size = max(1, min(15, $batch_size));
+        $batch = array_splice($queue, 0, $batch_size);
+
+        $operators = is_array($job['operators'] ?? null) ? $job['operators'] : [];
+        $ok_countries = (int)($job['ok_countries'] ?? count($operators));
+        $op_count = (int)($job['operator_count'] ?? 0);
+        $last_err = '';
+
+        if (!empty($batch)) {
+            $bulk = bc_intl_airtime_fetch_operators_bulk($connection_server, $vendor_id, $batch, $provider);
+            foreach ($batch as $cc) {
+                $r = $bulk[$cc] ?? ['ok' => false, 'operators' => [], 'error' => ''];
+                if (!empty($r['ok']) && !empty($r['operators'])) {
+                    $operators[$cc] = $r['operators'];
+                    $ok_countries++;
+                    $op_count += count($r['operators']);
+                } elseif (!empty($r['error'])) {
+                    $last_err = $cc . ': ' . $r['error'];
+                }
+            }
+        }
+
+        $total = max(1, (int)($job['total_countries'] ?? count($job['countries'] ?? [])));
+        $done = $total - count($queue);
+        $job['queue'] = $queue;
+        $job['operators'] = $operators;
+        $job['processed_countries'] = $done;
+        $job['ok_countries'] = $ok_countries;
+        $job['operator_count'] = $op_count;
+        $job['updated_at'] = gmdate('Y-m-d H:i:s') . ' UTC';
+        if ($last_err !== '') {
+            $job['last_error'] = $last_err;
+        }
+
+        if (empty($queue)) {
+            $save_res = bc_intl_airtime_save_installed_catalog(
+                $connection_server,
+                $vendor_id,
+                $provider,
+                array_values($job['countries'] ?? []),
+                $operators
+            );
+            if (!empty($save_res['ok'])) {
+                $job['status'] = 'completed';
+                $job['installed_at'] = (string)($save_res['installed_at'] ?? '');
+            } else {
+                $job['status'] = 'error';
+                $job['last_error'] = (string)($save_res['error'] ?? 'Failed to finalize catalog save.');
+            }
+        }
+
+        bc_intl_airtime_set_setting($connection_server, $vendor_id, 'intl_airtime_job_' . $provider, json_encode($job));
+        return bc_intl_airtime_job_public_view($job);
+    }
+}
+
+if (!function_exists('bc_intl_airtime_job_cancel')) {
+    function bc_intl_airtime_job_cancel($connection_server, int $vendor_id, string $provider): array
+    {
+        $job = bc_intl_airtime_job_get($connection_server, $vendor_id, $provider);
+        if (!empty($job['exists']) && ($job['status'] ?? '') === 'running') {
+            $job['status'] = 'cancelled';
+            $job['queue'] = [];
+            $job['updated_at'] = gmdate('Y-m-d H:i:s') . ' UTC';
+            bc_intl_airtime_set_setting($connection_server, $vendor_id, 'intl_airtime_job_' . $provider, json_encode($job));
+        }
+        return bc_intl_airtime_job_public_view($job);
     }
 }
 
