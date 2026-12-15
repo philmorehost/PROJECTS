@@ -56,18 +56,29 @@ function bc_gateway_api_save($db,$actor,$slug,$input) {
 }
 function bc_gateway_api_cards($db,$actor) {
     foreach(['klasha'=>'Klasha'] as $slug=>$label){
-        $ready=false;$access=false;try{$access=bc_gateway_api_entitled($db,(int)$actor['id'],$slug);if($access)$ready=bc_gateway_api_read($db,(int)$actor['id'],$slug)!==null;}catch(Throwable $ignored){}
+        $saved=null;$ready=false;$access=false;try{$access=bc_gateway_api_entitled($db,(int)$actor['id'],$slug);if($access){$saved=bc_gateway_api_read($db,(int)$actor['id'],$slug);$ready=is_array($saved);}}catch(Throwable $ignored){}
+        $saved=is_array($saved)?$saved:[];
         ?>
-        <div class="card p-4 mb-4" id="gateway-<?php echo $slug; ?>"><h5><?php echo $label; ?> API Settings</h5>
+        <div class="card p-4 mb-4" id="gateway-<?php echo $slug; ?>">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+            <h5 class="mb-0"><?php echo $label; ?> API Settings</h5>
+            <span class="badge <?php echo $ready?'bg-success bg-opacity-10 text-success':'bg-secondary bg-opacity-10 text-secondary'; ?> rounded-pill px-3 py-2"><?php echo $ready?'Saved':'Not Saved'; ?></span>
+        </div>
         <?php if (function_exists('bc_adm_render_api_info_box')) bc_adm_render_api_info_box('klasha-gateway'); ?>
-        <p><?php echo $ready?'Encrypted configuration saved.':'No encrypted configuration saved.'; ?> Blank fields retain the previously saved values. Keys are never sent back to this form.</p>
+        <p><?php echo $ready?'Encrypted configuration saved.':'No encrypted configuration saved.'; ?> Blank fields retain the previously saved values. Account Password / Token is never sent back to this form.</p>
         <p>Saving configuration does not enable withdrawals or bypass compliance, Service Control or financial holds. Crypto staging and live activation remain paused.</p>
         <?php if(!$access): ?><p>Purchase <?php echo $label; ?> access in <a href="#fintech-api-access">Fintech API Access</a> before saving keys.</p><?php else: ?>
         <form method="post" autocomplete="off" data-paid-save>
         <?php $fields=['public_key'=>'Merchant Public Key','secret_key'=>'Account Password / Token','encrypt_key'=>'Encryption Key','login_email'=>'Login Email','business_id'=>'Business ID (optional)']; ?>
-        <?php foreach($fields as $key=>$title): ?><label class="d-block my-2"><?php echo $title; ?><input class="form-control" name="gateway_<?php echo $key; ?>" type="password" value="" autocomplete="new-password" maxlength="2048"></label><?php endforeach; ?>
+        <?php foreach($fields as $key=>$title):
+            $saved_val=(string)($saved[$key]??'');
+            $is_saved=$saved_val!=='';
+            $is_secret=($key==='secret_key');
+            $input_type=$key==='login_email'?'email':'text';
+            $placeholder=$is_secret?($is_saved?'••••••••••••':'Enter Account Password / Token'):($key==='business_id'?'Optional Business ID':'Enter '.$title);
+        ?><label class="d-block my-2"><span><?php echo $title; ?></span><?php if($is_saved): ?><span class="badge bg-success bg-opacity-10 text-success ms-2"><?php echo $is_secret?'Saved ••••••••••••':'Saved'; ?></span><?php endif; ?><?php if($is_secret): ?><input class="form-control mt-1" name="gateway_<?php echo $key; ?>" type="password" value="" placeholder="<?php echo htmlspecialchars($placeholder,ENT_QUOTES,'UTF-8'); ?>" autocomplete="new-password" maxlength="2048"><?php else: ?><input class="form-control mt-1" name="gateway_<?php echo $key; ?>" type="<?php echo $input_type; ?>" value="<?php echo htmlspecialchars($saved_val,ENT_QUOTES,'UTF-8'); ?>" placeholder="<?php echo htmlspecialchars($placeholder,ENT_QUOTES,'UTF-8'); ?>" autocomplete="new-password" maxlength="2048"><?php endif; ?></label><?php endforeach; ?>
         <?php bc_paid_fields($actor,'paid_gateway_'.$slug); ?>
-        <button class="btn btn-primary" name="save-paid-gateway" value="<?php echo $slug; ?>">Save <?php echo $label; ?> API Settings</button>
+        <button class="btn btn-primary mt-2" name="save-paid-gateway" value="<?php echo $slug; ?>">Save <?php echo $label; ?> API Settings</button>
         </form><?php endif; ?></div>
         <?php
     }

@@ -9,13 +9,13 @@ require_once __DIR__ . '/../func/bc-spend-milestone.php';
 mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_loyalty_bonus_settings (
     id INT AUTO_INCREMENT PRIMARY KEY,
     vendor_id INT NOT NULL UNIQUE,
-    day_1_bonus INT DEFAULT 0,
-    day_2_bonus INT DEFAULT 0,
-    day_3_bonus INT DEFAULT 0,
-    day_4_bonus INT DEFAULT 0,
-    day_5_bonus INT DEFAULT 0,
-    day_6_bonus INT DEFAULT 0,
-    day_7_bonus INT DEFAULT 0,
+    day_1_bonus INT DEFAULT 20,
+    day_2_bonus INT DEFAULT 20,
+    day_3_bonus INT DEFAULT 20,
+    day_4_bonus INT DEFAULT 20,
+    day_5_bonus INT DEFAULT 20,
+    day_6_bonus INT DEFAULT 20,
+    day_7_bonus INT DEFAULT 20,
     first_purchase_bonus INT DEFAULT 0
 )");
 
@@ -48,6 +48,15 @@ if (isset($_POST["update-loyalty-settings"])) {
     $reward_coins = bc_referral_coin_amount($_POST['referral_reward_coins'] ?? '');
     if ($reward_coins === null) {
         $_SESSION['product_purchase_response'] = 'Referral coins must be a whole number between 0 and 9,999,999.';
+        header('Location: LoyaltySettings.php'); exit;
+    }
+    $qualifying_mode = in_array(($_POST['referral_qualifying_mode'] ?? ''), array('intl_usd', 'ngn_vtu'), true)
+        ? (string)$_POST['referral_qualifying_mode']
+        : 'intl_usd';
+    $qualifying_usd = bc_referral_amount($_POST['referral_qualifying_usd'] ?? '100', 1.0, 1000000000.0);
+    $qualifying_ngn = bc_referral_amount($_POST['referral_qualifying_ngn'] ?? '50000', 1.0, 1000000000.0);
+    if ($qualifying_usd === null || $qualifying_ngn === null) {
+        $_SESSION['product_purchase_response'] = 'Enter valid positive referral qualifying volumes for USD and NGN.';
         header('Location: LoyaltySettings.php'); exit;
     }
     $conversion_rate = filter_var($_POST['conversion_rate'] ?? '', FILTER_VALIDATE_FLOAT);
@@ -101,7 +110,9 @@ if (isset($_POST["update-loyalty-settings"])) {
         'min_points_conversion' => $min_conversion_threshold,
         'coins_email_threshold' => $coins_email_threshold,
         'referral_reward_coins' => $reward_coins,
-        'referral_qualifying_usd' => 100,
+        'referral_qualifying_mode' => $qualifying_mode,
+        'referral_qualifying_usd' => (string)$qualifying_usd,
+        'referral_qualifying_ngn' => (string)$qualifying_ngn,
         'spend_milestone_enabled' => $spend_enabled,
         'spend_milestone_target_amount' => (string)$spend_target,
         'spend_milestone_reward_coins' => (string)$spend_reward,
@@ -134,7 +145,8 @@ $loyalty_settings_row = mysqli_stmt_get_result($stmt);
 $loyalty_settings = mysqli_fetch_assoc($loyalty_settings_row);
 
 // Fetch conversion rate and minimum threshold from sas_settings
-$stmt = mysqli_prepare($connection_server, "SELECT * FROM sas_settings WHERE vendor_id = ? AND setting_name IN ('points_conversion_rate', 'min_points_conversion', 'coins_email_threshold', 'referral_reward_coins', 'referral_qualifying_usd')");
+require_once __DIR__ . '/../func/bc-referral-coins.php';
+$stmt = mysqli_prepare($connection_server, "SELECT * FROM sas_settings WHERE vendor_id = ? AND setting_name IN ('points_conversion_rate', 'min_points_conversion', 'coins_email_threshold', 'referral_reward_coins', 'referral_qualifying_mode', 'referral_qualifying_usd', 'referral_qualifying_ngn')");
 mysqli_stmt_bind_param($stmt, "i", $vendor_id);
 mysqli_stmt_execute($stmt);
 $settings_query = mysqli_stmt_get_result($stmt);
@@ -142,11 +154,14 @@ $settings = [];
 while($row = mysqli_fetch_assoc($settings_query)){
     $settings[$row['setting_name']] = $row['setting_value'];
 }
-$points_conversion_rate = $settings['points_conversion_rate'] ?? 500;
-$min_points_conversion = $settings['min_points_conversion'] ?? 100;
-$coins_email_threshold = $settings['coins_email_threshold'] ?? 0;
-$referral_reward_coins = $settings['referral_reward_coins'] ?? 1000;
-$referral_qualifying_usd = 100;
+$points_conversion_rate = $settings['points_conversion_rate'] ?? 100;
+$min_points_conversion = $settings['min_points_conversion'] ?? 1000;
+$coins_email_threshold = $settings['coins_email_threshold'] ?? 2000;
+$ref_cfg = bc_referral_coin_settings((int)$vendor_id);
+$referral_reward_coins = $ref_cfg['reward_coins'];
+$referral_qualifying_mode = $ref_cfg['qualifying_mode'];
+$referral_qualifying_usd = $ref_cfg['qualifying_usd'];
+$referral_qualifying_ngn = $ref_cfg['qualifying_ngn'];
 
 $spend_cfg = bc_loyalty_get_spend_milestone_settings($connection_server, (int)$vendor_id);
 $dt_esc = mysqli_real_escape_string($connection_server, $spend_cfg['started_at']);
@@ -177,7 +192,7 @@ bc_adm_head("Loyalty Settings | " . ($get_all_super_admin_site_details["site_tit
                                         <div class="p-3 border rounded-4 text-center bg-light bg-opacity-50">
                                             <label for="bonus_day_<?php echo $day; ?>" class="form-label small fw-bold text-muted mb-2 text-uppercase">Day <?php echo $day; ?></label>
                                             <div class="input-group">
-                                                <input type="number" class="form-control text-center fw-bold rounded-3" id="bonus_day_<?php echo $day; ?>" name="bonus_day_<?php echo $day; ?>" value="<?php echo $loyalty_settings['day_' . $day . '_bonus'] ?? 0; ?>" required>
+                                                <input type="number" class="form-control text-center fw-bold rounded-3" id="bonus_day_<?php echo $day; ?>" name="bonus_day_<?php echo $day; ?>" value="<?php echo $loyalty_settings['day_' . $day . '_bonus'] ?? 20; ?>" required>
                                                 <span class="input-group-text bg-white border-start-0 small"><i class="bi bi-gem text-warning"></i></span>
                                             </div>
                                         </div>
@@ -273,25 +288,52 @@ bc_adm_head("Loyalty Settings | " . ($get_all_super_admin_site_details["site_tit
                                 <p class="small text-muted mt-2">When a user's coins reach this amount, they automatically receive an email guide on converting to wallet funds. Set 0 to disable.</p>
                             </div>
                             <div class="col-md-6">
-                                <label for="referral_reward_coins" class="form-label small fw-bold text-muted text-uppercase">Coins per Referred Friend</label>
+                                <label for="referral_reward_coins" class="form-label small fw-bold text-muted text-uppercase">Referral Bonus (Coins for Both Parties)</label>
                                 <div class="input-group input-group-lg">
                                     <span class="input-group-text bg-light small">Coins</span>
                                     <input type="number" step="1" min="0" max="9999999" class="form-control rounded-3" id="referral_reward_coins" name="referral_reward_coins" value="<?php echo htmlspecialchars((string)$referral_reward_coins); ?>" required>
                                 </div>
-                                <p class="small text-muted mt-2">Default: 1,000 coins for the referrer only. Coins remain locked until the friend completes $100 in verified Crypto or International Transfers. Set 0 to disable rewards.</p>
+                                <p class="small text-muted mt-2">Default: 5,000 coins credited to <strong>both</strong> the referrer and the referred friend once the qualifying threshold below is reached. Set 0 to disable rewards.</p>
                             </div>
-                            <div class="col-md-6">
-                                <label for="referral_qualifying_usd" class="form-label small fw-bold text-muted text-uppercase">Qualifying Volume (USD)</label>
-                                <div class="input-group input-group-lg">
-                                    <span class="input-group-text bg-light small">$</span>
-                                    <input type="number" step="0.01" min="0" class="form-control rounded-3" id="referral_qualifying_usd" readonly value="<?php echo htmlspecialchars((string)$referral_qualifying_usd); ?>" required>
+                            <div class="col-12">
+                                <label class="form-label small fw-bold text-muted text-uppercase">Referral Qualification Mode</label>
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label class="d-block border rounded-4 p-3 h-100 <?php echo $referral_qualifying_mode === 'intl_usd' ? 'border-primary bg-primary bg-opacity-10' : 'bg-light bg-opacity-50'; ?>" style="cursor:pointer;">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="radio" name="referral_qualifying_mode" id="mode_intl_usd" value="intl_usd" <?php echo $referral_qualifying_mode === 'intl_usd' ? 'checked' : ''; ?>>
+                                                <span class="form-check-label fw-bold text-dark">Option 1: Crypto &amp; International Transfers (USD)</span>
+                                            </div>
+                                            <div class="small text-muted mt-2 mb-3">Referred user completes cumulative verified Crypto or International money transfer settlements across multiple transactions.</div>
+                                            <label for="referral_qualifying_usd" class="form-label small fw-bold text-muted text-uppercase mb-1">Qualifying USD Volume</label>
+                                            <div class="input-group">
+                                                <span class="input-group-text bg-white fw-bold">$</span>
+                                                <input type="number" step="0.01" min="1" max="1000000000" class="form-control fw-bold" id="referral_qualifying_usd" name="referral_qualifying_usd" value="<?php echo htmlspecialchars((string)$referral_qualifying_usd); ?>" required>
+                                            </div>
+                                            <div class="form-text">Default: $100 across multiple transactions</div>
+                                        </label>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="d-block border rounded-4 p-3 h-100 <?php echo $referral_qualifying_mode === 'ngn_vtu' ? 'border-primary bg-primary bg-opacity-10' : 'bg-light bg-opacity-50'; ?>" style="cursor:pointer;">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="radio" name="referral_qualifying_mode" id="mode_ngn_vtu" value="ngn_vtu" <?php echo $referral_qualifying_mode === 'ngn_vtu' ? 'checked' : ''; ?>>
+                                                <span class="form-check-label fw-bold text-dark">Option 2: NGN Wallet VTU Transactions (₦)</span>
+                                            </div>
+                                            <div class="small text-muted mt-2 mb-3">Recommended for vendors without international transfer services. Referred user completes cumulative verified NGN VTU wallet purchases across multiple transactions.</div>
+                                            <label for="referral_qualifying_ngn" class="form-label small fw-bold text-muted text-uppercase mb-1">Qualifying NGN Volume</label>
+                                            <div class="input-group">
+                                                <span class="input-group-text bg-white fw-bold">₦</span>
+                                                <input type="number" step="1" min="1" max="1000000000" class="form-control fw-bold" id="referral_qualifying_ngn" name="referral_qualifying_ngn" value="<?php echo htmlspecialchars((string)(int)round($referral_qualifying_ngn)); ?>" required>
+                                            </div>
+                                            <div class="form-text">Default: ₦50,000 across multiple VTU transactions</div>
+                                        </label>
+                                    </div>
                                 </div>
-                                <p class="small text-muted mt-2">Cumulative Crypto &amp; International Transfer volume a referred user must transact before the referral reward pays out. Other products never count.</p>
                             </div>
                             <div class="col-12">
                                 <hr class="my-2 opacity-25">
                             </div>
-                            <div class="col-12"><div class="alert alert-info">Only completed, verified settlements count. Funding, quotes, pending, failed and reversed transactions are excluded. Locked rewards cannot be converted or withdrawn. <a href="ReferralSettlements.php">Review qualifying settlements</a>.</div></div>
+                            <div class="col-12"><div class="alert alert-info mb-0">Only completed, verified transactions/settlements count. Funding, quotes, pending, failed, and reversed/refunded transactions are excluded. Locked rewards cannot be converted or withdrawn. <a href="ReferralSettlements.php">Review international qualifying settlements</a>.</div></div>
                         </div>
                         <div class="mt-4">
                             <button name="update-loyalty-settings" type="submit" class="btn btn-primary btn-lg px-5 rounded-pill fw-bold shadow-sm">
@@ -304,25 +346,37 @@ bc_adm_head("Loyalty Settings | " . ($get_all_super_admin_site_details["site_tit
             </div>
 
             <div class="col-lg-4">
-                <div class="card shadow-sm border-0 rounded-4 bg-dark text-white p-4">
-                    <h6 class="fw-bold mb-3"><i class="bi bi-info-circle me-2"></i> Loyalty System Info</h6>
-                    <p class="small opacity-75 mb-4">Loyalty points (VTU Coins) incentivize daily engagement and word-of-mouth marketing. Users earn daily bonuses for consecutive logins and special rewards for successful referrals.</p>
-                    <div class="bg-white bg-opacity-10 p-3 rounded-4 border border-white border-opacity-10 mb-3">
+                <div class="card shadow-sm border-0 rounded-4 bg-dark text-white p-4" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%) !important; color: #f8fafc !important;">
+                    <h6 class="fw-bold mb-3" style="color: #ffffff !important;"><i class="bi bi-info-circle me-2 text-info"></i> Loyalty System Info</h6>
+                    <p class="small mb-4" style="color: #cbd5e1 !important;">Loyalty points (VTU Coins) incentivize daily engagement and word-of-mouth marketing. Users earn daily streak bonuses and referral bonuses credited to both the referrer and referred friend upon qualification.</p>
+                    <div class="p-3 rounded-4 mb-3" style="background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); color: #f8fafc !important;">
                         <div class="d-flex justify-content-between mb-2">
-                            <span class="small opacity-75">Current Rate</span>
-                            <span class="fw-bold small"><?php echo $points_conversion_rate; ?> Pts = ₦1.00</span>
+                            <span class="small" style="color: #cbd5e1 !important;">Current Rate</span>
+                            <span class="fw-bold small" style="color: #ffffff !important;"><?php echo htmlspecialchars((string)$points_conversion_rate); ?> Coins = ₦1.00</span>
                         </div>
                         <div class="d-flex justify-content-between mb-2">
-                            <span class="small opacity-75">Min. Withdrawal</span>
-                            <span class="fw-bold small"><?php echo $min_points_conversion; ?> Coins</span>
+                            <span class="small" style="color: #cbd5e1 !important;">Min. Conversion</span>
+                            <span class="fw-bold small" style="color: #ffffff !important;"><?php echo number_format((int)$min_points_conversion); ?> Coins</span>
                         </div>
                         <div class="d-flex justify-content-between mb-2">
-                            <span class="small opacity-75">Spend &amp; Earn Goal</span>
-                            <span class="fw-bold small text-warning">₦<?php echo number_format($spend_cfg['target_amount']); ?> &rarr; <?php echo number_format($spend_cfg['reward_coins']); ?> Coins</span>
+                            <span class="small" style="color: #cbd5e1 !important;">Email Alert Threshold</span>
+                            <span class="fw-bold small" style="color: #ffffff !important;"><?php echo (int)$coins_email_threshold > 0 ? number_format((int)$coins_email_threshold) . ' Coins' : 'Disabled'; ?></span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-2">
+                            <span class="small" style="color: #cbd5e1 !important;">Referral Bonus (Each)</span>
+                            <span class="fw-bold small" style="color: #38bdf8 !important;"><?php echo number_format((int)$referral_reward_coins); ?> Coins</span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-2">
+                            <span class="small" style="color: #cbd5e1 !important;">Referral Target</span>
+                            <span class="fw-bold small" style="color: #ffffff !important;"><?php echo $referral_qualifying_mode === 'ngn_vtu' ? ('₦' . number_format((float)$referral_qualifying_ngn) . ' VTU') : ('$' . number_format((float)$referral_qualifying_usd, 2) . ' Intl/Crypto'); ?></span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-2">
+                            <span class="small" style="color: #cbd5e1 !important;">Spend &amp; Earn Goal</span>
+                            <span class="fw-bold small" style="color: #fbbf24 !important;">₦<?php echo number_format($spend_cfg['target_amount']); ?> &rarr; <?php echo number_format($spend_cfg['reward_coins']); ?> Coins</span>
                         </div>
                         <div class="d-flex justify-content-between">
-                            <span class="small opacity-75">Cycle Unlocks</span>
-                            <span class="fw-bold small"><?php echo (int)$ms_stats['unlocks']; ?> (<?php echo number_format((int)$ms_stats['coins']); ?> Coins)</span>
+                            <span class="small" style="color: #cbd5e1 !important;">Cycle Unlocks</span>
+                            <span class="fw-bold small" style="color: #ffffff !important;"><?php echo (int)$ms_stats['unlocks']; ?> (<?php echo number_format((int)$ms_stats['coins']); ?> Coins)</span>
                         </div>
                     </div>
                     <a href="LoyaltyOverview.php" class="btn btn-primary btn-sm w-100 rounded-pill fw-bold mb-2">

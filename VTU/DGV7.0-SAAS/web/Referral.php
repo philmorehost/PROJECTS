@@ -23,7 +23,12 @@ $ref_link = bc_app_root_url("Register.php") . "?referral=" . urlencode((string)$
 $stats = bc_referral_progress_for_user($vid, (int)$svc_user['id']);
 $ref_cfg = bc_referral_settings($vid);
 $ref_reward_fmt = number_format((int)$ref_cfg['reward_coins']);
-$ref_qual_fmt = number_format((float)$ref_cfg['qualifying_usd'], 2);
+$ref_mode = (string)($ref_cfg['qualifying_mode'] ?? 'intl_usd');
+$ref_is_ngn = ($ref_mode === 'ngn_vtu');
+$ref_qual_target = $ref_is_ngn ? (float)($ref_cfg['qualifying_ngn'] ?? 50000) : (float)($ref_cfg['qualifying_usd'] ?? 100);
+$ref_qual_fmt = $ref_is_ngn ? ('₦' . number_format($ref_qual_target, 0)) : ('$' . number_format($ref_qual_target, 2));
+$ref_scope_label = $ref_is_ngn ? 'NGN wallet VTU services' : 'Crypto &amp; International Transfers';
+$ref_scope_short = $ref_is_ngn ? 'In verified NGN VTU wallet purchases across multiple transactions.' : 'In Crypto or International Transfers — other products don\'t count.';
 $notice = ''; $notice_type = 'info';
 if (isset($_POST['apply_creator'])) {
     bc_validate_csrf();
@@ -55,15 +60,15 @@ bc_app_topbar(array("title" => "REFER & EARN", "crumb" => "Home / Refer & Earn")
     <div class="card border-0 shadow-sm rounded-4 mb-4 text-white" style="background: linear-gradient(135deg, #0b1220, #312e81);">
         <div class="card-body p-4 p-md-5">
             <span class="badge bg-warning text-dark mb-2">REFERRAL PROGRAM</span>
-            <h3 class="fw-bold">Earn <?php echo $ref_reward_fmt; ?> coins per friend.</h3>
-            <p class="opacity-75 mb-0">When someone you refer completes a minimum of <strong>$<?php echo $ref_qual_fmt; ?> in Crypto &amp; International Transfers</strong>, your <?php echo $ref_reward_fmt; ?> referral coins unlock for conversion. Only completed, verified settlements count; funding, pending requests and reversals do not. Other products do not count toward the $<?php echo $ref_qual_fmt; ?>.</p>
+            <h3 class="fw-bold">Earn <?php echo $ref_reward_fmt; ?> coins each per friend.</h3>
+            <p class="opacity-75 mb-0">When someone you refer completes a minimum of <strong><?php echo $ref_qual_fmt; ?> in <?php echo $ref_scope_label; ?></strong> across multiple transactions, <strong>both you and your friend</strong> unlock <?php echo $ref_reward_fmt; ?> referral coins for conversion. Only completed, verified transactions count; wallet funding, pending requests, and refunded/reversed transactions do not.</p>
         </div>
     </div>
 
     <div class="row g-3 mb-4 text-center">
         <div class="col-md-4"><div class="p-4 bg-white border rounded-4 h-100 shadow-sm"><i class="bi bi-share-fill fs-3 text-primary"></i><strong class="d-block mt-2">1 · Share your link</strong><span class="small text-muted">Send your personal referral link to friends.</span></div></div>
-        <div class="col-md-4"><div class="p-4 bg-white border rounded-4 h-100 shadow-sm"><i class="bi bi-graph-up-arrow fs-3 text-primary"></i><strong class="d-block mt-2">2 · They transact $<?php echo $ref_qual_fmt; ?></strong><span class="small text-muted">In Crypto or International Transfers — other products don't count.</span></div></div>
-        <div class="col-md-4"><div class="p-4 bg-white border rounded-4 h-100 shadow-sm"><i class="bi bi-cash-coin fs-3 text-primary"></i><strong class="d-block mt-2">3 · Unlock <?php echo $ref_reward_fmt; ?> coins</strong><span class="small text-muted">Coins become available for conversion after eligibility checks. Reversed transactions can revoke a reward.</span></div></div>
+        <div class="col-md-4"><div class="p-4 bg-white border rounded-4 h-100 shadow-sm"><i class="bi bi-graph-up-arrow fs-3 text-primary"></i><strong class="d-block mt-2">2 · They transact <?php echo $ref_qual_fmt; ?></strong><span class="small text-muted"><?php echo $ref_scope_short; ?></span></div></div>
+        <div class="col-md-4"><div class="p-4 bg-white border rounded-4 h-100 shadow-sm"><i class="bi bi-cash-coin fs-3 text-primary"></i><strong class="d-block mt-2">3 · Unlock <?php echo $ref_reward_fmt; ?> coins each</strong><span class="small text-muted">Coins credit to both referrer and friend after eligibility checks. Reversed transactions can revoke a reward.</span></div></div>
     </div>
 
     <div class="row g-4">
@@ -76,16 +81,22 @@ bc_app_topbar(array("title" => "REFER & EARN", "crumb" => "Home / Refer & Earn")
                 </div>
                 <div class="row text-center g-3 mb-4">
                     <div class="col-4"><div class="h4 fw-bold mb-0" style="font-size:clamp(1.05rem,4vw,1.35rem);overflow-wrap:anywhere;"><?php echo (int)$stats['referred']; ?></div><span class="small text-muted d-block">People referred</span></div>
-                    <div class="col-4"><div class="h4 fw-bold mb-0" style="font-size:clamp(1.05rem,4vw,1.35rem);overflow-wrap:anywhere;"><?php echo (int)$stats['qualified']; ?></div><span class="small text-muted d-block">Qualified ($<?php echo $ref_qual_fmt; ?>+)</span></div>
+                    <div class="col-4"><div class="h4 fw-bold mb-0" style="font-size:clamp(1.05rem,4vw,1.35rem);overflow-wrap:anywhere;"><?php echo (int)$stats['qualified']; ?></div><span class="small text-muted d-block">Qualified (<?php echo $ref_qual_fmt; ?>+)</span></div>
                     <div class="col-4"><div class="h4 fw-bold mb-0" style="font-size:clamp(1.05rem,4vw,1.35rem);overflow-wrap:anywhere;"><?php echo number_format($stats['earned_coins']); ?> coins</div><span class="small text-muted d-block">Unlocked rewards</span></div>
                 </div>
-                <div class="alert alert-info small"><strong><?php echo number_format($stats['locked_coins']); ?> locked coins</strong> — not spendable or withdrawable. Each friend needs $100 of verified Crypto &amp; International Transfers. Identity verification is required. Terms apply. <?php if ($stats['legacy_locked_coins'] > 0): ?>An additional <?php echo number_format($stats['legacy_locked_coins']); ?> legacy referral coins are held until all previously rewarded friends are verified.<?php endif; ?></div>
+                <div class="alert alert-info small"><strong><?php echo number_format($stats['locked_coins']); ?> locked coins</strong> — not spendable or withdrawable. Each friend needs <?php echo $ref_qual_fmt; ?> of verified <?php echo $ref_scope_label; ?>. Identity verification is required. Terms apply. <?php if ($stats['legacy_locked_coins'] > 0): ?>An additional <?php echo number_format($stats['legacy_locked_coins']); ?> legacy referral coins are held until all previously rewarded friends are verified.<?php endif; ?></div>
                 <?php if ($stats['rows']): ?>
                 <h6 class="fw-bold mb-2">Referral progress</h6>
-                <?php foreach ($stats['rows'] as $r): $pct = min(100, ((float)$r['qualifying_usd'] / max(1.0, (float)$ref_cfg['qualifying_usd'])) * 100); ?>
+                <?php foreach ($stats['rows'] as $r):
+                    $row_val = $ref_is_ngn ? (float)($r['qualifying_ngn'] ?? 0) : (float)($r['qualifying_usd'] ?? 0);
+                    $row_rem = $ref_is_ngn ? (float)($r['remaining_ngn'] ?? 0) : (float)($r['remaining_usd'] ?? 0);
+                    $row_val_fmt = $ref_is_ngn ? ('₦' . number_format($row_val, 0)) : ('$' . number_format($row_val, 2));
+                    $row_rem_fmt = $ref_is_ngn ? ('₦' . number_format($row_rem, 0)) : ('$' . number_format($row_rem, 2));
+                    $pct = min(100, ($row_val / max(1.0, $ref_qual_target)) * 100);
+                ?>
                     <div class="mb-3">
-                        <div class="d-flex justify-content-between flex-wrap gap-1 small"><span><strong>@<?php echo htmlspecialchars($r['referee_name'] ?? 'user'); ?></strong></span><span>$<?php echo number_format((float)$r['qualifying_usd'], 2); ?> / $<?php echo $ref_qual_fmt; ?> <?php echo (int)$r['rewarded'] === 1 ? '· <span class="text-success fw-bold">Unlocked</span>' : '· ' . htmlspecialchars(str_replace('_',' ', $r['reward_status'])); ?></span></div>
-                        <div class="small text-muted mb-1"><?php echo number_format($r['coins']); ?> coins · $<?php echo number_format($r['remaining_usd'],2); ?> remaining · <?php echo round($pct); ?>% complete</div><div class="progress rounded-pill" role="progressbar" aria-label="Qualifying transaction progress" aria-valuenow="<?php echo round($pct); ?>" aria-valuemin="0" aria-valuemax="100" style="height:8px;"><div class="progress-bar" style="width: <?php echo $pct; ?>%"></div></div>
+                        <div class="d-flex justify-content-between flex-wrap gap-1 small"><span><strong>@<?php echo htmlspecialchars($r['referee_name'] ?? 'user'); ?></strong></span><span><?php echo $row_val_fmt; ?> / <?php echo $ref_qual_fmt; ?> <?php echo (int)$r['rewarded'] === 1 ? '· <span class="text-success fw-bold">Unlocked</span>' : '· ' . htmlspecialchars(str_replace('_',' ', $r['reward_status'])); ?></span></div>
+                        <div class="small text-muted mb-1"><?php echo number_format($r['coins']); ?> coins · <?php echo $row_rem_fmt; ?> remaining · <?php echo round($pct); ?>% complete</div><div class="progress rounded-pill" role="progressbar" aria-label="Qualifying transaction progress" aria-valuenow="<?php echo round($pct); ?>" aria-valuemin="0" aria-valuemax="100" style="height:8px;"><div class="progress-bar" style="width: <?php echo $pct; ?>%"></div></div>
                     </div>
                 <?php endforeach; ?>
                 <?php else: ?>

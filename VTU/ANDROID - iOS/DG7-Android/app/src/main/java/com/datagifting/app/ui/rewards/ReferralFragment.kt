@@ -120,9 +120,31 @@ class ReferralFragment : Fragment(R.layout.fragment_referral) {
         referralLink = (d["referral_link"] as? String).orEmpty()
         shareMessage = (d["share_message"] as? String).orEmpty()
 
+        val bonusCoins = num(d["referral_bonus"], 5000.0).toInt()
+        val mode = (d["qualifying_mode"] as? String).orEmpty().ifBlank { "intl_usd" }
+        val isNgn = mode == "ngn_vtu"
+        val qualTarget = if (isNgn) num(d["referral_qualifying_ngn"], 50000.0) else num(d["referral_qualifying_usd"], 100.0)
+        val qualLabel = if (isNgn) {
+            String.format(Locale.US, "₦%,.0f", qualTarget)
+        } else {
+            String.format(Locale.US, "$%,.0f", qualTarget)
+        }
+        val scopeLabel = if (isNgn) "verified NGN VTU wallet purchases" else "verified Crypto or International Transfers"
+
+        binding.tvIntro.text = String.format(
+            Locale.US,
+            "Share your referral code with friends. Once they complete %s in %s across multiple transactions, both of you earn %,d coins.",
+            qualLabel, scopeLabel, bonusCoins
+        )
+        binding.tvPendingNote.text = String.format(
+            Locale.US,
+            "A referral counts as Earned once that person completes %s in %s across multiple verified transactions.",
+            qualLabel, scopeLabel
+        )
+
         binding.tvReferralCode.text = referralCode.ifBlank { "—" }
         binding.tvReferralLink.text = referralLink.ifBlank { "—" }
-        binding.tvBonus.text = String.format(Locale.US, "%,d Coins", num(d["referral_bonus"], 0.0).toInt())
+        binding.tvBonus.text = String.format(Locale.US, "%,d Coins each", bonusCoins)
         binding.tvTotalReferrals.text = num(d["total_referrals"], 0.0).toInt().toString()
         binding.tvQualifiedReferrals.text = num(d["qualified_referrals"], 0.0).toInt().toString()
         binding.tvPendingReferrals.text = num(d["pending_referrals"], 0.0).toInt().toString()
@@ -138,13 +160,21 @@ class ReferralFragment : Fragment(R.layout.fragment_referral) {
         binding.tvReferredEmpty.visibility = if (users.isEmpty()) View.VISIBLE else View.GONE
         binding.containerReferred.removeAllViews()
         users.forEach { u ->
-            // Reusing the ledger row shape: label = who, date = when they joined,
+            // Reusing the ledger row shape: label = who, date = when they joined + progress,
             // amount = whether the referral has actually paid out yet.
             val row = layoutInflater.inflate(R.layout.item_points_row, binding.containerReferred, false)
             row.findViewById<TextView>(R.id.tv_point_label).text =
                 (u["name"] as? String)?.ifBlank { null } ?: (u["username"] as? String).orEmpty()
+            val uMode = (u["qualifying_mode"] as? String).orEmpty().ifBlank { mode }
+            val uIsNgn = uMode == "ngn_vtu"
+            val progressText = if (uIsNgn) {
+                String.format(Locale.US, "₦%,.0f / %s", num(u["qualifying_ngn"], 0.0), qualLabel)
+            } else {
+                String.format(Locale.US, "$%,.2f / %s", num(u["qualifying_usd"], 0.0), qualLabel)
+            }
+            val pct = num(u["progress_percent"], 0.0).toInt().coerceIn(0, 100)
             row.findViewById<TextView>(R.id.tv_point_date).text =
-                "Joined " + prettyDate((u["joined"] as? String).orEmpty())
+                "Joined " + prettyDate((u["joined"] as? String).orEmpty()) + " · " + progressText + " ($pct%)"
             val qualified = (u["qualified"] as? String) == "Yes"
             row.findViewById<TextView>(R.id.tv_point_amount).apply {
                 text = if (qualified) "Earned" else "Pending"

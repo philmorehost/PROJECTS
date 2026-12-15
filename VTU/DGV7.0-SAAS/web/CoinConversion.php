@@ -18,12 +18,15 @@ $settings = [];
 while($row = mysqli_fetch_assoc($settings_query)){
     $settings[$row['setting_name']] = $row['setting_value'];
 }
-$points_conversion_rate = $settings['points_conversion_rate'] ?? 500;
-$min_points_conversion = $settings['min_points_conversion'] ?? 100;
+$points_conversion_rate = $settings['points_conversion_rate'] ?? 100;
+$min_points_conversion = $settings['min_points_conversion'] ?? 1000;
 
 // Fetch user's current points balance
 $username = $get_logged_user_details["username"];
 bc_loyalty_evaluate_spend_milestone($connection_server, (int)$vendor_id, (string)$username);
+if (function_exists('bc_referral_evaluate_ngn_vtu')) {
+    bc_referral_evaluate_ngn_vtu((int)$vendor_id, (string)$username);
+}
 $spend_progress = bc_loyalty_get_user_spend_progress($connection_server, (int)$vendor_id, (string)$username);
 $user_points_balance = get_user_vtu_details($username)['total_points'];
 
