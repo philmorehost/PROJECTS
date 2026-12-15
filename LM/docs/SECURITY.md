@@ -78,10 +78,10 @@ tree for the patterns these shells use and lists anything suspicious.
   `$_SESSION['user_email']` from an unverified form field and redirect to the
   dashboard — typing a customer's address was enough to read their licences.
   It now lands on a neutral "request submitted" page.
-* **`user/login.php` no longer accepts `?email=…&license_key=…`.** Credentials
-  in a URL end up in access logs, `Referer` headers and history; the link could
-  also sign a visitor into someone else's account. POST only, throttled, CSRF
-  protected.
+* **`user/login.php` uses passwordless Email OTP authentication.** Customers
+  sign in with their registered email address only (no licence key required)
+  and verify a 6-digit one-time code (HMAC-SHA256 hashed, 10-minute TTL, 5
+  attempts max, CSRF protected, IP & e-mail rate-limited).
 * **`lm_client_ip()` no longer trusts `X-Forwarded-For` blindly.** This was an
   authorisation bypass: the OTA whitelist compared an attacker-controlled
   header against its list, so `X-Forwarded-For: 127.0.0.1` skipped licence

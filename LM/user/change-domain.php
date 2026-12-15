@@ -32,7 +32,7 @@ $message = '';
 $error = '';
 
 // Fetch license details
-$stmt = $pdo->prepare("SELECT * FROM licenses WHERE id = ? AND customer_email = ?");
+$stmt = $pdo->prepare("SELECT * FROM licenses WHERE id = ? AND LOWER(TRIM(customer_email)) = LOWER(TRIM(?))");
 $stmt->execute([$license_id, $user_email]);
 $license = $stmt->fetch(PDO::FETCH_ASSOC);
 

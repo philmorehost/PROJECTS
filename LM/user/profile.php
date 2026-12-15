@@ -51,7 +51,7 @@ $licenceCount = 0;
 $activeCount = 0;
 
 try {
-    $stmt = $pdo->prepare('SELECT status FROM licenses WHERE customer_email = ?');
+    $stmt = $pdo->prepare('SELECT status FROM licenses WHERE LOWER(TRIM(customer_email)) = LOWER(TRIM(?))');
     $stmt->execute(array($user_email));
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
         $licenceCount++;
@@ -174,8 +174,9 @@ try {
                         <h2><?= lm_icon('shield') ?> Security</h2>
                     </div>
                     <div class="lm-panel__body">
-                        <p class="lm-help">Your licence key is the credential — there is no password on this account.
-                            Treat the key like a password and never publish it in a public repository.</p>
+                        <p class="lm-help">Your account is protected by one-time email verification (OTP) — no password
+                            or licence key is required to sign in. Still treat each licence key like a secret and never
+                            publish it in a public repository.</p>
                         <a class="lm-btn lm-btn--ghost lm-btn--block lm-mt-16" href="<?= lm_e(lm_public_url('api-docs.php')) ?>">
                             <?= lm_icon('book') ?> Safe integration guide
                         </a>

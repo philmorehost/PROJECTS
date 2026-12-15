@@ -32,8 +32,8 @@ $ref = preg_replace('/[^A-Za-z0-9._-]/', '', $ref);
                                 <code class="lm-key"><?= lm_e($ref) ?></code>
                                 <?= lm_copy_button($ref, 'Copy') ?>
                             </div>
-                            <p class="lm-help">This reference is also your sign-in credential, together with the email
-                                you used.</p>
+                            <p class="lm-help">Sign in anytime using your email address — we will send a one-time
+                                verification code to access your dashboard.</p>
                         </div>
                     <?php endif; ?>
 
