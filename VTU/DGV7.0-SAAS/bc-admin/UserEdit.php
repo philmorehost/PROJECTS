@@ -507,7 +507,10 @@ bc_adm_head("Edit User | " . ($get_all_super_admin_site_details["site_title"]), 
                 <h6 class="fw-bold"><?php echo $get_user_details['firstname'] . ' ' . $get_user_details['lastname']; ?></h6>
                 <div class="badge bg-light text-dark border rounded-pill px-3 mb-3"><?php echo strtoupper(accountLevel($get_user_details['account_level'])); ?></div>
                 <div class="text-muted small mb-1"><i class="bi bi-clock me-1"></i> Joined: <?php echo date('M d, Y', strtotime($get_user_details['reg_date'])); ?></div>
-                <div class="text-muted small"><i class="bi bi-wallet2 me-1"></i> Balance: <b>₦<?php echo number_format($get_user_details['balance'], 2); ?></b></div>
+                <div class="text-muted small mb-3"><i class="bi bi-wallet2 me-1"></i> Balance: <b>₦<?php echo number_format($get_user_details['balance'], 2); ?></b></div>
+                <a href="LoyaltyOverview.php?user=<?php echo urlencode((string)$get_user_details['username']); ?>" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-bold">
+                    <i class="bi bi-graph-up-arrow me-1"></i>Spending Flow &amp; Coins
+                </a>
             </div>
         </div>
 

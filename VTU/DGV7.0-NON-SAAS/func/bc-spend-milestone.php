@@ -107,6 +107,15 @@ if (!function_exists('bc_loyalty_reset_spend_milestone')) {
     }
 }
 
+if (!function_exists('bc_loyalty_sale_sql_condition')) {
+    function bc_loyalty_sale_sql_condition(string $alias = 't'): string
+    {
+        return function_exists('bc_sql_successful_sale')
+            ? bc_sql_successful_sale($alias)
+            : "$alias.status=1 AND $alias.balance_after < $alias.balance_before AND $alias.type_alternative NOT LIKE '%refund%' AND $alias.product_unique_id NOT LIKE '%refund%' AND $alias.type_alternative NOT LIKE '%credit%' AND $alias.type_alternative NOT LIKE '%received%' AND $alias.type_alternative NOT LIKE '%commission%' AND $alias.product_unique_id NOT IN ('wallet_funding','manual_funding','wallet_credit') AND $alias.product_unique_id NOT LIKE '%transfer%'";
+    }
+}
+
 if (!function_exists('bc_loyalty_query_qualifying_spend')) {
     function bc_loyalty_query_qualifying_spend($connection_server, int $vendor_id, string $username, string $started_at): float
     {
@@ -114,9 +123,7 @@ if (!function_exists('bc_loyalty_query_qualifying_spend')) {
         $u_esc = mysqli_real_escape_string($connection_server, strtolower(trim($username)));
         $dt_esc = mysqli_real_escape_string($connection_server, $started_at);
 
-        $sale_sql = function_exists('bc_sql_successful_sale')
-            ? bc_sql_successful_sale('t')
-            : "t.status=1 AND t.balance_after < t.balance_before AND t.type_alternative NOT LIKE '%refund%' AND t.product_unique_id NOT LIKE '%refund%' AND t.type_alternative NOT LIKE '%credit%' AND t.type_alternative NOT LIKE '%received%' AND t.type_alternative NOT LIKE '%commission%' AND t.product_unique_id NOT IN ('wallet_funding','manual_funding','wallet_credit') AND t.product_unique_id NOT LIKE '%transfer%'";
+        $sale_sql = bc_loyalty_sale_sql_condition('t');
 
         $sql = "SELECT COALESCE(SUM(t.discounted_amount), 0) AS total_spend
                 FROM sas_transactions t
@@ -249,6 +256,366 @@ if (!function_exists('bc_loyalty_get_user_spend_progress')) {
             'percent'            => $pct,
             'milestones_awarded' => $milestones_done,
             'coins_awarded'      => (int)($aw['coins_sum'] ?? 0),
+        ];
+    }
+}
+
+if (!function_exists('bc_loyalty_admin_get_summary')) {
+    function bc_loyalty_admin_get_summary($connection_server, int $vendor_id): array
+    {
+        $cfg = bc_loyalty_get_spend_milestone_settings($connection_server, $vendor_id);
+        $summary = [
+            'cfg'                       => $cfg,
+            'total_campaign_spend'      => 0.0,
+            'total_all_time_spend'      => 0.0,
+            'active_spenders'           => 0,
+            'total_coins_earned'        => 0,
+            'spend_bonus_coins'         => 0,
+            'daily_bonus_coins'         => 0,
+            'referral_bonus_coins'      => 0,
+            'coins_converted'           => 0,
+            'coins_pending_conversion'  => 0,
+            'milestones_unlocked_cycle' => 0,
+            'milestone_coins_cycle'     => 0,
+        ];
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0) return $summary;
+
+        $dt_esc = mysqli_real_escape_string($connection_server, $cfg['started_at']);
+        $sale_sql = bc_loyalty_sale_sql_condition('t');
+
+        $q_camp = @mysqli_query($connection_server, "SELECT COALESCE(SUM(t.discounted_amount), 0) AS s, COUNT(DISTINCT LOWER(t.username)) AS u
+            FROM sas_transactions t
+            WHERE t.vendor_id='$vendor_id' AND t.date >= '$dt_esc' AND $sale_sql
+              AND NOT EXISTS (SELECT 1 FROM sas_transactions r WHERE r.vendor_id=t.vendor_id AND LOWER(r.username)=LOWER(t.username) AND r.type_alternative LIKE '%refund%' AND r.description LIKE CONCAT('%', t.reference, '%'))");
+        if ($q_camp && ($rc = mysqli_fetch_assoc($q_camp))) {
+            $summary['total_campaign_spend'] = max(0.0, (float)($rc['s'] ?? 0));
+            $summary['active_spenders'] = (int)($rc['u'] ?? 0);
+        }
+
+        $q_all = @mysqli_query($connection_server, "SELECT COALESCE(SUM(t.discounted_amount), 0) AS s
+            FROM sas_transactions t
+            WHERE t.vendor_id='$vendor_id' AND $sale_sql
+              AND NOT EXISTS (SELECT 1 FROM sas_transactions r WHERE r.vendor_id=t.vendor_id AND LOWER(r.username)=LOWER(t.username) AND r.type_alternative LIKE '%refund%' AND r.description LIKE CONCAT('%', t.reference, '%'))");
+        if ($q_all && ($ra = mysqli_fetch_assoc($q_all))) {
+            $summary['total_all_time_spend'] = max(0.0, (float)($ra['s'] ?? 0));
+        }
+
+        $q_pts = @mysqli_query($connection_server, "SELECT
+                COALESCE(SUM(CASE WHEN point_amount > 0 THEN point_amount ELSE 0 END), 0) AS earned_all,
+                COALESCE(SUM(CASE WHEN log_type = 'SPEND_MILESTONE_BONUS' THEN point_amount ELSE 0 END), 0) AS spend_coins,
+                COALESCE(SUM(CASE WHEN log_type = 'DAILY_PURCHASE_BONUS' THEN point_amount ELSE 0 END), 0) AS daily_coins,
+                COALESCE(SUM(CASE WHEN log_type IN ('REFERRAL_BONUS','REFERRAL_UNLOCK','REFERRAL_REVERSAL') THEN point_amount ELSE 0 END), 0) AS ref_coins
+            FROM sas_points_log WHERE vendor_id='$vendor_id'");
+        if ($q_pts && ($rp = mysqli_fetch_assoc($q_pts))) {
+            $summary['total_coins_earned']   = max(0, (int)($rp['earned_all'] ?? 0));
+            $summary['spend_bonus_coins']    = max(0, (int)($rp['spend_coins'] ?? 0));
+            $summary['daily_bonus_coins']    = max(0, (int)($rp['daily_coins'] ?? 0));
+            $summary['referral_bonus_coins'] = max(0, (int)($rp['ref_coins'] ?? 0));
+        }
+
+        $q_conv = @mysqli_query($connection_server, "SELECT
+                COALESCE(SUM(CASE WHEN status='approved' THEN points ELSE 0 END), 0) AS approved_pts,
+                COALESCE(SUM(CASE WHEN status='pending' THEN points ELSE 0 END), 0) AS pending_pts
+            FROM sas_conversions WHERE vendor_id='$vendor_id'");
+        if ($q_conv && ($rv = mysqli_fetch_assoc($q_conv))) {
+            $summary['coins_converted']          = max(0, (int)($rv['approved_pts'] ?? 0));
+            $summary['coins_pending_conversion'] = max(0, (int)($rv['pending_pts'] ?? 0));
+        }
+
+        $q_ms = @mysqli_query($connection_server, "SELECT COUNT(*) AS unlocks, COALESCE(SUM(coins_awarded), 0) AS coins
+            FROM sas_spend_milestone_awards WHERE vendor_id='$vendor_id' AND cycle_started_at='$dt_esc'");
+        if ($q_ms && ($rm = mysqli_fetch_assoc($q_ms))) {
+            $summary['milestones_unlocked_cycle'] = (int)($rm['unlocks'] ?? 0);
+            $summary['milestone_coins_cycle']     = (int)($rm['coins'] ?? 0);
+        }
+
+        return $summary;
+    }
+}
+
+if (!function_exists('bc_loyalty_admin_list_users')) {
+    function bc_loyalty_admin_list_users($connection_server, int $vendor_id, string $search = '', string $sort = 'campaign_spend', int $page = 1, int $per_page = 25): array
+    {
+        $cfg = bc_loyalty_get_spend_milestone_settings($connection_server, $vendor_id);
+        $out = ['cfg' => $cfg, 'rows' => [], 'total' => 0, 'page' => max(1, $page), 'per_page' => max(1, $per_page), 'pages' => 1];
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0) return $out;
+
+        $dt_esc = mysqli_real_escape_string($connection_server, $cfg['started_at']);
+        $sale_sql = bc_loyalty_sale_sql_condition('t');
+
+        $camp_by_user = [];
+        $q_camp = @mysqli_query($connection_server, "SELECT LOWER(t.username) AS uname, COALESCE(SUM(t.discounted_amount), 0) AS spend, COUNT(*) AS tx_cnt, MAX(t.date) AS last_tx
+            FROM sas_transactions t
+            WHERE t.vendor_id='$vendor_id' AND t.date >= '$dt_esc' AND $sale_sql
+              AND NOT EXISTS (SELECT 1 FROM sas_transactions r WHERE r.vendor_id=t.vendor_id AND LOWER(r.username)=LOWER(t.username) AND r.type_alternative LIKE '%refund%' AND r.description LIKE CONCAT('%', t.reference, '%'))
+            GROUP BY LOWER(t.username)");
+        if ($q_camp) {
+            while ($r = mysqli_fetch_assoc($q_camp)) {
+                $camp_by_user[$r['uname']] = [
+                    'spend'   => max(0.0, (float)$r['spend']),
+                    'tx_cnt'  => (int)$r['tx_cnt'],
+                    'last_tx' => (string)($r['last_tx'] ?? ''),
+                ];
+            }
+        }
+
+        $coins_by_user = [];
+        $q_pts = @mysqli_query($connection_server, "SELECT LOWER(username) AS uname,
+                COALESCE(SUM(point_amount), 0) AS net_raw,
+                COALESCE(SUM(CASE WHEN point_amount > 0 THEN point_amount ELSE 0 END), 0) AS earned_total,
+                COALESCE(SUM(CASE WHEN log_type='SPEND_MILESTONE_BONUS' THEN point_amount ELSE 0 END), 0) AS spend_coins,
+                COALESCE(SUM(CASE WHEN log_type='DAILY_PURCHASE_BONUS' THEN point_amount ELSE 0 END), 0) AS daily_coins,
+                COALESCE(SUM(CASE WHEN log_type IN ('REFERRAL_BONUS','REFERRAL_UNLOCK','REFERRAL_REVERSAL') THEN point_amount ELSE 0 END), 0) AS ref_coins
+            FROM sas_points_log WHERE vendor_id='$vendor_id' GROUP BY LOWER(username)");
+        if ($q_pts) {
+            while ($r = mysqli_fetch_assoc($q_pts)) {
+                $coins_by_user[$r['uname']] = [
+                    'net_raw'      => (int)$r['net_raw'],
+                    'earned_total' => max(0, (int)$r['earned_total']),
+                    'spend_coins'  => max(0, (int)$r['spend_coins']),
+                    'daily_coins'  => max(0, (int)$r['daily_coins']),
+                    'ref_coins'    => max(0, (int)$r['ref_coins']),
+                ];
+            }
+        }
+
+        $awards_by_user = [];
+        $q_aw = @mysqli_query($connection_server, "SELECT LOWER(username) AS uname, COUNT(*) AS cnt, COALESCE(SUM(coins_awarded), 0) AS coins_sum
+            FROM sas_spend_milestone_awards WHERE vendor_id='$vendor_id' AND cycle_started_at='$dt_esc' GROUP BY LOWER(username)");
+        if ($q_aw) {
+            while ($r = mysqli_fetch_assoc($q_aw)) {
+                $awards_by_user[$r['uname']] = ['cnt' => (int)$r['cnt'], 'coins_sum' => (int)$r['coins_sum']];
+            }
+        }
+
+        $conv_by_user = [];
+        $q_conv = @mysqli_query($connection_server, "SELECT LOWER(username) AS uname,
+                COALESCE(SUM(CASE WHEN status='pending' THEN points ELSE 0 END), 0) AS pending_pts,
+                COALESCE(SUM(CASE WHEN status='approved' THEN points ELSE 0 END), 0) AS approved_pts
+            FROM sas_conversions WHERE vendor_id='$vendor_id' GROUP BY LOWER(username)");
+        if ($q_conv) {
+            while ($r = mysqli_fetch_assoc($q_conv)) {
+                $conv_by_user[$r['uname']] = ['pending' => (int)$r['pending_pts'], 'approved' => (int)$r['approved_pts']];
+            }
+        }
+
+        $where = "vendor_id='$vendor_id'";
+        $search_trim = trim($search);
+        if ($search_trim !== '') {
+            $s_esc = mysqli_real_escape_string($connection_server, $search_trim);
+            $where .= " AND (username LIKE '%$s_esc%' OR email LIKE '%$s_esc%' OR firstname LIKE '%$s_esc%' OR lastname LIKE '%$s_esc%' OR phone_number LIKE '%$s_esc%')";
+        }
+
+        $users = [];
+        $q_u = @mysqli_query($connection_server, "SELECT id, username, firstname, lastname, email, balance, status FROM sas_users WHERE $where");
+        $target = max(1.0, (float)$cfg['target_amount']);
+        if ($q_u) {
+            while ($u = mysqli_fetch_assoc($q_u)) {
+                $ukey = strtolower(trim((string)$u['username']));
+                $camp = $camp_by_user[$ukey] ?? ['spend' => 0.0, 'tx_cnt' => 0, 'last_tx' => ''];
+                $cinfo = $coins_by_user[$ukey] ?? ['net_raw' => 0, 'earned_total' => 0, 'spend_coins' => 0, 'daily_coins' => 0, 'ref_coins' => 0];
+                $aw = $awards_by_user[$ukey] ?? ['cnt' => 0, 'coins_sum' => 0];
+                $cv = $conv_by_user[$ukey] ?? ['pending' => 0, 'approved' => 0];
+
+                $total_spend = $camp['spend'];
+                $milestones_done = $aw['cnt'];
+                if ($cfg['repeatable']) {
+                    $cycle_spend = $total_spend - ($milestones_done * $target);
+                    if ($cycle_spend < 0) $cycle_spend = 0.0;
+                    if ($cycle_spend > $target) $cycle_spend = fmod($total_spend, $target);
+                } else {
+                    $cycle_spend = min($total_spend, $target);
+                }
+                $pct = ($milestones_done >= 1 && !$cfg['repeatable']) ? 100 : (int)min(100, round(($cycle_spend / $target) * 100));
+
+                $users[] = [
+                    'id'                      => (int)$u['id'],
+                    'username'                => (string)$u['username'],
+                    'fullname'                => trim((string)$u['firstname'] . ' ' . (string)$u['lastname']),
+                    'email'                   => (string)$u['email'],
+                    'balance'                 => (float)$u['balance'],
+                    'status'                  => (int)$u['status'],
+                    'campaign_spend'          => round($total_spend, 2),
+                    'campaign_tx_count'       => $camp['tx_cnt'],
+                    'last_tx_date'            => $camp['last_tx'],
+                    'current_cycle_spend'     => round($cycle_spend, 2),
+                    'remaining_amount'        => round(max(0.0, $target - $cycle_spend), 2),
+                    'percent'                 => $pct,
+                    'milestones_awarded'      => $milestones_done,
+                    'milestone_coins_cycle'   => $aw['coins_sum'],
+                    'total_coins_earned'      => $cinfo['earned_total'],
+                    'spend_coins_earned'      => $cinfo['spend_coins'],
+                    'daily_coins_earned'      => $cinfo['daily_coins'],
+                    'referral_coins_earned'   => $cinfo['ref_coins'],
+                    'pending_coins'           => $cv['pending'],
+                    'approved_coins'          => $cv['approved'],
+                    'net_raw_coins'           => max(0, $cinfo['net_raw'] - $cv['pending']),
+                ];
+            }
+        }
+
+        usort($users, function ($a, $b) use ($sort) {
+            switch ($sort) {
+                case 'coins_earned':
+                    $cmp = $b['total_coins_earned'] <=> $a['total_coins_earned'];
+                    return $cmp !== 0 ? $cmp : ($b['campaign_spend'] <=> $a['campaign_spend']);
+                case 'net_coins':
+                    $cmp = $b['net_raw_coins'] <=> $a['net_raw_coins'];
+                    return $cmp !== 0 ? $cmp : ($b['total_coins_earned'] <=> $a['total_coins_earned']);
+                case 'milestones':
+                    $cmp = $b['milestones_awarded'] <=> $a['milestones_awarded'];
+                    return $cmp !== 0 ? $cmp : ($b['campaign_spend'] <=> $a['campaign_spend']);
+                case 'username':
+                    return strcasecmp($a['username'], $b['username']);
+                case 'campaign_spend':
+                default:
+                    $cmp = $b['campaign_spend'] <=> $a['campaign_spend'];
+                    if ($cmp !== 0) return $cmp;
+                    $cmp2 = $b['total_coins_earned'] <=> $a['total_coins_earned'];
+                    return $cmp2 !== 0 ? $cmp2 : strcasecmp($a['username'], $b['username']);
+            }
+        });
+
+        $total = count($users);
+        $per_page = max(1, $per_page);
+        $pages = max(1, (int)ceil($total / $per_page));
+        $page = max(1, min($pages, $page));
+        $slice = array_slice($users, ($page - 1) * $per_page, $per_page);
+
+        if (file_exists(__DIR__ . '/bc-referral-coins.php')) {
+            require_once __DIR__ . '/bc-referral-coins.php';
+        }
+        foreach ($slice as &$row) {
+            $row['all_time_spend'] = bc_loyalty_query_qualifying_spend($connection_server, $vendor_id, $row['username'], '1970-01-01 00:00:00');
+            $legacy_hold = 0;
+            if (function_exists('bc_referral_legacy_hold')) {
+                try {
+                    bc_reward_schema();
+                    $legacy_hold = (int)bc_referral_legacy_hold($vendor_id, $row['username']);
+                } catch (Throwable $e) {
+                    $legacy_hold = 0;
+                }
+            }
+            $row['available_coins'] = max(0, $row['net_raw_coins'] - $legacy_hold);
+        }
+        unset($row);
+
+        $out['rows'] = $slice;
+        $out['total'] = $total;
+        $out['page'] = $page;
+        $out['pages'] = $pages;
+        return $out;
+    }
+}
+
+if (!function_exists('bc_loyalty_admin_get_user_flow')) {
+    function bc_loyalty_admin_get_user_flow($connection_server, int $vendor_id, string $username, int $tx_limit = 100, int $coin_limit = 100): ?array
+    {
+        if (!($connection_server instanceof mysqli) || $vendor_id <= 0 || trim($username) === '') return null;
+        $u_esc = mysqli_real_escape_string($connection_server, strtolower(trim($username)));
+        $q_u = @mysqli_query($connection_server, "SELECT id, username, firstname, lastname, email, phone_number, balance, reg_date, status FROM sas_users WHERE vendor_id='$vendor_id' AND LOWER(username)='$u_esc' LIMIT 1");
+        $user = ($q_u) ? mysqli_fetch_assoc($q_u) : null;
+        if (!$user) return null;
+
+        $exact_username = (string)$user['username'];
+        $progress = bc_loyalty_get_user_spend_progress($connection_server, $vendor_id, $exact_username);
+        $all_time_spend = bc_loyalty_query_qualifying_spend($connection_server, $vendor_id, $exact_username, '1970-01-01 00:00:00');
+
+        $dt_esc = mysqli_real_escape_string($connection_server, $progress['started_at']);
+        $sale_sql = bc_loyalty_sale_sql_condition('t');
+
+        // Chronological qualifying spend flow since campaign start so running totals & milestone crossings are exact
+        $flow_asc = [];
+        $q_tx = @mysqli_query($connection_server, "SELECT t.reference, t.product_unique_id, t.type_alternative, t.amount, t.discounted_amount, t.balance_before, t.balance_after, t.description, t.mode, t.date
+            FROM sas_transactions t
+            WHERE t.vendor_id='$vendor_id' AND LOWER(t.username)='$u_esc' AND t.date >= '$dt_esc' AND $sale_sql
+              AND NOT EXISTS (SELECT 1 FROM sas_transactions r WHERE r.vendor_id=t.vendor_id AND LOWER(r.username)=LOWER(t.username) AND r.type_alternative LIKE '%refund%' AND r.description LIKE CONCAT('%', t.reference, '%'))
+            ORDER BY t.date ASC");
+        $running = 0.0;
+        $target = max(1.0, (float)$progress['target_amount']);
+        $prev_tier = 0;
+        if ($q_tx) {
+            while ($tx = mysqli_fetch_assoc($q_tx)) {
+                $amt = (float)$tx['discounted_amount'];
+                $running += $amt;
+                $new_tier = (int)floor(($running + 0.0001) / $target);
+                if (!$progress['repeatable']) $new_tier = min(1, $new_tier);
+                $unlocked_now = ($new_tier > $prev_tier) ? ($new_tier - $prev_tier) : 0;
+                $prev_tier = $new_tier;
+                $tx['running_spend'] = round($running, 2);
+                $tx['milestones_unlocked_here'] = $unlocked_now;
+                $flow_asc[] = $tx;
+            }
+        }
+        $spend_transactions = array_slice(array_reverse($flow_asc), 0, max(1, $tx_limit));
+
+        // Points breakdown
+        $q_pts_sum = @mysqli_query($connection_server, "SELECT
+                COALESCE(SUM(point_amount), 0) AS net_raw,
+                COALESCE(SUM(CASE WHEN point_amount > 0 THEN point_amount ELSE 0 END), 0) AS total_earned,
+                COALESCE(SUM(CASE WHEN log_type='SPEND_MILESTONE_BONUS' THEN point_amount ELSE 0 END), 0) AS spend_bonus_coins,
+                COALESCE(SUM(CASE WHEN log_type='DAILY_PURCHASE_BONUS' THEN point_amount ELSE 0 END), 0) AS daily_bonus_coins,
+                COALESCE(SUM(CASE WHEN log_type IN ('REFERRAL_BONUS','REFERRAL_UNLOCK','REFERRAL_REVERSAL') THEN point_amount ELSE 0 END), 0) AS referral_coins
+            FROM sas_points_log WHERE vendor_id='$vendor_id' AND LOWER(username)='$u_esc'");
+        $ps = ($q_pts_sum && ($rp = mysqli_fetch_assoc($q_pts_sum))) ? $rp : [];
+
+        $q_conv_sum = @mysqli_query($connection_server, "SELECT
+                COALESCE(SUM(CASE WHEN status='pending' THEN points ELSE 0 END), 0) AS pending_pts,
+                COALESCE(SUM(CASE WHEN status='approved' THEN points ELSE 0 END), 0) AS converted_pts
+            FROM sas_conversions WHERE vendor_id='$vendor_id' AND LOWER(username)='$u_esc'");
+        $cs = ($q_conv_sum && ($rc = mysqli_fetch_assoc($q_conv_sum))) ? $rc : [];
+
+        $legacy_hold = 0;
+        if (file_exists(__DIR__ . '/bc-referral-coins.php')) {
+            require_once __DIR__ . '/bc-referral-coins.php';
+            if (function_exists('bc_referral_legacy_hold')) {
+                try {
+                    bc_reward_schema();
+                    $legacy_hold = (int)bc_referral_legacy_hold($vendor_id, $exact_username);
+                } catch (Throwable $e) {
+                    $legacy_hold = 0;
+                }
+            }
+        }
+        $pending_pts = max(0, (int)($cs['pending_pts'] ?? 0));
+        $available_coins = max(0, (int)($ps['net_raw'] ?? 0) - $pending_pts - $legacy_hold);
+
+        $points_log = [];
+        $q_plog = @mysqli_query($connection_server, "SELECT id, point_amount, log_type, date FROM sas_points_log WHERE vendor_id='$vendor_id' AND LOWER(username)='$u_esc' ORDER BY date DESC, id DESC LIMIT " . max(1, (int)$coin_limit));
+        if ($q_plog) {
+            while ($r = mysqli_fetch_assoc($q_plog)) $points_log[] = $r;
+        }
+
+        $milestone_awards = [];
+        $q_maw = @mysqli_query($connection_server, "SELECT id, cycle_started_at, milestone_index, spend_amount, coins_awarded, reference, created_at FROM sas_spend_milestone_awards WHERE vendor_id='$vendor_id' AND LOWER(username)='$u_esc' ORDER BY id DESC LIMIT 100");
+        if ($q_maw) {
+            while ($r = mysqli_fetch_assoc($q_maw)) $milestone_awards[] = $r;
+        }
+
+        $conversions = [];
+        $q_cv = @mysqli_query($connection_server, "SELECT id, points, amount, status, request_date, completion_date FROM sas_conversions WHERE vendor_id='$vendor_id' AND LOWER(username)='$u_esc' ORDER BY request_date DESC LIMIT 50");
+        if ($q_cv) {
+            while ($r = mysqli_fetch_assoc($q_cv)) $conversions[] = $r;
+        }
+
+        return [
+            'user'               => $user,
+            'progress'           => $progress,
+            'all_time_spend'     => round($all_time_spend, 2),
+            'total_qualifying_tx'=> count($flow_asc),
+            'coin_breakdown'     => [
+                'available_coins'   => $available_coins,
+                'total_earned'      => max(0, (int)($ps['total_earned'] ?? 0)),
+                'spend_bonus_coins' => max(0, (int)($ps['spend_bonus_coins'] ?? 0)),
+                'daily_bonus_coins' => max(0, (int)($ps['daily_bonus_coins'] ?? 0)),
+                'referral_coins'    => max(0, (int)($ps['referral_coins'] ?? 0)),
+                'pending_coins'     => $pending_pts,
+                'converted_coins'   => max(0, (int)($cs['converted_pts'] ?? 0)),
+            ],
+            'spend_transactions' => $spend_transactions,
+            'milestone_awards'   => $milestone_awards,
+            'points_log'         => $points_log,
+            'conversions'        => $conversions,
         ];
     }
 }
