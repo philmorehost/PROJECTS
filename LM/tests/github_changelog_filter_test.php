@@ -733,6 +733,32 @@ check(
 );
 check('all blocked monorepo pulls published zero updates', count($GLOBALS['lm_published']) === $publishedBeforeCron);
 
+/* --------- 6. Refresh preview button & live cache-bypass wiring */
+
+install_monorepo_routes();
+$freshPreview = lm_github_preview($pdo, $saasTier, array('fresh' => true));
+$allNoCache = !empty($GLOBALS['lm_api_calls']);
+foreach ($GLOBALS['lm_api_calls'] as $call) {
+    if (empty($call['options']['no_cache'])) {
+        $allNoCache = false;
+    }
+}
+check('fresh preview succeeds and sets no_cache on every GitHub API read', $freshPreview['ok'] === true && $allNoCache);
+
+$uiSrc = (string) file_get_contents(__DIR__ . '/../admin/github-updates.php');
+check(
+    'github-updates.php wires previewBtn click handler to force-refresh preview',
+    strpos($uiSrc, "el('previewBtn').addEventListener('click'") !== false
+        && strpos($uiSrc, 'payload.refresh = \'1\'') !== false
+);
+$ajaxSrcFresh = (string) file_get_contents(__DIR__ . '/../admin/ajax_github.php');
+check(
+    'ajax_github.php preview passes fresh => !empty($_POST[\'refresh\']) and returns unchanged_in_scope + scope_warning',
+    strpos($ajaxSrcFresh, "'fresh' => !empty(\$_POST['refresh'])") !== false
+        && strpos($ajaxSrcFresh, "'unchanged_in_scope'") !== false
+        && strpos($ajaxSrcFresh, "'scope_warning'") !== false
+);
+
 /* ---------------------------------------------------------------- cleanup */
 
 $cleanup = new RecursiveIteratorIterator(

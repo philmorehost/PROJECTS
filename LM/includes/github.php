@@ -1694,9 +1694,10 @@ if (!function_exists('lm_github_request')) {
          * endpoints on every tick.
          */
         $cacheTtl = isset($options['cache']) ? (int) $options['cache'] : 0;
-        $cacheKey = '';
-        if ($method === 'GET' && $cacheTtl > 0 && empty($options['no_cache'])) {
-            $cacheKey = $path . '|' . $accept . '|' . sha1((string) trim($token));
+        $cacheKey = ($method === 'GET' && $cacheTtl > 0)
+            ? ($path . '|' . $accept . '|' . sha1((string) trim($token)))
+            : '';
+        if ($cacheKey !== '' && empty($options['no_cache'])) {
             $cached = lm_github_cache_get($cacheKey, $cacheTtl);
             if (is_array($cached) && array_key_exists('data', $cached)) {
                 $out['ok'] = true;
@@ -3584,7 +3585,9 @@ if (!function_exists('lm_github_preview')) {
          * on the next tick after the window, and long enough that clicking
          * around a 94-folder tree costs a handful of requests, not hundreds.
          */
-        $cache = array('cache' => 30);
+        $cache = !empty($options['fresh'])
+            ? array('cache' => 30, 'no_cache' => true)
+            : array('cache' => 30);
 
         $info = lm_github_repo_info($config['owner'], $config['repo'], $config['token'], $cache);
         if (!$info['ok']) {

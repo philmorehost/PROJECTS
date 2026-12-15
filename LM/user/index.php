@@ -28,11 +28,11 @@ $pending = array();
 $approved = array();
 
 try {
-    $stmt = $pdo->prepare('SELECT * FROM licenses WHERE customer_email = ? ORDER BY created_at DESC');
+    $stmt = $pdo->prepare('SELECT * FROM licenses WHERE LOWER(TRIM(customer_email)) = LOWER(TRIM(?)) ORDER BY created_at DESC');
     $stmt->execute(array($user_email));
     $licenses = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    $stmt = $pdo->prepare("SELECT * FROM license_requests WHERE customer_email = ? ORDER BY created_at DESC");
+    $stmt = $pdo->prepare("SELECT * FROM license_requests WHERE LOWER(TRIM(customer_email)) = LOWER(TRIM(?)) ORDER BY created_at DESC");
     $stmt->execute(array($user_email));
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
         if (($row['status'] ?? '') === 'pending') {
@@ -234,8 +234,8 @@ function lm_fmt_date($value, $withTime = false)
             <div class="lm-panel__head">
                 <div>
                     <h2><?= lm_icon('clock') ?> Licence requests</h2>
-                    <p>A request becomes a licence once an administrator approves it. The reference below is also a
-                        sign-in credential.</p>
+                    <p>A request becomes a licence once an administrator approves it. Keep the reference below if you
+                        ever contact support.</p>
                 </div>
                 <?php if (!empty($pending)): ?>
                     <span class="lm-badge lm-badge--warn"><?= count($pending) ?> pending</span>

@@ -433,14 +433,29 @@ if ($action === 'preview') {
         ? (is_array($_POST['paths']) ? $_POST['paths'] : array())
         : (isset($_POST['selection_cleared']) ? array() : null);
 
+    $previewTier = $tier;
+    if (isset($_POST['increment']) && in_array($_POST['increment'], array('major', 'minor', 'patch'), true)) {
+        $previewTier['github_increment'] = $_POST['increment'];
+    }
+    if (isset($_POST['version_source']) && in_array($_POST['version_source'], array('auto_increment', 'git_tag'), true)) {
+        $previewTier['github_version_source'] = $_POST['version_source'];
+    }
+    if (isset($_POST['changelog_format']) && in_array($_POST['changelog_format'], array('html', 'text'), true)) {
+        $previewTier['github_changelog_format'] = $_POST['changelog_format'];
+    }
+    if (isset($_POST['changelog_mode']) && in_array($_POST['changelog_mode'], array('commits', 'files', 'both'), true)) {
+        $previewTier['github_changelog_mode'] = $_POST['changelog_mode'];
+    }
+
     // Stored selectors for this project (the preview may target another repo,
     // but the saved folder selection still belongs to the tier).
-    $config = lm_github_tier_config($tier);
+    $config = lm_github_tier_config($previewTier);
 
-    $preview = lm_github_preview($pdo, $tier, array(
+    $preview = lm_github_preview($pdo, $previewTier, array(
         'paths' => $previewPaths,
         'repo' => trim((string) ($_POST['repo'] ?? '')),
         'branch' => trim((string) ($_POST['branch'] ?? '')),
+        'fresh' => !empty($_POST['refresh']),
     ));
 
     if (!$preview['ok']) {
@@ -463,13 +478,17 @@ if ($action === 'preview') {
         ),
         'branch' => $preview['branch'],
         'head' => $preview['head'],
+        'scoped_head' => $preview['scoped_head'] ?? null,
         'commits' => $preview['commits'],
         'files' => array_slice($preview['files'], 0, 40),
         'files_count' => count($preview['files']),
         'up_to_date' => $preview['up_to_date'],
+        'unchanged_in_scope' => !empty($preview['unchanged_in_scope']),
+        'scope_warning' => $preview['scope_warning'] ?? '',
         'previous_version' => $preview['previous_version'],
         'next_version' => $preview['next_version'],
         'version_source' => $preview['version_source'],
+        'changelog_format' => $previewTier['github_changelog_format'] ?? 'html',
         'changelog_html' => $preview['changelog_html'],
         'changelog_text' => $preview['changelog_text'],
         'last_pull_at' => $preview['last_pull_at'],

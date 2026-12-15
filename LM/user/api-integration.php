@@ -27,12 +27,12 @@ if ($license_id <= 0 && isset($_SESSION['user_license_id'])) {
     $license_id = (int) $_SESSION['user_license_id'];
 }
 
-$stmt = $pdo->prepare('SELECT * FROM licenses WHERE id = ? AND customer_email = ?');
+$stmt = $pdo->prepare('SELECT * FROM licenses WHERE id = ? AND LOWER(TRIM(customer_email)) = LOWER(TRIM(?))');
 $stmt->execute(array($license_id, $user_email));
 $license = $stmt->fetch(PDO::FETCH_ASSOC);
 
 if (!$license) {
-    $stmt = $pdo->prepare('SELECT * FROM licenses WHERE customer_email = ? ORDER BY created_at DESC LIMIT 1');
+    $stmt = $pdo->prepare('SELECT * FROM licenses WHERE LOWER(TRIM(customer_email)) = LOWER(TRIM(?)) ORDER BY created_at DESC LIMIT 1');
     $stmt->execute(array($user_email));
     $license = $stmt->fetch(PDO::FETCH_ASSOC);
 }

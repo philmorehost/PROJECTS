@@ -27,7 +27,7 @@ if ($license_id <= 0) {
     lm_safe_redirect('index.php');
 }
 
-$stmt = $pdo->prepare('SELECT * FROM licenses WHERE id = ? AND customer_email = ?');
+$stmt = $pdo->prepare('SELECT * FROM licenses WHERE id = ? AND LOWER(TRIM(customer_email)) = LOWER(TRIM(?))');
 $stmt->execute(array($license_id, $user_email));
 $license = $stmt->fetch(PDO::FETCH_ASSOC);
 

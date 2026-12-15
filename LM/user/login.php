@@ -1,14 +1,12 @@
 <?php
 /**
- * user/login.php — customer sign-in.
+ * user/login.php — passwordless customer sign-in via Email OTP.
  *
- * A licence key (or a pending request reference) plus the email it was issued
- * to is the credential. The speed of the lookup is unchanged; what changed is
- * that the page is rendered through the shared shell, errors are shown in the
- * page, and a failed attempt is throttled.
- *
- * Auto-login links from the payment success page still work: a GET carrying
- * email + license_key signs the customer in when the pair matches.
+ * Customers only need the email address registered with their licence or
+ * pending licence request. Entering the email sends a 6-digit one-time
+ * verification code (OTP) to complete sign-in — no licence key is required to
+ * sign in, so customers who lost or forgot their key can log in and copy it
+ * directly from their dashboard.
  *
  * @package LicenseManager
  */
@@ -16,83 +14,73 @@
 require_once __DIR__ . '/../includes/security.php';
 lm_session_start();
 lm_security_headers();
+require_once __DIR__ . '/../includes/lm_config.php';
 require_once __DIR__ . '/../includes/ui.php';
+require_once __DIR__ . '/../includes/user_auth.php';
 
 if (lm_public_user() !== '') {
     lm_safe_redirect('index.php');
 }
 
 $error = '';
-$email = '';
-$key = '';
+$notice = '';
+$email = isset($_GET['email']) ? trim((string) $_GET['email']) : '';
 
-/**
- * Sign a customer in when the email/key pair matches a licence or a request.
- *
- * @param PDO    $pdo
- * @param string $email
- * @param string $key
- * @return bool
- */
-function lm_user_login_attempt(PDO $pdo, $email, $key)
-{
-    $stmt = $pdo->prepare('SELECT * FROM licenses WHERE customer_email = ? AND license_key = ?');
-    $stmt->execute(array($email, $key));
-    $license = $stmt->fetch(PDO::FETCH_ASSOC);
-
-    if ($license) {
-        $_SESSION['user_email'] = $email;
-        $_SESSION['user_license_id'] = $license['id'];
-        return true;
+if (isset($_GET['change_email'])) {
+    if ($email === '' && !empty($_SESSION['lm_user_otp']['email'])) {
+        $email = (string) $_SESSION['lm_user_otp']['email'];
     }
-
-    $stmt = $pdo->prepare('SELECT * FROM license_requests WHERE customer_email = ? AND request_ref = ?');
-    $stmt->execute(array($email, $key));
-    if ($stmt->fetch(PDO::FETCH_ASSOC)) {
-        $_SESSION['user_email'] = $email;
-        return true;
-    }
-
-    return false;
+    unset($_SESSION['lm_user_otp']);
 }
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-$autoLink = ($method === 'GET' && isset($_GET['email'], $_GET['license_key']));
 
-if ($autoLink || $method === 'POST') {
-    if ($method === 'POST' && !lm_verify_csrf()) {
-        $error = 'Your session expired. Please reload and try again.';
-    } else {
-        $email = trim((string) ($autoLink ? $_GET['email'] : ($_POST['email'] ?? '')));
-        $key = trim((string) ($autoLink ? $_GET['license_key'] : ($_POST['license_key'] ?? '')));
+if ($method === 'POST') {
+    $action = trim((string) ($_POST['action'] ?? 'request_otp'));
 
-        if ($email === '' || $key === '') {
-            $error = 'Enter the email address on the licence and the key or request reference.';
+    if (!lm_verify_csrf(true)) {
+        $csrfWhy = lm_csrf_failure();
+        $error = $csrfWhy !== ''
+            ? $csrfWhy
+            : 'Your sign-in form expired. Please reload the page and try again.';
+    } elseif ($action === 'verify_otp') {
+        $otpInput = (string) ($_POST['otp_code'] ?? '');
+        $verified = lm_user_verify_otp($otpInput);
+
+        if (!empty($verified['ok'])) {
+            lm_safe_redirect('index.php');
+        }
+
+        $error = $verified['error'];
+        if (!empty($verified['email'])) {
+            $email = $verified['email'];
+        }
+    } elseif ($action === 'resend_otp' || $action === 'request_otp') {
+        $activeBefore = lm_user_active_otp_challenge();
+        $targetEmail = ($action === 'resend_otp' && $activeBefore !== null)
+            ? $activeBefore['email']
+            : trim((string) ($_POST['email'] ?? ''));
+
+        $email = $targetEmail;
+        require_once __DIR__ . '/../db.php';
+
+        $requested = lm_user_request_otp($pdo, $targetEmail, $action === 'resend_otp');
+        if (!empty($requested['ok'])) {
+            $notice = $requested['message'];
+            $email = $requested['email'];
         } else {
-            require_once __DIR__ . '/../db.php';
-
-            // Same bucket for both routes: an auto-login link is a login attempt.
-            $throttle = lm_rate_limit(lm_rate_limit_ip('user-login'), 12, 600, true);
-            if (!$throttle['allowed']) {
-                $error = 'Too many sign-in attempts. Wait a few minutes and try again.';
-            } else {
-                try {
-                    if (lm_user_login_attempt($pdo, $email, $key)) {
-                        lm_session_start(true);
-                        lm_safe_redirect('index.php');
-                    }
-
-                    if (!$autoLink) {
-                        $error = 'That email and key do not match a licence or a pending request.';
-                    } else {
-                        $error = 'That link is no longer valid. Sign in with your key below.';
-                    }
-                } catch (PDOException $e) {
-                    $error = 'The database is not answering right now. Please try again in a moment.';
-                }
+            $error = $requested['error'];
+            if (!empty($requested['email'])) {
+                $email = $requested['email'];
             }
         }
     }
+}
+
+$challenge = lm_user_active_otp_challenge();
+$isVerifyStep = ($challenge !== null);
+if ($isVerifyStep && $email === '') {
+    $email = $challenge['email'];
 }
 ?>
 <?php lm_public_page_start('account', array('title' => 'Sign in', 'subtitle' => 'Customer area')); ?>
@@ -101,45 +89,94 @@ if ($autoLink || $method === 'POST') {
     <div class="lm-wrap">
         <div class="lm-auth">
             <div class="lm-center" style="margin-bottom:22px">
-                <span class="lm-icon-badge"><?= lm_icon('lock') ?></span>
-                <h1 style="font-size:clamp(24px,3.4vw,32px);margin-bottom:8px">Welcome back</h1>
-                <p class="lm-meta lm-mb-0">Sign in with the email on the licence and the key itself.</p>
+                <span class="lm-icon-badge"><?= lm_icon($isVerifyStep ? 'mail' : 'lock') ?></span>
+                <?php if ($isVerifyStep): ?>
+                    <h1 style="font-size:clamp(24px,3.4vw,32px);margin-bottom:8px">Check your email</h1>
+                    <p class="lm-meta lm-mb-0">
+                        Enter the 6-digit verification code sent to <strong><?= lm_e($challenge['email']) ?></strong>.
+                    </p>
+                <?php else: ?>
+                    <h1 style="font-size:clamp(24px,3.4vw,32px);margin-bottom:8px">Welcome back</h1>
+                    <p class="lm-meta lm-mb-0">Sign in with your registered email — we'll send a one-time code to access your licences.</p>
+                <?php endif; ?>
             </div>
 
             <div class="lm-card">
                 <div class="lm-card__body">
+                    <?php if ($notice !== ''): ?>
+                        <?php lm_alert('ok', $notice); ?>
+                    <?php endif; ?>
+
                     <?php if ($error !== ''): ?>
                         <?php lm_alert('error', $error); ?>
                     <?php endif; ?>
 
-                    <form class="lm-form" method="POST" action="<?= lm_e(lm_public_url('user/login.php')) ?>">
-                        <?= lm_csrf_field() ?>
-                        <div class="lm-field">
-                            <label for="email">Email address</label>
-                            <input class="lm-input" type="email" id="email" name="email" autocomplete="email"
-                                   value="<?= lm_e($email) ?>" placeholder="you@company.com" required>
-                        </div>
+                    <?php if ($isVerifyStep): ?>
+                        <form class="lm-form" method="POST" action="<?= lm_e(lm_public_url('user/login.php')) ?>" id="otpVerifyForm">
+                            <?= lm_csrf_field() ?>
+                            <input type="hidden" name="action" value="verify_otp">
 
-                        <div class="lm-field">
-                            <label for="license_key">Licence key or request reference</label>
-                            <input class="lm-input" type="text" id="license_key" name="license_key"
-                                   value="<?= lm_e($key) ?>" autocomplete="off" autocapitalize="none"
-                                   spellcheck="false" placeholder="LM-XXXXXXXX or REQ-XXXXXXXX" required>
-                            <p class="lm-help">Either the key from your purchase email, or the reference you were given
-                                when you requested one.</p>
-                        </div>
+                            <div class="lm-field">
+                                <div class="lm-between">
+                                    <label for="otp_code">6-digit verification code</label>
+                                    <a class="lm-help" style="font-weight:600"
+                                       href="<?= lm_e(lm_public_url('user/login.php') . '?change_email=1&email=' . rawurlencode($challenge['email'])) ?>">
+                                        Change email
+                                    </a>
+                                </div>
+                                <input class="lm-input" type="text" id="otp_code" name="otp_code"
+                                       inputmode="numeric" autocomplete="one-time-code"
+                                       maxlength="8" pattern="[0-9\s\-]{6,8}"
+                                       placeholder="000000" required autofocus
+                                       style="text-align:center;font-family:var(--mono,ui-monospace,monospace);font-size:24px;font-weight:800;letter-spacing:8px;min-height:54px;">
+                                <p class="lm-help">
+                                    Check your inbox and spam folder. Code expires in <?= max(1, (int) ceil($challenge['expires_in'] / 60)) ?> min.
+                                </p>
+                            </div>
 
-                        <button type="submit" class="lm-btn lm-btn--block lm-btn--glow">
-                            <?= lm_icon('lock') ?> Sign in
-                        </button>
-                    </form>
+                            <button type="submit" class="lm-btn lm-btn--block lm-btn--glow">
+                                <?= lm_icon('check') ?> Verify &amp; sign in
+                            </button>
+                        </form>
+
+                        <form method="POST" action="<?= lm_e(lm_public_url('user/login.php')) ?>" class="lm-mt-16" id="otpResendForm">
+                            <?= lm_csrf_field() ?>
+                            <input type="hidden" name="action" value="resend_otp">
+                            <button type="submit" class="lm-btn lm-btn--ghost lm-btn--block" id="resendOtpBtn"
+                                    data-cooldown="<?= (int) $challenge['cooldown'] ?>"
+                                    <?= $challenge['cooldown'] > 0 ? 'disabled' : '' ?>>
+                                <?= lm_icon('refresh') ?>
+                                <span id="resendOtpLabel">
+                                    <?= $challenge['cooldown'] > 0
+                                        ? ('Resend code in ' . (int) $challenge['cooldown'] . 's')
+                                        : 'Resend verification code' ?>
+                                </span>
+                            </button>
+                        </form>
+                    <?php else: ?>
+                        <form class="lm-form" method="POST" action="<?= lm_e(lm_public_url('user/login.php')) ?>">
+                            <?= lm_csrf_field() ?>
+                            <input type="hidden" name="action" value="request_otp">
+
+                            <div class="lm-field">
+                                <label for="email">Email address</label>
+                                <input class="lm-input" type="email" id="email" name="email" autocomplete="email"
+                                       value="<?= lm_e($email) ?>" placeholder="you@company.com" required autofocus>
+                                <p class="lm-help">Enter the email registered with your licence or pending request — no licence key needed.</p>
+                            </div>
+
+                            <button type="submit" class="lm-btn lm-btn--block lm-btn--glow">
+                                <?= lm_icon('mail') ?> Send verification code
+                            </button>
+                        </form>
+                    <?php endif; ?>
 
                     <hr class="lm-divider">
 
                     <ul class="lm-auth__side">
-                        <li><?= lm_icon('check') ?> No password to remember — the key is the credential.</li>
-                        <li><?= lm_icon('check') ?> Change your domain, download updates and read your history.</li>
-                        <li><?= lm_icon('check') ?> Lost the key? Request a new licence and it lands in the same account.</li>
+                        <li><?= lm_icon('check') ?> Lost or forgot your licence key? Sign in with your email to view and copy it instantly.</li>
+                        <li><?= lm_icon('check') ?> Change your domain, check status and grab API integration snippets.</li>
+                        <li><?= lm_icon('check') ?> Protected by one-time email verification — no password to remember.</li>
                     </ul>
 
                     <div class="lm-flex lm-mt-16" style="flex-wrap:nowrap">
@@ -160,5 +197,41 @@ if ($autoLink || $method === 'POST') {
         </div>
     </div>
 </main>
+
+<?php if ($isVerifyStep): ?>
+<script>
+(function () {
+    'use strict';
+
+    var otpInput = document.getElementById('otp_code');
+    if (otpInput) {
+        otpInput.addEventListener('input', function () {
+            var digits = otpInput.value.replace(/[^0-9]/g, '').slice(0, 6);
+            if (otpInput.value !== digits) {
+                otpInput.value = digits;
+            }
+        });
+    }
+
+    var resendBtn = document.getElementById('resendOtpBtn');
+    var resendLabel = document.getElementById('resendOtpLabel');
+    if (resendBtn && resendLabel) {
+        var remaining = parseInt(resendBtn.getAttribute('data-cooldown') || '0', 10);
+        if (remaining > 0) {
+            var timer = window.setInterval(function () {
+                remaining -= 1;
+                if (remaining <= 0) {
+                    window.clearInterval(timer);
+                    resendBtn.disabled = false;
+                    resendLabel.textContent = 'Resend verification code';
+                } else {
+                    resendLabel.textContent = 'Resend code in ' + remaining + 's';
+                }
+            }, 1000);
+        }
+    }
+})();
+</script>
+<?php endif; ?>
 
 <?php lm_public_page_end(array('active' => 'account', 'no_tabbar' => true)); ?>

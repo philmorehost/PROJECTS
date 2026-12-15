@@ -1193,10 +1193,16 @@ lm_app_start('GitHub pull', array(
             }
         } else {
             currentProject.repo = result.repo || data.github_repo;
+            currentProject.branch = data.github_branch || '';
+            currentProject.increment = data.github_increment || currentProject.increment;
+            currentProject.version_source = data.github_version_source || currentProject.version_source;
+            currentProject.changelog_format = data.github_changelog_format || currentProject.changelog_format;
+            currentProject.changelog_mode = data.github_changelog_mode || currentProject.changelog_mode;
             currentProject.has_token = !!result.has_token;
             currentProject.token_source = result.token_source || (result.has_token ? 'project' : 'none');
             el('githubToken').value = '';
             tokenBadge(currentProject);
+            loadPreview(true, true);
         }
     });
 
@@ -1329,6 +1335,7 @@ lm_app_start('GitHub pull', array(
             currentProject.includes = summary.selectors;
             currentProject.subdir = summary.root;
             el('githubSubdir').value = summary.root;
+            loadPreview(true, true);
         }
     });
 
@@ -1412,10 +1419,17 @@ lm_app_start('GitHub pull', array(
         return html;
     }
 
-    async function loadPreview(silent) {
+    el('previewBtn').addEventListener('click', function () {
+        loadPreview(false, true);
+        loadPulls();
+    });
+
+    async function loadPreview(silent, forceRefresh) {
         if (!currentProject) return;
-        if (!silent) {
-            el('previewBtn').disabled = true;
+        const btn = el('previewBtn');
+        if (!silent && btn) {
+            btn.disabled = true;
+            btn.textContent = '↻ Refreshing…';
         }
 
         const summary = selectionSummary();
@@ -1423,25 +1437,66 @@ lm_app_start('GitHub pull', array(
             action: 'preview',
             tier_id: currentProject.id,
             repo: el('githubRepo').value.trim(),
-            branch: el('githubBranch').value.trim()
+            branch: el('githubBranch').value.trim(),
+            increment: el('githubIncrement') ? el('githubIncrement').value : '',
+            version_source: el('githubVersionSource') ? el('githubVersionSource').value : '',
+            changelog_format: el('githubChangelogFormat') ? el('githubChangelogFormat').value : '',
+            changelog_mode: el('githubChangelogMode') ? el('githubChangelogMode').value : ''
         };
+        if (forceRefresh) {
+            payload.refresh = '1';
+        }
         if (PICKER.loaded && summary.count > 0) {
             payload['paths[]'] = summary.selectors;
         } else if (PICKER.loaded) {
             payload.selection_cleared = '1';
         }
 
-        const result = await post('ajax_github.php', payload);
-        el('previewBtn').disabled = false;
+        let result = null;
+        try {
+            result = await post('ajax_github.php', payload);
+        } catch (err) {
+            if (!silent) {
+                toast('Could not refresh preview: network error.', 'err');
+            }
+            return;
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = '↻ Refresh preview';
+            }
+        }
 
-        if (result.status === 'error') {
-            el('previewBody').innerHTML = branchMissingCard(result)
-                || ('<div class="banner banner-err" style="margin:0;">' + escapeHtml(result.message) + '</div>');
+        if (!result || result.status === 'error') {
+            const msg = (result && result.message) ? result.message : 'Could not load preview.';
+            el('previewBody').innerHTML = (result && branchMissingCard(result))
+                || ('<div class="banner banner-err" style="margin:0;">' + escapeHtml(msg) + '</div>');
+            if (forceRefresh && !silent) {
+                toast(msg, 'err');
+            }
             return;
         }
 
         previewData = result;
         renderPreview(result);
+
+        if (forceRefresh && !silent) {
+            const cLen = Array.isArray(result.commits) ? result.commits.length : 0;
+            const fLen = result.files_count || (Array.isArray(result.files) ? result.files.length : 0);
+            const scopeTag = (Array.isArray(result.selection) && result.selection.length)
+                ? result.selection.slice(0, 2).join(', ')
+                : (result.branch || 'branch');
+            if (result.scope_warning) {
+                toast(result.scope_warning, 'err');
+            } else if (cLen > 0 || fLen > 0) {
+                toast('Preview refreshed — ' + cLen + ' commit(s), ' + fLen + ' file(s) ready for v' + result.next_version + '.', 'ok');
+            } else if (result.unchanged_in_scope) {
+                toast('Preview refreshed — no new changes in ' + scopeTag + '.', 'ok');
+            } else {
+                const shaShort = String((result.head && result.head.sha) || '').slice(0, 7);
+                toast('Preview refreshed — up to date' + (shaShort ? ' at ' + shaShort : '') + '.', 'ok');
+            }
+        }
     }
 
     function renderPreview(data) {
@@ -1512,9 +1567,19 @@ lm_app_start('GitHub pull', array(
             + '<div class="hint">Pre-filled from the previous release. Edit it if you tag releases manually.</div>'
             + '</div>';
 
+        const prefFmt = (data.changelog_format === 'text' || (el('githubChangelogFormat') && el('githubChangelogFormat').value === 'text'))
+            ? 'text'
+            : 'html';
+        const initialChangelog = prefFmt === 'text'
+            ? (data.changelog_text || '')
+            : (data.changelog_html || data.changelog_text || '');
+
         html += '<div class="field">'
-            + '<label for="pullChangelog">Changelog <span class="chips"><label><input type="radio" name="pullFormat" value="html" checked> HTML</label><label><input type="radio" name="pullFormat" value="text"> Plain text</label></span></label>'
-            + '<textarea class="input mono" id="pullChangelog" style="min-height:170px;">' + escapeHtml(data.changelog_text || '') + '</textarea>'
+            + '<label for="pullChangelog">Changelog <span class="chips">'
+            + '<label><input type="radio" name="pullFormat" value="html"' + (prefFmt === 'html' ? ' checked' : '') + '> HTML</label>'
+            + '<label><input type="radio" name="pullFormat" value="text"' + (prefFmt === 'text' ? ' checked' : '') + '> Plain text</label>'
+            + '</span></label>'
+            + '<textarea class="input mono" id="pullChangelog" style="min-height:170px;">' + escapeHtml(initialChangelog) + '</textarea>'
             + '<div class="hint">Edit before publishing — this is what customers see in the email.</div>'
             + '</div>';
 
@@ -1553,8 +1618,19 @@ lm_app_start('GitHub pull', array(
 
         el('previewBody').innerHTML = html;
 
+        let changelogEdited = false;
+        const changelogArea = el('pullChangelog');
+        if (changelogArea) {
+            changelogArea.addEventListener('input', () => { changelogEdited = true; });
+        }
         document.querySelectorAll('input[name="pullFormat"]').forEach(radio => {
-            radio.addEventListener('change', () => {});
+            radio.addEventListener('change', () => {
+                if (!changelogEdited && changelogArea) {
+                    changelogArea.value = radio.value === 'text'
+                        ? (data.changelog_text || '')
+                        : (data.changelog_html || data.changelog_text || '');
+                }
+            });
         });
 
         el('pullBtn').addEventListener('click', () => doPull(false));

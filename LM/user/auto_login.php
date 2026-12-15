@@ -55,7 +55,8 @@ try {
         exit;
     }
 
-    // Set session
+    // Set session (rotate session ID on sign-in)
+    lm_session_start(true);
     $_SESSION['user_email'] = $license['customer_email'];
     $_SESSION['user_license_id'] = $license['id'];
 
