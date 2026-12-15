@@ -10,6 +10,10 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         header('Cache-Control: no-store');
     }
     $prefill_share_user = trim(strip_tags((string)($_GET['searchq'] ?? $_GET['user'] ?? $_GET['username'] ?? '')));
+    $prefill_share_type = strtolower(trim((string)($_GET['type'] ?? '')));
+    if (!in_array($prefill_share_type, array('credit', 'debit', 'refund'), true)) {
+        $prefill_share_type = '';
+    }
 ?>
 <?php include_once(__DIR__ . "/../func/bc-plate-admin.php");
 bc_adm_head("Share Fund | " . ($get_all_super_admin_site_details["site_title"]), array("area" => "admin", "keep_session" => true));
@@ -69,21 +73,21 @@ bc_adm_head("Share Fund | " . ($get_all_super_admin_site_details["site_title"]),
                                 <label class="form-label small fw-bold text-muted text-uppercase mb-2">Transaction Type</label>
                                 <div class="row g-2">
                                     <div class="col-4">
-                                        <input type="radio" class="btn-check" name="type" id="type-credit" value="credit" required>
+                                        <input type="radio" class="btn-check" name="type" id="type-credit" value="credit" <?php echo $prefill_share_type === 'credit' ? 'checked ' : ''; ?>required>
                                         <label class="btn btn-outline-success w-100 py-3 rounded-3" for="type-credit">
                                             <i class="bi bi-plus-circle d-block mb-1 fs-4"></i>
                                             <span class="small fw-bold">Credit</span>
                                         </label>
                                     </div>
                                     <div class="col-4">
-                                        <input type="radio" class="btn-check" name="type" id="type-debit" value="debit">
+                                        <input type="radio" class="btn-check" name="type" id="type-debit" value="debit" <?php echo $prefill_share_type === 'debit' ? 'checked ' : ''; ?>>
                                         <label class="btn btn-outline-danger w-100 py-3 rounded-3" for="type-debit">
                                             <i class="bi bi-dash-circle d-block mb-1 fs-4"></i>
                                             <span class="small fw-bold">Debit</span>
                                         </label>
                                     </div>
                                     <div class="col-4">
-                                        <input type="radio" class="btn-check" name="type" id="type-refund" value="refund">
+                                        <input type="radio" class="btn-check" name="type" id="type-refund" value="refund" <?php echo $prefill_share_type === 'refund' ? 'checked ' : ''; ?>>
                                         <label class="btn btn-outline-primary w-100 py-3 rounded-3" for="type-refund">
                                             <i class="bi bi-arrow-counterclockwise d-block mb-1 fs-4"></i>
                                             <span class="small fw-bold">Refund</span>
