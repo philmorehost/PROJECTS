@@ -585,7 +585,7 @@ if (!function_exists('payhub_compute_subnet_pool')) {
                             }
                         }
                     }
-                } catch (\\Throwable $e) {}
+                } catch (\Throwable $e) {}
             } elseif ($blockType === 'cidr') {
                 $norm = payhub_normalize_whitelist_target($targetValue);
                 $canonicalCidr = ($norm && $norm['type'] === 'cidr') ? $norm['value'] : trim($targetValue);
