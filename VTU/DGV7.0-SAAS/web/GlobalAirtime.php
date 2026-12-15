@@ -20,6 +20,7 @@ $active_provider = bc_intl_airtime_active_provider($connection_server, $vid);
 $provider_cfg = bc_intl_airtime_get_provider_config($connection_server, $vid, $active_provider);
 $providers_meta = bc_intl_airtime_providers();
 $active_meta = $providers_meta[$active_provider] ?? $providers_meta['vtpass'];
+$ga_brand = bc_intl_airtime_service_branding($connection_server, $vid, $active_provider);
 $sample_quote = bc_intl_airtime_calculate_quote($provider_cfg, 10000.0, null, $account_level);
 $tier_label = $account_level >= 3 ? 'Business' : 'Personal';
 
@@ -52,6 +53,23 @@ if (isset($_POST['buy-global-airtime'])) {
 
     if ($country === '' || $operator_key === '' || strlen($raw_phone) < 7 || strlen($raw_phone) > 16) {
         $_SESSION['product_purchase_response'] = 'Please select a valid country, network operator, and international phone number.';
+        $_SESSION['product_purchase_status'] = 'failed';
+        header("Location: GlobalAirtime.php");
+        exit();
+    }
+
+    $c_list_res = bc_intl_airtime_fetch_countries($connection_server, $vid);
+    $expected_prefix = '';
+    if (!empty($c_list_res['countries']) && is_array($c_list_res['countries'])) {
+        foreach ($c_list_res['countries'] as $c_item) {
+            if (strtoupper((string)($c_item['code'] ?? '')) === $country) {
+                $expected_prefix = preg_replace('/[^0-9]/', '', (string)($c_item['prefix'] ?? ''));
+                break;
+            }
+        }
+    }
+    if ($expected_prefix !== '' && (strpos($raw_phone, $expected_prefix) !== 0 || strlen($raw_phone) < max(7, strlen($expected_prefix) + 5))) {
+        $_SESSION['product_purchase_response'] = "Please enter the full international phone number starting with {$expected_prefix} (e.g. {$expected_prefix}...) for {$country_name}.";
         $_SESSION['product_purchase_status'] = 'failed';
         header("Location: GlobalAirtime.php");
         exit();
@@ -175,7 +193,7 @@ if ($q_my) {
 }
 
 include_once(__DIR__ . "/../func/bc-plate-app.php");
-bc_app_head("Global Airtime | " . ($get_all_site_details["site_title"] ?? "Platform"));
+bc_app_head($ga_brand['title'] . " | " . ($get_all_site_details["site_title"] ?? "Platform"));
 ?>
 <style data-pkx="page-redesign">
 .pk-app__wrap .pk-bill{border-radius:22px!important}
@@ -191,9 +209,16 @@ bc_app_head("Global Airtime | " . ($get_all_site_details["site_title"] ?? "Platf
 .ga-corridor-chip{border:1px solid #dbeafe;background:#f8fafc;border-radius:999px;padding:.3rem .75rem;font-size:.78rem;font-weight:600;cursor:pointer;transition:.15s}
 .ga-corridor-chip:hover,.ga-corridor-chip.active{background:#0d6efd;color:#fff;border-color:#0d6efd}
 .ga-quote-box{background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fff;border-radius:18px;padding:1.15rem}
+.ga-search-results{max-height:240px;overflow-y:auto;border-radius:12px;z-index:20}
+.ga-search-results .list-group-item{cursor:pointer;font-size:.9rem;padding:.6rem .9rem;display:flex;justify-content:space-between;align-items:center}
+.ga-search-results .list-group-item:hover{background:#eff6ff;color:#0d6efd}
+.ga-phone-group.is-warning .input-group-text{border-color:#f59e0b;background:#fef3c7;color:#92400e}
+.ga-phone-group.is-warning .form-control{border-color:#f59e0b;background:#fffbeb;box-shadow:0 0 0 .2rem rgba(245,158,11,.22)}
+.ga-phone-group.is-valid .input-group-text{border-color:#16a34a;background:#dcfce7;color:#166534}
+.ga-phone-group.is-valid .form-control{border-color:#16a34a;background:#f0fdf4;box-shadow:0 0 0 .15rem rgba(22,163,74,.18)}
 </style>
 <?php bc_app_sidebar(); ?>
-<?php bc_app_topbar(array("title" => "GLOBAL AIRTIME", "crumb" => "Home / Pay Bills / Global Airtime")); ?>
+<?php bc_app_topbar(array("title" => $ga_brand['topbar'], "crumb" => "Home / Pay Bills / " . $ga_brand['title'])); ?>
 
 <section class="section dashboard">
     <?php include("../func/service-header.php"); ?>
@@ -204,8 +229,8 @@ bc_app_head("Global Airtime | " . ($get_all_site_details["site_title"] ?? "Platf
                 <div class="pk-bill__head">
                     <span class="pk-bill__ic"><i class="bi bi-globe2"></i></span>
                     <div>
-                        <h5>Global Airtime Top-Up</h5>
-                        <p>Send instant mobile airtime &amp; bundles to 170+ countries in Naira.</p>
+                        <h5><?php echo htmlspecialchars($ga_brand['heading'], ENT_QUOTES, 'UTF-8'); ?></h5>
+                        <p><?php echo htmlspecialchars($ga_brand['subtitle'], ENT_QUOTES, 'UTF-8'); ?></p>
                     </div>
                     <div class="pk-bill__steps">
                         <span class="on" id="stepBadge1">1 · Country</span>
@@ -233,10 +258,13 @@ bc_app_head("Global Airtime | " . ($get_all_site_details["site_title"] ?? "Platf
 
                     <!-- Step 1: Country -->
                     <div class="mb-4">
-                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                            <label class="form-label small fw-bold text-uppercase mb-0">1. Destination Country</label>
-                            <input type="text" id="countrySearchInput" class="form-control form-control-sm" style="max-width:220px;" placeholder="Filter country or +code..." oninput="filterCountries()">
+                        <label class="form-label small fw-bold text-uppercase mb-2">1. Destination Country</label>
+                        <div class="input-group input-group-lg mb-2">
+                            <span class="input-group-text bg-white"><i class="bi bi-search text-primary"></i></span>
+                            <input type="search" id="countrySearchInput" class="form-control" placeholder="Search country name or +code (tap result below)..." autocomplete="off" oninput="filterCountries()" onfocus="filterCountries()">
+                            <button type="button" class="btn btn-outline-secondary" id="clearCountrySearchBtn" style="display:none;" onclick="clearCountrySearch()" title="Clear search">&times;</button>
                         </div>
+                        <div id="countrySearchResults" class="ga-search-results list-group shadow-sm mb-2" style="display:none;"></div>
 
                         <div id="popularCorridors" class="d-flex flex-wrap gap-2 mb-2" style="display:none!important;"></div>
 
@@ -248,22 +276,25 @@ bc_app_head("Global Airtime | " . ($get_all_site_details["site_title"] ?? "Platf
 
                     <!-- Step 2: Operator -->
                     <div class="mb-4" id="operatorSection" style="display:none;">
-                        <label class="form-label small fw-bold text-uppercase">2. Select Mobile Network</label>
+                        <label class="form-label small fw-bold text-uppercase">2. <?php echo !empty($ga_brand['has_giftcards']) ? 'Select Network / Gift Card Provider' : 'Select Mobile Network'; ?></label>
                         <div id="operatorGrid" class="ga-op-grid mb-2"></div>
                         <select id="operatorFallbackSelect" class="form-select form-select-sm d-none" onchange="selectOperatorById(this.value)"></select>
                     </div>
 
-                    <!-- Step 3: Recipient Number & Amount -->
-                    <div id="packageSection" style="display:none;">
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold text-uppercase">3. Recipient International Phone Number</label>
-                            <div class="input-group input-group-lg">
-                                <span class="input-group-text fw-bold bg-light" id="dialPrefixBadge">+--</span>
-                                <input type="tel" name="recipient_phone" id="recipientPhone" class="form-control" placeholder="Include country code e.g. 233241234567" inputmode="numeric" required oninput="validateReady()">
-                            </div>
-                            <div class="form-text">Enter the full international number (country dial code + local number without leading 0).</div>
+                    <!-- Step 3: Recipient Number (shown immediately when country selected) -->
+                    <div class="mb-4" id="recipientPhoneSection" style="display:none;">
+                        <label class="form-label small fw-bold text-uppercase">3. Recipient International Phone Number <span class="text-danger">*</span></label>
+                        <div class="input-group input-group-lg ga-phone-group is-warning" id="phoneInputGroup">
+                            <span class="input-group-text fw-bold" id="dialPrefixBadge">+--</span>
+                            <input type="tel" name="recipient_phone" id="recipientPhone" class="form-control" placeholder="Type full international number e.g. 233241234567" inputmode="numeric" required oninput="onPhoneInput()">
                         </div>
+                        <div id="phoneHintBox" class="alert alert-warning py-2 px-3 small mt-2 mb-0">
+                            <i class="bi bi-exclamation-triangle-fill me-1"></i>Enter the full international number starting with the country dial code.
+                        </div>
+                    </div>
 
+                    <!-- Step 4: Amount / Package & Confirm -->
+                    <div id="packageSection" style="display:none;">
                         <div class="mb-3">
                             <label class="form-label small fw-bold text-uppercase">4. Select Top-Up Package or Amount</label>
                             <div id="packageGrid" class="ga-pkg-grid mb-3"></div>
@@ -300,7 +331,7 @@ bc_app_head("Global Airtime | " . ($get_all_site_details["site_title"] ?? "Platf
                         <?php endif; ?>
 
                         <button type="submit" name="buy-global-airtime" id="submitGlobalAirtime" class="btn btn-primary btn-lg w-100 rounded-pill fw-bold shadow-sm" disabled>
-                            <i class="bi bi-send-check me-2"></i>SEND GLOBAL AIRTIME
+                            <i class="bi bi-send-check me-2"></i><?php echo htmlspecialchars($ga_brand['button_label'], ENT_QUOTES, 'UTF-8'); ?>
                         </button>
                     </div>
                 </form>
@@ -309,7 +340,7 @@ bc_app_head("Global Airtime | " . ($get_all_site_details["site_title"] ?? "Platf
             <!-- Recent Global Airtime History -->
             <div class="card shadow-sm border-0 rounded-4 overflow-hidden">
                 <div class="card-header bg-white py-3 fw-bold">
-                    <i class="bi bi-clock-history me-2 text-primary"></i>My Recent Global Airtime Orders
+                    <i class="bi bi-clock-history me-2 text-primary"></i>My Recent <?php echo htmlspecialchars($ga_brand['title'], ENT_QUOTES, 'UTF-8'); ?> Orders
                 </div>
                 <div class="card-body p-0">
                     <div class="table-responsive">
@@ -353,6 +384,9 @@ let allCountries = [];
 let currentOperators = [];
 let currentPackages = [];
 let activePkg = null;
+let currentPrefix = '';
+let currentCountryName = '';
+let currentOperatorName = '';
 
 async function loadCountries() {
     const sel = document.getElementById('countrySelect');
@@ -361,14 +395,14 @@ async function loadCountries() {
         const res = await fetch('ajax-global-airtime.php?action=countries');
         const data = await res.json();
         if (!data.ok || !data.countries || !data.countries.length) {
-            sel.innerHTML = '<option value="">Global Airtime temporarily unavailable</option>';
+            sel.innerHTML = '<option value="">Service catalog temporarily unavailable</option>';
             msg.innerHTML = '<span class="text-danger">' + (data.error || 'Could not load country catalog.') + '</span>';
             return;
         }
         allCountries = data.countries;
         renderCountryOptions(allCountries);
         renderPopularCorridors(allCountries);
-        msg.textContent = allCountries.length + ' destination countries ready.';
+        msg.textContent = allCountries.length + ' destination countries ready. Search above and tap any country to select.';
     } catch (e) {
         sel.innerHTML = '<option value="">Network error loading countries</option>';
         msg.innerHTML = '<span class="text-danger">Failed to reach catalog server.</span>';
@@ -381,9 +415,15 @@ function renderPopularCorridors(list) {
     const matched = list.filter(c => hot.includes(c.code));
     if (!matched.length) return;
     wrap.style.removeProperty('display');
-    wrap.innerHTML = matched.map(c =>
-        `<button type="button" class="ga-corridor-chip" onclick="quickPickCountry('${c.code}')">${c.emoji || ''} ${c.name}</button>`
-    ).join('');
+    wrap.innerHTML = '';
+    matched.forEach(c => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ga-corridor-chip';
+        btn.textContent = (c.emoji ? c.emoji + ' ' : '') + c.name;
+        btn.addEventListener('click', () => quickPickCountry(c.code));
+        wrap.appendChild(btn);
+    });
 }
 
 function renderCountryOptions(list) {
@@ -401,27 +441,139 @@ function renderCountryOptions(list) {
     if (cur) sel.value = cur;
 }
 
-function filterCountries() {
-    const q = document.getElementById('countrySearchInput').value.trim().toLowerCase();
-    if (!q) {
-        renderCountryOptions(allCountries);
+function renderSearchResults(list, query) {
+    const box = document.getElementById('countrySearchResults');
+    if (!box) return;
+    if (!query) {
+        box.style.display = 'none';
+        box.innerHTML = '';
         return;
     }
+    box.innerHTML = '';
+    if (!list.length) {
+        const empty = document.createElement('div');
+        empty.className = 'list-group-item text-muted small';
+        empty.textContent = 'No matching countries found.';
+        box.appendChild(empty);
+        box.style.display = '';
+        return;
+    }
+    list.slice(0, 25).forEach(c => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'list-group-item list-group-item-action';
+        const left = document.createElement('span');
+        left.className = 'fw-semibold';
+        left.textContent = (c.emoji ? c.emoji + ' ' : '') + c.name;
+        const right = document.createElement('span');
+        right.className = 'badge bg-primary bg-opacity-10 text-primary';
+        right.textContent = c.prefix ? '+' + c.prefix : c.code;
+        btn.appendChild(left);
+        btn.appendChild(right);
+        btn.addEventListener('click', () => tapSearchCountry(c));
+        box.appendChild(btn);
+    });
+    box.style.display = '';
+}
+
+function tapSearchCountry(c) {
+    const searchEl = document.getElementById('countrySearchInput');
+    const clearBtn = document.getElementById('clearCountrySearchBtn');
+    const box = document.getElementById('countrySearchResults');
+    if (searchEl) searchEl.value = c.name;
+    if (clearBtn) clearBtn.style.display = '';
+    if (box) {
+        box.style.display = 'none';
+        box.innerHTML = '';
+    }
+    renderCountryOptions(allCountries);
+    document.getElementById('countrySelect').value = c.code;
+    onCountrySelected();
+}
+
+function clearCountrySearch() {
+    const searchEl = document.getElementById('countrySearchInput');
+    const clearBtn = document.getElementById('clearCountrySearchBtn');
+    const box = document.getElementById('countrySearchResults');
+    if (searchEl) searchEl.value = '';
+    if (clearBtn) clearBtn.style.display = 'none';
+    if (box) {
+        box.style.display = 'none';
+        box.innerHTML = '';
+    }
+    renderCountryOptions(allCountries);
+}
+
+function filterCountries() {
+    const raw = document.getElementById('countrySearchInput').value.trim();
+    const q = raw.toLowerCase();
+    const clearBtn = document.getElementById('clearCountrySearchBtn');
+    if (clearBtn) clearBtn.style.display = raw ? '' : 'none';
+    if (!q) {
+        renderCountryOptions(allCountries);
+        renderSearchResults([], '');
+        return;
+    }
+    const qNoPlus = q.replace(/^\+/, '');
     const filtered = allCountries.filter(c =>
-        c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q) || (c.prefix && c.prefix.includes(q.replace('+', '')))
+        c.name.toLowerCase().includes(q) ||
+        c.code.toLowerCase().includes(q) ||
+        (c.prefix && c.prefix.includes(qNoPlus))
     );
     renderCountryOptions(filtered);
-    if (filtered.length === 1) {
-        document.getElementById('countrySelect').value = filtered[0].code;
-        onCountrySelected();
-    }
+    renderSearchResults(filtered, q);
 }
 
 function quickPickCountry(code) {
-    document.getElementById('countrySearchInput').value = '';
-    renderCountryOptions(allCountries);
+    const found = allCountries.find(c => c.code === code);
+    if (found) {
+        tapSearchCountry(found);
+        return;
+    }
+    clearCountrySearch();
     document.getElementById('countrySelect').value = code;
     onCountrySelected();
+}
+
+function isPhoneIntlValid(digits) {
+    if (!digits || digits.length < 7 || digits.length > 16) return false;
+    if (currentPrefix) {
+        if (!digits.startsWith(currentPrefix)) return false;
+        if (digits.length < Math.max(7, currentPrefix.length + 5)) return false;
+    }
+    return true;
+}
+
+function updatePhoneValidationUI() {
+    const grp = document.getElementById('phoneInputGroup');
+    const hint = document.getElementById('phoneHintBox');
+    const input = document.getElementById('recipientPhone');
+    if (!grp || !hint || !input) return;
+
+    const digits = (input.value || '').replace(/\D/g, '');
+    const pfxTxt = currentPrefix ? currentPrefix : '';
+    const netLabel = currentOperatorName ? (' for ' + currentOperatorName + ' (' + currentCountryName + ')') : (currentCountryName ? (' for ' + currentCountryName) : '');
+
+    if (isPhoneIntlValid(digits)) {
+        grp.classList.remove('is-warning');
+        grp.classList.add('is-valid');
+        hint.className = 'alert alert-success py-2 px-3 small mt-2 mb-0';
+        hint.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>Valid international format' + (pfxTxt ? ' (+' + pfxTxt + '...)' : '') + netLabel + '.';
+    } else {
+        grp.classList.remove('is-valid');
+        grp.classList.add('is-warning');
+        hint.className = 'alert alert-warning py-2 px-3 small mt-2 mb-0';
+        if (pfxTxt) {
+            hint.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i><strong>Fill this space in full international format:</strong> Even though <strong>+' + pfxTxt + '</strong> is shown at the side, you <strong>must still type</strong> the number starting with <strong>' + pfxTxt + '</strong>' + netLabel + ' (e.g. <code>' + pfxTxt + '241234567</code>, without <code>+</code> or leading <code>0</code>).';
+        } else {
+            hint.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i><strong>Fill this space in full international format:</strong> Include the full country dial code + subscriber number' + netLabel + '.';
+        }
+    }
+}
+
+function onPhoneInput() {
+    updatePhoneValidationUI();
+    validateReady();
 }
 
 async function onCountrySelected() {
@@ -429,26 +581,39 @@ async function onCountrySelected() {
     const code = sel.value;
     const opt = sel.options[sel.selectedIndex];
     const cName = opt ? (opt.dataset.name || opt.textContent) : code;
-    const prefix = opt ? (opt.dataset.prefix || '') : '';
+    const prefix = opt ? (opt.dataset.prefix || '').replace(/\D/g, '') : '';
+
+    currentCountryName = cName;
+    currentPrefix = prefix;
+    currentOperatorName = '';
 
     document.getElementById('countryNameInput').value = cName;
     document.getElementById('dialPrefixBadge').textContent = prefix ? '+' + prefix : '+';
     const phoneInput = document.getElementById('recipientPhone');
-    if (prefix && !phoneInput.value) {
-        phoneInput.value = prefix;
+    if (phoneInput) {
+        phoneInput.value = '';
+        phoneInput.placeholder = prefix
+            ? ('Type full international number e.g. ' + prefix + '241234567')
+            : 'Type full international number with country code';
     }
 
     document.getElementById('operatorSection').style.display = code ? '' : 'none';
+    document.getElementById('recipientPhoneSection').style.display = code ? '' : 'none';
     document.getElementById('packageSection').style.display = 'none';
     document.getElementById('operatorKeyInput').value = '';
     document.getElementById('variationCodeInput').value = '';
+    activePkg = null;
     document.getElementById('stepBadge2').classList.toggle('on', !!code);
     document.getElementById('stepBadge3').classList.remove('on');
 
+    if (code) {
+        updatePhoneValidationUI();
+        validateReady();
+    }
     if (!code) return;
 
     const grid = document.getElementById('operatorGrid');
-    grid.innerHTML = '<div class="text-muted small py-2">Loading mobile networks...</div>';
+    grid.innerHTML = '<div class="text-muted small py-2">Loading mobile networks &amp; products...</div>';
 
     const res = await fetch('ajax-global-airtime.php?action=operators&country=' + encodeURIComponent(code));
     const data = await res.json();
@@ -466,6 +631,7 @@ async function onCountrySelected() {
 }
 
 async function selectOperator(opId, opName) {
+    currentOperatorName = opName;
     document.querySelectorAll('.ga-op-card').forEach(el => {
         el.classList.toggle('is-selected', el.dataset.opId === opId);
     });
@@ -473,6 +639,11 @@ async function selectOperator(opId, opName) {
     document.getElementById('operatorNameInput').value = opName;
     document.getElementById('packageSection').style.display = '';
     document.getElementById('stepBadge3').classList.add('on');
+    updatePhoneValidationUI();
+    const phoneInput = document.getElementById('recipientPhone');
+    if (phoneInput && !isPhoneIntlValid((phoneInput.value || '').replace(/\D/g, ''))) {
+        phoneInput.focus();
+    }
 
     const country = document.getElementById('countrySelect').value;
     const pGrid = document.getElementById('packageGrid');
@@ -587,14 +758,23 @@ function renderQuoteBox(quote, pkg, sendAmt) {
 
 function validateReady() {
     const phone = (document.getElementById('recipientPhone').value || '').replace(/\D/g, '');
+    const phoneOk = isPhoneIntlValid(phone);
     const hasPkg = !!activePkg;
     let amtOk = true;
     if (activePkg && activePkg.type === 'range') {
         const a = parseFloat(document.getElementById('rangeSendAmount').value || 0);
         amtOk = a >= activePkg.min_send && a <= activePkg.max_send;
     }
-    document.getElementById('submitGlobalAirtime').disabled = !(hasPkg && phone.length >= 7 && amtOk);
+    document.getElementById('submitGlobalAirtime').disabled = !(hasPkg && phoneOk && amtOk);
 }
+
+document.addEventListener('click', function (e) {
+    const box = document.getElementById('countrySearchResults');
+    const inp = document.getElementById('countrySearchInput');
+    if (box && inp && !box.contains(e.target) && e.target !== inp) {
+        box.style.display = 'none';
+    }
+});
 
 document.addEventListener('DOMContentLoaded', loadCountries);
 </script>

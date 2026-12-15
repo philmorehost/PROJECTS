@@ -26,6 +26,7 @@ if (!function_exists('bc_intl_airtime_providers')) {
                 'settlement' => 'NGN',
                 'supports_sandbox' => true,
                 'has_product_types' => true,
+                'supports_giftcards' => true,
                 'default_provider_discount' => 3.0,
                 'default_personal_discount' => 1.5,
                 'default_business_discount' => 2.5,
@@ -45,6 +46,7 @@ if (!function_exists('bc_intl_airtime_providers')) {
                 'settlement' => 'USD',
                 'supports_sandbox' => true,
                 'has_product_types' => false,
+                'supports_giftcards' => true,
                 'default_provider_discount' => 3.5,
                 'default_personal_discount' => 1.5,
                 'default_business_discount' => 2.5,
@@ -163,6 +165,57 @@ if (!function_exists('bc_intl_airtime_providers')) {
                 ],
                 'docs_hint' => 'Connect to another vendor on this platform or any external DGV7 server via /web/api/global-airtime.php. Parent wholesale cost becomes your NGN base; use negative discount % (e.g. -2) to add your markup.',
             ],
+        ];
+    }
+}
+
+if (!function_exists('bc_intl_airtime_has_giftcards')) {
+    function bc_intl_airtime_has_giftcards($connection_server, int $vendor_id, ?string $provider_override = null): bool
+    {
+        $providers = bc_intl_airtime_providers();
+        $provider = strtolower(trim($provider_override ?: bc_intl_airtime_active_provider($connection_server, $vendor_id)));
+        $meta = $providers[$provider] ?? [];
+        if (!empty($meta['supports_giftcards'])) {
+            return true;
+        }
+        $inst = bc_intl_airtime_get_installed_catalog($connection_server, $vendor_id, $provider);
+        if (!empty($inst['installed']) && !empty($inst['operators']) && is_array($inst['operators'])) {
+            foreach ($inst['operators'] as $ops) {
+                if (!is_array($ops)) continue;
+                foreach ($ops as $op) {
+                    if (!is_array($op)) continue;
+                    $hay = strtolower((string)($op['name'] ?? '') . ' ' . (string)($op['product_type_name'] ?? ''));
+                    if (strpos($hay, 'gift') !== false || strpos($hay, 'voucher') !== false) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+}
+
+if (!function_exists('bc_intl_airtime_service_branding')) {
+    function bc_intl_airtime_service_branding($connection_server, int $vendor_id, ?string $provider_override = null): array
+    {
+        $has_gc = bc_intl_airtime_has_giftcards($connection_server, $vendor_id, $provider_override);
+        if ($has_gc) {
+            return [
+                'has_giftcards' => true,
+                'title' => 'Global Airtime & Gift Cards',
+                'topbar' => 'GLOBAL AIRTIME & GIFT CARDS',
+                'heading' => 'Global Airtime & Gift Cards',
+                'subtitle' => 'Send instant mobile airtime, data bundles & digital gift cards to 170+ countries in Naira.',
+                'button_label' => 'SEND GLOBAL AIRTIME / GIFT CARD',
+            ];
+        }
+        return [
+            'has_giftcards' => false,
+            'title' => 'Global Airtime',
+            'topbar' => 'GLOBAL AIRTIME',
+            'heading' => 'Global Airtime Top-Up',
+            'subtitle' => 'Send instant mobile airtime & bundles to 170+ countries in Naira.',
+            'button_label' => 'SEND GLOBAL AIRTIME',
         ];
     }
 }

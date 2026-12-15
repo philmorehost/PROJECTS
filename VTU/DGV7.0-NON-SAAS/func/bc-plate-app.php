@@ -178,6 +178,17 @@ if (!function_exists('bc_app_menu')) {
      * Groups carry `match`, the list of page filenames that expand and highlight the group.
      */
     function bc_app_menu() {
+        $ga_label = 'Global Airtime';
+        global $connection_server, $get_logged_user_details;
+        $ga_vid = (int)($get_logged_user_details['vendor_id'] ?? (function_exists('resolveVendorID') ? resolveVendorID() : 0));
+        if ($ga_vid > 0 && isset($connection_server) && $connection_server instanceof mysqli) {
+            if (!function_exists('bc_intl_airtime_service_branding') && is_file(__DIR__ . '/bc-intl-airtime.php')) {
+                include_once __DIR__ . '/bc-intl-airtime.php';
+            }
+            if (function_exists('bc_intl_airtime_service_branding')) {
+                $ga_label = bc_intl_airtime_service_branding($connection_server, $ga_vid)['title'];
+            }
+        }
         return array(
             array(
                 'items' => array(
@@ -192,7 +203,7 @@ if (!function_exists('bc_app_menu')) {
                     array('label' => 'Buy Airtime VTU', 'href' => 'Airtime.php', 'icon' => 'phone', 'service' => 'airtime'),
                     array('label' => 'Buy Bulk Data Bundle', 'href' => 'BulkData.php', 'icon' => 'collection', 'service' => array('data', 'bulk_data')),
                     array('label' => 'Buy Bulk Airtime VTU', 'href' => 'BulkAirtime.php', 'icon' => 'collection-play', 'service' => array('airtime', 'bulk_airtime')),
-                    array('label' => 'Global Airtime', 'href' => 'GlobalAirtime.php', 'icon' => 'globe2', 'badge' => 'NEW', 'service' => 'intl_airtime'),
+                    array('label' => $ga_label, 'href' => 'GlobalAirtime.php', 'icon' => 'globe2', 'badge' => 'NEW', 'service' => 'intl_airtime'),
                     array('label' => 'Buy CableTv Sub(s)', 'href' => 'Cable.php', 'icon' => 'tv', 'service' => 'cable'),
                     array('label' => 'Buy Electric Token', 'href' => 'Electric.php', 'icon' => 'plug', 'service' => 'electric'),
                     array('label' => 'Fund Betting', 'href' => 'Betting.php', 'icon' => 'trophy', 'service' => 'betting'),
