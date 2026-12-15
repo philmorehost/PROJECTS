@@ -253,14 +253,34 @@ final class AuthController
         if ($deviceHash !== null) {
             $blastParams[] = $deviceHash;
         }
-        $pendingBlastChk = $pdo->prepare($blastSql);
-        $pendingBlastChk->execute($blastParams);
-        if ($pendingBlastChk->fetch()) {
-            BruteForceProtection::logEvent($clientIp, $email, 'admin_alert', 'registration_blast_blocked: Blocked multiple registration attempt: another merchant account from this device/IP pool is currently pending administrator approval.');
-            return [
-                'ok' => false,
-                'error' => 'An account from your device or IP pool is currently pending administrator approval. Multiple registrations are restricted while an application is awaiting verification.',
-            ];
+        try {
+            $pendingBlastChk = $pdo->prepare($blastSql);
+            $pendingBlastChk->execute($blastParams);
+            if ($pendingBlastChk->fetch()) {
+                BruteForceProtection::logEvent($clientIp, $email, 'admin_alert', 'registration_blast_blocked: Blocked multiple registration attempt: another merchant account from this device/IP pool is currently pending administrator approval.');
+                return [
+                    'ok' => false,
+                    'error' => 'An account from your device or IP pool is currently pending administrator approval. Multiple registrations are restricted while an application is awaiting verification.',
+                ];
+            }
+        } catch (\PDOException $e) {
+            // Self-heal on live systems if registration_ip was missing, and retry once
+            if (strpos($e->getMessage(), 'registration_ip') !== false || strpos($e->getMessage(), '1054') !== false) {
+                Database::ensureRegistrationColumns($pdo);
+                try {
+                    $pendingBlastChk = $pdo->prepare($blastSql);
+                    $pendingBlastChk->execute($blastParams);
+                    if ($pendingBlastChk->fetch()) {
+                        BruteForceProtection::logEvent($clientIp, $email, 'admin_alert', 'registration_blast_blocked: Blocked multiple registration attempt: another merchant account from this device/IP pool is currently pending administrator approval.');
+                        return [
+                            'ok' => false,
+                            'error' => 'An account from your device or IP pool is currently pending administrator approval. Multiple registrations are restricted while an application is awaiting verification.',
+                        ];
+                    }
+                } catch (\Throwable) {}
+            } else {
+                error_log('Registration blast check warning: ' . $e->getMessage());
+            }
         }
 
         if ($deviceRaw === '') {

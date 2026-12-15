@@ -148,9 +148,9 @@ if (str_starts_with($subRoute, 'v1/')) {
             $keyAttempt = $km[1];
         } elseif (preg_match('/^(bp_live_[a-f0-9]+)$/i', $xKey, $km2)) {
             $keyAttempt = $km2[1];
-        } elseif (!empty($_GET['api_key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', (string) $_GET['api_key'], $km3)) {
+        } elseif (!empty($_GET['api_key']) && is_string($_GET['api_key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', $_GET['api_key'], $km3)) {
             $keyAttempt = $km3[1];
-        } elseif (!empty($_GET['key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', (string) $_GET['key'], $km4)) {
+        } elseif (!empty($_GET['key']) && is_string($_GET['key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', $_GET['key'], $km4)) {
             $keyAttempt = $km4[1];
         }
 
@@ -177,11 +177,11 @@ if (str_starts_with($subRoute, 'v1/')) {
         $apiKey = $m2[1];
     } else {
         $rawInput = Security::input();
-        if (!empty($rawInput['key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', (string) $rawInput['key'], $m3)) {
+        if (!empty($rawInput['key']) && is_string($rawInput['key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', $rawInput['key'], $m3)) {
             $apiKey = $m3[1];
-        } elseif (!empty($rawInput['api_key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', (string) $rawInput['api_key'], $m4)) {
+        } elseif (!empty($rawInput['api_key']) && is_string($rawInput['api_key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', $rawInput['api_key'], $m4)) {
             $apiKey = $m4[1];
-        } elseif (!empty($_GET['key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', (string) $_GET['key'], $m5)) {
+        } elseif (!empty($_GET['key']) && is_string($_GET['key']) && preg_match('/^(bp_live_[a-f0-9]+)$/i', $_GET['key'], $m5)) {
             $apiKey = $m5[1];
         }
     }
@@ -417,13 +417,13 @@ if (($subRoute === 'rates' || $subRoute === 'v1/rates') && $method === 'GET') {
 }
 
 if ($subRoute === 'lookup' && $method === 'GET') {
-    $q = (string) ($_GET['q'] ?? '');
+    $q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
     $node = new BlockchainNodeService();
     bp_json($node->lookupAddressSummary($q));
 }
 
 if ($subRoute === 'invoice-status' && $method === 'GET') {
-    $invId = (string) ($_GET['invoice_id'] ?? '');
+    $invId = is_string($_GET['invoice_id'] ?? null) ? trim($_GET['invoice_id']) : '';
     $gw = new GatewayController();
     $inv = $gw->getAndPollInvoice($invId, true);
     if ($inv === null) {
