@@ -122,6 +122,15 @@ final class AuthController
         }
 
         if ($user['status'] === 'locked') {
+            if (($user['role'] ?? '') === 'admin') {
+                return [
+                    'ok'          => false,
+                    'locked'      => true,
+                    'is_admin'    => true,
+                    'error'       => 'Administrator account is locked. Unblock your account using your Security PIN and Google Authenticator or Email OTP.',
+                    'unblock_url' => bp_url('unblock') . '?email=' . urlencode($email),
+                ];
+            }
             BruteForceProtection::recordFailedLogin($email);
             return ['ok' => false, 'error' => 'This account is locked due to repeated failed sign-in attempts. Contact an administrator.'];
         }
@@ -807,6 +816,194 @@ final class AuthController
         return [
             'ok'      => true,
             'message' => 'Your password has been successfully updated! You can now sign in with your new credentials.',
+        ];
+    }
+
+    /**
+     * Dispatch an unblock OTP code to the administrator's email.
+     *
+     * @return array{ok: bool, message?: string, error?: string}
+     */
+    public function sendUnblockOtp(string $emailOrUsername, string $password): array
+    {
+        $identifier = strtolower(trim($emailOrUsername));
+        if ($identifier === '') {
+            return ['ok' => false, 'error' => 'Please enter your administrator email or username.'];
+        }
+        $pdo = Database::connection();
+        $stmt = $pdo->prepare('SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(name) = ? LIMIT 1');
+        $stmt->execute([$identifier, $identifier]);
+        $user = $stmt->fetch();
+        if (!is_array($user) || ($user['role'] ?? '') !== 'admin') {
+            return ['ok' => false, 'error' => 'Administrator account not found.'];
+        }
+        if (!password_verify($password, (string) $user['password'])) {
+            return ['ok' => false, 'error' => 'Invalid administrator password.'];
+        }
+        $res = AccountSecurity::sendEmailCode($user, 'unblock');
+        if (!$res['ok']) {
+            return ['ok' => false, 'error' => $res['error'] ?? 'Could not send verification email.'];
+        }
+        $em = (string) $user['email'];
+        $parts = explode('@', $em);
+        $maskedEmail = (strlen($parts[0]) <= 2) ? $parts[0] . '***@' . ($parts[1] ?? '') : substr($parts[0], 0, 2) . '***@' . ($parts[1] ?? '');
+        return ['ok' => true, 'message' => 'A 6-digit OTP code has been sent to ' . $maskedEmail . '.'];
+    }
+
+    /**
+     * Self-unblock administrator account and IP using Security PIN + Google Authenticator or Email OTP.
+     *
+     * @param array<string, mixed> $input
+     * @return array{ok: bool, message?: string, error?: string, redirect?: string}
+     */
+    public function selfUnblock(array $input): array
+    {
+        $identifier = strtolower(trim((string) ($input['email'] ?? $input['username'] ?? '')));
+        $password = (string) ($input['password'] ?? '');
+        $pin = trim((string) ($input['security_pin'] ?? $input['pin'] ?? ''));
+        $code = trim((string) ($input['security_code'] ?? $input['code'] ?? $input['otp'] ?? $input['google_auth'] ?? ''));
+        $clientIp = Security::clientIp();
+
+        if ($identifier === '' || $password === '') {
+            return ['ok' => false, 'error' => 'Enter your administrator email and password.'];
+        }
+        if ($pin === '') {
+            return ['ok' => false, 'error' => 'Enter your administrator Security PIN.'];
+        }
+        if ($code === '' || strlen($code) !== 6 || !ctype_digit($code)) {
+            return ['ok' => false, 'error' => 'Enter your 6-digit Google Authenticator or Email OTP code.'];
+        }
+
+        $pdo = Database::connection();
+        Database::ensureSecuritySchema($pdo);
+
+        $stmt = $pdo->prepare('SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(name) = ? LIMIT 1');
+        $stmt->execute([$identifier, $identifier]);
+        $user = $stmt->fetch();
+
+        if (!is_array($user) || ($user['role'] ?? '') !== 'admin') {
+            BruteForceProtection::logEvent($clientIp, $identifier, 'admin_alert', 'failed_unblock: Non-admin self-unblock attempt rejected', Security::clientCountry(), false, 0);
+            return ['ok' => false, 'error' => 'Self-unblocking is strictly reserved for system administrators.'];
+        }
+
+        // Rate-limit unblock attempts per IP (max 5 per 15 minutes)
+        $windowStart = gmdate('Y-m-d H:i:s', time() - 900);
+        $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM security_logs WHERE ip_address = ? AND event_type = 'admin_alert' AND details LIKE 'failed_unblock:%' AND created_at >= ?");
+        $rlStmt->execute([$clientIp, $windowStart]);
+        if (((int) $rlStmt->fetchColumn()) >= 5) {
+            return ['ok' => false, 'error' => 'Too many unblock attempts from this IP. Please try again in 15 minutes.'];
+        }
+
+        // 1. Verify Password
+        if (!password_verify($password, (string) $user['password'])) {
+            BruteForceProtection::logEvent($clientIp, (string) $user['email'], 'admin_alert', 'failed_unblock: Invalid password in self-unblock attempt', Security::clientCountry(), false, 0);
+            return ['ok' => false, 'error' => 'Invalid administrator password.'];
+        }
+
+        // 2. Verify Security PIN
+        $sec = AccountSecurity::record((int) $user['id']);
+        if (!is_array($sec) || empty($sec['pin_hash'])) {
+            return ['ok' => false, 'error' => 'Security PIN is not configured on this administrator account.'];
+        }
+        if (!password_verify($pin, (string) $sec['pin_hash'])) {
+            BruteForceProtection::logEvent($clientIp, (string) $user['email'], 'admin_alert', 'failed_unblock: Invalid Security PIN in self-unblock attempt', Security::clientCountry(), false, 0);
+            return ['ok' => false, 'error' => 'Invalid Security PIN. Please verify your PIN and try again.'];
+        }
+
+        // 3. Verify Second Factor: Google Authenticator (TOTP) OR Email OTP
+        $mfaValid = false;
+        $mfaMethodUsed = '';
+
+        // A. Check Google Authenticator (TOTP)
+        if (!empty($sec['totp_secret'])) {
+            try {
+                $secret = PrivateCrypto::decrypt((string) $sec['totp_secret'], 'totp:' . $user['id']);
+                $step = AccountSecurity::matchingTotpStep($secret, $code);
+                if ($step !== null) {
+                    $mfaValid = true;
+                    $mfaMethodUsed = 'Google Authenticator';
+                }
+            } catch (\Throwable) {}
+        }
+
+        // B. Check Email OTP (purpose 'unblock' or 'stepup' or 'login')
+        if (!$mfaValid) {
+            if (AccountSecurity::consumeEmailCode((int) $user['id'], 'unblock', $code)
+                || AccountSecurity::consumeEmailCode((int) $user['id'], 'stepup', $code)
+                || AccountSecurity::consumeEmailCode((int) $user['id'], 'login', $code)) {
+                $mfaValid = true;
+                $mfaMethodUsed = 'Email OTP';
+            }
+        }
+
+        if (!$mfaValid) {
+            BruteForceProtection::logEvent($clientIp, (string) $user['email'], 'admin_alert', 'failed_unblock: Invalid Google Auth or Email OTP code in self-unblock attempt', Security::clientCountry(), false, 0);
+            return ['ok' => false, 'error' => 'Invalid or expired 6-digit Google Authenticator / Email OTP code.'];
+        }
+
+        // 4. UNBLOCK SUCCESS: Lift IP blocks, CIDR blocks, reset account locks, smart-whitelist IP
+        // Clear matching single IP rules
+        $delIp = $pdo->prepare('DELETE FROM ip_firewall WHERE ip_address = ?');
+        $delIp->execute([$clientIp]);
+
+        // Clear matching CIDR blocks that encompass this client IP
+        $cRows = $pdo->query("SELECT id, ip_address FROM ip_firewall WHERE rule_type = 'block' AND ip_address LIKE '%/%'")->fetchAll();
+        foreach ($cRows as $cRow) {
+            if (BruteForceProtection::ipInCidr($clientIp, (string) $cRow['ip_address'])) {
+                $delCidr = $pdo->prepare('DELETE FROM ip_firewall WHERE id = ?');
+                $delCidr->execute([(int) $cRow['id']]);
+            }
+        }
+
+        // Whitelist the administrator's IP address with King Crown status
+        BruteForceProtection::whitelistIp($clientIp, 'Admin self-unblock verified via Security PIN + ' . $mfaMethodUsed);
+
+        // Restore administrator account status if locked or pending
+        $updUser = $pdo->prepare(
+            "UPDATE users
+             SET status = 'active',
+                 failed_login_attempts = 0,
+                 last_failed_login = NULL,
+                 updated_at = ?
+             WHERE id = ?"
+        );
+        $updUser->execute([bp_now(), (int) $user['id']]);
+
+        // Reset user_security failure counters
+        $updSec = $pdo->prepare("UPDATE user_security SET failures = 0, locked_until = NULL, updated_at = ? WHERE user_id = ?");
+        $updSec->execute([bp_now(), (int) $user['id']]);
+
+        // Log the successful self-unblock event
+        BruteForceProtection::logEvent(
+            $clientIp,
+            (string) $user['email'],
+            'whitelisted_success',
+            "Administrator self-unblocked IP ({$clientIp}) and restored account status via Security PIN + {$mfaMethodUsed}",
+            Security::clientCountry(),
+            true,
+            5
+        );
+
+        // Notify admins by email
+        NotificationService::notifyAdmins(
+            'Security Notice: Administrator Self-Unblocked (' . $user['email'] . ')',
+            "Administrator {$user['email']} self-unblocked IP address {$clientIp} and account access using verified Security PIN and {$mfaMethodUsed}."
+        );
+
+        // Establish authenticated and unlocked session
+        Security::startSession();
+        if (!headers_sent() && session_status() === PHP_SESSION_ACTIVE) {
+            @session_regenerate_id(true);
+        }
+        unset($_SESSION['_bp_had_fail'], $_SESSION['bp_pending_user_id'], $_SESSION['bp_pending_at']);
+        $_SESSION['bp_user_id'] = (int) $user['id'];
+        AccountSecurity::markUnlocked((int) $user['id']);
+        BruteForceProtection::recordSuccessfulLogin($user);
+
+        return [
+            'ok'       => true,
+            'message'  => 'Verification successful! Your IP and administrator account have been unblocked.',
+            'redirect' => bp_url('dashboard'),
         ];
     }
 

@@ -3,6 +3,9 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
 include("../func/bc-config.php");
 require_once(__DIR__ . "/../func/bc-plate-auth.php");
+if (file_exists(__DIR__ . '/../func/bc-stepup.php')) {
+    require_once __DIR__ . '/../func/bc-stepup.php';
+}
 
 $ip = $_SERVER['REMOTE_ADDR'];
 $vendor_id = resolveVendorID();
@@ -12,6 +15,7 @@ $success = "";
 if (isset($_POST['resolve'])) {
     $username = mysqli_real_escape_string($connection_server, trim($_POST['username']));
     $pin = mysqli_real_escape_string($connection_server, $_POST['pin']);
+    $code = mysqli_real_escape_string($connection_server, trim($_POST['code'] ?? ''));
 
     if (empty($username) || empty($pin)) {
         $error = "Please provide both username and Security PIN.";
@@ -54,7 +58,32 @@ if (isset($_POST['resolve'])) {
             } else {
                 $pin_valid = verifyUserPIN($pin, $user_found);
 
-                if ($pin_valid) {
+                // Verify Google Authenticator or Email OTP if enrolled or code provided
+                $mfa_required = !empty($user_found['totp_secret']) || ((string)($user_found['two_factor_type'] ?? '') === 'totp');
+                $mfa_valid = true;
+                if ($mfa_required || $code !== '') {
+                    $mfa_valid = false;
+                    if ($code !== '' && !empty($user_found['totp_secret']) && function_exists('bc_totp_verify')) {
+                        $secret = function_exists('bc_stepup_open_secret') ? bc_stepup_open_secret((string)$user_found['totp_secret']) : (string)$user_found['totp_secret'];
+                        if ($secret !== '' && bc_totp_verify($secret, $code, (int)($user_found['totp_last_step'] ?? 0))) {
+                            $mfa_valid = true;
+                        }
+                    }
+                    if (!$mfa_valid && $code !== '' && function_exists('bc_verify_otp')) {
+                        if (bc_verify_otp('login_otp', (string)($user_found['email'] ?? $username), $vendor_id, $code)) {
+                            $mfa_valid = true;
+                        }
+                    }
+                    if (!$mfa_valid) {
+                        if ($code === '') {
+                            $error = "Please enter your 6-digit Google Authenticator or Email OTP code.";
+                        } else {
+                            $error = "Invalid 6-digit Google Authenticator or Email OTP code.";
+                        }
+                    }
+                }
+
+                if ($pin_valid && $mfa_valid) {
                     // If it was a legacy user PIN, auto-migrate to hashed security_pin
                     if ($table === 'sas_users' && !empty($user_found['transaction_pin']) && empty($user_found['security_pin'])) {
                         $h_pin = password_hash($pin, PASSWORD_DEFAULT);
@@ -68,7 +97,7 @@ if (isset($_POST['resolve'])) {
                     mysqli_query($connection_server, "DELETE FROM sas_blocked_accounts WHERE username = '$username' AND vendor_id = '$vendor_id'");
 
                     $success = "Verification successful! Your account and IP have been unblocked. You can now log in.";
-                } else {
+                } elseif (!$pin_valid) {
                     mysqli_query($connection_server, "UPDATE $table SET failed_pin_count = failed_pin_count + 1, last_failed_pin = NOW() WHERE $id_col = '".$user_found['id']."'");
                     $error = "Incorrect Security PIN. Please check and try again.";
                 }
@@ -95,7 +124,7 @@ bc_plate_auth_top(array(
     'title'     => 'Security recovery',
     'sub'       => $lockout_success
         ? $success
-        : 'Self-help unblocking using your Security PIN.',
+        : 'Self-help unblocking using your Security PIN and Google Authenticator / Email OTP.',
     'alert'     => !empty($error) ? array(array('type' => 'error', 'body' => $error)) : null,
 ));
 ?>
@@ -112,9 +141,14 @@ bc_plate_auth_top(array(
                     <input id="username" type="text" name="username" class="pk-auth__input" required placeholder="Enter your username">
                 </div>
                 <div class="pk-auth__field">
-                    <label class="pk-auth__label" for="pin">4-digit security PIN</label>
-                    <input id="pin" type="password" name="pin" class="pk-auth__input pk-auth__otp" maxlength="4"
-                           pattern="\d{4}" inputmode="numeric" required placeholder="****">
+                    <label class="pk-auth__label" for="pin">Security PIN</label>
+                    <input id="pin" type="password" name="pin" class="pk-auth__input pk-auth__otp" maxlength="12"
+                           inputmode="numeric" required placeholder="****">
+                </div>
+                <div class="pk-auth__field">
+                    <label class="pk-auth__label" for="code">Google Authenticator or Email OTP code (if 2FA enabled)</label>
+                    <input id="code" type="text" name="code" class="pk-auth__input pk-auth__otp" maxlength="6"
+                           pattern="\d{6}" inputmode="numeric" placeholder="6-digit code">
                 </div>
                 <div class="pk-auth__field">
                     <button type="submit" name="resolve" class="pk-auth__btn">Verify &amp; unblock</button>

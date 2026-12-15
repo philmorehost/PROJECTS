@@ -357,6 +357,7 @@ if ($route === 'login' || $route === 'register') {
     }
     $mode = $route;
     $error = null;
+    $unblockUrl = null;
     if ($method === 'POST') {
         Security::requireCsrf();
         $auth = new AuthController();
@@ -365,8 +366,36 @@ if ($route === 'login' || $route === 'register') {
             bp_redirect((string) ($res['redirect'] ?? bp_url('dashboard')));
         }
         $error = $res['error'] ?? 'Authentication failed.';
+        $unblockUrl = $res['unblock_url'] ?? null;
     }
     require __DIR__ . '/resources/views/auth.php';
+    bp_halt();
+}
+
+// Administrator Self-Unblock (`/unblock`)
+if ($route === 'unblock') {
+    $error = null;
+    $message = null;
+    $presetEmail = trim((string) ($_GET['email'] ?? ''));
+    if ($method === 'POST') {
+        Security::requireCsrf();
+        $auth = new AuthController();
+        if (($_POST['action'] ?? '') === 'send_otp') {
+            $res = $auth->sendUnblockOtp((string) ($_POST['email'] ?? ''), (string) ($_POST['password'] ?? ''));
+            if ($res['ok']) {
+                $message = $res['message'] ?? 'A fresh 6-digit OTP code has been sent to your administrator email.';
+            } else {
+                $error = $res['error'] ?? 'Unable to send verification email.';
+            }
+        } else {
+            $res = $auth->selfUnblock($_POST);
+            if ($res['ok']) {
+                bp_redirect((string) ($res['redirect'] ?? bp_url('dashboard')));
+            }
+            $error = $res['error'] ?? 'Self-unblocking failed.';
+        }
+    }
+    require __DIR__ . '/resources/views/unblock.php';
     bp_halt();
 }
 

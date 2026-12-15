@@ -30,6 +30,17 @@ final class BruteForceProtection
             return;
         }
 
+        // Exempt unblock endpoints so that blocked administrators can always access self-unblock
+        $uri = (string) parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+        $basePath = bp_base_path();
+        if ($basePath !== '' && str_starts_with($uri, $basePath)) {
+            $uri = substr($uri, strlen($basePath));
+        }
+        $route = trim($uri, '/');
+        if ($route === 'unblock' || str_starts_with($route, 'unblock/') || $route === 'api/security/unblock' || $route === 'api/security/unblock-otp') {
+            return;
+        }
+
         $ip = Security::clientIp();
         $country = Security::clientCountry();
 
@@ -466,25 +477,44 @@ final class BruteForceProtection
     private static function denyAccess(string $message): never
     {
         if (Security::wantsJson()) {
-            bp_json(['ok' => false, 'error' => $message], 403);
+            bp_json(['ok' => false, 'error' => $message, 'blocked' => true, 'unblock_url' => bp_url('unblock')], 403);
         }
         http_response_code(403);
         header('Content-Type: text/html; charset=UTF-8');
         $safeMsg = bp_e($message);
+        $unblockUrl = bp_e(bp_url('unblock'));
         echo <<<HTML
 <!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>403 Access Restricted</title>
+<title>403 Access Restricted &middot; Firewall Protection</title>
 <style>
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#020617;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;padding:24px}
-.box{max-width:440px;background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:28px;text-align:center}
-.badge{display:inline-flex;width:48px;height:48px;border-radius:12px;background:rgba(239,68,68,.15);color:#f87171;align-items:center;justify-content:center;font-size:22px;margin-bottom:12px}
-h1{font-size:20px;margin:0 0 8px}p{color:#94a3b8;font-size:14px;line-height:1.5;margin:0}
+.box{max-width:460px;width:100%;background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:28px;text-align:center;box-shadow:0 20px 40px rgba(0,0,0,0.5)}
+.badge{display:inline-flex;width:52px;height:52px;border-radius:14px;background:rgba(239,68,68,.15);color:#f87171;align-items:center;justify-content:center;font-size:24px;margin-bottom:14px}
+h1{font-size:21px;margin:0 0 8px;font-weight:700}
+p{color:#94a3b8;font-size:14px;line-height:1.5;margin:0}
+.admin-card{margin-top:22px;padding:18px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid #1e293b;text-align:left}
+.admin-card h2{font-size:13.5px;color:#38bdf8;margin:0 0 6px;text-transform:uppercase;letter-spacing:0.04em;display:flex;align-items:center;gap:6px}
+.admin-card p{font-size:12.5px;color:#cbd5e1;line-height:1.5;margin:0 0 14px}
+.btn-unblock{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:11px 16px;background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;border-radius:8px;text-decoration:none;font-weight:600;font-size:13.5px;box-sizing:border-box;transition:opacity .15s}
+.btn-unblock:hover{opacity:.9}
 </style>
 </head>
-<body><div class="box"><div class="badge">&#128737;</div><h1>Firewall Protection Active</h1><p>{$safeMsg}</p></div></body>
+<body>
+<div class="box">
+  <div class="badge">&#128737;</div>
+  <h1>Firewall Protection Active</h1>
+  <p>{$safeMsg}</p>
+  
+  <div class="admin-card">
+    <h2><span>&#128274;</span> Administrator Self-Unblock</h2>
+    <p>Are you the system administrator? If you are locked out, you can instantly unblock your IP and account using your <strong>Security PIN</strong> and <strong>Google Authenticator</strong> or <strong>Email OTP</strong>.</p>
+    <a href="{$unblockUrl}" class="btn-unblock">Unblock Administrator Access &rarr;</a>
+  </div>
+</div>
+</body>
 </html>
 HTML;
         bp_halt('', 403);

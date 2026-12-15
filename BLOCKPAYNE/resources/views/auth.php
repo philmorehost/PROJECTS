@@ -45,6 +45,13 @@ ob_start();
     <?php if (!empty($error)): ?>
       <div class="bp-card-compact bp-mb-4" style="border-color:rgba(239,68,68,0.45);background:rgba(239,68,68,0.1);color:#fca5a5;font-size:13.5px;">
         <?= bp_e($error) ?>
+        <?php if (!empty($unblockUrl)): ?>
+          <div style="margin-top:10px;">
+            <a href="<?= bp_e($unblockUrl) ?>" class="bp-btn bp-btn-primary bp-btn-sm" style="display:inline-flex;text-decoration:none;font-weight:700;">
+              <?= Icons::svg('shield', 14) ?> <span>Unblock Administrator Account &rarr;</span>
+            </a>
+          </div>
+        <?php endif; ?>
       </div>
     <?php endif; ?>
 

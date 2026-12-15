@@ -229,7 +229,7 @@ final class AccountSecurity
     /** @return array{ok:bool,error?:string} */
     public static function sendEmailCode(array $user, string $purpose, ?string $fromOverride = null): array
     {
-        if (!in_array($purpose, ['verify_email', 'login', 'stepup'], true)) {
+        if (!in_array($purpose, ['verify_email', 'login', 'stepup', 'unblock'], true)) {
             return ['ok' => false, 'error' => 'Invalid security challenge.'];
         }
         // Sub-accounts inherit security settings and email OTP from the primary master account
@@ -300,7 +300,7 @@ final class AccountSecurity
         return ['ok' => true, 'email' => $email];
     }
 
-    private static function consumeEmailCode(int $userId, string $purpose, string $code): bool
+    public static function consumeEmailCode(int $userId, string $purpose, string $code): bool
     {
         $pdo = Database::connection();
         $stmt = $pdo->prepare('SELECT code_hash, attempts, expires_at FROM security_challenges WHERE user_id = ? AND purpose = ?');

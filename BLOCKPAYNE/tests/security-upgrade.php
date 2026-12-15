@@ -117,5 +117,67 @@ upgrade_assert('Legacy merchant key still cannot create invoices until KYC appro
     && !AccountSecurity::gatewayReady($merchant)
     && !(new GatewayController())->createInvoice($merchantId, ['amount' => 10, 'currency' => 'BTC'], false)['ok']);
 
+// ── Admin Self-Unblock with Security PIN + Google Auth / Email OTP ──
+$testAdminIp = '203.0.113.88';
+$_SERVER['REMOTE_ADDR'] = $testAdminIp;
+BruteForceProtection::blockIp($testAdminIp, '1_day', 'Automated test firewall block');
+$pdo->prepare("UPDATE users SET status = 'locked', failed_login_attempts = 6 WHERE id = ?")->execute([$adminId]);
+
+// Non-admin cannot self-unblock
+$failMerchant = $auth->selfUnblock([
+    'email'         => 'merchant@old.example.com',
+    'password'      => 'OldMerchantPassword123!',
+    'security_pin'  => '862495',
+    'security_code' => '123456',
+]);
+upgrade_assert('Non-admin user cannot use self-unblock endpoint',
+    !$failMerchant['ok'] && str_contains($failMerchant['error'] ?? '', 'reserved for system administrators'));
+
+// Admin with wrong PIN is rejected
+$failPin = $auth->selfUnblock([
+    'email'         => 'admin@old.example.com',
+    'password'      => 'OldAdminPassword123!',
+    'security_pin'  => '000000',
+    'security_code' => '123456',
+]);
+upgrade_assert('Admin self-unblock strictly rejects incorrect Security PIN',
+    !$failPin['ok'] && str_contains($failPin['error'] ?? '', 'Invalid Security PIN'));
+
+// Admin can send Email OTP for unblock
+$otpSendRes = $auth->sendUnblockOtp('admin@old.example.com', 'OldAdminPassword123!');
+upgrade_assert('Admin can request email OTP code for self-unblocking',
+    $otpSendRes['ok'] && $lastCode !== '');
+
+// Admin self-unblock succeeds with Security PIN + Email OTP
+$unblockOtpRes = $auth->selfUnblock([
+    'email'         => 'admin@old.example.com',
+    'password'      => 'OldAdminPassword123!',
+    'security_pin'  => '684219',
+    'security_code' => $lastCode,
+]);
+$freshAdm = $pdo->query("SELECT status, failed_login_attempts FROM users WHERE id = {$adminId}")->fetch();
+$ipRule = $pdo->query("SELECT rule_type FROM ip_firewall WHERE ip_address = '{$testAdminIp}'")->fetchColumn();
+
+upgrade_assert('Admin self-unblock with Security PIN + Email OTP restores account to active and whitelists IP',
+    $unblockOtpRes['ok'] === true
+    && ($freshAdm['status'] ?? '') === 'active'
+    && (int) ($freshAdm['failed_login_attempts'] ?? 1) === 0
+    && $ipRule === 'whitelist'
+    && AccountSecurity::isUnlocked($admin));
+
+// Admin self-unblock also succeeds with Google Authenticator (TOTP)
+BruteForceProtection::blockIp($testAdminIp, '1_day', 'Second block test');
+$adminTotpSecret = PrivateCrypto::decrypt((string) AccountSecurity::record($adminId)['totp_secret'], 'totp:' . $adminId);
+$liveTotpCode = AccountSecurity::totp($adminTotpSecret, time());
+$unblockTotpRes = $auth->selfUnblock([
+    'email'         => 'admin@old.example.com',
+    'password'      => 'OldAdminPassword123!',
+    'security_pin'  => '684219',
+    'security_code' => $liveTotpCode,
+]);
+$freshIpRule = $pdo->query("SELECT rule_type FROM ip_firewall WHERE ip_address = '{$testAdminIp}'")->fetchColumn();
+upgrade_assert('Admin self-unblock succeeds with live Google Authenticator TOTP code',
+    $unblockTotpRes['ok'] === true && $freshIpRule === 'whitelist');
+
 echo sprintf("\nSecurity Upgrade Summary: %d passed, %d failed\n", $passed, $failed);
 if ($failed) { exit(1); }
