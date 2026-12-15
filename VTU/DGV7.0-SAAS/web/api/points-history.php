@@ -54,6 +54,9 @@ if ((int)($user['status'] ?? 0) !== 1 || !empty($user['is_blocked'])) {
 }
 
 $username = (string) $user['username'];
+require_once __DIR__ . '/../../func/bc-spend-milestone.php';
+bc_loyalty_evaluate_spend_milestone($connection_server, (int)$vendor_id, $username);
+$spend_progress = bc_loyalty_get_user_spend_progress($connection_server, (int)$vendor_id, $username);
 
 /** Same pretty-printing the web page applies: "REFERRAL_BONUS" -> "Referral Bonus". */
 if (!function_exists('bc_points_log_label')) {
@@ -109,8 +112,9 @@ echo json_encode([
         "points_balance" => $coins_balance,
         "streak_day"     => (int) ($vtu_details['streak_day'] ?? 0),
         "is_eligible"    => !empty($vtu_details['is_eligible']) ? "Yes" : "No",
-        "next_bonus"     => $vtu_details['next_bonus_time'] ?? null,
-        "entries"        => $entries,
+        "next_bonus"      => $vtu_details['next_bonus_time'] ?? null,
+        "spend_milestone" => $spend_progress,
+        "entries"         => $entries,
     ]
 ]);
 

@@ -2,6 +2,9 @@
 require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
 include("../func/bc-config.php");
+require_once __DIR__ . '/../func/bc-spend-milestone.php';
+bc_loyalty_evaluate_spend_milestone($connection_server, (int)$get_logged_user_details["vendor_id"], (string)$get_logged_user_details["username"]);
+$spend_progress = bc_loyalty_get_user_spend_progress($connection_server, (int)$get_logged_user_details["vendor_id"], (string)$get_logged_user_details["username"]);
 
 // Function to format the log_type for display
 function formatLogType($log_type) {
@@ -17,6 +20,29 @@ bc_app_head("Points History | " . ($get_all_site_details["site_title"]));
 <?php bc_app_topbar(array("title" => "POINTS HISTORY", "crumb" => "Home / Points History")); ?><!-- End Page Title -->
 
     <section class="section dashboard">
+        <?php if (!empty($spend_progress['enabled']) && $spend_progress['reward_coins'] > 0): ?>
+        <div class="card border-0 shadow-sm rounded-4 mb-4 overflow-hidden" style="background:linear-gradient(135deg,#ef4444 0%,#b91c1c 100%);color:#fff;">
+            <div class="card-body p-4">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <div>
+                        <span class="badge bg-warning text-dark fw-bold mb-1">Spend &amp; Earn</span>
+                        <h5 class="fw-bold mb-0">Spend ₦<?php echo number_format($spend_progress['target_amount']); ?>, Get <?php echo number_format($spend_progress['reward_coins']); ?> Coins!</h5>
+                    </div>
+                    <div class="text-end">
+                        <div class="small opacity-75">Unlocked This Cycle</div>
+                        <div class="fw-bold"><?php echo (int)$spend_progress['milestones_awarded']; ?>x (<?php echo number_format((int)$spend_progress['coins_awarded']); ?> Coins)</div>
+                    </div>
+                </div>
+                <div class="progress bg-white bg-opacity-25 mb-2" style="height:10px;border-radius:999px;">
+                    <div class="progress-bar bg-warning" role="progressbar" style="width:<?php echo (int)$spend_progress['percent']; ?>%;"></div>
+                </div>
+                <div class="d-flex flex-wrap justify-content-between small opacity-90">
+                    <span>Spent: <strong>₦<?php echo number_format($spend_progress['current_cycle_spend'], 2); ?></strong> / ₦<?php echo number_format($spend_progress['target_amount']); ?></span>
+                    <span><?php echo $spend_progress['remaining_amount'] > 0 ? ('₦' . number_format($spend_progress['remaining_amount'], 2) . ' left to unlock') : 'Goal reached!'; ?></span>
+                </div>
+            </div>
+        </div>
+        <?php endif; ?>
         <div class="row">
             <div class="col-12">
                 <div class="card border-0 shadow-sm overflow-hidden rounded-4">
