@@ -153,9 +153,12 @@ if ($action === 'fx_quote') {
         'destinationCurrency' => $dst,
         'mode' => 'SOURCE',
     ]);
-    $qd = (isset($q['json']['data']) && is_array($q['json']['data'])) ? $q['json']['data'] : [];
+    $qd = is_array($q['json']['data'] ?? null) ? $q['json']['data'] : (is_array($q['json'] ?? null) ? $q['json'] : []);
     if (empty($q['ok']) || !isset($qd['destinationAmount'])) {
-        bc_mobile_svc_json_exit(400, ['status' => 'error', 'code' => 'FX_QUOTE_FAILED', 'message' => (string)($q['json']['message'] ?? $q['error'] ?? 'Live FX quote unavailable right now.')]);
+        $fxErr = trim((string)($q['json']['message'] ?? $q['json']['error'] ?? ''));
+        if ($fxErr === '') $fxErr = trim((string)($q['error'] ?? ''));
+        if ($fxErr === '') $fxErr = 'Live FX quote unavailable right now.';
+        bc_mobile_svc_json_exit(400, ['status' => 'error', 'code' => 'FX_QUOTE_FAILED', 'message' => $fxErr]);
     }
     $dstAmt = number_format((float)$qd['destinationAmount'], 2);
     $rateStr = isset($qd['rate']) ? ' (Rate: ' . $qd['rate'] . ')' : '';
@@ -201,8 +204,8 @@ if ($action === 'create_va') {
         $vaPayload['bvn'] = $bvn;
     }
     $res = bc_klasha_create_virtual_account($vid, $vaPayload);
-    if (!empty($res['ok']) && is_array($res['json']['data'] ?? null)) {
-        $d = $res['json']['data'];
+    $d = is_array($res['json']['data'] ?? null) ? $res['json']['data'] : (is_array($res['json'] ?? null) ? $res['json'] : null);
+    if (!empty($res['ok']) && is_array($d)) {
         $acctNo = trim((string)($d['accountNumber'] ?? $d['account_number'] ?? ''));
         $acctName = trim((string)($d['accountName'] ?? $d['account_name'] ?? ($user['firstname'] . ' ' . $user['lastname'])));
         $bankName = trim((string)($d['bankName'] ?? $d['bank_name'] ?? ('FinPay ' . $cur . ' Virtual Bank')));

@@ -488,6 +488,7 @@ if (!function_exists('bc_fintech_provider_http')) {
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
         curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+        curl_setopt($ch, CURLOPT_USERAGENT, 'DGV-Fintech/1.0');
         if ($method === 'GET') {
             curl_setopt($ch, CURLOPT_HTTPGET, true);
         } elseif ($method !== '') {

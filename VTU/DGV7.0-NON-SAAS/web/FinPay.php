@@ -84,8 +84,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $va_payload['bvn'] = $va_bvn;
             }
             $res = bc_klasha_create_virtual_account($vid, $va_payload);
-            if (!empty($res['ok']) && is_array($res['json']['data'] ?? null)) {
-                $d = $res['json']['data'];
+            $d = is_array($res['json']['data'] ?? null) ? $res['json']['data'] : (is_array($res['json'] ?? null) ? $res['json'] : null);
+            if (!empty($res['ok']) && is_array($d)) {
                 $acct_no = trim((string)($d['accountNumber'] ?? $d['account_number'] ?? ''));
                 $acct_name = trim((string)($d['accountName'] ?? $d['account_name'] ?? ($svc_user['firstname'] . ' ' . $svc_user['lastname'])));
                 $bank_name = trim((string)($d['bankName'] ?? $d['bank_name'] ?? ('FinPay ' . $va_cur . ' Virtual Bank')));
@@ -179,7 +179,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'destinationCurrency' => 'CNY',
                 'amount' => number_format($cny_amt_usd, 2, '.', ''),
             ]);
-            $qd = (isset($q['json']['data']) && is_array($q['json']['data'])) ? $q['json']['data'] : [];
+            $qd = is_array($q['json']['data'] ?? null) ? $q['json']['data'] : (is_array($q['json'] ?? null) ? $q['json'] : []);
             $payload = [
                 'service' => 'china_payout',
                 'recipient_name' => $cny_name,
@@ -276,13 +276,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'destinationCurrency' => $fx_dst,
                 'mode' => 'SOURCE',
             ]);
+            $fx_err = trim((string)($q['json']['message'] ?? $q['json']['error'] ?? ''));
+            if ($fx_err === '') $fx_err = trim((string)($q['error'] ?? ''));
             $fx_preview = [
                 'ok' => !empty($q['ok']),
                 'src' => $fx_src,
                 'dst' => $fx_dst,
                 'amount' => $fx_amt,
-                'data' => is_array($q['json']['data'] ?? null) ? $q['json']['data'] : [],
-                'error' => (string)($q['json']['message'] ?? $q['error'] ?? ''),
+                'data' => is_array($q['json']['data'] ?? null) ? $q['json']['data'] : (is_array($q['json'] ?? null) ? $q['json'] : []),
+                'error' => $fx_err,
             ];
             if (empty($fx_preview['ok'])) {
                 $notice = 'Live FX quote unavailable: ' . ($fx_preview['error'] !== '' ? $fx_preview['error'] : 'Verify platform gateway configuration.');

@@ -213,6 +213,9 @@ if (!function_exists('bc_klasha_bearer_token')) {
         if (!$creds['found']) return '';
         $secret = trim((string)$creds['secret_key']);
         if ($secret === '') return '';
+        if (stripos($secret, 'Bearer ') === 0) {
+            $secret = trim(substr($secret, 7));
+        }
         if (strpos($secret, 'eyJ') === 0) {
             $GLOBALS['bc_klasha_bearer_tokens'][$vendor_id] = $secret;
             return $secret;
@@ -229,22 +232,59 @@ if (!function_exists('bc_klasha_bearer_token')) {
 
         $url = bc_fintech_provider_url('klasha', 'login', $vendor_id);
         if (!$url['ok']) return '';
-        $headers = ['Content-Type' => 'application/json', 'Accept' => 'application/json'];
+        $base_headers = ['Content-Type' => 'application/json', 'Accept' => 'application/json'];
+        $headers = $base_headers;
         if (trim((string)$creds['public_key']) !== '') {
             $headers['x-auth-token'] = trim((string)$creds['public_key']);
         }
-        $response = bc_fintech_provider_http('klasha', 'POST', $url['url'], $headers, [
+        $login_payload = [
             'username' => $email,
             'password' => $secret,
-        ]);
-        $token = '';
-        if (!empty($response['ok']) && is_array($response['json'])) {
-            $j = $response['json'];
-            $token = trim((string)($j['data']['token'] ?? $j['data']['accessToken'] ?? $j['data']['access_token'] ?? $j['token'] ?? $j['accessToken'] ?? $j['access_token'] ?? ''));
+        ];
+        $extract_token = static function ($resp) {
+            if (empty($resp['ok']) || !is_array($resp['json'])) return '';
+            $j = $resp['json'];
+            return trim((string)($j['data']['token'] ?? $j['data']['accessToken'] ?? $j['data']['access_token'] ?? $j['token'] ?? $j['accessToken'] ?? $j['access_token'] ?? ''));
+        };
+
+        $response = bc_fintech_provider_http('klasha', 'POST', $url['url'], $headers, $login_payload);
+        $token = $extract_token($response);
+
+        // Retry variants only when the gateway returned 403/404 with no token (e.g. WAF/header or /pay prefix mismatch).
+        if ($token === '' && in_array((int)($response['status'] ?? 0), [403, 404], true)) {
+            $attempts = [];
+            if (isset($headers['x-auth-token'])) {
+                $attempts[] = [$url['url'], $base_headers];
+            }
+            if (strpos($url['url'], '/pay/auth/') !== false) {
+                $alt_url = str_replace('/pay/auth/', '/auth/', $url['url']);
+                $attempts[] = [$alt_url, $headers];
+                if (isset($headers['x-auth-token'])) {
+                    $attempts[] = [$alt_url, $base_headers];
+                }
+            }
+            foreach ($attempts as $att) {
+                $retry = bc_fintech_provider_http('klasha', 'POST', $att[0], $att[1], $login_payload);
+                $token = $extract_token($retry);
+                if ($token !== '') {
+                    $response = $retry;
+                    break;
+                }
+                if (!empty($retry['json']) && is_array($retry['json'])) {
+                    $response = $retry;
+                }
+            }
         }
+
         if ($token === '') {
             $j = is_array($response['json'] ?? null) ? $response['json'] : [];
             $detail = trim((string)($j['message'] ?? $j['error'] ?? $response['error'] ?? ''));
+            if ($detail === '' && !empty($response['body'])) {
+                $plain_body = trim(preg_replace('/\s+/', ' ', strip_tags((string)$response['body'])));
+                if ($plain_body !== '') {
+                    $detail = 'HTTP ' . (int)($response['status'] ?? 0) . ': ' . substr($plain_body, 0, 140);
+                }
+            }
             if ($detail === '' && !empty($response['status'])) {
                 $detail = 'HTTP ' . (int)$response['status'];
             }
