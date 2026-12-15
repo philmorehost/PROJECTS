@@ -435,7 +435,7 @@ struct DashboardView: View {
                 UserDefaults.standard.set(services.map { $0.id }, forKey: "cached_mobile_service_slugs")
                 if !wallets.contains(where: { $0.code == selectedCurrency }) { selectedCurrency = wallets.first?.code ?? "NGN" }
                 if let rawPromo = body["promo_ad"] as? [String: Any], let parsedAd = PromoAdData.from(rawPromo) {
-                    let sig = "\(AppNetworkService.shared.apiKey.suffix(8)):\(parsedAd.mode):\(parsedAd.mode == "single" ? "\(parsedAd.id)_\(parsedAd.updatedAt)" : "active")"
+                    let sig = "\((AppNetworkService.shared.apiKey ?? "").suffix(8)):\(parsedAd.mode):\(parsedAd.mode == "single" ? "\(parsedAd.id)_\(parsedAd.updatedAt)" : "active")"
                     if Self.lastShownPromoKey != sig {
                         Self.lastShownPromoKey = sig
                         promoAd = parsedAd

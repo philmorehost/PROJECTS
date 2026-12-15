@@ -28,10 +28,14 @@ class ServicesFragment: Fragment() {
                 val response=RetrofitClient.getService().mobileHome(mapOf("api_key" to prefs.getApiKey()))
                 val body=response.body()
                 if(!response.isSuccessful || body?.get("status")!="success")throw IllegalStateException()
-                @Suppress("UNCHECKED_CAST") val items=body["services"] as? List<Map<String,String>> ?: emptyList()
-                val slugs = items.mapNotNull { it["id"] }.toSet()
+                @Suppress("UNCHECKED_CAST") val rawItems = body["services"] as? List<Map<String,String>> ?: emptyList()
+                val slugs = rawItems.mapNotNull { it["id"] }.toSet()
                 prefs.saveMobileDirectorySlugs(slugs)
                 (activity as? com.datagifting.app.ui.MainActivity)?.applyMobileServiceVisibility(slugs, true)
+                val items = rawItems.filter {
+                    val id = it["id"] ?: ""
+                    id !in setOf("cards", "giftcards", "crypto") || prefs.isWalletFeatureEnabled(id)
+                }
                 if(view==null)return@launch
                 list.removeAllViews()
                 items.groupBy { it["group"] ?: "Services" }.forEach { (group,services) ->

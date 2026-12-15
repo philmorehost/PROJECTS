@@ -8,8 +8,10 @@ import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
+import androidx.navigation.fragment.findNavController
 import com.mzeevtu.R
 import com.mzeevtu.api.RetrofitClient
 import com.mzeevtu.databinding.FragmentVirtualCardBinding
@@ -39,6 +41,11 @@ class VirtualCardFragment : Fragment(R.layout.fragment_virtual_card) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        if (!PreferenceManager(requireContext()).isWalletFeatureEnabled("cards")) {
+            Toast.makeText(requireContext(), "Virtual Cards service is currently disabled.", Toast.LENGTH_SHORT).show()
+            findNavController().popBackStack()
+            return
+        }
         _binding = FragmentVirtualCardBinding.bind(view)
 
         binding.btnBack.setOnClickListener { requireActivity().onBackPressedDispatcher.onBackPressed() }

@@ -44,6 +44,12 @@ $user = mysqli_fetch_assoc($check_user);
 $user_id = $user['id'];
 $username = $user['username'];
 
+if (function_exists('isServiceEnabled') && !isServiceEnabled('gift_card', $vendor_id)) {
+    http_response_code(403);
+    echo json_encode(["status" => "error", "message" => "Gift Cards service is currently disabled"]);
+    exit;
+}
+
 $action = $input['action'] ?? 'list_products';
 if (in_array($action, ['purchase', 'list_for_sale', 'buy_p2p'], true) && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);

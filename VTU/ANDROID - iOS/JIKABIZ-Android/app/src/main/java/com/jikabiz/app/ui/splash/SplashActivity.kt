@@ -78,6 +78,7 @@ class SplashActivity : AppCompatActivity() {
                         prefs.saveString(com.jikabiz.app.util.Constants.KEY_SUPPORT_WHATSAPP, support?.get("whatsapp") as? String ?: "")
                         val services = it["services"] as? Map<*, *>
                         if (services != null) {
+                            prefs.saveSiteServiceFlags(services)
                             val regFlag = services["registration"]
                             val regOn = (regFlag as? Number)?.toInt() != 0 && regFlag != false && regFlag?.toString() != "0"
                             prefs.saveBoolean(com.jikabiz.app.util.Constants.KEY_REGISTRATION_ENABLED, regOn)

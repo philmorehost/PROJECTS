@@ -156,6 +156,10 @@ class HomeFragment : Fragment() {
                 }
             }
         }
+        model.enabledServices.observe(viewLifecycleOwner) {
+            if (view != null) renderServiceShortcuts()
+            (activity as? com.mzeevtu.ui.MainActivity)?.applyMobileServiceVisibility(activeSlugs(), directoryLoaded)
+        }
         refresh.setOnRefreshListener { load() }; load()
     }
     private fun load() {
@@ -291,8 +295,8 @@ class HomeFragment : Fragment() {
         shortcutsContainer.removeAllViews()
         val enabledTiles = mutableListOf<Triple<String, String, String>>()
         if (directoryLoaded) {
-            if ("crypto" in slugs) enabledTiles.add(Triple("Crypto", "₿", "crypto"))
-            if ("cards" in slugs || "giftcards" in slugs) enabledTiles.add(Triple("Cards", "▱", "cards_group"))
+            if (prefs.isWalletFeatureEnabled("crypto")) enabledTiles.add(Triple("Crypto", "₿", "crypto"))
+            if (prefs.isWalletFeatureEnabled("cards") || prefs.isWalletFeatureEnabled("giftcards")) enabledTiles.add(Triple("Cards", "▱", "cards_group"))
             if ("finpay" in slugs) enabledTiles.add(Triple("FinPay", "⇄", "finpay"))
             if (hasVtu) enabledTiles.add(Triple("VTU", "▤", "vtu"))
             if ("international" in slugs) enabledTiles.add(Triple("Send Abroad", "⊕", "international"))
@@ -351,7 +355,11 @@ class HomeFragment : Fragment() {
         AlertDialog.Builder(requireContext()).setTitle("Choose an existing wallet").setItems(labels.toTypedArray()) { _,i -> if(hasFx && i==wallets.size) openService("fx") else { selected=wallets[i].first; renderBalance() } }.show()
     }
     private fun services(group: String?) {
-        val items=directory.filter { group==null || it["group"]==group }
+        val items = directory.filter {
+            val id = it["id"] ?: ""
+            (group == null || it["group"] == group) &&
+                (id !in setOf("cards", "giftcards", "crypto") || prefs.isWalletFeatureEnabled(id))
+        }
         if(items.isEmpty()) { Toast.makeText(requireContext(),"No available services. Pull to refresh.",Toast.LENGTH_LONG).show(); return }
         AlertDialog.Builder(requireContext()).setTitle(group ?: "All services").setItems(items.map { "${it["group"]} · ${it["title"]}" }.toTypedArray()) { _,i -> openService(items[i]["id"] ?: "") }.show()
     }
@@ -397,8 +405,13 @@ class HomeFragment : Fragment() {
     }
 
     private fun openService(slug: String) {
-        if(directory.none { it["id"]==slug }) { Toast.makeText(requireContext(),"This service is not available on your platform yet.",Toast.LENGTH_LONG).show(); return }
-        MobileServiceNavigator.launch(this,slug)
+        if (directory.none { it["id"] == slug } ||
+            (slug in setOf("cards", "giftcards", "crypto") && !prefs.isWalletFeatureEnabled(slug))
+        ) {
+            Toast.makeText(requireContext(), "This service is not available on your platform yet.", Toast.LENGTH_LONG).show()
+            return
+        }
+        MobileServiceNavigator.launch(this, slug)
     }
 }
 

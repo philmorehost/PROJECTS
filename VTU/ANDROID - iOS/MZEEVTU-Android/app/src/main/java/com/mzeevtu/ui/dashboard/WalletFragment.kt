@@ -46,9 +46,10 @@ class WalletFragment : Fragment(R.layout.fragment_wallet) {
     }
 
     private fun applyVisibility(root: View, slugs: Set<String>, loaded: Boolean) {
-        val showVcard = loaded && slugs.contains("cards")
-        val showGift = loaded && slugs.contains("giftcards")
-        val showCrypto = loaded && slugs.contains("crypto")
+        val showVcard = prefs.isWalletFeatureEnabled("cards")
+        val showGift = prefs.isWalletFeatureEnabled("giftcards")
+        val showCrypto = prefs.isWalletFeatureEnabled("crypto")
+        val anySourceLoaded = loaded || prefs.hasEnabledServicesLoaded() || prefs.hasSiteServiceFlag("virtual_card")
 
         root.findViewById<View>(R.id.card_virtual_card)?.visibility = if (showVcard) View.VISIBLE else View.GONE
         root.findViewById<View>(R.id.card_gift_card)?.visibility = if (showGift) View.VISIBLE else View.GONE
@@ -62,13 +63,34 @@ class WalletFragment : Fragment(R.layout.fragment_wallet) {
             else -> "Wallet"
         }
         root.findViewById<View>(R.id.tv_wallet_empty)?.visibility =
-            if (loaded && !hasCards && !showCrypto) View.VISIBLE else View.GONE
+            if (anySourceLoaded && !hasCards && !showCrypto) View.VISIBLE else View.GONE
     }
 
     private fun refreshDirectory(root: View) {
         val apiKey = prefs.getApiKey()
         if (apiKey.isBlank()) return
         viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val siteResp = RetrofitClient.getService().getSiteInfo()
+                if (siteResp.isSuccessful) {
+                    @Suppress("UNCHECKED_CAST")
+                    val data = siteResp.body()?.get("data") as? Map<String, Any>
+                    val siteServices = data?.get("services") as? Map<*, *>
+                    if (siteServices != null) {
+                        prefs.saveSiteServiceFlags(siteServices)
+                    }
+                }
+            } catch (_: Exception) { }
+            try {
+                val svcResp = RetrofitClient.getService().getServices(mapOf("api_key" to apiKey))
+                if (svcResp.isSuccessful) {
+                    @Suppress("UNCHECKED_CAST")
+                    val list = svcResp.body()?.get("services") as? List<String>
+                    if (list != null) {
+                        prefs.saveEnabledServices(list.toSet())
+                    }
+                }
+            } catch (_: Exception) { }
             try {
                 val resp = RetrofitClient.getService().mobileHome(mapOf("api_key" to apiKey))
                 val body = resp.body()
@@ -77,12 +99,14 @@ class WalletFragment : Fragment(R.layout.fragment_wallet) {
                     val items = body["services"] as? List<Map<String, String>> ?: emptyList()
                     val slugs = items.mapNotNull { it["id"] }.toSet()
                     prefs.saveMobileDirectorySlugs(slugs)
-                    if (view != null) {
-                        applyVisibility(root, slugs, true)
-                    }
-                    (activity as? MainActivity)?.applyMobileServiceVisibility(slugs, true)
                 }
             } catch (_: Exception) { }
+            val currentSlugs = prefs.getMobileDirectorySlugs()
+            val loaded = prefs.hasMobileDirectoryLoaded()
+            if (view != null) {
+                applyVisibility(root, currentSlugs, loaded)
+            }
+            (activity as? MainActivity)?.applyMobileServiceVisibility(currentSlugs, loaded)
         }
     }
 }
