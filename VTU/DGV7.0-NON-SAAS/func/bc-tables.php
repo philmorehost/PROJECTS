@@ -16,7 +16,7 @@
 // leaves no marker and the next request runs the file again - everything here is written to be
 // repeatable, which is what makes that safe.
 // To force a full run regardless (installer, debugging): $GLOBALS['bc_tables_force_run'] = true;
-if (!defined('BC_TABLES_VERSION')) define('BC_TABLES_VERSION', '2026.12.14-sas-settings-longtext-2');
+if (!defined('BC_TABLES_VERSION')) define('BC_TABLES_VERSION', '2026.12.15-promo-ads-traffic-1');
 
 if (!function_exists('bc_ensure_wallet_transactional_schema')) {
     function bc_ensure_wallet_transactional_schema($connection_server) {
@@ -2393,6 +2393,37 @@ mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_ai_blueprints (
     blueprint_html LONGTEXT, 
     generated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 )");
+
+// Create Promo Ads & Service Traffic Analytics Tables
+mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_promo_ads (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    vendor_id INT UNSIGNED NOT NULL,
+    title VARCHAR(120) NOT NULL,
+    color_theme VARCHAR(40) NOT NULL DEFAULT 'purple_glow',
+    top_headline VARCHAR(120) NOT NULL,
+    badge_label VARCHAR(60) NOT NULL,
+    hero_value VARCHAR(60) NOT NULL,
+    sub_value VARCHAR(90) NOT NULL DEFAULT '',
+    tagline VARCHAR(120) NOT NULL DEFAULT '',
+    cta_text VARCHAR(50) NOT NULL DEFAULT 'Explore Now',
+    target_service VARCHAR(50) NOT NULL DEFAULT 'data',
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    ai_generated TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_vendor_active (vendor_id, is_active)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_service_traffic_stats (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    vendor_id INT UNSIGNED NOT NULL,
+    service_key VARCHAR(50) NOT NULL,
+    channel VARCHAR(12) NOT NULL DEFAULT 'web',
+    stat_date DATE NOT NULL,
+    views INT UNSIGNED NOT NULL DEFAULT 0,
+    UNIQUE KEY uq_traffic (vendor_id, service_key, channel, stat_date),
+    INDEX idx_vendor_date (vendor_id, stat_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
 $check_upc_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_user_payment_checkouts WHERE Key_name = 'reference'");
 if (mysqli_num_rows($check_upc_idx) == 0) {

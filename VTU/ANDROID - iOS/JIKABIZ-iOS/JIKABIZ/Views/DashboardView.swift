@@ -34,6 +34,10 @@ struct DashboardView: View {
     @State private var showNotifications = false
     @State private var showBiometricOptInAlert = false
     @State private var locked = UserDefaults.standard.bool(forKey: "mobile_biometric_lock")
+    @State private var promoAd: PromoAdData?
+    @State private var promoTargetSlug = ""
+    @State private var showPromoDestination = false
+    private static var lastShownPromoKey = ""
     private var orange: Color { brandTheme.ink }
 
     var body: some View {
@@ -44,6 +48,7 @@ struct DashboardView: View {
                         VStack(spacing: 18) {
                             hero
                             NavigationLink(destination: LiveRatesView(), isActive: $showLiveRates) { EmptyView() }
+                            NavigationLink(destination: Group { if let v = nativeView(for: promoTargetSlug) { v } else { EmptyView() } }, isActive: $showPromoDestination) { EmptyView() }
                             HStack(spacing: 8) {
                                 NavigationLink(destination: CryptoView()) { tile("Crypto", "bitcoinsign.circle") }
                                 NavigationLink(destination: serviceList(group: "Cards")) { tile("Cards", "creditcard") }
@@ -96,6 +101,21 @@ struct DashboardView: View {
                     Button("Unlock securely") { authenticate(enable: false) }.buttonStyle(.borderedProminent)
                     Button("Sign out") { session.logout() }
                 }
+            }
+            if !locked, let activeAd = promoAd {
+                PromoAdOverlayView(
+                    ad: activeAd,
+                    onClose: { promoAd = nil },
+                    onCta: { slug in
+                        promoAd = nil
+                        if nativeView(for: slug) != nil {
+                            promoTargetSlug = slug
+                            showPromoDestination = true
+                        } else {
+                            open(slug)
+                        }
+                    }
+                )
             }
         }
         .sheet(item: $portal, onDismiss: { reload() }) { service in MobilePortalView(service: service) }
@@ -341,6 +361,13 @@ struct DashboardView: View {
                 }
                 services = (body["services"] as? [[String: String]] ?? []).compactMap { row in guard let id=row["id"], let title=row["title"], let group=row["group"] else { return nil }; return MobileService(id: id, title: title, group: group) }
                 if !wallets.contains(where: { $0.code == selectedCurrency }) { selectedCurrency = wallets.first?.code ?? "NGN" }
+                if let rawPromo = body["promo_ad"] as? [String: Any], let parsedAd = PromoAdData.from(rawPromo) {
+                    let sig = "\(AppNetworkService.shared.apiKey.suffix(8)):\(parsedAd.mode):\(parsedAd.mode == "single" ? "\(parsedAd.id)_\(parsedAd.updatedAt)" : "active")"
+                    if Self.lastShownPromoKey != sig {
+                        Self.lastShownPromoKey = sig
+                        promoAd = parsedAd
+                    }
+                }
             case .failure:
                 hasAuthoritativeWallets = false
                 error = "Unable to refresh. Check your connection."
@@ -479,5 +506,186 @@ struct ComplianceNotificationsSheet: View {
                 ComplianceGateState.shared.unreadNotifications = 0
             }
         }
+    }
+}
+
+struct PromoAdData {
+    let id: Int
+    let mode: String
+    let colorTheme: String
+    let topHeadline: String
+    let badgeLabel: String
+    let heroValue: String
+    let subValue: String
+    let tagline: String
+    let ctaText: String
+    let mobileSlug: String
+    let updatedAt: String
+
+    static func from(_ dict: [String: Any]) -> PromoAdData? {
+        let hero = (dict["hero_value"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let head = (dict["top_headline"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if hero.isEmpty && head.isEmpty { return nil }
+        return PromoAdData(
+            id: (dict["id"] as? NSNumber)?.intValue ?? Int("\(dict["id"] ?? 0)") ?? 0,
+            mode: dict["mode"] as? String ?? "single",
+            colorTheme: dict["color_theme"] as? String ?? "purple_glow",
+            topHeadline: head,
+            badgeLabel: dict["badge_label"] as? String ?? "",
+            heroValue: hero,
+            subValue: (dict["sub_value"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+            tagline: (dict["tagline"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+            ctaText: (dict["cta_text"] as? String ?? "Explore Now").isEmpty ? "Explore Now" : (dict["cta_text"] as? String ?? "Explore Now"),
+            mobileSlug: (dict["mobile_slug"] as? String ?? "data").isEmpty ? "data" : (dict["mobile_slug"] as? String ?? "data"),
+            updatedAt: dict["updated_at"] as? String ?? ""
+        )
+    }
+}
+
+private struct PromoAdOverlayView: View {
+    let ad: PromoAdData
+    let onClose: () -> Void
+    let onCta: (String) -> Void
+
+    private var colors: (cardStart: Color, cardEnd: Color, headline: Color, ctaStart: Color, ctaEnd: Color, ctaText: Color, pillBg: Color, pillText: Color, coin: String) {
+        switch ad.colorTheme {
+        case "emerald_wallet":
+            return (Color(red: 0.13, green: 0.77, blue: 0.37), Color(red: 0.02, green: 0.37, blue: 0.27),
+                    Color(red: 0.99, green: 0.88, blue: 0.28),
+                    Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.96, green: 0.62, blue: 0.04), Color(red: 0.27, green: 0.10, blue: 0.01),
+                    Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.27, green: 0.10, blue: 0.01), "$")
+        case "coral_gold":
+            return (Color(red: 0.97, green: 0.44, blue: 0.44), Color(red: 0.73, green: 0.11, blue: 0.11),
+                    Color(red: 0.99, green: 0.90, blue: 0.54),
+                    Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.96, green: 0.62, blue: 0.04), Color(red: 0.27, green: 0.10, blue: 0.01),
+                    Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.27, green: 0.10, blue: 0.01), "₦")
+        case "ocean_blue":
+            return (Color(red: 0.05, green: 0.65, blue: 0.91), Color(red: 0.12, green: 0.23, blue: 0.54),
+                    Color(red: 0.88, green: 0.95, blue: 1.0),
+                    Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.92, green: 0.70, blue: 0.03), Color(red: 0.06, green: 0.09, blue: 0.16),
+                    Color.white.opacity(0.22), .white, "★")
+        case "sunset_amber":
+            return (Color(red: 0.98, green: 0.57, blue: 0.24), Color(red: 0.76, green: 0.25, blue: 0.05),
+                    Color(red: 1.0, green: 0.98, blue: 0.76),
+                    .white, Color(red: 1.0, green: 0.95, blue: 0.78), Color(red: 0.60, green: 0.20, blue: 0.07),
+                    Color(red: 1.0, green: 0.94, blue: 0.54), Color(red: 0.49, green: 0.18, blue: 0.07), "₦")
+        case "midnight_neon":
+            return (Color(red: 0.20, green: 0.25, blue: 0.33), Color(red: 0.06, green: 0.09, blue: 0.16),
+                    Color(red: 0.40, green: 0.91, blue: 0.98),
+                    Color(red: 0.22, green: 0.74, blue: 0.97), Color(red: 0.39, green: 0.40, blue: 0.95), .white,
+                    Color(red: 0.22, green: 0.74, blue: 0.97), Color(red: 0.06, green: 0.09, blue: 0.16), "★")
+        default:
+            return (Color(red: 0.55, green: 0.36, blue: 0.96), Color(red: 0.30, green: 0.11, blue: 0.58),
+                    Color(red: 0.73, green: 0.90, blue: 0.99),
+                    Color(red: 0.22, green: 0.74, blue: 0.97), Color(red: 0.01, green: 0.52, blue: 0.78), .white,
+                    Color.white.opacity(0.22), .white, "₦")
+        }
+    }
+
+    private var isPriceSub: Bool {
+        ad.subValue.count <= 14 && ad.subValue.contains(where: { $0.isNumber || "₦$€£".contains($0) })
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.72).ignoresSafeArea().onTapGesture { onClose() }
+            VStack(spacing: 18) {
+                if !ad.topHeadline.isEmpty {
+                    Text(ad.topHeadline)
+                        .font(.system(size: 27, weight: .black, design: .rounded))
+                        .foregroundColor(colors.headline)
+                        .multilineTextAlignment(.center)
+                        .shadow(color: colors.cardStart.opacity(0.85), radius: 12, x: 0, y: 4)
+                }
+
+                ZStack {
+                    VStack(spacing: 6) {
+                        if !ad.badgeLabel.isEmpty {
+                            Text(ad.badgeLabel)
+                                .font(.subheadline.bold())
+                                .foregroundColor(.white.opacity(0.95))
+                        }
+                        Text(ad.heroValue)
+                            .font(.system(size: 40, weight: .black, design: .rounded))
+                            .foregroundColor(.white)
+                            .minimumScaleFactor(0.6)
+                            .lineLimit(1)
+                        if !ad.subValue.isEmpty {
+                            if isPriceSub {
+                                Text(ad.subValue)
+                                    .font(.system(size: 24, weight: .black, design: .rounded))
+                                    .foregroundColor(.white)
+                            } else {
+                                Text(ad.subValue)
+                                    .font(.caption.bold())
+                                    .foregroundColor(colors.pillText)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 6)
+                                    .background(colors.pillBg)
+                                    .clipShape(Capsule())
+                            }
+                        }
+                        if !ad.tagline.isEmpty {
+                            Text(ad.tagline)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundColor(.white.opacity(0.92))
+                                .padding(.top, 4)
+                        }
+                    }
+                    .frame(width: 272)
+                    .padding(.vertical, 24)
+                    .padding(.horizontal, 18)
+                    .background(
+                        LinearGradient(colors: [colors.cardStart, colors.cardEnd], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    )
+                    .cornerRadius(26)
+                    .overlay(RoundedRectangle(cornerRadius: 26).stroke(Color.white.opacity(0.45), lineWidth: 2))
+                    .shadow(color: colors.cardStart.opacity(0.6), radius: 22, x: 0, y: 12)
+
+                    coinBadge("★").offset(x: -132, y: -72)
+                    coinBadge(colors.coin).offset(x: 132, y: -72)
+                    coinBadge(colors.coin).offset(x: -132, y: 72)
+                    coinBadge("★").offset(x: 132, y: 72)
+                }
+
+                Button {
+                    onCta(ad.mobileSlug)
+                } label: {
+                    Text(ad.ctaText)
+                        .font(.title3.bold())
+                        .foregroundColor(colors.ctaText)
+                        .padding(.horizontal, 44)
+                        .padding(.vertical, 14)
+                        .background(LinearGradient(colors: [colors.ctaStart, colors.ctaEnd], startPoint: .top, endPoint: .bottom))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Color.white.opacity(0.55), lineWidth: 2))
+                        .shadow(color: colors.cardStart.opacity(0.55), radius: 14, x: 0, y: 8)
+                }
+
+                Button {
+                    onClose()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.headline.bold())
+                        .foregroundColor(.white)
+                        .frame(width: 42, height: 42)
+                        .background(Color.black.opacity(0.55))
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 1.5))
+                }
+            }
+            .padding(24)
+        }
+    }
+
+    private func coinBadge(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline.bold())
+            .foregroundColor(Color(red: 0.47, green: 0.21, blue: 0.06))
+            .frame(width: 34, height: 34)
+            .background(LinearGradient(colors: [Color(red: 0.99, green: 0.94, blue: 0.54), Color(red: 0.96, green: 0.62, blue: 0.04)], startPoint: .topLeading, endPoint: .bottomTrailing))
+            .clipShape(Circle())
+            .overlay(Circle().stroke(Color.white.opacity(0.85), lineWidth: 2))
+            .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 4)
     }
 }
