@@ -442,6 +442,23 @@ if ($subRoute === 'switch-coin' && $method === 'POST') {
     bp_json($res, ($res['ok'] ?? false) ? 200 : 422);
 }
 
+// Administrator Self-Unblock API Endpoints (accessible without prior login)
+if ($subRoute === 'security/unblock-otp' && $method === 'POST') {
+    Security::requireCsrf();
+    $payload = Security::input();
+    $auth = new AuthController();
+    $res = $auth->sendUnblockOtp((string) ($payload['email'] ?? ''), (string) ($payload['password'] ?? ''));
+    bp_json($res, $res['ok'] ? 200 : 422);
+}
+
+if ($subRoute === 'security/unblock' && $method === 'POST') {
+    Security::requireCsrf();
+    $payload = Security::input();
+    $auth = new AuthController();
+    $res = $auth->selfUnblock($payload);
+    bp_json($res, $res['ok'] ? 200 : 422);
+}
+
 if ($subRoute === 'kyc/camera-nonce' && $method === 'GET') {
     $user = AuthController::user();
     if ($user === null) {
