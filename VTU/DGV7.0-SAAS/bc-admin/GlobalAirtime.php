@@ -92,6 +92,7 @@ $provider_configs = [];
 foreach ($providers as $slug => $meta) {
     $provider_configs[$slug] = bc_intl_airtime_get_provider_config($connection_server, $vid, $slug);
 }
+$installed_catalog = bc_intl_airtime_get_installed_catalog($connection_server, $vid, $selected_tab);
 
 $recent_txs = [];
 $q_tx = @mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE vendor_id='$vid' AND type_alternative LIKE '%Global Airtime%' ORDER BY id DESC LIMIT 25");
@@ -115,6 +116,11 @@ bc_adm_head("Global Airtime API Manager | " . ($get_all_super_admin_site_details
 .ga-provider-pill:hover{border-color:#0d6efd;transform:translateY(-1px)}
 .ga-provider-pill.is-tab{border-color:#0d6efd;background:rgba(13,110,253,.05);box-shadow:0 4px 14px rgba(13,110,253,.1)}
 .ga-sim-box{background:linear-gradient(135deg,#f8fafc,#eef2ff);border:1px solid #dbeafe;border-radius:16px;padding:1rem}
+.ga-checklist-box{border:1px solid #e2e8f0;border-radius:12px;background:#fff;max-height:200px;overflow-y:auto;padding:.35rem}
+.ga-check-row{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.35rem .5rem;border-radius:8px;font-size:.82rem;transition:background .12s ease}
+.ga-check-row:hover{background:#f8fafc}
+.ga-check-label{display:flex;align-items:center;gap:.45rem;cursor:pointer;flex:1;min-width:0;margin:0}
+.ga-check-label span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
 <?php bc_adm_sidebar(array("area" => "admin")); ?>
 <?php bc_adm_topbar(array("area" => "admin", "title" => "GLOBAL AIRTIME API MANAGER", "crumb" => "Home / API Manager / Global Airtime")); ?>
@@ -399,36 +405,94 @@ bc_adm_head("Global Airtime API Manager | " . ($get_all_super_admin_site_details
             </div>
         </div>
 
-        <!-- Automated Live Catalog Fetcher & Test Preview -->
+        <!-- Automated Live Catalog Fetcher & Bulk Installer -->
         <div class="col-lg-5">
             <div class="card shadow-sm border-0 h-100">
-                <div class="card-header py-3 d-flex justify-content-between align-items-center">
+                <div class="card-header py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
                     <span><i class="bi bi-cloud-download me-2 text-primary"></i>Live Catalog Auto-Fetcher</span>
                     <button type="button" class="btn btn-sm btn-primary" onclick="admFetchCountries(true)">
                         <i class="bi bi-arrow-clockwise me-1"></i>Fetch Now
                     </button>
                 </div>
                 <div class="card-body p-4">
-                    <p class="small text-muted mb-3">
-                        Test-fetch countries, operators, and live discounted NGN packages directly from <strong><?php echo htmlspecialchars($sel_meta['name'], ENT_QUOTES, 'UTF-8'); ?></strong>.
+                    <p class="small text-muted mb-2">
+                        Fetch countries and network operators from <strong><?php echo htmlspecialchars($sel_meta['name'], ENT_QUOTES, 'UTF-8'); ?></strong>, select single, multiple, or all items, and install them all at once.
                     </p>
+
+                    <div class="p-2 px-3 rounded-3 border bg-light d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 small">
+                        <div>
+                            <span class="fw-bold text-dark">Installed Catalog:</span>
+                            <span id="admInstalledBadge" class="badge <?php echo !empty($installed_catalog['installed']) ? 'bg-success' : 'bg-secondary'; ?> ms-1">
+                                <?php if (!empty($installed_catalog['installed'])): ?>
+                                    <?php echo (int)$installed_catalog['country_count']; ?> Countries · <?php echo (int)$installed_catalog['operator_count']; ?> Operators
+                                <?php else: ?>
+                                    All Live (Unfiltered)
+                                <?php endif; ?>
+                            </span>
+                        </div>
+                        <button type="button" id="admUninstallBtn" class="btn btn-outline-danger btn-sm py-0 px-2" style="<?php echo !empty($installed_catalog['installed']) ? '' : 'display:none;'; ?>" onclick="admUninstallCatalog()">
+                            Reset to All Live
+                        </button>
+                    </div>
+
                     <div id="admFetchStatus" class="alert alert-light border small py-2 mb-3">
                         Click <strong>Fetch Now</strong> to pull live catalog data from <?php echo htmlspecialchars($sel_meta['short_name'], ENT_QUOTES, 'UTF-8'); ?>.
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label small fw-bold text-uppercase">1. Country (<span id="admCountryCount">0</span>)</label>
-                        <select id="admCountrySelect" class="form-select" onchange="admFetchOperators()" disabled>
-                            <option value="">-- Fetch countries first --</option>
-                        </select>
+
+                    <div id="admBulkProgressWrap" class="mb-3" style="display:none;">
+                        <div class="d-flex justify-content-between small text-muted mb-1">
+                            <span id="admBulkProgressText">Loading...</span>
+                            <span id="admBulkProgressPct">0%</span>
+                        </div>
+                        <div class="progress" style="height:6px;">
+                            <div id="admBulkProgressBar" class="progress-bar progress-bar-striped progress-bar-animated" style="width:0%"></div>
+                        </div>
                     </div>
+
+                    <!-- 1. Countries Multi-Select -->
                     <div class="mb-3">
-                        <label class="form-label small fw-bold text-uppercase">2. Network Operator (<span id="admOperatorCount">0</span>)</label>
-                        <select id="admOperatorSelect" class="form-select" onchange="admFetchProducts()" disabled>
-                            <option value="">-- Select country first --</option>
-                        </select>
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">
+                            <label class="form-label small fw-bold text-uppercase mb-0">
+                                1. Countries (<span id="admCountrySelCount">0</span>/<span id="admCountryCount">0</span>)
+                            </label>
+                            <div class="btn-group btn-group-sm" role="group">
+                                <button type="button" class="btn btn-outline-primary py-0 px-2" onclick="admSelectCountries('all')" id="admBtnCountryAll" disabled>All</button>
+                                <button type="button" class="btn btn-outline-secondary py-0 px-2" onclick="admSelectCountries('installed')" id="admBtnCountryInst" disabled>Installed</button>
+                                <button type="button" class="btn btn-outline-secondary py-0 px-2" onclick="admSelectCountries('none')" id="admBtnCountryNone" disabled>None</button>
+                            </div>
+                        </div>
+                        <input type="text" id="admCountrySearch" class="form-control form-control-sm mb-2" placeholder="Filter countries (name, ISO, prefix)..." oninput="admRenderCountries()" disabled>
+                        <div id="admCountryList" class="ga-checklist-box mb-2">
+                            <div class="text-center text-muted py-3 small">-- Click Fetch Now to load countries --</div>
+                        </div>
+                        <button type="button" id="admLoadOpsBtn" class="btn btn-outline-primary btn-sm w-100" onclick="admFetchOperatorsForSelected()" disabled>
+                            <i class="bi bi-diagram-3 me-1"></i>Load Network Operators for Selected Countries
+                        </button>
                     </div>
-                    <div class="small fw-bold text-uppercase mb-2">3. Live Packages &amp; Tier Quotes</div>
-                    <div class="table-responsive border rounded-3" style="max-height:290px;overflow:auto;">
+
+                    <!-- 2. Network Operators Multi-Select -->
+                    <div class="mb-3">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">
+                            <label class="form-label small fw-bold text-uppercase mb-0">
+                                2. Network Operators (<span id="admOperatorSelCount">0</span>/<span id="admOperatorCount">0</span>)
+                            </label>
+                            <div class="btn-group btn-group-sm" role="group">
+                                <button type="button" class="btn btn-outline-primary py-0 px-2" onclick="admSelectOperators('all')" id="admBtnOpAll" disabled>All</button>
+                                <button type="button" class="btn btn-outline-secondary py-0 px-2" onclick="admSelectOperators('none')" id="admBtnOpNone" disabled>None</button>
+                            </div>
+                        </div>
+                        <input type="text" id="admOperatorSearch" class="form-control form-control-sm mb-2" placeholder="Filter operators or country code..." oninput="admRenderOperators()" disabled>
+                        <div id="admOperatorList" class="ga-checklist-box mb-2">
+                            <div class="text-center text-muted py-3 small">-- Select countries &amp; load operators --</div>
+                        </div>
+                        <button type="button" id="admInstallAllBtn" class="btn btn-success w-100 py-2" onclick="admInstallCatalog()" disabled>
+                            <i class="bi bi-box-arrow-in-down me-1"></i>Install Selected Countries &amp; Operators All at Once
+                        </button>
+                    </div>
+
+                    <!-- 3. Live Package Preview -->
+                    <div class="small fw-bold text-uppercase mb-2">3. Live Packages &amp; Tier Quotes <span id="admPreviewLabel" class="text-muted fw-normal"></span></div>
+                    <div class="table-responsive border rounded-3" style="max-height:220px;overflow:auto;">
                         <table class="table table-sm table-hover mb-0">
                             <thead class="table-light">
                                 <tr>
@@ -438,7 +502,7 @@ bc_adm_head("Global Airtime API Manager | " . ($get_all_super_admin_site_details
                                 </tr>
                             </thead>
                             <tbody id="admPackagesBody">
-                                <tr><td colspan="3" class="text-center text-muted py-4 small">Select an operator to preview live rates.</td></tr>
+                                <tr><td colspan="3" class="text-center text-muted py-4 small">Click <strong>Preview</strong> on any operator to inspect live rates.</td></tr>
                             </tbody>
                         </table>
                     </div>
@@ -494,6 +558,218 @@ bc_adm_head("Global Airtime API Manager | " . ($get_all_super_admin_site_details
 <script>
 var admProvider = <?php echo json_encode($selected_tab); ?>;
 var admLiveUsdRate = <?php echo !empty($fx_details['live_ok']) && !empty($fx_details['live_rate']) ? json_encode((float)$fx_details['live_rate']) : 'null'; ?>;
+var admInstalledCountries = <?php echo json_encode(array_keys($installed_catalog['countries'] ?? [])); ?>;
+var admInstalledOpsByCountry = <?php echo json_encode(!empty($installed_catalog['operators']) ? $installed_catalog['operators'] : new stdClass()); ?>;
+var admAllCountries = [];
+var admSelectedCountrySet = new Set();
+var admLoadedOpsByCountry = {};
+var admSelectedOpSet = new Set();
+
+function admOpCompositeKey(cc, opId) {
+    return String(cc).toUpperCase() + '::' + String(opId);
+}
+
+function admSetProgress(visible, pct, text) {
+    var wrap = document.getElementById('admBulkProgressWrap');
+    var bar = document.getElementById('admBulkProgressBar');
+    var txt = document.getElementById('admBulkProgressText');
+    var pctEl = document.getElementById('admBulkProgressPct');
+    if (!wrap) return;
+    wrap.style.display = visible ? '' : 'none';
+    if (bar) bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
+    if (txt) txt.textContent = text || '';
+    if (pctEl) pctEl.textContent = Math.round(pct) + '%';
+}
+
+function admUpdateCounts() {
+    var cCountEl = document.getElementById('admCountryCount');
+    var cSelEl = document.getElementById('admCountrySelCount');
+    var oCountEl = document.getElementById('admOperatorCount');
+    var oSelEl = document.getElementById('admOperatorSelCount');
+    var totalOps = 0;
+    Object.keys(admLoadedOpsByCountry).forEach(function (cc) {
+        totalOps += (admLoadedOpsByCountry[cc] || []).length;
+    });
+    if (cCountEl) cCountEl.textContent = String(admAllCountries.length);
+    if (cSelEl) cSelEl.textContent = String(admSelectedCountrySet.size);
+    if (oCountEl) oCountEl.textContent = String(totalOps);
+    if (oSelEl) oSelEl.textContent = String(admSelectedOpSet.size);
+
+    var loadOpsBtn = document.getElementById('admLoadOpsBtn');
+    var installBtn = document.getElementById('admInstallAllBtn');
+    if (loadOpsBtn) loadOpsBtn.disabled = admSelectedCountrySet.size === 0;
+    if (installBtn) installBtn.disabled = admSelectedCountrySet.size === 0;
+}
+
+function admRenderCountries() {
+    var listEl = document.getElementById('admCountryList');
+    var q = (document.getElementById('admCountrySearch') ? document.getElementById('admCountrySearch').value : '').trim().toLowerCase();
+    if (!listEl) return;
+    if (!admAllCountries.length) {
+        listEl.innerHTML = '<div class="text-center text-muted py-3 small">-- Click Fetch Now to load countries --</div>';
+        admUpdateCounts();
+        return;
+    }
+    var instSet = new Set(admInstalledCountries || []);
+    var filtered = admAllCountries.filter(function (c) {
+        if (!q) return true;
+        var hay = ((c.name || '') + ' ' + (c.code || '') + ' ' + (c.prefix || '')).toLowerCase();
+        return hay.indexOf(q) !== -1;
+    });
+    listEl.innerHTML = '';
+    if (!filtered.length) {
+        listEl.innerHTML = '<div class="text-center text-muted py-3 small">No matching countries.</div>';
+        admUpdateCounts();
+        return;
+    }
+    filtered.forEach(function (c) {
+        var row = document.createElement('div');
+        row.className = 'ga-check-row';
+        var label = document.createElement('label');
+        label.className = 'ga-check-label';
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'form-check-input mt-0';
+        cb.checked = admSelectedCountrySet.has(c.code);
+        cb.addEventListener('change', function () {
+            if (cb.checked) {
+                admSelectedCountrySet.add(c.code);
+            } else {
+                admSelectedCountrySet.delete(c.code);
+            }
+            admUpdateCounts();
+        });
+        var span = document.createElement('span');
+        span.textContent = (c.emoji ? c.emoji + ' ' : '') + (c.name || c.code) + (c.prefix ? ' (+' + c.prefix + ')' : '') + ' [' + c.code + ']';
+        label.appendChild(cb);
+        label.appendChild(span);
+        row.appendChild(label);
+        if (instSet.has(c.code)) {
+            var badge = document.createElement('span');
+            badge.className = 'badge bg-success bg-opacity-10 text-success';
+            badge.style.fontSize = '.65rem';
+            badge.textContent = 'Installed';
+            row.appendChild(badge);
+        }
+        listEl.appendChild(row);
+    });
+    admUpdateCounts();
+}
+
+function admSelectCountries(mode) {
+    var q = (document.getElementById('admCountrySearch') ? document.getElementById('admCountrySearch').value : '').trim().toLowerCase();
+    var targetList = admAllCountries.filter(function (c) {
+        if (!q) return true;
+        var hay = ((c.name || '') + ' ' + (c.code || '') + ' ' + (c.prefix || '')).toLowerCase();
+        return hay.indexOf(q) !== -1;
+    });
+    if (mode === 'all') {
+        targetList.forEach(function (c) { admSelectedCountrySet.add(c.code); });
+    } else if (mode === 'none') {
+        if (q) {
+            targetList.forEach(function (c) { admSelectedCountrySet.delete(c.code); });
+        } else {
+            admSelectedCountrySet.clear();
+        }
+    } else if (mode === 'installed') {
+        admSelectedCountrySet.clear();
+        var instSet = new Set(admInstalledCountries || []);
+        admAllCountries.forEach(function (c) {
+            if (instSet.has(c.code)) admSelectedCountrySet.add(c.code);
+        });
+    }
+    admRenderCountries();
+}
+
+function admRenderOperators() {
+    var listEl = document.getElementById('admOperatorList');
+    var q = (document.getElementById('admOperatorSearch') ? document.getElementById('admOperatorSearch').value : '').trim().toLowerCase();
+    if (!listEl) return;
+    var entries = [];
+    Object.keys(admLoadedOpsByCountry).sort().forEach(function (cc) {
+        (admLoadedOpsByCountry[cc] || []).forEach(function (op) {
+            entries.push({ cc: cc, op: op });
+        });
+    });
+    if (!entries.length) {
+        listEl.innerHTML = '<div class="text-center text-muted py-3 small">-- Select countries &amp; load operators --</div>';
+        admUpdateCounts();
+        return;
+    }
+    var filtered = entries.filter(function (item) {
+        if (!q) return true;
+        var hay = (item.cc + ' ' + (item.op.name || '') + ' ' + (item.op.product_type_name || '')).toLowerCase();
+        return hay.indexOf(q) !== -1;
+    });
+    listEl.innerHTML = '';
+    if (!filtered.length) {
+        listEl.innerHTML = '<div class="text-center text-muted py-3 small">No matching operators.</div>';
+        admUpdateCounts();
+        return;
+    }
+    filtered.forEach(function (item) {
+        var cc = item.cc;
+        var op = item.op;
+        var key = admOpCompositeKey(cc, op.id);
+        var row = document.createElement('div');
+        row.className = 'ga-check-row';
+        var label = document.createElement('label');
+        label.className = 'ga-check-label';
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'form-check-input mt-0';
+        cb.checked = admSelectedOpSet.has(key);
+        cb.addEventListener('change', function () {
+            if (cb.checked) {
+                admSelectedOpSet.add(key);
+            } else {
+                admSelectedOpSet.delete(key);
+            }
+            admUpdateCounts();
+        });
+        var span = document.createElement('span');
+        var commStr = (op.live_commission_pct !== null && op.live_commission_pct !== undefined) ? ' [' + op.live_commission_pct + '%]' : '';
+        span.textContent = '[' + cc + '] ' + (op.name || op.id) + commStr;
+        label.appendChild(cb);
+        label.appendChild(span);
+        var prevBtn = document.createElement('button');
+        prevBtn.type = 'button';
+        prevBtn.className = 'btn btn-outline-secondary btn-sm py-0 px-2';
+        prevBtn.style.fontSize = '.7rem';
+        prevBtn.textContent = 'Preview';
+        prevBtn.addEventListener('click', function () {
+            admFetchProducts(cc, op.id, op.name || op.id);
+        });
+        row.appendChild(label);
+        row.appendChild(prevBtn);
+        listEl.appendChild(row);
+    });
+    admUpdateCounts();
+}
+
+function admSelectOperators(mode) {
+    var q = (document.getElementById('admOperatorSearch') ? document.getElementById('admOperatorSearch').value : '').trim().toLowerCase();
+    var keys = [];
+    Object.keys(admLoadedOpsByCountry).forEach(function (cc) {
+        (admLoadedOpsByCountry[cc] || []).forEach(function (op) {
+            if (q) {
+                var hay = (cc + ' ' + (op.name || '') + ' ' + (op.product_type_name || '')).toLowerCase();
+                if (hay.indexOf(q) === -1) return;
+            }
+            keys.push(admOpCompositeKey(cc, op.id));
+        });
+    });
+    if (mode === 'all') {
+        keys.forEach(function (k) { admSelectedOpSet.add(k); });
+    } else if (mode === 'none') {
+        if (q) {
+            keys.forEach(function (k) { admSelectedOpSet.delete(k); });
+        } else {
+            admSelectedOpSet.clear();
+        }
+    }
+    admRenderOperators();
+}
 
 function onLiveFxToggle() {
     var cb = document.getElementById('useLiveFx');
@@ -589,90 +865,270 @@ function updateSimPreview() {
 }
 
 async function admFetchCountries(refresh) {
-    const status = document.getElementById('admFetchStatus');
-    const cSel = document.getElementById('admCountrySelect');
-    const oSel = document.getElementById('admOperatorSelect');
+    var status = document.getElementById('admFetchStatus');
     status.className = 'alert alert-info small py-2 mb-3';
     status.textContent = 'Connecting to ' + admProvider.toUpperCase() + ' API...';
-    cSel.disabled = true;
-    oSel.disabled = true;
     try {
-        const res = await fetch('ajax-global-airtime.php?action=countries&provider=' + encodeURIComponent(admProvider) + (refresh ? '&refresh=1' : ''));
-        const data = await res.json();
+        var res = await fetch('ajax-global-airtime.php?action=countries&provider=' + encodeURIComponent(admProvider) + (refresh ? '&refresh=1' : ''));
+        var data = await res.json();
         if (!data.ok || !data.countries || !data.countries.length) {
             status.className = 'alert alert-warning small py-2 mb-3';
             status.textContent = data.error || 'No countries returned.';
             return;
         }
-        document.getElementById('admCountryCount').textContent = data.countries.length;
-        cSel.innerHTML = '<option value="">-- Choose Country --</option>';
-        data.countries.forEach(c => {
-            const opt = document.createElement('option');
-            opt.value = c.code;
-            opt.textContent = (c.emoji ? c.emoji + ' ' : '') + c.name + (c.prefix ? ' (+' + c.prefix + ')' : '');
-            cSel.appendChild(opt);
+        admAllCountries = data.countries;
+        if (refresh) {
+            admLoadedOpsByCountry = {};
+            admSelectedOpSet.clear();
+            admRenderOperators();
+        }
+        if (admInstalledCountries && admInstalledCountries.length) {
+            admInstalledCountries.forEach(function (cc) {
+                if (admAllCountries.some(function (c) { return c.code === cc; })) {
+                    admSelectedCountrySet.add(cc);
+                }
+            });
+        }
+        ['admCountrySearch', 'admBtnCountryAll', 'admBtnCountryInst', 'admBtnCountryNone'].forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el) el.disabled = false;
         });
-        cSel.disabled = false;
+        admRenderCountries();
         status.className = 'alert alert-success small py-2 mb-3';
-        status.textContent = 'Loaded ' + data.countries.length + ' countries from ' + admProvider.toUpperCase() + '.';
+        status.textContent = 'Loaded ' + data.countries.length + ' countries from ' + admProvider.toUpperCase() + '. Select single, multiple, or all countries below.';
     } catch (e) {
         status.className = 'alert alert-danger small py-2 mb-3';
         status.textContent = 'Failed to fetch countries: ' + e.message;
     }
 }
 
-async function admFetchOperators() {
-    const country = document.getElementById('admCountrySelect').value;
-    const oSel = document.getElementById('admOperatorSelect');
-    const status = document.getElementById('admFetchStatus');
-    if (!country) return;
-    oSel.disabled = true;
-    oSel.innerHTML = '<option value="">Loading operators...</option>';
-    try {
-        const res = await fetch('ajax-global-airtime.php?action=operators&provider=' + encodeURIComponent(admProvider) + '&country=' + encodeURIComponent(country));
-        const data = await res.json();
-        if (!data.ok || !data.operators || !data.operators.length) {
-            oSel.innerHTML = '<option value="">No operators found</option>';
-            status.className = 'alert alert-warning small py-2 mb-3';
-            status.textContent = data.error || 'No operators returned.';
-            return;
-        }
-        document.getElementById('admOperatorCount').textContent = data.operators.length;
-        oSel.innerHTML = '<option value="">-- Choose Operator --</option>';
-        data.operators.forEach(op => {
-            const opt = document.createElement('option');
-            opt.value = op.id;
-            const commStr = op.live_commission_pct !== null && op.live_commission_pct !== undefined ? ' [' + op.live_commission_pct + '% comm]' : '';
-            opt.textContent = op.name + commStr;
-            oSel.appendChild(opt);
+async function admBatchLoadOperators(countryCodes) {
+    var status = document.getElementById('admFetchStatus');
+    var batchSize = 6;
+    var loadedOpsCount = 0;
+    var failedCountries = [];
+    for (var i = 0; i < countryCodes.length; i += batchSize) {
+        var chunk = countryCodes.slice(i, i + batchSize);
+        var pct = Math.round(((i) / countryCodes.length) * 100);
+        admSetProgress(true, pct, 'Loading operators (' + i + '/' + countryCodes.length + ' countries)...');
+        var res = await fetch('ajax-global-airtime.php?action=bulk_operators&provider=' + encodeURIComponent(admProvider), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ provider: admProvider, countries: chunk })
         });
-        oSel.disabled = false;
+        var data = await res.json();
+        if (data && data.results) {
+            chunk.forEach(function (cc) {
+                var r = data.results[cc];
+                if (r && r.ok && Array.isArray(r.operators)) {
+                    admLoadedOpsByCountry[cc] = r.operators;
+                    loadedOpsCount += r.operators.length;
+                    var preInstalled = admInstalledOpsByCountry && Array.isArray(admInstalledOpsByCountry[cc]) ? admInstalledOpsByCountry[cc] : null;
+                    var instOpIds = preInstalled ? new Set(preInstalled.map(function (o) { return String(o.id); })) : null;
+                    r.operators.forEach(function (op) {
+                        var k = admOpCompositeKey(cc, op.id);
+                        if (!instOpIds || instOpIds.has(String(op.id))) {
+                            admSelectedOpSet.add(k);
+                        }
+                    });
+                } else {
+                    admLoadedOpsByCountry[cc] = [];
+                    failedCountries.push(cc);
+                }
+            });
+        }
+    }
+    admSetProgress(true, 100, 'Finished loading operators for ' + countryCodes.length + ' countries.');
+    setTimeout(function () { admSetProgress(false, 0, ''); }, 1200);
+    ['admOperatorSearch', 'admBtnOpAll', 'admBtnOpNone'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.disabled = false;
+    });
+    admRenderOperators();
+    return { loadedOpsCount: loadedOpsCount, failedCountries: failedCountries, statusEl: status };
+}
+
+async function admFetchOperatorsForSelected() {
+    var selected = Array.from(admSelectedCountrySet);
+    var status = document.getElementById('admFetchStatus');
+    if (!selected.length) {
+        status.className = 'alert alert-warning small py-2 mb-3';
+        status.textContent = 'Select at least one country first.';
+        return;
+    }
+    var loadBtn = document.getElementById('admLoadOpsBtn');
+    if (loadBtn) loadBtn.disabled = true;
+    status.className = 'alert alert-info small py-2 mb-3';
+    status.textContent = 'Fetching network operators for ' + selected.length + ' selected countr' + (selected.length === 1 ? 'y' : 'ies') + '...';
+    try {
+        var out = await admBatchLoadOperators(selected);
+        var totalOps = 0;
+        selected.forEach(function (cc) {
+            totalOps += (admLoadedOpsByCountry[cc] || []).length;
+        });
+        status.className = out.failedCountries.length && totalOps === 0 ? 'alert alert-warning small py-2 mb-3' : 'alert alert-success small py-2 mb-3';
+        status.textContent = 'Loaded ' + totalOps + ' network operators across ' + selected.length + ' countr' + (selected.length === 1 ? 'y' : 'ies') + (out.failedCountries.length ? ' (' + out.failedCountries.length + ' had no operators).' : '.');
+        if (selected.length === 1 && admLoadedOpsByCountry[selected[0]] && admLoadedOpsByCountry[selected[0]].length) {
+            var firstOp = admLoadedOpsByCountry[selected[0]][0];
+            admFetchProducts(selected[0], firstOp.id, firstOp.name || firstOp.id);
+        }
     } catch (e) {
+        admSetProgress(false, 0, '');
         status.className = 'alert alert-danger small py-2 mb-3';
         status.textContent = 'Failed to load operators: ' + e.message;
+    } finally {
+        admUpdateCounts();
     }
 }
 
-async function admFetchProducts() {
-    const country = document.getElementById('admCountrySelect').value;
-    const op = document.getElementById('admOperatorSelect').value;
-    const tbody = document.getElementById('admPackagesBody');
+async function admInstallCatalog() {
+    var status = document.getElementById('admFetchStatus');
+    var btn = document.getElementById('admInstallAllBtn');
+    var selectedCountries = Array.from(admSelectedCountrySet);
+    if (!selectedCountries.length) {
+        status.className = 'alert alert-warning small py-2 mb-3';
+        status.textContent = 'Select at least one country before installing.';
+        return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+        var missingOps = selectedCountries.filter(function (cc) {
+            return !Object.prototype.hasOwnProperty.call(admLoadedOpsByCountry, cc);
+        });
+        if (missingOps.length) {
+            status.className = 'alert alert-info small py-2 mb-3';
+            status.textContent = 'Auto-fetching operators for ' + missingOps.length + ' remaining selected countr' + (missingOps.length === 1 ? 'y' : 'ies') + ' before installing...';
+            await admBatchLoadOperators(missingOps);
+        }
+
+        var countriesPayload = admAllCountries.filter(function (c) {
+            return admSelectedCountrySet.has(c.code);
+        });
+        var operatorsPayload = {};
+        var opTotal = 0;
+        countriesPayload.forEach(function (c) {
+            var cc = c.code;
+            var ops = (admLoadedOpsByCountry[cc] || []).filter(function (op) {
+                return admSelectedOpSet.has(admOpCompositeKey(cc, op.id));
+            });
+            if (ops.length) {
+                operatorsPayload[cc] = ops;
+                opTotal += ops.length;
+            }
+        });
+
+        status.className = 'alert alert-info small py-2 mb-3';
+        status.textContent = 'Installing ' + countriesPayload.length + ' countries & ' + opTotal + ' network operators all at once...';
+        var res = await fetch('ajax-global-airtime.php?action=install_catalog&provider=' + encodeURIComponent(admProvider), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                provider: admProvider,
+                countries: countriesPayload,
+                operators: operatorsPayload
+            })
+        });
+        var data = await res.json();
+        if (!data.ok) {
+            status.className = 'alert alert-danger small py-2 mb-3';
+            status.textContent = data.error || 'Failed to install catalog.';
+            return;
+        }
+        admInstalledCountries = countriesPayload.map(function (c) { return c.code; });
+        admInstalledOpsByCountry = operatorsPayload;
+        var badge = document.getElementById('admInstalledBadge');
+        var resetBtn = document.getElementById('admUninstallBtn');
+        if (badge) {
+            badge.className = 'badge bg-success ms-1';
+            badge.textContent = data.country_count + ' Countries · ' + data.operator_count + ' Operators';
+        }
+        if (resetBtn) resetBtn.style.display = '';
+        admRenderCountries();
+        status.className = 'alert alert-success small py-2 mb-3';
+        status.textContent = 'Installed ' + data.country_count + ' countries & ' + data.operator_count + ' network operators for ' + admProvider.toUpperCase() + '!';
+    } catch (e) {
+        status.className = 'alert alert-danger small py-2 mb-3';
+        status.textContent = 'Install failed: ' + e.message;
+    } finally {
+        admUpdateCounts();
+    }
+}
+
+async function admUninstallCatalog() {
+    var status = document.getElementById('admFetchStatus');
+    try {
+        var res = await fetch('ajax-global-airtime.php?action=uninstall_catalog&provider=' + encodeURIComponent(admProvider), { method: 'POST' });
+        var data = await res.json();
+        if (data && data.ok) {
+            admInstalledCountries = [];
+            admInstalledOpsByCountry = {};
+            var badge = document.getElementById('admInstalledBadge');
+            var resetBtn = document.getElementById('admUninstallBtn');
+            if (badge) {
+                badge.className = 'badge bg-secondary ms-1';
+                badge.textContent = 'All Live (Unfiltered)';
+            }
+            if (resetBtn) resetBtn.style.display = 'none';
+            admRenderCountries();
+            status.className = 'alert alert-info small py-2 mb-3';
+            status.textContent = 'Installed filter cleared — customer catalog now serves all live countries & operators.';
+        }
+    } catch (e) {
+        status.className = 'alert alert-danger small py-2 mb-3';
+        status.textContent = 'Reset failed: ' + e.message;
+    }
+}
+
+async function admFetchProducts(country, op, opName) {
+    var tbody = document.getElementById('admPackagesBody');
+    var lbl = document.getElementById('admPreviewLabel');
     if (!country || !op) return;
+    if (lbl) lbl.textContent = '— [' + country + '] ' + (opName || op);
     tbody.innerHTML = '<tr><td colspan="3" class="text-center text-muted py-4 small">Loading live packages...</td></tr>';
     try {
-        const res = await fetch('ajax-global-airtime.php?action=products&provider=' + encodeURIComponent(admProvider) + '&country=' + encodeURIComponent(country) + '&operator=' + encodeURIComponent(op));
-        const data = await res.json();
+        var res = await fetch('ajax-global-airtime.php?action=products&provider=' + encodeURIComponent(admProvider) + '&country=' + encodeURIComponent(country) + '&operator=' + encodeURIComponent(op));
+        var data = await res.json();
         if (!data.ok || !data.packages || !data.packages.length) {
             tbody.innerHTML = '<tr><td colspan="3" class="text-center text-warning py-4 small">' + (data.error || 'No packages found') + '</td></tr>';
             return;
         }
         tbody.innerHTML = '';
-        data.packages.slice(0, 25).forEach(pkg => {
-            const q = pkg.quote || {};
-            const tr = document.createElement('tr');
-            tr.innerHTML = '<td class="small"><div class="fw-semibold">' + pkg.name + '</div><div class="text-muted" style="font-size:.7rem;">Cost: ₦' + Number(q.provider_cost_ngn || 0).toLocaleString() + '</div></td>'
-                + '<td class="small fw-bold text-primary">₦' + Number(q.personal_ngn || 0).toLocaleString() + '<div class="text-success fw-normal" style="font-size:.7rem;">' + Number(q.personal_discount_pct || 0) + '% off</div></td>'
-                + '<td class="small fw-bold text-dark">₦' + Number(q.business_ngn || 0).toLocaleString() + '<div class="text-success fw-normal" style="font-size:.7rem;">' + Number(q.business_discount_pct || 0) + '% off</div></td>';
+        data.packages.slice(0, 25).forEach(function (pkg) {
+            var q = pkg.quote || {};
+            var tr = document.createElement('tr');
+            var td1 = document.createElement('td');
+            td1.className = 'small';
+            var d1 = document.createElement('div');
+            d1.className = 'fw-semibold';
+            d1.textContent = pkg.name || '';
+            var d2 = document.createElement('div');
+            d2.className = 'text-muted';
+            d2.style.fontSize = '.7rem';
+            d2.textContent = 'Cost: ₦' + Number(q.provider_cost_ngn || 0).toLocaleString();
+            td1.appendChild(d1);
+            td1.appendChild(d2);
+
+            var td2 = document.createElement('td');
+            td2.className = 'small fw-bold text-primary';
+            td2.textContent = '₦' + Number(q.personal_ngn || 0).toLocaleString();
+            var s2 = document.createElement('div');
+            s2.className = 'text-success fw-normal';
+            s2.style.fontSize = '.7rem';
+            s2.textContent = Number(q.personal_discount_pct || 0) + '% off';
+            td2.appendChild(s2);
+
+            var td3 = document.createElement('td');
+            td3.className = 'small fw-bold text-dark';
+            td3.textContent = '₦' + Number(q.business_ngn || 0).toLocaleString();
+            var s3 = document.createElement('div');
+            s3.className = 'text-success fw-normal';
+            s3.style.fontSize = '.7rem';
+            s3.textContent = Number(q.business_discount_pct || 0) + '% off';
+            td3.appendChild(s3);
+
+            tr.appendChild(td1);
+            tr.appendChild(td2);
+            tr.appendChild(td3);
             tbody.appendChild(tr);
         });
     } catch (e) {
