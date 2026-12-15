@@ -234,6 +234,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     log_security_event('admin_self_rescue_unblock', "Admin self-rescue unblocked IP {$rescueIp} and {$clearedDevices} device vector(s) via PIN+OTP.", 'info', (int)$user['id']);
                     $success_msg = $msg . " — self device blocks cleared ({$clearedDevices}). Refresh if still blocked.";
                 }
+            } elseif ($action === 'purge_all_blocks') {
+                $confirm = trim((string)($_POST['confirm_text'] ?? ''));
+                if ($confirm !== 'CLEAR BLOCKS') {
+                    $error_msg = 'Bulk purge confirmation failed. Type exactly CLEAR BLOCKS to confirm.';
+                } else {
+                    try {
+                        $cntBlocks = (int)$db->query("SELECT COUNT(*) FROM security_blocks")->fetchColumn();
+                        $cntSight = 0;
+                        try { $cntSight = (int)$db->query("SELECT COUNT(*) FROM security_device_sightings")->fetchColumn(); } catch (\\Throwable $e2) {}
+                        $db->exec("DELETE FROM security_blocks");
+                        try { $db->exec("DELETE FROM security_device_sightings"); } catch (\\Throwable $e2) {}
+                        try { $db->exec("DELETE FROM security_rate_limits"); } catch (\\Throwable $e2) {}
+                        log_security_event('admin_purged_all_blocks', "Admin purged all block history via PIN+OTP: {$cntBlocks} block(s) + {$cntSight} sighting(s) cleared.", 'warning', (int)$user['id']);
+                        $success_msg = "All block history cleared: {$cntBlocks} block(s) and {$cntSight} sighting(s) purged securely.";
+                    } catch (\\Throwable $e) {
+                        $error_msg = 'Failed to purge block history: ' . $e->getMessage();
+                    }
+                }
+            } elseif ($action === 'purge_all_whitelist') {
+                $confirm = trim((string)($_POST['confirm_text'] ?? ''));
+                if ($confirm !== 'CLEAR WHITELIST') {
+                    $error_msg = 'Bulk purge confirmation failed. Type exactly CLEAR WHITELIST to confirm.';
+                } else {
+                    try {
+                        $cntWl = (int)$db->query("SELECT COUNT(*) FROM security_ip_whitelist")->fetchColumn();
+                        $db->exec("DELETE FROM security_ip_whitelist");
+                        log_security_event('admin_purged_all_whitelist', "Admin purged all whitelist history via PIN+OTP: {$cntWl} entry(ies) cleared.", 'warning', (int)$user['id']);
+                        $success_msg = "All whitelist history cleared: {$cntWl} entry(ies) purged securely.";
+                    } catch (\\Throwable $e) {
+                        $error_msg = 'Failed to purge whitelist history: ' . $e->getMessage();
+                    }
+                }
             }
         }
     }
@@ -606,6 +638,47 @@ include '../includes/dashboard-head.php';
                     </form>
                 </div>
 
+                <!-- Danger Zone — Secure Bulk Purge (PIN+OTP + typed confirmation) -->
+                <?php
+                    // totals for danger zone display (include inactive history)
+                    $totalBlockHistory = 0; $totalWhitelistHistory = 0;
+                    try { $totalBlockHistory = (int)$db->query("SELECT COUNT(*) FROM security_blocks")->fetchColumn(); } catch (\\Throwable $e) {}
+                    try { $totalWhitelistHistory = (int)$db->query("SELECT COUNT(*) FROM security_ip_whitelist")->fetchColumn(); } catch (\\Throwable $e) {}
+                ?>
+                <div class="bg-rose-50 rounded-3xl border-2 border-rose-300 shadow-sm overflow-hidden">
+                    <div class="px-6 py-4 bg-rose-600 text-white flex items-center justify-between">
+                        <h3 class="font-bold flex items-center gap-2 text-sm"><i data-lucide="alert-triangle" class="w-4 h-4"></i> Danger Zone — Secure Bulk Purge (PIN + 2FA Required)</h3>
+                        <span class="text-[11px] bg-white/20 px-2 py-1 rounded-full"><?php echo $totalBlockHistory; ?> blocks · <?php echo $totalWhitelistHistory; ?> whitelist entries</span>
+                    </div>
+                    <div class="p-6 grid md:grid-cols-2 gap-6">
+                        <!-- Purge All Block History -->
+                        <div class="bg-white rounded-2xl border border-rose-200 p-5">
+                            <h4 class="font-bold text-rose-800 text-sm">Clear All Block History</h4>
+                            <p class="text-xs text-slate-500 mt-1">Permanently deletes <strong>all</strong> IP / CIDR / Device block records (<?php echo $totalBlockHistory; ?>) and sightings. Active blocks will be released. Use PIN + OTP + type <code class="bg-rose-100 px-1 rounded">CLEAR BLOCKS</code> to confirm.</p>
+                            <form method="POST" class="mt-4 space-y-3" onsubmit="return confirm('This will permanently delete ALL '+<?php echo (int)$totalBlockHistory; ?>+' block records. Continue?')">
+                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                <input type="hidden" name="action" value="purge_all_blocks">
+                                <input type="text" name="confirm_text" required placeholder="Type CLEAR BLOCKS to confirm" class="w-full px-3 py-2.5 bg-slate-50 border border-rose-200 rounded-xl text-xs font-mono focus:border-rose-400 outline-none">
+                                <p class="text-[11px] text-amber-700">Also requires Security PIN + 6-digit OTP via bottom bar (or fill here if session not unlocked).</p>
+                                <button type="submit" class="w-full px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold text-xs transition-colors">Purge All Block History (PIN+2FA)</button>
+                            </form>
+                        </div>
+                        <!-- Purge All Whitelist History -->
+                        <div class="bg-white rounded-2xl border border-rose-200 p-5">
+                            <h4 class="font-bold text-rose-800 text-sm">Clear All Whitelist History</h4>
+                            <p class="text-xs text-slate-500 mt-1">Permanently deletes <strong>all</strong> Trusted IP/CIDR entries (<?php echo $totalWhitelistHistory; ?>, active + revoked). Use PIN + OTP + type <code class="bg-rose-100 px-1 rounded">CLEAR WHITELIST</code> to confirm.</p>
+                            <form method="POST" class="mt-4 space-y-3" onsubmit="return confirm('This will permanently delete ALL '+<?php echo (int)$totalWhitelistHistory; ?>+' whitelist entries. Continue?')">
+                                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                                <input type="hidden" name="action" value="purge_all_whitelist">
+                                <input type="text" name="confirm_text" required placeholder="Type CLEAR WHITELIST to confirm" class="w-full px-3 py-2.5 bg-slate-50 border border-rose-200 rounded-xl text-xs font-mono focus:border-rose-400 outline-none">
+                                <p class="text-[11px] text-amber-700">Also requires Security PIN + 6-digit OTP via bottom bar.</p>
+                                <button type="submit" class="w-full px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold text-xs transition-colors">Purge All Whitelist History (PIN+2FA)</button>
+                            </form>
+                        </div>
+                    </div>
+                    <div class="px-6 pb-4 text-[11px] text-rose-700 text-center">All purges are audited to Security Audit Logs with your admin ID. Irreversible — use only if you intend to reset firewall history.</div>
+                </div>
+
                 <!-- Active Firewall Blocks (IPs, CIDR Pools, Computer Systems) — filtered -->
                 <div id="blocks" class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden <?php echo $dimBlocks ? 'opacity-60' : ''; ?>">
                     <?php if (in_array($filter, ['ip','cidr','device'], true)): ?>
@@ -899,7 +972,7 @@ include '../includes/dashboard-head.php';
             document.querySelectorAll('form[method="POST"]').forEach(f=>{
                 f.addEventListener('submit', (ev)=>{
                     const action = f.querySelector('input[name=action]')?.value || '';
-                    const needsStepup = ['unblock_firewall_entry','unblock_and_whitelist_entry','add_ip_whitelist','remove_ip_whitelist','unblock_user','manual_block','block_registration_domain','unblock_registration_domain'].includes(action);
+                    const needsStepup = ['unblock_firewall_entry','unblock_and_whitelist_entry','add_ip_whitelist','remove_ip_whitelist','unblock_user','manual_block','block_registration_domain','unblock_registration_domain','purge_all_blocks','purge_all_whitelist','self_rescue_unblock'].includes(action);
                     if (!needsStepup) return;
                     // If form already has its own stepup fields (self-rescue), skip global injection
                     if (f.querySelector('input[name=stepup_pin]') || f.querySelector('input[name=stepup_code]')) return;
