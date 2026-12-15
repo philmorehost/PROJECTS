@@ -1467,6 +1467,7 @@ if (!function_exists('bc_app_css')) {
         .pk-app__wrap :is(.btn-primary,.nav-pills .nav-link.active) :is(.text-primary,.text-dark,.text-dark-primary,.text-white,.text-muted) { color: var(--bc-context-fg) !important; }
 
         /* ── Center Footer Menu Dock & Responsive Submenu Pop-Up ─────────── */
+        .swal2-container { z-index: 2500 !important; }
         #pkSpaBar {
             position: fixed; top: 0; left: 0; height: 2.5px; width: 0;
             background: var(--brand); z-index: 9999; opacity: 0; pointer-events: none;
@@ -2805,6 +2806,9 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
             if (el.classList.contains('modal-backdrop')) el.remove();
             else el.classList.remove('show');
         });
+        if (window.Swal && typeof window.Swal.isVisible === 'function' && window.Swal.isVisible()) {
+            try { window.Swal.close(); } catch (e) {}
+        }
         if (typeof window.pkQuickPopClose === 'function') window.pkQuickPopClose();
         var side = document.getElementById('pkAppSide');
         var scrim = document.getElementById('pkAppScrim');
@@ -3056,6 +3060,8 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
         // Page-specific <link rel="stylesheet"> + <style> sync
         document.head.querySelectorAll('style').forEach(function (el) {
             if (el.id === 'pkShellBaseCss' || el.hasAttribute('data-pk-shell-style')) return;
+            var txt = el.textContent || '';
+            if (txt.indexOf('.swal2-') !== -1) return;
             el.remove();
         });
         var existingLinks = {};
@@ -3078,9 +3084,11 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
         doc.querySelectorAll('style').forEach(function (st) {
             if (st.id === 'pkShellBaseCss' || st.hasAttribute('data-pk-shell-style')) return;
             if (st.closest && st.closest('[data-pk-shell-region]')) return;
+            var txt = st.textContent || '';
+            if (txt.indexOf('.swal2-') !== -1) return;
             var newSt = document.createElement('style');
             newSt.setAttribute('data-pk-spa-style', '1');
-            newSt.textContent = st.textContent;
+            newSt.textContent = txt;
             document.head.appendChild(newSt);
         });
 
