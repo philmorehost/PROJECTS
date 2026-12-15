@@ -15,16 +15,44 @@ $vid = (int)$get_logged_admin_details["id"];
 $action = strtolower(trim((string)($_REQUEST['action'] ?? 'fetch')));
 
 $api_id = (int)($_REQUEST['api_id'] ?? 0);
-if ($api_id > 0) {
-    $api_q = mysqli_query($connection_server, "SELECT id, api_type, api_base_url, api_key FROM sas_apis WHERE vendor_id='$vid' AND id='$api_id' AND (api_base_url LIKE '%hdkdata%' OR api_base_url LIKE '%rpidatang%') LIMIT 1");
-} else {
-    $api_q = mysqli_query($connection_server, "SELECT id, api_type, api_base_url, api_key FROM sas_apis WHERE vendor_id='$vid' AND status=1 AND (api_base_url LIKE '%hdkdata%' OR api_base_url LIKE '%rpidatang%') AND api_key <> '' LIMIT 1");
-}
-$api_row = $api_q ? mysqli_fetch_assoc($api_q) : null;
-if (!$api_row || empty(trim((string)$api_row['api_key']))) {
-    echo json_encode(["success" => false, "message" => "No active HDKDATA / rPiDATANG API key configured."]);
+$active_apis = bc_hdk_get_active_apis($connection_server, $vid, $api_id);
+$api_row = !empty($active_apis) ? $active_apis[0] : null;
+if (!$api_row) {
+    http_response_code(403);
+    echo json_encode([
+        "success" => false,
+        "message" => "Live HDK / rPiDATANG Data Feed & Sync is available only when HDKDATA or rPiDATANG is activated with an API key."
+    ]);
     exit();
 }
+
+if ($action === 'send_otp' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+    $csrf = (string)($_POST['csrf_token'] ?? '');
+    if (empty($_SESSION["bc_admin_transactions_csrf"]) || !hash_equals((string)$_SESSION["bc_admin_transactions_csrf"], $csrf)) {
+        http_response_code(403);
+        echo json_encode(["success" => false, "message" => "Invalid security token. Please refresh and try again."]);
+        exit();
+    }
+    $admin_email = (string)($get_logged_admin_details['email'] ?? '');
+    $send_err = function_exists('bc_stepup_send_email_otp')
+        ? bc_stepup_send_email_otp($vid, $admin_email, $admin_email, 'transaction_requery', 'Live HDK / rPiDATANG Data Sync')
+        : 'Email verification is unavailable.';
+    if ($send_err !== '') {
+        echo json_encode(["success" => false, "message" => $send_err]);
+        exit();
+    }
+    echo json_encode([
+        "success" => true,
+        "message" => "Verification code sent to your admin email. Enter it with your Security PIN to sync."
+    ]);
+    exit();
+}
+
+$family_api_ids = bc_hdk_get_family_api_ids($connection_server, $vid, $api_row['api_base_url']);
+if (empty($family_api_ids)) {
+    $family_api_ids = [(int)$api_row['id']];
+}
+$id_list = implode(',', array_map('intval', $family_api_ids));
 
 if ($action === 'fetch') {
     if (session_status() === PHP_SESSION_ACTIVE) {
@@ -36,20 +64,16 @@ if ($action === 'fetch') {
         exit();
     }
 
-    $hdk_api_ids = [];
-    $all_hdk_apis_q = mysqli_query($connection_server, "SELECT id FROM sas_apis WHERE vendor_id='$vid' AND (api_base_url LIKE '%hdkdata%' OR api_base_url LIKE '%rpidatang%')");
-    while ($ar = $all_hdk_apis_q ? mysqli_fetch_assoc($all_hdk_apis_q) : null) {
-        $hdk_api_ids[] = (int)$ar['id'];
-    }
+    // Load local transactions for this vendor & provider family over the last 7 days for cross-referencing
     $local_by_api_ref = [];
-    if (!empty($hdk_api_ids)) {
-        $id_list = implode(',', $hdk_api_ids);
-        $lq = mysqli_query($connection_server, "SELECT id, reference, api_reference, product_unique_id, amount, discounted_amount, status, date, username FROM sas_transactions WHERE vendor_id='$vid' AND api_id IN ($id_list) AND date >= DATE_SUB(NOW(), INTERVAL 7 DAY) ORDER BY id DESC LIMIT 500");
-        while ($lr = $lq ? mysqli_fetch_assoc($lq) : null) {
-            $aref = trim((string)($lr['api_reference'] ?? ''));
-            if ($aref !== '') {
-                $local_by_api_ref[$aref] = $lr;
-            }
+    $pending_without_ref = [];
+    $lq = mysqli_query($connection_server, "SELECT reference, api_reference, product_unique_id, amount, discounted_amount, status, date, username FROM sas_transactions WHERE vendor_id='$vid' AND api_id IN ($id_list) AND date >= DATE_SUB(NOW(), INTERVAL 7 DAY) ORDER BY date DESC LIMIT 500");
+    while ($lr = $lq ? mysqli_fetch_assoc($lq) : null) {
+        $aref = trim((string)($lr['api_reference'] ?? ''));
+        if ($aref !== '') {
+            $local_by_api_ref[$aref] = $lr;
+        } elseif ((string)($lr['status'] ?? '') === '2') {
+            $pending_without_ref[] = $lr;
         }
     }
 
@@ -60,7 +84,28 @@ if ($action === 'fetch') {
         $pid = trim((string)($item['id'] ?? ''));
         $pident = trim((string)($item['ident'] ?? ''));
         $verdict = bc_hdk_provider_verdict($item) ?? 'unknown';
-        $local = ($pid !== '' && isset($local_by_api_ref[$pid])) ? $local_by_api_ref[$pid] : (($pident !== '' && isset($local_by_api_ref[$pident])) ? $local_by_api_ref[$pident] : null);
+        $local = ($pid !== '' && isset($local_by_api_ref[$pid]))
+            ? $local_by_api_ref[$pid]
+            : (($pident !== '' && isset($local_by_api_ref[$pident])) ? $local_by_api_ref[$pident] : null);
+
+        if (!$local && !empty($pending_without_ref)) {
+            $item_phone = bc_hdk_normalize_phone11($item['mobile_number'] ?? '');
+            $item_ts = strtotime((string)($item['create_date'] ?? $item['date'] ?? ''));
+            if ($item_phone !== '' && $item_ts !== false) {
+                $phone_hits = [];
+                foreach ($pending_without_ref as $pwr) {
+                    if (bc_hdk_normalize_phone11($pwr['product_unique_id'] ?? '') !== $item_phone) continue;
+                    $lts = strtotime((string)($pwr['date'] ?? ''));
+                    if ($lts !== false && abs($lts - $item_ts) <= 600) {
+                        $phone_hits[] = $pwr;
+                    }
+                }
+                if (count($phone_hits) === 1) {
+                    $local = $phone_hits[0];
+                }
+            }
+        }
+
         $local_status = $local ? (string)$local['status'] : '';
         $mismatch = false;
         if ($local) {
@@ -101,6 +146,9 @@ if ($action === 'sync' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         echo json_encode(["success" => false, "message" => "Invalid security token. Please refresh and try again."]);
         exit();
     }
+    if (empty($_POST['otp_code']) && isset($_POST['otp'])) {
+        $_POST['otp_code'] = (string)$_POST['otp'];
+    }
     $err = function_exists('bc_stepup_admin_verify') ? bc_stepup_admin_verify($get_logged_admin_details, $_POST, 'transaction_requery') : 'Verification unavailable.';
     if ($err !== '') {
         echo json_encode(["success" => false, "message" => $err]);
@@ -114,51 +162,78 @@ if ($action === 'sync' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $by_id = [];
+    $by_ident = [];
     foreach ($feed['items'] as $item) {
         if (!is_array($item)) continue;
         $iid = trim((string)($item['id'] ?? ''));
         $iident = trim((string)($item['ident'] ?? ''));
         if ($iid !== '') $by_id[$iid] = $item;
-        if ($iident !== '') $by_id[$iident] = $item;
+        if ($iident !== '') $by_ident[$iident] = $item;
     }
 
-    $hdk_api_ids = [];
-    $all_hdk_apis_q = mysqli_query($connection_server, "SELECT id FROM sas_apis WHERE vendor_id='$vid' AND (api_base_url LIKE '%hdkdata%' OR api_base_url LIKE '%rpidatang%')");
-    while ($ar = $all_hdk_apis_q ? mysqli_fetch_assoc($all_hdk_apis_q) : null) {
-        $hdk_api_ids[] = (int)$ar['id'];
-    }
     $synced = 0;
     $refunded = 0;
     $confirmed = 0;
 
-    if (!empty($hdk_api_ids)) {
-        $id_list = implode(',', $hdk_api_ids);
-        $tx_q = mysqli_query($connection_server, "SELECT t.*, u.id AS uid FROM sas_transactions t JOIN sas_users u ON u.vendor_id=t.vendor_id AND u.username=t.username WHERE t.vendor_id='$vid' AND t.api_id IN ($id_list) AND t.status IN ('1','2') AND t.date >= DATE_SUB(NOW(), INTERVAL 7 DAY) ORDER BY t.id DESC LIMIT 200");
-        while ($tx = $tx_q ? mysqli_fetch_assoc($tx_q) : null) {
-            $aref = trim((string)($tx['api_reference'] ?? ''));
-            $matched = ($aref !== '' && isset($by_id[$aref])) ? $by_id[$aref] : null;
-            if (!$matched) continue;
-            $verdict = bc_hdk_provider_verdict($matched);
-            if ($verdict === null) continue;
-            $local_status = (string)$tx['status'];
-            if (!(($local_status === '2' && in_array($verdict, ['successful', 'failed'], true)) || ($local_status === '1' && $verdict === 'failed'))) {
-                continue;
-            }
-            $u_q = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vid' AND username='" . mysqli_real_escape_string($connection_server, (string)$tx['username']) . "' LIMIT 1");
-            $get_logged_user_details = $u_q ? mysqli_fetch_assoc($u_q) : null;
-            if (!$get_logged_user_details) continue;
+    $_SESSION['tmp_vendor_override'] = $vid;
+    $GLOBALS['vendor_id'] = $vid;
+    if (function_exists('resolveVendorID')) resolveVendorID(true);
 
-            $_POST['requery'] = (string)$tx['reference'];
-            $purchase_method = 'WEB';
-            $is_admin_requery = true;
-            $json_response_encode = '';
-            include __DIR__ . '/../web/func/requery-transaction.php';
-            $synced++;
-            $after_row = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT status FROM sas_transactions WHERE id='" . (int)$tx['id'] . "' LIMIT 1"));
-            if (($after_row['status'] ?? '') === '3') $refunded++;
-            if (($after_row['status'] ?? '') === '1') $confirmed++;
+    $tx_q = mysqli_query($connection_server, "SELECT t.* FROM sas_transactions t JOIN sas_users u ON u.vendor_id=t.vendor_id AND u.username=t.username WHERE t.vendor_id='$vid' AND t.api_id IN ($id_list) AND t.status IN ('1','2') AND t.date >= DATE_SUB(NOW(), INTERVAL 7 DAY) ORDER BY t.date DESC LIMIT 200");
+    while ($tx = $tx_q ? mysqli_fetch_assoc($tx_q) : null) {
+        $local_status = (string)$tx['status'];
+        $aref = trim((string)($tx['api_reference'] ?? ''));
+        $matched = null;
+        if ($aref !== '') {
+            $matched = $by_id[$aref] ?? ($by_ident[$aref] ?? null);
+        } elseif ($local_status === '2') {
+            $target_phone = bc_hdk_normalize_phone11($tx['product_unique_id'] ?? '');
+            $target_ts = strtotime((string)($tx['date'] ?? ''));
+            $phone_matches = [];
+            if ($target_phone !== '' && $target_ts !== false) {
+                foreach ($feed['items'] as $item) {
+                    if (!is_array($item)) continue;
+                    if (bc_hdk_normalize_phone11($item['mobile_number'] ?? '') !== $target_phone) continue;
+                    $its = strtotime((string)($item['create_date'] ?? $item['date'] ?? ''));
+                    if ($its !== false && abs($its - $target_ts) <= 600) {
+                        $phone_matches[] = $item;
+                    }
+                }
+            }
+            if (count($phone_matches) === 1) {
+                $matched = $phone_matches[0];
+                $discovered_id = trim((string)($matched['id'] ?? ''));
+                if ($discovered_id !== '') {
+                    $disc_esc = mysqli_real_escape_string($connection_server, $discovered_id);
+                    $ref_esc_bf = mysqli_real_escape_string($connection_server, (string)$tx['reference']);
+                    mysqli_query($connection_server, "UPDATE sas_transactions SET api_reference='$disc_esc' WHERE vendor_id='$vid' AND reference='$ref_esc_bf' AND (api_reference='' OR api_reference IS NULL) LIMIT 1");
+                }
+            }
         }
+        if (!$matched) continue;
+        $verdict = bc_hdk_provider_verdict($matched);
+        if ($verdict === null) continue;
+        if (!(($local_status === '2' && in_array($verdict, ['successful', 'failed'], true)) || ($local_status === '1' && $verdict === 'failed'))) {
+            continue;
+        }
+        $u_q = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vid' AND username='" . mysqli_real_escape_string($connection_server, (string)$tx['username']) . "' LIMIT 1");
+        $get_logged_user_details = $u_q ? mysqli_fetch_assoc($u_q) : null;
+        if (!$get_logged_user_details) continue;
+
+        $_POST['requery'] = (string)$tx['reference'];
+        $purchase_method = 'WEB';
+        $is_admin_requery = true;
+        $json_response_encode = '';
+        include __DIR__ . '/../web/func/requery-transaction.php';
+        $synced++;
+        $ref_esc = mysqli_real_escape_string($connection_server, (string)$tx['reference']);
+        $after_row = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT status FROM sas_transactions WHERE vendor_id='$vid' AND reference='$ref_esc' LIMIT 1"));
+        if (($after_row['status'] ?? '') === '3') $refunded++;
+        if (($after_row['status'] ?? '') === '1') $confirmed++;
     }
+
+    unset($_SESSION['tmp_vendor_override']);
+    if (function_exists('resolveVendorID')) resolveVendorID(true);
 
     echo json_encode([
         "success" => true,
@@ -170,4 +245,5 @@ if ($action === 'sync' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     exit();
 }
 
+http_response_code(400);
 echo json_encode(["success" => false, "message" => "Invalid action"]);
