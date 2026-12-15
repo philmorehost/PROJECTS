@@ -124,44 +124,46 @@ class AIChatActivity : AppCompatActivity() {
     }
     
     private fun setupSpeechRecognizer() {
-        if (SpeechRecognizer.isRecognitionAvailable(this)) {
-            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-            }
+        runCatching {
+            if (SpeechRecognizer.isRecognitionAvailable(this)) {
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                }
 
-            speechRecognizer?.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(p0: Bundle?) { etPrompt.hint = "Listening..." }
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(p0: Float) {}
-                override fun onBufferReceived(p0: ByteArray?) {}
-                override fun onEndOfSpeech() { 
-                    etPrompt.hint = "Ask me anything..."
-                    btnMic.alpha = 1.0f 
-                }
-                override fun onError(p0: Int) {
-                    btnMic.alpha = 1.0f
-                    Toast.makeText(this@AIChatActivity, "Speech error: $p0", Toast.LENGTH_SHORT).show()
-                }
-                override fun onResults(results: Bundle?) {
-                    val data = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    if (!data.isNullOrEmpty()) {
-                        val spokenText = data[0]
-                        etPrompt.setText(spokenText)
-                        btnSend.performClick()
+                speechRecognizer?.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(p0: Bundle?) { etPrompt.hint = "Listening..." }
+                    override fun onBeginningOfSpeech() {}
+                    override fun onRmsChanged(p0: Float) {}
+                    override fun onBufferReceived(p0: ByteArray?) {}
+                    override fun onEndOfSpeech() {
+                        etPrompt.hint = "Ask me anything..."
+                        btnMic.alpha = 1.0f
                     }
-                }
-                override fun onPartialResults(p0: Bundle?) {}
-                override fun onEvent(p0: Int, p1: Bundle?) {}
-            })
+                    override fun onError(p0: Int) {
+                        btnMic.alpha = 1.0f
+                        Toast.makeText(this@AIChatActivity, "Speech error: $p0", Toast.LENGTH_SHORT).show()
+                    }
+                    override fun onResults(results: Bundle?) {
+                        val data = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        if (!data.isNullOrEmpty()) {
+                            val spokenText = data[0]
+                            etPrompt.setText(spokenText)
+                            btnSend.performClick()
+                        }
+                    }
+                    override fun onPartialResults(p0: Bundle?) {}
+                    override fun onEvent(p0: Int, p1: Bundle?) {}
+                })
 
-            btnMic.setOnClickListener {
-                if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_RECORD_AUDIO_PERMISSION)
-                } else {
-                    btnMic.alpha = 0.5f
-                    speechRecognizer?.startListening(intent)
+                btnMic.setOnClickListener {
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_RECORD_AUDIO_PERMISSION)
+                    } else {
+                        btnMic.alpha = 0.5f
+                        runCatching { speechRecognizer?.startListening(intent) }
+                    }
                 }
             }
         }

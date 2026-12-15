@@ -85,22 +85,59 @@ class PreferenceManager(context: Context) {
     }
 
     fun saveEnabledServices(services: Set<String>) =
-        prefs.edit().putStringSet(Constants.KEY_ENABLED_SERVICES, services).apply()
+        prefs.edit()
+            .putStringSet(Constants.KEY_ENABLED_SERVICES, HashSet(services))
+            .putBoolean("enabled_services_loaded", true)
+            .apply()
 
     fun getEnabledServices(): Set<String> =
-        prefs.getStringSet(Constants.KEY_ENABLED_SERVICES, emptySet()) ?: emptySet()
+        prefs.getStringSet(Constants.KEY_ENABLED_SERVICES, emptySet())?.toSet() ?: emptySet()
+
+    fun hasEnabledServicesLoaded(): Boolean =
+        prefs.getBoolean("enabled_services_loaded", false)
+
+    fun saveSiteServiceFlags(services: Map<*, *>) {
+        val ed = prefs.edit()
+        services.forEach { (k, v) ->
+            val key = k?.toString()?.trim()?.lowercase() ?: return@forEach
+            val on = (v as? Number)?.toInt() != 0 && v != false && v?.toString() != "0"
+            ed.putBoolean("site_sc_$key", on)
+        }
+        ed.putBoolean("site_service_flags_loaded", true).apply()
+    }
+
+    fun hasSiteServiceFlag(key: String): Boolean =
+        prefs.contains("site_sc_${key.lowercase()}")
+
+    fun isSiteServiceEnabled(key: String): Boolean =
+        prefs.getBoolean("site_sc_${key.lowercase()}", false)
 
     fun saveMobileDirectorySlugs(slugs: Set<String>) =
         prefs.edit()
-            .putStringSet("mobile_directory_slugs", slugs)
+            .putStringSet("mobile_directory_slugs", HashSet(slugs))
             .putBoolean("mobile_directory_loaded", true)
             .apply()
 
     fun getMobileDirectorySlugs(): Set<String> =
-        prefs.getStringSet("mobile_directory_slugs", emptySet()) ?: emptySet()
+        prefs.getStringSet("mobile_directory_slugs", emptySet())?.toSet() ?: emptySet()
 
     fun hasMobileDirectoryLoaded(): Boolean =
         prefs.getBoolean("mobile_directory_loaded", false)
+
+    fun isWalletFeatureEnabled(slug: String): Boolean {
+        val scKey = when (slug) {
+            "cards" -> "virtual_card"
+            "giftcards" -> "gift_card"
+            "crypto" -> "crypto_hub"
+            else -> return true
+        }
+        if (hasSiteServiceFlag(scKey) && !isSiteServiceEnabled(scKey)) return false
+        if (hasEnabledServicesLoaded() && scKey !in getEnabledServices()) return false
+        if (hasMobileDirectoryLoaded() && slug !in getMobileDirectorySlugs()) return false
+        return (hasMobileDirectoryLoaded() && slug in getMobileDirectorySlugs()) ||
+            (hasEnabledServicesLoaded() && scKey in getEnabledServices()) ||
+            (hasSiteServiceFlag(scKey) && isSiteServiceEnabled(scKey))
+    }
 
     fun saveAiVoiceStatus(status: Int) = prefs.edit().putInt("ai_voice_status", status).apply()
     fun getAiVoiceStatus(): Int = prefs.getInt("ai_voice_status", 0)

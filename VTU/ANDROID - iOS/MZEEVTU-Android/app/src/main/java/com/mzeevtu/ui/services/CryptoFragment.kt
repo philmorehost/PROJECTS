@@ -70,6 +70,11 @@ class CryptoFragment : Fragment(R.layout.fragment_crypto) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        if (!PreferenceManager(requireContext()).isWalletFeatureEnabled("crypto")) {
+            android.widget.Toast.makeText(requireContext(), "Crypto service is currently disabled.", android.widget.Toast.LENGTH_SHORT).show()
+            findNavController().popBackStack()
+            return
+        }
         _binding = FragmentCryptoBinding.bind(view)
 
         binding.btnBack.setOnClickListener { requireActivity().onBackPressedDispatcher.onBackPressed() }

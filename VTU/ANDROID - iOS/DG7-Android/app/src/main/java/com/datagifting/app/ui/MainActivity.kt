@@ -12,13 +12,14 @@ import android.net.NetworkRequest
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
+import androidx.navigation.NavOptions
 import androidx.navigation.fragment.NavHostFragment
-import androidx.navigation.ui.setupWithNavController
 import com.datagifting.app.R
 import com.datagifting.app.api.RetrofitClient
 import com.datagifting.app.databinding.ActivityMainBinding
@@ -74,7 +75,7 @@ class MainActivity : AppCompatActivity() {
 
         val navHostFragment = supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
         navController = navHostFragment.navController
-        binding.bottomNav.setupWithNavController(navController)
+        setupBottomNavigation()
         applyMobileServiceVisibility(prefs.getMobileDirectorySlugs(), prefs.hasMobileDirectoryLoaded())
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -92,6 +93,24 @@ class MainActivity : AppCompatActivity() {
         navController.addOnDestinationChangedListener { _, destination, _ ->
             if (kycGateLocked && destination.id != R.id.nav_kyc) {
                 navController.navigate(R.id.nav_kyc)
+                return@addOnDestinationChangedListener
+            }
+            val blockedMsg = when (destination.id) {
+                R.id.nav_vcard -> if (!prefs.isWalletFeatureEnabled("cards")) "Virtual Cards service is currently disabled." else null
+                R.id.nav_giftcard -> if (!prefs.isWalletFeatureEnabled("giftcards")) "Gift Cards service is currently disabled." else null
+                R.id.nav_crypto -> if (!prefs.isWalletFeatureEnabled("crypto")) "Crypto service is currently disabled." else null
+                R.id.nav_wallet -> if (!isWalletTabVisible()) "Cards & Crypto services are currently disabled." else null
+                else -> null
+            }
+            if (blockedMsg != null) {
+                Toast.makeText(this, blockedMsg, Toast.LENGTH_SHORT).show()
+                if (!navController.popBackStack()) {
+                    navController.navigate(R.id.nav_home)
+                }
+                return@addOnDestinationChangedListener
+            }
+            if (destination.id in setOf(R.id.nav_home, R.id.nav_services, R.id.nav_wallet, R.id.nav_profile)) {
+                binding.bottomNav.menu.findItem(destination.id)?.isChecked = true
             }
         }
 
@@ -136,15 +155,67 @@ class MainActivity : AppCompatActivity() {
         runOnboardingChecks()
     }
 
+    private fun setupBottomNavigation() {
+        binding.bottomNav.setOnItemSelectedListener { item ->
+            if (kycGateLocked) return@setOnItemSelectedListener false
+            if (item.itemId == R.id.nav_home) {
+                if (!navController.popBackStack(R.id.nav_home, false)) {
+                    navController.navigate(R.id.nav_home)
+                }
+                return@setOnItemSelectedListener true
+            }
+            if (item.itemId == R.id.nav_wallet && !isWalletTabVisible()) {
+                return@setOnItemSelectedListener false
+            }
+            if (navController.currentDestination?.id != item.itemId) {
+                val opts = NavOptions.Builder()
+                    .setLaunchSingleTop(true)
+                    .setPopUpTo(R.id.nav_home, false)
+                    .build()
+                runCatching { navController.navigate(item.itemId, null, opts) }
+            }
+            true
+        }
+        binding.bottomNav.setOnItemReselectedListener { item ->
+            if (kycGateLocked) return@setOnItemReselectedListener
+            if (item.itemId == R.id.nav_home) {
+                if (!navController.popBackStack(R.id.nav_home, false) &&
+                    navController.currentDestination?.id != R.id.nav_home
+                ) {
+                    navController.navigate(R.id.nav_home)
+                }
+                return@setOnItemReselectedListener
+            }
+            if (navController.currentDestination?.id != item.itemId) {
+                if (!navController.popBackStack(item.itemId, false)) {
+                    val opts = NavOptions.Builder()
+                        .setLaunchSingleTop(true)
+                        .setPopUpTo(R.id.nav_home, false)
+                        .build()
+                    runCatching { navController.navigate(item.itemId, null, opts) }
+                }
+            }
+        }
+    }
+
+    private fun isWalletTabVisible(): Boolean =
+        prefs.isWalletFeatureEnabled("cards") ||
+            prefs.isWalletFeatureEnabled("giftcards") ||
+            prefs.isWalletFeatureEnabled("crypto")
+
     fun applyMobileServiceVisibility(slugs: Set<String>, loaded: Boolean = true) {
-        val showWallet = loaded && (slugs.contains("cards") || slugs.contains("giftcards") || slugs.contains("crypto"))
+        val showWallet = isWalletTabVisible()
         val showServices = !loaded || slugs.isNotEmpty()
         binding.bottomNav.menu.findItem(R.id.nav_wallet)?.isVisible = showWallet
         binding.bottomNav.menu.findItem(R.id.nav_services)?.isVisible = showServices
         if (::navController.isInitialized) {
             val current = navController.currentDestination?.id
-            if ((!showWallet && current == R.id.nav_wallet) || (loaded && !showServices && current == R.id.nav_services)) {
-                navController.navigate(R.id.nav_home)
+            if ((!showWallet && current in setOf(R.id.nav_wallet, R.id.nav_vcard, R.id.nav_giftcard, R.id.nav_crypto)) ||
+                (loaded && !showServices && current == R.id.nav_services)
+            ) {
+                if (!navController.popBackStack(R.id.nav_home, false)) {
+                    navController.navigate(R.id.nav_home)
+                }
             }
         }
     }
@@ -154,6 +225,27 @@ class MainActivity : AppCompatActivity() {
         if (apiKey.isBlank()) return
         lifecycleScope.launch {
             try {
+                val siteResp = RetrofitClient.getService().getSiteInfo()
+                if (siteResp.isSuccessful) {
+                    @Suppress("UNCHECKED_CAST")
+                    val data = siteResp.body()?.get("data") as? Map<String, Any>
+                    val siteServices = data?.get("services") as? Map<*, *>
+                    if (siteServices != null) {
+                        prefs.saveSiteServiceFlags(siteServices)
+                    }
+                }
+            } catch (_: Exception) { }
+            try {
+                val svcResp = RetrofitClient.getService().getServices(mapOf("api_key" to apiKey))
+                if (svcResp.isSuccessful) {
+                    @Suppress("UNCHECKED_CAST")
+                    val list = svcResp.body()?.get("services") as? List<String>
+                    if (list != null) {
+                        prefs.saveEnabledServices(list.toSet())
+                    }
+                }
+            } catch (_: Exception) { }
+            try {
                 val resp = RetrofitClient.getService().mobileHome(mapOf("api_key" to apiKey))
                 val body = resp.body()
                 if (resp.isSuccessful && body?.get("status") == "success") {
@@ -162,8 +254,10 @@ class MainActivity : AppCompatActivity() {
                     val slugs = items.mapNotNull { it["id"] }.toSet()
                     prefs.saveMobileDirectorySlugs(slugs)
                     applyMobileServiceVisibility(slugs, true)
+                    return@launch
                 }
             } catch (_: Exception) { }
+            applyMobileServiceVisibility(prefs.getMobileDirectorySlugs(), prefs.hasMobileDirectoryLoaded())
         }
     }
 
