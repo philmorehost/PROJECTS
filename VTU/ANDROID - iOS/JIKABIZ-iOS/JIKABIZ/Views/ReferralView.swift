@@ -143,16 +143,10 @@ struct ReferralView: View {
     @ViewBuilder
     private func referredRow(_ user: [String: Any]) -> some View {
         let isQualified = bcBool(user["qualified"])
-        let uMode = bcString(user["qualifying_mode"])
-        let isNgn = (uMode.isEmpty ? qualifyingMode : uMode) == "ngn_vtu"
-        let spentStr = isNgn
-            ? "₦" + bcThousands(Int(bcDouble(user["qualifying_ngn"])))
-            : String(format: "$%.2f", bcDouble(user["qualifying_usd"]))
-        let pct = min(100, max(0, Int(bcDouble(user["progress_percent"]))))
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(displayName(user)).font(.subheadline).fontWeight(.medium)
-                Text("Joined " + String(bcString(user["joined"]).prefix(10)) + " · " + spentStr + " / " + qualifyingTargetLabel + " (\(pct)%)")
+                Text(referredSubtitle(user))
                     .font(.caption2)
                     .foregroundColor(.secondary)
             }
@@ -165,6 +159,21 @@ struct ReferralView: View {
         .padding()
         .background(Color(.secondarySystemBackground))
         .cornerRadius(10)
+    }
+
+    private func referredSubtitle(_ user: [String: Any]) -> String {
+        let uMode = bcString(user["qualifying_mode"])
+        let activeMode = uMode.isEmpty ? qualifyingMode : uMode
+        let isNgn = (activeMode == "ngn_vtu")
+        let spentStr: String
+        if isNgn {
+            spentStr = "₦" + bcThousands(Int(bcDouble(user["qualifying_ngn"])))
+        } else {
+            spentStr = String(format: "$%.2f", bcDouble(user["qualifying_usd"]))
+        }
+        let pct = min(100, max(0, Int(bcDouble(user["progress_percent"]))))
+        let joinedDate = String(bcString(user["joined"]).prefix(10))
+        return "Joined \(joinedDate) · \(spentStr) / \(qualifyingTargetLabel) (\(pct)%)"
     }
 
     private var qualifyingTargetLabel: String {
