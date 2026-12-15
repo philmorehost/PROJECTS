@@ -403,9 +403,9 @@ bc_adm_head($title, array("area" => "admin"));
 .ad-lib-item:hover{border-color:#93c5fd;background:#f8fafc}
 .ad-lib-item.is-editing{border-color:#2563eb;background:#eff6ff}
 .phone-preview-shell{
-    background:#0b1120;border-radius:30px;padding:24px 16px;border:6px solid #1e293b;
+    background:#0b1120;border-radius:30px;padding:24px 14px;border:6px solid #1e293b;
     box-shadow:0 24px 55px -16px rgba(15,23,42,.65);
-    min-height:510px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+    min-height:520px;display:flex;flex-direction:column;align-items:center;justify-content:center;
     position:relative;overflow:hidden;
 }
 .phone-preview-bg{
@@ -413,20 +413,51 @@ bc_adm_head($title, array("area" => "admin"));
     background:radial-gradient(circle at 20% 20%,#fff 0,transparent 40%),repeating-linear-gradient(180deg,rgba(255,255,255,.15) 0 42px,transparent 42px 60px);
     pointer-events:none;
 }
-.pv-stage{position:relative;z-index:2;width:100%;max-width:280px;text-align:center;display:flex;flex-direction:column;align-items:center}
-.pv-headline{font-size:1.55rem;font-weight:900;line-height:1.12;margin-bottom:16px;-webkit-background-clip:text;-webkit-text-fill-color:transparent;}
-.pv-card-wrap{position:relative;width:100%;max-width:255px}
-.pv-card{border-radius:22px;padding:22px 16px;color:#fff;border:2px solid rgba(255,255,255,.4);position:relative;overflow:hidden}
-.pv-card::before{content:'';position:absolute;top:-45%;left:-20%;width:140%;height:80%;background:radial-gradient(ellipse,rgba(255,255,255,.32),transparent 68%);pointer-events:none}
-.pv-badge{font-size:.86rem;font-weight:700;opacity:.94;margin-bottom:3px}
-.pv-hero{font-size:2.35rem;font-weight:900;line-height:1.05;letter-spacing:-.03em}
-.pv-sub-price{font-size:1.45rem;font-weight:900;margin-top:4px}
-.pv-sub-pill{display:inline-block;padding:5px 12px;border-radius:999px;font-size:.72rem;font-weight:800;margin-top:8px}
-.pv-tag{font-size:.8rem;font-weight:600;opacity:.92;margin-top:8px}
-.pv-coin{position:absolute;width:30px;height:30px;border-radius:50%;background:linear-gradient(145deg,#fef08a,#f59e0b);border:2px solid #fffbeb;color:#78350f;font-weight:900;font-size:.8rem;display:grid;place-items:center;box-shadow:0 6px 14px rgba(0,0,0,.35);z-index:3}
-.pv-coin-1{top:-10px;left:-10px}.pv-coin-2{top:-10px;right:-10px}.pv-coin-3{bottom:-10px;left:-10px}.pv-coin-4{bottom:-10px;right:-10px}
-.pv-cta{margin-top:16px;padding:10px 28px;border-radius:999px;font-weight:900;font-size:.98rem;border:2px solid rgba(255,255,255,.5);display:inline-block}
-.pv-close{margin-top:12px;width:34px;height:34px;border-radius:50%;border:1.5px solid rgba(255,255,255,.6);color:#fff;display:grid;place-items:center;font-size:.9rem}
+.pv-stage{position:relative;z-index:2;width:100%;max-width:310px;text-align:center;display:flex;flex-direction:column;align-items:center}
+.pv-sunburst{
+    position:absolute;top:50%;left:50%;width:330px;height:330px;transform:translate(-50%,-52%);
+    border-radius:50%;pointer-events:none;z-index:0;
+    -webkit-mask-image:radial-gradient(circle, rgba(0,0,0,1) 18%, transparent 68%);
+    mask-image:radial-gradient(circle, rgba(0,0,0,1) 18%, transparent 68%);
+}
+.pv-headline{position:relative;z-index:4;font-size:1.48rem;font-weight:900;line-height:1.12;margin-bottom:14px;-webkit-background-clip:text;-webkit-text-fill-color:transparent;}
+.pv-card-wrap{position:relative;width:100%;max-width:292px;height:218px;z-index:2;display:flex;align-items:center;justify-content:center}
+.pv-art-layer{position:absolute;inset:-20px -14px;pointer-events:none;z-index:3;filter:drop-shadow(0 6px 14px rgba(0,0,0,.35))}
+.pv-art-layer .bc-glass-art{width:100%;height:100%;display:block}
+.pv-card{
+    position:relative;z-index:2;width:205px;border-radius:22px;padding:18px 14px;color:#fff;
+    border:2px solid rgba(255,255,255,.55);overflow:visible;
+    backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%);
+}
+.pv-card::before{content:'';position:absolute;inset:0;border-radius:20px;background:linear-gradient(132deg,rgba(255,255,255,.42) 0%,rgba(255,255,255,.08) 42%,transparent 60%);pointer-events:none}
+.pv-card::after{content:'';position:absolute;inset:5px;border-radius:17px;border:1px solid rgba(255,255,255,.26);pointer-events:none}
+.pv-card-wrap.is-wallet .pv-card{width:225px;transform:rotate(-5deg);padding:18px 20px}
+.pv-card-wrap.is-wallet .pv-card::after{border:1.5px dashed rgba(255,255,255,.34)}
+.pv-wallet-clasp{display:none}
+.pv-card-wrap.is-wallet .pv-wallet-clasp{
+    display:flex;align-items:center;justify-content:center;position:absolute;right:-12px;top:50%;transform:translateY(-50%);
+    width:34px;height:30px;border-radius:8px 14px 14px 8px;z-index:4;
+    background:linear-gradient(160deg,#22c55e,#15803d);border:2px solid rgba(255,255,255,.55);box-shadow:0 6px 14px rgba(0,0,0,.35);
+}
+.pv-card-wrap.is-wallet .pv-wallet-clasp::before{
+    content:'';width:10px;height:10px;border-radius:50%;background:linear-gradient(145deg,#fef08a,#d97706);border:1.5px solid #fffbeb;
+}
+.pv-card-wrap.is-rewards .pv-card{width:225px;transform:rotate(-2.5deg)}
+.pv-badge{font-size:.86rem;font-weight:800;opacity:.96;margin-bottom:2px;position:relative;z-index:2}
+.pv-hero{
+    font-size:2.3rem;font-weight:900;line-height:1.02;letter-spacing:-.03em;position:relative;z-index:2;
+    background:linear-gradient(180deg,#ffffff 30%,rgba(224,242,254,.92) 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;
+    filter:drop-shadow(0 3px 8px rgba(0,0,0,.3));
+}
+.pv-card-wrap.is-wallet .pv-hero,.pv-card-wrap.is-rewards .pv-hero{
+    background:linear-gradient(180deg,#fef9c3 15%,#facc15 65%,#f59e0b 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;
+}
+.pv-sub-price{font-size:1.45rem;font-weight:900;margin-top:4px;position:relative;z-index:2}
+.pv-sub-pill{display:inline-block;padding:5px 12px;border-radius:999px;font-size:.72rem;font-weight:900;margin-top:8px;position:relative;z-index:2}
+.pv-tag{font-size:.78rem;font-weight:700;opacity:.94;margin-top:7px;position:relative;z-index:2}
+.pv-cta{position:relative;z-index:4;margin-top:16px;padding:10px 30px;border-radius:999px;font-weight:900;font-size:.98rem;border:2px solid rgba(255,255,255,.65);display:inline-block;overflow:hidden}
+.pv-cta::before{content:'';position:absolute;top:2px;left:8%;right:8%;height:44%;border-radius:999px;background:linear-gradient(180deg,rgba(255,255,255,.52),rgba(255,255,255,.06));pointer-events:none}
+.pv-close{position:relative;z-index:4;margin-top:12px;width:36px;height:36px;border-radius:50%;border:1.5px solid rgba(255,255,255,.65);background:rgba(255,255,255,.12);backdrop-filter:blur(8px);color:#fff;display:grid;place-items:center;font-size:.9rem}
 .traffic-pill{border:1px solid #e2e8f0;border-radius:12px;padding:.55rem .75rem;background:#f8fafc;font-size:.78rem}
 .ai-spinner{display:inline-block;width:1rem;height:1rem;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:ai-spin .7s linear infinite}
 @keyframes ai-spin{to{transform:rotate(360deg)}}
@@ -724,13 +755,12 @@ bc_adm_head($title, array("area" => "admin"));
                             <div class="phone-preview-shell">
                                 <div class="phone-preview-bg"></div>
                                 <div class="pv-stage">
+                                    <div class="pv-sunburst" id="pvSunburst"></div>
                                     <div class="pv-headline" id="pvHeadline"></div>
-                                    <div class="pv-card-wrap">
-                                        <div class="pv-coin pv-coin-1" id="pvCoin1">★</div>
-                                        <div class="pv-coin pv-coin-2" id="pvCoin2">₦</div>
-                                        <div class="pv-coin pv-coin-3" id="pvCoin3">₦</div>
-                                        <div class="pv-coin pv-coin-4" id="pvCoin4">★</div>
+                                    <div class="pv-card-wrap" id="pvCardWrap">
+                                        <div class="pv-art-layer" id="pvArtLayer"></div>
                                         <div class="pv-card" id="pvCard">
+                                            <div class="pv-wallet-clasp"></div>
                                             <div class="pv-badge" id="pvBadge"></div>
                                             <div class="pv-hero" id="pvHero"></div>
                                             <div id="pvSubWrap"></div>
@@ -903,6 +933,12 @@ bc_adm_head($title, array("area" => "admin"));
 <script>
 (function () {
     const THEMES = <?php echo json_encode($themes); ?>;
+    const MOTIF_SVGS = <?php echo json_encode([
+        'wifi_coins'  => bc_promo_ad_motif_svg('wifi_coins'),
+        'wallet_cash' => bc_promo_ad_motif_svg('wallet_cash'),
+        'gifts_coins' => bc_promo_ad_motif_svg('gifts_coins'),
+        'globe_stars' => bc_promo_ad_motif_svg('globe_stars'),
+    ]); ?>;
     const tokenLabel = document.getElementById('tokenBalanceLabel');
 
     // Editor Elements
@@ -921,6 +957,9 @@ bc_adm_head($title, array("area" => "admin"));
     const edHeading = document.getElementById('editorModeHeading');
 
     // Live Phone Preview Elements
+    const pvSunburst = document.getElementById('pvSunburst');
+    const pvCardWrap = document.getElementById('pvCardWrap');
+    const pvArtLayer = document.getElementById('pvArtLayer');
     const pvHeadline = document.getElementById('pvHeadline');
     const pvCard = document.getElementById('pvCard');
     const pvBadge = document.getElementById('pvBadge');
@@ -931,20 +970,39 @@ bc_adm_head($title, array("area" => "admin"));
 
     function renderLivePreview() {
         const t = THEMES[edColor.value] || THEMES.purple_glow;
+        const motif = t.motif || 'wifi_coins';
+        pvCardWrap.classList.toggle('is-wallet', motif === 'wallet_cash');
+        pvCardWrap.classList.toggle('is-rewards', motif === 'gifts_coins');
+        pvArtLayer.innerHTML = MOTIF_SVGS[motif] || MOTIF_SVGS.wifi_coins || '';
+        pvSunburst.style.background = `radial-gradient(circle, ${t.glow_rgba} 0%, transparent 62%), repeating-conic-gradient(from 0deg, rgba(255,255,255,0.12) 0deg 10deg, transparent 10deg 26deg)`;
+
         pvHeadline.innerHTML = '';
         (edHead.value || '').split('\n').filter(Boolean).forEach(line => {
             const d = document.createElement('div');
             d.textContent = line;
             pvHeadline.appendChild(d);
         });
-        pvHeadline.style.backgroundImage = `linear-gradient(180deg, ${t.headline_start} 10%, ${t.headline_end} 100%)`;
-        pvHeadline.style.filter = `drop-shadow(0 6px 18px ${t.glow_rgba})`;
+        pvHeadline.style.backgroundImage = `linear-gradient(180deg, ${t.headline_start} 15%, ${t.headline_end} 100%)`;
+        pvHeadline.style.filter = `drop-shadow(0 0 14px ${t.glow_rgba}) drop-shadow(0 4px 8px rgba(0,0,0,.6))`;
 
-        pvCard.style.background = `linear-gradient(155deg, ${t.card_start} 0%, ${t.card_end} 100%)`;
-        pvCard.style.boxShadow = `0 18px 42px -10px ${t.glow_rgba}, inset 0 2px 1px rgba(255,255,255,.45)`;
+        pvCard.style.background = `linear-gradient(155deg, ${t.card_start}cc 0%, ${t.card_end}e0 100%)`;
+        pvCard.style.boxShadow = `0 20px 46px -8px ${t.glow_rgba}, inset 0 2px 2px rgba(255,255,255,.6), inset 0 -3px 10px rgba(0,0,0,.28)`;
 
         pvBadge.textContent = edBadge.value || '';
-        pvHero.textContent = edHero.value || '';
+        const rawHero = (edHero.value || '').trim();
+        const heroMatch = rawHero.match(/^(.+?)\s+(COINS|POINTS|CASH|BONUS)$/i);
+        if (heroMatch) {
+            pvHero.innerHTML = '';
+            const mainSpan = document.createElement('div');
+            mainSpan.textContent = heroMatch[1].trim();
+            const unitSpan = document.createElement('div');
+            unitSpan.textContent = heroMatch[2].toUpperCase();
+            unitSpan.style.cssText = 'font-size:1.1rem;letter-spacing:.06em;color:#fff;-webkit-text-fill-color:#fff;margin-top:2px;';
+            pvHero.appendChild(mainSpan);
+            pvHero.appendChild(unitSpan);
+        } else {
+            pvHero.textContent = rawHero;
+        }
 
         const sub = (edSub.value || '').trim();
         pvSubWrap.innerHTML = '';
@@ -964,11 +1022,7 @@ bc_adm_head($title, array("area" => "admin"));
         pvCta.textContent = edCta.value || 'Explore Now';
         pvCta.style.background = `linear-gradient(180deg, ${t.cta_start} 0%, ${t.cta_end} 100%)`;
         pvCta.style.color = t.cta_text;
-        pvCta.style.boxShadow = `0 10px 24px ${t.glow_rgba}`;
-
-        const coinGlyph = t.motif === 'wallet_cash' ? '$' : '₦';
-        document.getElementById('pvCoin2').textContent = coinGlyph;
-        document.getElementById('pvCoin3').textContent = coinGlyph;
+        pvCta.style.boxShadow = `0 10px 26px ${t.glow_rgba}, inset 0 2px 2px rgba(255,255,255,.62)`;
     }
 
     document.querySelectorAll('.theme-swatch-btn').forEach(btn => {
