@@ -16,25 +16,25 @@ function bc_mobile_catalogue() {
         'crypto'=>array('Cards & Crypto','Crypto','CryptoHub.php','crypto_hub'),
         'cards'=>array('Cards','Virtual card','VirtualCard.php','virtual_card'),
         'giftcards'=>array('Cards','Gift cards','GiftCard.php','gift_card'),
-        'local'=>array('Send','Send locally','SendFund.php','bank_transfer'),
-        'finpay'=>array('Send','FinPay Multi-Currency','FinPay.php','intl_transfer'),
+        'local'=>array('Send','Send locally','SendFund.php','withdraw'),
+        'finpay'=>array('Send','FinPay Multi-Currency','FinPay.php','finpay'),
         'international'=>array('Send','Send Money Abroad','IntlTransfer.php','intl_transfer'),
-        'share'=>array('Send','Send to a user','ShareFund.php',''),
-        'invoice'=>array('Wallet','Receive by invoice','Receive.php','flutterwave'),
-        'fx'=>array('Wallet','Live currency converter','LiveRates.php',''),
-        'fund'=>array('Wallet','Add funds','Fund.php',''),
-        'accounts'=>array('Wallet','Virtual accounts','VirtualBanks.php',''),
+        'share'=>array('Send','Send to a user','ShareFund.php','share_fund'),
+        'invoice'=>array('Wallet','Receive by invoice','Receive.php','receive_payment'),
+        'fx'=>array('Wallet','Live currency converter','LiveRates.php','live_rates'),
+        'fund'=>array('Wallet','Add funds','Fund.php',array('wallet_funding_card','virtual_bank_display','manual_funding')),
+        'accounts'=>array('Wallet','Virtual accounts','VirtualBanks.php','virtual_bank_display'),
         'esim'=>array('Global','eSIM','ESIM.php','esim'),
         'tuition'=>array('Global','Pay Tuition Worldwide','Tuition.php','tuition'),
         'pos'=>array('Global','Request POS Device','POSRequest.php','pos_request'),
-        'kyc'=>array('Account','Identity verification','KYCVerification.php',''),
+        'kyc'=>array('Account','Identity verification','KYCVerification.php','kyc_verification'),
         'referral'=>array('Rewards','Referral growth','Referral.php','referral'),
         'coins'=>array('Rewards','Convert coins','CoinConversion.php','vtu_coins'),
         'points'=>array('Rewards','Points history','PointsHistory.php','vtu_coins'),
         'pin'=>array('Account','Security PIN','SecurityPIN.php',''),
         'settings'=>array('Account','Account settings','AccountSettings.php',''),
         'history'=>array('Account','Transaction history','Transactions.php',''),
-        'assistant'=>array('Support','Support','Hub.php?g=settings-help','')
+        'assistant'=>array('Support','Support','Hub.php?g=settings-help','support_chat')
     );
 }
 function bc_mobile_destination($slug, $vid) {
@@ -42,6 +42,19 @@ function bc_mobile_destination($slug, $vid) {
     if (!$row) return null;
     $target_file = explode('?', (string)$row[2], 2)[0];
     if ($target_file === '' || !is_file(__DIR__ . '/../web/' . $target_file)) return null;
-    if ($row[3] !== '' && !isServiceEnabled($row[3], (int)$vid)) return null;
+    $vid_i = (int)$vid;
+    if ($slug === 'finpay') {
+        if (!isServiceEnabled('finpay', $vid_i) || (!isServiceEnabled('intl_transfer', $vid_i) && !isServiceEnabled('virtual_bank_display', $vid_i))) {
+            return null;
+        }
+    } elseif (is_array($row[3])) {
+        $any = false;
+        foreach ($row[3] as $k) {
+            if (isServiceEnabled($k, $vid_i)) { $any = true; break; }
+        }
+        if (!$any) return null;
+    } elseif ($row[3] !== '' && !isServiceEnabled($row[3], $vid_i)) {
+        return null;
+    }
     return '/web/' . $row[2];
 }

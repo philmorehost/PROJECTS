@@ -28,6 +28,23 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
 
         populateProfile()
         setupButtons()
+        applyServiceVisibility()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (_binding != null) applyServiceVisibility()
+    }
+
+    private fun applyServiceVisibility() {
+        if (!prefs.hasMobileDirectoryLoaded()) return
+        val slugs = prefs.getMobileDirectorySlugs()
+        binding.btnKyc.visibility = if ("kyc" in slugs) View.VISIBLE else View.GONE
+        binding.btnNinCard.visibility = if ("nin" in slugs) View.VISIBLE else View.GONE
+        binding.btnReferral.visibility = if ("referral" in slugs) View.VISIBLE else View.GONE
+        val hasCoins = "coins" in slugs || "points" in slugs
+        binding.btnCoins.visibility = if (hasCoins) View.VISIBLE else View.GONE
+        binding.btnPointsHistory.visibility = if (hasCoins) View.VISIBLE else View.GONE
     }
 
     private fun populateProfile() {

@@ -188,26 +188,42 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                     <div class="db-eyebrow mb-1">Available Balance</div>
                     <div class="d-flex align-items-start flex-wrap justify-content-center justify-content-md-start gap-2">
                         <div class="db-balance">₦<?php echo toDecimal($get_logged_user_details["balance"], "2"); ?></div>
+                        <?php
+                            $hero_coins_on = isServiceEnabled('vtu_coins');
+                            $hero_withdraw_on = isServiceEnabled('withdraw');
+                            if ($hero_coins_on || $hero_withdraw_on):
+                        ?>
                         <div class="d-flex gap-3 ms-md-3 mt-1">
+                            <?php if ($hero_coins_on): ?>
                             <div class="text-center">
                                 <a href="CoinConversion.php" class="db-round" title="Get Bonus"><i class="bi bi-gift-fill"></i></a>
                                 <div class="db-round-label">BONUS</div>
                             </div>
+                            <?php endif; ?>
+                            <?php if ($hero_withdraw_on): ?>
                             <div class="text-center">
                                 <a href="SendFund.php" class="db-round" title="W2B - Withdraw"><i class="bi bi-wallet2"></i></a>
                                 <div class="db-round-label">W2B</div>
                             </div>
+                            <?php endif; ?>
                         </div>
-                    </div>
-
-                    <div class="row row-cols-4 g-2 mt-4">
-                        <div class="col"><a href="Fund.php" class="db-action"><i class="bi bi-plus-lg"></i><span>Fund</span></a></div>
-                        <div class="col"><a href="SubmitPayment.php" class="db-action"><i class="bi bi-cash-coin"></i><span>Submit</span></a></div>
-                        <div class="col"><a href="ShareFund.php" class="db-action"><i class="bi bi-send"></i><span>Share</span></a></div>
-                        <?php if(isServiceEnabled('crypto_hub')): ?>
-                        <div class="col"><a href="CryptoHub.php" class="db-action"><i class="bi bi-currency-bitcoin"></i><span>Crypto</span></a></div>
                         <?php endif; ?>
                     </div>
+
+                    <?php
+                        $hero_actions = array();
+                        if (isServiceEnabled('wallet_funding_card')) $hero_actions[] = array('href' => 'Fund.php', 'icon' => 'bi-plus-lg', 'label' => 'Fund');
+                        if (isServiceEnabled('manual_funding'))      $hero_actions[] = array('href' => 'SubmitPayment.php', 'icon' => 'bi-cash-coin', 'label' => 'Submit');
+                        if (isServiceEnabled('share_fund'))          $hero_actions[] = array('href' => 'ShareFund.php', 'icon' => 'bi-send', 'label' => 'Share');
+                        if (isServiceEnabled('crypto_hub'))          $hero_actions[] = array('href' => 'CryptoHub.php', 'icon' => 'bi-currency-bitcoin', 'label' => 'Crypto');
+                        if (!empty($hero_actions)):
+                    ?>
+                    <div class="row row-cols-<?php echo count($hero_actions); ?> g-2 mt-4">
+                        <?php foreach ($hero_actions as $ha): ?>
+                        <div class="col"><a href="<?php echo $ha['href']; ?>" class="db-action"><i class="bi <?php echo $ha['icon']; ?>"></i><span><?php echo $ha['label']; ?></span></a></div>
+                        <?php endforeach; ?>
+                    </div>
+                    <?php endif; ?>
 
                     <?php if(isServiceEnabled('virtual_bank_display')): ?>
                     <div class="mt-3">
@@ -225,9 +241,17 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
         </div>
 
         <!-- Money & Cards -->
+        <?php
+            $dash_crypto_on = isServiceEnabled('crypto_hub');
+            $dash_vcard_on  = isServiceEnabled('virtual_card');
+            $dash_gcard_on  = isServiceEnabled('gift_card');
+            $dash_money_count = ($dash_crypto_on ? 1 : 0) + ($dash_vcard_on ? 1 : 0) + ($dash_gcard_on ? 1 : 0);
+            if ($dash_money_count > 0):
+                $dash_money_col = 'col-md-' . (int)(12 / $dash_money_count);
+        ?>
         <div class="row g-3 mb-4">
-            <?php if(isServiceEnabled('crypto_hub')): ?>
-            <div class="col-md-4">
+            <?php if($dash_crypto_on): ?>
+            <div class="<?php echo $dash_money_col; ?>">
                 <a href="CryptoHub.php" class="text-decoration-none">
                     <div class="db-feature">
                         <div class="svc-ic ic-amber mb-0"><i class="bi bi-currency-bitcoin"></i></div>
@@ -237,8 +261,8 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                 </a>
             </div>
             <?php endif; ?>
-            <?php if(isServiceEnabled('virtual_card')): ?>
-            <div class="col-md-4">
+            <?php if($dash_vcard_on): ?>
+            <div class="<?php echo $dash_money_col; ?>">
                 <a href="VirtualCard.php" class="text-decoration-none">
                     <div class="db-feature">
                         <div class="svc-ic ic-indigo mb-0"><i class="bi bi-credit-card-2-front"></i></div>
@@ -248,8 +272,8 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                 </a>
             </div>
             <?php endif; ?>
-            <?php if(isServiceEnabled('gift_card')): ?>
-            <div class="col-md-4">
+            <?php if($dash_gcard_on): ?>
+            <div class="<?php echo $dash_money_col; ?>">
                 <a href="GiftCard.php" class="text-decoration-none">
                     <div class="db-feature">
                         <div class="svc-ic ic-pink mb-0"><i class="bi bi-gift"></i></div>
@@ -260,28 +284,48 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
             </div>
             <?php endif; ?>
         </div>
+        <?php endif; ?>
 
         <!-- Global & Fintech Services -->
         <?php
-            $dash_has_fintech = isServiceEnabled('intl_airtime') || isServiceEnabled('intl_transfer') || isServiceEnabled('tuition') || isServiceEnabled('esim') || isServiceEnabled('virtual_bank_display') || isServiceEnabled('pos_request');
+            $dash_vb_on          = isServiceEnabled('virtual_bank_display');
+            $dash_intl_on        = isServiceEnabled('intl_transfer');
+            $dash_finpay_on      = isServiceEnabled('finpay') && ($dash_intl_on || $dash_vb_on);
+            $dash_tuition_on     = isServiceEnabled('tuition');
+            $dash_intl_air_on    = isServiceEnabled('intl_airtime');
+            $dash_esim_on        = isServiceEnabled('esim');
+            $dash_receive_on     = isServiceEnabled('receive_payment');
+            $dash_pos_on         = isServiceEnabled('pos_request');
+            $dash_has_fintech    = $dash_vb_on || $dash_finpay_on || $dash_intl_on || $dash_tuition_on || $dash_intl_air_on || $dash_esim_on || $dash_receive_on || $dash_pos_on;
             if ($dash_has_fintech):
+                $dash_fintech_parts = array();
+                if ($dash_vb_on) $dash_fintech_parts[] = 'virtual bank accounts';
+                if ($dash_finpay_on) $dash_fintech_parts[] = 'multi-currency wallets';
+                if ($dash_intl_on) $dash_fintech_parts[] = 'cross-border payouts';
+                if ($dash_tuition_on) $dash_fintech_parts[] = 'worldwide tuition';
+                if ($dash_intl_air_on) $dash_fintech_parts[] = 'global airtime';
+                if ($dash_esim_on) $dash_fintech_parts[] = 'Travel eSIM';
+                if ($dash_receive_on) $dash_fintech_parts[] = 'payment links';
+                if ($dash_pos_on) $dash_fintech_parts[] = 'POS terminals';
         ?>
         <div class="db-card mb-4">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                 <div>
                     <div class="db-card__title mb-0">Global &amp; Fintech Services</div>
-                    <p class="db-card__sub mb-0">Cross-border payouts, multi-currency accounts, worldwide tuition, and Travel eSIM.</p>
+                    <p class="db-card__sub mb-0"><?php echo htmlspecialchars(ucfirst(implode(', ', $dash_fintech_parts)) . '.', ENT_QUOTES, 'UTF-8'); ?></p>
                 </div>
                 <div class="d-flex flex-wrap gap-2">
-                    <?php if (isServiceEnabled('virtual_bank_display')): ?>
+                    <?php if ($dash_vb_on): ?>
                         <a href="VirtualBanks.php" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold">
                             <i class="bi bi-bank me-1"></i>Virtual Accounts
                         </a>
                     <?php endif; ?>
-                    <?php if (isServiceEnabled('intl_transfer')): ?>
+                    <?php if ($dash_finpay_on): ?>
                         <a href="FinPay.php" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold">
                             <i class="bi bi-currency-exchange me-1"></i>FinPay Multi-Currency <span class="badge bg-success ms-1" style="font-size:.6rem;">NEW</span>
                         </a>
+                    <?php endif; ?>
+                    <?php if ($dash_intl_on): ?>
                         <a href="IntlTransfer.php" class="btn btn-sm btn-primary rounded-pill px-3 fw-bold">
                             <i class="bi bi-send me-1"></i>Send Abroad <span class="badge bg-light text-primary ms-1" style="font-size:.6rem;">NEW</span>
                         </a>
@@ -289,7 +333,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                 </div>
             </div>
             <div class="row g-3">
-                <?php if(isServiceEnabled('virtual_bank_display')): ?>
+                <?php if($dash_vb_on): ?>
                 <div class="col-md-6 col-xl-4">
                     <a href="VirtualBanks.php" class="text-decoration-none">
                         <div class="db-feature h-100">
@@ -306,7 +350,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                     </a>
                 </div>
                 <?php endif; ?>
-                <?php if(isServiceEnabled('intl_transfer') || isServiceEnabled('virtual_bank_display')): ?>
+                <?php if($dash_finpay_on): ?>
                 <div class="col-md-6 col-xl-4">
                     <a href="FinPay.php" class="text-decoration-none">
                         <div class="db-feature h-100">
@@ -323,7 +367,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                     </a>
                 </div>
                 <?php endif; ?>
-                <?php if(isServiceEnabled('intl_transfer')): ?>
+                <?php if($dash_intl_on): ?>
                 <div class="col-md-6 col-xl-4">
                     <a href="IntlTransfer.php" class="text-decoration-none">
                         <div class="db-feature h-100">
@@ -340,7 +384,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                     </a>
                 </div>
                 <?php endif; ?>
-                <?php if(isServiceEnabled('tuition')): ?>
+                <?php if($dash_tuition_on): ?>
                 <div class="col-md-6 col-xl-4">
                     <a href="Tuition.php" class="text-decoration-none">
                         <div class="db-feature h-100">
@@ -357,7 +401,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                     </a>
                 </div>
                 <?php endif; ?>
-                <?php if(isServiceEnabled('intl_airtime')):
+                <?php if($dash_intl_air_on):
                     if (!function_exists('bc_intl_airtime_service_branding') && is_file(__DIR__ . '/../func/bc-intl-airtime.php')) {
                         include_once __DIR__ . '/../func/bc-intl-airtime.php';
                     }
@@ -381,7 +425,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                     </a>
                 </div>
                 <?php endif; ?>
-                <?php if(isServiceEnabled('esim')): ?>
+                <?php if($dash_esim_on): ?>
                 <div class="col-md-6 col-xl-4">
                     <a href="ESIM.php" class="text-decoration-none">
                         <div class="db-feature h-100">
@@ -398,7 +442,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                     </a>
                 </div>
                 <?php endif; ?>
-                <?php if(isServiceEnabled('intl_transfer') || isServiceEnabled('virtual_bank_display')): ?>
+                <?php if($dash_receive_on): ?>
                 <div class="col-md-6 col-xl-4">
                     <a href="Receive.php" class="text-decoration-none">
                         <div class="db-feature h-100">
@@ -415,7 +459,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                     </a>
                 </div>
                 <?php endif; ?>
-                <?php if(isServiceEnabled('pos_request')): ?>
+                <?php if($dash_pos_on): ?>
                 <div class="col-md-6 col-xl-4">
                     <a href="POSRequest.php" class="text-decoration-none">
                         <div class="db-feature h-100">
@@ -438,61 +482,53 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
         <div class="row g-4">
             <!-- Services Grid -->
             <div class="col-lg-8">
+                <?php
+                    $wt_sub_parts = array('Fund & send');
+                    if ($dash_vcard_on || $dash_gcard_on) $wt_sub_parts[] = 'cards';
+                    if ($dash_crypto_on) $wt_sub_parts[] = 'crypto';
+                    $wt_sub = implode(', ', $wt_sub_parts);
+
+                    $dash_all_tiles = array();
+                    if (!function_exists('bc_app_group_has_visible') || bc_app_group_has_visible('pay-bills')) {
+                        $dash_all_tiles[] = array('href' => 'Hub.php?g=pay-bills', 'ic' => 'ic-amber', 'icon' => 'bi-lightning-charge', 'name' => 'Pay Bills', 'sub' => 'Data, airtime, cable, power & more');
+                    }
+                    if (!function_exists('bc_app_group_has_visible') || bc_app_group_has_visible('wallet-transfers')) {
+                        $dash_all_tiles[] = array('href' => 'Hub.php?g=wallet-transfers', 'ic' => 'ic-blue', 'icon' => 'bi-wallet2', 'name' => 'Wallet & Transfers', 'sub' => $wt_sub);
+                    }
+                    if (!function_exists('bc_app_group_has_visible') || bc_app_group_has_visible('verify-print')) {
+                        $dash_all_tiles[] = array('href' => 'Hub.php?g=verify-print', 'ic' => 'ic-purple', 'icon' => 'bi-briefcase', 'name' => 'Verify & Print', 'sub' => 'NIN slips & BVN checks');
+                    }
+                    if (isServiceEnabled('data_card')) {
+                        $dash_all_tiles[] = array('href' => 'PrintHub.php', 'ic' => 'ic-teal', 'icon' => 'bi-printer', 'name' => 'PrintHub', 'sub' => 'Data cards & printing');
+                    }
+                    if (!function_exists('bc_app_group_has_visible') || bc_app_group_has_visible('tools-api')) {
+                        $dash_all_tiles[] = array('href' => 'Hub.php?g=tools-api', 'ic' => 'ic-indigo', 'icon' => 'bi-building', 'name' => 'Tools & API', 'sub' => 'Account tools & pricing');
+                    }
+                    if (!function_exists('bc_app_group_has_visible') || bc_app_group_has_visible('history-tools')) {
+                        $dash_all_tiles[] = array('href' => 'Hub.php?g=history-tools', 'ic' => 'ic-cyan', 'icon' => 'bi-clock-history', 'name' => 'History & Tools', 'sub' => 'Transactions, orders & tools');
+                    }
+                    if (!function_exists('bc_app_group_has_visible') || bc_app_group_has_visible('settings-help')) {
+                        $dash_all_tiles[] = array('href' => 'Hub.php?g=settings-help', 'ic' => 'ic-slate', 'icon' => 'bi-gear', 'name' => 'Settings & Help', 'sub' => 'Account, guide & support');
+                    }
+                    $dash_tile_cnt = max(1, count($dash_all_tiles));
+                ?>
+                <?php if (!empty($dash_all_tiles)): ?>
                 <div class="db-card">
                     <div class="db-card__title">All Services</div>
                     <p class="db-card__sub">Everything you can buy, pay and print — in one place.</p>
-                    <div class="row row-cols-2 row-cols-sm-3 row-cols-lg-4 g-3">
+                    <div class="row row-cols-<?php echo min(2, $dash_tile_cnt); ?> row-cols-sm-<?php echo min(3, $dash_tile_cnt); ?> row-cols-lg-<?php echo min(4, $dash_tile_cnt); ?> g-3">
+                        <?php foreach ($dash_all_tiles as $dtile): ?>
                         <div class="col">
-                            <a href="Hub.php?g=pay-bills" class="svc-tile">
-                                <span class="svc-ic ic-amber"><i class="bi bi-lightning-charge"></i></span>
-                                <span class="svc-name">Pay Bills</span>
-                                <span class="svc-sub">Data, airtime, cable, power &amp; more</span>
+                            <a href="<?php echo htmlspecialchars($dtile['href'], ENT_QUOTES, 'UTF-8'); ?>" class="svc-tile">
+                                <span class="svc-ic <?php echo $dtile['ic']; ?>"><i class="bi <?php echo $dtile['icon']; ?>"></i></span>
+                                <span class="svc-name"><?php echo htmlspecialchars($dtile['name'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                <span class="svc-sub"><?php echo htmlspecialchars($dtile['sub'], ENT_QUOTES, 'UTF-8'); ?></span>
                             </a>
                         </div>
-                        <div class="col">
-                            <a href="Hub.php?g=wallet-transfers" class="svc-tile">
-                                <span class="svc-ic ic-blue"><i class="bi bi-wallet2"></i></span>
-                                <span class="svc-name">Wallet &amp; Transfers</span>
-                                <span class="svc-sub">Fund, send, cards &amp; crypto</span>
-                            </a>
-                        </div>
-                        <div class="col">
-                            <a href="Hub.php?g=verify-print" class="svc-tile">
-                                <span class="svc-ic ic-purple"><i class="bi bi-briefcase"></i></span>
-                                <span class="svc-name">Verify &amp; Print</span>
-                                <span class="svc-sub">NIN slips &amp; BVN checks</span>
-                            </a>
-                        </div>
-                        <div class="col">
-                            <a href="PrintHub.php" class="svc-tile">
-                                <span class="svc-ic ic-teal"><i class="bi bi-printer"></i></span>
-                                <span class="svc-name">PrintHub</span>
-                                <span class="svc-sub">Data cards &amp; printing</span>
-                            </a>
-                        </div>
-                        <div class="col">
-                            <a href="Hub.php?g=tools-api" class="svc-tile">
-                                <span class="svc-ic ic-indigo"><i class="bi bi-building"></i></span>
-                                <span class="svc-name">Tools &amp; API</span>
-                                <span class="svc-sub">Bulk SMS, referrals &amp; developer API</span>
-                            </a>
-                        </div>
-                        <div class="col">
-                            <a href="Hub.php?g=history-tools" class="svc-tile">
-                                <span class="svc-ic ic-cyan"><i class="bi bi-clock-history"></i></span>
-                                <span class="svc-name">History &amp; Tools</span>
-                                <span class="svc-sub">Transactions, points &amp; calculators</span>
-                            </a>
-                        </div>
-                        <div class="col">
-                            <a href="Hub.php?g=settings-help" class="svc-tile">
-                                <span class="svc-ic ic-slate"><i class="bi bi-gear"></i></span>
-                                <span class="svc-name">Settings &amp; Help</span>
-                                <span class="svc-sub">Account, guide &amp; support</span>
-                            </a>
-                        </div>
+                        <?php endforeach; ?>
                     </div>
                 </div>
+                <?php endif; ?>
 
                 <!-- Identity Services Card -->
                 <?php
@@ -537,6 +573,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
 
 
                 <!-- VTU Coins Card -->
+                <?php if(isServiceEnabled('vtu_coins')): ?>
                 <a href="PointsHistory.php" class="text-decoration-none">
                     <div class="db-card" style="background: #fffbeb;">
                         <div class="d-flex justify-content-between align-items-center mb-3">
@@ -577,6 +614,7 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                         <?php endif; endif; ?>
                     </div>
                 </a>
+                <?php endif; ?>
 
 
                 <!-- Stats Cards -->

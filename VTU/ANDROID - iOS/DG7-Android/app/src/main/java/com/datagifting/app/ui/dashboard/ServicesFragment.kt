@@ -24,10 +24,14 @@ class ServicesFragment: Fragment() {
         list.removeAllViews(); list.addView(TextView(requireContext()).apply { text="Loading available services…" })
         viewLifecycleOwner.lifecycleScope.launch {
             try {
-                val response=RetrofitClient.getService().mobileHome(mapOf("api_key" to PreferenceManager(requireContext()).getApiKey()))
+                val prefs = PreferenceManager(requireContext())
+                val response=RetrofitClient.getService().mobileHome(mapOf("api_key" to prefs.getApiKey()))
                 val body=response.body()
                 if(!response.isSuccessful || body?.get("status")!="success")throw IllegalStateException()
                 @Suppress("UNCHECKED_CAST") val items=body["services"] as? List<Map<String,String>> ?: emptyList()
+                val slugs = items.mapNotNull { it["id"] }.toSet()
+                prefs.saveMobileDirectorySlugs(slugs)
+                (activity as? com.datagifting.app.ui.MainActivity)?.applyMobileServiceVisibility(slugs, true)
                 if(view==null)return@launch
                 list.removeAllViews()
                 items.groupBy { it["group"] ?: "Services" }.forEach { (group,services) ->

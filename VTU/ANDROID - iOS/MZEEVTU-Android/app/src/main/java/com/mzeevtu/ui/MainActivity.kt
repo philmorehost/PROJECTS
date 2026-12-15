@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
         val navHostFragment = supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
         navController = navHostFragment.navController
         binding.bottomNav.setupWithNavController(navController)
+        applyMobileServiceVisibility(prefs.getMobileDirectorySlugs(), prefs.hasMobileDirectoryLoaded())
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -130,8 +131,40 @@ class MainActivity : AppCompatActivity() {
         // Resume an IMMEDIATE update the user interrupted, so the old code cannot keep running.
         AppUpdateChecker.resumePendingImmediateUpdate(this)
         refreshComplianceGate()
+        refreshMobileServicesDirectory()
         startKycPollingIfNeeded()
         runOnboardingChecks()
+    }
+
+    fun applyMobileServiceVisibility(slugs: Set<String>, loaded: Boolean = true) {
+        val showWallet = loaded && (slugs.contains("cards") || slugs.contains("giftcards") || slugs.contains("crypto"))
+        val showServices = !loaded || slugs.isNotEmpty()
+        binding.bottomNav.menu.findItem(R.id.nav_wallet)?.isVisible = showWallet
+        binding.bottomNav.menu.findItem(R.id.nav_services)?.isVisible = showServices
+        if (::navController.isInitialized) {
+            val current = navController.currentDestination?.id
+            if ((!showWallet && current == R.id.nav_wallet) || (loaded && !showServices && current == R.id.nav_services)) {
+                navController.navigate(R.id.nav_home)
+            }
+        }
+    }
+
+    private fun refreshMobileServicesDirectory() {
+        val apiKey = prefs.getApiKey()
+        if (apiKey.isBlank()) return
+        lifecycleScope.launch {
+            try {
+                val resp = RetrofitClient.getService().mobileHome(mapOf("api_key" to apiKey))
+                val body = resp.body()
+                if (resp.isSuccessful && body?.get("status") == "success") {
+                    @Suppress("UNCHECKED_CAST")
+                    val items = body["services"] as? List<Map<String, String>> ?: emptyList()
+                    val slugs = items.mapNotNull { it["id"] }.toSet()
+                    prefs.saveMobileDirectorySlugs(slugs)
+                    applyMobileServiceVisibility(slugs, true)
+                }
+            } catch (_: Exception) { }
+        }
     }
 
     override fun onPause() {

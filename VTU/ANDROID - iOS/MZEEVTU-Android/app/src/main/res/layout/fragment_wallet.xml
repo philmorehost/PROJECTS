@@ -11,6 +11,7 @@
         android:padding="20dp">
 
         <TextView
+            android:id="@+id/tv_wallet_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Cards &amp; Crypto"
@@ -19,6 +20,17 @@
             android:textColor="@color/text_primary"
             android:layout_marginBottom="20dp"
             android:layout_marginTop="8dp"  android:tag="brand:text=on_surface" />
+
+        <TextView
+            android:id="@+id/tv_wallet_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="No wallet card or crypto services are enabled for this platform."
+            android:textSize="14sp"
+            android:textColor="@color/text_secondary"
+            android:paddingVertical="24dp"
+            android:visibility="gone"
+            android:tag="brand:text=on_surface" />
 
         <!-- Virtual Cards Card (Blue Background) -->
         <LinearLayout

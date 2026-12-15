@@ -95,6 +95,18 @@ class PreferenceManager(context: Context) {
     fun getEnabledServices(): Set<String> =
         prefs.getStringSet(Constants.KEY_ENABLED_SERVICES, emptySet()) ?: emptySet()
 
+    fun saveMobileDirectorySlugs(slugs: Set<String>) =
+        prefs.edit()
+            .putStringSet("mobile_directory_slugs", slugs)
+            .putBoolean("mobile_directory_loaded", true)
+            .apply()
+
+    fun getMobileDirectorySlugs(): Set<String> =
+        prefs.getStringSet("mobile_directory_slugs", emptySet()) ?: emptySet()
+
+    fun hasMobileDirectoryLoaded(): Boolean =
+        prefs.getBoolean("mobile_directory_loaded", false)
+
     fun getAiVoiceStatus(): Int = prefs.getInt("ai_voice_status", 0)
     fun getTrustScore(): Int = prefs.getInt("trust_score", 50)
 }

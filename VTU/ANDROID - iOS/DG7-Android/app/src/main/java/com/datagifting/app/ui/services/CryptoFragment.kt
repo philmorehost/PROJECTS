@@ -83,6 +83,13 @@ class CryptoFragment : Fragment(R.layout.fragment_crypto) {
         binding.btnCompleteKyc.setOnClickListener { findNavController().safeNavigate(R.id.nav_kyc) }
         binding.btnWithdrawLocal.setOnClickListener { findNavController().safeNavigate(R.id.nav_withdraw) }
         binding.btnWithdrawIntl.setOnClickListener { findNavController().safeNavigate(R.id.nav_intl_transfer) }
+        val prefsDir = PreferenceManager(requireContext())
+        if (prefsDir.hasMobileDirectoryLoaded()) {
+            val slugs = prefsDir.getMobileDirectorySlugs()
+            if ("local" !in slugs) binding.btnWithdrawLocal.visibility = View.GONE
+            if ("international" !in slugs) binding.btnWithdrawIntl.visibility = View.GONE
+            if ("kyc" !in slugs) binding.btnCompleteKyc.visibility = View.GONE
+        }
         binding.btnCopyAdminAddress.setOnClickListener {
             if (currentAdminAddress.isNotBlank()) {
                 requireContext().copyToClipboard("Admin Wallet Address", currentAdminAddress)

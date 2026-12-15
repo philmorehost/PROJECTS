@@ -172,6 +172,9 @@ if (!function_exists('bc_intl_airtime_providers')) {
 if (!function_exists('bc_intl_airtime_has_giftcards')) {
     function bc_intl_airtime_has_giftcards($connection_server, int $vendor_id, ?string $provider_override = null): bool
     {
+        if (function_exists('isServiceEnabled') && !isServiceEnabled('gift_card', $vendor_id)) {
+            return false;
+        }
         $providers = bc_intl_airtime_providers();
         $provider = strtolower(trim($provider_override ?: bc_intl_airtime_active_provider($connection_server, $vendor_id)));
         $meta = $providers[$provider] ?? [];
