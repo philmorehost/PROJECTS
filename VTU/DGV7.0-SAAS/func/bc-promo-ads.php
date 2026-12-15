@@ -584,20 +584,111 @@ function bc_promo_ad_render_email_card(array $ad, string $website_url = ''): str
         ? '<div style="font-size:13px;color:rgba(255,255,255,0.92);font-weight:600;margin-top:6px;">' . htmlspecialchars((string)$ad['tagline'], ENT_QUOTES) . '</div>'
         : '';
 
+    $hero_raw = trim((string)($ad['hero_value'] ?? ''));
+    $hero_main = $hero_raw;
+    $hero_unit = '';
+    if (preg_match('/^(.+?)\s+(COINS|POINTS|CASH|BONUS)$/i', $hero_raw, $hm)) {
+        $hero_main = trim($hm[1]);
+        $hero_unit = strtoupper(trim($hm[2]));
+    }
+    $hero_unit_html = $hero_unit !== '' ? ('<div style="font-size:18px;font-weight:900;letter-spacing:1px;color:#ffffff;margin-top:2px;">' . htmlspecialchars($hero_unit, ENT_QUOTES) . '</div>') : '';
+
     $card_html = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0;">'
-        . '<tr><td align="center" style="background:#0f172a;background:radial-gradient(circle at top,' . $theme['card_start'] . ' 0%,#0b1120 75%);border-radius:24px;padding:28px 18px;">'
+        . '<tr><td align="center" style="background:#090d18;background:radial-gradient(circle at 50% 38%,' . $theme['glow_rgba'] . ' 0%,#0b1120 68%,#060913 100%);border-radius:26px;padding:30px 18px;">'
         . $headline_html
-        . '<table role="presentation" width="290" cellpadding="0" cellspacing="0" border="0" style="margin:18px auto 18px;background:linear-gradient(155deg,' . $theme['card_start'] . ' 0%,' . $theme['card_end'] . ' 100%);border:2px solid rgba(255,255,255,0.35);border-radius:22px;box-shadow:0 16px 36px ' . $theme['glow_rgba'] . ';">'
-        . '<tr><td align="center" style="padding:22px 18px;font-family:Arial,Helvetica,sans-serif;color:#ffffff;">'
-        . '<div style="font-size:14px;font-weight:700;letter-spacing:0.4px;color:rgba(255,255,255,0.92);margin-bottom:4px;">' . htmlspecialchars((string)($ad['badge_label'] ?? ''), ENT_QUOTES) . '</div>'
-        . '<div style="font-size:38px;line-height:1.08;font-weight:900;color:#ffffff;letter-spacing:-0.5px;">' . htmlspecialchars((string)($ad['hero_value'] ?? ''), ENT_QUOTES) . '</div>'
+        . '<table role="presentation" width="300" cellpadding="0" cellspacing="0" border="0" style="margin:18px auto 20px;background:' . $theme['card_start'] . ';background:linear-gradient(145deg,' . $theme['card_start'] . ' 0%,' . $theme['card_end'] . ' 100%);border:2px solid rgba(255,255,255,0.52);border-radius:24px;box-shadow:0 20px 44px ' . $theme['glow_rgba'] . ',inset 0 2px 0 rgba(255,255,255,0.45);">'
+        . '<tr><td align="center" style="padding:24px 18px;font-family:Arial,Helvetica,sans-serif;color:#ffffff;border-radius:22px;background:linear-gradient(135deg,rgba(255,255,255,0.22) 0%,rgba(255,255,255,0.03) 48%,rgba(255,255,255,0) 100%);">'
+        . '<div style="font-size:15px;font-weight:800;letter-spacing:0.3px;color:rgba(255,255,255,0.96);margin-bottom:4px;">' . htmlspecialchars((string)($ad['badge_label'] ?? ''), ENT_QUOTES) . '</div>'
+        . '<div style="font-size:40px;line-height:1.06;font-weight:900;color:#ffffff;letter-spacing:-0.6px;text-shadow:0 3px 10px rgba(0,0,0,0.28);">' . htmlspecialchars($hero_main, ENT_QUOTES) . '</div>'
+        . $hero_unit_html
         . $sub_html
         . $tagline_html
         . '</td></tr></table>'
-        . '<a href="' . htmlspecialchars($cta_url, ENT_QUOTES) . '" target="_blank" style="display:inline-block;background:linear-gradient(180deg,' . $theme['cta_start'] . ' 0%,' . $theme['cta_end'] . ' 100%);color:' . $theme['cta_text'] . ';font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:900;text-decoration:none;padding:13px 38px;border-radius:999px;border:2px solid rgba(255,255,255,0.45);box-shadow:0 10px 24px rgba(0,0,0,0.35);">'
+        . '<a href="' . htmlspecialchars($cta_url, ENT_QUOTES) . '" target="_blank" style="display:inline-block;background:linear-gradient(180deg,' . $theme['cta_start'] . ' 0%,' . $theme['cta_end'] . ' 100%);color:' . $theme['cta_text'] . ';font-family:Arial,Helvetica,sans-serif;font-size:16px;font-weight:900;text-decoration:none;padding:13px 42px;border-radius:999px;border:2px solid rgba(255,255,255,0.62);box-shadow:0 12px 26px ' . $theme['glow_rgba'] . ',inset 0 2px 0 rgba(255,255,255,0.55);">'
         . htmlspecialchars((string)($ad['cta_text'] ?? 'Explore Now'), ENT_QUOTES)
         . '</a></td></tr></table>';
     return $card_html;
+}
+
+function bc_promo_ad_motif_svg(string $motif): string
+{
+    if ($motif === 'wallet_cash') {
+        return '<svg class="bc-glass-art" viewBox="0 0 380 310" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+            // Fanned bills behind wallet top
+            . '<g transform="translate(88 18) rotate(-14)"><rect width="92" height="52" rx="8" fill="#4ade80" stroke="#dcfce7" stroke-width="2"/><rect x="8" y="8" width="76" height="36" rx="4" stroke="#166534" stroke-opacity=".45" stroke-width="1.5"/><circle cx="46" cy="26" r="11" fill="#16a34a" opacity=".5"/><text x="46" y="31" text-anchor="middle" fill="#ecfdf5" font-size="14" font-weight="900">$</text></g>'
+            . '<g transform="translate(178 14) rotate(13)"><rect width="96" height="54" rx="8" fill="#22c55e" stroke="#dcfce7" stroke-width="2"/><rect x="8" y="8" width="80" height="38" rx="4" stroke="#14532d" stroke-opacity=".45" stroke-width="1.5"/><circle cx="48" cy="27" r="11" fill="#15803d" opacity=".55"/><text x="48" y="32" text-anchor="middle" fill="#ecfdf5" font-size="14" font-weight="900">$</text></g>'
+            // Flying dollar bills left & right
+            . '<g transform="translate(18 46) rotate(20)"><rect width="58" height="32" rx="6" fill="#4ade80" fill-opacity=".9" stroke="#dcfce7" stroke-width="1.5"/><text x="29" y="21" text-anchor="middle" fill="#065f46" font-size="14" font-weight="900">$</text></g>'
+            . '<g transform="translate(302 42) rotate(-24)"><rect width="58" height="32" rx="6" fill="#4ade80" fill-opacity=".9" stroke="#dcfce7" stroke-width="1.5"/><text x="29" y="21" text-anchor="middle" fill="#065f46" font-size="14" font-weight="900">$</text></g>'
+            . '<g transform="translate(12 192) rotate(-22)"><rect width="54" height="30" rx="5" fill="#22c55e" fill-opacity=".85" stroke="#bbf7d0" stroke-width="1.5"/><text x="27" y="20" text-anchor="middle" fill="#052e16" font-size="13" font-weight="900">$</text></g>'
+            . '<g transform="translate(306 184) rotate(18)"><rect width="56" height="32" rx="5" fill="#22c55e" fill-opacity=".85" stroke="#bbf7d0" stroke-width="1.5"/><text x="28" y="21" text-anchor="middle" fill="#052e16" font-size="13" font-weight="900">$</text></g>'
+            // Gold coins around wallet
+            . '<g transform="translate(148 26)"><circle cx="18" cy="18" r="18" fill="url(#bcGold)" stroke="#fef9c3" stroke-width="2"/><text x="18" y="24" text-anchor="middle" fill="#78350f" font-size="16" font-weight="900">$</text></g>'
+            . '<g transform="translate(22 128)"><circle cx="15" cy="15" r="15" fill="url(#bcGold)" stroke="#fef9c3" stroke-width="2"/><text x="15" y="20" text-anchor="middle" fill="#78350f" font-size="14" font-weight="900">$</text></g>'
+            . '<g transform="translate(324 134)"><circle cx="15" cy="15" r="15" fill="url(#bcGold)" stroke="#fef9c3" stroke-width="2"/><text x="15" y="20" text-anchor="middle" fill="#78350f" font-size="14" font-weight="900">$</text></g>'
+            . '<g transform="translate(36 244)"><circle cx="17" cy="17" r="17" fill="url(#bcGold)" stroke="#fef9c3" stroke-width="2"/><text x="17" y="23" text-anchor="middle" fill="#78350f" font-size="15" font-weight="900">$</text></g>'
+            . '<g transform="translate(292 222)"><circle cx="24" cy="24" r="24" fill="url(#bcGold)" stroke="#fef9c3" stroke-width="2.5"/><circle cx="24" cy="24" r="18" stroke="#b45309" stroke-opacity=".4" stroke-width="1.5"/><text x="24" y="31" text-anchor="middle" fill="#78350f" font-size="22" font-weight="900">$</text></g>'
+            // Sparkles
+            . '<path d="M74 96l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#fef08a"/>'
+            . '<path d="M298 92l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="#fef08a"/>'
+            . '<defs><linearGradient id="bcGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fef08a"/><stop offset="55%" stop-color="#facc15"/><stop offset="100%" stop-color="#d97706"/></linearGradient></defs>'
+            . '</svg>';
+    }
+
+    if ($motif === 'gifts_coins') {
+        return '<svg class="bc-glass-art" viewBox="0 0 380 310" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+            // Open gift boxes top left & right
+            . '<g transform="translate(46 28) rotate(-14)"><rect x="4" y="18" width="44" height="32" rx="5" fill="#fb7185" stroke="#fef2f2" stroke-width="1.8"/><rect x="21" y="18" width="10" height="32" fill="#fde047"/><rect x="0" y="10" width="52" height="12" rx="4" fill="#f43f5e" stroke="#fef2f2" stroke-width="1.5" transform="rotate(-12 4 16)"/></g>'
+            . '<g transform="translate(274 28) rotate(14)"><rect x="4" y="18" width="44" height="32" rx="5" fill="#fb7185" stroke="#fef2f2" stroke-width="1.8"/><rect x="21" y="18" width="10" height="32" fill="#fde047"/><rect x="0" y="10" width="52" height="12" rx="4" fill="#f43f5e" stroke="#fef2f2" stroke-width="1.5" transform="rotate(12 48 16)"/></g>'
+            // Floating Naira notes
+            . '<g transform="translate(18 102) rotate(-20)"><rect width="54" height="28" rx="5" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/><text x="27" y="19" text-anchor="middle" fill="#92400e" font-size="13" font-weight="900">₦</text></g>'
+            . '<g transform="translate(304 96) rotate(22)"><rect width="54" height="28" rx="5" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/><text x="27" y="19" text-anchor="middle" fill="#92400e" font-size="13" font-weight="900">₦</text></g>'
+            // Red reward envelopes
+            . '<g transform="translate(18 164) rotate(-16)"><rect width="46" height="32" rx="5" fill="#ef4444" stroke="#fecaca" stroke-width="1.6"/><path d="M2 4l21 15L44 4" stroke="#fde047" stroke-width="2"/><circle cx="23" cy="18" r="4" fill="#fde047"/></g>'
+            . '<g transform="translate(314 156) rotate(18)"><rect width="46" height="32" rx="5" fill="#ef4444" stroke="#fecaca" stroke-width="1.6"/><path d="M2 4l21 15L44 4" stroke="#fde047" stroke-width="2"/><circle cx="23" cy="18" r="4" fill="#fde047"/></g>'
+            // Top & side coin stacks + foreground medallions
+            . '<g transform="translate(132 16)"><ellipse cx="20" cy="40" rx="18" ry="6" fill="#d97706"/><ellipse cx="20" cy="34" rx="18" ry="6" fill="#f59e0b"/><ellipse cx="20" cy="28" rx="18" ry="6" fill="#facc15"/><ellipse cx="20" cy="22" rx="18" ry="6" fill="#fef08a" stroke="#fffbeb" stroke-width="1.2"/></g>'
+            . '<g transform="translate(174 8)"><circle cx="20" cy="20" r="20" fill="url(#bcGold2)" stroke="#fffbeb" stroke-width="2"/><text x="20" y="27" text-anchor="middle" fill="#78350f" font-size="18" font-weight="900">₵</text></g>'
+            . '<g transform="translate(218 22)"><circle cx="17" cy="17" r="17" fill="url(#bcGold2)" stroke="#fffbeb" stroke-width="2"/><text x="17" y="23" text-anchor="middle" fill="#78350f" font-size="15" font-weight="900">₵</text></g>'
+            // Bottom left & right coin stacks + medallions
+            . '<g transform="translate(26 218)"><ellipse cx="18" cy="44" rx="16" ry="5" fill="#b45309"/><ellipse cx="18" cy="38" rx="16" ry="5" fill="#d97706"/><ellipse cx="18" cy="32" rx="16" ry="5" fill="#f59e0b"/><ellipse cx="18" cy="26" rx="16" ry="5" fill="#facc15"/><ellipse cx="18" cy="20" rx="16" ry="5" fill="#fef08a"/></g>'
+            . '<g transform="translate(52 246)"><circle cx="21" cy="21" r="21" fill="url(#bcGold2)" stroke="#fffbeb" stroke-width="2.2"/><text x="21" y="28" text-anchor="middle" fill="#78350f" font-size="19" font-weight="900">★</text></g>'
+            . '<g transform="translate(310 210)"><ellipse cx="18" cy="44" rx="16" ry="5" fill="#b45309"/><ellipse cx="18" cy="38" rx="16" ry="5" fill="#d97706"/><ellipse cx="18" cy="32" rx="16" ry="5" fill="#f59e0b"/><ellipse cx="18" cy="26" rx="16" ry="5" fill="#facc15"/><ellipse cx="18" cy="20" rx="16" ry="5" fill="#fef08a"/></g>'
+            . '<g transform="translate(278 240)"><circle cx="22" cy="22" r="22" fill="url(#bcGold2)" stroke="#fffbeb" stroke-width="2.2"/><text x="22" y="29" text-anchor="middle" fill="#78350f" font-size="20" font-weight="900">₵</text></g>'
+            // Confetti & sparkles
+            . '<rect x="112" y="18" width="10" height="5" rx="2" fill="#fde047" transform="rotate(28 112 18)"/>'
+            . '<rect x="256" y="16" width="10" height="5" rx="2" fill="#38bdf8" transform="rotate(-24 256 16)"/>'
+            . '<path d="M104 268l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="#fef08a"/>'
+            . '<path d="M336 126l3 7 7 3-7 3-3 7-3-7-7-3 7-3z" fill="#fef08a"/>'
+            . '<defs><linearGradient id="bcGold2" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fef08a"/><stop offset="55%" stop-color="#facc15"/><stop offset="100%" stop-color="#d97706"/></linearGradient></defs>'
+            . '</svg>';
+    }
+
+    // Default / wifi_coins / globe_stars: Cyber glass cards, glowing WiFi arcs, signal bars, neon waves, & gold coins
+    return '<svg class="bc-glass-art" viewBox="0 0 380 310" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+        // WiFi arcs left & right
+        . '<g transform="translate(28 24) rotate(-20)"><path d="M8 38c14-14 38-14 52 0" stroke="#7dd3fc" stroke-width="5.5" stroke-linecap="round"/><path d="M18 48c9-9 23-9 32 0" stroke="#c4b5fd" stroke-width="5.5" stroke-linecap="round"/><circle cx="34" cy="56" r="4.5" fill="#e0f2fe"/></g>'
+        . '<g transform="translate(286 24) rotate(20)"><path d="M8 38c14-14 38-14 52 0" stroke="#c4b5fd" stroke-width="5.5" stroke-linecap="round"/><path d="M18 48c9-9 23-9 32 0" stroke="#7dd3fc" stroke-width="5.5" stroke-linecap="round"/><circle cx="34" cy="56" r="4.5" fill="#e0f2fe"/></g>'
+        // Floating glass document / receipt top center-left
+        . '<g transform="translate(118 6) rotate(-14)"><rect width="40" height="50" rx="7" fill="rgba(165,243,252,0.22)" stroke="rgba(224,242,254,0.7)" stroke-width="1.8"/><line x1="9" y1="16" x2="31" y2="16" stroke="#e0f2fe" stroke-width="2.5" stroke-linecap="round"/><line x1="9" y1="25" x2="26" y2="25" stroke="#c4b5fd" stroke-width="2.5" stroke-linecap="round"/><line x1="9" y1="34" x2="22" y2="34" stroke="#c4b5fd" stroke-width="2.5" stroke-linecap="round"/></g>'
+        // Signal bars left
+        . '<g transform="translate(20 132)"><rect x="0" y="28" width="9" height="16" rx="4" fill="#38bdf8" opacity=".85"/><rect x="13" y="18" width="9" height="26" rx="4" fill="#60a5fa" opacity=".9"/><rect x="26" y="8" width="9" height="36" rx="4" fill="#a78bfa"/><rect x="39" y="0" width="9" height="44" rx="4" fill="#7dd3fc"/></g>'
+        // Glass chip cards left & right
+        . '<g transform="translate(26 196) rotate(-18)"><rect width="58" height="36" rx="8" fill="rgba(196,181,253,0.25)" stroke="rgba(255,255,255,0.7)" stroke-width="1.6"/><rect x="10" y="11" width="14" height="10" rx="2" fill="rgba(255,255,255,0.55)"/></g>'
+        . '<g transform="translate(292 108) rotate(14)"><rect width="58" height="36" rx="8" fill="rgba(125,211,252,0.25)" stroke="rgba(255,255,255,0.7)" stroke-width="1.6"/><rect x="10" y="11" width="14" height="10" rx="2" fill="rgba(255,255,255,0.55)"/></g>'
+        // Neon wave right
+        . '<path d="M294 188c14-14 28 14 42 0s20-12 30 0" stroke="#7dd3fc" stroke-width="4" stroke-linecap="round"/>'
+        . '<path d="M292 198c14-14 28 14 42 0s20-12 30 0" stroke="#c4b5fd" stroke-width="3" stroke-linecap="round" opacity=".8"/>'
+        // 3D Gold coins
+        . '<g transform="translate(198 16)"><circle cx="13" cy="13" r="13" fill="url(#bcGold3)" stroke="#fffbeb" stroke-width="1.8"/><text x="13" y="18" text-anchor="middle" fill="#78350f" font-size="12" font-weight="900">₦</text></g>'
+        . '<g transform="translate(36 244)"><circle cx="19" cy="19" r="19" fill="url(#bcGold3)" stroke="#fffbeb" stroke-width="2"/><text x="19" y="25" text-anchor="middle" fill="#78350f" font-size="16" font-weight="900">₦</text></g>'
+        . '<g transform="translate(300 228)"><circle cx="17" cy="17" r="17" fill="url(#bcGold3)" stroke="#fffbeb" stroke-width="2"/><text x="17" y="23" text-anchor="middle" fill="#78350f" font-size="14" font-weight="900">★</text></g>'
+        . '<g transform="translate(296 154)"><circle cx="14" cy="14" r="14" fill="url(#bcGold3)" stroke="#fffbeb" stroke-width="1.8"/><text x="14" y="19" text-anchor="middle" fill="#78350f" font-size="12" font-weight="900">₦</text></g>'
+        // Lens sparkles
+        . '<path d="M98 76l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#e0f2fe"/>'
+        . '<path d="M276 266l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" fill="#fef08a"/>'
+        . '<defs><linearGradient id="bcGold3" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fef08a"/><stop offset="55%" stop-color="#facc15"/><stop offset="100%" stop-color="#d97706"/></linearGradient></defs>'
+        . '</svg>';
 }
 
 function bc_promo_ad_render_web_modal(array $ad, string $login_nonce = ''): string
@@ -609,43 +700,32 @@ function bc_promo_ad_render_web_modal(array $ad, string $login_nonce = ''): stri
 
     $lines = array_values(array_filter(array_map('trim', explode("\n", (string)($ad['top_headline'] ?? '')))));
     $headline_html = '';
-    foreach ($lines as $idx => $ln) {
+    foreach ($lines as $ln) {
         $headline_html .= '<div class="bc-promo-headline-line">' . htmlspecialchars($ln, ENT_QUOTES) . '</div>';
     }
 
     $sub_val = trim((string)($ad['sub_value'] ?? ''));
     $is_price_sub = $sub_val !== '' && mb_strlen($sub_val) <= 14 && preg_match('/[₦\$€£0-9]/', $sub_val);
 
-    $motif = $theme['motif'] ?? 'wifi_coins';
-    $decor_svg = '';
-    if ($motif === 'wifi_coins') {
-        $decor_svg = '
-        <svg class="bc-promo-decor bc-decor-tl" viewBox="0 0 64 64" fill="none"><path d="M12 42c10-12 30-12 40 0" stroke="#7dd3fc" stroke-width="5" stroke-linecap="round"/><path d="M20 50c6-7 18-7 24 0" stroke="#c4b5fd" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="56" r="4" fill="#fff"/></svg>
-        <svg class="bc-promo-decor bc-decor-tr" viewBox="0 0 64 64" fill="none"><path d="M12 42c10-12 30-12 40 0" stroke="#c4b5fd" stroke-width="5" stroke-linecap="round"/><path d="M20 50c6-7 18-7 24 0" stroke="#7dd3fc" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="56" r="4" fill="#fff"/></svg>
-        <div class="bc-promo-coin bc-coin-bl">₦</div>
-        <div class="bc-promo-coin bc-coin-br">★</div>';
-    } elseif ($motif === 'wallet_cash') {
-        $decor_svg = '
-        <div class="bc-promo-bill bc-bill-tl">$</div>
-        <div class="bc-promo-bill bc-bill-tr">$</div>
-        <div class="bc-promo-coin bc-coin-bl">$</div>
-        <div class="bc-promo-coin bc-coin-br">$</div>';
-    } else {
-        $decor_svg = '
-        <div class="bc-promo-coin bc-coin-tl">★</div>
-        <div class="bc-promo-coin bc-coin-tr">₦</div>
-        <div class="bc-promo-coin bc-coin-bl">₦</div>
-        <div class="bc-promo-coin bc-coin-br">★</div>';
+    $hero_raw = trim((string)($ad['hero_value'] ?? ''));
+    $hero_main = $hero_raw;
+    $hero_unit = '';
+    if (preg_match('/^(.+?)\s+(COINS|POINTS|CASH|BONUS)$/i', $hero_raw, $hm)) {
+        $hero_main = trim($hm[1]);
+        $hero_unit = strtoupper(trim($hm[2]));
     }
 
+    $motif = $theme['motif'] ?? 'wifi_coins';
+    $decor_svg = bc_promo_ad_motif_svg($motif);
+    $variant_cls = ($motif === 'wallet_cash') ? ' is-wallet' : (($motif === 'gifts_coins') ? ' is-rewards' : '');
     $web_url = htmlspecialchars((string)($ad['web_url'] ?? 'Dashboard.php'), ENT_QUOTES);
 
     ob_start(); ?>
 <style>
 #bcPromoOverlay{
     position:fixed;inset:0;z-index:2050;
-    background:rgba(7,11,22,0.72);
-    backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+    background:rgba(7,11,22,0.74);
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
     display:none;align-items:center;justify-content:center;padding:18px;
     animation:bcPromoFadeIn .28s ease forwards;
 }
@@ -653,87 +733,129 @@ function bc_promo_ad_render_web_modal(array $ad, string $login_nonce = ''): stri
 @keyframes bcPromoFadeIn{from{opacity:0}to{opacity:1}}
 @keyframes bcPromoFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
 .bc-promo-stage{
-    position:relative;width:100%;max-width:340px;text-align:center;
+    position:relative;width:100%;max-width:390px;text-align:center;
     display:flex;flex-direction:column;align-items:center;
 }
+.bc-promo-sunburst{
+    position:absolute;top:50%;left:50%;width:380px;height:380px;
+    transform:translate(-50%,-52%);border-radius:50%;pointer-events:none;z-index:0;
+    background:
+        radial-gradient(circle, <?php echo $theme['glow_rgba']; ?> 0%, transparent 62%),
+        repeating-conic-gradient(from 0deg, rgba(255,255,255,0.12) 0deg 10deg, transparent 10deg 26deg);
+    -webkit-mask-image:radial-gradient(circle, rgba(0,0,0,1) 18%, transparent 68%);
+    mask-image:radial-gradient(circle, rgba(0,0,0,1) 18%, transparent 68%);
+}
 .bc-promo-headline{
-    margin-bottom:18px;
-    filter:drop-shadow(0 6px 22px <?php echo $theme['glow_rgba']; ?>);
+    position:relative;z-index:4;margin-bottom:14px;
+    filter:drop-shadow(0 0 18px <?php echo $theme['glow_rgba']; ?>) drop-shadow(0 4px 10px rgba(0,0,0,0.65));
 }
 .bc-promo-headline-line{
-    font-size:clamp(1.55rem,5.4vw,2rem);font-weight:900;line-height:1.12;letter-spacing:-.02em;
-    background:linear-gradient(180deg,<?php echo $theme['headline_start']; ?> 10%,<?php echo $theme['headline_end']; ?> 100%);
+    font-size:clamp(1.65rem,5.6vw,2.15rem);font-weight:900;line-height:1.1;letter-spacing:-.02em;
+    background:linear-gradient(180deg,<?php echo $theme['headline_start']; ?> 15%,<?php echo $theme['headline_end']; ?> 100%);
     -webkit-background-clip:text;-webkit-text-fill-color:transparent;
-    text-shadow:0 2px 18px <?php echo $theme['glow_rgba']; ?>;
+    -webkit-text-stroke:0.6px rgba(255,255,255,0.28);
 }
 .bc-promo-card-wrap{
-    position:relative;width:100%;max-width:292px;
-    animation:bcPromoFloat 3.4s ease-in-out infinite;
+    position:relative;width:100%;max-width:340px;height:252px;z-index:2;
+    display:flex;align-items:center;justify-content:center;
+    animation:bcPromoFloat 3.6s ease-in-out infinite;
+}
+.bc-glass-art{
+    position:absolute;inset:-24px -18px;width:calc(100% + 36px);height:calc(100% + 48px);
+    z-index:3;pointer-events:none;
+    filter:drop-shadow(0 8px 18px rgba(0,0,0,0.36));
 }
 .bc-promo-card{
-    position:relative;border-radius:26px;padding:26px 22px 24px;
-    background:linear-gradient(155deg,<?php echo $theme['card_start']; ?> 0%,<?php echo $theme['card_end']; ?> 100%);
-    border:2px solid rgba(255,255,255,0.42);
-    box-shadow:0 22px 54px -10px <?php echo $theme['glow_rgba']; ?>,inset 0 2px 1px rgba(255,255,255,0.45);
-    color:#fff;overflow:hidden;
+    position:relative;z-index:2;width:236px;border-radius:26px;padding:24px 20px 22px;
+    background:linear-gradient(155deg,<?php echo $theme['card_start']; ?>cc 0%,<?php echo $theme['card_end']; ?>e0 100%);
+    backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%);
+    border:2px solid rgba(255,255,255,0.56);
+    box-shadow:0 24px 54px -8px <?php echo $theme['glow_rgba']; ?>,inset 0 2px 2px rgba(255,255,255,0.62),inset 0 -3px 10px rgba(0,0,0,0.28);
+    color:#fff;overflow:visible;
 }
 .bc-promo-card::before{
-    content:'';position:absolute;top:-45%;left:-20%;width:140%;height:80%;
-    background:radial-gradient(ellipse at center,rgba(255,255,255,0.34),transparent 68%);
+    content:'';position:absolute;inset:0;border-radius:24px;
+    background:linear-gradient(132deg,rgba(255,255,255,0.42) 0%,rgba(255,255,255,0.08) 42%,transparent 60%);
     pointer-events:none;
 }
-.bc-promo-badge{font-size:.95rem;font-weight:700;letter-spacing:.02em;color:rgba(255,255,255,.94);margin-bottom:4px;position:relative;}
-.bc-promo-hero{font-size:clamp(2.3rem,8vw,3.1rem);font-weight:900;line-height:1.02;letter-spacing:-.03em;color:#fff;text-shadow:0 4px 18px rgba(0,0,0,.28);position:relative;}
-.bc-promo-sub-price{font-size:1.75rem;font-weight:900;color:#fff;margin-top:4px;position:relative;}
-.bc-promo-sub-pill{display:inline-block;margin-top:10px;padding:6px 14px;border-radius:999px;background:<?php echo $theme['pill_bg']; ?>;color:<?php echo $theme['pill_text']; ?>;font-size:.78rem;font-weight:800;box-shadow:0 4px 12px rgba(0,0,0,.18);position:relative;}
-.bc-promo-tagline{font-size:.86rem;font-weight:600;color:rgba(255,255,255,.92);margin-top:10px;position:relative;}
-.bc-promo-decor{position:absolute;width:54px;height:54px;z-index:2;pointer-events:none;filter:drop-shadow(0 6px 12px rgba(0,0,0,.35));}
-.bc-decor-tl{top:-22px;left:-18px;transform:rotate(-16deg);}
-.bc-decor-tr{top:-22px;right:-18px;transform:rotate(16deg);}
-.bc-promo-coin{
-    position:absolute;width:36px;height:36px;border-radius:50%;z-index:3;
-    background:linear-gradient(145deg,#fef08a,#f59e0b);border:2px solid #fffbeb;
-    color:#78350f;font-weight:900;font-size:.95rem;display:grid;place-items:center;
-    box-shadow:0 8px 18px rgba(0,0,0,.38);pointer-events:none;
+.bc-promo-card::after{
+    content:'';position:absolute;inset:5px;border-radius:20px;
+    border:1px solid rgba(255,255,255,0.26);pointer-events:none;
 }
-.bc-coin-tl{top:-14px;left:-12px;transform:rotate(-14deg);}
-.bc-coin-tr{top:-14px;right:-12px;transform:rotate(14deg);}
-.bc-coin-bl{bottom:-12px;left:-12px;transform:rotate(-10deg);}
-.bc-coin-br{bottom:-12px;right:-12px;transform:rotate(12deg);}
-.bc-promo-bill{
-    position:absolute;width:48px;height:28px;border-radius:7px;z-index:2;
-    background:linear-gradient(135deg,#86efac,#16a34a);border:1.5px solid #dcfce7;
-    color:#052e16;font-weight:900;font-size:.9rem;display:grid;place-items:center;
-    box-shadow:0 8px 18px rgba(0,0,0,.34);pointer-events:none;
+.bc-promo-card-wrap.is-wallet .bc-promo-card{
+    width:260px;transform:rotate(-5deg);padding:24px 26px 22px;
 }
-.bc-bill-tl{top:-14px;left:-14px;transform:rotate(-18deg);}
-.bc-bill-tr{top:-14px;right:-14px;transform:rotate(18deg);}
+.bc-promo-card-wrap.is-wallet .bc-promo-card::after{
+    border:1.5px dashed rgba(255,255,255,0.34);
+}
+.bc-wallet-clasp{
+    display:none;
+}
+.bc-promo-card-wrap.is-wallet .bc-wallet-clasp{
+    display:flex;align-items:center;justify-content:center;
+    position:absolute;right:-14px;top:50%;transform:translateY(-50%);
+    width:40px;height:36px;border-radius:10px 18px 18px 10px;z-index:4;
+    background:linear-gradient(160deg,#22c55e,#15803d);
+    border:2px solid rgba(255,255,255,0.55);box-shadow:0 6px 14px rgba(0,0,0,0.35);
+}
+.bc-wallet-clasp::before{
+    content:'';width:12px;height:12px;border-radius:50%;
+    background:linear-gradient(145deg,#fef08a,#d97706);border:1.5px solid #fffbeb;
+}
+.bc-promo-card-wrap.is-rewards .bc-promo-card{
+    width:262px;transform:rotate(-2.5deg);padding:22px 20px 20px;
+}
+.bc-promo-badge{font-size:.98rem;font-weight:800;letter-spacing:.02em;color:rgba(255,255,255,.96);margin-bottom:2px;position:relative;z-index:2;text-shadow:0 2px 6px rgba(0,0,0,.22);}
+.bc-promo-hero{
+    font-size:clamp(2.35rem,8vw,3.15rem);font-weight:900;line-height:1.02;letter-spacing:-.03em;position:relative;z-index:2;
+    background:linear-gradient(180deg,#ffffff 30%,rgba(224,242,254,0.92) 100%);
+    -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+    filter:drop-shadow(0 4px 10px rgba(0,0,0,0.32));
+}
+.bc-promo-card-wrap.is-wallet .bc-promo-hero,
+.bc-promo-card-wrap.is-rewards .bc-promo-hero{
+    background:linear-gradient(180deg,#fef9c3 15%,#facc15 65%,#f59e0b 100%);
+    -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+}
+.bc-promo-sub-price{font-size:1.75rem;font-weight:900;color:#fff;margin-top:4px;position:relative;z-index:2;text-shadow:0 2px 8px rgba(0,0,0,.28);}
+.bc-promo-sub-pill{display:inline-block;margin-top:8px;padding:6px 14px;border-radius:999px;background:<?php echo $theme['pill_bg']; ?>;color:<?php echo $theme['pill_text']; ?>;font-size:.78rem;font-weight:900;box-shadow:0 4px 12px rgba(0,0,0,.22);position:relative;z-index:2;}
+.bc-promo-tagline{font-size:.86rem;font-weight:700;color:rgba(255,255,255,.95);margin-top:8px;position:relative;z-index:2;}
 .bc-promo-cta{
-    margin-top:20px;display:inline-flex;align-items:center;justify-content:center;
-    min-width:230px;padding:13px 34px;border-radius:999px;text-decoration:none!important;
+    position:relative;z-index:4;margin-top:16px;display:inline-flex;align-items:center;justify-content:center;
+    min-width:240px;padding:13px 38px;border-radius:999px;text-decoration:none!important;overflow:hidden;
     background:linear-gradient(180deg,<?php echo $theme['cta_start']; ?> 0%,<?php echo $theme['cta_end']; ?> 100%);
-    color:<?php echo $theme['cta_text']; ?>!important;font-size:1.1rem;font-weight:900;
-    border:2px solid rgba(255,255,255,.55);
-    box-shadow:0 12px 28px <?php echo $theme['glow_rgba']; ?>,inset 0 2px 2px rgba(255,255,255,.55);
+    color:<?php echo $theme['cta_text']; ?>!important;font-size:1.15rem;font-weight:900;
+    border:2px solid rgba(255,255,255,.68);
+    box-shadow:0 12px 30px <?php echo $theme['glow_rgba']; ?>,inset 0 2px 2px rgba(255,255,255,.65);
     transition:transform .16s ease;
+}
+.bc-promo-cta::before{
+    content:'';position:absolute;top:2px;left:8%;right:8%;height:44%;border-radius:999px;
+    background:linear-gradient(180deg,rgba(255,255,255,0.52),rgba(255,255,255,0.06));pointer-events:none;
 }
 .bc-promo-cta:hover{transform:translateY(-2px) scale(1.02);}
 .bc-promo-close{
-    margin-top:16px;width:40px;height:40px;border-radius:50%;
-    border:1.5px solid rgba(255,255,255,.65);background:rgba(15,23,42,.55);
+    position:relative;z-index:4;margin-top:16px;width:42px;height:42px;border-radius:50%;
+    border:1.5px solid rgba(255,255,255,.68);background:rgba(255,255,255,.12);
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
     color:#fff;font-size:1.15rem;display:grid;place-items:center;cursor:pointer;
     transition:background .15s ease;
 }
-.bc-promo-close:hover{background:rgba(255,255,255,.22);}
+.bc-promo-close:hover{background:rgba(255,255,255,.26);}
 </style>
 <div id="bcPromoOverlay" role="dialog" aria-modal="true" aria-label="Promotional Offer">
     <div class="bc-promo-stage">
+        <div class="bc-promo-sunburst"></div>
         <div class="bc-promo-headline"><?php echo $headline_html; ?></div>
-        <div class="bc-promo-card-wrap">
+        <div class="bc-promo-card-wrap<?php echo $variant_cls; ?>">
             <?php echo $decor_svg; ?>
             <div class="bc-promo-card">
+                <div class="bc-wallet-clasp"></div>
                 <div class="bc-promo-badge"><?php echo htmlspecialchars((string)($ad['badge_label'] ?? ''), ENT_QUOTES); ?></div>
-                <div class="bc-promo-hero"><?php echo htmlspecialchars((string)($ad['hero_value'] ?? ''), ENT_QUOTES); ?></div>
+                <div class="bc-promo-hero"><?php echo htmlspecialchars($hero_main, ENT_QUOTES); ?></div>
+                <?php if ($hero_unit !== ''): ?>
+                    <div style="font-size:1.25rem;font-weight:900;letter-spacing:.06em;color:#fff;margin-top:2px;position:relative;z-index:2;text-shadow:0 2px 6px rgba(0,0,0,.28);"><?php echo htmlspecialchars($hero_unit, ENT_QUOTES); ?></div>
+                <?php endif; ?>
                 <?php if ($sub_val !== ''): ?>
                     <?php if ($is_price_sub): ?>
                         <div class="bc-promo-sub-price"><?php echo htmlspecialchars($sub_val, ENT_QUOTES); ?></div>

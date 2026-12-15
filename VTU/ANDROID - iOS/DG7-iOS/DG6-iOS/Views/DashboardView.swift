@@ -547,38 +547,38 @@ private struct PromoAdOverlayView: View {
     let onClose: () -> Void
     let onCta: (String) -> Void
 
-    private var colors: (cardStart: Color, cardEnd: Color, headline: Color, ctaStart: Color, ctaEnd: Color, ctaText: Color, pillBg: Color, pillText: Color, coin: String) {
+    private var spec: (cardStart: Color, cardEnd: Color, headlineTop: Color, headlineBot: Color, ctaStart: Color, ctaEnd: Color, ctaText: Color, pillBg: Color, pillText: Color, motif: String, goldHero: Bool) {
         switch ad.colorTheme {
         case "emerald_wallet":
             return (Color(red: 0.13, green: 0.77, blue: 0.37), Color(red: 0.02, green: 0.37, blue: 0.27),
-                    Color(red: 0.99, green: 0.88, blue: 0.28),
+                    Color(red: 1.0, green: 0.96, blue: 0.65), Color(red: 0.96, green: 0.62, blue: 0.04),
                     Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.96, green: 0.62, blue: 0.04), Color(red: 0.27, green: 0.10, blue: 0.01),
-                    Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.27, green: 0.10, blue: 0.01), "$")
+                    Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.27, green: 0.10, blue: 0.01), "wallet_cash", true)
         case "coral_gold":
             return (Color(red: 0.97, green: 0.44, blue: 0.44), Color(red: 0.73, green: 0.11, blue: 0.11),
-                    Color(red: 0.99, green: 0.90, blue: 0.54),
+                    Color(red: 1.0, green: 0.95, blue: 0.78), Color(red: 0.98, green: 0.45, blue: 0.09),
                     Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.96, green: 0.62, blue: 0.04), Color(red: 0.27, green: 0.10, blue: 0.01),
-                    Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.27, green: 0.10, blue: 0.01), "₦")
+                    Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.27, green: 0.10, blue: 0.01), "gifts_coins", true)
         case "ocean_blue":
             return (Color(red: 0.05, green: 0.65, blue: 0.91), Color(red: 0.12, green: 0.23, blue: 0.54),
-                    Color(red: 0.88, green: 0.95, blue: 1.0),
+                    Color(red: 0.88, green: 0.95, blue: 1.0), Color(red: 0.22, green: 0.74, blue: 0.97),
                     Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.92, green: 0.70, blue: 0.03), Color(red: 0.06, green: 0.09, blue: 0.16),
-                    Color.white.opacity(0.22), .white, "★")
+                    Color.white.opacity(0.22), .white, "wifi_coins", false)
         case "sunset_amber":
             return (Color(red: 0.98, green: 0.57, blue: 0.24), Color(red: 0.76, green: 0.25, blue: 0.05),
-                    Color(red: 1.0, green: 0.98, blue: 0.76),
+                    Color(red: 1.0, green: 0.98, blue: 0.76), Color(red: 0.98, green: 0.75, blue: 0.14),
                     .white, Color(red: 1.0, green: 0.95, blue: 0.78), Color(red: 0.60, green: 0.20, blue: 0.07),
-                    Color(red: 1.0, green: 0.94, blue: 0.54), Color(red: 0.49, green: 0.18, blue: 0.07), "₦")
+                    Color(red: 1.0, green: 0.94, blue: 0.54), Color(red: 0.49, green: 0.18, blue: 0.07), "gifts_coins", true)
         case "midnight_neon":
             return (Color(red: 0.20, green: 0.25, blue: 0.33), Color(red: 0.06, green: 0.09, blue: 0.16),
-                    Color(red: 0.40, green: 0.91, blue: 0.98),
+                    Color(red: 0.40, green: 0.91, blue: 0.98), Color(red: 0.66, green: 0.33, blue: 0.97),
                     Color(red: 0.22, green: 0.74, blue: 0.97), Color(red: 0.39, green: 0.40, blue: 0.95), .white,
-                    Color(red: 0.22, green: 0.74, blue: 0.97), Color(red: 0.06, green: 0.09, blue: 0.16), "★")
+                    Color(red: 0.22, green: 0.74, blue: 0.97), Color(red: 0.06, green: 0.09, blue: 0.16), "wifi_coins", false)
         default:
             return (Color(red: 0.55, green: 0.36, blue: 0.96), Color(red: 0.30, green: 0.11, blue: 0.58),
-                    Color(red: 0.73, green: 0.90, blue: 0.99),
+                    Color(red: 0.97, green: 0.98, blue: 1.0), Color(red: 0.49, green: 0.83, blue: 0.99),
                     Color(red: 0.22, green: 0.74, blue: 0.97), Color(red: 0.01, green: 0.52, blue: 0.78), .white,
-                    Color.white.opacity(0.22), .white, "₦")
+                    Color.white.opacity(0.22), .white, "wifi_coins", false)
         }
     }
 
@@ -586,106 +586,265 @@ private struct PromoAdOverlayView: View {
         ad.subValue.count <= 14 && ad.subValue.contains(where: { $0.isNumber || "₦$€£".contains($0) })
     }
 
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.72).ignoresSafeArea().onTapGesture { onClose() }
-            VStack(spacing: 18) {
-                if !ad.topHeadline.isEmpty {
-                    Text(ad.topHeadline)
-                        .font(.system(size: 27, weight: .black, design: .rounded))
-                        .foregroundColor(colors.headline)
-                        .multilineTextAlignment(.center)
-                        .shadow(color: colors.cardStart.opacity(0.85), radius: 12, x: 0, y: 4)
-                }
-
-                ZStack {
-                    VStack(spacing: 6) {
-                        if !ad.badgeLabel.isEmpty {
-                            Text(ad.badgeLabel)
-                                .font(.subheadline.bold())
-                                .foregroundColor(.white.opacity(0.95))
-                        }
-                        Text(ad.heroValue)
-                            .font(.system(size: 40, weight: .black, design: .rounded))
-                            .foregroundColor(.white)
-                            .minimumScaleFactor(0.6)
-                            .lineLimit(1)
-                        if !ad.subValue.isEmpty {
-                            if isPriceSub {
-                                Text(ad.subValue)
-                                    .font(.system(size: 24, weight: .black, design: .rounded))
-                                    .foregroundColor(.white)
-                            } else {
-                                Text(ad.subValue)
-                                    .font(.caption.bold())
-                                    .foregroundColor(colors.pillText)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 6)
-                                    .background(colors.pillBg)
-                                    .clipShape(Capsule())
-                            }
-                        }
-                        if !ad.tagline.isEmpty {
-                            Text(ad.tagline)
-                                .font(.footnote.weight(.semibold))
-                                .foregroundColor(.white.opacity(0.92))
-                                .padding(.top, 4)
-                        }
-                    }
-                    .frame(width: 272)
-                    .padding(.vertical, 24)
-                    .padding(.horizontal, 18)
-                    .background(
-                        LinearGradient(colors: [colors.cardStart, colors.cardEnd], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    )
-                    .cornerRadius(26)
-                    .overlay(RoundedRectangle(cornerRadius: 26).stroke(Color.white.opacity(0.45), lineWidth: 2))
-                    .shadow(color: colors.cardStart.opacity(0.6), radius: 22, x: 0, y: 12)
-
-                    coinBadge("★").offset(x: -132, y: -72)
-                    coinBadge(colors.coin).offset(x: 132, y: -72)
-                    coinBadge(colors.coin).offset(x: -132, y: 72)
-                    coinBadge("★").offset(x: 132, y: 72)
-                }
-
-                Button {
-                    onCta(ad.mobileSlug)
-                } label: {
-                    Text(ad.ctaText)
-                        .font(.title3.bold())
-                        .foregroundColor(colors.ctaText)
-                        .padding(.horizontal, 44)
-                        .padding(.vertical, 14)
-                        .background(LinearGradient(colors: [colors.ctaStart, colors.ctaEnd], startPoint: .top, endPoint: .bottom))
-                        .clipShape(Capsule())
-                        .overlay(Capsule().stroke(Color.white.opacity(0.55), lineWidth: 2))
-                        .shadow(color: colors.cardStart.opacity(0.55), radius: 14, x: 0, y: 8)
-                }
-
-                Button {
-                    onClose()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.headline.bold())
-                        .foregroundColor(.white)
-                        .frame(width: 42, height: 42)
-                        .background(Color.black.opacity(0.55))
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 1.5))
-                }
+    private var splitHero: (main: String, unit: String) {
+        let trimmed = ad.heroValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        for suffix in ["COINS", "POINTS", "CASH", "BONUS"] {
+            if trimmed.uppercased().hasSuffix(" " + suffix) {
+                let main = String(trimmed.dropLast(suffix.count + 1)).trimmingCharacters(in: .whitespaces)
+                return (main, suffix)
             }
-            .padding(24)
+        }
+        return (trimmed, "")
+    }
+
+    private var cardTilt: Double {
+        switch spec.motif {
+        case "wallet_cash": return -5
+        case "gifts_coins": return -2.5
+        default: return 0
         }
     }
 
-    private func coinBadge(_ text: String) -> some View {
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.74).ignoresSafeArea()
+            Rectangle().fill(.ultraThinMaterial).opacity(0.28).ignoresSafeArea().onTapGesture { onClose() }
+
+            ZStack {
+                Circle()
+                    .fill(RadialGradient(colors: [spec.cardStart.opacity(0.55), .clear], center: .center, startRadius: 10, endRadius: 185))
+                    .frame(width: 370, height: 370)
+                    .overlay(
+                        AngularGradient(
+                            gradient: Gradient(stops: [
+                                .init(color: .white.opacity(0.14), location: 0.0),
+                                .init(color: .clear, location: 0.05),
+                                .init(color: .white.opacity(0.12), location: 0.14),
+                                .init(color: .clear, location: 0.20),
+                                .init(color: .white.opacity(0.14), location: 0.33),
+                                .init(color: .clear, location: 0.40),
+                                .init(color: .white.opacity(0.12), location: 0.55),
+                                .init(color: .clear, location: 0.62),
+                                .init(color: .white.opacity(0.14), location: 0.78),
+                                .init(color: .clear, location: 0.86),
+                                .init(color: .white.opacity(0.12), location: 1.0)
+                            ]),
+                            center: .center
+                        )
+                        .mask(RadialGradient(colors: [.white, .clear], center: .center, startRadius: 20, endRadius: 185))
+                    )
+                    .allowsHitTesting(false)
+
+                VStack(spacing: 14) {
+                    if !ad.topHeadline.isEmpty {
+                        Text(ad.topHeadline)
+                            .font(.system(size: 28, weight: .black, design: .rounded))
+                            .foregroundStyle(LinearGradient(colors: [spec.headlineTop, spec.headlineBot], startPoint: .top, endPoint: .bottom))
+                            .multilineTextAlignment(.center)
+                            .shadow(color: spec.cardStart.opacity(0.9), radius: 14, x: 0, y: 4)
+                    }
+
+                    ZStack {
+                        motifArtworkLayer
+
+                        ZStack(alignment: .trailing) {
+                            VStack(spacing: 4) {
+                                if !ad.badgeLabel.isEmpty {
+                                    Text(ad.badgeLabel)
+                                        .font(.subheadline.bold())
+                                        .foregroundColor(.white.opacity(0.96))
+                                }
+                                Text(splitHero.main)
+                                    .font(.system(size: 42, weight: .black, design: .rounded))
+                                    .foregroundStyle(
+                                        spec.goldHero
+                                        ? LinearGradient(colors: [Color(red: 1.0, green: 0.98, blue: 0.76), Color(red: 0.98, green: 0.80, blue: 0.08), Color(red: 0.96, green: 0.62, blue: 0.04)], startPoint: .top, endPoint: .bottom)
+                                        : LinearGradient(colors: [.white, Color(red: 0.88, green: 0.95, blue: 1.0)], startPoint: .top, endPoint: .bottom)
+                                    )
+                                    .minimumScaleFactor(0.55)
+                                    .lineLimit(1)
+                                    .shadow(color: .black.opacity(0.32), radius: 6, x: 0, y: 3)
+                                if !splitHero.unit.isEmpty {
+                                    Text(splitHero.unit)
+                                        .font(.system(size: 19, weight: .black, design: .rounded))
+                                        .tracking(1.5)
+                                        .foregroundColor(.white)
+                                }
+
+                                if !ad.subValue.isEmpty {
+                                    if isPriceSub {
+                                        Text(ad.subValue)
+                                            .font(.system(size: 24, weight: .black, design: .rounded))
+                                            .foregroundColor(.white)
+                                    } else {
+                                        Text(ad.subValue)
+                                            .font(.caption.bold())
+                                            .foregroundColor(spec.pillText)
+                                            .padding(.horizontal, 14)
+                                            .padding(.vertical, 6)
+                                            .background(spec.pillBg)
+                                            .clipShape(Capsule())
+                                    }
+                                }
+                                if !ad.tagline.isEmpty {
+                                    Text(ad.tagline)
+                                        .font(.footnote.weight(.bold))
+                                        .foregroundColor(.white.opacity(0.94))
+                                        .padding(.top, 4)
+                                }
+                            }
+                            .frame(width: spec.motif == "wifi_coins" ? 236 : 262)
+                            .padding(.vertical, 22)
+                            .padding(.horizontal, 18)
+                            .background(
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 26).fill(.ultraThinMaterial)
+                                    RoundedRectangle(cornerRadius: 26).fill(LinearGradient(colors: [spec.cardStart.opacity(0.82), spec.cardEnd.opacity(0.90)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    RoundedRectangle(cornerRadius: 26).fill(LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.06), .clear], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                }
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 26)
+                                    .stroke(Color.white.opacity(0.56), lineWidth: 2)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 21)
+                                    .strokeBorder(style: StrokeStyle(lineWidth: 1.2, dash: spec.motif == "wallet_cash" ? [6, 4] : []))
+                                    .foregroundColor(.white.opacity(0.30))
+                                    .padding(5)
+                            )
+                            .shadow(color: spec.cardStart.opacity(0.65), radius: 24, x: 0, y: 12)
+
+                            if spec.motif == "wallet_cash" {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .fill(LinearGradient(colors: [Color(red: 0.13, green: 0.77, blue: 0.37), Color(red: 0.08, green: 0.50, blue: 0.24)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                        .frame(width: 38, height: 34)
+                                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.6), lineWidth: 2))
+                                    Circle()
+                                        .fill(LinearGradient(colors: [Color(red: 0.99, green: 0.94, blue: 0.54), Color(red: 0.85, green: 0.47, blue: 0.02)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                        .frame(width: 11, height: 11)
+                                        .overlay(Circle().stroke(Color.white, lineWidth: 1))
+                                }
+                                .offset(x: 13)
+                            }
+                        }
+                        .rotationEffect(.degrees(cardTilt))
+                    }
+                    .frame(width: 340, height: 248)
+
+                    Button {
+                        onCta(ad.mobileSlug)
+                    } label: {
+                        Text(ad.ctaText)
+                            .font(.title3.bold())
+                            .foregroundColor(spec.ctaText)
+                            .padding(.horizontal, 46)
+                            .padding(.vertical, 14)
+                            .background(
+                                ZStack(alignment: .top) {
+                                    Capsule().fill(LinearGradient(colors: [spec.ctaStart, spec.ctaEnd], startPoint: .top, endPoint: .bottom))
+                                    Capsule().fill(LinearGradient(colors: [.white.opacity(0.52), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom))
+                                        .padding(.horizontal, 12)
+                                        .padding(.top, 2)
+                                        .frame(height: 22)
+                                }
+                            )
+                            .overlay(Capsule().stroke(Color.white.opacity(0.68), lineWidth: 2))
+                            .shadow(color: spec.cardStart.opacity(0.65), radius: 16, x: 0, y: 8)
+                    }
+
+                    Button {
+                        onClose()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.headline.bold())
+                            .foregroundColor(.white)
+                            .frame(width: 42, height: 42)
+                            .background(.ultraThinMaterial)
+                            .background(Color.white.opacity(0.12))
+                            .clipShape(Circle())
+                            .overlay(Circle().stroke(Color.white.opacity(0.7), lineWidth: 1.5))
+                    }
+                }
+            }
+            .padding(20)
+        }
+    }
+
+    @ViewBuilder
+    private var motifArtworkLayer: some View {
+        ZStack {
+            if spec.motif == "wallet_cash" {
+                billChip("$", color: Color(red: 0.29, green: 0.87, blue: 0.50)).scaleEffect(1.35).rotationEffect(.degrees(-15)).offset(x: -44, y: -90)
+                billChip("$", color: Color(red: 0.13, green: 0.77, blue: 0.37)).scaleEffect(1.35).rotationEffect(.degrees(13)).offset(x: 42, y: -92)
+                billChip("$", color: Color(red: 0.29, green: 0.87, blue: 0.50)).rotationEffect(.degrees(20)).offset(x: -130, y: -62)
+                billChip("$", color: Color(red: 0.29, green: 0.87, blue: 0.50)).rotationEffect(.degrees(-22)).offset(x: 132, y: -62)
+                billChip("$", color: Color(red: 0.13, green: 0.77, blue: 0.37)).rotationEffect(.degrees(-20)).offset(x: -134, y: 54)
+                billChip("$", color: Color(red: 0.13, green: 0.77, blue: 0.37)).rotationEffect(.degrees(18)).offset(x: 134, y: 50)
+                coinBadge("$", size: 32).offset(x: -14, y: -92)
+                coinBadge("$", size: 28).offset(x: -142, y: -6)
+                coinBadge("$", size: 28).offset(x: 142, y: -4)
+                coinBadge("$", size: 32).offset(x: -120, y: 92)
+                coinBadge("$", size: 42).offset(x: 118, y: 84)
+            } else if spec.motif == "gifts_coins" {
+                glassChip("gift.fill", bg: Color(red: 0.98, green: 0.44, blue: 0.52)).rotationEffect(.degrees(-14)).offset(x: -96, y: -82)
+                glassChip("gift.fill", bg: Color(red: 0.98, green: 0.44, blue: 0.52)).rotationEffect(.degrees(14)).offset(x: 96, y: -82)
+                billChip("₦", color: Color(red: 0.99, green: 0.95, blue: 0.78), textColor: Color(red: 0.57, green: 0.25, blue: 0.05)).rotationEffect(.degrees(-20)).offset(x: -136, y: -22)
+                billChip("₦", color: Color(red: 0.99, green: 0.95, blue: 0.78), textColor: Color(red: 0.57, green: 0.25, blue: 0.05)).rotationEffect(.degrees(22)).offset(x: 136, y: -26)
+                glassChip("envelope.fill", bg: Color(red: 0.94, green: 0.27, blue: 0.27)).rotationEffect(.degrees(-16)).offset(x: -136, y: 32)
+                glassChip("envelope.fill", bg: Color(red: 0.94, green: 0.27, blue: 0.27)).rotationEffect(.degrees(18)).offset(x: 136, y: 28)
+                coinBadge("₵", size: 30).offset(x: -34, y: -94)
+                coinBadge("₵", size: 36).offset(x: 8, y: -100)
+                coinBadge("₵", size: 30).offset(x: 46, y: -92)
+                coinBadge("★", size: 38).offset(x: -116, y: 88)
+                coinBadge("₵", size: 40).offset(x: 116, y: 86)
+            } else {
+                Image(systemName: "wifi").font(.system(size: 36, weight: .bold)).foregroundColor(Color(red: 0.49, green: 0.83, blue: 0.99)).rotationEffect(.degrees(-22)).offset(x: -120, y: -82)
+                Image(systemName: "wifi").font(.system(size: 36, weight: .bold)).foregroundColor(Color(red: 0.77, green: 0.71, blue: 0.99)).rotationEffect(.degrees(22)).offset(x: 120, y: -82)
+                Image(systemName: "chart.bar.fill").font(.system(size: 28, weight: .bold)).foregroundColor(Color(red: 0.22, green: 0.74, blue: 0.97)).offset(x: -134, y: 12)
+                Image(systemName: "waveform.path.ecg").font(.system(size: 28, weight: .bold)).foregroundColor(Color(red: 0.49, green: 0.83, blue: 0.99)).offset(x: 134, y: 36)
+                glassChip("doc.text.fill", bg: Color(red: 0.65, green: 0.95, blue: 0.99).opacity(0.32)).rotationEffect(.degrees(-14)).offset(x: -44, y: -92)
+                glassChip("simcard.fill", bg: Color(red: 0.77, green: 0.71, blue: 0.99).opacity(0.32)).rotationEffect(.degrees(-18)).offset(x: -128, y: 58)
+                glassChip("creditcard.fill", bg: Color(red: 0.49, green: 0.83, blue: 0.99).opacity(0.32)).rotationEffect(.degrees(14)).offset(x: 130, y: -12)
+                coinBadge("₦", size: 26).offset(x: 24, y: -92)
+                coinBadge("₦", size: 36).offset(x: -120, y: 90)
+                coinBadge("★", size: 32).offset(x: 118, y: 80)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func coinBadge(_ text: String, size: CGFloat) -> some View {
         Text(text)
-            .font(.subheadline.bold())
+            .font(.system(size: size * 0.48, weight: .black))
             .foregroundColor(Color(red: 0.47, green: 0.21, blue: 0.06))
-            .frame(width: 34, height: 34)
+            .frame(width: size, height: size)
             .background(LinearGradient(colors: [Color(red: 0.99, green: 0.94, blue: 0.54), Color(red: 0.96, green: 0.62, blue: 0.04)], startPoint: .topLeading, endPoint: .bottomTrailing))
             .clipShape(Circle())
-            .overlay(Circle().stroke(Color.white.opacity(0.85), lineWidth: 2))
+            .overlay(Circle().stroke(Color.white.opacity(0.88), lineWidth: 2))
             .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 4)
+    }
+
+    private func billChip(_ text: String, color: Color, textColor: Color = Color(red: 0.02, green: 0.37, blue: 0.27)) -> some View {
+        Text(text)
+            .font(.caption.bold())
+            .foregroundColor(textColor)
+            .frame(width: 50, height: 28)
+            .background(color)
+            .cornerRadius(6)
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(0.8), lineWidth: 1.5))
+            .shadow(color: .black.opacity(0.28), radius: 5, x: 0, y: 3)
+    }
+
+    private func glassChip(_ sfSymbol: String, bg: Color) -> some View {
+        Image(systemName: sfSymbol)
+            .font(.system(size: 16, weight: .bold))
+            .foregroundColor(.white)
+            .frame(width: 42, height: 34)
+            .background(bg)
+            .cornerRadius(8)
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.75), lineWidth: 1.5))
+            .shadow(color: .black.opacity(0.28), radius: 5, x: 0, y: 3)
     }
 }
