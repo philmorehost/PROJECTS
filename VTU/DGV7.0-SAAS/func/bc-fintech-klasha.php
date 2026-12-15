@@ -205,6 +205,7 @@ if (!function_exists('bc_klasha_bearer_token')) {
      */
     function bc_klasha_bearer_token($vendor_id) {
         $vendor_id = (int)$vendor_id;
+        unset($GLOBALS['bc_klasha_auth_errors'][$vendor_id]);
         if (isset($GLOBALS['bc_klasha_bearer_tokens'][$vendor_id]) && (string)$GLOBALS['bc_klasha_bearer_tokens'][$vendor_id] !== '') {
             return (string)$GLOBALS['bc_klasha_bearer_tokens'][$vendor_id];
         }
@@ -216,15 +217,21 @@ if (!function_exists('bc_klasha_bearer_token')) {
             $GLOBALS['bc_klasha_bearer_tokens'][$vendor_id] = $secret;
             return $secret;
         }
-        $email = (string)($creds['login_email'] ?? '');
+        $email = trim((string)($creds['login_email'] ?? ''));
         if($email==='')$email = function_exists('getVendorOption') ? trim((string)getVendorOption($vendor_id, 'klasha_login_email', '')) : '';
-        if ($email === '') return '';
+        if ($email === '') {
+            $GLOBALS['bc_klasha_auth_errors'][$vendor_id] = [
+                'status' => 0, 'json' => null, 'body' => '', 'url' => '',
+                'detail' => 'Klasha Login Email is missing.',
+            ];
+            return '';
+        }
 
         $url = bc_fintech_provider_url('klasha', 'login', $vendor_id);
         if (!$url['ok']) return '';
         $headers = ['Content-Type' => 'application/json', 'Accept' => 'application/json'];
         if (trim((string)$creds['public_key']) !== '') {
-            $headers['x-auth-token'] = (string)$creds['public_key'];
+            $headers['x-auth-token'] = trim((string)$creds['public_key']);
         }
         $response = bc_fintech_provider_http('klasha', 'POST', $url['url'], $headers, [
             'username' => $email,
@@ -232,10 +239,24 @@ if (!function_exists('bc_klasha_bearer_token')) {
         ]);
         $token = '';
         if (!empty($response['ok']) && is_array($response['json'])) {
-            $token = trim((string)($response['json']['data']['token'] ?? ''));
+            $j = $response['json'];
+            $token = trim((string)($j['data']['token'] ?? $j['data']['accessToken'] ?? $j['data']['access_token'] ?? $j['token'] ?? $j['accessToken'] ?? $j['access_token'] ?? ''));
         }
         if ($token === '') {
-            error_log('[DGV-FINTECH] Klasha login failed for vendor ' . $vendor_id . '; wallet API calls will refuse.');
+            $j = is_array($response['json'] ?? null) ? $response['json'] : [];
+            $detail = trim((string)($j['message'] ?? $j['error'] ?? $response['error'] ?? ''));
+            if ($detail === '' && !empty($response['status'])) {
+                $detail = 'HTTP ' . (int)$response['status'];
+            }
+            if ($detail === '') $detail = 'Login endpoint did not return a token.';
+            $GLOBALS['bc_klasha_auth_errors'][$vendor_id] = [
+                'status' => (int)($response['status'] ?? 0),
+                'json'   => $response['json'] ?? null,
+                'body'   => (string)($response['body'] ?? ''),
+                'url'    => (string)($response['url'] ?? $url['url']),
+                'detail' => $detail,
+            ];
+            error_log('[DGV-FINTECH] Klasha login failed for vendor ' . $vendor_id . ' (' . $detail . '); wallet API calls will refuse.');
             return '';
         }
         $GLOBALS['bc_klasha_bearer_tokens'][$vendor_id] = $token;
@@ -283,7 +304,22 @@ if (!function_exists('bc_klasha_api_request')) {
         if (!$check['ready']) return bc_klasha_refusal($check['reason']);
 
         $token = bc_klasha_bearer_token($vendor_id);
-        if ($token === '') return bc_klasha_refusal('credentials_not_configured');
+        if ($token === '') {
+            $auth_err = $GLOBALS['bc_klasha_auth_errors'][$vendor_id] ?? null;
+            if (is_array($auth_err)) {
+                $detail = trim((string)($auth_err['detail'] ?? ''));
+                return [
+                    'ok'     => false,
+                    'reason' => 'klasha_auth_failed',
+                    'status' => (int)($auth_err['status'] ?? 0),
+                    'json'   => $auth_err['json'] ?? null,
+                    'body'   => (string)($auth_err['body'] ?? ''),
+                    'error'  => 'Klasha authentication failed' . ($detail !== '' ? ' (' . $detail . ')' : '') . '. Verify your Klasha Login Email and Account Password / Token in Payment Gateways.',
+                    'url'    => (string)($auth_err['url'] ?? ''),
+                ];
+            }
+            return bc_klasha_refusal('credentials_not_configured');
+        }
 
         $config = bc_fintech_provider_config('klasha');
         $creds = bc_fintech_provider_credentials($vendor_id, 'klasha');
