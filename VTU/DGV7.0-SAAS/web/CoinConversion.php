@@ -4,6 +4,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 bc_secure_session_start();
 include("../func/bc-config.php");
 require_once __DIR__."/../func/bc-referral-coins.php";
+require_once __DIR__."/../func/bc-spend-milestone.php";
 
 if(!isServiceEnabled('vtu_coins')) {
     header("Location: Dashboard.php");
@@ -22,6 +23,8 @@ $min_points_conversion = $settings['min_points_conversion'] ?? 100;
 
 // Fetch user's current points balance
 $username = $get_logged_user_details["username"];
+bc_loyalty_evaluate_spend_milestone($connection_server, (int)$vendor_id, (string)$username);
+$spend_progress = bc_loyalty_get_user_spend_progress($connection_server, (int)$vendor_id, (string)$username);
 $user_points_balance = get_user_vtu_details($username)['total_points'];
 
 // Fetch user's conversion history
@@ -76,6 +79,22 @@ bc_app_head("Convert Coins | " . ($get_all_site_details["site_title"]));
                             <span><?php echo number_format($min_points_conversion, 0); ?> Coins</span>
                         </div>
                     </div>
+
+                    <?php if (!empty($spend_progress['enabled']) && $spend_progress['reward_coins'] > 0): ?>
+                    <div class="p-3 rounded-4 border mb-4" style="background:linear-gradient(135deg,#fff1f2 0%,#ffe4e6 100%);border-color:#fecdd3!important;">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="small fw-bold text-danger">SPEND ₦<?php echo number_format($spend_progress['target_amount']); ?>, GET <?php echo number_format($spend_progress['reward_coins']); ?> COINS!</span>
+                            <span class="badge bg-danger"><?php echo (int)$spend_progress['percent']; ?>%</span>
+                        </div>
+                        <div class="progress bg-white mb-2" style="height:8px;border-radius:999px;">
+                            <div class="progress-bar bg-danger" style="width:<?php echo (int)$spend_progress['percent']; ?>%;"></div>
+                        </div>
+                        <div class="d-flex justify-content-between small text-muted">
+                            <span>₦<?php echo number_format($spend_progress['current_cycle_spend'], 2); ?> spent</span>
+                            <span>₦<?php echo number_format($spend_progress['remaining_amount'], 2); ?> to next <?php echo number_format($spend_progress['reward_coins']); ?> Coins</span>
+                        </div>
+                    </div>
+                    <?php endif; ?>
 
                     <form method="post" action=""><?php echo bc_csrf_field(); ?>
                         <div class="mb-3">

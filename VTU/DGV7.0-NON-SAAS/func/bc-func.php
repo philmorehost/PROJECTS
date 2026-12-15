@@ -643,6 +643,15 @@ if (!function_exists('bc_wallet_post_with_schema_heal')) {
                 $res = bc_incident_wallet_post($vendor, $username, $direction, $product, $label, $reference, $api_reference, $amount, $charged, $description, $mode, $website, $status, $is_vendor);
             }
         }
+        if ($res === 'success' && !$is_vendor && strtolower((string)$direction) === 'debit' && (int)$status === 1 && (string)$username !== '') {
+            global $connection_server;
+            if (!function_exists('bc_loyalty_evaluate_spend_milestone') && is_file(__DIR__ . '/bc-spend-milestone.php')) {
+                include_once __DIR__ . '/bc-spend-milestone.php';
+            }
+            if (function_exists('bc_loyalty_evaluate_spend_milestone')) {
+                bc_loyalty_evaluate_spend_milestone($connection_server, (int)$vendor, (string)$username, (string)$reference);
+            }
+        }
         return $res;
     }
 }
@@ -830,7 +839,20 @@ function alterTransaction($reference, $column_name, $column_value)
     $vid = (int)resolveVendorID();
     $allowed = array('status','description','api_reference','api_website','api_id','product_id','balance_before','balance_after','mode');
     if ($vid <= 0 || !in_array($column_name, $allowed, true) || !is_scalar($column_value) || (string)$reference === '') return false;
-    return bc_q("UPDATE sas_transactions SET `$column_name`=? WHERE vendor_id=? AND reference=?", array((string)$column_value,$vid,(string)$reference));
+    $ok = bc_q("UPDATE sas_transactions SET `$column_name`=? WHERE vendor_id=? AND reference=?", array((string)$column_value,$vid,(string)$reference));
+    if ($ok && $column_name === 'status' && (int)$column_value === 1) {
+        $ref_esc = mysqli_real_escape_string($connection_server, (string)$reference);
+        $q_tx = @mysqli_query($connection_server, "SELECT username FROM sas_transactions WHERE vendor_id='$vid' AND reference='$ref_esc' LIMIT 1");
+        if ($q_tx && ($r_tx = mysqli_fetch_assoc($q_tx)) && !empty($r_tx['username'])) {
+            if (!function_exists('bc_loyalty_evaluate_spend_milestone') && is_file(__DIR__ . '/bc-spend-milestone.php')) {
+                include_once __DIR__ . '/bc-spend-milestone.php';
+            }
+            if (function_exists('bc_loyalty_evaluate_spend_milestone')) {
+                bc_loyalty_evaluate_spend_milestone($connection_server, $vid, (string)$r_tx['username'], (string)$reference);
+            }
+        }
+    }
+    return $ok;
 }
 
 function alterVendorTransaction($reference, $column_name, $column_value)

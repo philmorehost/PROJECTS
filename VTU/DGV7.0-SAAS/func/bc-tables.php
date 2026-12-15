@@ -16,7 +16,7 @@
 // leaves no marker and the next request runs the file again - everything here is written to be
 // repeatable, which is what makes that safe.
 // To force a full run regardless (installer, debugging): $GLOBALS['bc_tables_force_run'] = true;
-if (!defined('BC_TABLES_VERSION')) define('BC_TABLES_VERSION', '2026.12.15-promo-ads-traffic-1');
+if (!defined('BC_TABLES_VERSION')) define('BC_TABLES_VERSION', '2026.12.15-spend-milestone-1');
 
 if (!function_exists('bc_ensure_wallet_transactional_schema')) {
     function bc_ensure_wallet_transactional_schema($connection_server) {
@@ -2436,6 +2436,21 @@ mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_service_traffic
     views INT UNSIGNED NOT NULL DEFAULT 0,
     UNIQUE KEY uq_traffic (vendor_id, service_key, channel, stat_date),
     INDEX idx_vendor_date (vendor_id, stat_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+// Create Spend Milestone Awards Table ("Spend ₦50K, Get 50K Coins!")
+mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_spend_milestone_awards (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    vendor_id INT UNSIGNED NOT NULL,
+    username VARCHAR(225) NOT NULL,
+    cycle_started_at VARCHAR(32) NOT NULL,
+    milestone_index INT UNSIGNED NOT NULL,
+    spend_amount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+    coins_awarded INT UNSIGNED NOT NULL DEFAULT 0,
+    reference VARCHAR(120) NOT NULL DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_milestone_cycle (vendor_id, username, cycle_started_at, milestone_index),
+    INDEX idx_vendor_user (vendor_id, username)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
 $check_upc_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_user_payment_checkouts WHERE Key_name = 'reference'");
