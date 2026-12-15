@@ -191,6 +191,113 @@ if (!function_exists('bc_klasha_payload_decrypt')) {
     }
 }
 
+// ─────────────────────────── diagnostic logging ───────────────────────────
+
+if (!function_exists('bc_klasha_debug_log_path')) {
+    function bc_klasha_debug_log_path() {
+        return __DIR__ . '/../logs/klasha_debug.log';
+    }
+}
+
+if (!function_exists('bc_klasha_mask_value')) {
+    function bc_klasha_mask_value($value, $prefix = 4, $suffix = 4) {
+        $s = trim((string)$value);
+        if ($s === '') return '(empty)';
+        $len = strlen($s);
+        if ($len <= ($prefix + $suffix + 2)) {
+            return substr($s, 0, 2) . str_repeat('*', max(2, $len - 2)) . " (len=$len)";
+        }
+        return substr($s, 0, $prefix) . '...' . substr($s, -$suffix) . " (len=$len)";
+    }
+}
+
+if (!function_exists('bc_klasha_mask_email')) {
+    function bc_klasha_mask_email($email) {
+        $e = trim((string)$email);
+        if ($e === '') return '(empty)';
+        $parts = explode('@', $e, 2);
+        if (count($parts) !== 2) return bc_klasha_mask_value($e, 2, 2);
+        $local = $parts[0];
+        $masked_local = strlen($local) > 2 ? substr($local, 0, 2) . str_repeat('*', min(5, strlen($local) - 2)) : substr($local, 0, 1) . '*';
+        return $masked_local . '@' . $parts[1];
+    }
+}
+
+if (!function_exists('bc_klasha_debug_log')) {
+    /**
+     * Append a sanitized Klasha diagnostic entry to logs/klasha_debug.log.
+     * Never writes raw passwords, tokens, secret keys, or encryption keys.
+     */
+    function bc_klasha_debug_log($vendor_id, $event, array $context = []) {
+        if (is_callable($GLOBALS['bc_fintech_http_transport'] ?? null)) return;
+        $path = bc_klasha_debug_log_path();
+        $dir = dirname($path);
+        if (!is_dir($dir)) @mkdir($dir, 0750, true);
+        $htaccess = $dir . '/.htaccess';
+        if (!file_exists($htaccess)) {
+            @file_put_contents($htaccess, "Order deny,allow\nDeny from all\n");
+        }
+        if (file_exists($path) && @filesize($path) > 2 * 1024 * 1024) {
+            @rename($path, $path . '.1');
+        }
+        $line = '[' . gmdate('Y-m-d H:i:s') . ' UTC] [vendor=' . (int)$vendor_id . '] [' . preg_replace('/[^A-Za-z0-9_.-]/', '_', (string)$event) . '] '
+            . json_encode($context, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        @file_put_contents($path, $line . "\n", FILE_APPEND | LOCK_EX);
+    }
+}
+
+if (!function_exists('bc_klasha_summarize_http')) {
+    function bc_klasha_summarize_http(array $response) {
+        $body = (string)($response['body'] ?? '');
+        $plain = trim(preg_replace('/\s+/', ' ', strip_tags($body)));
+        $json = is_array($response['json'] ?? null) ? $response['json'] : null;
+        return [
+            'ok' => !empty($response['ok']),
+            'status' => (int)($response['status'] ?? 0),
+            'url' => (string)($response['url'] ?? ''),
+            'error' => (string)($response['error'] ?? ''),
+            'meta' => is_array($response['meta'] ?? null) ? $response['meta'] : null,
+            'json_keys' => $json !== null ? array_keys($json) : null,
+            'json_message' => $json !== null ? ($json['message'] ?? $json['error'] ?? $json['status'] ?? null) : null,
+            'body_len' => strlen($body),
+            'body_preview' => $plain !== '' ? substr($plain, 0, 500) : substr(trim(preg_replace('/\s+/', ' ', $body)), 0, 500),
+        ];
+    }
+}
+
+if (!function_exists('bc_klasha_read_debug_log')) {
+    function bc_klasha_read_debug_log($vendor_id, $limit = 30) {
+        $path = bc_klasha_debug_log_path();
+        if (!is_file($path)) return [];
+        $lines = @file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        if (!is_array($lines)) return [];
+        $tag = '[vendor=' . (int)$vendor_id . ']';
+        $filtered = [];
+        foreach ($lines as $ln) {
+            if (strpos($ln, $tag) !== false) $filtered[] = $ln;
+        }
+        if (count($filtered) > $limit) {
+            $filtered = array_slice($filtered, -$limit);
+        }
+        return array_reverse($filtered);
+    }
+}
+
+if (!function_exists('bc_klasha_clear_debug_log')) {
+    function bc_klasha_clear_debug_log($vendor_id) {
+        $path = bc_klasha_debug_log_path();
+        if (!is_file($path)) return;
+        $lines = @file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        if (!is_array($lines)) return;
+        $tag = '[vendor=' . (int)$vendor_id . ']';
+        $keep = [];
+        foreach ($lines as $ln) {
+            if (strpos($ln, $tag) === false) $keep[] = $ln;
+        }
+        @file_put_contents($path, $keep ? (implode("\n", $keep) . "\n") : '', LOCK_EX);
+    }
+}
+
 // ─────────────────────────── authentication ───────────────────────────
 
 if (!function_exists('bc_klasha_bearer_token')) {
@@ -210,23 +317,43 @@ if (!function_exists('bc_klasha_bearer_token')) {
             return (string)$GLOBALS['bc_klasha_bearer_tokens'][$vendor_id];
         }
         $creds = bc_fintech_provider_credentials($vendor_id, 'klasha');
-        if (!$creds['found']) return '';
-        $secret = trim((string)$creds['secret_key']);
-        if ($secret === '') return '';
-        if (stripos($secret, 'Bearer ') === 0) {
-            $secret = trim(substr($secret, 7));
+        $raw_secret = trim((string)($creds['secret_key'] ?? ''));
+        $has_bearer_prefix = (stripos($raw_secret, 'Bearer ') === 0);
+        $secret = $has_bearer_prefix ? trim(substr($raw_secret, 7)) : $raw_secret;
+        $starts_eyj = (strpos($secret, 'eyJ') === 0);
+        $email = trim((string)($creds['login_email'] ?? ''));
+        $email_source = $email !== '' ? 'gateway_creds' : 'vendor_option';
+        if ($email === '') {
+            $email = function_exists('getVendorOption') ? trim((string)getVendorOption($vendor_id, 'klasha_login_email', '')) : '';
         }
-        if (strpos($secret, 'eyJ') === 0) {
+        $cfg = bc_fintech_provider_config('klasha');
+        bc_klasha_debug_log($vendor_id, 'creds_check', [
+            'found' => !empty($creds['found']),
+            'secret_present' => ($secret !== ''),
+            'secret_len' => strlen($secret),
+            'has_bearer_prefix' => $has_bearer_prefix,
+            'starts_with_eyJ' => $starts_eyj,
+            'email_present' => ($email !== ''),
+            'email_source' => $email_source,
+            'email_masked' => bc_klasha_mask_email($email),
+            'public_key_masked' => bc_klasha_mask_value($creds['public_key'] ?? '', 6, 4),
+            'encrypt_key_len' => strlen(trim((string)($creds['encrypt_key'] ?? ''))),
+            'business_id_present' => (trim((string)($creds['business_id'] ?? '')) !== ''),
+            'base_url' => (string)($cfg['base_url'] ?? ''),
+        ]);
+
+        if (!$creds['found']) return '';
+        if ($secret === '') return '';
+        if ($starts_eyj) {
             $GLOBALS['bc_klasha_bearer_tokens'][$vendor_id] = $secret;
             return $secret;
         }
-        $email = trim((string)($creds['login_email'] ?? ''));
-        if($email==='')$email = function_exists('getVendorOption') ? trim((string)getVendorOption($vendor_id, 'klasha_login_email', '')) : '';
         if ($email === '') {
             $GLOBALS['bc_klasha_auth_errors'][$vendor_id] = [
                 'status' => 0, 'json' => null, 'body' => '', 'url' => '',
                 'detail' => 'Klasha Login Email is missing.',
             ];
+            bc_klasha_debug_log($vendor_id, 'auth_aborted_missing_email', []);
             return '';
         }
 
@@ -248,6 +375,11 @@ if (!function_exists('bc_klasha_bearer_token')) {
         };
 
         $response = bc_fintech_provider_http('klasha', 'POST', $url['url'], $headers, $login_payload);
+        bc_klasha_debug_log($vendor_id, 'login_attempt', [
+            'attempt' => 1,
+            'sent_x_auth_token' => isset($headers['x-auth-token']),
+            'response' => bc_klasha_summarize_http($response),
+        ]);
         $token = $extract_token($response);
 
         // Retry variants only when the gateway returned 403/404 with no token (e.g. WAF/header or /pay prefix mismatch).
@@ -263,8 +395,14 @@ if (!function_exists('bc_klasha_bearer_token')) {
                     $attempts[] = [$alt_url, $base_headers];
                 }
             }
+            $attempt_no = 2;
             foreach ($attempts as $att) {
                 $retry = bc_fintech_provider_http('klasha', 'POST', $att[0], $att[1], $login_payload);
+                bc_klasha_debug_log($vendor_id, 'login_attempt', [
+                    'attempt' => $attempt_no++,
+                    'sent_x_auth_token' => isset($att[1]['x-auth-token']),
+                    'response' => bc_klasha_summarize_http($retry),
+                ]);
                 $token = $extract_token($retry);
                 if ($token !== '') {
                     $response = $retry;
@@ -296,9 +434,11 @@ if (!function_exists('bc_klasha_bearer_token')) {
                 'url'    => (string)($response['url'] ?? $url['url']),
                 'detail' => $detail,
             ];
+            bc_klasha_debug_log($vendor_id, 'login_failed', ['detail' => $detail]);
             error_log('[DGV-FINTECH] Klasha login failed for vendor ' . $vendor_id . ' (' . $detail . '); wallet API calls will refuse.');
             return '';
         }
+        bc_klasha_debug_log($vendor_id, 'login_succeeded', ['token_len' => strlen($token), 'url' => (string)($response['url'] ?? $url['url'])]);
         $GLOBALS['bc_klasha_bearer_tokens'][$vendor_id] = $token;
         return $token;
     }
@@ -385,6 +525,7 @@ if (!function_exists('bc_klasha_api_request')) {
             $headers['x-auth-token'] = (string)$creds['public_key'];
         }
 
+        $plain_keys = is_array($payload) ? array_keys($payload) : [];
         if ($scheme !== null && (string)$scheme !== '' && $payload !== null) {
             $key = (string)$creds['encrypt_key'];
             if (trim($key) === '') return bc_klasha_refusal('encryption_key_not_configured');
@@ -395,6 +536,15 @@ if (!function_exists('bc_klasha_api_request')) {
 
         $response = bc_fintech_provider_http('klasha', $method, $url['url'], $headers, $payload);
         $response['reason'] = $response['ok'] ? '' : 'http_' . (int)$response['status'];
+        bc_klasha_debug_log($vendor_id, 'api_request', [
+            'endpoint' => (string)$endpoint,
+            'method' => (string)$method,
+            'scheme' => (string)$scheme,
+            'token_len' => strlen($token),
+            'sent_x_auth_token' => isset($headers['x-auth-token']),
+            'plain_payload_keys' => $plain_keys,
+            'response' => bc_klasha_summarize_http($response),
+        ]);
         return $response;
     }
 }

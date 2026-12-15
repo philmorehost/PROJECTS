@@ -514,13 +514,42 @@ if (!function_exists('bc_fintech_provider_http')) {
             curl_setopt($ch, CURLOPT_HTTPHEADER, $header_lines);
         }
 
+        $resp_headers = [];
+        curl_setopt($ch, CURLOPT_HEADERFUNCTION, static function ($curl, $header_line) use (&$resp_headers) {
+            $len = strlen($header_line);
+            $parts = explode(':', $header_line, 2);
+            if (count($parts) === 2) {
+                $k = strtolower(trim($parts[0]));
+                $v = trim($parts[1]);
+                if (in_array($k, ['server', 'cf-ray', 'cf-mitigated', 'cf-cache-status', 'content-type', 'location', 'www-authenticate', 'retry-after', 'x-amzn-requestid'], true)) {
+                    $resp_headers[$k] = $v;
+                } elseif ($k === 'set-cookie') {
+                    $cookie_name = trim(explode('=', $v, 2)[0]);
+                    if ($cookie_name !== '') {
+                        $resp_headers['set-cookie_names'][] = $cookie_name;
+                    }
+                }
+            }
+            return $len;
+        });
+
         $body = curl_exec($ch);
         $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curl_errno = (int)curl_errno($ch);
         $error = (string)curl_error($ch);
+        $meta = [
+            'effective_url' => (string)curl_getinfo($ch, CURLINFO_EFFECTIVE_URL),
+            'primary_ip' => (string)curl_getinfo($ch, CURLINFO_PRIMARY_IP),
+            'http_version' => (int)curl_getinfo($ch, CURLINFO_HTTP_VERSION),
+            'ssl_verify_result' => (int)curl_getinfo($ch, CURLINFO_SSL_VERIFYRESULT),
+            'total_time_ms' => (int)round(((float)curl_getinfo($ch, CURLINFO_TOTAL_TIME)) * 1000),
+            'curl_errno' => $curl_errno,
+            'resp_headers' => $resp_headers,
+        ];
         curl_close($ch);
 
         if ($body === false) {
-            return ['ok' => false, 'status' => $status, 'body' => '', 'json' => null, 'error' => $error !== '' ? $error : 'request failed', 'url' => $url];
+            return ['ok' => false, 'status' => $status, 'body' => '', 'json' => null, 'error' => $error !== '' ? $error : 'request failed', 'url' => $url, 'meta' => $meta];
         }
         $json = json_decode((string)$body, true);
         return [
@@ -530,6 +559,7 @@ if (!function_exists('bc_fintech_provider_http')) {
             'json'  => is_array($json) ? $json : null,
             'error' => $error,
             'url'   => $url,
+            'meta'  => $meta,
         ];
     }
 }

@@ -25,6 +25,31 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
         bc_paid_reply(in_array($result,['success','already_active'],true),$_SESSION['product_purchase_response']);
         header('Location: PaymentGateway.php');exit;
     }
+    if(isset($_POST['test-klasha-auth'])){
+        bc_validate_csrf();
+        $vid=(int)$get_logged_admin_details['id'];
+        unset($GLOBALS['bc_klasha_bearer_tokens'][$vid],$GLOBALS['bc_klasha_auth_errors'][$vid]);
+        $tok=function_exists('bc_klasha_bearer_token')?bc_klasha_bearer_token($vid):'';
+        if($tok===''){
+            $err=$GLOBALS['bc_klasha_auth_errors'][$vid]['detail']??'No token returned (check credentials & Klasha Diagnostic Log below).';
+            $_SESSION['product_purchase_response']='Klasha Auth Test failed: '.$err;
+        }else{
+            $qRes=function_exists('bc_klasha_quote')?bc_klasha_quote($vid,['sourceCurrency'=>'NGN','destinationCurrency'=>'USD','sourceAmount'=>'1000','mode'=>'SOURCE']):['ok'=>false,'status'=>0,'error'=>'Klasha adapter unavailable'];
+            if(!empty($qRes['ok'])){
+                $_SESSION['product_purchase_response']='Klasha Connection Test succeeded (HTTP '.(int)($qRes['status']??200).').';
+            }else{
+                $qErr=trim((string)($qRes['json']['message']??$qRes['json']['error']??$qRes['error']??'HTTP '.(int)($qRes['status']??0)));
+                $_SESSION['product_purchase_response']='Klasha Token OK, API test returned: '.$qErr.' (see Klasha Diagnostic Log below).';
+            }
+        }
+        header('Location: PaymentGateway.php#klashaDiagnosticLog');exit;
+    }
+    if(isset($_POST['clear-klasha-log'])){
+        bc_validate_csrf();
+        if(function_exists('bc_klasha_clear_debug_log'))bc_klasha_clear_debug_log((int)$get_logged_admin_details['id']);
+        $_SESSION['product_purchase_response']='Klasha diagnostic log cleared.';
+        header('Location: PaymentGateway.php#klashaDiagnosticLog');exit;
+    }
 
 	
 	$kyc_verification_array = array("bvn", "nin", "liveliness_video", "liveliness_picture", "govt_id", "proof_of_address");
@@ -622,6 +647,42 @@ bc_adm_head("Payment Gateway | " . ($get_all_super_admin_site_details["site_titl
             </div>
 
             <?php bc_gateway_api_cards($connection_server,$get_logged_admin_details); ?>
+            <?php if ((!bc_is_saas_edition() || bc_fintech_api_access((int)$get_logged_admin_details['id'], 'klasha')) && function_exists('bc_klasha_read_debug_log')):
+                $kl_log_lines = bc_klasha_read_debug_log((int)$get_logged_admin_details['id'], 30);
+            ?>
+            <div class="card shadow-sm border-0 rounded-4 mb-4" id="klashaDiagnosticLog">
+                <div class="card-header bg-white py-3 border-0 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>
+                        <h6 class="fw-bold mb-0 text-primary"><i class="bi bi-terminal me-2"></i>Klasha Diagnostic Log</h6>
+                        <div class="small text-muted">Sanitized request/response traces saved to <code>logs/klasha_debug.log</code> (secrets are masked).</div>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <form method="post" class="m-0">
+                            <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
+                            <button type="submit" name="test-klasha-auth" value="1" class="btn btn-primary btn-sm rounded-pill px-3 fw-bold">
+                                <i class="bi bi-lightning-charge me-1"></i>Test Klasha Connection
+                            </button>
+                        </form>
+                        <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" onclick="var el=document.getElementById('klashaLogPre');if(el){navigator.clipboard.writeText(el.textContent).then(()=>{this.textContent='Copied';}).catch(()=>{});}">
+                            <i class="bi bi-clipboard me-1"></i>Copy Log
+                        </button>
+                        <form method="post" class="m-0">
+                            <?php if (function_exists('bc_csrf_field')) echo bc_csrf_field(); ?>
+                            <button type="submit" name="clear-klasha-log" value="1" class="btn btn-outline-danger btn-sm rounded-pill px-3">
+                                <i class="bi bi-trash me-1"></i>Clear
+                            </button>
+                        </form>
+                    </div>
+                </div>
+                <div class="card-body pt-0 px-4 pb-4">
+                    <?php if (empty($kl_log_lines)): ?>
+                        <div class="alert alert-light border rounded-3 small text-muted mb-0">No Klasha log entries recorded for your account yet. Click <strong>Test Klasha Connection</strong> or trigger a FinPay action, then refresh this page.</div>
+                    <?php else: ?>
+                        <pre id="klashaLogPre" class="bg-dark text-light rounded-3 p-3 small mb-0" style="max-height:320px;overflow:auto;white-space:pre-wrap;word-break:break-word;"><?php echo htmlspecialchars(implode("\n", $kl_log_lines), ENT_QUOTES, 'UTF-8'); ?></pre>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <?php endif; ?>
             <!-- Payment Gateways Grid -->
             <?php $pg_default_pricing = bc_pg_default_gateway_pricing($connection_server); ?>
             <div class="card shadow-sm border-0 rounded-4">
