@@ -249,7 +249,7 @@ final class Database
         }
         $stmt = $conn->prepare("SELECT key_value FROM settings WHERE key_name = 'security_schema_version' LIMIT 1");
         $stmt->execute();
-        if ((string) $stmt->fetchColumn() !== '6') {
+        if ((int) $stmt->fetchColumn() < 7) {
             if (self::isPostgres($conn)) {
                 $statements = self::securityPostgresDdls();
             } else {
@@ -504,7 +504,7 @@ final class Database
             }
             self::upsert('settings', [
                 'key_name' => 'security_schema_version',
-                'key_value' => '6',
+                'key_value' => '7',
                 'updated_at' => bp_now(),
             ], ['key_name'], ['key_value', 'updated_at'], $conn);
         }
@@ -512,6 +512,8 @@ final class Database
         // Self-heal: ensure antimalware tables exist even on legacy/partially migrated systems
         self::ensureAntimalwareTables($conn);
 
+        // Self-heal: ensure merchant registration anti-blast columns and status enum exist
+        self::ensureRegistrationColumns($conn);
         // Auto-heal deposit limits affected by legacy HTML5 step increment artifact
         try {
             $conn->exec("UPDATE settings SET key_value = '10.00' WHERE key_name = 'min_prefund_deposit_usd' AND key_value IN ('10.10', '10.1')");
@@ -559,6 +561,38 @@ final class Database
         } catch (\Throwable) {}
 
         self::$securitySchemaChecked = true;
+    }
+
+    /**
+     * Self-healing column and constraint creation for merchant registration anti-blast protection.
+     */
+    public static function ensureRegistrationColumns(PDO $conn): void
+    {
+        if (self::isPostgres($conn)) {
+            try {
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS registration_ip VARCHAR(64) NULL');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS registration_subnet VARCHAR(64) NULL');
+                $conn->exec('ALTER TABLE users ADD COLUMN IF NOT EXISTS device_hash VARCHAR(64) NULL');
+                $conn->exec('ALTER TABLE users DROP CONSTRAINT IF EXISTS users_status_check');
+                $conn->exec("ALTER TABLE users ADD CONSTRAINT users_status_check CHECK (status IN ('active', 'suspended', 'locked', 'pending_deletion', 'pending', 'pending_approval', 'watch_list'))");
+            } catch (\Throwable) {}
+        } else {
+            try {
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'registration_ip'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `registration_ip` VARCHAR(64) NULL');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'registration_subnet'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `registration_subnet` VARCHAR(64) NULL');
+                }
+                if (!$conn->query("SHOW COLUMNS FROM `users` LIKE 'device_hash'")->fetch()) {
+                    $conn->exec('ALTER TABLE `users` ADD COLUMN `device_hash` VARCHAR(64) NULL');
+                }
+                $statusCol = $conn->query("SHOW COLUMNS FROM `users` LIKE 'status'")->fetch(PDO::FETCH_ASSOC);
+                if ($statusCol && strpos((string)($statusCol['Type'] ?? ''), 'pending_approval') === false) {
+                    $conn->exec("ALTER TABLE `users` MODIFY COLUMN `status` ENUM('active', 'suspended', 'locked', 'pending_deletion', 'pending', 'pending_approval', 'watch_list') DEFAULT 'pending'");
+                }
+            } catch (\Throwable) {}
+        }
     }
 
     /**
