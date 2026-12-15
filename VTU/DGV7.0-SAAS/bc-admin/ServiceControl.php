@@ -3,6 +3,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
  bc_secure_session_start();
 include("../func/bc-admin-config.php");
 include_once(__DIR__ . "/../func/bc-fintech-api-access.php");
+include_once(__DIR__ . "/../func/bc-promo-ads.php");
 require_once __DIR__.'/../func/bc-service-provider-routing.php';
 require_once __DIR__.'/../func/bc-paid-security.php';
 bc_paid_otp_dispatch($get_logged_admin_details,'admin',['service_provider_route']);
@@ -115,6 +116,7 @@ $service_categories = [
             'support_chat' => 'Live Support Chat & Widget',
             'website_order_request' => 'Website Order Request Form',
             'festive_celebrations' => 'Global Festive Celebrations (Auto Landing Themes)',
+            'promo_ads' => 'Promo Popups & Dashboard Ads (Web & App)',
         ],
     ],
 ];
@@ -209,16 +211,43 @@ if (isset($_POST['save-provider-credentials'])) {
     exit();
 }
 
+if (isset($_POST['save-promo-ads-control'])) {
+    $vid = (int)$get_logged_admin_details['id'];
+    $choice = trim((string)($_POST['promo_ads_choice'] ?? 'none'));
+    if ($choice === 'none') {
+        bc_promo_ads_set_config($connection_server, $vid, 'none', 0);
+        $_SESSION["product_purchase_response"] = "Dashboard & App Promo Ads stopped (None selected).";
+    } elseif ($choice === 'random') {
+        bc_promo_ads_set_config($connection_server, $vid, 'random', 0);
+        $_SESSION["product_purchase_response"] = "Promo Ads set to display randomly across all active designs.";
+    } elseif (ctype_digit($choice) && (int)$choice > 0) {
+        bc_promo_ads_set_config($connection_server, $vid, 'single', (int)$choice);
+        $_SESSION["product_purchase_response"] = "Selected Promo Ad is now live on Website & Apps.";
+    }
+    header("Location: ServiceControl.php#sc-promo-ads-section");
+    exit();
+}
+
 if (isset($_POST['toggle_service'])) {
     $service_name = mysqli_real_escape_string($connection_server, trim((string)($_POST['service_name'] ?? '')));
     $status = ((int)($_POST['status'] ?? 0) === 1) ? 1 : 0;
     $vid = (int)$get_logged_admin_details['id'];
 
-    $existing = mysqli_query($connection_server, "SELECT id FROM sas_service_control WHERE vendor_id='$vid' AND service_name='$service_name' LIMIT 1");
-    if ($existing && mysqli_num_rows($existing) > 0) {
-        mysqli_query($connection_server, "UPDATE sas_service_control SET status=$status WHERE vendor_id='$vid' AND service_name='$service_name'");
+    if ($service_name === 'promo_ads') {
+        if ($status === 0) {
+            bc_promo_ads_set_config($connection_server, $vid, 'none', 0);
+        } else {
+            $cur_cfg = bc_promo_ads_get_config($connection_server, $vid);
+            $next_mode = ($cur_cfg['active_ad_id'] > 0) ? 'single' : 'random';
+            bc_promo_ads_set_config($connection_server, $vid, $next_mode, (int)$cur_cfg['active_ad_id']);
+        }
     } else {
-        mysqli_query($connection_server, "INSERT INTO sas_service_control (vendor_id, service_name, status) VALUES ('$vid', '$service_name', $status)");
+        $existing = mysqli_query($connection_server, "SELECT id FROM sas_service_control WHERE vendor_id='$vid' AND service_name='$service_name' LIMIT 1");
+        if ($existing && mysqli_num_rows($existing) > 0) {
+            mysqli_query($connection_server, "UPDATE sas_service_control SET status=$status WHERE vendor_id='$vid' AND service_name='$service_name'");
+        } else {
+            mysqli_query($connection_server, "INSERT INTO sas_service_control (vendor_id, service_name, status) VALUES ('$vid', '$service_name', $status)");
+        }
     }
 
     $_SESSION["product_purchase_response"] = "Setting updated successfully.";
@@ -397,6 +426,7 @@ bc_adm_head("Service Control Center | " . ($get_all_super_admin_site_details["si
 
         <div class="d-flex flex-wrap gap-2 mb-4">
             <a href="#sc-services-section" class="btn btn-sm btn-outline-primary rounded-pill px-3"><i class="bi bi-cpu me-1"></i>Service Switches</a>
+            <a href="#sc-promo-ads-section" class="btn btn-sm btn-outline-primary rounded-pill px-3"><i class="bi bi-megaphone me-1"></i>Promo Ads Popup</a>
             <a href="#sc-gateways-section" class="btn btn-sm btn-outline-primary rounded-pill px-3"><i class="bi bi-credit-card me-1"></i>Payment Gateways &amp; FX</a>
             <a href="#sc-matrix-section" class="btn btn-sm btn-outline-primary rounded-pill px-3"><i class="bi bi-diagram-3 me-1"></i>Personal / Business Matrix</a>
             <a href="#sc-routing-section" class="btn btn-sm btn-outline-primary rounded-pill px-3"><i class="bi bi-signpost-split me-1"></i>Fintech Routing &amp; Keys</a>
@@ -459,6 +489,8 @@ bc_adm_head("Service Control Center | " . ($get_all_super_admin_site_details["si
                                             <span class="sc-code-pill">ID: <?php echo $key; ?></span>
                                             <?php if ($key === 'festive_celebrations'): ?>
                                                 <a href="FestiveCelebrations.php" class="btn btn-outline-primary btn-sm py-0 px-2"><i class="bi bi-stars me-1"></i>Configure Festive Designs</a>
+                                            <?php elseif ($key === 'promo_ads'): ?>
+                                                <a href="AIMarketing.php" class="btn btn-outline-primary btn-sm py-0 px-2"><i class="bi bi-megaphone me-1"></i>Manage Promo Ads</a>
                                             <?php elseif ($key === 'esim'): ?>
                                                 <a href="ESIM.php" class="btn btn-outline-primary btn-sm py-0 px-2"><i class="bi bi-sim me-1"></i>Configure eSIM API</a>
                                             <?php endif; ?>
@@ -552,6 +584,44 @@ bc_adm_head("Service Control Center | " . ($get_all_super_admin_site_details["si
                                 <div class="form-text">Get a key at exchangerate-api.com. Leave the field blank and save to remove the key.</div>
                             </div>
                             <button type="submit" name="save-fx-api" class="btn btn-primary rounded-pill px-4 fw-bold"><i class="bi bi-save2 me-1"></i>Save API Configuration</button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Dashboard & App Promo Popups Control -->
+                <?php
+                    $sc_promo_cfg = bc_promo_ads_get_config($connection_server, (int)$vid);
+                    $sc_promo_list = bc_promo_ads_list($connection_server, (int)$vid, true);
+                    $sc_promo_choice = 'none';
+                    if ($sc_promo_cfg['mode'] === 'random') $sc_promo_choice = 'random';
+                    elseif ($sc_promo_cfg['mode'] === 'single' && $sc_promo_cfg['active_ad_id'] > 0) $sc_promo_choice = (string)$sc_promo_cfg['active_ad_id'];
+                ?>
+                <div class="card shadow-sm border-0 rounded-4 mt-4" id="sc-promo-ads-section">
+                    <div class="card-header bg-white py-3 border-0 d-flex justify-content-between align-items-center">
+                        <div>
+                            <h5 class="fw-bold mb-0 text-primary"><i class="bi bi-megaphone-fill me-2"></i>Dashboard &amp; App Promo Ads</h5>
+                            <p class="small text-muted mb-0">Choose what pops up when users log in to the Website or Mobile Apps.</p>
+                        </div>
+                        <a href="AIMarketing.php" class="btn btn-sm btn-outline-primary rounded-pill fw-bold">Edit Ads</a>
+                    </div>
+                    <div class="card-body">
+                        <form method="post" action="">
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">Active Popup Mode / Ad Selection</label>
+                                <select name="promo_ads_choice" class="form-select">
+                                    <option value="none" <?php echo $sc_promo_choice === 'none' ? 'selected' : ''; ?>>None (Stop All Ads)</option>
+                                    <option value="random" <?php echo $sc_promo_choice === 'random' ? 'selected' : ''; ?>>Random (Randomly Display All Active Ads)</option>
+                                    <?php foreach ($sc_promo_list as $pad): ?>
+                                        <option value="<?php echo (int)$pad['id']; ?>" <?php echo $sc_promo_choice === (string)$pad['id'] ? 'selected' : ''; ?>>
+                                            Ad #<?php echo (int)$pad['id']; ?>: <?php echo htmlspecialchars((string)$pad['title']); ?> (<?php echo htmlspecialchars((string)$pad['hero_value']); ?><?php echo !empty($pad['is_active']) ? '' : ' — Paused'; ?>)
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <div class="form-text">Select <strong>None</strong> to turn off login popups, <strong>Random</strong> to rotate active designs, or pick a specific ad.</div>
+                            </div>
+                            <button type="submit" name="save-promo-ads-control" class="btn btn-primary rounded-pill px-4 fw-bold">
+                                <i class="bi bi-check2-circle me-1"></i>Save Promo Display Setting
+                            </button>
                         </form>
                     </div>
                 </div>

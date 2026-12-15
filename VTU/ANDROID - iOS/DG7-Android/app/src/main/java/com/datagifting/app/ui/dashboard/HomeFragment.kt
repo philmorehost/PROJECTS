@@ -27,6 +27,9 @@ import kotlinx.coroutines.launch
 
 /** Reference-inspired home. All amounts are real; existing purchase/receipt flows stay intact. */
 class HomeFragment : Fragment() {
+    companion object {
+        private var lastShownPromoKey: String? = null
+    }
     private val model: MainViewModel by activityViewModels()
     private lateinit var refresh: SwipeRefreshLayout
     private lateinit var root: LinearLayout
@@ -156,6 +159,17 @@ class HomeFragment : Fragment() {
                     @Suppress("UNCHECKED_CAST") val services=body["services"] as? List<Map<String,String>> ?: emptyList()
                     directory=services; balanceAvailable=true
                     if(wallets.none { it.first==selected })selected=wallets.firstOrNull()?.first ?: "NGN"
+                    @Suppress("UNCHECKED_CAST") val promoAd = body["promo_ad"] as? Map<String, Any>
+                    if (promoAd != null && context != null && view != null) {
+                        val mode = promoAd["mode"]?.toString().orEmpty()
+                        val adId = promoAd["id"]?.toString().orEmpty()
+                        val upd = promoAd["updated_at"]?.toString().orEmpty()
+                        val sig = prefs.getApiKey().takeLast(8) + ":" + mode + ":" + if (mode == "single") "${adId}_$upd" else "active"
+                        if (lastShownPromoKey != sig) {
+                            lastShownPromoKey = sig
+                            PromoAdDialog.show(requireContext(), promoAd) { slug -> openService(slug) }
+                        }
+                    }
                 } else {
                     hasAuthoritativeWallets = false
                     if(wallets.isEmpty()) wallets=listOf("NGN" to profileBalance.toPlainString())

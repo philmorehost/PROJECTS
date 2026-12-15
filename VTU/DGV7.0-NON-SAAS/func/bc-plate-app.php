@@ -1610,6 +1610,15 @@ if (!function_exists('bc_app_head')) {
             $site_details = $GLOBALS['get_all_site_details'];
         }
         $site  = bc_app_site();
+        if (!$is_prefetch && $req_method === 'GET' && $cur_page !== '' && !empty($site['user']['vendor_id'])) {
+            if (!function_exists('bc_promo_track_traffic') && is_file(__DIR__ . '/bc-promo-ads.php')) {
+                include_once __DIR__ . '/bc-promo-ads.php';
+            }
+            if (function_exists('bc_promo_track_traffic')) {
+                global $connection_server;
+                bc_promo_track_traffic($connection_server, (int)$site['user']['vendor_id'], $cur_page, 'web');
+            }
+        }
         $brand = bc_app_colour(is_array($site_details) ? $site_details : null);
         $title = $title !== '' ? (string)$title : $site['title'];
         ?><!DOCTYPE html>

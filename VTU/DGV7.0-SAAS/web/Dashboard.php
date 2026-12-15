@@ -674,4 +674,18 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
 				.catch(() => {});
 		});
 	</script>
+	<?php
+	if (!function_exists('bc_promo_resolve_active_ad') && is_file(__DIR__ . '/../func/bc-promo-ads.php')) {
+		include_once __DIR__ . '/../func/bc-promo-ads.php';
+	}
+	if (function_exists('bc_promo_resolve_active_ad')) {
+		$__dash_promo_ad = bc_promo_resolve_active_ad($connection_server, (int)$get_logged_user_details['vendor_id']);
+		if ($__dash_promo_ad) {
+			$__promo_login_seq = !empty($_SESSION['promo_ad_login_seq'])
+				? (string)$_SESSION['promo_ad_login_seq']
+				: substr(hash('sha256', (string)session_id() . ':' . (string)$get_logged_user_details['username']), 0, 12);
+			echo bc_promo_ad_render_web_modal($__dash_promo_ad, $__promo_login_seq);
+		}
+	}
+	?>
 	<?php bc_app_foot(); ?>

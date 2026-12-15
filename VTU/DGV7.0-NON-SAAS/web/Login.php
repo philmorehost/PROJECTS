@@ -137,6 +137,7 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
 
 
     						$_SESSION["user_session"] = strtolower($user_detail["username"]);
+    						$_SESSION["promo_ad_login_seq"] = bin2hex(random_bytes(6));
             bc_browser_binding_stamp('user',$user_detail);
     						if (function_exists('bc_auth_epoch_stamp')) bc_auth_epoch_stamp(); // §33 session epoch
 							// Email Beginning

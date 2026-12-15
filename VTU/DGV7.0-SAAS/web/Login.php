@@ -111,6 +111,7 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
                 unset($_SESSION['login_otp_pending']);
                 session_regenerate_id(true);
                 $_SESSION["user_session"] = strtolower($pending_row["username"]);
+                $_SESSION["promo_ad_login_seq"] = bin2hex(random_bytes(6));
             bc_browser_binding_stamp('user',$pending_row);
                 if (function_exists('bc_auth_epoch_stamp')) bc_auth_epoch_stamp(); // §33 session epoch
                 recordLoginAttempt($pending_row["username"], $_SERVER['REMOTE_ADDR'] ?? '', 1, $pending_vendor_id);
@@ -282,6 +283,7 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
                             }
 
     						$_SESSION["user_session"] = strtolower($user_detail["username"]);
+    						$_SESSION["promo_ad_login_seq"] = bin2hex(random_bytes(6));
             bc_browser_binding_stamp('user',$user_detail);
     						if (function_exists('bc_auth_epoch_stamp')) bc_auth_epoch_stamp(); // §33 session epoch
 							// Email Beginning
