@@ -16,7 +16,7 @@
 // leaves no marker and the next request runs the file again - everything here is written to be
 // repeatable, which is what makes that safe.
 // To force a full run regardless (installer, debugging): $GLOBALS['bc_tables_force_run'] = true;
-if (!defined('BC_TABLES_VERSION')) define('BC_TABLES_VERSION', '2026.11.29-payhub-deposits-innodb-1');
+if (!defined('BC_TABLES_VERSION')) define('BC_TABLES_VERSION', '2026.12.14-sas-settings-text-1');
 
 if (!function_exists('bc_ensure_wallet_transactional_schema')) {
     function bc_ensure_wallet_transactional_schema($connection_server) {
@@ -1364,11 +1364,15 @@ if ($create_loyalty_bonus_settings_table) {
 }
 
 //Create Settings Table
-$create_settings_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_settings (id INT NOT NULL AUTO_INCREMENT, vendor_id INT UNSIGNED NOT NULL, setting_name VARCHAR(225) NOT NULL, setting_value VARCHAR(225) NOT NULL, PRIMARY KEY (id)) ENGINE=InnoDB");
+$create_settings_table = mysqli_query($connection_server, "CREATE TABLE IF NOT EXISTS sas_settings (id INT NOT NULL AUTO_INCREMENT, vendor_id INT UNSIGNED NOT NULL, setting_name VARCHAR(225) NOT NULL, setting_value TEXT NOT NULL, PRIMARY KEY (id)) ENGINE=InnoDB");
 if ($create_settings_table) {
     $q_set_eng = @mysqli_query($connection_server, "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sas_settings'");
     if ($q_set_eng && ($r_set_eng = mysqli_fetch_assoc($q_set_eng)) && strtoupper((string)($r_set_eng['ENGINE'] ?? '')) !== 'INNODB') {
         @mysqli_query($connection_server, "ALTER TABLE sas_settings ENGINE=InnoDB");
+    }
+    $q_set_col = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_settings LIKE 'setting_value'");
+    if ($q_set_col && ($r_set_col = mysqli_fetch_assoc($q_set_col)) && stripos((string)($r_set_col['Type'] ?? ''), 'varchar') === 0) {
+        @mysqli_query($connection_server, "ALTER TABLE sas_settings MODIFY COLUMN setting_value TEXT NOT NULL");
     }
     $check_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_settings WHERE Key_name = 'idx_vendor_setting'");
     if (mysqli_num_rows($check_idx) == 0) {

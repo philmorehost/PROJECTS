@@ -182,19 +182,46 @@ if (!function_exists('bc_intl_airtime_get_setting')) {
     }
 }
 
+if (!function_exists('bc_intl_airtime_ensure_settings_value_column')) {
+    function bc_intl_airtime_ensure_settings_value_column($connection_server, bool $force = false): void
+    {
+        static $checked = false;
+        if (($checked && !$force) || !($connection_server instanceof mysqli)) {
+            return;
+        }
+        $checked = true;
+        $q = @mysqli_query($connection_server, "SHOW COLUMNS FROM sas_settings LIKE 'setting_value'");
+        if ($q && ($row = mysqli_fetch_assoc($q))) {
+            $type = strtolower((string)($row['Type'] ?? ''));
+            if (strpos($type, 'varchar') === 0 || strpos($type, 'char(') === 0) {
+                @mysqli_query($connection_server, "ALTER TABLE sas_settings MODIFY COLUMN setting_value TEXT NOT NULL");
+            }
+        }
+    }
+}
+
 if (!function_exists('bc_intl_airtime_set_setting')) {
     function bc_intl_airtime_set_setting($connection_server, int $vendor_id, string $name, string $value): bool
     {
         if (!($connection_server instanceof mysqli) || $vendor_id <= 0) {
             return false;
         }
+        if (strlen($value) > 200) {
+            bc_intl_airtime_ensure_settings_value_column($connection_server);
+        }
         $name_e = mysqli_real_escape_string($connection_server, $name);
         $val_e = mysqli_real_escape_string($connection_server, $value);
         $q = @mysqli_query($connection_server, "SELECT id FROM sas_settings WHERE vendor_id='$vendor_id' AND setting_name='$name_e' LIMIT 1");
-        if ($q && mysqli_num_rows($q) > 0) {
-            return (bool)@mysqli_query($connection_server, "UPDATE sas_settings SET setting_value='$val_e' WHERE vendor_id='$vendor_id' AND setting_name='$name_e'");
+        $exists = ($q && mysqli_num_rows($q) > 0);
+        $sql = $exists
+            ? "UPDATE sas_settings SET setting_value='$val_e' WHERE vendor_id='$vendor_id' AND setting_name='$name_e'"
+            : "INSERT INTO sas_settings (vendor_id, setting_name, setting_value) VALUES ('$vendor_id', '$name_e', '$val_e')";
+        $ok = (bool)@mysqli_query($connection_server, $sql);
+        if (!$ok) {
+            bc_intl_airtime_ensure_settings_value_column($connection_server, true);
+            $ok = (bool)@mysqli_query($connection_server, $sql);
         }
-        return (bool)@mysqli_query($connection_server, "INSERT INTO sas_settings (vendor_id, setting_name, setting_value) VALUES ('$vendor_id', '$name_e', '$val_e')");
+        return $ok;
     }
 }
 
@@ -219,18 +246,116 @@ if (!function_exists('bc_intl_airtime_set_active_provider')) {
     }
 }
 
+if (!function_exists('bc_intl_airtime_get_fx_details')) {
+    function bc_intl_airtime_get_fx_details($connection_server, int $vendor_id, bool $force_refresh = false): array
+    {
+        if (!function_exists('getLiveExchangeRate') && is_file(__DIR__ . '/bc-giftcard-func.php')) {
+            include_once __DIR__ . '/bc-giftcard-func.php';
+        }
+        $manual = (float)bc_intl_airtime_get_setting($connection_server, $vendor_id, 'intl_airtime_usd_ngn_rate', '1650');
+        if ($manual <= 0) {
+            $manual = 1650.0;
+        }
+        $use_live = bc_intl_airtime_get_setting($connection_server, $vendor_id, 'intl_airtime_use_live_fx', '0') === '1';
+
+        $live_rate = null;
+        $live_ok = false;
+        $source = 'Manual';
+        $as_of = '';
+        $error = '';
+
+        $cache_raw = bc_intl_airtime_get_setting($connection_server, $vendor_id, 'intl_airtime_live_fx_cache', '');
+        $cache = $cache_raw !== '' ? json_decode($cache_raw, true) : null;
+        if (!$force_refresh && is_array($cache) && isset($cache['rate'], $cache['fetched_at'])) {
+            $age = time() - (int)$cache['fetched_at'];
+            $c_rate = (float)$cache['rate'];
+            if ($age >= 0 && $age < 900 && $c_rate > 100) {
+                $live_rate = round($c_rate, 2);
+                $live_ok = true;
+                $source = (string)($cache['source'] ?? 'ExchangeRate-API (cached)');
+                $as_of = (string)($cache['as_of'] ?? gmdate('Y-m-d H:i:s', (int)$cache['fetched_at']) . ' UTC');
+            }
+        }
+
+        if (!$live_ok) {
+            $fx_key = '';
+            if (function_exists('getVendorOption') && $vendor_id > 0) {
+                $fx_key = trim((string)getVendorOption($vendor_id, 'fx_api_key', ''));
+            }
+            $endpoints = [];
+            if ($fx_key !== '') {
+                $endpoints[] = ['label' => 'ExchangeRate-API (Vendor Key)', 'url' => 'https://v6.exchangerate-api.com/v6/' . rawurlencode($fx_key) . '/latest/USD', 'field' => 'conversion_rates'];
+            }
+            $endpoints[] = ['label' => 'ExchangeRate-API (Live Feed)', 'url' => 'https://open.er-api.com/v6/latest/USD', 'field' => 'rates'];
+            $endpoints[] = ['label' => 'ExchangeRate-API v4', 'url' => 'https://api.exchangerate-api.com/v4/latest/USD', 'field' => 'rates'];
+
+            foreach ($endpoints as $ep) {
+                if (!function_exists('curl_init')) {
+                    $error = 'cURL extension unavailable';
+                    break;
+                }
+                $ch = curl_init($ep['url']);
+                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 4);
+                curl_setopt($ch, CURLOPT_TIMEOUT, 6);
+                curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+                curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+                curl_setopt($ch, CURLOPT_HTTPHEADER, ['Accept: application/json']);
+                $raw = curl_exec($ch);
+                $cerr = curl_error($ch);
+                $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                curl_close($ch);
+
+                if ($cerr === '' && $code >= 200 && $code < 300 && is_string($raw)) {
+                    $json = json_decode($raw, true);
+                    $rates = is_array($json) ? ($json[$ep['field']] ?? ($json['rates'] ?? ($json['conversion_rates'] ?? null))) : null;
+                    $ngn = is_array($rates) ? (float)($rates['NGN'] ?? 0) : 0.0;
+                    if ($ngn > 100) {
+                        $live_rate = round($ngn, 2);
+                        $live_ok = true;
+                        $source = $ep['label'];
+                        $as_of = gmdate('Y-m-d H:i:s') . ' UTC';
+                        bc_intl_airtime_set_setting($connection_server, $vendor_id, 'intl_airtime_live_fx_cache', json_encode([
+                            'rate' => $live_rate,
+                            'source' => $source,
+                            'as_of' => $as_of,
+                            'fetched_at' => time(),
+                        ]));
+                        $error = '';
+                        break;
+                    }
+                } else {
+                    $error = $cerr !== '' ? $cerr : "FX endpoint HTTP {$code}";
+                }
+            }
+
+            if (!$live_ok && is_array($cache) && isset($cache['rate']) && (float)$cache['rate'] > 100) {
+                $live_rate = round((float)$cache['rate'], 2);
+                $live_ok = true;
+                $source = (string)($cache['source'] ?? 'Cached Live FX') . ' (last known)';
+                $as_of = (string)($cache['as_of'] ?? '');
+            }
+        }
+
+        $effective = ($use_live && $live_ok && $live_rate !== null && $live_rate > 100) ? $live_rate : $manual;
+        return [
+            'effective_rate' => round($effective, 2),
+            'manual_rate' => round($manual, 2),
+            'live_rate' => $live_rate,
+            'live_ok' => $live_ok,
+            'use_live_fx' => $use_live,
+            'source' => $use_live ? ($live_ok ? $source : 'Manual fallback (' . ($error ?: 'Live FX unavailable') . ')') : 'Manual',
+            'as_of' => $as_of,
+            'error' => $error,
+        ];
+    }
+}
+
 if (!function_exists('bc_intl_airtime_get_fx_rate')) {
     function bc_intl_airtime_get_fx_rate($connection_server, int $vendor_id): float
     {
-        $manual = (float)bc_intl_airtime_get_setting($connection_server, $vendor_id, 'intl_airtime_usd_ngn_rate', '1650');
-        $use_live = bc_intl_airtime_get_setting($connection_server, $vendor_id, 'intl_airtime_use_live_fx', '0') === '1';
-        if ($use_live && function_exists('getLiveExchangeRate')) {
-            $live = (float)@getLiveExchangeRate('USD', 'NGN');
-            if ($live > 100) {
-                return $live;
-            }
-        }
-        return $manual > 0 ? $manual : 1650.0;
+        $fx = bc_intl_airtime_get_fx_details($connection_server, $vendor_id, false);
+        return (float)$fx['effective_rate'];
     }
 }
 
