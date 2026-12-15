@@ -32,6 +32,85 @@ if (!function_exists('bc_hdk_provider_label')) {
     }
 }
 
+if (!function_exists('bc_hdk_provider_family')) {
+    function bc_hdk_provider_family($url)
+    {
+        $u = strtolower(trim((string)$url));
+        if ($u === '') {
+            return '';
+        }
+        if (strpos($u, 'rpidatang') !== false) {
+            return 'rpidatang';
+        }
+        if (strpos($u, 'hdkdata') !== false) {
+            return 'hdkdata';
+        }
+        return '';
+    }
+}
+
+if (!function_exists('bc_hdk_get_active_apis')) {
+    /**
+     * Return activated HDKDATA / rPiDATANG API rows for a vendor.
+     * An API provider is considered activated only when status = 1 and a non-empty API key is configured.
+     */
+    function bc_hdk_get_active_apis($connection_server, $vendor_id, $api_id = 0)
+    {
+        $vid = (int)$vendor_id;
+        $aid = (int)$api_id;
+        if (!($connection_server instanceof mysqli) || $vid <= 0) {
+            return array();
+        }
+        $sql = "SELECT id, api_type, api_base_url, api_key FROM sas_apis WHERE vendor_id='$vid' AND status=1 AND (LOWER(api_base_url) LIKE '%hdkdata%' OR LOWER(api_base_url) LIKE '%rpidatang%') AND TRIM(COALESCE(api_key, '')) <> ''";
+        if ($aid > 0) {
+            $sql .= " AND id='$aid' LIMIT 1";
+        } else {
+            $sql .= " ORDER BY id ASC";
+        }
+        $res = @mysqli_query($connection_server, $sql);
+        if (!$res) {
+            return array();
+        }
+        $active = array();
+        while ($row = mysqli_fetch_assoc($res)) {
+            if (!bc_hdk_is_provider_url($row['api_base_url'] ?? '')) {
+                continue;
+            }
+            if (bc_hdk_normalize_token($row['api_key'] ?? '') === '') {
+                continue;
+            }
+            $active[] = $row;
+        }
+        return $active;
+    }
+}
+
+if (!function_exists('bc_hdk_get_family_api_ids')) {
+    /**
+     * Return all sas_apis IDs for a vendor that belong to the same provider family (hdkdata or rpidatang).
+     */
+    function bc_hdk_get_family_api_ids($connection_server, $vendor_id, $base_url)
+    {
+        $vid = (int)$vendor_id;
+        $family = bc_hdk_provider_family($base_url);
+        if (!($connection_server instanceof mysqli) || $vid <= 0 || $family === '') {
+            return array();
+        }
+        $like = mysqli_real_escape_string($connection_server, '%' . $family . '%');
+        $res = @mysqli_query($connection_server, "SELECT id, api_base_url FROM sas_apis WHERE vendor_id='$vid' AND LOWER(api_base_url) LIKE '$like'");
+        if (!$res) {
+            return array();
+        }
+        $ids = array();
+        while ($row = mysqli_fetch_assoc($res)) {
+            if (bc_hdk_provider_family($row['api_base_url'] ?? '') === $family) {
+                $ids[] = (int)$row['id'];
+            }
+        }
+        return $ids;
+    }
+}
+
 if (!function_exists('bc_hdk_same_domain_redirect_allowed')) {
     function bc_hdk_same_domain_redirect_allowed($current_url, $redirect_url)
     {

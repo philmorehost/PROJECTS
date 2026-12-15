@@ -574,11 +574,8 @@ bc_adm_head("Users Transaction | " . ($get_all_super_admin_site_details["site_ti
                                 <button type="submit" name="send_stepup_code" value="1" class="btn btn-outline-primary btn-sm rounded-pill">Email me an approval code</button>
                             </form>
                             <?php
-                                $hdk_apis = [];
-                                $hdk_apis_q = mysqli_query($connection_server, "SELECT id, api_type, api_base_url FROM sas_apis WHERE vendor_id='".(int)$get_logged_admin_details["id"]."' AND status=1 AND (api_base_url LIKE '%hdkdata%' OR api_base_url LIKE '%rpidatang%') AND api_key <> '' ORDER BY id ASC");
-                                while ($hr = $hdk_apis_q ? mysqli_fetch_assoc($hdk_apis_q) : null) {
-                                    $hdk_apis[] = $hr;
-                                }
+                                require_once __DIR__ . '/../func/bc-hdkdata-helper.php';
+                                $hdk_apis = bc_hdk_get_active_apis($connection_server, (int)$get_logged_admin_details["id"]);
                                 if (!empty($hdk_apis)):
                             ?>
                             <div class="mt-2">
@@ -745,10 +742,13 @@ bc_adm_head("Users Transaction | " . ($get_all_super_admin_site_details["site_ti
             </div>
             <div class="col-md-4">
               <label class="form-label small fw-bold">Authenticator / Email Code</label>
-              <input type="text" id="hdk-sync-otp" class="form-control form-control-sm" placeholder="6-digit code" autocomplete="off">
+              <div class="input-group input-group-sm">
+                <input type="text" id="hdk-sync-otp" class="form-control" placeholder="6-digit code" autocomplete="off">
+                <button type="button" id="hdk-send-otp-btn" class="btn btn-outline-primary" onclick="sendHdkSyncOtp();" title="Send verification code to your admin email">Email Code</button>
+              </div>
             </div>
             <div class="col-md-5 d-flex gap-2">
-              <button type="button" class="btn btn-success btn-sm flex-grow-1 fw-bold" onclick="syncHdkMismatches();"><i class="bi bi-check2-circle me-1"></i>Sync Mismatches &amp; Auto-Refund Failed</button>
+              <button type="button" id="hdk-sync-submit-btn" class="btn btn-success btn-sm flex-grow-1 fw-bold" onclick="syncHdkMismatches();"><i class="bi bi-check2-circle me-1"></i>Sync Mismatches &amp; Auto-Refund Failed</button>
             </div>
           </div>
           <div id="hdk-sync-result" class="small mt-2"></div>
@@ -771,15 +771,27 @@ bc_adm_head("Users Transaction | " . ($get_all_super_admin_site_details["site_ti
 function escHdk(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
+async function parseHdkJson(res) {
+  const txt = await res.text();
+  try {
+    return JSON.parse(txt);
+  } catch (_) {
+    throw new Error('Unexpected server response (' + res.status + ').');
+  }
+}
 async function loadHdkLiveFeed() {
-  const apiId = document.getElementById('hdk-feed-api-id').value;
+  const apiEl = document.getElementById('hdk-feed-api-id');
+  if (!apiEl) return;
+  const apiId = apiEl.value;
   const tbody = document.getElementById('hdk-feed-tbody');
   const summary = document.getElementById('hdk-feed-summary');
   const syncBox = document.getElementById('hdk-sync-box');
+  const syncOut = document.getElementById('hdk-sync-result');
+  if (syncOut) syncOut.innerHTML = '';
   tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4"><div class="spinner-border spinner-border-sm text-primary me-2"></div>Fetching live transactions...</td></tr>';
   try {
     const res = await fetch(`ajax-hdk-transactions.php?action=fetch&api_id=${encodeURIComponent(apiId)}`);
-    const data = await res.json();
+    const data = await parseHdkJson(res);
     if (!data.success) throw new Error(data.message || 'Fetch failed');
     summary.textContent = `${data.provider}: ${data.items.length} recent record(s), ${data.mismatch_count} mismatch(es)`;
     syncBox.style.display = data.mismatch_count > 0 ? 'block' : 'none';
@@ -804,29 +816,57 @@ async function loadHdkLiveFeed() {
       </tr>`;
     }).join('');
   } catch (e) {
+    summary.textContent = '';
+    syncBox.style.display = 'none';
     tbody.innerHTML = `<tr><td colspan="8" class="text-center text-danger py-4">${escHdk(e.message)}</td></tr>`;
+  }
+}
+async function sendHdkSyncOtp() {
+  const apiEl = document.getElementById('hdk-feed-api-id');
+  const btn = document.getElementById('hdk-send-otp-btn');
+  const out = document.getElementById('hdk-sync-result');
+  if (!apiEl) return;
+  if (btn) btn.disabled = true;
+  out.innerHTML = '<span class="text-muted">Sending verification code...</span>';
+  const fd = new FormData();
+  fd.append('action', 'send_otp');
+  fd.append('api_id', apiEl.value);
+  fd.append('csrf_token', <?php echo json_encode($_SESSION["bc_admin_transactions_csrf"]); ?>);
+  try {
+    const res = await fetch('ajax-hdk-transactions.php', { method: 'POST', body: fd });
+    const data = await parseHdkJson(res);
+    if (!data.success) throw new Error(data.message || 'Could not send code');
+    out.innerHTML = `<span class="text-primary fw-bold">${escHdk(data.message)}</span>`;
+  } catch (e) {
+    out.innerHTML = `<span class="text-danger fw-bold">${escHdk(e.message)}</span>`;
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 async function syncHdkMismatches() {
   const apiId = document.getElementById('hdk-feed-api-id').value;
   const pin = document.getElementById('hdk-sync-pin').value;
   const otp = document.getElementById('hdk-sync-otp').value;
+  const btn = document.getElementById('hdk-sync-submit-btn');
   const out = document.getElementById('hdk-sync-result');
+  if (btn) btn.disabled = true;
   out.innerHTML = '<span class="text-muted">Reconciling...</span>';
   const fd = new FormData();
   fd.append('action', 'sync');
   fd.append('api_id', apiId);
   fd.append('pin', pin);
-  fd.append('otp', otp);
+  fd.append('otp_code', otp);
   fd.append('csrf_token', <?php echo json_encode($_SESSION["bc_admin_transactions_csrf"]); ?>);
   try {
     const res = await fetch('ajax-hdk-transactions.php', { method: 'POST', body: fd });
-    const data = await res.json();
+    const data = await parseHdkJson(res);
     if (!data.success) throw new Error(data.message || 'Sync failed');
+    await loadHdkLiveFeed();
     out.innerHTML = `<span class="text-success fw-bold">${escHdk(data.message)}</span>`;
-    loadHdkLiveFeed();
   } catch (e) {
     out.innerHTML = `<span class="text-danger fw-bold">${escHdk(e.message)}</span>`;
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 </script>
