@@ -93,6 +93,7 @@ foreach ($providers as $slug => $meta) {
     $provider_configs[$slug] = bc_intl_airtime_get_provider_config($connection_server, $vid, $slug);
 }
 $installed_catalog = bc_intl_airtime_get_installed_catalog($connection_server, $vid, $selected_tab);
+$active_bg_job = bc_intl_airtime_job_public_view(bc_intl_airtime_job_get($connection_server, $vid, $selected_tab));
 
 $recent_txs = [];
 $q_tx = @mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE vendor_id='$vid' AND type_alternative LIKE '%Global Airtime%' ORDER BY id DESC LIMIT 25");
@@ -439,13 +440,16 @@ bc_adm_head("Global Airtime API Manager | " . ($get_all_super_admin_site_details
                         Click <strong>Fetch Now</strong> to pull live catalog data from <?php echo htmlspecialchars($sel_meta['short_name'], ENT_QUOTES, 'UTF-8'); ?>.
                     </div>
 
-                    <div id="admBulkProgressWrap" class="mb-3" style="display:none;">
-                        <div class="d-flex justify-content-between small text-muted mb-1">
-                            <span id="admBulkProgressText">Loading...</span>
-                            <span id="admBulkProgressPct">0%</span>
+                    <div id="admBulkProgressWrap" class="mb-3 p-2 px-3 rounded-3 border bg-light" style="display:none;">
+                        <div class="d-flex justify-content-between align-items-center small text-dark fw-semibold mb-1">
+                            <span id="admBulkProgressText">Installing in background...</span>
+                            <div class="d-flex align-items-center gap-2">
+                                <span id="admBulkProgressPct">0%</span>
+                                <button type="button" id="admCancelBgJobBtn" class="btn btn-outline-danger btn-sm py-0 px-2" style="display:none;font-size:.7rem;" onclick="admCancelBackgroundJob()">Stop</button>
+                            </div>
                         </div>
-                        <div class="progress" style="height:6px;">
-                            <div id="admBulkProgressBar" class="progress-bar progress-bar-striped progress-bar-animated" style="width:0%"></div>
+                        <div class="progress" style="height:7px;">
+                            <div id="admBulkProgressBar" class="progress-bar progress-bar-striped progress-bar-animated bg-success" style="width:0%"></div>
                         </div>
                     </div>
 
@@ -486,7 +490,7 @@ bc_adm_head("Global Airtime API Manager | " . ($get_all_super_admin_site_details
                             <div class="text-center text-muted py-3 small">-- Select countries &amp; load operators --</div>
                         </div>
                         <button type="button" id="admInstallAllBtn" class="btn btn-success w-100 py-2" onclick="admInstallCatalog()" disabled>
-                            <i class="bi bi-box-arrow-in-down me-1"></i>Install Selected Countries &amp; Operators All at Once
+                            <i class="bi bi-box-arrow-in-down me-1"></i>Install Selected Countries &amp; Operators (Fast Background)
                         </button>
                     </div>
 
@@ -560,25 +564,58 @@ var admProvider = <?php echo json_encode($selected_tab); ?>;
 var admLiveUsdRate = <?php echo !empty($fx_details['live_ok']) && !empty($fx_details['live_rate']) ? json_encode((float)$fx_details['live_rate']) : 'null'; ?>;
 var admInstalledCountries = <?php echo json_encode(array_keys($installed_catalog['countries'] ?? [])); ?>;
 var admInstalledOpsByCountry = <?php echo json_encode(!empty($installed_catalog['operators']) ? $installed_catalog['operators'] : new stdClass()); ?>;
+var admActiveBgJob = <?php echo json_encode($active_bg_job); ?>;
 var admAllCountries = [];
 var admSelectedCountrySet = new Set();
 var admLoadedOpsByCountry = {};
 var admSelectedOpSet = new Set();
+var admBgLoopRunning = false;
+
+async function admFetchJson(url, options) {
+    var res = await fetch(url, Object.assign({ credentials: 'same-origin' }, options || {}));
+    var raw = await res.text();
+    var trimmed = (raw || '').trim();
+    if (!trimmed) {
+        return { ok: false, httpStatus: res.status, nonJson: true, error: 'Empty server response (HTTP ' + res.status + ').' };
+    }
+    try {
+        var parsed = JSON.parse(trimmed);
+        if (parsed && typeof parsed === 'object') {
+            parsed.httpStatus = res.status;
+            return parsed;
+        }
+        return { ok: false, httpStatus: res.status, nonJson: true, error: 'Unexpected response format.' };
+    } catch (e) {
+        var lower = trimmed.toLowerCase();
+        var isLogin = lower.indexOf('/bc-admin/login') !== -1 || lower.indexOf('sign in') !== -1;
+        return {
+            ok: false,
+            httpStatus: res.status,
+            nonJson: true,
+            auth_expired: isLogin || res.status === 401,
+            error: isLogin
+                ? 'Admin session expired. Please refresh and sign in again.'
+                : 'Server returned HTML instead of JSON (HTTP ' + res.status + ', likely a proxy/timeout limit).'
+        };
+    }
+}
 
 function admOpCompositeKey(cc, opId) {
     return String(cc).toUpperCase() + '::' + String(opId);
 }
 
-function admSetProgress(visible, pct, text) {
+function admSetProgress(visible, pct, text, showCancel) {
     var wrap = document.getElementById('admBulkProgressWrap');
     var bar = document.getElementById('admBulkProgressBar');
     var txt = document.getElementById('admBulkProgressText');
     var pctEl = document.getElementById('admBulkProgressPct');
+    var cancelBtn = document.getElementById('admCancelBgJobBtn');
     if (!wrap) return;
     wrap.style.display = visible ? '' : 'none';
     if (bar) bar.style.width = Math.max(0, Math.min(100, pct)) + '%';
     if (txt) txt.textContent = text || '';
     if (pctEl) pctEl.textContent = Math.round(pct) + '%';
+    if (cancelBtn) cancelBtn.style.display = showCancel ? '' : 'none';
 }
 
 function admUpdateCounts() {
@@ -622,7 +659,9 @@ function admRenderCountries() {
         admUpdateCounts();
         return;
     }
-    filtered.forEach(function (c) {
+    var maxRender = 150;
+    var slice = filtered.slice(0, maxRender);
+    slice.forEach(function (c) {
         var row = document.createElement('div');
         row.className = 'ga-check-row';
         var label = document.createElement('label');
@@ -653,6 +692,12 @@ function admRenderCountries() {
         }
         listEl.appendChild(row);
     });
+    if (filtered.length > maxRender) {
+        var moreEl = document.createElement('div');
+        moreEl.className = 'text-center text-muted py-1 small';
+        moreEl.textContent = 'Showing first ' + maxRender + ' of ' + filtered.length + ' countries (use filter above to narrow; Select All still includes all ' + filtered.length + ').';
+        listEl.appendChild(moreEl);
+    }
     admUpdateCounts();
 }
 
@@ -707,7 +752,9 @@ function admRenderOperators() {
         admUpdateCounts();
         return;
     }
-    filtered.forEach(function (item) {
+    var maxRender = 150;
+    var slice = filtered.slice(0, maxRender);
+    slice.forEach(function (item) {
         var cc = item.cc;
         var op = item.op;
         var key = admOpCompositeKey(cc, op.id);
@@ -744,6 +791,12 @@ function admRenderOperators() {
         row.appendChild(prevBtn);
         listEl.appendChild(row);
     });
+    if (filtered.length > maxRender) {
+        var moreOpEl = document.createElement('div');
+        moreOpEl.className = 'text-center text-muted py-1 small';
+        moreOpEl.textContent = 'Showing first ' + maxRender + ' of ' + filtered.length + ' operators (use filter above to narrow; Select All still includes all ' + filtered.length + ').';
+        listEl.appendChild(moreOpEl);
+    }
     admUpdateCounts();
 }
 
@@ -794,8 +847,7 @@ async function admFetchLiveFx(forceRefresh) {
     if (metaEl) metaEl.textContent = 'Connecting to ExchangeRate-API...';
     if (btn) btn.disabled = true;
     try {
-        var res = await fetch('ajax-global-airtime.php?action=live_fx' + (forceRefresh ? '&refresh=1' : ''));
-        var data = await res.json();
+        var data = await admFetchJson('ajax-global-airtime.php?action=live_fx' + (forceRefresh ? '&refresh=1' : ''));
         if (data && data.ok && Number(data.live_rate) > 100) {
             admLiveUsdRate = Number(data.live_rate);
             if (rateEl) rateEl.textContent = '₦' + admLiveUsdRate.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2}) + ' / $1';
@@ -869,8 +921,7 @@ async function admFetchCountries(refresh) {
     status.className = 'alert alert-info small py-2 mb-3';
     status.textContent = 'Connecting to ' + admProvider.toUpperCase() + ' API...';
     try {
-        var res = await fetch('ajax-global-airtime.php?action=countries&provider=' + encodeURIComponent(admProvider) + (refresh ? '&refresh=1' : ''));
-        var data = await res.json();
+        var data = await admFetchJson('ajax-global-airtime.php?action=countries&provider=' + encodeURIComponent(admProvider) + (refresh ? '&refresh=1' : ''));
         if (!data.ok || !data.countries || !data.countries.length) {
             status.className = 'alert alert-warning small py-2 mb-3';
             status.textContent = data.error || 'No countries returned.';
@@ -904,19 +955,34 @@ async function admFetchCountries(refresh) {
 
 async function admBatchLoadOperators(countryCodes) {
     var status = document.getElementById('admFetchStatus');
-    var batchSize = 6;
+    var batchSize = 10;
     var loadedOpsCount = 0;
     var failedCountries = [];
-    for (var i = 0; i < countryCodes.length; i += batchSize) {
-        var chunk = countryCodes.slice(i, i + batchSize);
-        var pct = Math.round(((i) / countryCodes.length) * 100);
-        admSetProgress(true, pct, 'Loading operators (' + i + '/' + countryCodes.length + ' countries)...');
-        var res = await fetch('ajax-global-airtime.php?action=bulk_operators&provider=' + encodeURIComponent(admProvider), {
+    var idx = 0;
+    while (idx < countryCodes.length) {
+        var chunk = countryCodes.slice(idx, idx + batchSize);
+        var pct = Math.round((idx / countryCodes.length) * 100);
+        admSetProgress(true, pct, 'Loading operators (' + idx + '/' + countryCodes.length + ' countries)...', false);
+        var data = await admFetchJson('ajax-global-airtime.php?action=bulk_operators&provider=' + encodeURIComponent(admProvider), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ provider: admProvider, countries: chunk })
         });
-        var data = await res.json();
+        if (data && data.auth_expired) {
+            throw new Error(data.error || 'Admin session expired.');
+        }
+        if (data && data.nonJson) {
+            if (batchSize > 1) {
+                batchSize = Math.max(1, Math.floor(batchSize / 2));
+                continue;
+            }
+            chunk.forEach(function (cc) {
+                admLoadedOpsByCountry[cc] = [];
+                failedCountries.push(cc);
+            });
+            idx += chunk.length;
+            continue;
+        }
         if (data && data.results) {
             chunk.forEach(function (cc) {
                 var r = data.results[cc];
@@ -936,10 +1002,18 @@ async function admBatchLoadOperators(countryCodes) {
                     failedCountries.push(cc);
                 }
             });
+        } else {
+            chunk.forEach(function (cc) {
+                admLoadedOpsByCountry[cc] = [];
+                failedCountries.push(cc);
+            });
         }
+        idx += chunk.length;
+        // Yield briefly to keep UI responsive when loading 150+ countries
+        await new Promise(function (resolve) { setTimeout(resolve, 25); });
     }
-    admSetProgress(true, 100, 'Finished loading operators for ' + countryCodes.length + ' countries.');
-    setTimeout(function () { admSetProgress(false, 0, ''); }, 1200);
+    admSetProgress(true, 100, 'Finished loading operators for ' + countryCodes.length + ' countries.', false);
+    setTimeout(function () { admSetProgress(false, 0, '', false); }, 1200);
     ['admOperatorSearch', 'admBtnOpAll', 'admBtnOpNone'].forEach(function (id) {
         var el = document.getElementById(id);
         if (el) el.disabled = false;
@@ -959,7 +1033,7 @@ async function admFetchOperatorsForSelected() {
     var loadBtn = document.getElementById('admLoadOpsBtn');
     if (loadBtn) loadBtn.disabled = true;
     status.className = 'alert alert-info small py-2 mb-3';
-    status.textContent = 'Fetching network operators for ' + selected.length + ' selected countr' + (selected.length === 1 ? 'y' : 'ies') + '...';
+    status.textContent = 'Fetching network operators in parallel for ' + selected.length + ' selected countr' + (selected.length === 1 ? 'y' : 'ies') + '...';
     try {
         var out = await admBatchLoadOperators(selected);
         var totalOps = 0;
@@ -973,12 +1047,106 @@ async function admFetchOperatorsForSelected() {
             admFetchProducts(selected[0], firstOp.id, firstOp.name || firstOp.id);
         }
     } catch (e) {
-        admSetProgress(false, 0, '');
+        admSetProgress(false, 0, '', false);
         status.className = 'alert alert-danger small py-2 mb-3';
         status.textContent = 'Failed to load operators: ' + e.message;
     } finally {
         admUpdateCounts();
     }
+}
+
+function admApplyJobUpdateUI(job) {
+    var status = document.getElementById('admFetchStatus');
+    if (!job || !job.exists) return;
+    if (job.status === 'running') {
+        admSetProgress(
+            true,
+            job.pct || 0,
+            'Background install: ' + job.processed_countries + '/' + job.total_countries + ' countries (' + job.operator_count + ' operators synced)...',
+            true
+        );
+        if (status) {
+            status.className = 'alert alert-info small py-2 mb-3';
+            status.textContent = 'Installing in the background (' + job.processed_countries + '/' + job.total_countries + ' countries). You can keep using the dashboard while this completes.';
+        }
+    } else if (job.status === 'completed') {
+        admSetProgress(true, 100, 'Background install complete (' + job.ok_countries + ' active countries · ' + job.operator_count + ' operators).', false);
+        setTimeout(function () { admSetProgress(false, 0, '', false); }, 2500);
+        var badge = document.getElementById('admInstalledBadge');
+        var resetBtn = document.getElementById('admUninstallBtn');
+        if (badge) {
+            badge.className = 'badge bg-success ms-1';
+            badge.textContent = job.total_countries + ' Countries · ' + job.operator_count + ' Operators';
+        }
+        if (resetBtn) resetBtn.style.display = '';
+        if (status) {
+            status.className = 'alert alert-success small py-2 mb-3';
+            status.textContent = 'Installed ' + job.total_countries + ' countries & ' + job.operator_count + ' network operators for ' + admProvider.toUpperCase() + '!';
+        }
+    } else if (job.status === 'cancelled') {
+        admSetProgress(false, 0, '', false);
+        if (status) {
+            status.className = 'alert alert-warning small py-2 mb-3';
+            status.textContent = 'Background installation stopped at ' + job.processed_countries + '/' + job.total_countries + ' countries.';
+        }
+    } else if (job.status === 'error') {
+        admSetProgress(false, 0, '', false);
+        if (status) {
+            status.className = 'alert alert-danger small py-2 mb-3';
+            status.textContent = 'Background install error: ' + (job.last_error || 'Unknown error');
+        }
+    }
+}
+
+async function admRunBackgroundJobLoop() {
+    if (admBgLoopRunning) return;
+    admBgLoopRunning = true;
+    var batchSize = 10;
+    try {
+        while (admBgLoopRunning) {
+            var data = await admFetchJson('ajax-global-airtime.php?action=job_step&provider=' + encodeURIComponent(admProvider) + '&batch_size=' + batchSize, {
+                method: 'POST'
+            });
+            if (data && data.auth_expired) {
+                admApplyJobUpdateUI({ exists: true, status: 'error', last_error: data.error });
+                break;
+            }
+            if (data && data.nonJson) {
+                if (batchSize > 1) {
+                    batchSize = Math.max(1, Math.floor(batchSize / 2));
+                    continue;
+                }
+                admApplyJobUpdateUI({ exists: true, status: 'error', last_error: data.error });
+                break;
+            }
+            if (!data || !data.ok) {
+                admApplyJobUpdateUI({ exists: true, status: 'error', last_error: (data && data.error) || 'Step failed.' });
+                break;
+            }
+            admApplyJobUpdateUI(data);
+            if (data.status !== 'running') {
+                if (data.status === 'completed') {
+                    var summary = await admFetchJson('ajax-global-airtime.php?action=installed_summary&provider=' + encodeURIComponent(admProvider));
+                    if (summary && summary.ok && Array.isArray(summary.countries)) {
+                        admInstalledCountries = summary.countries;
+                        admInstalledOpsByCountry = summary.operators || {};
+                        admRenderCountries();
+                    }
+                }
+                break;
+            }
+            await new Promise(function (resolve) { setTimeout(resolve, 60); });
+        }
+    } finally {
+        admBgLoopRunning = false;
+        admUpdateCounts();
+    }
+}
+
+async function admCancelBackgroundJob() {
+    admBgLoopRunning = false;
+    var data = await admFetchJson('ajax-global-airtime.php?action=cancel_install_job&provider=' + encodeURIComponent(admProvider), { method: 'POST' });
+    admApplyJobUpdateUI(data);
 }
 
 async function admInstallCatalog() {
@@ -992,61 +1160,47 @@ async function admInstallCatalog() {
     }
     if (btn) btn.disabled = true;
     try {
-        var missingOps = selectedCountries.filter(function (cc) {
-            return !Object.prototype.hasOwnProperty.call(admLoadedOpsByCountry, cc);
-        });
-        if (missingOps.length) {
-            status.className = 'alert alert-info small py-2 mb-3';
-            status.textContent = 'Auto-fetching operators for ' + missingOps.length + ' remaining selected countr' + (missingOps.length === 1 ? 'y' : 'ies') + ' before installing...';
-            await admBatchLoadOperators(missingOps);
-        }
-
         var countriesPayload = admAllCountries.filter(function (c) {
             return admSelectedCountrySet.has(c.code);
         });
-        var operatorsPayload = {};
-        var opTotal = 0;
+        var preloadedOps = {};
         countriesPayload.forEach(function (c) {
             var cc = c.code;
-            var ops = (admLoadedOpsByCountry[cc] || []).filter(function (op) {
-                return admSelectedOpSet.has(admOpCompositeKey(cc, op.id));
-            });
-            if (ops.length) {
-                operatorsPayload[cc] = ops;
-                opTotal += ops.length;
+            if (Object.prototype.hasOwnProperty.call(admLoadedOpsByCountry, cc)) {
+                preloadedOps[cc] = (admLoadedOpsByCountry[cc] || []).filter(function (op) {
+                    return admSelectedOpSet.has(admOpCompositeKey(cc, op.id));
+                });
             }
         });
 
         status.className = 'alert alert-info small py-2 mb-3';
-        status.textContent = 'Installing ' + countriesPayload.length + ' countries & ' + opTotal + ' network operators all at once...';
-        var res = await fetch('ajax-global-airtime.php?action=install_catalog&provider=' + encodeURIComponent(admProvider), {
+        status.textContent = 'Starting fast background install for ' + countriesPayload.length + ' countries...';
+        admSetProgress(true, 5, 'Starting background install for ' + countriesPayload.length + ' countries...', true);
+
+        var data = await admFetchJson('ajax-global-airtime.php?action=start_install_job&provider=' + encodeURIComponent(admProvider), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 provider: admProvider,
                 countries: countriesPayload,
-                operators: operatorsPayload
+                operators: preloadedOps
             })
         });
-        var data = await res.json();
-        if (!data.ok) {
+        if (!data || !data.ok) {
+            admSetProgress(false, 0, '', false);
             status.className = 'alert alert-danger small py-2 mb-3';
-            status.textContent = data.error || 'Failed to install catalog.';
+            status.textContent = (data && data.error) || 'Failed to start catalog installer.';
             return;
         }
-        admInstalledCountries = countriesPayload.map(function (c) { return c.code; });
-        admInstalledOpsByCountry = operatorsPayload;
-        var badge = document.getElementById('admInstalledBadge');
-        var resetBtn = document.getElementById('admUninstallBtn');
-        if (badge) {
-            badge.className = 'badge bg-success ms-1';
-            badge.textContent = data.country_count + ' Countries · ' + data.operator_count + ' Operators';
+        admApplyJobUpdateUI(data);
+        if (data.status === 'running') {
+            admRunBackgroundJobLoop();
+        } else if (data.status === 'completed') {
+            admInstalledCountries = countriesPayload.map(function (c) { return c.code; });
+            admRenderCountries();
         }
-        if (resetBtn) resetBtn.style.display = '';
-        admRenderCountries();
-        status.className = 'alert alert-success small py-2 mb-3';
-        status.textContent = 'Installed ' + data.country_count + ' countries & ' + data.operator_count + ' network operators for ' + admProvider.toUpperCase() + '!';
     } catch (e) {
+        admSetProgress(false, 0, '', false);
         status.className = 'alert alert-danger small py-2 mb-3';
         status.textContent = 'Install failed: ' + e.message;
     } finally {
@@ -1057,8 +1211,7 @@ async function admInstallCatalog() {
 async function admUninstallCatalog() {
     var status = document.getElementById('admFetchStatus');
     try {
-        var res = await fetch('ajax-global-airtime.php?action=uninstall_catalog&provider=' + encodeURIComponent(admProvider), { method: 'POST' });
-        var data = await res.json();
+        var data = await admFetchJson('ajax-global-airtime.php?action=uninstall_catalog&provider=' + encodeURIComponent(admProvider), { method: 'POST' });
         if (data && data.ok) {
             admInstalledCountries = [];
             admInstalledOpsByCountry = {};
@@ -1086,8 +1239,7 @@ async function admFetchProducts(country, op, opName) {
     if (lbl) lbl.textContent = '— [' + country + '] ' + (opName || op);
     tbody.innerHTML = '<tr><td colspan="3" class="text-center text-muted py-4 small">Loading live packages...</td></tr>';
     try {
-        var res = await fetch('ajax-global-airtime.php?action=products&provider=' + encodeURIComponent(admProvider) + '&country=' + encodeURIComponent(country) + '&operator=' + encodeURIComponent(op));
-        var data = await res.json();
+        var data = await admFetchJson('ajax-global-airtime.php?action=products&provider=' + encodeURIComponent(admProvider) + '&country=' + encodeURIComponent(country) + '&operator=' + encodeURIComponent(op));
         if (!data.ok || !data.packages || !data.packages.length) {
             tbody.innerHTML = '<tr><td colspan="3" class="text-center text-warning py-4 small">' + (data.error || 'No packages found') + '</td></tr>';
             return;
@@ -1139,6 +1291,10 @@ async function admFetchProducts(country, op, opName) {
 document.addEventListener('DOMContentLoaded', () => {
     toggleDiscountModeUI();
     updateSimPreview();
+    if (admActiveBgJob && admActiveBgJob.exists && admActiveBgJob.status === 'running') {
+        admApplyJobUpdateUI(admActiveBgJob);
+        admRunBackgroundJobLoop();
+    }
 });
 </script>
 
