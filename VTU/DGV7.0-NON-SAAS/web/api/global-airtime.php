@@ -157,6 +157,7 @@ $build_history = static function () use ($connection_server, $vendor_id, $user):
 
 if ($action === 'info') {
     $countries_res = bc_intl_airtime_fetch_countries($connection_server, $vendor_id);
+    $ga_brand = bc_intl_airtime_service_branding($connection_server, $vendor_id, $active_provider);
     $kyc_required = function_exists('isKYCEnforced') && isKYCEnforced($vendor_id) && (int)($user['kyc_status'] ?? 0) !== 2;
     $pin_required = $is_app || ((int)($vendor['force_security_pin'] ?? 0) === 1);
     $req_key = function_exists('bc_svc_form_key') ? bc_svc_form_key(null) : bin2hex(random_bytes(12));
@@ -165,6 +166,8 @@ if ($action === 'info') {
     echo json_encode([
         'status' => 'success',
         'service' => 'intl_airtime',
+        'service_title' => $ga_brand['title'],
+        'has_giftcards' => !empty($ga_brand['has_giftcards']),
         'route_snapshot' => $active_provider,
         'coverage' => $active_meta['coverage'],
         'tier' => $tier_label,

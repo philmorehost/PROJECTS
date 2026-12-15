@@ -81,7 +81,18 @@ function sm_card($icon, $icon_bg, $title, $desc, $url, $service_key = null, $tag
   <div class="row g-0">
     <div class="col-md-6 pe-md-2">
       <?php sm_card('phone','#0d6efd','Buy Airtime','Instantly recharge any Nigerian network (MTN, Airtel, Glo, 9mobile).','/web/Airtime.php','airtime'); ?>
-      <?php sm_card('globe2','#0dcaf0','Global Airtime','Top up mobile phones across 170+ countries in Naira.','/web/GlobalAirtime.php','intl_airtime'); ?>
+      <?php
+        if (!function_exists('bc_intl_airtime_service_branding') && is_file(__DIR__ . '/../func/bc-intl-airtime.php')) {
+            include_once __DIR__ . '/../func/bc-intl-airtime.php';
+        }
+        $sm_ga_brand = function_exists('bc_intl_airtime_service_branding')
+            ? bc_intl_airtime_service_branding($connection_server, (int)($get_logged_user_details['vendor_id'] ?? 0))
+            : array('title' => 'Global Airtime', 'has_giftcards' => false);
+        $sm_ga_desc = !empty($sm_ga_brand['has_giftcards'])
+            ? 'Top up mobile phones &amp; buy digital gift cards across 170+ countries in Naira.'
+            : 'Top up mobile phones across 170+ countries in Naira.';
+        sm_card('globe2','#0dcaf0',$sm_ga_brand['title'],$sm_ga_desc,'/web/GlobalAirtime.php','intl_airtime');
+      ?>
       <?php sm_card('wifi','#198754','Buy Data Bundle','Purchase data plans: SME, CG, Direct Data and Shared Data.','/web/Data.php','data'); ?>
       <?php sm_card('tv','#dc3545','Cable TV Subscription','Pay DStv, GOtv or Startimes subscription easily.','/web/Cable.php','cable'); ?>
     </div>

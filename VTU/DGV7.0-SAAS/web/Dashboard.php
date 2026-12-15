@@ -359,17 +359,24 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                     </a>
                 </div>
                 <?php endif; ?>
-                <?php if(isServiceEnabled('intl_airtime')): ?>
+                <?php if(isServiceEnabled('intl_airtime')):
+                    if (!function_exists('bc_intl_airtime_service_branding') && is_file(__DIR__ . '/../func/bc-intl-airtime.php')) {
+                        include_once __DIR__ . '/../func/bc-intl-airtime.php';
+                    }
+                    $dash_ga_brand = function_exists('bc_intl_airtime_service_branding')
+                        ? bc_intl_airtime_service_branding($connection_server, (int)($get_logged_user_details['vendor_id'] ?? 0))
+                        : ['title' => 'Global Airtime', 'has_giftcards' => false];
+                ?>
                 <div class="col-md-6 col-xl-4">
                     <a href="GlobalAirtime.php" class="text-decoration-none">
                         <div class="db-feature h-100">
                             <div class="svc-ic ic-sky mb-0"><i class="bi bi-globe2"></i></div>
                             <div class="flex-grow-1">
                                 <div class="d-flex align-items-center justify-content-between gap-2">
-                                    <span class="svc-name">Global Airtime</span>
+                                    <span class="svc-name"><?php echo htmlspecialchars($dash_ga_brand['title'], ENT_QUOTES, 'UTF-8'); ?></span>
                                     <span class="badge bg-primary bg-opacity-10 text-primary" style="font-size:.66rem;">NEW · 170+ Countries</span>
                                 </div>
-                                <div class="svc-sub">Instant cross-border mobile top-ups in NGN</div>
+                                <div class="svc-sub"><?php echo !empty($dash_ga_brand['has_giftcards']) ? 'Cross-border airtime &amp; digital gift cards in NGN' : 'Instant cross-border mobile top-ups in NGN'; ?></div>
                             </div>
                             <i class="bi bi-chevron-right chev"></i>
                         </div>
