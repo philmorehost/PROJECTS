@@ -24,7 +24,8 @@ if (!isServiceEnabled('finpay', $vid) || (!isServiceEnabled('intl_transfer', $vi
     exit();
 }
 
-$klasha_ready = function_exists('bc_fintech_provider_configured') ? bc_fintech_provider_configured($vid, 'klasha') : false;
+$klasha_cfg = function_exists('bc_fintech_provider_configured') ? bc_fintech_provider_configured($vid, 'klasha') : ['ready' => false];
+$klasha_ready = is_array($klasha_cfg) ? !empty($klasha_cfg['ready']) : (bool)$klasha_cfg;
 $klasha_allowed = function_exists('bc_fintech_api_access') ? bc_fintech_api_access($vid, 'klasha') : true;
 $svc_form_key = bc_svc_form_key($_POST['request_key'] ?? null);
 
@@ -72,14 +73,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $notice = 'Multi-currency virtual account access is restricted for this vendor plan.';
             $notice_type = 'warning';
         } else {
-            $res = bc_klasha_create_virtual_account($vid, [
+            $va_payload = [
                 'email' => (string)($svc_user['email'] ?? ''),
                 'firstName' => (string)($svc_user['firstname'] ?? $username),
                 'lastName' => (string)($svc_user['lastname'] ?? 'User'),
                 'phoneNumber' => (string)($svc_user['phone_number'] ?? ''),
                 'currency' => $va_cur,
-                'bvn' => $va_bvn,
-            ]);
+            ];
+            if ($va_bvn !== '') {
+                $va_payload['bvn'] = $va_bvn;
+            }
+            $res = bc_klasha_create_virtual_account($vid, $va_payload);
             if (!empty($res['ok']) && is_array($res['json']['data'] ?? null)) {
                 $d = $res['json']['data'];
                 $acct_no = trim((string)($d['accountNumber'] ?? $d['account_number'] ?? ''));
@@ -101,7 +105,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $notice_type = 'warning';
                 }
             } else {
-                $err_msg = (string)($res['json']['message'] ?? $res['error'] ?? 'Unable to provision virtual account right now.');
+                $err_msg = trim((string)($res['json']['message'] ?? $res['json']['error'] ?? ''));
+                if ($err_msg === '') $err_msg = trim((string)($res['error'] ?? ''));
+                if ($err_msg === '') $err_msg = 'Unable to provision virtual account right now.';
                 $notice = 'Virtual account request response: ' . $err_msg;
                 $notice_type = 'warning';
             }

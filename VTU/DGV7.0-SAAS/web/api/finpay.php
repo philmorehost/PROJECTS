@@ -26,7 +26,8 @@ $usernameEsc = mysqli_real_escape_string($connection_server, $username);
     UNIQUE KEY uniq_finpay_va (vendor_id, username, currency, account_number)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
-$klashaReady = function_exists('bc_fintech_provider_configured') ? bc_fintech_provider_configured($vid, 'klasha') : false;
+$klashaCfg = function_exists('bc_fintech_provider_configured') ? bc_fintech_provider_configured($vid, 'klasha') : ['ready' => false];
+$klashaReady = is_array($klashaCfg) ? !empty($klashaCfg['ready']) : (bool)$klashaCfg;
 $klashaAllowed = function_exists('bc_fintech_api_access') ? bc_fintech_api_access($vid, 'klasha') : true;
 
 $buildBalances = static function () use ($vid, $username): array {
@@ -189,14 +190,17 @@ if ($action === 'create_va') {
     if (!$klashaAllowed) {
         bc_mobile_svc_json_exit(403, ['status' => 'error', 'code' => 'ACCESS_RESTRICTED', 'message' => 'Multi-currency virtual account access is restricted for this platform.']);
     }
-    $res = bc_klasha_create_virtual_account($vid, [
+    $vaPayload = [
         'email' => (string)($user['email'] ?? ''),
         'firstName' => (string)($user['firstname'] ?? $username),
         'lastName' => (string)($user['lastname'] ?? 'User'),
         'phoneNumber' => (string)($user['phone_number'] ?? ''),
         'currency' => $cur,
-        'bvn' => $bvn,
-    ]);
+    ];
+    if ($bvn !== '') {
+        $vaPayload['bvn'] = $bvn;
+    }
+    $res = bc_klasha_create_virtual_account($vid, $vaPayload);
     if (!empty($res['ok']) && is_array($res['json']['data'] ?? null)) {
         $d = $res['json']['data'];
         $acctNo = trim((string)($d['accountNumber'] ?? $d['account_number'] ?? ''));
@@ -218,10 +222,13 @@ if ($action === 'create_va') {
             ]);
         }
     }
+    $vaErr = trim((string)($res['json']['message'] ?? $res['json']['error'] ?? ''));
+    if ($vaErr === '') $vaErr = trim((string)($res['error'] ?? ''));
+    if ($vaErr === '') $vaErr = 'Unable to provision virtual account right now.';
     bc_mobile_svc_json_exit(400, [
         'status' => 'error',
         'code' => 'VA_CREATE_FAILED',
-        'message' => (string)($res['json']['message'] ?? $res['error'] ?? 'Unable to provision virtual account right now.'),
+        'message' => $vaErr,
     ]);
 }
 

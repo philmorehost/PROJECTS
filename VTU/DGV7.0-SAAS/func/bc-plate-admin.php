@@ -2847,6 +2847,7 @@ if (!function_exists('bc_adm_api_directory')) {
                 'admin_page'    => 'PaymentGateway.php',
                 'admin_section' => 'Fintech API Access',
                 'linked_pages'  => array(
+                    array('label' => 'FinPay Multi-Currency (/web/FinPay.php)', 'path' => '../web/FinPay.php'),
                     array('label' => 'International Transfer (/web/IntlTransfer.php)', 'path' => '../web/IntlTransfer.php'),
                     array('label' => 'Global Tuition (/web/Tuition.php)', 'path' => '../web/Tuition.php'),
                     array('label' => 'Travel eSIM (/web/ESIM.php)', 'path' => '../web/ESIM.php'),
@@ -2856,12 +2857,12 @@ if (!function_exists('bc_adm_api_directory')) {
             'klasha-gateway' => array(
                 'api_name'      => 'Klasha Encrypted Gateway API',
                 'category'      => 'Fintech & Global',
-                'service'       => 'China Payouts, Wire Transfers & Multi-Currency FX Quotes',
-                'purpose'       => 'Stores encrypted Klasha merchant keys, login email, and Business ID used for live China payout and wire FX quotes.',
+                'service'       => 'FinPay Multi-Currency (Global Wire, Pay to China, Virtual Accounts, Payment Links & Live FX)',
+                'purpose'       => 'Stores encrypted Klasha merchant keys, login email, and Business ID used by FinPay multi-currency services.',
                 'admin_page'    => 'PaymentGateway.php',
                 'admin_section' => 'Klasha API Settings',
                 'linked_pages'  => array(
-                    array('label' => 'International Transfer (/web/IntlTransfer.php)', 'path' => '../web/IntlTransfer.php'),
+                    array('label' => 'FinPay Multi-Currency (/web/FinPay.php)', 'path' => '../web/FinPay.php'),
                 ),
             ),
             'fintech-routing' => array(

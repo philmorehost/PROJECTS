@@ -36,6 +36,7 @@ function bc_paid_fields($actor,$context) {
 }
 function bc_paid_reply($ok,$message) {
     if(strtolower($_SERVER['HTTP_X_REQUESTED_WITH']??'')!=='xmlhttprequest')return;
+    if(session_status()===PHP_SESSION_ACTIVE)unset($_SESSION['product_purchase_response'],$_SESSION['product_purchase_status'],$_SESSION['last_transaction_ref']);
     header('Content-Type: application/json; charset=UTF-8');header('Cache-Control: no-store');
     echo json_encode(['status'=>$ok?'success':'error','message'=>$message]);exit;
 }
