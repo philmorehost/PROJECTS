@@ -242,13 +242,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     try {
                         $cntBlocks = (int)$db->query("SELECT COUNT(*) FROM security_blocks")->fetchColumn();
                         $cntSight = 0;
-                        try { $cntSight = (int)$db->query("SELECT COUNT(*) FROM security_device_sightings")->fetchColumn(); } catch (\\Throwable $e2) {}
+                        try { $cntSight = (int)$db->query("SELECT COUNT(*) FROM security_device_sightings")->fetchColumn(); } catch (\Throwable $e2) {}
                         $db->exec("DELETE FROM security_blocks");
-                        try { $db->exec("DELETE FROM security_device_sightings"); } catch (\\Throwable $e2) {}
-                        try { $db->exec("DELETE FROM security_rate_limits"); } catch (\\Throwable $e2) {}
+                        try { $db->exec("DELETE FROM security_device_sightings"); } catch (\Throwable $e2) {}
+                        try { $db->exec("DELETE FROM security_rate_limits"); } catch (\Throwable $e2) {}
                         log_security_event('admin_purged_all_blocks', "Admin purged all block history via PIN+OTP: {$cntBlocks} block(s) + {$cntSight} sighting(s) cleared.", 'warning', (int)$user['id']);
                         $success_msg = "All block history cleared: {$cntBlocks} block(s) and {$cntSight} sighting(s) purged securely.";
-                    } catch (\\Throwable $e) {
+                    } catch (\Throwable $e) {
                         $error_msg = 'Failed to purge block history: ' . $e->getMessage();
                     }
                 }
@@ -262,7 +262,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $db->exec("DELETE FROM security_ip_whitelist");
                         log_security_event('admin_purged_all_whitelist', "Admin purged all whitelist history via PIN+OTP: {$cntWl} entry(ies) cleared.", 'warning', (int)$user['id']);
                         $success_msg = "All whitelist history cleared: {$cntWl} entry(ies) purged securely.";
-                    } catch (\\Throwable $e) {
+                    } catch (\Throwable $e) {
                         $error_msg = 'Failed to purge whitelist history: ' . $e->getMessage();
                     }
                 }
@@ -642,8 +642,8 @@ include '../includes/dashboard-head.php';
                 <?php
                     // totals for danger zone display (include inactive history)
                     $totalBlockHistory = 0; $totalWhitelistHistory = 0;
-                    try { $totalBlockHistory = (int)$db->query("SELECT COUNT(*) FROM security_blocks")->fetchColumn(); } catch (\\Throwable $e) {}
-                    try { $totalWhitelistHistory = (int)$db->query("SELECT COUNT(*) FROM security_ip_whitelist")->fetchColumn(); } catch (\\Throwable $e) {}
+                    try { $totalBlockHistory = (int)$db->query("SELECT COUNT(*) FROM security_blocks")->fetchColumn(); } catch (\Throwable $e) {}
+                    try { $totalWhitelistHistory = (int)$db->query("SELECT COUNT(*) FROM security_ip_whitelist")->fetchColumn(); } catch (\Throwable $e) {}
                 ?>
                 <div class="bg-rose-50 rounded-3xl border-2 border-rose-300 shadow-sm overflow-hidden">
                     <div class="px-6 py-4 bg-rose-600 text-white flex items-center justify-between">
