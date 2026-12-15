@@ -17,7 +17,10 @@ struct ReferralView: View {
     @State private var code = ""
     @State private var link = ""
     @State private var shareMessage = ""
-    @State private var bonus = 0
+    @State private var bonus = 5000
+    @State private var qualifyingMode = "intl_usd"
+    @State private var qualifyingUsd = 100.0
+    @State private var qualifyingNgn = 50000.0
     @State private var coinsBalance = 0
     @State private var coinsFromReferrals = 0
     @State private var totalReferrals = 0
@@ -35,12 +38,12 @@ struct ReferralView: View {
                 } else if let message = errorText {
                     Text(message).foregroundColor(.red).padding(.top, 40)
                 } else {
-                    Text("Share your referral code with friends. Once they sign up and complete their first transaction, you earn coins.")
+                    Text(introCopy)
                         .font(.footnote)
                         .foregroundColor(.secondary)
 
                     HStack {
-                        Text("Bonus per successful referral")
+                        Text("Bonus for each (you & friend)")
                         Spacer()
                         Text(bcThousands(bonus) + " Coins").fontWeight(.bold)
                     }
@@ -84,7 +87,7 @@ struct ReferralView: View {
                         statBox(value: pendingReferrals, label: "Pending", colour: .orange)
                     }
 
-                    Text("A referral counts as Earned once that person completes their first transaction.")
+                    Text(pendingCopy)
                         .font(.caption2)
                         .foregroundColor(.secondary)
 
@@ -140,10 +143,16 @@ struct ReferralView: View {
     @ViewBuilder
     private func referredRow(_ user: [String: Any]) -> some View {
         let isQualified = bcBool(user["qualified"])
+        let uMode = bcString(user["qualifying_mode"])
+        let isNgn = (uMode.isEmpty ? qualifyingMode : uMode) == "ngn_vtu"
+        let spentStr = isNgn
+            ? "₦" + bcThousands(Int(bcDouble(user["qualifying_ngn"])))
+            : String(format: "$%.2f", bcDouble(user["qualifying_usd"]))
+        let pct = min(100, max(0, Int(bcDouble(user["progress_percent"]))))
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(displayName(user)).font(.subheadline).fontWeight(.medium)
-                Text("Joined " + String(bcString(user["joined"]).prefix(10)))
+                Text("Joined " + String(bcString(user["joined"]).prefix(10)) + " · " + spentStr + " / " + qualifyingTargetLabel + " (\(pct)%)")
                     .font(.caption2)
                     .foregroundColor(.secondary)
             }
@@ -156,6 +165,33 @@ struct ReferralView: View {
         .padding()
         .background(Color(.secondarySystemBackground))
         .cornerRadius(10)
+    }
+
+    private var qualifyingTargetLabel: String {
+        if qualifyingMode == "ngn_vtu" {
+            return "₦" + bcThousands(Int(qualifyingNgn))
+        }
+        return "$" + bcThousands(Int(qualifyingUsd))
+    }
+
+    private var qualifyingScopeLabel: String {
+        qualifyingMode == "ngn_vtu"
+            ? "verified NGN VTU wallet purchases"
+            : "verified Crypto or International Transfers"
+    }
+
+    private var introCopy: String {
+        "Share your referral code with friends. Once they complete \(qualifyingTargetLabel) in \(qualifyingScopeLabel) across multiple transactions, both of you earn \(bcThousands(bonus)) coins."
+    }
+
+    private var pendingCopy: String {
+        "A referral counts as Earned once that person completes \(qualifyingTargetLabel) in \(qualifyingScopeLabel) across multiple verified transactions."
+    }
+
+    private func bcDouble(_ any: Any?) -> Double {
+        if let n = any as? NSNumber { return n.doubleValue }
+        if let s = any as? String, let d = Double(s) { return d }
+        return 0.0
     }
 
     private func statBox(value: Int, label: String, colour: Color) -> some View {
@@ -198,6 +234,12 @@ struct ReferralView: View {
                 link = bcString(d["referral_link"])
                 shareMessage = bcString(d["share_message"])
                 bonus = bcInt(d["referral_bonus"])
+                let modeVal = bcString(d["qualifying_mode"])
+                if !modeVal.isEmpty { qualifyingMode = modeVal }
+                let qUsd = bcDouble(d["referral_qualifying_usd"])
+                if qUsd > 0 { qualifyingUsd = qUsd }
+                let qNgn = bcDouble(d["referral_qualifying_ngn"])
+                if qNgn > 0 { qualifyingNgn = qNgn }
                 coinsBalance = bcInt(d["coins_balance"])
                 coinsFromReferrals = bcInt(d["coins_from_referrals"])
                 totalReferrals = bcInt(d["total_referrals"])

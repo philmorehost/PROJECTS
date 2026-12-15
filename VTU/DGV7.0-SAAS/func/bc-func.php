@@ -996,6 +996,12 @@ if (!function_exists('bc_wallet_post_with_schema_heal')) {
             if (function_exists('bc_loyalty_evaluate_spend_milestone')) {
                 bc_loyalty_evaluate_spend_milestone($connection_server, (int)$vendor, (string)$username, (string)$reference);
             }
+            if (!function_exists('bc_referral_evaluate_ngn_vtu') && is_file(__DIR__ . '/bc-referral-coins.php')) {
+                include_once __DIR__ . '/bc-referral-coins.php';
+            }
+            if (function_exists('bc_referral_evaluate_ngn_vtu')) {
+                bc_referral_evaluate_ngn_vtu((int)$vendor, (string)$username);
+            }
         }
         return $res;
     }
@@ -1192,6 +1198,12 @@ function alterTransaction($reference, $column_name, $column_value)
             }
             if (function_exists('bc_loyalty_evaluate_spend_milestone')) {
                 bc_loyalty_evaluate_spend_milestone($connection_server, $vid, (string)$r_tx['username'], (string)$reference);
+            }
+            if (!function_exists('bc_referral_evaluate_ngn_vtu') && is_file(__DIR__ . '/bc-referral-coins.php')) {
+                include_once __DIR__ . '/bc-referral-coins.php';
+            }
+            if (function_exists('bc_referral_evaluate_ngn_vtu')) {
+                bc_referral_evaluate_ngn_vtu($vid, (string)$r_tx['username']);
             }
         }
     }
@@ -5345,7 +5357,7 @@ if (!function_exists('bc_resolve_referral_id')) {
 function bc_get_coin_settings($vendor_id) {
     global $connection_server;
     $vendor_id = (int)$vendor_id;
-    $settings = ['points_conversion_rate' => 500, 'min_points_conversion' => 100, 'coins_email_threshold' => 0];
+    $settings = ['points_conversion_rate' => 100, 'min_points_conversion' => 1000, 'coins_email_threshold' => 2000];
     if (!$connection_server || $vendor_id <= 0) return $settings;
     $stmt = mysqli_prepare($connection_server, "SELECT setting_name, setting_value FROM sas_settings WHERE vendor_id = ? AND setting_name IN ('points_conversion_rate', 'min_points_conversion', 'coins_email_threshold')");
     mysqli_stmt_bind_param($stmt, "i", $vendor_id);

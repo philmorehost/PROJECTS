@@ -129,10 +129,20 @@ $host_base = !empty($web_http_host) ? rtrim($web_http_host, '/') : ("https://" .
 $referral_link = $host_base . "/web/Register.php?referral=" . rawurlencode($username);
 
 $referred_users = array_map(function($r) {
-    return array('username'=>$r['referee_name'], 'name'=>$r['referee_name'], 'joined'=>$r['reg_date'],
-        'qualified'=>$r['rewarded'] ? 'Yes' : 'No', 'qualifying_usd'=>$r['qualifying_usd'],
-        'remaining_usd'=>$r['remaining_usd'], 'progress_percent'=>$r['progress_percent'],
-        'reward_coins'=>$r['coins'], 'reward_status'=>$r['reward_status']);
+    return array(
+        'username' => $r['referee_name'],
+        'name' => $r['referee_name'],
+        'joined' => $r['reg_date'],
+        'qualified' => $r['rewarded'] ? 'Yes' : 'No',
+        'qualifying_mode' => $r['qualifying_mode'] ?? 'intl_usd',
+        'qualifying_usd' => $r['qualifying_usd'],
+        'remaining_usd' => $r['remaining_usd'],
+        'qualifying_ngn' => $r['qualifying_ngn'] ?? 0,
+        'remaining_ngn' => $r['remaining_ngn'] ?? 0,
+        'progress_percent' => $r['progress_percent'],
+        'reward_coins' => $r['coins'],
+        'reward_status' => $r['reward_status'],
+    );
 }, $growth['rows']);
 
 echo json_encode([
@@ -140,13 +150,15 @@ echo json_encode([
     "data"   => [
         "referral_code"         => $username,
         "referral_link"         => $referral_link,
-        "share_message"         => "Join me on " . ($get_all_site_details["site_title"] ?? "") . " and get started. Use my referral code: " . $username,
+        "share_message"         => "Join me on " . ($get_all_site_details["site_title"] ?? "") . " and we both earn " . number_format((int)$referral_bonus) . " coins! Use my referral code: " . $username,
         "referral_bonus"        => $referral_bonus,
+        "qualifying_mode"       => $cfg['qualifying_mode'] ?? 'intl_usd',
         "locked_referral_coins" => $growth['locked_coins'],
         "legacy_locked_referral_coins" => $growth['legacy_locked_coins'],
         "unlocked_referral_coins" => $growth['earned_coins'],
-        "referral_reward_usd"     => function_exists('bc_referral_settings') ? (float) bc_referral_settings((int) $vendor_id)['reward_usd'] : 10.0,
-        "referral_qualifying_usd" => function_exists('bc_referral_settings') ? (float) bc_referral_settings((int) $vendor_id)['qualifying_usd'] : 100.0,
+        "referral_reward_usd"     => (float)($cfg['reward_usd'] ?? 0.0),
+        "referral_qualifying_usd" => (float)($cfg['qualifying_usd'] ?? 100.0),
+        "referral_qualifying_ngn" => (float)($cfg['qualifying_ngn'] ?? 50000.0),
         "coins_enabled"         => $coins_enabled,
         "coins_balance"         => $coins_balance,
         "coins_from_referrals"  => $coins_from_referrals,

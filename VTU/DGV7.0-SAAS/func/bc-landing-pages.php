@@ -29,8 +29,9 @@ if (!function_exists('bc_landing_context')) {
             'email' => $m['email'], 'phone' => $m['phone'], 'address' => $m['address'],
             'whatsapp' => $m['whatsapp'], 'whatsapp_url' => $m['whatsapp_url'],
             'rates' => $m['rates'], 'registration_open' => $m['registration_open'],
-            'reward_usd' => 0.0, 'qualifying_usd' => 100.0,
-            'bonus_coins' => 1000, 'coin_rate' => 500.0, 'coin_min' => 100,
+            'reward_usd' => 0.0, 'qualifying_mode' => 'intl_usd',
+            'qualifying_usd' => 100.0, 'qualifying_ngn' => 50000.0,
+            'bonus_coins' => 5000, 'coin_rate' => 100.0, 'coin_min' => 1000,
             'usd_rate' => (float)($m['rates']['USD'] ?? 0.0),
         );
         if (!($connection_server instanceof mysqli) || $ctx['vendor_id'] <= 0) return $ctx;
@@ -41,14 +42,17 @@ if (!function_exists('bc_landing_context')) {
         }
         if (function_exists('bc_referral_settings')) {
             $rs = bc_referral_settings($vid);
-            $ctx['reward_usd'] = (float)$rs['reward_usd'];
-            $ctx['qualifying_usd'] = (float)$rs['qualifying_usd'];
-            $ctx['bonus_coins'] = (int)$rs['first_purchase_coins'];
+            $ctx['reward_usd'] = (float)($rs['reward_usd'] ?? 0.0);
+            $ctx['qualifying_mode'] = in_array((string)($rs['qualifying_mode'] ?? ''), array('intl_usd', 'ngn_vtu'), true)
+                ? (string)$rs['qualifying_mode'] : 'intl_usd';
+            $ctx['qualifying_usd'] = (float)($rs['qualifying_usd'] ?? 100.0);
+            $ctx['qualifying_ngn'] = (float)($rs['qualifying_ngn'] ?? 50000.0);
+            $ctx['bonus_coins'] = (int)($rs['reward_coins'] ?? $rs['first_purchase_coins'] ?? 5000);
         }
         if (function_exists('bc_get_coin_settings')) {
             $cs = bc_get_coin_settings($vid);
-            $ctx['coin_rate'] = (float)($cs['points_conversion_rate'] ?? 500);
-            $ctx['coin_min'] = (int)($cs['min_points_conversion'] ?? 100);
+            $ctx['coin_rate'] = (float)($cs['points_conversion_rate'] ?? 100);
+            $ctx['coin_min'] = (int)($cs['min_points_conversion'] ?? 1000);
         }
         if (function_exists('getLiveExchangeRate') && $ctx['usd_rate'] <= 0) {
             $rate = (float)getLiveExchangeRate('USD', 'NGN', $vid);
@@ -414,9 +418,22 @@ if (!function_exists('bc_landing_head')) {
 if (!function_exists('bc_landing_render_referral')) {
     function bc_landing_render_referral($ctx) {
         $coins = (int)$ctx['bonus_coins'];
-        $qual = number_format((float)$ctx['qualifying_usd'], 0);
-        bc_landing_head($ctx, 'Refer & Earn — ' . number_format($coins) . ' coins per qualified friend',
-            'Invite friends, track their verified transaction progress and unlock referral coins.', 'personal');
+        $mode = in_array((string)($ctx['qualifying_mode'] ?? ''), array('intl_usd', 'ngn_vtu'), true)
+            ? (string)$ctx['qualifying_mode'] : 'intl_usd';
+        $is_ngn = ($mode === 'ngn_vtu');
+        $qual = $is_ngn
+            ? ('₦' . number_format((float)($ctx['qualifying_ngn'] ?? 50000), 0))
+            : ('$' . number_format((float)($ctx['qualifying_usd'] ?? 100), 0));
+        $qual_scope = $is_ngn
+            ? 'verified NGN wallet VTU transactions'
+            : 'verified Crypto or International Transfers';
+        $qual_metric = $is_ngn ? 'NGN VTU spend' : 'USD volume';
+        $settled_copy = $is_ngn
+            ? 'Completed NGN wallet VTU purchases (airtime, data, cable, electricity, and other qualifying VTU bills) count toward the cumulative threshold across multiple transactions. Wallet funding, internal transfers, failed transactions, and refunded orders do not count.'
+            : 'Completed Crypto trades and International Transfers count across multiple transactions after provider confirmation. Deposits, funding, internal transfers, fees, failed transactions, requests, and quotes do not count.';
+
+        bc_landing_head($ctx, 'Refer & Earn — ' . number_format($coins) . ' coins each when your friend qualifies',
+            'Invite friends, track their verified transaction progress and unlock referral coins for both of you.', 'personal');
         bc_landing_nav($ctx, 'refer', 'personal');
         ?>
 <div class="wrap">
@@ -425,7 +442,7 @@ if (!function_exists('bc_landing_render_referral')) {
             <div>
                 <p class="eyebrow"><i></i>Grow together</p>
                 <h1>Real friends.<br>Real progress.</h1>
-                <p class="lede">Earn <strong><?php echo bc_landing_e(number_format($coins)); ?> coins</strong> when a friend you refer completes <strong>$<?php echo bc_landing_e($qual); ?></strong> in verified Crypto or International Transfers. Referral coins stay locked until the conditions are met.</p>
+                <p class="lede">You and your friend each earn <strong><?php echo bc_landing_e(number_format($coins)); ?> coins</strong> when your referred friend completes <strong><?php echo bc_landing_e($qual); ?></strong> in <?php echo bc_landing_e($qual_scope); ?> across multiple successful transactions. Referral coins stay locked until the conditions are met.</p>
                 <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:24px">
                     <a class="btn primary" href="/web/Register.php">Start referring</a>
                     <a class="btn ghost" href="#how">How it works</a>
@@ -433,16 +450,16 @@ if (!function_exists('bc_landing_render_referral')) {
             </div>
             <aside class="m-showcase-card">
                 <p class="eyebrow"><i></i>Programme Rules</p>
-                <div class="m-kv-row"><span>Reward per qualified friend</span><strong><?php echo bc_landing_e(number_format($coins)); ?> coins</strong></div>
-                <div class="m-kv-row"><span>Qualifying volume</span><strong>$<?php echo bc_landing_e($qual); ?> settled</strong></div>
-                <div class="m-kv-row"><span>Conversion rate</span><strong><?php echo bc_landing_e(number_format($ctx['coin_rate'], 2)); ?> coins / ₦1</strong></div>
+                <div class="m-kv-row"><span>Bonus for referrer &amp; friend</span><strong><?php echo bc_landing_e(number_format($coins)); ?> coins each</strong></div>
+                <div class="m-kv-row"><span>Qualifying volume</span><strong><?php echo bc_landing_e($qual); ?> (<?php echo bc_landing_e($is_ngn ? 'VTU Spend' : 'Intl / Crypto'); ?>)</strong></div>
+                <div class="m-kv-row"><span>Conversion rate</span><strong><?php echo bc_landing_e(number_format($ctx['coin_rate'], 0)); ?> coins = ₦1</strong></div>
                 <div class="m-kv-row"><span>Minimum conversion</span><strong><?php echo bc_landing_e(number_format($ctx['coin_min'])); ?> unlocked coins</strong></div>
-                <p class="m-notice" style="margin:4px 0 0">Pending referral coins cannot be spent, converted, or withdrawn until your friend’s qualifying settlements are confirmed.</p>
+                <p class="m-notice" style="margin:4px 0 0">Pending referral coins cannot be spent, converted, or withdrawn until your friend’s qualifying transactions are verified.</p>
             </aside>
         </div>
         <div class="m-stats-row">
-            <div class="m-stat-box"><b><?php echo bc_landing_e(number_format($coins)); ?> coins</b><span>reward per qualified friend</span></div>
-            <div class="m-stat-box"><b>$<?php echo bc_landing_e($qual); ?></b><span>minimum verified transaction volume</span></div>
+            <div class="m-stat-box"><b><?php echo bc_landing_e(number_format($coins)); ?> coins</b><span>credited to both referrer &amp; friend</span></div>
+            <div class="m-stat-box"><b><?php echo bc_landing_e($qual); ?></b><span>minimum cumulative <?php echo bc_landing_e($qual_metric); ?></span></div>
             <div class="m-stat-box"><b>0 spendable</b><span>until your friend qualifies</span></div>
             <div class="m-stat-box"><b>One reward</b><span>per genuine referred friend</span></div>
         </div>
@@ -454,9 +471,9 @@ if (!function_exists('bc_landing_render_referral')) {
             <h2 style="margin-top:10px">From invite to unlocked coins.</h2>
         </div>
         <div class="m-cards3">
-            <article class="m-card"><div class="m-step-num">Step 01</div><h3>Invite a friend</h3><p>Share your personal link. Your friend must sign up using your referral code.</p></article>
-            <article class="m-card"><div class="m-step-num">Step 02</div><h3>Watch their growth</h3><p>Track each friend's verified USD volume, percentage completed, and amount remaining toward $<?php echo bc_landing_e($qual); ?>. Pending requests and quotes do not count.</p></article>
-            <article class="m-card"><div class="m-step-num">Step 03</div><h3>Unlock your coins</h3><p>After confirmed qualifying settlements and identity checks, your coins unlock for conversion. No separate cash reward is paid to either wallet.</p></article>
+            <article class="m-card"><div class="m-step-num">Step 01</div><h3>Invite a friend</h3><p>Share your personal link. Your friend must sign up using your referral code and verify their email.</p></article>
+            <article class="m-card"><div class="m-step-num">Step 02</div><h3>Watch their growth</h3><p>Track each friend's verified <?php echo bc_landing_e($qual_metric); ?>, percentage completed, and amount remaining toward <?php echo bc_landing_e($qual); ?> across multiple transactions.</p></article>
+            <article class="m-card"><div class="m-step-num">Step 03</div><h3>Both earn coins</h3><p>Once your friend hits <?php echo bc_landing_e($qual); ?> and passes identity checks, <?php echo bc_landing_e(number_format($coins)); ?> coins unlock for both of you to convert to wallet funds.</p></article>
         </div>
     </section>
 
@@ -466,10 +483,10 @@ if (!function_exists('bc_landing_render_referral')) {
             <h2 style="margin-top:10px">Understand your reward.</h2>
         </div>
         <div class="m-feat-grid">
-            <article class="m-card"><h3>Only settled activity</h3><p>Completed Crypto trades and International Transfers count after provider confirmation. Deposits, funding, internal transfers, fees, failed transactions, requests, and quotes do not count.</p></article>
-            <article class="m-card"><h3>Locked means locked</h3><p>Pending referral coins cannot be spent, converted, or withdrawn. A reversal that brings qualifying volume below $<?php echo bc_landing_e($qual); ?> revokes the reward.</p></article>
-            <article class="m-card"><h3>Coins to wallet funds</h3><p>The current conversion rate is <?php echo bc_landing_e(number_format($ctx['coin_rate'], 2)); ?> coins per ₦1. Conversion requests require at least <?php echo bc_landing_e(number_format($ctx['coin_min'])); ?> unlocked coins and admin approval.</p></article>
-            <article class="m-card"><h3>Genuine referrals only</h3><p>Self-referrals do not qualify. Active accounts, distinct contact details, verified emails, and settlement review are required.</p></article>
+            <article class="m-card"><h3>Only verified transactions</h3><p><?php echo bc_landing_e($settled_copy); ?></p></article>
+            <article class="m-card"><h3>Locked means locked</h3><p>Pending referral coins cannot be spent, converted, or withdrawn. A reversal or refund that brings qualifying volume below <?php echo bc_landing_e($qual); ?> revokes the reward.</p></article>
+            <article class="m-card"><h3>Coins to wallet funds</h3><p>The current conversion rate is <?php echo bc_landing_e(number_format($ctx['coin_rate'], 0)); ?> coins per ₦1. Conversion requests require at least <?php echo bc_landing_e(number_format($ctx['coin_min'])); ?> unlocked coins and admin approval.</p></article>
+            <article class="m-card"><h3>Genuine referrals only</h3><p>Self-referrals do not qualify. Active accounts, distinct contact details, verified emails, and transaction checks are required.</p></article>
         </div>
     </section>
 

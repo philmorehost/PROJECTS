@@ -210,6 +210,19 @@ if (!function_exists('bc_meridian_service_catalog')) {
      */
     function bc_meridian_service_catalog($world, $vendor_id) {
         $vid = (int)$vendor_id;
+        $ref_note = 'Earn coins when friends qualify';
+        if (!function_exists('bc_referral_settings') && is_file(__DIR__ . '/bc-fintech-services.php')) {
+            include_once __DIR__ . '/bc-fintech-services.php';
+        }
+        if (function_exists('bc_referral_settings') && $vid > 0) {
+            $rs = bc_referral_settings($vid);
+            $rcoins = number_format((int)($rs['reward_coins'] ?? 5000));
+            $rmode = (string)($rs['qualifying_mode'] ?? 'intl_usd');
+            $rqual = ($rmode === 'ngn_vtu')
+                ? ('₦' . number_format((float)($rs['qualifying_ngn'] ?? 50000), 0))
+                : ('$' . number_format((float)($rs['qualifying_usd'] ?? 100), 0));
+            $ref_note = "Both you and your friend earn {$rcoins} coins after {$rqual} volume";
+        }
         if ($world === 'business') {
             $defs = array(
                 array(
@@ -326,7 +339,7 @@ if (!function_exists('bc_meridian_service_catalog')) {
                     'subtitle' => 'Referral rewards, loyalty coins & verification',
                     'icon' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 5-3.5 8.8-7 10-3.5-1.2-7-5-7-10V6z"/><path d="M9 12.2l2 2 4-4"/></svg>',
                     'items' => array(
-                        array('title' => 'Refer & Earn', 'note' => 'Earn locked coins that unlock after $100 volume', 'href' => '/ReferAndEarn.php', 'key' => 'referral'),
+                        array('title' => 'Refer & Earn', 'note' => $ref_note, 'href' => '/ReferAndEarn.php', 'key' => 'referral'),
                         array('title' => 'Loyalty Coin Conversion', 'note' => 'Convert unlocked coins into wallet value', 'href' => '/services/CoinConversion.php', 'key' => 'vtu_coins'),
                         array('title' => 'Digital NIN Slip', 'note' => 'Verified identity slip retrieval', 'href' => '/services/nin-card.php', 'key' => 'nin_card'),
                         array('title' => 'BVN Verification', 'note' => 'Fast identity verification for higher limits', 'href' => '/services/bvn-verification.php', 'key' => 'bvn_verify'),

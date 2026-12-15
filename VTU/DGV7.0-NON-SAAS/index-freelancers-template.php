@@ -597,7 +597,26 @@ echo bc_festive_render_public_stage((int)($vendor_account_details['id'] ?? 0), a
     <details class="faq-item"><summary>How do my clients pay me?</summary><p>Clients can pay you directly via dedicated local or multi-currency bank transfer, branded payment invoices, or instant QR code checkout.</p></details>
     <details class="faq-item"><summary>Can I keep business and personal money separate?</summary><p>Yes. You can organize incoming client payments into separate pockets for taxes, savings, and operating expenses.</p></details>
     <details class="faq-item"><summary>What VTU services are included?</summary><p>Instant airtime top-ups, mobile data bundles across all networks, electricity meter tokens, and cable TV subscriptions straight from your wallet balance.</p></details>
-    <details class="faq-item"><summary>How does the referral program work?</summary><p>Share your link. When your friend completes $100 in Crypto or International Transfers, you each receive $10. Other products do not count toward the $100. Creators and influencers can also apply to promote the program — T&amp;Cs apply.</p></details>
+    <?php
+      $faq_ref_coins = '5,000';
+      $faq_ref_qual = '$100';
+      $faq_ref_scope = 'Crypto or International Transfers';
+      if (!function_exists('bc_referral_settings') && is_file(__DIR__ . '/func/bc-fintech-services.php')) {
+          include_once __DIR__ . '/func/bc-fintech-services.php';
+      }
+      if (function_exists('bc_referral_settings') && isset($vendor_account_details['id'])) {
+          $rs = bc_referral_settings((int)$vendor_account_details['id']);
+          $faq_ref_coins = number_format((int)($rs['reward_coins'] ?? 5000));
+          if (($rs['qualifying_mode'] ?? 'intl_usd') === 'ngn_vtu') {
+              $faq_ref_qual = '₦' . number_format((float)($rs['qualifying_ngn'] ?? 50000), 0);
+              $faq_ref_scope = 'NGN wallet VTU services';
+          } else {
+              $faq_ref_qual = '$' . number_format((float)($rs['qualifying_usd'] ?? 100), 0);
+              $faq_ref_scope = 'Crypto or International Transfers';
+          }
+      }
+    ?>
+    <details class="faq-item"><summary>How does the referral program work?</summary><p>Share your link. When your friend completes <?php echo htmlspecialchars($faq_ref_qual, ENT_QUOTES, 'UTF-8'); ?> in <?php echo htmlspecialchars($faq_ref_scope, ENT_QUOTES, 'UTF-8'); ?> across multiple successful transactions, you and your friend each receive <?php echo htmlspecialchars($faq_ref_coins, ENT_QUOTES, 'UTF-8'); ?> coins. Creators and influencers can also apply to promote the program — T&amp;Cs apply.</p></details>
     <details class="faq-item"><summary>How long does sign-up take?</summary><p>Registration takes only a few minutes with instant digital verification so you can start receiving payments right away.</p></details>
   </div>
 </section>

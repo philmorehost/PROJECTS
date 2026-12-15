@@ -1472,6 +1472,11 @@ if (!function_exists('bc_app_css')) {
         .pk-app__wrap .bg-<?php echo $name; ?>:is(.text-dark,.text-white,.text-muted,.text-body),
         .pk-app__wrap .bg-<?php echo $name; ?> :is(.text-dark,.text-white,.text-muted,.text-body) { color: var(--bc-context-fg) !important; }
 <?php endforeach; ?>
+        .pk-app__wrap .bg-dark :is(.bg-white.bg-opacity-10,.bg-white.bg-opacity-20,.bg-white.bg-opacity-25) {
+            --bc-context-fg: #fff;
+            --bc-context-link: #fff;
+            color: #fff !important;
+        }
         .pk-app__wrap .bg-primary:is(.text-dark,.text-dark-primary,.text-white,.text-muted,.text-body) { color: var(--bc-context-fg) !important; }
         .pk-app__wrap .bg-primary.text-primary { color: var(--bc-context-link) !important; }
         .pk-app__wrap .bg-primary :is(.text-dark,.text-dark-primary,.text-white,.text-muted,.text-secondary,.text-body) { color: var(--bc-context-fg) !important; }

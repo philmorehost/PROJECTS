@@ -42,7 +42,9 @@ function bc_assert($label, $actual, $expected) {
 /** Strip the DB bootstrap and the CLI-hostile bits so the shipped endpoint can be included. */
 function endpoint_source($file) {
     $src = file_get_contents($file);
+    $funcDir = str_replace('\\', '/', realpath(__DIR__ . '/../func'));
     $src = preg_replace('#include_once\("\.\./\.\./func/bc-connect\.php"\);#', '', $src, 1);
+    $src = str_replace("__DIR__ . '/../../func/bc-fintech-services.php'", var_export($funcDir . '/bc-fintech-services.php', true), $src);
     $src = str_replace('header("Content-Type: application/json");', '', $src);
     $src = str_replace('session_start();', '', $src);
     $src = str_replace('exit;', 'return;', $src);
@@ -75,14 +77,20 @@ if (!function_exists('__route_rows')) {
         if ($i >= count($rows)) return null;
         $GLOBALS['__cursor_i'] = $i + 1; return $rows[$i];
     }
+    function mysqli_fetch_row($r) { $row = mysqli_fetch_assoc($r); return $row ? array_values($row) : null; }
     function mysqli_fetch_array($r) { return mysqli_fetch_assoc($r); }
     function mysqli_real_escape_string($c, $s) { return addslashes((string) $s); }
+    function mysqli_begin_transaction($c) { return true; }
+    function mysqli_commit($c) { return true; }
+    function mysqli_rollback($c) { return true; }
     function mysqli_close($c) { return true; }
     function mysqli_error($c) { return ''; }
 }
 
 if (!function_exists('resolveVendorID')) { function resolveVendorID($f = false) { return 1; } }
 if (!function_exists('bc_safe_host'))    { function bc_safe_host() { return 'shop.example.com'; } }
+if (!function_exists('bc_api_is_app_session')) { function bc_api_is_app_session($f = false) { return (bool)$f; } }
+if (!function_exists('bc_fintech_api_credential')) { function bc_fintech_api_credential($k, $v = 0) { return (string)$k; } }
 if (!function_exists('isServiceEnabled')){ function isServiceEnabled($n, $v = null) { return true; } }
 if (!function_exists('get_user_vtu_details')) {
     function get_user_vtu_details($u) {
@@ -120,15 +128,31 @@ function run_endpoint($src, $stub, $real_resolver, $routes, $input, $host) {
 $user_row = ['id' => 42, 'username' => 'johndoe', 'status' => 1, 'vendor_id' => 1];
 
 $base_routes = [
-    'SUM(CASE WHEN referral_bonus_awarded' => [['total' => 3, 'qualified' => 2]],
-    "log_type = 'REFERRAL_BONUS'"          => [['coins' => 200]],
-    'ORDER BY id DESC LIMIT 50'            => [
-        ['username' => 'alice', 'firstname' => 'Alice', 'lastname' => 'A', 'referral_bonus_awarded' => 1, 'reg_date' => '2026-01-02 10:00:00'],
-        ['username' => 'bob',   'firstname' => 'Bob',   'lastname' => 'B', 'referral_bonus_awarded' => 0, 'reg_date' => '2026-02-03 11:00:00'],
+    'SHOW TABLE STATUS' => [
+        ['Engine' => 'InnoDB'], ['Engine' => 'InnoDB'], ['Engine' => 'InnoDB'],
+        ['Engine' => 'InnoDB'], ['Engine' => 'InnoDB'],
     ],
-    'first_purchase_bonus FROM sas_loyalty_bonus_settings' => [['first_purchase_bonus' => 100]],
-    'FROM sas_vendors'                     => [['id' => 1]],
-    "api_key="                             => [$user_row],
+    'SHOW COLUMNS FROM sas_referral_coin_awards' => [
+        ['Field' => 'vendor_id'], ['Field' => 'referee_id'], ['Field' => 'referrer_id'],
+        ['Field' => 'coins'], ['Field' => 'referee_coins'], ['Field' => 'qualifying_mode'],
+        ['Field' => 'state'], ['Field' => 'created_at'],
+    ],
+    'SHOW COLUMNS FROM sas_users' => [
+        ['Field' => 'id'], ['Field' => 'username'], ['Field' => 'referral_id'], ['Field' => 'referral_bonus_awarded'],
+    ],
+    'FROM sas_settings' => [
+        ['setting_name' => 'referral_reward_coins', 'setting_value' => '5000'],
+        ['setting_name' => 'referral_qualifying_mode', 'setting_value' => 'intl_usd'],
+        ['setting_name' => 'referral_qualifying_usd', 'setting_value' => '100'],
+        ['setting_name' => 'referral_qualifying_ngn', 'setting_value' => '50000'],
+    ],
+    'LEFT JOIN sas_referral_coin_awards' => [
+        ['referee_id' => 101, 'referee_name' => 'alice', 'reg_date' => '2026-01-02 10:00:00', 'referral_bonus_awarded' => 1, 'coins' => 5000, 'state' => 'paid', 'award_mode' => 'intl_usd', 'cents' => 12000],
+        ['referee_id' => 102, 'referee_name' => 'bob',   'reg_date' => '2026-02-03 11:00:00', 'referral_bonus_awarded' => 0, 'coins' => null, 'state' => null, 'award_mode' => null, 'cents' => 4500],
+    ],
+    'SUM(CASE WHEN' => [['held' => 0]],
+    'FROM sas_vendors' => [['id' => 1]],
+    "api_key=" => [$user_row],
 ];
 
 // ── referral.php ─────────────────────────────────────────────────────────────
@@ -140,11 +164,14 @@ bc_assert('referral: status success',                 $r['status'] ?? null, 'suc
 bc_assert('referral: code IS the username (web parity)', $d['referral_code'] ?? null, 'johndoe');
 bc_assert('referral: link matches web/Dashboard.php format', $d['referral_link'] ?? null,
           'https://shop.example.com/web/Register.php?referral=johndoe');
-bc_assert('referral: total referrals',                $d['total_referrals'] ?? null, 3);
-bc_assert('referral: qualified referrals',            $d['qualified_referrals'] ?? null, 2);
+bc_assert('referral: total referrals',                $d['total_referrals'] ?? null, 2);
+bc_assert('referral: qualified referrals',            $d['qualified_referrals'] ?? null, 1);
 bc_assert('referral: pending is total minus qualified', $d['pending_referrals'] ?? null, 1);
-bc_assert('referral: coins earned from referrals',    $d['coins_from_referrals'] ?? null, 200);
-bc_assert('referral: bonus amount from loyalty settings', $d['referral_bonus'] ?? null, 100);
+bc_assert('referral: coins earned from referrals',    $d['coins_from_referrals'] ?? null, 5000);
+bc_assert('referral: bonus amount from loyalty settings', $d['referral_bonus'] ?? null, 5000);
+bc_assert('referral: qualifying mode reported',       $d['qualifying_mode'] ?? null, 'intl_usd');
+bc_assert('referral: qualifying usd reported',        $d['referral_qualifying_usd'] ?? null, 100);
+bc_assert('referral: qualifying ngn reported',        $d['referral_qualifying_ngn'] ?? null, 50000);
 bc_assert('referral: coin balance from vtu details',  $d['coins_balance'] ?? null, 1250);
 bc_assert('referral: coins_enabled reported',         $d['coins_enabled'] ?? null, true);
 bc_assert('referral: referred user list returned',    count($d['referred_users'] ?? []), 2);

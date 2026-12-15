@@ -56,6 +56,15 @@ function __rows_for($sql) {
     if (stripos($sql, 'FROM sas_vendors') !== false) return [['id' => 1]];
     if (stripos($sql, 'api_key=') !== false)
         return [['id' => 42, 'username' => 'johndoe', 'status' => 1, 'vendor_id' => 1, 'api_key' => 'k']];
+    if (stripos($sql, 'SHOW TABLE STATUS') !== false) {
+        if ($GLOBALS['SCHEMA'] === 'healthy') {
+            return [['Engine'=>'InnoDB'],['Engine'=>'InnoDB'],['Engine'=>'InnoDB'],['Engine'=>'InnoDB'],['Engine'=>'InnoDB']];
+        }
+        return [];
+    }
+    if (stripos($sql, 'SHOW COLUMNS FROM sas_referral_coin_awards') !== false) {
+        return [['Field'=>'vendor_id'],['Field'=>'referee_id'],['Field'=>'referrer_id'],['Field'=>'coins'],['Field'=>'referee_coins'],['Field'=>'qualifying_mode'],['Field'=>'state'],['Field'=>'created_at']];
+    }
     if (stripos($sql, 'SHOW COLUMNS FROM sas_users') !== false) {
         $cols = [['Field'=>'id'],['Field'=>'username'],['Field'=>'status'],['Field'=>'vendor_id'],['Field'=>'api_key']];
         if ($GLOBALS['SCHEMA'] === 'healthy') {
@@ -65,16 +74,25 @@ function __rows_for($sql) {
         }
         return $cols;
     }
-    if (stripos($sql, 'referral_bonus_awarded') !== false || stripos($sql, 'referral_id') !== false) {
+    if (stripos($sql, 'FROM sas_settings') !== false) {
+        return [
+            ['setting_name' => 'referral_reward_coins', 'setting_value' => '5000'],
+            ['setting_name' => 'referral_qualifying_mode', 'setting_value' => 'intl_usd'],
+            ['setting_name' => 'referral_qualifying_usd', 'setting_value' => '100'],
+            ['setting_name' => 'referral_qualifying_ngn', 'setting_value' => '50000'],
+        ];
+    }
+    if (stripos($sql, 'LEFT JOIN sas_referral_coin_awards') !== false) {
         if ($GLOBALS['SCHEMA'] === 'healthy') {
-            return [ stripos($sql, 'COUNT(*)') !== false
-                ? ['total' => 3, 'qualified' => 2]
-                : ['username'=>'bob','firstname'=>'Bob','lastname'=>'B','referral_bonus_awarded'=>1,'reg_date'=>'2026-01-01 10:00:00'] ];
+            return [
+                ['referee_id'=>101,'referee_name'=>'bob','reg_date'=>'2026-01-01 10:00:00','referral_bonus_awarded'=>1,'coins'=>5000,'state'=>'paid','award_mode'=>'intl_usd','cents'=>10000],
+                ['referee_id'=>102,'referee_name'=>'alice','reg_date'=>'2026-01-02 10:00:00','referral_bonus_awarded'=>0,'coins'=>null,'state'=>null,'award_mode'=>null,'cents'=>2500],
+            ];
         }
         return [];
     }
-    if (stripos($sql, 'sas_points_log') !== false) return [['coins' => 250, 'total_points' => 900]];
-    if (stripos($sql, 'sas_loyalty_bonus_settings') !== false) return [['first_purchase_bonus' => 150]];
+    if (stripos($sql, 'SUM(CASE WHEN') !== false) return [['held' => 0]];
+    if (stripos($sql, 'sas_points_log') !== false) return [['coins' => 5000, 'total_points' => 5900]];
     return [];
 }
 function __load($sql) { $GLOBALS['__cursor'] = __rows_for($sql); $GLOBALS['__i'] = 0; }
@@ -100,13 +118,19 @@ function mysqli_fetch_assoc(mysqli_result $r) {
     if ($i >= count($rows)) return null;
     $GLOBALS['__i'] = $i + 1; return $rows[$i];
 }
+function mysqli_fetch_row(mysqli_result $r) { $row = mysqli_fetch_assoc($r); return $row ? array_values($row) : null; }
 function mysqli_fetch_array(mysqli_result $r) { return mysqli_fetch_assoc($r); }
 function mysqli_real_escape_string($c, $s) { return addslashes((string) $s); }
+function mysqli_begin_transaction($c) { return true; }
+function mysqli_commit($c) { return true; }
+function mysqli_rollback($c) { return true; }
 function mysqli_close($c) { return true; }
 function mysqli_error($c) { return 'Unknown column'; }
 
 function resolveVendorID($f = false) { return 1; }
 function bc_safe_host() { return 'shop.example.com'; }
+function bc_api_is_app_session($f = false) { return (bool)$f; }
+function bc_fintech_api_credential($k, $v = 0) { return (string)$k; }
 function isServiceEnabled($n, $v = null) { return true; }
 function get_user_vtu_details($u) { return ['total_points' => 900]; }
 
@@ -116,8 +140,10 @@ $web_http_host = 'https://shop.example.com';
 $get_all_site_details = ['site_title' => 'TEST'];
 $api_post_info_from_app = ['api_key' => 'k'];
 
+$funcDir = str_replace('\\', '/', realpath(dirname($argv[1]) . '/../../func'));
 $src = file_get_contents($argv[1]);
 $src = str_replace('include_once("../../func/bc-connect.php");', '', $src);
+$src = str_replace("__DIR__ . '/../../func/bc-fintech-services.php'", var_export($funcDir . '/bc-fintech-services.php', true), $src);
 $src = str_replace('header("Content-Type: application/json");', '', $src);
 $src = str_replace('session_start();', '', $src);
 $src = str_replace('exit;', 'return;', $src);
@@ -155,21 +181,14 @@ function run_scenario($runner, $endpoint, $schema) {
     return json_decode((string) $raw, true);
 }
 
-// ── Scenario 1: the reported failure — referral columns/aux tables missing ─────────────────────
+// ── Scenario 1: the reported failure — referral/coin tables missing or non-InnoDB ────────────────
 $broken = run_scenario($tmpRunner, $endpoint, 'broken');
 bc_assert('broken schema: no PHP fatal', !isset($broken['__fatal']),
     isset($broken['__fatal']) ? $broken['__fatal'] . ' (this fatal is what returned HTTP 500)' : '');
 bc_assert('broken schema: JSON body returned', !isset($broken['__nonjson']),
     $broken['__nonjson'] ?? '');
-bc_assert('broken schema: status=success', ($broken['status'] ?? null) === 'success',
+bc_assert('broken schema: returns graceful error instead of HTTP 500 fatal', ($broken['status'] ?? null) === 'error',
     'got ' . var_export($broken['status'] ?? null, true));
-bc_assert('broken schema: counts degrade to 0 instead of dying',
-    ($broken['data']['total_referrals'] ?? null) === 0
-    && ($broken['data']['qualified_referrals'] ?? null) === 0);
-bc_assert('broken schema: bonus falls back to the 100 default',
-    ($broken['data']['referral_bonus'] ?? null) === 100);
-bc_assert('broken schema: referred list is empty, not missing',
-    ($broken['data']['referred_users'] ?? null) === []);
 bc_assert('broken schema: self-heal issued both ALTER TABLE statements',
     count($broken['__alters'] ?? []) === 2,
     'issued: ' . json_encode($broken['__alters'] ?? []));
@@ -179,16 +198,16 @@ $healthy = run_scenario($tmpRunner, $endpoint, 'healthy');
 bc_assert('healthy schema: no PHP fatal', !isset($healthy['__fatal']), $healthy['__fatal'] ?? '');
 bc_assert('healthy schema: status=success', ($healthy['status'] ?? null) === 'success');
 bc_assert('healthy schema: total referrals reported',
-    ($healthy['data']['total_referrals'] ?? null) === 3,
+    ($healthy['data']['total_referrals'] ?? null) === 2,
     'got ' . var_export($healthy['data']['total_referrals'] ?? null, true));
 bc_assert('healthy schema: qualified referrals reported',
-    ($healthy['data']['qualified_referrals'] ?? null) === 2);
+    ($healthy['data']['qualified_referrals'] ?? null) === 1);
 bc_assert('healthy schema: pending = total - qualified',
     ($healthy['data']['pending_referrals'] ?? null) === 1);
-bc_assert('healthy schema: coins from referrals from the ledger',
-    ($healthy['data']['coins_from_referrals'] ?? null) === 250);
-bc_assert('healthy schema: bonus from loyalty settings',
-    ($healthy['data']['referral_bonus'] ?? null) === 150);
+bc_assert('healthy schema: coins from referrals from the award records',
+    ($healthy['data']['coins_from_referrals'] ?? null) === 5000);
+bc_assert('healthy schema: bonus defaults to 5000',
+    ($healthy['data']['referral_bonus'] ?? null) === 5000);
 bc_assert('healthy schema: no ALTER needed once columns exist',
     count($healthy['__alters'] ?? []) === 0,
     'issued: ' . json_encode($healthy['__alters'] ?? []));

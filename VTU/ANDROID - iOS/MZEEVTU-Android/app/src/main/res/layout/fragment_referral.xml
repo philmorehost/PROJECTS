@@ -39,14 +39,14 @@
             <TextView android:id="@+id/tv_intro" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:textSize="13sp"
                 android:textColor="#64748B" android:layout_marginBottom="16dp"
-                android:text="Share your referral code with friends. Once they sign up and complete their first transaction, you earn coins." />
+                android:text="Share your referral code with friends. Once they reach the qualifying transaction volume, both of you earn referral coins." />
 
             <!-- Reward -->
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="horizontal" android:background="#FFF8E1"
                 android:padding="16dp" android:layout_marginBottom="16dp">
                 <TextView android:layout_width="0dp" android:layout_height="wrap_content"
-                    android:layout_weight="1" android:text="Bonus per successful referral"
+                    android:layout_weight="1" android:text="Bonus for each (you &amp; friend)"
                     android:textSize="13sp" android:textColor="#1E293B" />
                 <TextView android:id="@+id/tv_bonus" android:layout_width="wrap_content"
                     android:layout_height="wrap_content" android:text="—"
@@ -116,7 +116,7 @@
             <TextView android:id="@+id/tv_pending_note" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:textSize="12sp"
                 android:textColor="#64748B" android:layout_marginBottom="16dp"
-                android:text="A referral counts as Earned once that person completes their first transaction." />
+                android:text="A referral counts as Earned once that person reaches the qualifying volume across verified transactions." />
 
             <!-- Coins from referrals -->
             <LinearLayout android:id="@+id/card_coins" android:layout_width="match_parent"
