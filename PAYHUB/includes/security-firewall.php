@@ -573,6 +573,19 @@ if (!function_exists('payhub_compute_subnet_pool')) {
                 $u1 = $db->prepare("UPDATE security_blocks SET is_active = 0, unblocked_by = ?, unblocked_at = ?, updated_at = ? WHERE is_active = 1 AND block_type = 'ip' AND target_value = ?");
                 $u1->execute([$adminUserId, $now, $now, $canonicalIp]);
                 $clearedCount += $u1->rowCount();
+
+                // FIX: if this IP whitelist was triggered by current request, also pull current browser's device vectors
+                // so an Admin's device lock is cleared together with the IP (user requested: IP whitelisted but device still blocked)
+                try {
+                    if (function_exists('payhub_candidate_device_keys')) {
+                        $curIp = function_exists('getClientIp') ? getClientIp() : '';
+                        if ($curIp === $canonicalIp || $curIp === $targetValue) {
+                            foreach (payhub_candidate_device_keys() as $curDev) {
+                                if ($curDev !== '') $correlatedDevices[] = $curDev;
+                            }
+                        }
+                    }
+                } catch (\\Throwable $e) {}
             } elseif ($blockType === 'cidr') {
                 $norm = payhub_normalize_whitelist_target($targetValue);
                 $canonicalCidr = ($norm && $norm['type'] === 'cidr') ? $norm['value'] : trim($targetValue);
@@ -1783,7 +1796,11 @@ if (!function_exists('payhub_compute_subnet_pool')) {
             return;
         }
         $script = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
-        if ($script === 'webhook-paystack.php') {
+        if ($script === 'webhook-paystack.php' || $script === 'self-unblock.php' || $script === 'device-gate.php') {
+            return;
+        }
+        // Rescue bypass: allow blocked Admin to POST PIN+OTP to security-logs.php self_rescue
+        if ($script === 'security-logs.php' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && (($_POST['action'] ?? '') === 'self_rescue_unblock')) {
             return;
         }
 

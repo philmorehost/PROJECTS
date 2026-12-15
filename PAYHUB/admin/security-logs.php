@@ -205,9 +205,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     log_security_event('domain_registration_unblocked', "Admin unblocked registration domain @{$removed['domain']}", 'info', (int)$user['id']);
                     $success_msg = "Domain @{$removed['domain']} has been unblocked for new registrations.";
                 }
+            } elseif ($action === 'self_rescue_unblock') {
+                $rescueIp = getClientIp();
+                if ($rescueIp === '' || in_array($rescueIp, ['0.0.0.0','127.0.0.1','::1'], true)) {
+                    $error_msg = 'Could not determine your current IP for rescue. Try refreshing.';
+                } else {
+                    $wlRes = payhub_whitelist_ip($rescueIp, 'Self-rescue Admin IP', (int)$user['id']);
+                    $clearedDevices = 0;
+                    if (function_exists('payhub_candidate_device_keys')) {
+                        foreach (payhub_candidate_device_keys() as $dk) {
+                            if ($dk !== '') {
+                                $clearedDevices += payhub_unblock_target_and_correlations('device', $dk, (int)$user['id']);
+                            }
+                        }
+                    }
+                    // Also clear any CIDR that contains this IP (in case pool was blocked)
+                    if (!empty($wlRes['ok'])) {
+                        $pool = function_exists('payhub_compute_subnet_pool') ? payhub_compute_subnet_pool($rescueIp) : '';
+                        if ($pool !== '') {
+                            payhub_unblock_target_and_correlations('cidr', $pool, (int)$user['id']);
+                        }
+                    }
+                    // Session verify flag so head guard passes instantly
+                    if (!empty($_COOKIE['__ph_hw'])) {
+                        $_SESSION['__ph_hw_verified'] = preg_replace('/[^a-f0-9]/', '', strtolower((string)$_COOKIE['__ph_hw']));
+                    }
+                    $msg = !empty($wlRes['ok']) ? $wlRes['message'] : "IP {$rescueIp} rescue attempted";
+                    log_security_event('admin_self_rescue_unblock', "Admin self-rescue unblocked IP {$rescueIp} and {$clearedDevices} device vector(s) via PIN+OTP.", 'info', (int)$user['id']);
+                    $success_msg = $msg . " — self device blocks cleared ({$clearedDevices}). Refresh if still blocked.";
+                }
             }
         }
     }
+}
+
+if (!empty($GLOBALS['__payhub_stepup_flash_error']) && $error_msg === '') {
+    $error_msg = (string)$GLOBALS['__payhub_stepup_flash_error'];
 }
 
 // Fetch live KPIs & tables (resilient to partial migrations)
@@ -288,9 +321,36 @@ try {
     error_log('[PayHub Security Logs KPIs] ' . $e->getMessage());
 }
 
-// Audit log filter
+// Audit log base filters (must be before stat-card helper so closure captures them)
 $severityFilter = (string)($_GET['severity'] ?? '');
 $searchQuery = trim((string)($_GET['q'] ?? ''));
+
+// Stat-card filter (user request: click KPI to filter tables + logs)
+$filter = strtolower(trim((string)($_GET['filter'] ?? '')));
+$allowedFilters = ['whitelist','ip','cidr','device','user','malware',''];
+if (!in_array($filter, $allowedFilters, true)) $filter = '';
+// helper to build filter URL (preserves other params)
+$filterUrl = function(string $f) use ($severityFilter, $searchQuery): string {
+    $q = [];
+    if ($f !== '') $q['filter'] = $f;
+    if ($severityFilter !== '') $q['severity'] = $severityFilter;
+    if ($searchQuery !== '') $q['q'] = $searchQuery;
+    return $q ? ('?' . http_build_query($q)) : '?';
+};
+$clearFilterUrl = $filterUrl('');
+
+// Derived filtered views
+$filteredBlocks = $activeBlocks;
+if (in_array($filter, ['ip','cidr','device'], true)) {
+    $filteredBlocks = array_values(array_filter($activeBlocks, function($b) use ($filter) {
+        return ($b['block_type'] ?? '') === $filter;
+    }));
+}
+$dimWhitelist = ($filter !== '' && $filter !== 'whitelist');
+$dimBlocks = ($filter !== '' && !in_array($filter, ['ip','cidr','device'], true));
+$dimUsers = ($filter !== '' && $filter !== 'user');
+$dimDomains = ($filter !== '' && $filter !== 'malware' && $filter !== 'user' && $filter !== 'whitelist'); // hide domains unless relevant
+// when malware filter active, audit logs will be filtered below
 $auditLogs = [];
 
 try {
@@ -299,6 +359,9 @@ try {
                LEFT JOIN users u ON l.actor_user_id = u.id
                WHERE 1=1";
     $logParams = [];
+    if ($filter === 'malware') {
+        $logSql .= " AND (l.event_type LIKE '%malware%' OR l.event_type LIKE '%malicious_upload%')";
+    }
     if (in_array($severityFilter, ['critical', 'warning', 'info'], true)) {
         $logSql .= " AND l.severity = ?";
         $logParams[] = $severityFilter;
@@ -349,36 +412,84 @@ include '../includes/dashboard-head.php';
                     </div>
                 <?php endif; ?>
 
-                <!-- KPI Grid -->
+                <!-- KPI Grid — clickable filters (user requested) -->
+                <?php $cardBase = 'bg-white p-5 rounded-3xl border shadow-sm transition-all hover:shadow-md hover:-translate-y-0.5 block'; ?>
                 <div class="grid grid-cols-2 lg:grid-cols-6 gap-4">
-                    <div class="bg-white p-5 rounded-3xl border border-emerald-200 shadow-sm">
+                    <a href="<?php echo htmlspecialchars($filterUrl('whitelist'), ENT_QUOTES, 'UTF-8'); ?>#whitelist" class="<?php echo $cardBase; ?> <?php echo $filter==='whitelist' ? 'border-emerald-400 ring-2 ring-emerald-200' : 'border-emerald-200'; ?>">
                         <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-600">Trusted Whitelist</p>
                         <p class="text-2xl font-extrabold text-emerald-600 mt-1"><?php echo $activeWhitelistCount; ?></p>
-                    </div>
-                    <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
+                        <p class="text-[10px] text-slate-400 mt-1">Click to filter →</p>
+                    </a>
+                    <a href="<?php echo htmlspecialchars($filterUrl('ip'), ENT_QUOTES, 'UTF-8'); ?>#blocks" class="<?php echo $cardBase; ?> <?php echo $filter==='ip' ? 'border-rose-400 ring-2 ring-rose-200' : 'border-slate-200'; ?>">
                         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Blocked IPs</p>
                         <p class="text-2xl font-extrabold text-rose-600 mt-1"><?php echo $countIpBlocks; ?></p>
-                    </div>
-                    <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
+                        <p class="text-[10px] text-slate-400 mt-1">Filter IPs →</p>
+                    </a>
+                    <a href="<?php echo htmlspecialchars($filterUrl('cidr'), ENT_QUOTES, 'UTF-8'); ?>#blocks" class="<?php echo $cardBase; ?> <?php echo $filter==='cidr' ? 'border-amber-400 ring-2 ring-amber-200' : 'border-slate-200'; ?>">
                         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Blocked IP Pools</p>
                         <p class="text-2xl font-extrabold text-amber-600 mt-1"><?php echo $countCidrBlocks; ?></p>
-                    </div>
-                    <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
+                        <p class="text-[10px] text-slate-400 mt-1">Filter pools →</p>
+                    </a>
+                    <a href="<?php echo htmlspecialchars($filterUrl('device'), ENT_QUOTES, 'UTF-8'); ?>#blocks" class="<?php echo $cardBase; ?> <?php echo $filter==='device' ? 'border-purple-400 ring-2 ring-purple-200' : 'border-slate-200'; ?>">
                         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Blocked Systems</p>
                         <p class="text-2xl font-extrabold text-purple-600 mt-1"><?php echo $countDeviceBlocks; ?></p>
-                    </div>
-                    <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
+                        <p class="text-[10px] text-slate-400 mt-1">Filter devices →</p>
+                    </a>
+                    <a href="<?php echo htmlspecialchars($filterUrl('user'), ENT_QUOTES, 'UTF-8'); ?>#users" class="<?php echo $cardBase; ?> <?php echo $filter==='user' ? 'border-indigo-400 ring-2 ring-indigo-200' : 'border-slate-200'; ?>">
                         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Suspended Users</p>
                         <p class="text-2xl font-extrabold text-indigo-600 mt-1"><?php echo count($suspendedUsers); ?></p>
-                    </div>
-                    <div class="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
+                        <p class="text-[10px] text-slate-400 mt-1">Filter users →</p>
+                    </a>
+                    <a href="<?php echo htmlspecialchars($filterUrl('malware'), ENT_QUOTES, 'UTF-8'); ?>#audit" class="<?php echo $cardBase; ?> <?php echo $filter==='malware' ? 'border-slate-400 ring-2 ring-slate-200' : 'border-slate-200'; ?>">
                         <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Malware / 24h Alerts</p>
                         <p class="text-2xl font-extrabold text-slate-900 mt-1"><?php echo $malwareBlockedTotal; ?> / <?php echo $alerts24h; ?></p>
+                        <p class="text-[10px] text-slate-400 mt-1">View alerts →</p>
+                    </a>
+                </div>
+                <?php if ($filter !== ''): ?>
+                    <div class="flex items-center gap-3 text-sm">
+                        <span class="px-3 py-1.5 rounded-full bg-slate-900 text-white font-bold text-xs">Filter: <?php echo htmlspecialchars(strtoupper($filter), ENT_QUOTES, 'UTF-8'); ?></span>
+                        <a href="<?php echo htmlspecialchars($clearFilterUrl, ENT_QUOTES, 'UTF-8'); ?>" class="text-xs font-bold text-indigo-600 hover:underline">Clear filter & show all</a>
+                        <span class="text-xs text-slate-500">— tables below are filtered to match</span>
+                    </div>
+                <?php endif; ?>
+
+                <!-- Self-Rescue: Admin Unblock My Device & IP (PIN+OTP) -->
+                <div id="self-rescue" class="bg-amber-50 rounded-3xl border-2 border-amber-300 shadow-sm overflow-hidden">
+                    <div class="p-6">
+                        <h3 class="font-bold text-amber-900 flex items-center gap-2">
+                            <i data-lucide="life-buoy" class="w-4 h-4 text-amber-600"></i>
+                            Rescue: Unblock My Current Device & IP (Self-Service)
+                        </h3>
+                        <p class="text-xs text-amber-800 mt-1">If you are locked out by the device firewall, use your Security PIN + Google Authenticator / Email OTP to whitelist your current IP and clear all device blocks tied to this browser. Requires step-up, not just session.</p>
+                        <form method="POST" class="mt-4 grid sm:grid-cols-4 gap-3 items-end" id="selfRescueForm">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                            <input type="hidden" name="action" value="self_rescue_unblock">
+                            <div>
+                                <label class="block text-[11px] font-bold uppercase text-amber-700 mb-1">Security PIN</label>
+                                <input type="password" name="stepup_pin" required placeholder="••••" maxlength="6" class="w-full px-3 py-2.5 bg-white border border-amber-200 rounded-xl text-xs">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold uppercase text-amber-700 mb-1">Google Auth / Email OTP (6-digit)</label>
+                                <div class="flex gap-2">
+                                    <input type="text" name="stepup_code" required placeholder="123456" maxlength="6" class="flex-1 px-3 py-2.5 bg-white border border-amber-200 rounded-xl text-xs font-mono">
+                                    <button type="button" onclick="sendRescueOtp(this)" class="px-3 py-2.5 rounded-xl bg-white border border-amber-300 text-amber-800 text-xs font-bold whitespace-nowrap">Send OTP</button>
+                                </div>
+                            </div>
+                            <div class="text-xs text-slate-600">
+                                Current IP: <span class="font-mono font-bold"><?php echo htmlspecialchars($currentAdminIp, ENT_QUOTES, 'UTF-8'); ?></span><br>
+                                Device vectors: <?php echo htmlspecialchars(implode(', ', array_slice(function_exists('payhub_candidate_device_keys') ? payhub_candidate_device_keys() : [], 0, 2)), ENT_QUOTES, 'UTF-8'); ?>…
+                            </div>
+                            <button type="submit" class="px-5 py-2.5 bg-amber-600 text-white rounded-xl font-bold text-xs hover:bg-amber-700">Unblock Me (PIN+OTP)</button>
+                        </form>
+                        <script>
+                        function sendRescueOtp(btn){ var f=document.getElementById('selfRescueForm'); var tok=f.querySelector('input[name=csrf_token]').value; btn.disabled=true; btn.textContent='Sending…'; fetch('<?php echo htmlspecialchars(BASE_URL, ENT_QUOTES, 'UTF-8'); ?>ajax-stepup-otp.php',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'csrf_token='+encodeURIComponent(tok)}).then(r=>r.json()).then(d=>{ alert(d.message|| (d.status?'OTP sent':'Error')); }).catch(()=>alert('Could not send OTP')).finally(()=>{btn.disabled=false; btn.textContent='Send OTP';}); }
+                        </script>
                     </div>
                 </div>
 
                 <!-- Persistent Trusted IP & CIDR Whitelist -->
-                <div class="bg-white rounded-3xl border border-emerald-200 shadow-sm overflow-hidden">
+                <div id="whitelist" class="bg-white rounded-3xl border border-emerald-200 shadow-sm overflow-hidden <?php echo $dimWhitelist ? 'opacity-60' : ''; ?>">
                     <div class="p-6 border-b border-slate-100 space-y-4">
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div>
@@ -495,14 +606,17 @@ include '../includes/dashboard-head.php';
                     </form>
                 </div>
 
-                <!-- Active Firewall Blocks (IPs, CIDR Pools, Computer Systems) -->
-                <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                <!-- Active Firewall Blocks (IPs, CIDR Pools, Computer Systems) — filtered -->
+                <div id="blocks" class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden <?php echo $dimBlocks ? 'opacity-60' : ''; ?>">
+                    <?php if (in_array($filter, ['ip','cidr','device'], true)): ?>
+                        <div class="px-6 py-2 bg-amber-50 border-b border-amber-200 text-xs font-bold text-amber-800">Filtered to <?php echo strtoupper($filter); ?> blocks — <a href="<?php echo htmlspecialchars($clearFilterUrl, ENT_QUOTES, 'UTF-8'); ?>" class="underline">Show all</a></div>
+                    <?php endif; ?>
                     <div class="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
                         <div>
                             <h3 class="font-bold text-slate-900">Active Blocked IPs, IP Pools &amp; Computer Systems</h3>
                             <p class="text-xs text-slate-500">Unblocking automatically clears paired computer-device fingerprint blocks too. Use <strong>Unblock &amp; Whitelist</strong> to keep trusted IPs permanently whitelisted.</p>
                         </div>
-                        <span class="text-xs font-bold text-slate-400"><?php echo count($activeBlocks); ?> Active Rule(s)</span>
+                        <span class="text-xs font-bold text-slate-400"><?php echo count($filteredBlocks); ?> of <?php echo count($activeBlocks); ?> Active Rule(s)<?php if ($filter!=='' ) echo ' (filtered)'; ?></span>
                     </div>
                     <div class="overflow-x-auto">
                         <table class="w-full text-left text-sm">
@@ -517,10 +631,10 @@ include '../includes/dashboard-head.php';
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-slate-100">
-                                <?php if (empty($activeBlocks)): ?>
-                                    <tr><td colspan="6" class="px-6 py-8 text-center text-xs text-slate-400">No active IP, CIDR pool, or device blocks right now.</td></tr>
+                                <?php if (empty($filteredBlocks)): ?>
+                                    <tr><td colspan="6" class="px-6 py-8 text-center text-xs text-slate-400"><?php echo $filter!=='' ? 'No matching blocks for this filter.' : 'No active IP, CIDR pool, or device blocks right now.'; ?></td></tr>
                                 <?php else: ?>
-                                    <?php foreach ($activeBlocks as $blk): ?>
+                                    <?php foreach ($filteredBlocks as $blk): ?>
                                         <?php
                                             $samples = json_decode((string)($blk['sample_ips'] ?? '[]'), true);
                                             $sampleStr = is_array($samples) && !empty($samples) ? implode(', ', array_slice($samples, 0, 5)) : '';
@@ -575,7 +689,7 @@ include '../includes/dashboard-head.php';
                 </div>
 
                 <!-- Blocked Registration Domains -->
-                <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                <div id="domains" class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden <?php echo $dimDomains ? 'opacity-60' : ''; ?>">
                     <div class="px-6 py-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div>
                             <h3 class="font-bold text-slate-900">Blocked Registration Domains</h3>
@@ -645,7 +759,7 @@ include '../includes/dashboard-head.php';
                 </div>
 
                 <!-- Locked / Suspended Users -->
-                <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                <div id="users" class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden <?php echo $dimUsers ? 'opacity-60' : ''; ?>">
                     <div class="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
                         <div>
                             <h3 class="font-bold text-slate-900">Locked &amp; Suspended User Accounts</h3>
@@ -691,7 +805,7 @@ include '../includes/dashboard-head.php';
                 </div>
 
                 <!-- Live Security Audit Logs -->
-                <div class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
+                <div id="audit" class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden <?php echo ($filter!=='' && $filter!=='malware') ? 'opacity-60' : ''; ?>">
                     <div class="px-6 py-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div>
                             <h3 class="font-bold text-slate-900">Security Audit &amp; Threat Event Logs</h3>
@@ -760,10 +874,51 @@ include '../includes/dashboard-head.php';
             </div>
         </div>
     </main>
+        </div>
+    </main>
+    <!-- Global Step-Up Bar for all firewall POSTs -->
+    <div id="stepupBar" class="fixed bottom-0 left-0 right-0 bg-slate-900 text-white p-3 flex flex-wrap items-center justify-center gap-3 text-xs z-40 border-t border-slate-700">
+        <span class="font-bold flex items-center gap-1"><i data-lucide="shield-check" class="w-4 h-4"></i> Firewall Actions Require PIN + 2FA (unlocks 20m):</span>
+        <input id="global_stepup_pin" type="password" placeholder="PIN (4-digit)" maxlength="4" class="px-3 py-2 rounded-lg bg-white text-slate-900 w-28">
+        <input id="global_stepup_code" type="text" placeholder="OTP 6-digit" maxlength="6" class="px-3 py-2 rounded-lg bg-white text-slate-900 w-32 font-mono">
+        <button type="button" id="sendGlobalOtp" class="px-3 py-2 rounded-lg bg-indigo-600 text-white font-bold">Send OTP</button>
+        <span class="text-slate-400 text-[11px]">Fill once — attached to every Unblock/Whitelist/Block action. After 1 success, session unlocks for 20 min.</span>
+    </div>
+    <div style="height:56px"></div>
     <script>
         document.addEventListener('DOMContentLoaded', () => {
             if (typeof lucide !== 'undefined') lucide.createIcons();
+            const pinEl = document.getElementById('global_stepup_pin');
+            const codeEl = document.getElementById('global_stepup_code');
+            document.getElementById('sendGlobalOtp')?.addEventListener('click', (e)=>{
+                const tok = document.querySelector('input[name=csrf_token]')?.value || '';
+                e.target.textContent='Sending…';
+                fetch('<?php echo htmlspecialchars(BASE_URL, ENT_QUOTES, 'UTF-8'); ?>ajax-stepup-otp.php',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'csrf_token='+encodeURIComponent(tok)}).then(r=>r.json()).then(d=>alert(d.message||'OTP sent')).catch(()=>alert('Failed')).finally(()=>e.target.textContent='Send OTP');
+            });
+            // Attach PIN+OTP to every firewall POST form on submit
+            document.querySelectorAll('form[method="POST"]').forEach(f=>{
+                f.addEventListener('submit', (ev)=>{
+                    const action = f.querySelector('input[name=action]')?.value || '';
+                    const needsStepup = ['unblock_firewall_entry','unblock_and_whitelist_entry','add_ip_whitelist','remove_ip_whitelist','unblock_user','manual_block','block_registration_domain','unblock_registration_domain'].includes(action);
+                    if (!needsStepup) return;
+                    // If form already has its own stepup fields (self-rescue), skip global injection
+                    if (f.querySelector('input[name=stepup_pin]') || f.querySelector('input[name=stepup_code]')) return;
+                    if (!pinEl.value || !codeEl.value) {
+                        ev.preventDefault();
+                        alert('Enter your 4-digit Security PIN and 6-digit Google Auth / Email OTP in the bottom bar first. Use “Send OTP” if needed.');
+                        pinEl.focus();
+                        return;
+                    }
+                    // inject hidden fields
+                    ['stepup_pin','stepup_code'].forEach((n,i)=>{
+                        let h = f.querySelector('input[name="'+n+'"]');
+                        if (!h) { h=document.createElement('input'); h.type='hidden'; h.name=n; f.appendChild(h); }
+                        h.value = i===0 ? pinEl.value : codeEl.value;
+                    });
+                });
+            });
         });
+        function sendRescueOtp(btn){ var f=document.getElementById('selfRescueForm'); var tok=f.querySelector('input[name=csrf_token]').value; btn.disabled=true; btn.textContent='Sending…'; fetch('<?php echo htmlspecialchars(BASE_URL, ENT_QUOTES, 'UTF-8'); ?>ajax-stepup-otp.php',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'csrf_token='+encodeURIComponent(tok)}).then(r=>r.json()).then(d=>{ alert(d.message|| (d.status?'OTP sent':'Error')); }).catch(()=>alert('Could not send OTP')).finally(()=>{btn.disabled=false; btn.textContent='Send OTP';}); }
     </script>
 </body>
 </html>
