@@ -87,10 +87,11 @@ bc_adm_head("Super Fund Management | Super Admin", array("area" => "spadmin", "k
                         <div class="row g-3 mb-4">
                             <div class="col-md-6">
                                 <label class="form-label small fw-bold text-muted text-uppercase">Action</label>
+                                <?php $sp_prefill_type = strtolower(trim((string)($_GET['type'] ?? 'credit'))); ?>
                                 <select name="type" class="form-select form-select-lg rounded-3" required>
-                                    <option value="credit">Credit (+)</option>
-                                    <option value="debit">Debit (-)</option>
-                                    <option value="refund">Refund</option>
+                                    <option value="credit" <?php echo $sp_prefill_type === 'credit' ? 'selected' : ''; ?>>Credit (+)</option>
+                                    <option value="debit" <?php echo $sp_prefill_type === 'debit' ? 'selected' : ''; ?>>Debit (-)</option>
+                                    <option value="refund" <?php echo $sp_prefill_type === 'refund' ? 'selected' : ''; ?>>Refund</option>
                                 </select>
                             </div>
                             <div class="col-md-6">

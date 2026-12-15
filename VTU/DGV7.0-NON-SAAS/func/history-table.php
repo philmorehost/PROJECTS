@@ -187,6 +187,13 @@ if ($query_result && mysqli_num_rows($query_result) >= 1) {
                     array('recover_success', 'Restore Success', 'btn btn-success btn-sm py-1 px-2', 'Confirm provider delivery? The user will be billed again to reverse the refund.'),
                 ));
                 echo '</div>';
+            } elseif ((int)$row['status'] === 1 && $is_admin && isset($inline_approve_page) && $inline_approve_page === 'Transactions.php' && !$is_wallet_funding_row
+                && stripos((string)($row['type_alternative'] ?? ''), 'Credit') === false
+                && stripos((string)($row['type_alternative'] ?? ''), 'Deposit') === false
+                && stripos((string)($row['type_alternative'] ?? ''), 'Funding') === false
+                && stripos((string)($row['type_alternative'] ?? ''), 'Conversion') === false
+                && !empty($row['username'])) {
+                echo '<a href="ShareFund.php?type=refund&amp;ref=' . urlencode((string)$ref) . '" class="btn btn-outline-primary btn-sm py-1 px-2" style="font-size:11px;" title="Open Share Fund pre-filled to refund this transaction">Refund</a>';
             } else {
                 echo '-';
             }

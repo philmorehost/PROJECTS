@@ -4,7 +4,15 @@
  */
 function bc_incident_wallet_failure($code) {
     error_log('[WALLET_MUTATION_REFUSED] '.$code);
-    $GLOBALS['bc_charge_failure_reason']='Unable to update wallet safely. Please contact support with code WALLET_'.strtoupper($code).'.';
+    $messages = array(
+        'already_refunded' => 'This transaction has already been refunded. Duplicate refunds are blocked.',
+        'already_failed_or_refunded' => 'This transaction is already marked failed/refunded. Duplicate refunds are blocked.',
+        'cannot_refund_non_debit' => 'Only debit/purchase transactions can be refunded.',
+        'original_user_mismatch' => 'The referenced transaction belongs to a different recipient.',
+        'refund_has_no_matching_debit' => 'Refund refused: no matching durable debit exists for this user/reference or the amount does not match the original debited amount.',
+        'original_status_update_failed' => 'Unable to mark the original transaction as failed. No refund was credited.',
+    );
+    $GLOBALS['bc_charge_failure_reason'] = $messages[$code] ?? ('Unable to update wallet safely. Please contact support with code WALLET_'.strtoupper($code).'.');
     return 'failed';
 }
 function bc_incident_decimal($value) {
@@ -49,6 +57,7 @@ function bc_incident_wallet_post($vendor, $username, $direction, $product, $labe
     $refund=$direction==='credit' && strcasecmp(trim((string)$label),'Refund')===0;
     $original=$refund?bc_incident_refund_source($description):null;
     if ($refund && !$original) return 'failed';
+    $is_admin_refund=$refund && $product==='admin_wallet' && $website==='ADMIN';
     $canonical=$refund?'refund:'.$original:($direction==='credit' && (string)$api_reference!==''?'provider:'.(string)$api_reference:'reference:'.$reference);
     $actor=$is_vendor?'vendor':'user:'.$username;
     $key=hash('sha256',json_encode(array($vid,$actor,$direction,$canonical)));
@@ -56,27 +65,60 @@ function bc_incident_wallet_post($vendor, $username, $direction, $product, $labe
     $esc=function($v)use($connection_server){return mysqli_real_escape_string($connection_server,(string)$v);};
     $u=$esc($username);$ref=$esc($reference);$api=$esc($api_reference);$lab=$esc(strip_tags((string)$label));
     $where=$is_vendor?"id=$vid":"vendor_id=$vid AND username='$u'";
+    $scope=$is_vendor?'':" AND username='$u'";
     if (!mysqli_begin_transaction($connection_server)) return bc_incident_wallet_failure('transaction_unavailable');
     try {
         $q=mysqli_query($connection_server,"SELECT balance,status,email FROM $table WHERE $where LIMIT 1 FOR UPDATE");
         $row=$q?mysqli_fetch_assoc($q):null;
         if (!$row || (int)$row['status']!==1) throw new RuntimeException('inactive_wallet');
         $before=(string)$row['balance'];
-        $q=mysqli_query($connection_server,"SELECT payload_hash FROM sas_wallet_mutation_events WHERE event_key='$key' LIMIT 1");
+        $q=mysqli_query($connection_server,"SELECT payload_hash,reference FROM sas_wallet_mutation_events WHERE event_key='$key' LIMIT 1");
         if (!$q) throw new RuntimeException('event_lookup_failed');
         if ($old=mysqli_fetch_assoc($q)) {
             mysqli_rollback($connection_server);
+            if ($is_admin_refund && (string)($old['reference'] ?? '')!==$reference) {
+                return bc_incident_wallet_failure('already_refunded');
+            }
             // A replayed debit MUST NOT authorize another provider delivery.
             return $direction==='credit' && hash_equals($old['payload_hash'],$fingerprint)?'success':'failed';
         }
+        $orig_tx = null;
         if ($refund) {
+            if ($is_admin_refund) {
+                $orig_sql=$esc($original);
+                $orig_like=$esc(addcslashes((string)$original, '%_\\'));
+                $q_orig=mysqli_query($connection_server,"SELECT id,status,description,type_alternative,product_unique_id".(!$is_vendor?',username':'')." FROM $history WHERE vendor_id=$vid AND reference='$orig_sql' LIMIT 1 FOR UPDATE");
+                if (!$q_orig) throw new RuntimeException('original_lookup_failed');
+                $orig_tx=mysqli_fetch_assoc($q_orig);
+                if ($orig_tx) {
+                    if (!$is_vendor && strtolower(trim((string)($orig_tx['username'] ?? '')))!==$username) {
+                        throw new RuntimeException('original_user_mismatch');
+                    }
+                    $orig_type_alt=strtolower(trim((string)($orig_tx['type_alternative'] ?? '')));
+                    $orig_prod_uid=strtolower(trim((string)($orig_tx['product_unique_id'] ?? '')));
+                    if (strpos($orig_type_alt,'refund')!==false || strpos($orig_type_alt,'credit')!==false || strpos($orig_type_alt,'wallet funding')!==false || in_array($orig_prod_uid,array('wallet_funding','manual_funding'),true)) {
+                        throw new RuntimeException('cannot_refund_non_debit');
+                    }
+                    if ((int)$orig_tx['status']===3) {
+                        throw new RuntimeException('already_failed_or_refunded');
+                    }
+                }
+                $q_dup=mysqli_query($connection_server,"SELECT reference,description".(!$is_vendor?',api_reference':'')." FROM $history WHERE vendor_id=$vid$scope AND type_alternative='Refund' AND (".(!$is_vendor?"api_reference IN ('cancel_pending:$orig_sql','cancel_old_pending:$orig_sql') OR ":"")."description LIKE '%$orig_like%') LIMIT 10 FOR UPDATE");
+                if ($q_dup) {
+                    while ($dup_row=mysqli_fetch_assoc($q_dup)) {
+                        $dup_api=(string)($dup_row['api_reference'] ?? '');
+                        if ($dup_api==='cancel_pending:'.$original || $dup_api==='cancel_old_pending:'.$original || bc_incident_refund_source($dup_row['description'] ?? '')===$original) {
+                            throw new RuntimeException('already_refunded');
+                        }
+                    }
+                }
+            }
             $debit_key=hash('sha256',json_encode(array($vid,$actor,'debit','reference:'.$original)));
             $q=mysqli_query($connection_server,"SELECT amount FROM sas_wallet_mutation_events WHERE event_key='$debit_key' LIMIT 1");
             $source=$q?mysqli_fetch_assoc($q):null;
             if (!$source || (float)$charged!==(float)$source['amount']) throw new RuntimeException('refund_has_no_matching_debit');
         }
         // Protect pre-upgrade receipts too. Legacy uncertain/refunded cases need reconciliation.
-        $scope=$is_vendor?'':" AND username='$u'";
         $q=mysqli_query($connection_server,"SELECT reference FROM $history WHERE vendor_id=$vid$scope AND (reference='$ref'".(!$is_vendor && $api!==''?" OR (api_reference='$api' AND type_alternative='$lab' AND status=1)":'').") LIMIT 1");
         if (!$q || mysqli_num_rows($q)>0) throw new RuntimeException('historical_reference_requires_reconciliation');
         $delta=$direction==='debit'?'-':'+';
@@ -91,12 +133,24 @@ function bc_incident_wallet_post($vendor, $username, $direction, $product, $labe
         if (!$is_vendor) { $fields.=',username,api_reference,mode';$values.=",'$u','$api','".$esc($mode)."'"; }
         if (!mysqli_query($connection_server,"INSERT INTO $history ($fields) VALUES ($values)")) throw new RuntimeException('receipt_failed');
         if (!mysqli_query($connection_server,"INSERT INTO sas_wallet_mutation_events (event_key,payload_hash,vendor_id,actor,direction,reference,amount) VALUES ('$key','$fingerprint',$vid,'".$esc($actor)."','$direction','$ref','$charged')")) throw new RuntimeException('replay_claim_failed');
+        if ($is_admin_refund && !empty($orig_tx['id'])) {
+            $old_orig_desc=trim((string)($orig_tx['description'] ?? ''));
+            $refund_tag='Marked Failed & Refunded by Admin (Refund Ref: '.$reference.')';
+            $updated_orig_desc=$old_orig_desc!==''?($old_orig_desc.' | '.$refund_tag):$refund_tag;
+            $updated_orig_desc_sql=$esc(strip_tags($updated_orig_desc));
+            if (!mysqli_query($connection_server,"UPDATE $history SET status=3,description='$updated_orig_desc_sql' WHERE id=".(int)$orig_tx['id']." AND vendor_id=$vid$scope AND status IN (1,2) LIMIT 1") || mysqli_affected_rows($connection_server)!==1) {
+                throw new RuntimeException('original_status_update_failed');
+            }
+        }
         if (!mysqli_commit($connection_server)) throw new RuntimeException('commit_failed');
     } catch(Throwable $e) {
         mysqli_rollback($connection_server);
         return bc_incident_wallet_failure(preg_match('/^[a-z_]+$/D',$e->getMessage()) ? $e->getMessage() : 'storage_error');
     }
     $committed_at=microtime(true);
+    if ($is_admin_refund && !$is_vendor) {
+        @mysqli_query($connection_server,"DELETE FROM sas_dashboard_cache WHERE vendor_id=$vid AND cache_key='admin_stats'");
+    }
     // Notify only AFTER the wallet, replay claim and receipt have committed.
     try {
         if (function_exists('sendVendorEmail')) {
