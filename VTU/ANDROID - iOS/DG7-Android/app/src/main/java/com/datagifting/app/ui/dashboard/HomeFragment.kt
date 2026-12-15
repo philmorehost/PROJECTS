@@ -39,11 +39,17 @@ class HomeFragment : Fragment() {
     private lateinit var trend: MobileBalanceTrend
     private lateinit var milestoneCard: LinearLayout
     private lateinit var history: LinearLayout
+    private lateinit var actionsRow: LinearLayout
+    private lateinit var shortcutsContainer: LinearLayout
+    private lateinit var intlBanner: TextView
+    private lateinit var bottomQuickLink: TextView
     private lateinit var prefs: PreferenceManager
     private var visible = true
     private var selected = "NGN"
     private var wallets = listOf<Pair<String, String>>()
     private var directory = listOf<Map<String, String>>()
+    private var cachedSlugs = setOf<String>()
+    private var directoryLoaded = false
     private var balanceAvailable = true
     private var hasAuthoritativeWallets = false
     private var profileBalance: java.math.BigDecimal = java.math.BigDecimal.ZERO
@@ -84,28 +90,19 @@ class HomeFragment : Fragment() {
         trend=MobileBalanceTrend(requireContext())
         hero.addView(trend,LinearLayout.LayoutParams(-1,dp(66)))
         hero.addView(text("Your money. Your next move.", 12f, Color.WHITE))
-        val actions = LinearLayout(requireContext())
-        listOf(action("Send", "↗") { services("Send") }, action("Receive", "↙") { openService("invoice") },
-            action("Top up", "+") { findNavController().safeNavigate(R.id.nav_fund_wallet) }, action("More", "⋮") { services(null) })
-            .forEach { actions.addView(it, LinearLayout.LayoutParams(0,-2,1f)) }
-        hero.addView(actions); root.addView(hero)
-        val shortcuts = LinearLayout(requireContext()).apply { setPadding(0,dp(18),0,dp(8)) }
-        listOf(Triple("Crypto", "₿", "crypto"), Triple("Cards", "▱", "cards_group"), Triple("FinPay", "⇄", "finpay"), Triple("VTU", "▤", "vtu")).forEach { (title, icon, slug) ->
-            val tile=action(title,icon) { when (slug) { "vtu" -> services("VTU"); "cards_group" -> services("Cards"); else -> openService(slug) } }.apply { tag="brand:bg=surface"; background=rounded(com.datagifting.app.util.BrandTheme.color(requireContext(), "surface"),18) }
-            for (i in 0 until tile.childCount) { val child=tile.getChildAt(i); if(child is TextView) child.tag="brand:text=on_surface"; if(child is ViewGroup) for(k in 0 until child.childCount) child.getChildAt(k).tag="brand:text=primary_text" }; shortcuts.addView(tile, LinearLayout.LayoutParams(0,dp(108),1f).apply { setMargins(dp(3),0,dp(3),0) })
+        actionsRow = LinearLayout(requireContext())
+        hero.addView(actionsRow); root.addView(hero)
+        shortcutsContainer = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(18), 0, dp(10))
         }
-        root.addView(shortcuts)
-        val globalShortcuts = LinearLayout(requireContext()).apply { setPadding(0,0,0,dp(18)) }
-        listOf(Triple("Send Abroad", "⊕", "international"), Triple("Tuition", "★", "tuition"), Triple("eSIM", "◈", "esim"), Triple("POS Device", "▣", "pos")).forEach { (title, icon, slug) ->
-            val tile=action(title,icon) { openService(slug) }.apply { tag="brand:bg=surface"; background=rounded(com.datagifting.app.util.BrandTheme.color(requireContext(), "surface"),18) }
-            for (i in 0 until tile.childCount) { val child=tile.getChildAt(i); if(child is TextView) child.tag="brand:text=on_surface"; if(child is ViewGroup) for(k in 0 until child.childCount) child.getChildAt(k).tag="brand:text=primary_text" }; globalShortcuts.addView(tile, LinearLayout.LayoutParams(0,dp(108),1f).apply { setMargins(dp(3),0,dp(3),0) })
-        }
-        root.addView(globalShortcuts)
-        val intlBanner = text("⊕  Global Airtime · Top up 170+ countries in Naira  →", 13f, com.datagifting.app.util.BrandTheme.color(requireContext(), "on_surface")).apply {
+        root.addView(shortcutsContainer)
+        intlBanner = text("⊕  Global Airtime · Top up 170+ countries in Naira  →", 13f, com.datagifting.app.util.BrandTheme.color(requireContext(), "on_surface")).apply {
             tag = "brand:bg=surface"
             background = rounded(com.datagifting.app.util.BrandTheme.color(requireContext(), "surface"), 18)
             setPadding(dp(14), dp(12), dp(14), dp(12))
             setTypeface(typeface, 1)
+            visibility = View.GONE
             setOnClickListener { openService("intl_airtime") }
         }
         root.addView(intlBanner, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(3), 0, dp(3), dp(16)) })
@@ -123,7 +120,11 @@ class HomeFragment : Fragment() {
         history = LinearLayout(requireContext()).apply { tag="brand:bg=surface"; orientation=LinearLayout.VERTICAL; background=rounded(Color.WHITE,28); setPadding(dp(12),dp(14),dp(12),dp(14)) }
         history.addView(text("Transaction history  →",20f,Color.BLACK).apply { setTypeface(typeface,1); setOnClickListener { findNavController().safeNavigate(R.id.nav_transactions) } })
         root.addView(history)
-        root.addView(text("Rewards · KYC · Security · Support",13f,Color.LTGRAY).apply { gravity=Gravity.CENTER; minimumHeight=dp(48); setOnClickListener { services(null) } })
+        bottomQuickLink = text("Security", 13f, Color.LTGRAY).apply { gravity=Gravity.CENTER; minimumHeight=dp(48); setOnClickListener { services(null) } }
+        root.addView(bottomQuickLink)
+        directoryLoaded = prefs.hasMobileDirectoryLoaded()
+        cachedSlugs = prefs.getMobileDirectorySlugs()
+        renderServiceShortcuts()
         return refresh
     }
     override fun onViewCreated(view: View, state: Bundle?) {
@@ -170,6 +171,11 @@ class HomeFragment : Fragment() {
                     wallets=if(parsedWallets.isNotEmpty()) parsedWallets else listOf("NGN" to profileBalance.toPlainString())
                     @Suppress("UNCHECKED_CAST") val services=body["services"] as? List<Map<String,String>> ?: emptyList()
                     directory=services; balanceAvailable=true
+                    cachedSlugs = services.mapNotNull { it["id"] }.toSet()
+                    directoryLoaded = true
+                    prefs.saveMobileDirectorySlugs(cachedSlugs)
+                    (activity as? com.datagifting.app.ui.MainActivity)?.applyMobileServiceVisibility(cachedSlugs, true)
+                    if (view != null) renderServiceShortcuts()
                     if(wallets.none { it.first==selected })selected=wallets.firstOrNull()?.first ?: "NGN"
                     @Suppress("UNCHECKED_CAST") val promoAd = body["promo_ad"] as? Map<String, Any>
                     if (promoAd != null && context != null && view != null) {
@@ -254,17 +260,98 @@ class HomeFragment : Fragment() {
             "$selected ${java.text.DecimalFormat("#,##0.00").format(amount)}"
         } }
     }
+    private fun activeSlugs(): Set<String> =
+        if (directory.isNotEmpty()) directory.mapNotNull { it["id"] }.toSet() else cachedSlugs
+
+    private fun renderServiceShortcuts() {
+        if (context == null) return
+        val slugs = activeSlugs()
+        val hasSend = if (directory.isNotEmpty()) {
+            directory.any { it["group"] == "Send" }
+        } else {
+            directoryLoaded && (slugs.contains("local") || slugs.contains("share") || slugs.contains("international") || slugs.contains("finpay"))
+        }
+        val hasVtu = if (directory.isNotEmpty()) {
+            directory.any { it["group"] == "VTU" }
+        } else {
+            directoryLoaded && listOf("airtime", "data", "cable", "electric", "exam", "betting", "sms", "print", "intl_airtime").any { it in slugs }
+        }
+
+        actionsRow.removeAllViews()
+        val heroActions = mutableListOf<View>()
+        if (hasSend) heroActions.add(action("Send", "↗") { services("Send") })
+        if (directoryLoaded && "invoice" in slugs) heroActions.add(action("Receive", "↙") { openService("invoice") })
+        if (!directoryLoaded || "fund" in slugs || "accounts" in slugs) {
+            heroActions.add(action("Top up", "+") { findNavController().safeNavigate(R.id.nav_fund_wallet) })
+        }
+        if (directoryLoaded && slugs.isNotEmpty()) heroActions.add(action("More", "⋮") { services(null) })
+        actionsRow.visibility = if (heroActions.isEmpty()) View.GONE else View.VISIBLE
+        heroActions.forEach { actionsRow.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
+
+        shortcutsContainer.removeAllViews()
+        val enabledTiles = mutableListOf<Triple<String, String, String>>()
+        if (directoryLoaded) {
+            if ("crypto" in slugs) enabledTiles.add(Triple("Crypto", "₿", "crypto"))
+            if ("cards" in slugs || "giftcards" in slugs) enabledTiles.add(Triple("Cards", "▱", "cards_group"))
+            if ("finpay" in slugs) enabledTiles.add(Triple("FinPay", "⇄", "finpay"))
+            if (hasVtu) enabledTiles.add(Triple("VTU", "▤", "vtu"))
+            if ("international" in slugs) enabledTiles.add(Triple("Send Abroad", "⊕", "international"))
+            if ("tuition" in slugs) enabledTiles.add(Triple("Tuition", "★", "tuition"))
+            if ("esim" in slugs) enabledTiles.add(Triple("eSIM", "◈", "esim"))
+            if ("pos" in slugs) enabledTiles.add(Triple("POS Device", "▣", "pos"))
+        }
+
+        if (enabledTiles.isEmpty()) {
+            shortcutsContainer.visibility = View.GONE
+        } else {
+            shortcutsContainer.visibility = View.VISIBLE
+            val rows = enabledTiles.chunked(4)
+            rows.forEachIndexed { rIdx, rowItems ->
+                val rowView = LinearLayout(requireContext()).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, 0, 0, if (rIdx < rows.lastIndex) dp(8) else 0)
+                }
+                rowItems.forEach { (title, icon, slug) ->
+                    val tile = action(title, icon) {
+                        when (slug) {
+                            "vtu" -> services("VTU")
+                            "cards_group" -> services("Cards")
+                            else -> openService(slug)
+                        }
+                    }.apply {
+                        tag = "brand:bg=surface"
+                        background = rounded(com.datagifting.app.util.BrandTheme.color(requireContext(), "surface"), 18)
+                    }
+                    for (i in 0 until tile.childCount) {
+                        val child = tile.getChildAt(i)
+                        if (child is TextView) child.tag = "brand:text=on_surface"
+                        if (child is ViewGroup) for (k in 0 until child.childCount) child.getChildAt(k).tag = "brand:text=primary_text"
+                    }
+                    rowView.addView(tile, LinearLayout.LayoutParams(0, dp(108), 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
+                }
+                shortcutsContainer.addView(rowView)
+            }
+        }
+
+        intlBanner.visibility = if (directoryLoaded && "intl_airtime" in slugs) View.VISIBLE else View.GONE
+
+        val footerParts = mutableListOf<String>()
+        if ("coins" in slugs || "points" in slugs) footerParts.add("Rewards")
+        if ("kyc" in slugs) footerParts.add("KYC")
+        footerParts.add("Security")
+        if ("assistant" in slugs) footerParts.add("Support")
+        bottomQuickLink.text = footerParts.joinToString(" · ")
+        bottomQuickLink.visibility = if (directoryLoaded && slugs.isEmpty()) View.GONE else View.VISIBLE
+    }
+
     private fun chooseWallet() {
         if(wallets.isEmpty()) { Toast.makeText(requireContext(),"Wallets are unavailable. Pull to refresh.",Toast.LENGTH_LONG).show(); return }
-        AlertDialog.Builder(requireContext()).setTitle("Choose an existing wallet").setItems((wallets.map { it.first } + "Live currency conversion").toTypedArray()) { _,i -> if(i==wallets.size) openService("fx") else { selected=wallets[i].first; renderBalance() } }.show()
+        val hasFx = "fx" in activeSlugs()
+        val labels = if (hasFx) (wallets.map { it.first } + "Live currency conversion") else wallets.map { it.first }
+        AlertDialog.Builder(requireContext()).setTitle("Choose an existing wallet").setItems(labels.toTypedArray()) { _,i -> if(hasFx && i==wallets.size) openService("fx") else { selected=wallets[i].first; renderBalance() } }.show()
     }
     private fun services(group: String?) {
-        val items=directory.filter { group==null || it["group"]==group }.ifEmpty {
-            if (group == "Cards") listOf(
-                mapOf("id" to "cards", "group" to "Cards", "title" to "Virtual card"),
-                mapOf("id" to "giftcards", "group" to "Cards", "title" to "Gift cards")
-            ) else emptyList()
-        }
+        val items=directory.filter { group==null || it["group"]==group }
         if(items.isEmpty()) { Toast.makeText(requireContext(),"No available services. Pull to refresh.",Toast.LENGTH_LONG).show(); return }
         AlertDialog.Builder(requireContext()).setTitle(group ?: "All services").setItems(items.map { "${it["group"]} · ${it["title"]}" }.toTypedArray()) { _,i -> openService(items[i]["id"] ?: "") }.show()
     }

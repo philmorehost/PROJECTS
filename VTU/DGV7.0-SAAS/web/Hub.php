@@ -45,6 +45,7 @@ bc_app_head(($hub_group ? $hub_group['label'] : 'Explore') . " | " . ($get_all_s
     <div class="pk-matrix">
         <?php foreach (bc_app_menu() as $group): ?>
             <?php if (empty($group['label']) || empty($group['id'])) continue; ?>
+            <?php if (function_exists('bc_app_group_has_visible') && !bc_app_group_has_visible($group['id'])) continue; ?>
             <a class="pk-matrix__card" href="<?php echo htmlspecialchars(bc_app_url('Hub.php?g=' . urlencode($group['id']))); ?>">
                 <span class="pk-matrix__icon"><?php echo bc_app_icon(!empty($group['icon']) ? $group['icon'] : 'grid'); ?></span>
                 <span class="pk-matrix__label"><?php echo htmlspecialchars($group['label']); ?></span>

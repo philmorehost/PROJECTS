@@ -78,6 +78,9 @@ class AppNetworkService {
         }
         apiKey = nil
         pinSet = false
+        UserDefaults.standard.removeObject(forKey: "cached_mobile_services")
+        UserDefaults.standard.removeObject(forKey: "cached_mobile_services_loaded")
+        UserDefaults.standard.removeObject(forKey: "cached_mobile_service_slugs")
         Task { @MainActor in
             OnboardingState.shared.reset()
             ComplianceGateState.shared.reset()

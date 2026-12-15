@@ -43,8 +43,11 @@ struct CryptoView: View {
                                 Text(bcString(w["balance"])).foregroundColor(brandTheme.ink)
                             }
                         }
-                        NavigationLink("Send Money Abroad", destination: IntlTransferView())
-                            .foregroundColor(brandTheme.ink)
+                        if !UserDefaults.standard.bool(forKey: "cached_mobile_services_loaded")
+                            || (UserDefaults.standard.stringArray(forKey: "cached_mobile_service_slugs") ?? []).contains("international") {
+                            NavigationLink("Send Money Abroad", destination: IntlTransferView())
+                                .foregroundColor(brandTheme.ink)
+                        }
                     }
                 }
 

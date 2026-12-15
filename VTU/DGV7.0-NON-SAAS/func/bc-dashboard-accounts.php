@@ -52,10 +52,16 @@ if (isset($connection_server) && ($connection_server instanceof mysqli) && $da_v
     }
 }
 
-$da_crypto_on = function_exists('isServiceEnabled') ? isServiceEnabled('crypto_hub', $da_vendor_id) : false;
-$da_vb_on     = function_exists('isServiceEnabled') ? isServiceEnabled('virtual_bank_display', $da_vendor_id) : false;
-$da_intl_on   = function_exists('isServiceEnabled') ? isServiceEnabled('intl_transfer', $da_vendor_id) : false;
-$da_rlusd_on  = function_exists('bc_fintech_provider_asset_enabled')
+$da_crypto_on  = function_exists('isServiceEnabled') ? isServiceEnabled('crypto_hub', $da_vendor_id) : false;
+$da_vb_on      = function_exists('isServiceEnabled') ? isServiceEnabled('virtual_bank_display', $da_vendor_id) : false;
+$da_intl_on    = function_exists('isServiceEnabled') ? isServiceEnabled('intl_transfer', $da_vendor_id) : false;
+$da_finpay_on  = function_exists('isServiceEnabled') ? (isServiceEnabled('finpay', $da_vendor_id) && ($da_intl_on || $da_vb_on)) : false;
+$da_fund_on    = function_exists('isServiceEnabled') ? isServiceEnabled('wallet_funding_card', $da_vendor_id) : false;
+$da_fx_on      = function_exists('isServiceEnabled')
+    ? ($da_intl_on || $da_finpay_on || $da_crypto_on || isServiceEnabled('live_rates', $da_vendor_id) || isServiceEnabled('currency_conversion', $da_vendor_id))
+    : false;
+$da_upgrade_on = function_exists('isServiceEnabled') ? isServiceEnabled('business_upgrade', $da_vendor_id) : true;
+$da_rlusd_on   = function_exists('bc_fintech_provider_asset_enabled')
     ? bc_fintech_provider_asset_enabled($da_vendor_id, 'flutterwave', 'RLUSD')
     : false;
 
@@ -63,27 +69,46 @@ $da_rlusd_on  = function_exists('bc_fintech_provider_asset_enabled')
 $da_display_cards = [];
 $da_flag_meta = [
     'NGN'   => ['flag' => 'NG', 'bg' => '#ecfdf5', 'fg' => '#047857', 'action' => 'account', 'cta' => 'View account details', 'href' => 'VirtualBanks.php'],
-    'USD'   => ['flag' => 'US', 'bg' => '#eff6ff', 'fg' => '#1d4ed8', 'action' => 'link',    'cta' => 'View account details', 'href' => 'IntlTransfer.php'],
-    'GBP'   => ['flag' => 'GB', 'bg' => '#f5f3ff', 'fg' => '#6d28d9', 'action' => 'link',    'cta' => 'View account details', 'href' => 'IntlTransfer.php'],
-    'EUR'   => ['flag' => 'EU', 'bg' => '#eff6ff', 'fg' => '#0369a1', 'action' => 'link',    'cta' => 'View account details', 'href' => 'IntlTransfer.php'],
-    'GHS'   => ['flag' => 'GH', 'bg' => '#fefce8', 'fg' => '#a16207', 'action' => 'link',    'cta' => 'View account details', 'href' => 'VirtualBanks.php'],
+    'USD'   => ['flag' => 'US', 'bg' => '#eff6ff', 'fg' => '#1d4ed8', 'action' => 'link',    'cta' => 'View account details', 'href' => $da_intl_on ? 'IntlTransfer.php' : 'FinPay.php'],
+    'GBP'   => ['flag' => 'GB', 'bg' => '#f5f3ff', 'fg' => '#6d28d9', 'action' => 'link',    'cta' => 'View account details', 'href' => $da_intl_on ? 'IntlTransfer.php' : 'FinPay.php'],
+    'EUR'   => ['flag' => 'EU', 'bg' => '#eff6ff', 'fg' => '#0369a1', 'action' => 'link',    'cta' => 'View account details', 'href' => $da_intl_on ? 'IntlTransfer.php' : 'FinPay.php'],
+    'GHS'   => ['flag' => 'GH', 'bg' => '#fefce8', 'fg' => '#a16207', 'action' => 'link',    'cta' => 'View account details', 'href' => $da_finpay_on ? 'FinPay.php' : 'IntlTransfer.php'],
     'USDC'  => ['flag' => '$',  'bg' => '#eff6ff', 'fg' => '#2563eb', 'action' => 'link',    'cta' => 'View wallet address',  'href' => 'CryptoHub.php'],
     'RLUSD' => ['flag' => 'R',  'bg' => '#f0fdfa', 'fg' => '#0f766e', 'action' => 'link',    'cta' => 'View wallet address',  'href' => 'CryptoHub.php'],
 ];
 
 foreach ($da_cards as $card) {
     $code = $card['code'];
+    if ($code !== 'NGN' && !$da_intl_on && !$da_finpay_on && empty($card['open'])) {
+        continue;
+    }
     $meta = $da_flag_meta[$code] ?? ['flag' => $code, 'bg' => '#f1f5f9', 'fg' => '#334155', 'action' => 'link', 'cta' => 'View account details', 'href' => 'VirtualBanks.php'];
+    if ($code === 'NGN') {
+        if (!empty($da_virtual_banks) || $da_vb_on) {
+            $card['action'] = $meta['action'];
+            $card['cta']    = $meta['cta'];
+            $card['href']   = $meta['href'];
+        } elseif ($da_fund_on) {
+            $card['action'] = 'link';
+            $card['cta']    = 'Fund wallet';
+            $card['href']   = 'Fund.php';
+        } else {
+            $card['action'] = 'none';
+            $card['cta']    = '';
+            $card['href']   = '';
+        }
+    } else {
+        $card['action'] = $meta['action'];
+        $card['cta']    = $meta['cta'];
+        $card['href']   = $meta['href'];
+    }
     $card['flag']   = $meta['flag'];
     $card['bg']     = $meta['bg'];
     $card['fg']     = $meta['fg'];
-    $card['action'] = $meta['action'];
-    $card['cta']    = $meta['cta'];
-    $card['href']   = $meta['href'];
     $da_display_cards[] = $card;
 }
 
-if ($da_intl_on || $da_vb_on) {
+if ($da_finpay_on || $da_intl_on) {
     $ghs_meta = $da_flag_meta['GHS'];
     $da_display_cards[] = [
         'code'   => 'GHS',
@@ -135,7 +160,7 @@ if ($da_crypto_on) {
     }
 }
 
-$da_show_upgrade = ($da_tier === 'personal' && !in_array($da_kyb, [1, 2], true));
+$da_show_upgrade = ($da_upgrade_on && $da_tier === 'personal' && !in_array($da_kyb, [1, 2], true));
 $da_kyc_approved = function_exists('bc_kyc_approval_current')
     ? bc_kyc_approval_current($get_logged_user_details)
     : ((int)($get_logged_user_details['kyc_status'] ?? 0) === 2);
@@ -166,7 +191,7 @@ $da_show_kyb_needs_kyc = ($da_tier === 'personal' && $da_kyb === 1 && !$da_kyc_a
     }
     .da-va-quick-link:hover { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
 
-    .da-wallets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 16px; }
+    .da-wallets { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 16px; }
     .da-wallet {
         background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 18px;
         display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
@@ -311,7 +336,7 @@ $da_show_kyb_needs_kyc = ($da_tier === 'personal' && $da_kyb === 1 && !$da_kyc_a
                     <button type="button" class="da-wallet__btn" data-bs-toggle="modal" data-bs-target="#daVirtualAccountModal">
                         <i class="bi bi-bank"></i> <?php echo htmlspecialchars($card['cta']); ?>
                     </button>
-                <?php else: ?>
+                <?php elseif (!empty($card['cta']) && ($card['action'] ?? '') !== 'none'): ?>
                     <a href="<?php echo htmlspecialchars($card['href']); ?>" class="da-wallet__btn">
                         <?php echo htmlspecialchars($card['cta']); ?>
                     </a>
@@ -320,6 +345,7 @@ $da_show_kyb_needs_kyc = ($da_tier === 'personal' && $da_kyb === 1 && !$da_kyc_a
         <?php endforeach; ?>
     </div>
 
+    <?php if ($da_fx_on): ?>
     <div class="da-strip">
         <span class="da-strip__label">Exchange rates</span>
         <?php if (!empty($da_rates['available'])): ?>
@@ -330,6 +356,7 @@ $da_show_kyb_needs_kyc = ($da_tier === 'personal' && $da_kyb === 1 && !$da_kyc_a
             <span><?php echo htmlspecialchars($da_rates['note']); ?></span>
         <?php endif; ?>
     </div>
+    <?php endif; ?>
 
     <?php if ($da_show_kyb_needs_kyc): ?>
         <div class="da-upgrade">
