@@ -11,6 +11,7 @@ struct PointsHistoryView: View {
     @State private var balance = 0
     @State private var streakDay = 0
     @State private var nextBonus = ""
+    @State private var spendMilestone: [String: Any]?
     @State private var entries: [[String: Any]] = []
 
     var body: some View {
@@ -40,6 +41,10 @@ struct PointsHistoryView: View {
                     .padding()
                     .background(Color.yellow.opacity(0.15))
                     .cornerRadius(12)
+
+                    if let ms = spendMilestone {
+                        SpendMilestoneCard(data: ms)
+                    }
 
                     if entries.isEmpty {
                         Text("No points history found.")
@@ -98,8 +103,63 @@ struct PointsHistoryView: View {
                 balance = bcInt(d["points_balance"])
                 streakDay = bcInt(d["streak_day"])
                 nextBonus = bcString(d["next_bonus"])
+                spendMilestone = d["spend_milestone"] as? [String: Any]
                 entries = bcArray(d["entries"])
             }
+        }
+    }
+}
+
+struct SpendMilestoneCard: View {
+    let data: [String: Any]
+
+    private var enabled: Bool { (data["enabled"] as? Bool) ?? ((data["enabled"] as? Int ?? 0) == 1) }
+    private var reward: Int { bcInt(data["reward_coins"]) }
+    private var target: Int { max(1, bcInt(data["target_amount"])) }
+    private var spent: Double { (data["current_cycle_spend"] as? NSNumber)?.doubleValue ?? Double(bcString(data["current_cycle_spend"])) ?? 0 }
+    private var left: Double { (data["remaining_amount"] as? NSNumber)?.doubleValue ?? Double(bcString(data["remaining_amount"])) ?? 0 }
+    private var pct: Int { min(100, max(0, bcInt(data["percent"]))) }
+    private var unlocked: Int { bcInt(data["milestones_awarded"]) }
+
+    var body: some View {
+        if enabled && reward > 0 {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Spend ₦\(bcThousands(target)), Get \(bcThousands(reward)) Coins!")
+                        .font(.subheadline.bold())
+                        .foregroundColor(.white)
+                    Spacer()
+                    Text("\(pct)%")
+                        .font(.caption.bold())
+                        .foregroundColor(Color(red: 0.27, green: 0.10, blue: 0.01))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color(red: 0.99, green: 0.88, blue: 0.28))
+                        .clipShape(Capsule())
+                }
+                ProgressView(value: Double(pct), total: 100)
+                    .tint(Color(red: 0.99, green: 0.88, blue: 0.28))
+                    .background(Color.white.opacity(0.25))
+                    .clipShape(Capsule())
+                HStack {
+                    Text("₦\(bcThousands(Int(spent))) spent" + (unlocked > 0 ? " · \(unlocked)x unlocked" : ""))
+                        .font(.caption)
+                        .foregroundColor(.white.opacity(0.9))
+                    Spacer()
+                    Text(left > 0 ? "₦\(bcThousands(Int(left))) left →" : "Goal reached! →")
+                        .font(.caption.bold())
+                        .foregroundColor(Color(red: 0.99, green: 0.88, blue: 0.28))
+                }
+            }
+            .padding(14)
+            .background(
+                LinearGradient(
+                    colors: [Color(red: 0.94, green: 0.27, blue: 0.27), Color(red: 0.73, green: 0.11, blue: 0.11)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .cornerRadius(16)
         }
     }
 }

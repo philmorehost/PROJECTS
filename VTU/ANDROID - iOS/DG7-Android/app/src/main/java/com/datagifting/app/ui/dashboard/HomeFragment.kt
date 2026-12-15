@@ -37,6 +37,7 @@ class HomeFragment : Fragment() {
     private lateinit var greeting: TextView
     private lateinit var currencyButton: TextView
     private lateinit var trend: MobileBalanceTrend
+    private lateinit var milestoneCard: LinearLayout
     private lateinit var history: LinearLayout
     private lateinit var prefs: PreferenceManager
     private var visible = true
@@ -108,6 +109,17 @@ class HomeFragment : Fragment() {
             setOnClickListener { openService("intl_airtime") }
         }
         root.addView(intlBanner, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(3), 0, dp(3), dp(16)) })
+        milestoneCard = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#EF4444"), Color.parseColor("#B91C1C"))
+            ).apply { cornerRadius = dp(18).toFloat() }
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setOnClickListener { openService("points") }
+        }
+        root.addView(milestoneCard, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(3), 0, dp(3), dp(16)) })
         history = LinearLayout(requireContext()).apply { tag="brand:bg=surface"; orientation=LinearLayout.VERTICAL; background=rounded(Color.WHITE,28); setPadding(dp(12),dp(14),dp(12),dp(14)) }
         history.addView(text("Transaction history  →",20f,Color.BLACK).apply { setTypeface(typeface,1); setOnClickListener { findNavController().safeNavigate(R.id.nav_transactions) } })
         root.addView(history)
@@ -170,6 +182,8 @@ class HomeFragment : Fragment() {
                             PromoAdDialog.show(requireContext(), promoAd) { slug -> openService(slug) }
                         }
                     }
+                    @Suppress("UNCHECKED_CAST") val ms = body["spend_milestone"] as? Map<String, Any>
+                    if (view != null) renderSpendMilestone(ms)
                 } else {
                     hasAuthoritativeWallets = false
                     if(wallets.isEmpty()) wallets=listOf("NGN" to profileBalance.toPlainString())
@@ -182,6 +196,54 @@ class HomeFragment : Fragment() {
             }
             if(view!=null) { renderBalance(); refresh.isRefreshing=false }
         }
+    }
+    private fun renderSpendMilestone(ms: Map<String, Any>?) {
+        val enabled = (ms?.get("enabled") as? Boolean) == true
+        val reward = (ms?.get("reward_coins") as? Number)?.toLong() ?: 0L
+        if (!enabled || reward <= 0L || context == null) {
+            milestoneCard.visibility = View.GONE
+            return
+        }
+        val target = (ms?.get("target_amount") as? Number)?.toDouble() ?: 50000.0
+        val spent = (ms?.get("current_cycle_spend") as? Number)?.toDouble() ?: 0.0
+        val left = (ms?.get("remaining_amount") as? Number)?.toDouble() ?: 0.0
+        val pct = ((ms?.get("percent") as? Number)?.toInt() ?: 0).coerceIn(0, 100)
+        val unlocked = (ms?.get("milestones_awarded") as? Number)?.toInt() ?: 0
+        val fmt = java.text.DecimalFormat("#,##0")
+
+        milestoneCard.removeAllViews()
+        milestoneCard.visibility = View.VISIBLE
+
+        val top = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(TextView(requireContext()).apply {
+            text = "Spend ₦${fmt.format(target)}, Get ${fmt.format(reward)} Coins!"
+            textSize = 14f; setTextColor(Color.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(TextView(requireContext()).apply {
+            text = "$pct%"
+            textSize = 12f; setTextColor(Color.parseColor("#451A03")); setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            background = rounded(Color.parseColor("#FDE047"), 12)
+        })
+        milestoneCard.addView(top)
+
+        val bar = ProgressBar(requireContext(), null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; progress = pct
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#FDE047"))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(70, 255, 255, 255))
+        }
+        milestoneCard.addView(bar, LinearLayout.LayoutParams(-1, dp(8)).apply { setMargins(0, dp(8), 0, dp(6)) })
+
+        val sub = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
+        sub.addView(TextView(requireContext()).apply {
+            text = "₦${fmt.format(spent)} spent" + if (unlocked > 0) " · ${unlocked}x unlocked" else ""
+            textSize = 12f; setTextColor(Color.parseColor("#FEF2F2"))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        sub.addView(TextView(requireContext()).apply {
+            text = if (left > 0) "₦${fmt.format(left)} left →" else "Goal reached! →"
+            textSize = 12f; setTextColor(Color.parseColor("#FDE047")); setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
+        milestoneCard.addView(sub)
     }
     private fun renderBalance() {
         currencyButton.text="$selected ⌄"

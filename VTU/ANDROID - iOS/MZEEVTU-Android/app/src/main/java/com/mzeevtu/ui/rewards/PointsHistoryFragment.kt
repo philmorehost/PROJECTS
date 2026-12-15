@@ -28,6 +28,7 @@ class PointsHistoryFragment : Fragment(R.layout.fragment_points_history) {
     private lateinit var prefs: PreferenceManager
 
     private val entries = mutableListOf<Map<String, Any>>()
+    private var spendMilestone: Map<String, Any>? = null
     private var offset = 0
     private val pageSize = 100
 
@@ -64,6 +65,7 @@ class PointsHistoryFragment : Fragment(R.layout.fragment_points_history) {
                     return@launch
                 }
                 val data = asMap(resp.body()?.get("data"))
+                spendMilestone = asMap(data["spend_milestone"])
                 val page = data["entries"] as? List<Map<String, Any>> ?: emptyList()
                 entries.addAll(page)
                 offset += page.size
@@ -110,6 +112,45 @@ class PointsHistoryFragment : Fragment(R.layout.fragment_points_history) {
 
     private fun render() {
         binding.containerPoints.removeAllViews()
+        val ms = spendMilestone
+        val msEnabled = (ms?.get("enabled") as? Boolean) == true
+        val msReward = num(ms?.get("reward_coins"), 0.0).toLong()
+        if (msEnabled && msReward > 0L && context != null) {
+            val d = resources.displayMetrics.density
+            fun dp(v: Int) = (v * d).toInt()
+            val target = num(ms?.get("target_amount"), 50000.0)
+            val spent = num(ms?.get("current_cycle_spend"), 0.0)
+            val left = num(ms?.get("remaining_amount"), 0.0)
+            val pct = num(ms?.get("percent"), 0.0).toInt().coerceIn(0, 100)
+            val unlocked = num(ms?.get("milestones_awarded"), 0.0).toInt()
+            val fmt = java.text.DecimalFormat("#,##0")
+
+            val card = android.widget.LinearLayout(requireContext()).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(Color.parseColor("#EF4444"), Color.parseColor("#B91C1C"))
+                ).apply { cornerRadius = dp(16).toFloat() }
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+            }
+            card.addView(TextView(requireContext()).apply {
+                text = "Spend ₦${fmt.format(target)}, Get ${fmt.format(msReward)} Coins!"
+                textSize = 14f; setTextColor(Color.WHITE); setTypeface(typeface, android.graphics.Typeface.BOLD)
+            })
+            val bar = android.widget.ProgressBar(requireContext(), null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100; progress = pct
+                progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#FDE047"))
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(70, 255, 255, 255))
+            }
+            card.addView(bar, android.widget.LinearLayout.LayoutParams(-1, dp(8)).apply { setMargins(0, dp(8), 0, dp(6)) })
+            card.addView(TextView(requireContext()).apply {
+                text = "₦${fmt.format(spent)} / ₦${fmt.format(target)} ($pct%) · " +
+                    (if (left > 0) "₦${fmt.format(left)} left" else "Goal reached!") +
+                    (if (unlocked > 0) " · ${unlocked}x unlocked" else "")
+                textSize = 12f; setTextColor(Color.parseColor("#FEF2F2"))
+            })
+            binding.containerPoints.addView(card, android.widget.LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+        }
         binding.tvEmpty.visibility = if (entries.isEmpty()) View.VISIBLE else View.GONE
         entries.forEach { e ->
             val row = layoutInflater.inflate(R.layout.item_points_row, binding.containerPoints, false)
