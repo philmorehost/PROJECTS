@@ -325,6 +325,9 @@ bc_adm_head("Loyalty Settings | " . ($get_all_super_admin_site_details["site_tit
                             <span class="fw-bold small"><?php echo (int)$ms_stats['unlocks']; ?> (<?php echo number_format((int)$ms_stats['coins']); ?> Coins)</span>
                         </div>
                     </div>
+                    <a href="LoyaltyOverview.php" class="btn btn-primary btn-sm w-100 rounded-pill fw-bold mb-2">
+                        <i class="bi bi-graph-up-arrow me-1"></i>View User Spending &amp; Coins
+                    </a>
                     <form method="post" onsubmit="return confirm('Reset all user spend milestone progress to ₦0 starting right now?');">
                         <?php echo bc_csrf_field(); ?>
                         <button type="submit" name="reset-spend-milestone" class="btn btn-outline-warning btn-sm w-100 rounded-pill fw-bold">
