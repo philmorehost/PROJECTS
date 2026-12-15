@@ -36,13 +36,18 @@ if (isset($_POST['save_global_airtime_route'])) {
     $usd_ngn = max(100.0, (float)($_POST['usd_ngn_rate'] ?? 1650));
     $use_live_fx = !empty($_POST['use_live_fx']) ? '1' : '0';
 
-    bc_intl_airtime_set_active_provider($connection_server, $vid, $chosen);
-    bc_intl_airtime_set_setting($connection_server, $vid, 'intl_airtime_usd_ngn_rate', (string)$usd_ngn);
-    bc_intl_airtime_set_setting($connection_server, $vid, 'intl_airtime_use_live_fx', $use_live_fx);
+    $ok1 = bc_intl_airtime_set_active_provider($connection_server, $vid, $chosen);
+    $ok2 = bc_intl_airtime_set_setting($connection_server, $vid, 'intl_airtime_usd_ngn_rate', (string)$usd_ngn);
+    $ok3 = bc_intl_airtime_set_setting($connection_server, $vid, 'intl_airtime_use_live_fx', $use_live_fx);
     bc_intl_airtime_clear_cache();
 
     $p_name = $providers[$chosen]['name'] ?? strtoupper($chosen);
-    $_SESSION['product_purchase_response'] = "Active Global Airtime route switched to {$p_name}. Catalog cache refreshed.";
+    if ($ok1 && $ok2 && $ok3) {
+        $_SESSION['product_purchase_response'] = "Active Global Airtime route switched to {$p_name}. Catalog cache refreshed.";
+    } else {
+        $db_err = ($connection_server instanceof mysqli) ? mysqli_error($connection_server) : '';
+        $_SESSION['product_purchase_response'] = "Error: Could not persist Global Airtime routing/FX settings" . ($db_err !== '' ? " ({$db_err})" : ".");
+    }
     header('Location: GlobalAirtime.php?tab=' . urlencode($chosen));
     exit();
 }
@@ -51,9 +56,14 @@ if (isset($_POST['save_global_airtime_route'])) {
 if (isset($_POST['save_provider_config'])) {
     $slug = strtolower(trim((string)($_POST['provider_slug'] ?? '')));
     if (isset($providers[$slug])) {
-        bc_intl_airtime_save_provider_config($connection_server, $vid, $slug, $_POST);
+        $saved = bc_intl_airtime_save_provider_config($connection_server, $vid, $slug, $_POST);
         bc_intl_airtime_clear_cache();
-        $_SESSION['product_purchase_response'] = $providers[$slug]['name'] . ' credentials & pricing rules saved.';
+        if ($saved) {
+            $_SESSION['product_purchase_response'] = $providers[$slug]['name'] . ' credentials & pricing rules saved.';
+        } else {
+            $db_err = ($connection_server instanceof mysqli) ? mysqli_error($connection_server) : '';
+            $_SESSION['product_purchase_response'] = 'Error: Failed to save ' . $providers[$slug]['name'] . ' settings' . ($db_err !== '' ? ' (' . $db_err . ')' : '.');
+        }
     }
     header('Location: GlobalAirtime.php?tab=' . urlencode($slug));
     exit();
@@ -66,7 +76,13 @@ if (!isset($providers[$selected_tab])) {
 }
 
 $usd_ngn_rate = (float)bc_intl_airtime_get_setting($connection_server, $vid, 'intl_airtime_usd_ngn_rate', '1650');
+if ($usd_ngn_rate <= 0) {
+    $usd_ngn_rate = 1650.0;
+}
 $use_live_fx = bc_intl_airtime_get_setting($connection_server, $vid, 'intl_airtime_use_live_fx', '0') === '1';
+$fx_details = $use_live_fx
+    ? bc_intl_airtime_get_fx_details($connection_server, $vid, false)
+    : ['live_rate' => null, 'live_ok' => false, 'effective_rate' => $usd_ngn_rate, 'manual_rate' => $usd_ngn_rate, 'use_live_fx' => false, 'source' => 'Manual', 'as_of' => '', 'error' => ''];
 
 $ctrl_q = mysqli_query($connection_server, "SELECT status FROM sas_service_control WHERE vendor_id='$vid' AND service_name='intl_airtime' LIMIT 1");
 $ctrl_row = $ctrl_q ? mysqli_fetch_assoc($ctrl_q) : null;
@@ -147,7 +163,7 @@ bc_adm_head("Global Airtime API Manager | " . ($get_all_super_admin_site_details
                     <span class="badge bg-primary bg-opacity-10 text-primary">8 Providers Supported</span>
                 </div>
                 <div class="card-body p-4">
-                    <form method="post" class="row g-3 align-items-end">
+                    <form method="post" action="GlobalAirtime.php" class="row g-3 align-items-end">
                         <input type="hidden" name="save_global_airtime_route" value="1">
                         <div class="col-md-6">
                             <label class="form-label small fw-bold text-uppercase">Active Provider Route</label>
@@ -164,17 +180,39 @@ bc_adm_head("Global Airtime API Manager | " . ($get_all_super_admin_site_details
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small fw-bold text-uppercase">USD → NGN Rate (₦)</label>
-                            <input type="number" step="0.01" min="100" name="usd_ngn_rate" class="form-control" value="<?php echo htmlspecialchars((string)$usd_ngn_rate, ENT_QUOTES, 'UTF-8'); ?>" required>
-                            <div class="form-text">Used for USD providers.</div>
+                            <input type="number" step="0.01" min="100" name="usd_ngn_rate" id="manualUsdNgnInput" class="form-control" value="<?php echo htmlspecialchars((string)$usd_ngn_rate, ENT_QUOTES, 'UTF-8'); ?>" oninput="updateSimPreview();" required>
+                            <div class="form-text">Fallback / manual USD rate.</div>
                         </div>
                         <div class="col-md-3">
                             <div class="form-check mb-2">
-                                <input class="form-check-input" type="checkbox" name="use_live_fx" id="useLiveFx" value="1" <?php echo $use_live_fx ? 'checked' : ''; ?>>
+                                <input class="form-check-input" type="checkbox" name="use_live_fx" id="useLiveFx" value="1" <?php echo $use_live_fx ? 'checked' : ''; ?> onchange="onLiveFxToggle();">
                                 <label class="form-check-label small fw-semibold" for="useLiveFx">Prefer Live FX API</label>
                             </div>
                             <button type="submit" class="btn btn-primary w-100">
                                 <i class="bi bi-check2-circle me-1"></i>Apply Route
                             </button>
+                        </div>
+                        <div class="col-12" id="liveFxPreviewBox" style="<?php echo $use_live_fx ? '' : 'display:none;'; ?>">
+                            <div class="p-3 rounded-3 border bg-light d-flex flex-wrap align-items-center justify-content-between gap-2">
+                                <div>
+                                    <div class="small fw-bold text-uppercase text-primary"><i class="bi bi-currency-exchange me-1"></i>Live Realtime USD → NGN Rate</div>
+                                    <div class="d-flex flex-wrap align-items-baseline gap-2 mt-1">
+                                        <span class="fs-5 fw-bold text-dark" id="liveFxRateValue">
+                                            <?php echo !empty($fx_details['live_ok']) && !empty($fx_details['live_rate']) ? '₦' . number_format((float)$fx_details['live_rate'], 2) . ' / $1' : 'Fetching live rate...'; ?>
+                                        </span>
+                                        <span class="small text-muted" id="liveFxMetaText">
+                                            <?php if (!empty($fx_details['live_ok'])): ?>
+                                                <?php echo htmlspecialchars((string)$fx_details['source'], ENT_QUOTES, 'UTF-8'); ?><?php echo !empty($fx_details['as_of']) ? ' · ' . htmlspecialchars((string)$fx_details['as_of'], ENT_QUOTES, 'UTF-8') : ''; ?>
+                                            <?php elseif ($use_live_fx): ?>
+                                                <?php echo htmlspecialchars('Using manual fallback ₦' . number_format($usd_ngn_rate, 2) . (!empty($fx_details['error']) ? ' (' . $fx_details['error'] . ')' : ''), ENT_QUOTES, 'UTF-8'); ?>
+                                            <?php endif; ?>
+                                        </span>
+                                    </div>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-outline-primary" id="refreshLiveFxBtn" onclick="admFetchLiveFx(true);">
+                                    <i class="bi bi-arrow-clockwise me-1"></i>Refresh Live FX
+                                </button>
+                            </div>
                         </div>
                     </form>
 
@@ -228,7 +266,7 @@ bc_adm_head("Global Airtime API Manager | " . ($get_all_super_admin_site_details
                         <i class="bi bi-info-circle me-1"></i><?php echo htmlspecialchars($sel_meta['docs_hint'], ENT_QUOTES, 'UTF-8'); ?>
                     </div>
 
-                    <form method="post" class="row g-3" id="providerConfigForm">
+                    <form method="post" action="GlobalAirtime.php?tab=<?php echo urlencode($selected_tab); ?>" class="row g-3" id="providerConfigForm">
                         <input type="hidden" name="save_provider_config" value="1">
                         <input type="hidden" name="provider_slug" value="<?php echo htmlspecialchars($selected_tab, ENT_QUOTES, 'UTF-8'); ?>">
 
@@ -314,9 +352,9 @@ bc_adm_head("Global Airtime API Manager | " . ($get_all_super_admin_site_details
                         </div>
 
                         <div class="col-md-6">
-                            <label class="form-label small fw-bold text-uppercase">FX Spread Buffer (%)</label>
-                            <input type="number" step="0.1" min="0" max="20" name="fx_buffer_pct" class="form-control" value="<?php echo htmlspecialchars((string)$sel_cfg['fx_buffer_pct'], ENT_QUOTES, 'UTF-8'); ?>">
-                            <div class="form-text">Extra cushion on USD→NGN conversion (e.g. 1.5%).</div>
+                            <label class="form-label small fw-bold text-uppercase">FX Spread / Markup (%)</label>
+                            <input type="number" step="0.1" min="0" max="20" name="fx_buffer_pct" id="fxBuffer" class="form-control" value="<?php echo htmlspecialchars((string)$sel_cfg['fx_buffer_pct'], ENT_QUOTES, 'UTF-8'); ?>" oninput="updateSimPreview();">
+                            <div class="form-text">Extra markup cushion added on USD→NGN conversion (e.g. 1.5%).</div>
                         </div>
                         <div class="col-md-6 d-flex align-items-end">
                             <button type="submit" class="btn btn-primary w-100 py-2">
@@ -327,9 +365,12 @@ bc_adm_head("Global Airtime API Manager | " . ($get_all_super_admin_site_details
 
                     <!-- Live ₦10,000 Simulation -->
                     <div class="ga-sim-box mt-4">
-                        <div class="d-flex justify-content-between align-items-center mb-2">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                             <span class="small fw-bold text-uppercase text-primary"><i class="bi bi-calculator me-1"></i>Live Margin Simulator (₦10,000 Face Value)</span>
-                            <span class="badge bg-white text-dark border" id="simModeBadge"></span>
+                            <div class="d-flex flex-wrap gap-1">
+                                <span class="badge bg-white text-dark border" id="simFxRateBadge"></span>
+                                <span class="badge bg-white text-dark border" id="simModeBadge"></span>
+                            </div>
                         </div>
                         <div class="row g-2 text-center">
                             <div class="col-4">
@@ -451,7 +492,52 @@ bc_adm_head("Global Airtime API Manager | " . ($get_all_super_admin_site_details
 </section>
 
 <script>
-const admProvider = <?php echo json_encode($selected_tab); ?>;
+var admProvider = <?php echo json_encode($selected_tab); ?>;
+var admLiveUsdRate = <?php echo !empty($fx_details['live_ok']) && !empty($fx_details['live_rate']) ? json_encode((float)$fx_details['live_rate']) : 'null'; ?>;
+
+function onLiveFxToggle() {
+    var cb = document.getElementById('useLiveFx');
+    var box = document.getElementById('liveFxPreviewBox');
+    if (!cb || !box) return;
+    if (cb.checked) {
+        box.style.display = '';
+        if (!admLiveUsdRate) {
+            admFetchLiveFx(false);
+        }
+    } else {
+        box.style.display = 'none';
+    }
+    updateSimPreview();
+}
+
+async function admFetchLiveFx(forceRefresh) {
+    var rateEl = document.getElementById('liveFxRateValue');
+    var metaEl = document.getElementById('liveFxMetaText');
+    var btn = document.getElementById('refreshLiveFxBtn');
+    if (rateEl) rateEl.textContent = 'Fetching live rate...';
+    if (metaEl) metaEl.textContent = 'Connecting to ExchangeRate-API...';
+    if (btn) btn.disabled = true;
+    try {
+        var res = await fetch('ajax-global-airtime.php?action=live_fx' + (forceRefresh ? '&refresh=1' : ''));
+        var data = await res.json();
+        if (data && data.ok && Number(data.live_rate) > 100) {
+            admLiveUsdRate = Number(data.live_rate);
+            if (rateEl) rateEl.textContent = '₦' + admLiveUsdRate.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2}) + ' / $1';
+            if (metaEl) metaEl.textContent = (data.source || 'Live FX') + (data.as_of ? ' · ' + data.as_of : '');
+        } else {
+            admLiveUsdRate = null;
+            var man = Number((data && data.manual_rate) || document.getElementById('manualUsdNgnInput').value || 1650);
+            if (rateEl) rateEl.textContent = 'Unavailable (Fallback: ₦' + man.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2}) + ')';
+            if (metaEl) metaEl.textContent = (data && data.error) ? data.error : 'Could not reach live FX API';
+        }
+    } catch (e) {
+        if (rateEl) rateEl.textContent = 'Unavailable';
+        if (metaEl) metaEl.textContent = 'Error: ' + e.message;
+    } finally {
+        if (btn) btn.disabled = false;
+        updateSimPreview();
+    }
+}
 
 function toggleDiscountModeUI() {
     const mode = document.getElementById('discountModeSelect').value;
@@ -467,6 +553,11 @@ function updateSimPreview() {
     let bDisc = parseFloat(document.getElementById('busDisc').value || 0);
     const pKeep = Math.max(0, parseFloat(document.getElementById('persKeep').value || 0));
     const bKeep = Math.max(0, parseFloat(document.getElementById('busKeep').value || 0));
+    const fxMarkup = Math.max(0, parseFloat((document.getElementById('fxBuffer') && document.getElementById('fxBuffer').value) || 0));
+    const useLive = !!(document.getElementById('useLiveFx') && document.getElementById('useLiveFx').checked);
+    const manualFx = Math.max(100, parseFloat((document.getElementById('manualUsdNgnInput') && document.getElementById('manualUsdNgnInput').value) || 1650));
+    const baseFx = (useLive && admLiveUsdRate && admLiveUsdRate > 100) ? admLiveUsdRate : manualFx;
+    const effFx = baseFx * (1 + fxMarkup / 100);
     let capped = false;
 
     if (mode === 'margin_keep') {
@@ -488,6 +579,10 @@ function updateSimPreview() {
     document.getElementById('simBusiness').textContent = '₦' + bPay.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
     document.getElementById('simPersonalProfit').textContent = '+₦' + (pPay - cost).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2}) + ' profit';
     document.getElementById('simBusinessProfit').textContent = '+₦' + (bPay - cost).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2}) + ' profit';
+    var fxBadge = document.getElementById('simFxRateBadge');
+    if (fxBadge) {
+        fxBadge.textContent = 'FX: ₦' + effFx.toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2}) + '/$1' + (fxMarkup > 0 ? ' (+' + fxMarkup + '%)' : '');
+    }
     document.getElementById('simModeBadge').textContent = mode === 'margin_keep'
         ? 'Auto Margin Share'
         : (capped ? 'Fixed + Safety Floor Applied' : 'Fixed Tier Rate');

@@ -40,4 +40,20 @@ if ($action === 'products') {
     exit();
 }
 
+if ($action === 'live_fx') {
+    $refresh = !empty($_REQUEST['refresh']);
+    $fx = bc_intl_airtime_get_fx_details($connection_server, $vid, $refresh);
+    echo json_encode([
+        'ok' => !empty($fx['live_ok']),
+        'live_rate' => $fx['live_rate'],
+        'manual_rate' => $fx['manual_rate'],
+        'effective_rate' => $fx['effective_rate'],
+        'use_live_fx' => $fx['use_live_fx'],
+        'source' => $fx['source'],
+        'as_of' => $fx['as_of'],
+        'error' => $fx['error'],
+    ]);
+    exit();
+}
+
 echo json_encode(['ok' => false, 'error' => 'Unknown action.']);
