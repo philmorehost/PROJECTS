@@ -678,6 +678,7 @@ if (!function_exists('bc_adm_css')) {
         .pk-app__wrap .dropdown-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 65; display: none; min-width: 220px;
             background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: 6px; list-style: none; margin: 0; }
         .pk-app__wrap .dropdown-menu.show { display: block; }
+        .swal2-container { z-index: 2500 !important; }
         .pk-app__wrap .dropdown-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 12px; border: 0; background: none;
             border-radius: 10px; color: var(--ink); text-decoration: none; font-size: .88rem; text-align: left; cursor: pointer; }
         .pk-app__wrap .dropdown-item:hover { background: var(--wash); color: var(--brand-ink, var(--brand)); }
@@ -943,7 +944,7 @@ if (!function_exists('bc_adm_flash')) {
         $icon  = $is_fail ? 'error' : ($is_ok ? 'success' : 'info');
         $title = $is_fail ? 'Processing Error!' : ($is_ok ? 'Successful!' : 'Notice');
         $body  = $message;
-        if ($ref !== '') $body .= '<br><small style="opacity:.7">Ref: ' . htmlspecialchars($ref, ENT_QUOTES, 'UTF-8') . '</small>';
+        if ($ref !== '' && stripos($message, $ref) === false) $body .= '<br><small style="opacity:.7">Ref: ' . htmlspecialchars($ref, ENT_QUOTES, 'UTF-8') . '</small>';
         unset($_SESSION['product_purchase_response'], $_SESSION['product_purchase_status'], $_SESSION['last_transaction_ref']);
         ?>
 <script data-pk-flash-script="1">
@@ -2067,6 +2068,9 @@ if (!function_exists('bc_adm_foot')) {
             if (el.classList.contains('modal-backdrop')) el.remove();
             else el.classList.remove('show');
         });
+        if (window.Swal && typeof window.Swal.isVisible === 'function' && window.Swal.isVisible()) {
+            try { window.Swal.close(); } catch (e) {}
+        }
         var scrim = document.getElementById('pkAppScrim');
         var burger = document.getElementById('pkAppBurger');
         sideEl.classList.remove('is-open');
@@ -2279,7 +2283,7 @@ if (!function_exists('bc_adm_foot')) {
             if (el.hasAttribute('data-pk-shell-style')) return;
             if (el.id === 'pkShellBaseCss') return;
             var txt = el.textContent || '';
-            if (txt.indexOf('--brand:') !== -1 || txt.indexOf('.pk-app__side') !== -1 || txt.indexOf('#sec33UserModal') !== -1) return;
+            if (txt.indexOf('--brand:') !== -1 || txt.indexOf('.pk-app__side') !== -1 || txt.indexOf('#sec33UserModal') !== -1 || txt.indexOf('.swal2-') !== -1) return;
             el.remove();
         });
         var existingLinks = {};
@@ -2303,7 +2307,7 @@ if (!function_exists('bc_adm_foot')) {
             if (st.hasAttribute('data-pk-shell-style') || st.id === 'pkShellBaseCss') return;
             if (st.closest && st.closest('[data-pk-shell-region]')) return;
             var txt = st.textContent || '';
-            if (txt.indexOf('--brand:') !== -1 || txt.indexOf('.pk-app__side') !== -1 || txt.indexOf('#sec33UserModal') !== -1) return;
+            if (txt.indexOf('--brand:') !== -1 || txt.indexOf('.pk-app__side') !== -1 || txt.indexOf('#sec33UserModal') !== -1 || txt.indexOf('.swal2-') !== -1) return;
             var newSt = document.createElement('style');
             newSt.setAttribute('data-pk-spa-style', '1');
             newSt.textContent = txt;
