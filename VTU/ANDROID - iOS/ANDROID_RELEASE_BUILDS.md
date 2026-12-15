@@ -34,9 +34,9 @@ MZEEVTU's is 28. Current builds are incremented beyond both those histories and 
 
 | App | Current build | Next code to use |
 | --- | --- | --- |
-| DG7 | `1.0.25` / `versionCode 26` | 27 |
-| JIKABIZ | `1.0.19` / `versionCode 20` | 21 |
-| MZEEVTU | `1.0.31` / `versionCode 32` | 33 |
+| DG7 | `1.0.26` / `versionCode 27` | 28 |
+| JIKABIZ | `1.0.20` / `versionCode 21` | 22 |
+| MZEEVTU | `1.0.32` / `versionCode 33` | 34 |
 
 ## Self-updating (weekly Play in-app updates)
 
