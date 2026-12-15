@@ -67,7 +67,6 @@ $providerAccountsTable = $pdo->query("SELECT table_name FROM information_schema.
 $admin = $pdo->query("SELECT * FROM users WHERE role = 'admin' LIMIT 1")->fetch();
 $merchant = $pdo->query("SELECT * FROM users WHERE role = 'merchant' LIMIT 1")->fetch();
 upgrade_assert('Existing database adds security/KYC tables, payment claims, and safe-review columns',
-upgrade_assert('Existing database adds security/KYC tables, payment claims, and safe-review columns',
     in_array($version, ['6', '7'], true) && $column === 'callback_token_hash' && $manualColumn === 'manual_review'
     && $claimTable === 'chain_tx_claims' && $minorColumn === 'gateway_amount_minor'
     && $providerAccountsTable === 'provider_accounts'

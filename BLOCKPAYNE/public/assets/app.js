@@ -706,12 +706,26 @@
   };
   setTimeout(setupRealTimeCalculators, 100);
 
-  // Only activate live market rates polling, WebSocket stream and micro-ticks if rates grid is present on the page (e.g. landing page)
-  const ratesGrid = document.getElementById('bp-rates-grid');
+  // Activate live market rates polling, WebSocket stream and micro-ticks if rates grid or dashboard bar is present
+  const ratesGrid = document.getElementById('bp-rates-grid') || document.getElementById('bp-dash-rates-bar') || document.querySelector('[data-rate-coin]');
   if (ratesGrid) {
     // Only start ticker streams AFTER the window has finished loading to prevent any browser tab spinner rolling
     const startTickerStreams = function () {
-      setTimeout(pollRates, 600);
+      // Re-seed rates from DOM elements in case page rendered dynamically
+      document.querySelectorAll('[data-rate-coin]').forEach(function (card) {
+        const sym = card.getAttribute('data-rate-coin');
+        const valEl = card.querySelector('.bp-rate-val');
+        if (sym && valEl) {
+          const raw = parseFloat((valEl.textContent || '').replace(/[^0-9.]/g, ''));
+          if (!isNaN(raw) && raw > 0) {
+            if (!baseRates[sym]) baseRates[sym] = raw;
+            if (!currentRates[sym]) currentRates[sym] = raw;
+            if (!prevRates[sym]) prevRates[sym] = raw;
+          }
+        }
+      });
+
+      setTimeout(pollRates, 400);
       setInterval(pollRates, 10000);
 
       // Real-time WebSocket connection to Binance Public Ticker Stream (optional enhancement)
@@ -756,6 +770,7 @@
       // CoinMarketCap-style continuous micro-tick simulation loop (every 750ms)
       const microCoins = ['BTC', 'ETH', 'LTC', 'BCH'];
       setInterval(function () {
+        if (typeof document !== 'undefined' && document.hidden) return; // Pause ticks when tab is inactive to preserve CPU
         const sym = microCoins[Math.floor(Math.random() * microCoins.length)];
         const base = baseRates[sym];
         if (!base || base <= 0) return;
