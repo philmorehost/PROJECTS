@@ -34,6 +34,8 @@ PAYHUB/**/error_log
 PAYHUB/includes/config.php
 PAYHUB/includes/.vault.key
 PAYHUB/install/installed.lock
+VTU/DGV7.0-SAAS/logs/*.log*
+VTU/DGV7.0-NON-SAAS/logs/*.log*
 
 # Local PHP-wasm test harness (installed, never committed)
 VTU/tests/harness/node_modules/
