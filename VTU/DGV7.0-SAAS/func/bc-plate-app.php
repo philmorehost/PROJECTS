@@ -212,7 +212,7 @@ if (!function_exists('bc_app_menu')) {
             ),
             array(
                 'label' => 'Wallet & Transfers', 'icon' => 'wallet2', 'id' => 'wallet-transfers',
-                'match' => array('Fund.php', 'VirtualBanks.php', 'SendFund.php', 'ShareFund.php', 'CoinConversion.php', 'VirtualCard.php', 'GiftCard.php', 'CryptoHub.php', 'FinPay.php', 'IntlTransfer.php', 'Tuition.php', 'ESIM.php', 'POSRequest.php'),
+                'match' => array('Fund.php', 'VirtualBanks.php', 'SendFund.php', 'ShareFund.php', 'CoinConversion.php', 'VirtualCard.php', 'GiftCard.php', 'CryptoHub.php', 'FinPay.php', 'IntlTransfer.php', 'Tuition.php', 'ESIM.php', 'Receive.php', 'POSRequest.php'),
                 'items' => array(
                     array('label' => 'Fund with ATM Card', 'href' => 'Fund.php', 'icon' => 'credit-card-2-front', 'service' => 'wallet_funding_card'),
                     array('label' => 'Fund via Bank Transfer', 'href' => 'VirtualBanks.php', 'icon' => 'bank', 'service' => 'virtual_bank_display'),
@@ -223,10 +223,14 @@ if (!function_exists('bc_app_menu')) {
                     array('label' => 'Gift Card', 'href' => 'GiftCard.php', 'icon' => 'gift', 'service' => 'gift_card'),
                     array('label' => 'Crypto overview', 'href' => 'CryptoOverview.php', 'icon' => 'shield-check', 'service' => 'crypto_hub'),
                     array('label' => 'Crypto', 'href' => 'CryptoHub.php', 'icon' => 'currency-bitcoin', 'service' => 'crypto_hub'),
-                    array('label' => 'FinPay Multi-Currency', 'href' => 'FinPay.php', 'icon' => 'currency-exchange', 'badge' => 'NEW', 'service' => array('intl_transfer', 'finpay')),
+                    array('label' => 'FinPay Multi-Currency', 'href' => 'FinPay.php', 'icon' => 'currency-exchange', 'badge' => 'NEW', 'service' => 'finpay',
+                          'when' => function () {
+                              return bc_app_service_on('intl_transfer') || bc_app_service_on('virtual_bank_display');
+                          }),
                     array('label' => 'Send Money Abroad', 'href' => 'IntlTransfer.php', 'icon' => 'globe', 'badge' => 'NEW', 'service' => 'intl_transfer'),
                     array('label' => 'Pay Tuition Worldwide', 'href' => 'Tuition.php', 'icon' => 'mortarboard', 'badge' => 'NEW', 'service' => 'tuition'),
                     array('label' => 'eSIM', 'href' => 'ESIM.php', 'icon' => 'sim', 'badge' => 'NEW', 'service' => 'esim'),
+                    array('label' => 'Payment Links', 'href' => 'Receive.php', 'icon' => 'link-45deg', 'badge' => 'NEW', 'service' => 'receive_payment'),
                     array('label' => 'Request POS Device', 'href' => 'POSRequest.php', 'icon' => 'calculator', 'badge' => 'NEW', 'service' => 'pos_request'),
                 ),
             ),
@@ -307,6 +311,22 @@ if (!function_exists('bc_app_hub_group')) {
             }
         }
         return null;
+    }
+}
+
+if (!function_exists('bc_app_group_has_visible')) {
+    /** True when at least one item in the labelled menu group is visible to the current user. */
+    function bc_app_group_has_visible($id, $user = null) {
+        $group = bc_app_hub_group($id);
+        if (!$group || empty($group['items'])) return false;
+        if ($user === null) {
+            $site = bc_app_site();
+            $user = $site['user'];
+        }
+        foreach ((array)$group['items'] as $item) {
+            if (bc_app_item_visible($item, $user)) return true;
+        }
+        return false;
     }
 }
 

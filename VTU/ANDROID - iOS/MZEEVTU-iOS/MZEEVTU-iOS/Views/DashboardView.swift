@@ -2,10 +2,16 @@ import SwiftUI
 import WebKit
 import LocalAuthentication
 
-struct MobileService: Identifiable {
+struct MobileService: Identifiable, Codable {
     let id: String
     let title: String
     let group: String
+}
+private struct HomeShortcutTile: Identifiable {
+    let id: String
+    let title: String
+    let icon: String
+    let destination: AnyView
 }
 struct MobileWallet: Identifiable {
     var id: String { code }
@@ -21,7 +27,12 @@ struct DashboardView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var name = ""
     @State private var wallets: [MobileWallet] = []
-    @State private var services: [MobileService] = []
+    @State private var services: [MobileService] = {
+        guard let data = UserDefaults.standard.data(forKey: "cached_mobile_services"),
+              let decoded = try? JSONDecoder().decode([MobileService].self, from: data) else { return [] }
+        return decoded
+    }()
+    @State private var servicesLoaded = UserDefaults.standard.bool(forKey: "cached_mobile_services_loaded")
     @State private var selectedCurrency = "NGN"
     @State private var balanceVisible = true
     @State private var profileBalance: Double = UserDefaults.standard.double(forKey: "cached_ngn_balance")
@@ -50,34 +61,36 @@ struct DashboardView: View {
                             hero
                             NavigationLink(destination: LiveRatesView(), isActive: $showLiveRates) { EmptyView() }
                             NavigationLink(destination: Group { if let v = nativeView(for: promoTargetSlug) { v } else { EmptyView() } }, isActive: $showPromoDestination) { EmptyView() }
-                            HStack(spacing: 8) {
-                                NavigationLink(destination: CryptoView()) { tile("Crypto", "bitcoinsign.circle") }
-                                NavigationLink(destination: serviceList(group: "Cards")) { tile("Cards", "creditcard") }
-                                NavigationLink(destination: FinPayView()) { tile("FinPay", "arrow.left.arrow.right.circle") }
-                                NavigationLink(destination: serviceList(group: "VTU")) { tile("VTU", "square.grid.2x2") }
-                            }
-                            HStack(spacing: 8) {
-                                NavigationLink(destination: IntlTransferView()) { tile("Send Abroad", "globe") }
-                                NavigationLink(destination: TuitionView()) { tile("Tuition", "graduationcap") }
-                                NavigationLink(destination: EsimView()) { tile("eSIM", "simcard") }
-                                NavigationLink(destination: PosRequestView()) { tile("POS Device", "creditcard.and.123") }
-                            }
-                            NavigationLink(destination: GlobalAirtimeView()) {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "phone.arrow.up.right")
-                                        .foregroundColor(brandTheme.ink)
-                                    Text("Global Airtime · Top up 170+ countries in Naira")
-                                        .font(.caption.bold())
-                                        .foregroundColor(brandTheme.onSurface)
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
+                            if !enabledHomeTiles.isEmpty {
+                                LazyVGrid(
+                                    columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: min(enabledHomeTiles.count, 4)),
+                                    spacing: 8
+                                ) {
+                                    ForEach(enabledHomeTiles) { item in
+                                        NavigationLink(destination: item.destination) {
+                                            tile(item.title, item.icon)
+                                        }
+                                    }
                                 }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 12)
-                                .background(brandTheme.surface)
-                                .cornerRadius(16)
+                            }
+                            if hasService("intl_airtime") {
+                                NavigationLink(destination: GlobalAirtimeView()) {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "phone.arrow.up.right")
+                                            .foregroundColor(brandTheme.ink)
+                                        Text("Global Airtime · Top up 170+ countries in Naira")
+                                            .font(.caption.bold())
+                                            .foregroundColor(brandTheme.onSurface)
+                                        Spacer()
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption2)
+                                            .foregroundColor(.secondary)
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 12)
+                                    .background(brandTheme.surface)
+                                    .cornerRadius(16)
+                                }
                             }
                             if let ms = spendMilestone {
                                 NavigationLink(destination: PointsHistoryView()) {
@@ -92,8 +105,10 @@ struct DashboardView: View {
                     .navigationBarHidden(true)
                     .refreshable { reload() }
                 }.tabItem { Label("Home", systemImage: "house.fill") }
-                NavigationView { serviceList(group: nil).navigationTitle("All services") }
-                    .tabItem { Label("Services", systemImage: "square.grid.2x2") }
+                if !servicesLoaded || !services.isEmpty {
+                    NavigationView { serviceList(group: nil).navigationTitle("All services") }
+                        .tabItem { Label("Services", systemImage: "square.grid.2x2") }
+                }
                 NavigationView { TransactionHistoryView() }
                     .tabItem { Label("History", systemImage: "clock") }
                 NavigationView { account }
@@ -179,7 +194,9 @@ struct DashboardView: View {
                 Spacer()
                 Menu {
                     ForEach(wallets) { wallet in Button(wallet.code) { selectedCurrency = wallet.code } }
-                    Button("Live currency conversion") { showLiveRates = true }
+                    if hasService("fx") {
+                        Button("Live currency conversion") { showLiveRates = true }
+                    }
                 } label: { HStack { Text(selectedCurrency); Image(systemName: "chevron.down") }.font(.caption.bold()).padding(10).background(brandTheme.primary).clipShape(Capsule()) }
                 .accessibilityLabel("Switch existing currency wallet")
             }
@@ -189,19 +206,59 @@ struct DashboardView: View {
                     .stroke(brandTheme.onPrimary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     .frame(height: 62).accessibilityLabel("Recent recorded naira balance trend")
             } else { Text("Your money. Your next move.").font(.caption).frame(height: 40) }
-            HStack {
-                NavigationLink(destination: serviceList(group: "Send")) { quick("Send", "arrow.up.right") }
-                Spacer()
-                NavigationLink(destination: ReceiveView()) { quick("Receive", "arrow.down.left") }
-                Spacer()
-                NavigationLink(destination: FundWalletView()) { quick("Top up", "plus") }
-                Spacer()
-                NavigationLink(destination: serviceList(group: nil)) { quick("More", "ellipsis") }
+            HStack(spacing: 8) {
+                if hasGroup("Send") {
+                    NavigationLink(destination: serviceList(group: "Send")) { quick("Send", "arrow.up.right").frame(maxWidth: .infinity) }
+                }
+                if hasService("invoice") {
+                    NavigationLink(destination: ReceiveView()) { quick("Receive", "arrow.down.left").frame(maxWidth: .infinity) }
+                }
+                if !servicesLoaded || hasService("fund") || hasService("accounts") {
+                    NavigationLink(destination: FundWalletView()) { quick("Top up", "plus").frame(maxWidth: .infinity) }
+                }
+                if !services.isEmpty {
+                    NavigationLink(destination: serviceList(group: nil)) { quick("More", "ellipsis").frame(maxWidth: .infinity) }
+                }
             }
         }
         .foregroundColor(brandTheme.onPrimary).tint(brandTheme.onPrimary).padding(24)
         .background(brandTheme.primary)
         .cornerRadius(32)
+    }
+    private func hasService(_ slug: String) -> Bool {
+        servicesLoaded && services.contains(where: { $0.id == slug })
+    }
+    private func hasGroup(_ group: String) -> Bool {
+        servicesLoaded && services.contains(where: { $0.group == group })
+    }
+    private var enabledHomeTiles: [HomeShortcutTile] {
+        guard servicesLoaded else { return [] }
+        var items: [HomeShortcutTile] = []
+        if hasService("crypto") {
+            items.append(HomeShortcutTile(id: "crypto", title: "Crypto", icon: "bitcoinsign.circle", destination: AnyView(CryptoView())))
+        }
+        if hasService("cards") || hasService("giftcards") {
+            items.append(HomeShortcutTile(id: "cards_group", title: "Cards", icon: "creditcard", destination: AnyView(serviceList(group: "Cards"))))
+        }
+        if hasService("finpay") {
+            items.append(HomeShortcutTile(id: "finpay", title: "FinPay", icon: "arrow.left.arrow.right.circle", destination: AnyView(FinPayView())))
+        }
+        if hasGroup("VTU") {
+            items.append(HomeShortcutTile(id: "vtu", title: "VTU", icon: "square.grid.2x2", destination: AnyView(serviceList(group: "VTU"))))
+        }
+        if hasService("international") {
+            items.append(HomeShortcutTile(id: "international", title: "Send Abroad", icon: "globe", destination: AnyView(IntlTransferView())))
+        }
+        if hasService("tuition") {
+            items.append(HomeShortcutTile(id: "tuition", title: "Tuition", icon: "graduationcap", destination: AnyView(TuitionView())))
+        }
+        if hasService("esim") {
+            items.append(HomeShortcutTile(id: "esim", title: "eSIM", icon: "simcard", destination: AnyView(EsimView())))
+        }
+        if hasService("pos") {
+            items.append(HomeShortcutTile(id: "pos", title: "POS Device", icon: "creditcard.and.123", destination: AnyView(PosRequestView())))
+        }
+        return items
     }
     private func parseBalance(_ raw: Any?) -> Double? {
         if let num = raw as? NSNumber { return num.doubleValue }
@@ -251,18 +308,14 @@ struct DashboardView: View {
         }.padding(22).background(brandTheme.surface).cornerRadius(28)
     }
     private func serviceList(group: String?) -> some View {
-        List {
-            if group == "Cards" && services.filter({ $0.group == "Cards" }).isEmpty {
-                Section(header: Text("Cards")) {
-                    NavigationLink("Virtual Cards", destination: VirtualCardView())
-                    NavigationLink("Gift Cards", destination: GiftCardView())
-                }
-            } else if services.isEmpty {
-                Text("Services unavailable. Refresh Home to retry.")
+        let filtered = services.filter { group == nil || $0.group == group }
+        return List {
+            if filtered.isEmpty {
+                Text(services.isEmpty ? "Services unavailable. Refresh Home to retry." : "No services are enabled for this category.")
             }
-            ForEach(Array(Set(services.filter { group == nil || $0.group == group }.map { $0.group })).sorted(), id: \.self) { category in
+            ForEach(Array(Set(filtered.map { $0.group })).sorted(), id: \.self) { category in
                 Section(header: Text(category)) {
-                    ForEach(services.filter { $0.group == category }) { service in
+                    ForEach(filtered.filter { $0.group == category }) { service in
                         if let dest = nativeView(for: service.id) {
                             NavigationLink(service.title, destination: dest)
                         } else {
@@ -276,13 +329,21 @@ struct DashboardView: View {
     private var account: some View {
         List {
             Section(header: Text("Your account")) {
-                NavigationLink("Identity verification", destination: KYCView())
-                NavigationLink("Referral growth", destination: ReferralView())
-                NavigationLink("Rewards and coins", destination: CoinsView())
-                NavigationLink("Points history", destination: PointsHistoryView())
+                if !servicesLoaded || hasService("kyc") {
+                    NavigationLink("Identity verification", destination: KYCView())
+                }
+                if hasService("referral") {
+                    NavigationLink("Referral growth", destination: ReferralView())
+                }
+                if hasService("coins") || hasService("points") {
+                    NavigationLink("Rewards and coins", destination: CoinsView())
+                    NavigationLink("Points history", destination: PointsHistoryView())
+                }
                 NavigationLink("Update PIN and security", destination: PinSetupView(onComplete: { reload() }, onLogout: { session.logout() }))
                 NavigationLink("Account settings and support chat", destination: AccountSettingsView())
-                NavigationLink("AI assistant", destination: AIAssistantView())
+                if !servicesLoaded || hasService("assistant") {
+                    NavigationLink("AI assistant", destination: AIAssistantView())
+                }
             }
             Section(header: Text("Device security")) {
                 Button(UserDefaults.standard.bool(forKey: "mobile_biometric_lock") ? "Disable biometric lock" : "Enable biometric lock") { authenticate(enable: true) }
@@ -366,6 +427,12 @@ struct DashboardView: View {
                     UserDefaults.standard.set(ngnVal, forKey: "cached_ngn_balance")
                 }
                 services = (body["services"] as? [[String: String]] ?? []).compactMap { row in guard let id=row["id"], let title=row["title"], let group=row["group"] else { return nil }; return MobileService(id: id, title: title, group: group) }
+                servicesLoaded = true
+                if let encoded = try? JSONEncoder().encode(services) {
+                    UserDefaults.standard.set(encoded, forKey: "cached_mobile_services")
+                }
+                UserDefaults.standard.set(true, forKey: "cached_mobile_services_loaded")
+                UserDefaults.standard.set(services.map { $0.id }, forKey: "cached_mobile_service_slugs")
                 if !wallets.contains(where: { $0.code == selectedCurrency }) { selectedCurrency = wallets.first?.code ?? "NGN" }
                 if let rawPromo = body["promo_ad"] as? [String: Any], let parsedAd = PromoAdData.from(rawPromo) {
                     let sig = "\(AppNetworkService.shared.apiKey.suffix(8)):\(parsedAd.mode):\(parsedAd.mode == "single" ? "\(parsedAd.id)_\(parsedAd.updatedAt)" : "active")"
