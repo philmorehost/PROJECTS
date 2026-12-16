@@ -204,31 +204,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // 4. Fixed Virtual Account Creation (NGN / USD / GBP / EUR)
+    // 4. Fixed Virtual Account Creation (Supported Flutterwave VA currencies: NGN, GHS, KES, EGP)
     elseif (isset($_POST['create_flw_va'])) {
         $active_flw_tab = 'fixed_va';
         $va_cur = strtoupper(trim(strip_tags((string)($_POST['flw_va_currency'] ?? 'NGN'))));
         $va_bvn = trim(strip_tags((string)($_POST['flw_va_bvn'] ?? '')));
-        if (!in_array($va_cur, ['NGN', 'USD', 'GBP', 'EUR'], true)) {
-            $notice = 'Select NGN, USD, GBP, or EUR.';
+        $supported_va_currencies = ['NGN', 'GHS', 'KES', 'EGP'];
+        if (!in_array($va_cur, $supported_va_currencies, true)) {
+            $notice = 'Fixed virtual accounts on this rail support NGN, GHS, KES, or EGP. USD, GBP, and EUR virtual accounts are not issued via this endpoint.';
+            $notice_type = 'danger';
+        } elseif ($va_cur === 'NGN' && !preg_match('/^\d{11}$/', $va_bvn)) {
+            $notice = 'Enter a valid 11-digit BVN to provision a permanent NGN virtual account.';
             $notice_type = 'danger';
         } else {
             $tx_ref = 'VA-' . strtoupper(bin2hex(random_bytes(6)));
-            $resp = bc_flw_create_virtual_account($vid, [
+            $va_first = trim((string)($svc_user['firstname'] ?? ''));
+            $va_last = trim((string)($svc_user['lastname'] ?? ''));
+            if ($va_first === '') $va_first = $username !== '' ? $username : 'Customer';
+            if ($va_last === '') $va_last = 'User';
+            $va_narration = substr(trim($va_first . ' ' . $va_last), 0, 35);
+            $va_payload = [
                 'email' => (string)($svc_user['email'] ?? ''),
                 'is_permanent' => true,
-                'bvn' => $va_bvn,
                 'tx_ref' => $tx_ref,
                 'currency' => $va_cur,
-                'firstname' => (string)($svc_user['firstname'] ?? $username),
-                'lastname' => (string)($svc_user['lastname'] ?? 'User'),
-                'narration' => trim(($svc_user['firstname'] ?? '') . ' ' . ($svc_user['lastname'] ?? '')),
-            ]);
+                'firstname' => $va_first,
+                'lastname' => $va_last,
+                'narration' => $va_narration,
+            ];
+            if ($va_cur === 'NGN' && $va_bvn !== '') {
+                $va_payload['bvn'] = $va_bvn;
+            }
+            $va_phone = trim((string)($svc_user['phone_number'] ?? ''));
+            if ($va_phone !== '') {
+                $va_payload['phonenumber'] = $va_phone;
+            }
+            $resp = bc_flw_create_virtual_account($vid, $va_payload);
             if (!empty($resp['ok']) && is_array($resp['json']['data'] ?? null)) {
                 $d = $resp['json']['data'];
                 $acct_no = trim((string)($d['account_number'] ?? ''));
-                $bank_name = trim((string)($d['bank_name'] ?? ($va_cur . ' Global Virtual Bank')));
-                $acct_name = trim((string)($d['account_name'] ?? (($svc_user['firstname'] ?? '') . ' ' . ($svc_user['lastname'] ?? ''))));
+                $bank_name = trim((string)($d['bank_name'] ?? ($va_cur . ' Virtual Bank')));
+                $acct_name = trim((string)($d['account_name'] ?? ($va_first . ' ' . $va_last)));
                 $oref = trim((string)($d['order_ref'] ?? $tx_ref));
                 if ($acct_no !== '') {
                     $c_e = mysqli_real_escape_string($connection_server, $va_cur);
@@ -241,7 +257,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $notice = "Fixed $va_cur virtual account provisioned: $bank_name — $acct_no.";
                     $notice_type = 'success';
                 } else {
-                    $notice = 'No account number returned. Verify KYC/BVN or currency eligibility.';
+                    $notice = 'No account number returned. Verify KYC/BVN or merchant currency activation.';
                     $notice_type = 'warning';
                 }
             } else {
@@ -505,33 +521,33 @@ bc_app_topbar(array("title" => "INTERNATIONAL PAYMENTS", "crumb" => "Wallet & Tr
                     <div>
                         <div class="flw-cur-pill mb-2">
                             <span class="flw-cur-left"><span class="flw-flag" style="background:#eff6ff;color:#1d4ed8;">US</span> USD balance</span>
-                            <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill">Global VA</span>
+                            <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill">Transfers</span>
                         </div>
                         <div class="flw-bal" data-flw-bal="1" data-flw-real="USD <?php echo number_format($bal_usd, 2); ?>" data-flw-mask="USD ••••••">USD <?php echo number_format($bal_usd, 2); ?></div>
                     </div>
-                    <a href="IntlTransfer.php?tab=fixed_va" class="btn btn-sm btn-outline-secondary rounded-3 fw-semibold">View USD account</a>
+                    <a href="IntlTransfer.php?tab=transfers" class="btn btn-sm btn-outline-secondary rounded-3 fw-semibold">Send USD transfer</a>
                 </div>
 
                 <div class="flw-acct-card">
                     <div>
                         <div class="flw-cur-pill mb-2">
                             <span class="flw-cur-left"><span class="flw-flag" style="background:#f5f3ff;color:#5b21b6;">GB</span> GBP balance</span>
-                            <span class="badge bg-light text-dark border rounded-pill">Global VA</span>
+                            <span class="badge bg-light text-dark border rounded-pill">Transfers</span>
                         </div>
                         <div class="flw-bal" data-flw-bal="1" data-flw-real="GBP 0.00" data-flw-mask="GBP ••••••">GBP 0.00</div>
                     </div>
-                    <a href="IntlTransfer.php?tab=fixed_va" class="btn btn-sm btn-outline-secondary rounded-3 fw-semibold">Request GBP account</a>
+                    <a href="IntlTransfer.php?tab=transfers" class="btn btn-sm btn-outline-secondary rounded-3 fw-semibold">Send GBP transfer</a>
                 </div>
 
                 <div class="flw-acct-card">
                     <div>
                         <div class="flw-cur-pill mb-2">
                             <span class="flw-cur-left"><span class="flw-flag" style="background:#fef3c7;color:#92400e;">EU</span> EUR balance</span>
-                            <span class="badge bg-light text-dark border rounded-pill">Global VA</span>
+                            <span class="badge bg-light text-dark border rounded-pill">Transfers</span>
                         </div>
                         <div class="flw-bal" data-flw-bal="1" data-flw-real="EUR 0.00" data-flw-mask="EUR ••••••">EUR 0.00</div>
                     </div>
-                    <a href="IntlTransfer.php?tab=fixed_va" class="btn btn-sm btn-outline-secondary rounded-3 fw-semibold">Request EUR account</a>
+                    <a href="IntlTransfer.php?tab=transfers" class="btn btn-sm btn-outline-secondary rounded-3 fw-semibold">Send EUR transfer</a>
                 </div>
 
                 <div class="flw-acct-card">
@@ -737,12 +753,12 @@ bc_app_topbar(array("title" => "INTERNATIONAL PAYMENTS", "crumb" => "Wallet & Tr
 
                 <?php if ($active_flw_tab === 'fixed_va'): ?>
                 <div class="flw-card">
-                    <h6 class="fw-bold mb-1">Fixed Virtual Accounts (NGN, USD, GBP, EUR) <span class="wl-new-badge ms-1">NEW</span></h6>
-                    <p class="small text-muted mb-3">Provision permanent dedicated virtual accounts or view your existing multi-currency accounts.</p>
+                    <h6 class="fw-bold mb-1">Fixed Virtual Accounts (NGN, GHS, KES, EGP) <span class="wl-new-badge ms-1">NEW</span></h6>
+                    <p class="small text-muted mb-3">Provision permanent local-currency receiving accounts (NGN available by default; GHS, KES, and EGP require merchant activation on the gateway). USD, GBP, and EUR virtual accounts are not issued on this rail.</p>
                     <form method="post" class="row g-3 mb-4">
                         <?php echo bc_csrf_field(); ?>
-                        <div class="col-md-4"><label class="form-label small fw-bold">Currency</label><select name="flw_va_currency" class="form-select"><option value="NGN">NGN — Nigerian Naira</option><option value="USD">USD — US Dollar</option><option value="GBP">GBP — British Pound</option><option value="EUR">EUR — Euro</option></select></div>
-                        <div class="col-md-4"><label class="form-label small fw-bold">BVN (Required for NGN permanent VA)</label><input type="text" name="flw_va_bvn" class="form-control" placeholder="11-digit BVN"></div>
+                        <div class="col-md-4"><label class="form-label small fw-bold">Currency</label><select name="flw_va_currency" id="flwVaCurrency" class="form-select" onchange="var b=document.getElementById('flwVaBvnWrap');var i=document.getElementById('flwVaBvnInput');if(b&&i){var isNgn=this.value==='NGN';b.style.opacity=isNgn?'1':'0.6';i.disabled=!isNgn;i.required=isNgn;i.placeholder=isNgn?'11-digit BVN':'Not required for '+this.value;}"><option value="NGN">NGN — Nigerian Naira (BVN required)</option><option value="GHS">GHS — Ghanaian Cedi (Merchant activation)</option><option value="KES">KES — Kenyan Shilling (Merchant activation)</option><option value="EGP">EGP — Egyptian Pound (Merchant activation)</option></select></div>
+                        <div class="col-md-4" id="flwVaBvnWrap"><label class="form-label small fw-bold">BVN (Required for NGN permanent VA)</label><input type="text" name="flw_va_bvn" id="flwVaBvnInput" class="form-control" maxlength="11" inputmode="numeric" pattern="\d{11}" required placeholder="11-digit BVN"></div>
                         <div class="col-md-4 d-flex align-items-end"><button type="submit" name="create_flw_va" class="btn btn-primary rounded-pill px-4 fw-bold w-100">Create Fixed Virtual Account</button></div>
                     </form>
                     <div class="row g-3">

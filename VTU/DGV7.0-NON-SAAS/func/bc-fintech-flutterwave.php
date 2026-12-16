@@ -193,7 +193,7 @@ if (!function_exists('bc_flw_create_payment_plan')) {
 }
 
 if (!function_exists('bc_flw_create_virtual_account')) {
-    /** USD/GBP/EUR virtual account. Requires a non-empty payload; forwards it unchanged. */
+    /** Local-currency virtual account via /v3/virtual-account-numbers (NGN, GHS, KES, EGP). Requires a non-empty payload; forwards it unchanged. */
     function bc_flw_create_virtual_account($vendor_id, array $payload) {
         if (!$payload) return bc_flw_refusal('missing_payload');
         return bc_flw_endpoint($vendor_id, 'virtual_accounts', 'POST', $payload);

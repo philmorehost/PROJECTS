@@ -40,7 +40,7 @@ class IntlTransferFragment : Fragment(R.layout.fragment_intl_transfer) {
     private var currencies: List<String> = listOf("USD", "GBP", "EUR", "USDC", "RLUSD", "USDT", "CNY", "CAD")
     private var networks: List<String> = listOf("XRPL", "ERC20", "TRC20", "BEP20", "SOL")
     private var balances: Map<String, Double> = emptyMap()
-    private val vaCurrencies = listOf("USD", "GBP", "EUR", "NGN")
+    private var vaCurrencies: List<String> = listOf("NGN", "GHS", "KES", "EGP")
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -78,7 +78,7 @@ class IntlTransferFragment : Fragment(R.layout.fragment_intl_transfer) {
 
     private fun updateCorridorVisibility() {
         val slug = services.getOrNull(binding.spinnerService.selectedItemPosition)?.first ?: ""
-        val isVa = slug == "virtual_accounts"
+        val isVa = slug == "virtual_accounts" || slug == "fixed_va"
         binding.llVaPanel.visibility = if (isVa) View.VISIBLE else View.GONE
         binding.llTransferPanel.visibility = if (isVa) View.GONE else View.VISIBLE
         if (slug == "stablecoins") {
@@ -165,6 +165,17 @@ class IntlTransferFragment : Fragment(R.layout.fragment_intl_transfer) {
                         requireContext(),
                         android.R.layout.simple_spinner_dropdown_item,
                         networks
+                    )
+                }
+
+                @Suppress("UNCHECKED_CAST")
+                val vaCurList = body["va_currencies"] as? List<String>
+                if (!vaCurList.isNullOrEmpty()) {
+                    vaCurrencies = vaCurList
+                    binding.spinnerVaCurrency.adapter = ArrayAdapter(
+                        requireContext(),
+                        android.R.layout.simple_spinner_dropdown_item,
+                        vaCurrencies
                     )
                 }
 
@@ -270,7 +281,7 @@ class IntlTransferFragment : Fragment(R.layout.fragment_intl_transfer) {
             snack("Complete KYC verification first")
             return
         }
-        val cur = vaCurrencies.getOrNull(binding.spinnerVaCurrency.selectedItemPosition) ?: "USD"
+        val cur = vaCurrencies.getOrNull(binding.spinnerVaCurrency.selectedItemPosition) ?: "NGN"
         val bvn = binding.etVaBvn.text?.toString()?.trim() ?: ""
         LoadingOverlay.show(requireContext(), "Creating $cur fixed virtual account...")
         lifecycleScope.launch {

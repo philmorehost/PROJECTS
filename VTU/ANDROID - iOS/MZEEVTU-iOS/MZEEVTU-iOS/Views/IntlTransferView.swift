@@ -12,7 +12,8 @@ struct IntlTransferView: View {
     @State private var selectedNetwork = "XRPL"
     @State private var balances: [String: Double] = [:]
     @State private var virtualAccounts: [[String: Any]] = []
-    @State private var vaCurrency = "USD"
+    @State private var vaCurrencies: [String] = ["NGN", "GHS", "KES", "EGP"]
+    @State private var vaCurrency = "NGN"
     @State private var vaBvn = ""
 
     @State private var amountUsd = ""
@@ -83,8 +84,8 @@ struct IntlTransferView: View {
                 }
             }
 
-            if selectedService == "virtual_accounts" {
-                Section(header: Text("Fixed Global Receiving Accounts")) {
+            if selectedService == "virtual_accounts" || selectedService == "fixed_va" {
+                Section(header: Text("Fixed Receiving Accounts (NGN, GHS, KES, EGP)")) {
                     if virtualAccounts.isEmpty {
                         Text("No fixed receiving accounts yet. Provision one below.")
                             .font(.caption)
@@ -111,7 +112,7 @@ struct IntlTransferView: View {
                         }
                     }
                     Picker("Account Currency", selection: $vaCurrency) {
-                        ForEach(["USD", "GBP", "EUR", "NGN"], id: \.self) { cur in Text(cur).tag(cur) }
+                        ForEach(vaCurrencies, id: \.self) { cur in Text(cur).tag(cur) }
                     }
                     if vaCurrency == "NGN" {
                         TextField("11-digit BVN (NGN Only)", text: $vaBvn)
@@ -242,6 +243,10 @@ struct IntlTransferView: View {
                 }
                 if selectedService.isEmpty || !services.contains(where: { $0.slug == selectedService }) {
                     selectedService = services.first?.slug ?? ""
+                }
+                if let rawVaCur = body["va_currencies"] as? [String], !rawVaCur.isEmpty {
+                    vaCurrencies = rawVaCur
+                    if !vaCurrencies.contains(vaCurrency) { vaCurrency = vaCurrencies.first ?? "NGN" }
                 }
                 if let rawCur = body["currencies"] as? [String], !rawCur.isEmpty {
                     currencies = rawCur
