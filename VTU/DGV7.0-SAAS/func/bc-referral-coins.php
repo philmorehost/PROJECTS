@@ -221,6 +221,9 @@ function bc_referral_evaluate_ngn_vtu($vid, $referee_username) {
     $rid = (int)($ref['referral_id'] ?? 0);
     if ($eid < 1 || $rid < 1 || $rid === $eid) return;
     try {
+        if (!function_exists('bc_referral_ensure_schema') && is_file(__DIR__ . '/bc-fintech-services.php')) {
+            include_once __DIR__ . '/bc-fintech-services.php';
+        }
         bc_referral_ensure_schema(); bc_reward_schema();
         if (!mysqli_begin_transaction($connection_server)) throw new RuntimeException('Cannot start transaction');
         $lock = 'referral-' . $vid . '-' . $eid;
@@ -250,6 +253,9 @@ function bc_referral_confirm_settlement($vid, $eid, $category, $provider, $refer
         || !in_array($provider,array('klasha','flutterwave','platnova'),true)
         || !preg_match('/^[A-Za-z0-9_.:-]{1,160}$/D', $reference) || $cents === null || $cents < 1) return array('ok'=>false,'message'=>'Invalid settlement details.');
     try {
+        if (!function_exists('bc_referral_ensure_schema') && is_file(__DIR__ . '/bc-fintech-services.php')) {
+            include_once __DIR__ . '/bc-fintech-services.php';
+        }
         bc_referral_ensure_schema(); bc_reward_schema();
         if (!mysqli_begin_transaction($connection_server)) throw new RuntimeException('Cannot start transaction');
         // Every operation locks the full tenant user set involved in ascending id order.

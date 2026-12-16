@@ -79,11 +79,14 @@ bc_app_head("Points History | " . ($get_all_site_details["site_title"]));
                                     ORDER BY date DESC";
 
                                 $stmt = mysqli_prepare($connection_server, $query);
-                                mysqli_stmt_bind_param($stmt, "sisi", $username, $vendor_id, $username, $vendor_id);
-                                mysqli_stmt_execute($stmt);
-                                $result = mysqli_stmt_get_result($stmt);
+                                $result = false;
+                                if ($stmt) {
+                                    mysqli_stmt_bind_param($stmt, "sisi", $username, $vendor_id, $username, $vendor_id);
+                                    mysqli_stmt_execute($stmt);
+                                    $result = mysqli_stmt_get_result($stmt);
+                                }
 
-                                if (mysqli_num_rows($result) > 0) {
+                                if ($result && mysqli_num_rows($result) > 0) {
                                     while ($row = mysqli_fetch_assoc($result)) {
                                         $points_display = ($row['point_amount'] > 0) ? '+' . number_format($row['point_amount']) : number_format($row['point_amount']);
                                         $points_class = ($row['point_amount'] > 0) ? 'text-success' : 'text-danger';

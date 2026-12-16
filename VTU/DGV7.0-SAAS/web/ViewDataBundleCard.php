@@ -8,7 +8,7 @@ if (isset($_GET["batch"])) {
 
 	if (!empty($batch)) {
 		$get_cards = mysqli_query($connection_server, "SELECT * FROM sas_databundle_cards WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && user_id='" . $get_logged_user_details["id"] . "' && batch_reference='$batch'");
-		if (mysqli_num_rows($get_cards) >= 1) {
+		if ($get_cards && mysqli_num_rows($get_cards) >= 1) {
 			$all_cards = $get_cards;
 		} else {
             $_SESSION["product_purchase_response"] = "Batch not found.";
@@ -23,7 +23,7 @@ if (isset($_GET["batch"])) {
 }
 
 // Fetch USSD settings and status
-$get_vendor_ussd = mysqli_fetch_array(mysqli_query($connection_server, "SELECT ussd_access, ussd_channel_mode FROM sas_vendors WHERE id='" . $get_logged_user_details["vendor_id"] . "' LIMIT 1"));
+$__bc_q = mysqli_query($connection_server, "SELECT ussd_access, ussd_channel_mode FROM sas_vendors WHERE id='" . $get_logged_user_details["vendor_id"] . "' LIMIT 1"); $get_vendor_ussd = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 $ussd_code = getSuperAdminOption('hollatags_ussd_code', '');
 $ussd_channel_mode = $get_vendor_ussd ? $get_vendor_ussd['ussd_channel_mode'] : 'SMS Only';
 $is_ussd_activated = ($get_vendor_ussd && $get_vendor_ussd['ussd_access'] == 1 && getSuperAdminOption('ussd_access_enabled', '0') == '1');

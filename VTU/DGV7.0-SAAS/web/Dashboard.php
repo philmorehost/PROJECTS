@@ -629,17 +629,25 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                     if ($q_cache && mysqli_num_rows($q_cache) > 0) {
                         $stats_cache = json_decode(mysqli_fetch_assoc($q_cache)['cache_value'], true) ?: ['deposit' => 0, 'spent' => 0];
                     } else {
+                        $total_dep = 0.0;
                         $stmt_dep = mysqli_prepare($connection_server, "SELECT SUM(discounted_amount) as total FROM sas_transactions WHERE vendor_id=? AND username=? AND " . bc_sql_successful_deposit());
-                        mysqli_stmt_bind_param($stmt_dep, "is", $vid_stats, $uname_stats);
-                        mysqli_stmt_execute($stmt_dep);
-                        $total_dep = (float)(mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_dep))['total'] ?? 0);
-                        mysqli_stmt_close($stmt_dep);
+                        if ($stmt_dep) {
+                            mysqli_stmt_bind_param($stmt_dep, "is", $vid_stats, $uname_stats);
+                            mysqli_stmt_execute($stmt_dep);
+                            $res_dep = mysqli_stmt_get_result($stmt_dep);
+                            $total_dep = (float)(($res_dep ? mysqli_fetch_assoc($res_dep)['total'] : 0) ?? 0);
+                            mysqli_stmt_close($stmt_dep);
+                        }
 
+                        $total_spent = 0.0;
                         $stmt_spent = mysqli_prepare($connection_server, "SELECT SUM(discounted_amount) as total FROM sas_transactions WHERE vendor_id=? AND username=? AND " . bc_sql_successful_sale());
-                        mysqli_stmt_bind_param($stmt_spent, "is", $vid_stats, $uname_stats);
-                        mysqli_stmt_execute($stmt_spent);
-                        $total_spent = (float)(mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_spent))['total'] ?? 0);
-                        mysqli_stmt_close($stmt_spent);
+                        if ($stmt_spent) {
+                            mysqli_stmt_bind_param($stmt_spent, "is", $vid_stats, $uname_stats);
+                            mysqli_stmt_execute($stmt_spent);
+                            $res_spent = mysqli_stmt_get_result($stmt_spent);
+                            $total_spent = (float)(($res_spent ? mysqli_fetch_assoc($res_spent)['total'] : 0) ?? 0);
+                            mysqli_stmt_close($stmt_spent);
+                        }
 
                         $stats_cache = ['deposit' => $total_dep, 'spent' => $total_spent];
                         $cache_val = mysqli_real_escape_string($connection_server, json_encode($stats_cache));

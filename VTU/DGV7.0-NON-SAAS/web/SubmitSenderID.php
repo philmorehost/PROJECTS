@@ -98,7 +98,7 @@ if(isset($_POST["edit-sender-id"])){
     } elseif(!empty($edit_sender_id) && !empty($edit_sample_msg) && strlen($edit_sample_msg) <= 160){
         // Only allow edit on own records that are Pending(2) or Rejected(3)
         $check_edit = mysqli_query($connection_server, "SELECT id FROM sas_bulk_sms_sender_id WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && username='".$get_logged_user_details["username"]."' && sender_id='$edit_sender_id' && status IN (2,3) LIMIT 1");
-        if(mysqli_num_rows($check_edit) == 1){
+        if($check_edit && mysqli_num_rows($check_edit) == 1){
             mysqli_query($connection_server, "UPDATE sas_bulk_sms_sender_id SET sample_message='$edit_sample_msg', status='2' WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && username='".$get_logged_user_details["username"]."' && sender_id='$edit_sender_id' && status IN (2,3)");
             
             // Auto-submit to API right away
@@ -128,7 +128,7 @@ if(isset($_POST["edit-sender-id"])){
             } else {
                 $check_sender_id = mysqli_query($connection_server, "SELECT * FROM sas_bulk_sms_sender_id WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && sender_id='$sender_id'");
                 $check_sender_id_by_user = mysqli_query($connection_server, "SELECT * FROM sas_bulk_sms_sender_id WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && username='".$get_logged_user_details["username"]."' && sender_id='$sender_id'");
-                if(mysqli_num_rows($check_sender_id) == 0){
+                if($check_sender_id && mysqli_num_rows($check_sender_id) == 0){
                     mysqli_query($connection_server, "INSERT INTO sas_bulk_sms_sender_id (vendor_id, username, sender_id, sample_message, status) VALUES ('".$get_logged_user_details["vendor_id"]."', '".$get_logged_user_details["username"]."', '$sender_id', '$sample_message', '2')");
                     
                     // Auto-submit to API right away
@@ -136,14 +136,14 @@ if(isset($_POST["edit-sender-id"])){
 
                     $json_response_array = array("desc" => "Sender ID Submitted Successfully For Review");
                 }else{
-                    if(mysqli_num_rows($check_sender_id) == 1){
-                        if(mysqli_num_rows($check_sender_id_by_user) == 1){
+                    if($check_sender_id && mysqli_num_rows($check_sender_id) == 1){
+                        if($check_sender_id_by_user && mysqli_num_rows($check_sender_id_by_user) == 1){
                             $json_response_array = array("desc" => "Sender ID Already Submitted by You");
                         }else{
                             $json_response_array = array("desc" => "Sender ID Already Exists");
                         }
                     }else{
-                        if(mysqli_num_rows($check_sender_id) > 1){
+                        if($check_sender_id && mysqli_num_rows($check_sender_id) > 1){
                             $json_response_array = array("desc" => "Duplicated Details, Contact Admin");
                         }
                     }
@@ -256,7 +256,7 @@ bc_app_head("Sender ID | " . ($get_all_site_details["site_title"]));
                             </tr>
                         </thead>
                         <tbody>
-                            <?php if(mysqli_num_rows($get_user_transaction_details) > 0): ?>
+                            <?php if($get_user_transaction_details && mysqli_num_rows($get_user_transaction_details) > 0): ?>
                                 <?php while($row = mysqli_fetch_assoc($get_user_transaction_details)):
                                     $status_class = ($row['status'] == 1 ? 'text-success' : ($row['status'] == 2 ? 'text-warning' : 'text-danger'));
                                 ?>

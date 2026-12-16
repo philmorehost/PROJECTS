@@ -5,7 +5,8 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     require_once(__DIR__ . "/../func/bc-plate-auth.php");
     //Select Vendor Table
     $vendor_id = resolveVendorID();
-	$select_vendor_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vendor_id' AND status=1 LIMIT 1"));
+	$select_vendor_q = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vendor_id' AND status=1 LIMIT 1");
+	$select_vendor_table = $select_vendor_q ? mysqli_fetch_array($select_vendor_q) : null;
 	if($select_vendor_table){
 		$get_vendor_details = $select_vendor_table;
     }else{

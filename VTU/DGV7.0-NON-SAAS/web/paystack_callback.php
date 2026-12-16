@@ -101,18 +101,22 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 
                             // Update vendor record
                             $stmt_update = mysqli_prepare($connection_server, "UPDATE sas_vendors SET expiry_date=?, status=1 WHERE id=?");
-                            mysqli_stmt_bind_param($stmt_update, "si", $new_expiry_date, $vendor_id);
+                            if ($stmt_update) {
+                                mysqli_stmt_bind_param($stmt_update, "si", $new_expiry_date, $vendor_id);
+                            }
 
-                            if (mysqli_stmt_execute($stmt_update)) {
+                            if ($stmt_update && mysqli_stmt_execute($stmt_update)) {
                                 // Log the subscription
                                 $package_res = mysqli_query($connection_server, "SELECT price FROM sas_billing_packages WHERE id='$billing_package_id'");
-                                $package = mysqli_fetch_assoc($package_res);
-                                $price = $package['price'];
+                                $package = $package_res ? mysqli_fetch_assoc($package_res) : null;
+                                $price = (float)($package['price'] ?? 0);
                                 $purchase_date = date('Y-m-d H:i:s');
 
                                 $stmt_log = mysqli_prepare($connection_server, "INSERT INTO sas_vendor_subscriptions (vendor_id, package_id, purchase_date, expiry_date, amount_paid) VALUES (?, ?, ?, ?, ?)");
-                                mysqli_stmt_bind_param($stmt_log, "iissd", $vendor_id, $billing_package_id, $purchase_date, $new_expiry_date, $price);
-                                mysqli_stmt_execute($stmt_log);
+                                if ($stmt_log) {
+                                    mysqli_stmt_bind_param($stmt_log, "iissd", $vendor_id, $billing_package_id, $purchase_date, $new_expiry_date, $price);
+                                    mysqli_stmt_execute($stmt_log);
+                                }
 
                                 $page_title = "Renewal Successful";
                                 $success_message = "Your subscription has been successfully renewed. Your new expiry date is " . date('F j, Y', strtotime($new_expiry_date)) . ".";

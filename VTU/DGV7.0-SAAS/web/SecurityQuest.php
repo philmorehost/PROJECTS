@@ -209,7 +209,8 @@ bc_app_head("Security Question | " . ($get_all_site_details["site_title"]));
                         <?php } ?>
 
                         <?php if(!empty(trim((string)($get_logged_user_details["security_quest"] ?? ''))) && !empty($sq_db_ans) && (strlen($sq_db_ans) >= 3) && (strlen($sq_db_ans) <= 20)){
-                            $get_security_quest = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_security_quests WHERE id='".mysqli_real_escape_string($connection_server, (string)$get_logged_user_details["security_quest"])."'"));
+                            $get_security_quest_q = mysqli_query($connection_server, "SELECT * FROM sas_security_quests WHERE id='".mysqli_real_escape_string($connection_server, (string)$get_logged_user_details["security_quest"])."'");
+                            $get_security_quest = $get_security_quest_q ? mysqli_fetch_array($get_security_quest_q) : null;
                         ?>
                         <div class="alert alert-light border-0 py-3 mb-4 text-center">
                             <h6 class="fw-bold text-primary mb-1">Question:</h6>

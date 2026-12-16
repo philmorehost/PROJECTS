@@ -11,7 +11,7 @@ if (!isServiceEnabled('bvn_verify')) {
     exit();
 }
 
-$bvn_vendor = mysqli_fetch_array(mysqli_query($connection_server, "SELECT bvn_verify_fee, bvn_verify_fee_agent, bvn_verify_fee_api FROM sas_vendors WHERE id='".$get_logged_user_details["vendor_id"]."' LIMIT 1"));
+$__bc_q = mysqli_query($connection_server, "SELECT bvn_verify_fee, bvn_verify_fee_agent, bvn_verify_fee_api FROM sas_vendors WHERE id='".$get_logged_user_details["vendor_id"]."' LIMIT 1"); $bvn_vendor = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 
 // Determine fee by account level
 $acc_level = $get_logged_user_details["account_level"];

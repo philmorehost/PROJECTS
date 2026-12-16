@@ -72,8 +72,8 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                             $prod_q = mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1");
                                             if($prod_q && $prod = mysqli_fetch_assoc($prod_q)) {
                                                 $pid = $prod['id'];
-                                                $d1 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_1 FROM sas_smart_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"));
-                                                $d3 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_1 FROM sas_api_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"));
+                                                $__bc_q = mysqli_query($connection_server, "SELECT val_1 FROM sas_smart_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"); $d1 = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
+                                                $__bc_q = mysqli_query($connection_server, "SELECT val_1 FROM sas_api_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"); $d3 = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
 
                                                 if($d1) {
                                                     $has_data = true;
@@ -119,14 +119,14 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                         $api_ids = [];
                                         $types = ['shared', 'sme', 'cg'];
                                         foreach($types as $t) {
-                                            $res = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT api_id FROM sas_{$t}_data_status WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1"));
+                                            $__bc_q = mysqli_query($connection_server, "SELECT api_id FROM sas_{$t}_data_status WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1"); $res = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
                                             if($res) $api_ids[] = $res['api_id'];
                                         }
                                         $api_ids = array_unique($api_ids);
                                         if(empty($api_ids)) continue;
 
                                         $api_list = "'" . implode("','", $api_ids) . "'";
-                                        $prod_res = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1"));
+                                        $__bc_q = mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1"); $prod_res = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
                                         if(!$prod_res) continue;
                                         $pid = $prod_res['id'];
 
@@ -180,11 +180,11 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                     $has_dd_data = false;
                                     $product_names = array("mtn", "airtel", "9mobile", "glo");
                                     foreach($product_names as $pname) {
-                                        $dd_res = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT api_id FROM sas_dd_data_status WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1"));
+                                        $__bc_q = mysqli_query($connection_server, "SELECT api_id FROM sas_dd_data_status WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1"); $dd_res = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
                                         if(!$dd_res) continue;
                                         $dd_api_id = $dd_res['api_id'];
 
-                                        $prod_res = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1"));
+                                        $__bc_q = mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1"); $prod_res = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
                                         if(!$prod_res) continue;
                                         $pid = $prod_res['id'];
 
@@ -354,8 +354,8 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                             $prod_q = mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1");
                                             if($prod_q && $prod = mysqli_fetch_assoc($prod_q)) {
                                                 $pid = $prod['id'];
-                                                $d1 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_1 FROM sas_smart_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"));
-                                                $d3 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT val_1 FROM sas_api_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"));
+                                                $__bc_q = mysqli_query($connection_server, "SELECT val_1 FROM sas_smart_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"); $d1 = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
+                                                $__bc_q = mysqli_query($connection_server, "SELECT val_1 FROM sas_api_parameter_values WHERE vendor_id='$vendor_id' AND api_id='$api_id' AND product_id='$pid' AND status=1 LIMIT 1"); $d3 = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
 
                                                 if($d1) {
                                                     $has_data = true;

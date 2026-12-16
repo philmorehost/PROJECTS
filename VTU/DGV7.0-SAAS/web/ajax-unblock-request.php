@@ -30,7 +30,7 @@ if ($is_vendor_request) {
 
 // Check if a request is already pending
 $check = mysqli_query($connection_server, "SELECT id FROM sas_unblock_requests WHERE vendor_id='$target_vendor_id' AND (ip_address='$ip' OR username='$username') AND status='pending'");
-if(mysqli_num_rows($check) > 0){
+if($check && mysqli_num_rows($check) > 0){
     exit(json_encode(["status" => "error", "message" => "A request is already pending for this identity."]));
 }
 

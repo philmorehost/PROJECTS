@@ -27,18 +27,18 @@ if (isset($_POST['resolve'])) {
         $user_col = "username";
 
         $q1 = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE username='$username' AND vendor_id='$vendor_id'");
-        if (mysqli_num_rows($q1) > 0) {
+        if ($q1 && mysqli_num_rows($q1) > 0) {
             $user_found = mysqli_fetch_assoc($q1);
             $table = "sas_users";
         } else {
             $q2 = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE email='$username' AND id='$vendor_id'");
-            if (mysqli_num_rows($q2) > 0) {
+            if ($q2 && mysqli_num_rows($q2) > 0) {
                 $user_found = mysqli_fetch_assoc($q2);
                 $table = "sas_vendors";
                 $user_col = "email";
             } else {
                 $q3 = mysqli_query($connection_server, "SELECT * FROM sas_super_admin WHERE email='$username'");
-                if (mysqli_num_rows($q3) > 0) {
+                if ($q3 && mysqli_num_rows($q3) > 0) {
                     $user_found = mysqli_fetch_assoc($q3);
                     $table = "sas_super_admin";
                     $user_col = "email";

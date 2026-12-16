@@ -31,13 +31,16 @@ $spend_progress = bc_loyalty_get_user_spend_progress($connection_server, (int)$v
 $user_points_balance = get_user_vtu_details($username)['total_points'];
 
 // Fetch user's conversion history
-$stmt = mysqli_prepare($connection_server, "SELECT * FROM sas_conversions WHERE vendor_id = ? AND username = ? ORDER BY id DESC");
-mysqli_stmt_bind_param($stmt, "is", $vendor_id, $username);
-mysqli_stmt_execute($stmt);
-$history_query = mysqli_stmt_get_result($stmt);
 $conversion_history = [];
-while($row = mysqli_fetch_assoc($history_query)){
-    $conversion_history[] = $row;
+$stmt = mysqli_prepare($connection_server, "SELECT * FROM sas_conversions WHERE vendor_id = ? AND username = ? ORDER BY id DESC");
+if ($stmt) {
+    mysqli_stmt_bind_param($stmt, "is", $vendor_id, $username);
+    mysqli_stmt_execute($stmt);
+    $history_query = mysqli_stmt_get_result($stmt);
+    while($history_query && ($row = mysqli_fetch_assoc($history_query))){
+        $conversion_history[] = $row;
+    }
+    mysqli_stmt_close($stmt);
 }
 
 // Handle form submission

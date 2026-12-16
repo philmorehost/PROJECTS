@@ -11,7 +11,7 @@ if (!isServiceEnabled('nin_card')) {
     exit();
 }
 
-$nin_vendor = mysqli_fetch_array(mysqli_query($connection_server, "SELECT nin_card_fee, nin_card_fee_agent, nin_card_fee_api, identity_provider FROM sas_vendors WHERE id='".$get_logged_user_details["vendor_id"]."' LIMIT 1"));
+$__bc_q = mysqli_query($connection_server, "SELECT nin_card_fee, nin_card_fee_agent, nin_card_fee_api, identity_provider FROM sas_vendors WHERE id='".$get_logged_user_details["vendor_id"]."' LIMIT 1"); $nin_vendor = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 
 // Determine fee by account level
 $acc_level = $get_logged_user_details["account_level"];

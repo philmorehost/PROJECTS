@@ -71,7 +71,7 @@ bc_app_head("Bulk SMS | " . ($get_all_site_details["site_title"]));
                     <option value="" default hidden selected>Select Sender ID</option>
                     <?php
                         $get_sms_sender_id_lists = mysqli_query($connection_server, "SELECT * FROM sas_bulk_sms_sender_id WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && username='".$get_logged_user_details["username"]."'");
-                        if(mysqli_num_rows($get_sms_sender_id_lists) > 0){
+                        if($get_sms_sender_id_lists && mysqli_num_rows($get_sms_sender_id_lists) > 0){
                             while($sender_id_details = mysqli_fetch_assoc($get_sms_sender_id_lists)){
                                 if($sender_id_details["status"] == 1){
                                     echo '<option value="'.$sender_id_details["sender_id"].'" >'.$sender_id_details["sender_id"].'</option>';

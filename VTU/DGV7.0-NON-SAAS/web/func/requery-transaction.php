@@ -119,7 +119,9 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                 if ($api_response == "successful") {
                                     // GFTAL: a definitive success ends the consecutive-failure streak. Recorded
                                     // here (not at request time) because only here is 'successful' a fact.
-                                    bc_tx_failure_record($get_transaction_data["vendor_id"], $get_transaction_data["username"], 'success', $get_transaction_data["type_alternative"] ?? '', '', (!empty($get_transaction_data["batch_number"]) ? 'bulk' : 'service'));
+                                    if (function_exists('bc_tx_failure_record')) {
+                                        bc_tx_failure_record($get_transaction_data["vendor_id"], $get_transaction_data["username"], 'success', $get_transaction_data["type_alternative"] ?? '', '', (!empty($get_transaction_data["batch_number"]) ? 'bulk' : 'service'));
+                                    }
                                     alterTransaction($requery_reference, "status", $api_response_status);
                                     alterTransaction($requery_reference, "description", $api_response_description);
                                     $json_response_array = array("ref" => $requery_reference, "status" => "success", "desc" => "Transaction Successful", "response_desc" => (function_exists('bc_mask_provider_names') ? bc_mask_provider_names((string)$api_response_description) : $api_response_description));
@@ -155,14 +157,19 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                     // bc_gateway_refund_is_safe() gate above downgrades anything unclassifiable to
                                     // pending), so it is the one place where "the transaction failed" is a fact.
                                     // The recorder itself ignores provider-side reasons and batch sources.
-                                    bc_tx_failure_record($get_transaction_data["vendor_id"], $get_transaction_data["username"], 'failed', $get_transaction_data["type_alternative"] ?? '', $api_response_description, (!empty($get_transaction_data["batch_number"]) ? 'bulk' : 'service'));
+                                    if (function_exists('bc_tx_failure_record')) {
+                                        bc_tx_failure_record($get_transaction_data["vendor_id"], $get_transaction_data["username"], 'failed', $get_transaction_data["type_alternative"] ?? '', $api_response_description, (!empty($get_transaction_data["batch_number"]) ? 'bulk' : 'service'));
+                                    }
                                     $claimed = ($claim_result && mysqli_affected_rows($connection_server) > 0);
 
                                     // Recovery: a row already sitting at status 3 with NO refund of its own
                                     // is a failure whose refund never happened. The claim above cannot see
                                     // it (status 3 normally means "refunded"), so it would stay stuck for
                                     // ever. Claim it - the guard makes that happen exactly once.
-                                    if (!$claimed && !bc_refund_already_credited($get_transaction_data["vendor_id"], $get_transaction_data["username"], "Refund", "Refund for Ref:'$requery_reference'")) {
+                                    $already_refunded = function_exists('bc_refund_already_credited')
+                                        ? bc_refund_already_credited($get_transaction_data["vendor_id"], $get_transaction_data["username"], "Refund", "Refund for Ref:'$requery_reference'")
+                                        : false;
+                                    if (!$claimed && !$already_refunded) {
                                         $stuck_q = mysqli_query($connection_server, "SELECT status FROM sas_transactions WHERE $requery_scope AND reference='$requery_reference' LIMIT 1");
                                         $stuck_r = $stuck_q ? mysqli_fetch_assoc($stuck_q) : null;
                                         if ($stuck_r && (string)$stuck_r["status"] === '3') {

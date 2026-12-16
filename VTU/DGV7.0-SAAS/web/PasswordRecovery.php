@@ -37,7 +37,7 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
     	if(!empty($user)){
 		$vendor_id = resolveVendorID();
 		$get_user_details = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' && username='$user'");
-    		if(mysqli_num_rows($get_user_details) == 1){
+    		if($get_user_details && mysqli_num_rows($get_user_details) == 1){
     			$get_user_personal_details = mysqli_fetch_array($get_user_details);
 				$_SESSION["user-recovery-username"] = $get_user_personal_details["username"];
 				$_SESSION["user-recovery-code"] = (string)random_int(100000,999999);
@@ -60,7 +60,7 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
 				$json_response_array = array("desc" => !empty($recovery_mail_sent)?"Recovery Code Emailed Successfully":"Could not send recovery code. Try again later.");
 				$json_response_encode = json_encode($json_response_array,true);
     		}else{
-    			if(mysqli_num_rows($get_user_details) > 1){
+    			if($get_user_details && mysqli_num_rows($get_user_details) > 1){
     				//Duplicated Details, Contact Admin
     				$json_response_array = array("desc" => "Duplicated Details, Contact Admin");
     				$json_response_encode = json_encode($json_response_array,true);
@@ -96,8 +96,8 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
 		$recovery_code = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_POST["code"]))));
     	if(!empty($pass) && !empty($confirm_pass) && !empty($recovery_code) && is_numeric($recovery_code) && (strlen($recovery_code) == "6")){
 		$vendor_id = resolveVendorID();
-		$get_user_details = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' && username='".$_SESSION["user-recovery-username"]."'");
-    		if(mysqli_num_rows($get_user_details) == 1){
+		$get_user_details = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' && username='".mysqli_real_escape_string($connection_server, (string)($_SESSION["user-recovery-username"] ?? ''))."'");
+    		if($get_user_details && mysqli_num_rows($get_user_details) == 1){
 				if(bc_recovery_code_valid('user',(int)resolveVendorID(),$recovery_code)){
 					if($pass == $confirm_pass){
                         bc_recovery_consume('user');
@@ -137,7 +137,7 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
 					$json_response_encode = json_encode($json_response_array,true);
 				}
     		}else{
-    			if(mysqli_num_rows($get_user_details) > 1){
+    			if($get_user_details && mysqli_num_rows($get_user_details) > 1){
     				//Duplicated Details, Contact Admin
     				$json_response_array = array("desc" => "Duplicated Details, Contact Admin");
     				$json_response_encode = json_encode($json_response_array,true);

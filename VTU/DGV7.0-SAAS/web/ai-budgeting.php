@@ -10,10 +10,11 @@ if (function_exists('isServiceEnabled') && !isServiceEnabled('ai_budgeting')) {
 $username = $_SESSION['username'] ?? 'User';
 
 // 1. Get last 30 days spending
-$stats = mysqli_fetch_assoc(mysqli_query($connection_server, 
+$stats_q = mysqli_query($connection_server, 
     "SELECT SUM(amount) as total, COUNT(*) as count 
      FROM sas_transactions 
-     WHERE username='$username' AND status=1 AND date >= NOW() - INTERVAL 30 DAY"));
+     WHERE username='$username' AND status=1 AND date >= NOW() - INTERVAL 30 DAY");
+$stats = ($stats_q instanceof mysqli_result) ? mysqli_fetch_assoc($stats_q) : null;
 
 $total_spent = $stats['total'] ?? 0;
 $trans_count = $stats['count'] ?? 0;

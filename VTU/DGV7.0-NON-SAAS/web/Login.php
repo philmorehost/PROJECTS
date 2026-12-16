@@ -4,7 +4,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 	
     include("../func/bc-config.php");
 require_once(__DIR__ . "/../func/bc-plate-auth.php");
-    if(isset($get_logged_user_details["username"]) && !empty($get_logged_user_details["username"]) && ($get_logged_user_details["status"] == 1)){
+    if(isset($get_logged_user_details["username"]) && !empty($get_logged_user_details["username"]) && ($get_logged_user_details["status"] == 1) && !isset($_GET['logAsToken'])){
         // DGV7: applied before redirecturl so a crafted redirect cannot bypass the policy.
         bc_fintech_web_login_flow($get_logged_user_details, (int)($select_vendor_table['id'] ?? 0));
     	$redirecturl = mysqli_real_escape_string($connection_server, trim(strip_tags($_GET["redirecturl"] ?? '')));
@@ -62,14 +62,17 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
 
             $check_user = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' AND (email='$email' OR google_id='$google_id') LIMIT 1");
 
-            if (mysqli_num_rows($check_user) == 1) {
+            if ($check_user && mysqli_num_rows($check_user) == 1) {
                 $user_detail = mysqli_fetch_assoc($check_user);
                 if ($user_detail["status"] == 1) {
                     // Update google_id if not set
                     if (empty($user_detail['google_id'])) {
                         mysqli_query($connection_server, "UPDATE sas_users SET google_id='$google_id' WHERE id='".$user_detail['id']."'");
                     }
-                    $user_detail = mysqli_fetch_assoc(mysqli_query($connection_server,"SELECT * FROM sas_users WHERE id='".(int)$user_detail["id"]."' LIMIT 1"));
+                    $user_detail_q = mysqli_query($connection_server,"SELECT * FROM sas_users WHERE id='".(int)$user_detail["id"]."' LIMIT 1");
+                    if ($user_detail_q && ($fresh_user = mysqli_fetch_assoc($user_detail_q))) {
+                        $user_detail = $fresh_user;
+                    }
                     $_SESSION["user_session"] = strtolower($user_detail["username"]);
             bc_browser_binding_stamp('user',$user_detail);
                     if (function_exists('bc_auth_epoch_stamp')) bc_auth_epoch_stamp(); // §33 session epoch
@@ -114,7 +117,7 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
             }
 
 		$get_user_details = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' && username='$user'");
-    		if(mysqli_num_rows($get_user_details) == 1){
+    		if($get_user_details && mysqli_num_rows($get_user_details) == 1){
     			// §29: accept bcrypt + legacy MD5, then upgrade the stored hash.
     			$sec29_row = mysqli_fetch_assoc($get_user_details);
     			$sec29_pass_ok = $sec29_row && (function_exists('bc_verify_password') ? bc_verify_password($pass, (string)$sec29_row['password']) : hash_equals((string)$sec29_row['password'], md5($pass)));
@@ -122,9 +125,11 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
     				$sec29_rehash = mysqli_real_escape_string($connection_server, bc_hash_password($pass));
     				mysqli_query($connection_server, "UPDATE sas_users SET password='$sec29_rehash' WHERE vendor_id='" . (int)$vendor_id . "' && username='" . mysqli_real_escape_string($connection_server, (string)$sec29_row['username']) . "'");
     			}
-    			mysqli_data_seek($get_user_details, 0);
+    			if ($get_user_details instanceof mysqli_result) {
+    				mysqli_data_seek($get_user_details, 0);
+    			}
 			$check_user_password_details = $sec29_pass_ok ? $get_user_details : false;
-    			if(mysqli_num_rows($check_user_password_details) == 1){
+    			if($check_user_password_details && mysqli_num_rows($check_user_password_details) == 1){
     				while($user_detail = mysqli_fetch_assoc($check_user_password_details)){
     					if($user_detail["status"] == 1){
                             if (function_exists('bc_mod_is_domain_blocked') && ($domBlk = bc_mod_is_domain_blocked($connection_server, (string)($user_detail['email'] ?? ''), (int)$vendor_id, 'user'))) {
@@ -178,7 +183,7 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
     					}
     				}
     			}else{
-    				if(mysqli_num_rows($check_user_password_details) < 1){
+    				if(!$check_user_password_details || mysqli_num_rows($check_user_password_details) < 1){
                         recordLoginAttempt($user, $ip, 0, $vendor_id);
     					//Incorrect Password
     					$json_response_array = array("desc" => "Incorrect Password");
@@ -187,7 +192,7 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
     			}
     		}else{
                 recordLoginAttempt($user, $ip, 0, $vendor_id);
-    			if(mysqli_num_rows($get_user_details) > 1){
+    			if($get_user_details && mysqli_num_rows($get_user_details) > 1){
     				//Duplicated Details, Contact Admin
     				$json_response_array = array("desc" => "Duplicated Details, Contact Admin");
     				$json_response_encode = json_encode($json_response_array,true);

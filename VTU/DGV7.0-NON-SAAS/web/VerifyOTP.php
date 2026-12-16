@@ -9,9 +9,11 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
         exit();
     }
 
-    $username = $_SESSION["temp_user_session"];
+    $username = mysqli_real_escape_string($connection_server, (string)$_SESSION["temp_user_session"]);
     $vendor_id = resolveVendorID();
-    $user_detail = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' AND username='$username' LIMIT 1"));
+    $user_detail_q = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' AND username='$username' LIMIT 1");
+    $user_detail = $user_detail_q ? mysqli_fetch_assoc($user_detail_q) : null;
+    if (!$user_detail) { header("Location: Login.php"); exit(); }
 
     // Retired pending states without an authentication-time binding cannot create sessions.
     if(!is_string($_SESSION['temp_auth_credential_binding']['user']??null)||!hash_equals($_SESSION['temp_auth_credential_binding']['user'],bc_browser_binding_fingerprint('user',$user_detail)??'')){header('Location: Login.php');exit;}

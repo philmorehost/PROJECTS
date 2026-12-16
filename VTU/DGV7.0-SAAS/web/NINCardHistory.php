@@ -39,7 +39,7 @@ bc_app_head("NIN Slip History | " . ($get_all_site_details["site_title"]));
                             </tr>
                         </thead>
                         <tbody>
-                            <?php if (mysqli_num_rows($history) == 0): ?>
+                            <?php if ($history && mysqli_num_rows($history) == 0): ?>
                             <tr><td colspan="8" class="text-center py-5 text-muted">No NIN slip requests yet.</td></tr>
                             <?php else:
                             $i = 1;

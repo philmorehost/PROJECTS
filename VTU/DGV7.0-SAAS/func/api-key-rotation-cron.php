@@ -3,7 +3,7 @@
  * §29 API-key + app-token rotation cron.
  *
  * Schedule: run every 5 minutes (cPanel cron or CLI):
- *   */5 * * * * php /path/to/func/api-key-rotation-cron.php
+ *   *\/5 * * * * php /path/to/func/api-key-rotation-cron.php
  *
  * What it does (see bc_api_keys_run_rotation in func/bc-stepup.php):
  *   - Business developer keys: first window stamped if unscheduled; a key past

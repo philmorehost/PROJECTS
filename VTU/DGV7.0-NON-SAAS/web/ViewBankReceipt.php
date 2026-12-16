@@ -8,15 +8,15 @@ if (isset($_GET["ref"])) {
 
 	if (!empty($reference)) {
 		$get_bank_transfer = mysqli_query($connection_server, "SELECT * FROM sas_bank_transfer_history WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && username='" . $get_logged_user_details["username"] . "' && reference='$reference'");
-		if (mysqli_num_rows($get_bank_transfer) == 1) {
+		if ($get_bank_transfer && mysqli_num_rows($get_bank_transfer) == 1) {
 			$all_bank_transfer = $get_bank_transfer;
 		} else {
-			if (mysqli_num_rows($get_bank_transfer) < 1) {
+			if ($get_bank_transfer && mysqli_num_rows($get_bank_transfer) < 1) {
 				//Invalid Bank Transfer ID
 				$json_response_array = array("desc" => "Invalid Bank Transfer ID");
 				$json_response_encode = json_encode($json_response_array, true);
 			} else {
-				if (mysqli_num_rows($get_bank_transfer) > 1) {
+				if ($get_bank_transfer && mysqli_num_rows($get_bank_transfer) > 1) {
 					//Duplicated Details, Contact Admin
 					$json_response_array = array("desc" => "Duplicated Details, Contact Admin");
 					$json_response_encode = json_encode($json_response_array, true);

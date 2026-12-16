@@ -369,7 +369,7 @@ bc_app_head("Virtual Card Dashboard | " . ($get_all_site_details["site_title"]))
     const USD_RATE = <?php require_once("../func/bc-giftcard-func.php"); echo (float)getLiveExchangeRate('USD', 'NGN', $vid, 'virtual-card'); ?>;
     const ISS_FEE = <?php echo $issuance_profit; ?>;
     const FND_FEE_PCT = <?php echo $funding_fee; ?>;
-    const VC_CSRF_TOKEN = <?php echo json_encode((string)bc_csrf_token()); ?>;
+    const VC_CSRF_TOKEN = <?php echo json_encode((string)bc_generate_csrf_token()); ?>;
     const VC_ENABLED = <?php echo $vc_execution_enabled ? 'true' : 'false'; ?>;
 
     document.getElementById('issAmt')?.addEventListener('input', updateIssCost);

@@ -49,7 +49,7 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
                     
                     if(!empty($referral)){
                         $check_user_referral_details = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' && username='$referral'");
-                        if(mysqli_num_rows($check_user_referral_details) == 1){
+                        if($check_user_referral_details && mysqli_num_rows($check_user_referral_details) == 1){
                             $get_referral_details = mysqli_fetch_array($check_user_referral_details);
                             $referral_edited = $get_referral_details["id"];
                         }else{
@@ -58,7 +58,7 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
                     }else{
                         $referral_edited = "";
                     }
-                    if(mysqli_num_rows($check_user_details) == 0){
+                    if($check_user_details && mysqli_num_rows($check_user_details) == 0){
                         if(!filter_var($user, FILTER_VALIDATE_EMAIL)){
                             if(filter_var($email, FILTER_VALIDATE_EMAIL)){
                                 if (function_exists('isIPBlocked') && ($ipBlkMsg = isIPBlocked($_SERVER['REMOTE_ADDR'] ?? '', (int)$vendor_id))) {
@@ -127,12 +127,12 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
                             $json_response_encode = json_encode($json_response_array,true);
                         }
                     }else{
-                        if(mysqli_num_rows($check_user_details) == 1){
+                        if($check_user_details && mysqli_num_rows($check_user_details) == 1){
                             //User Already Exists
                             $json_response_array = array("desc" => "User Already Exists");
                             $json_response_encode = json_encode($json_response_array,true);
                         }else{
-                            if(mysqli_num_rows($check_user_details) > 1){
+                            if($check_user_details && mysqli_num_rows($check_user_details) > 1){
                                 //Duplicated Details, Contact Admin
                                 $json_response_array = array("desc" => "Duplicated Details, Contact Admin");
                                 $json_response_encode = json_encode($json_response_array,true);
@@ -187,9 +187,10 @@ require_once(__DIR__ . "/../func/bc-plate-auth.php");
         header("Location: ".$_SERVER["REQUEST_URI"]);
     }
     
-    $get_referral = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_GET["referral"]))));
-    $vendor_id = $select_vendor_table["id"];
-    $check_user_referral_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' && username='$get_referral'"));
+    $get_referral = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($_GET["referral"] ?? ''))));
+    $vendor_id = $select_vendor_table["id"] ?? 0;
+    $check_user_referral_q = ($get_referral !== '' && $vendor_id) ? mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id' && username='$get_referral' LIMIT 1") : false;
+    $check_user_referral_details = $check_user_referral_q ? mysqli_fetch_array($check_user_referral_q) : null;
     
 ?>
 <?php

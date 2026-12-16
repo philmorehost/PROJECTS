@@ -713,7 +713,7 @@ function addUserVirtualBank($reference, $bank_code, $bank_name, $account_number,
     $vid = (int)$vid;
     $username_esc = mysqli_real_escape_string($connection_server, $username);
 
-	$get_logged_user_det = mysqli_fetch_array(mysqli_query($connection_server, "SELECT vendor_id, username FROM sas_users WHERE vendor_id='$vid' && username='$username_esc' LIMIT 1"));
+	$__bc_q = mysqli_query($connection_server, "SELECT vendor_id, username FROM sas_users WHERE vendor_id='$vid' && username='$username_esc' LIMIT 1"); $get_logged_user_det = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 
 	if ($get_logged_user_det && !empty($bank_code) && !empty($account_number) && !empty($account_name)) {
         if (empty($reference)) $reference = "VA_".time().rand(100,999);
@@ -802,7 +802,7 @@ function addVendorVirtualBank($reference, $bank_code, $bank_name, $account_numbe
     }
 
     if ($vid <= 0) $vid = resolveVendorID();
-	$get_vendor_det = mysqli_fetch_array(mysqli_query($connection_server, "SELECT id FROM sas_vendors WHERE id='$vid' LIMIT 1"));
+	$__bc_q = mysqli_query($connection_server, "SELECT id FROM sas_vendors WHERE id='$vid' LIMIT 1"); $get_vendor_det = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 
 	if ($get_vendor_det && !empty($bank_code) && !empty($account_number) && !empty($account_name)) {
         if (empty($reference)) $reference = "VA_".time().rand(100,999);
@@ -818,8 +818,8 @@ function getVendorVirtualBank()
 	global $connection_server;
 
 	$vendor_id_func = resolveVendorID();
-	$get_vendor_det = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vendor_id_func' LIMIT 1"));
-	$get_logged_user_det = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='" . $get_vendor_det["id"] . "' LIMIT 1"));
+	$__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vendor_id_func' LIMIT 1"); $get_vendor_det = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
+	$__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='" . $get_vendor_det["id"] . "' LIMIT 1"); $get_logged_user_det = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 
 	$select_banks = mysqli_query($connection_server, "SELECT * FROM sas_vendor_banks WHERE vendor_id='" . $get_logged_user_det["id"] . "' AND (status = 1 OR status IS NULL)");
 	if (($select_banks == true) && (mysqli_num_rows($select_banks) >= 1)) {
@@ -911,8 +911,8 @@ function transactionActionButton($api_id, $product_id, $transaction_ref, $transa
 {
 	global $connection_server, $get_logged_user_details;
 	if (!empty($api_id) && !empty($product_id) && !empty($get_logged_user_details['vendor_id'])) {
-		$get_user_product_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='" . $product_id . "' LIMIT 1"));
-		$get_user_api_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='" . $api_id . "' LIMIT 1"));
+		$__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='" . $product_id . "' LIMIT 1"); $get_user_product_details = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
+		$__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='" . $api_id . "' LIMIT 1"); $get_user_api_details = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 
 
 		$product_transaction_action_button = '-';
@@ -987,8 +987,8 @@ function adminTransactionActionButton($api_id, $product_id, $transaction_ref, $t
 	}
 
 	if (!empty($api_id) && !empty($product_id)) {
-		$get_user_product_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && id='" . $product_id . "' LIMIT 1"));
-		$get_user_api_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && id='" . $api_id . "' LIMIT 1"));
+		$__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && id='" . $product_id . "' LIMIT 1"); $get_user_product_details = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
+		$__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && id='" . $api_id . "' LIMIT 1"); $get_user_api_details = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 
 		$product_transaction_action_button = '-';
 
@@ -1054,7 +1054,7 @@ function alterUser($userID, $column_name, $column_value)
 	if (!empty($userID) && !empty($column_name) && !empty($column_value)) {
 		$vendor_id_func = resolveVendorID();
 		$get_logged_user_det = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='$vendor_id_func' && username='$userID'");
-		if (mysqli_num_rows($get_logged_user_det) == 1) {
+		if ($get_logged_user_det && mysqli_num_rows($get_logged_user_det) == 1) {
 			while ($user_details = mysqli_fetch_assoc($get_logged_user_det)) {
 				$vendor_id = $user_details["vendor_id"];
 				$username_id = $user_details["username"];
@@ -1081,7 +1081,7 @@ function alterVendor($userID, $column_name, $column_value)
 
 	if (!empty($userID) && !empty($column_name) && !empty($column_value)) {
 		$get_logged_user_det = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$userID'");
-		if (mysqli_num_rows($get_logged_user_det) == 1) {
+		if ($get_logged_user_det && mysqli_num_rows($get_logged_user_det) == 1) {
 			while ($user_details = mysqli_fetch_assoc($get_logged_user_det)) {
 				$vendor_id = $user_details["id"];
 				$update_user_details = mysqli_query($connection_server, "UPDATE sas_vendors SET $column_name='$column_value' WHERE id='$vendor_id'");
@@ -1108,7 +1108,7 @@ function alterAPI($userID, $apiID, $column_name, $column_value)
 
 	if (!empty($userID) && !empty($apiID) && !empty($column_name) && in_array($column_value, array(0, 1))) {
 		$get_logged_user_det = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$userID'");
-		if (mysqli_num_rows($get_logged_user_det) == 1) {
+		if ($get_logged_user_det && mysqli_num_rows($get_logged_user_det) == 1) {
 			while ($user_details = mysqli_fetch_assoc($get_logged_user_det)) {
 				$vendor_id = $user_details["id"];
 				$update_user_details = mysqli_query($connection_server, "UPDATE sas_apis SET $column_name='$column_value' WHERE id='$apiID' && vendor_id='$vendor_id'");
@@ -1140,10 +1140,10 @@ function productIDBlockChecker($item_id)
 	$item_id = mysqli_real_escape_string($connection_server, trim(strip_tags($item_id)));
 	if (!empty($item_id) && is_numeric($item_id)) {
 		$select_item_query = mysqli_query($connection_server, "SELECT * FROM sas_id_blocking_system WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && product_id='$item_id'");
-		if (mysqli_num_rows($select_item_query) == 0) {
+		if ($select_item_query && mysqli_num_rows($select_item_query) == 0) {
 			return "success";
 		} else {
-			if (mysqli_num_rows($select_item_query) > 0) {
+			if ($select_item_query && mysqli_num_rows($select_item_query) > 0) {
 				return "failed";
 			}
 		}
@@ -1167,7 +1167,7 @@ function productIDPurchaseChecker($item_id, $product_type, $purchase_method = "W
 
         // Cache limits for current vendor to avoid redundant queries in bulk checks
         if(!isset($limits_cache[$vid])) {
-            $limits_cache[$vid] = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='$vid' LIMIT 1"));
+            $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='$vid' LIMIT 1"); $limits_cache[$vid] = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
         }
 		$get_user_daily_purchase_limit_details = $limits_cache[$vid];
 
@@ -1210,7 +1210,7 @@ function productIDPurchaseChecker($item_id, $product_type, $purchase_method = "W
                 blockIP($_SERVER['REMOTE_ADDR'], $get_logged_user_details["vendor_id"], $settings['block_duration'], "Exceeded Daily Transaction Limit for $product_type ($purchase_method)");
 
                 // Send notification to Admin
-                $get_vendor_det = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='" . $get_logged_user_details["vendor_id"] . "' LIMIT 1"));
+                $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='" . $get_logged_user_details["vendor_id"] . "' LIMIT 1"); $get_vendor_det = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
                 $subject = "SECURITY ALERT: Service Abuse Detected - " . $get_logged_user_details["username"];
                 $body = "Dear Admin,<br><br>The user <b>" . $get_logged_user_details["username"] . "</b> has exceeded the Daily Transaction Limit of <b>$limit</b> for <b>$product_type</b> (ID: $item_id) via $purchase_method.<br><br>As per security policy, their access has been disabled, their account locked, and their IP address (" . $_SERVER['REMOTE_ADDR'] . ") has been blocked.<br><br>Please review this activity.";
                 sendVendorEmail($get_vendor_det["email"], $subject, $body);
@@ -1249,7 +1249,7 @@ function updateProductPurchaseList($reference, $item_id, $product_type)
 		$count_query = mysqli_query($connection_server, "SELECT COUNT(*) as count FROM sas_daily_purchase_tracker WHERE vendor_id='$vid' AND username='$uname' AND product_id='$item_id' AND $type_condition AND date_purchased='$today'");
         $tx_count = mysqli_fetch_assoc($count_query)['count'] ?? 0;
 
-		$get_user_daily_purchase_limit_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='$vid' LIMIT 1"));
+		$__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='$vid' LIMIT 1"); $get_user_daily_purchase_limit_details = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 
 		$limit = $get_user_daily_purchase_limit_details["limit"] ?? 5;
 		if ($product_type == "cable") $limit = $get_user_daily_purchase_limit_details["limit_cable"] ?? $limit;
@@ -1268,7 +1268,7 @@ function updateProductPurchaseList($reference, $item_id, $product_type)
 
 			// Email Beginning
 			$vendor_id_func = resolveVendorID();
-			$get_vendor_det = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vendor_id_func' LIMIT 1"));
+			$__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vendor_id_func' LIMIT 1"); $get_vendor_det = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 			$transaction_template_encoded_text_array = array("{admin_firstname}" => $get_vendor_det["firstname"], "{admin_lastname}" => $get_vendor_det["lastname"], "{username}" => $get_logged_user_details["username"], "{firstname}" => $get_logged_user_details["firstname"], "{lastname}" => $get_logged_user_details["lastname"], "{limit}" => $limit, "{type}" => $product_type, "{id}" => $item_id, "{phone}" => ($get_logged_user_details["phone_number"] ?? ""), "{email}" => ($get_logged_user_details["email"] ?? ""), "{reference}" => (isset($reference) ? $reference : ""), "{status}" => (!isset($status) ? "" : ($status == 1 ? "Success" : ($status == 2 ? "Pending" : ($status == 3 ? "Failed" : "Completed")))), "{date}" => date("d M Y, h:i A"));
 			$raw_transaction_template_subject = "URGENT: Max Daily Tx Limit Reached - User: {username}";
 			$raw_transaction_template_body = "Dear {admin_firstname}, " . "\n\n" . "User {username} ({firstname} {lastname}) has hit the Max Daily Limit ({limit}) for {type} ID: {id}." . "\n\n" . "Actions taken automatically:" . "\n" . "- User account status set to Suspended" . "\n" . "- User API access DISABLED" . "\n" . "- Abuse attempt logged for IP blocking" . "\n\n" . "Please review this activity immediately.";
@@ -1304,14 +1304,14 @@ function sendUnblockNotification($username, $ip, $vendor_id, $reason) {
 
     if ($is_vendor) {
         // Likely a vendor (uses email or called from admin panel)
-        $get_spadmin = mysqli_fetch_array(mysqli_query($connection_server, "SELECT email FROM sas_super_admin LIMIT 1"));
+        $__bc_q = mysqli_query($connection_server, "SELECT email FROM sas_super_admin LIMIT 1"); $get_spadmin = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
         $target_email = $get_spadmin['email'] ?? 'admin@philmorecodes.com';
         $subject = "URGENT: Vendor Unblock Request - $identity";
         $body = "Dear Super Admin,<br><br>Vendor <b>$identity</b> has requested an account/IP unblock.<br><br><b>Reason:</b> $reason<br><br>Please login to the Super Admin panel to review and approve/reject this request.";
         sendVendorEmail($target_email, $subject, $body);
     } else {
         // Likely a regular user
-        $get_vendor = mysqli_fetch_array(mysqli_query($connection_server, "SELECT email, firstname, lastname FROM sas_vendors WHERE id='$vendor_id' LIMIT 1"));
+        $__bc_q = mysqli_query($connection_server, "SELECT email, firstname, lastname FROM sas_vendors WHERE id='$vendor_id' LIMIT 1"); $get_vendor = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
         $target_email = $get_vendor['email'];
         $subject = "SECURITY: User Unblock Request - $identity";
         $body = "Dear " . $get_vendor['firstname'] . ",<br><br>Your user <b>$identity</b> has been blocked due to multiple failed attempts or security policy violations.<br><br><b>Reason:</b> $reason<br><br><b>How to unblock:</b><br>1. Login to your Admin Dashboard.<br>2. Go to <b>Security Settings > Brute Force Security</b>.<br>3. Locate the blocked IP or Account under <b>Active Restrictions</b> or <b>Unblock Requests</b>.<br>4. Click <b>Unblock</b> or <b>Approve</b> to restore access.";
@@ -1400,7 +1400,7 @@ function getUserEmailTemplate($row_id, $column_name)
 	if($vendor_id <= 0) return getSuperAdminEmailTemplate($row_id, $column_name);
 
 	$template_details = mysqli_query($connection_server, "SELECT * FROM sas_email_templates WHERE vendor_id='$vendor_id' && email_type='$row_id'");
-	if (mysqli_num_rows($template_details) >= 1) {
+	if ($template_details && mysqli_num_rows($template_details) >= 1) {
 		$template_array = mysqli_fetch_array($template_details);
 		if (isset($template_array[$column_name]) && !empty($template_array[$column_name])) {
 			return $template_array[$column_name];
@@ -1418,7 +1418,7 @@ function getVendorEmailTemplate($row_id, $column_name)
 	if($vendor_id <= 0) return getSuperAdminEmailTemplate($row_id, $column_name);
 
 	$template_details = mysqli_query($connection_server, "SELECT * FROM sas_email_templates WHERE vendor_id='$vendor_id' && email_type='$row_id'");
-	if (mysqli_num_rows($template_details) >= 1) {
+	if ($template_details && mysqli_num_rows($template_details) >= 1) {
 		$template_array = mysqli_fetch_array($template_details);
 		if (isset($template_array[$column_name]) && !empty($template_array[$column_name])) {
 			return $template_array[$column_name];
@@ -1433,7 +1433,7 @@ function getSuperAdminEmailTemplate($row_id, $column_name)
 {
 	global $connection_server;
 	$template_details = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_email_templates WHERE email_type='$row_id'");
-	if (mysqli_num_rows($template_details) == 1) {
+	if ($template_details && mysqli_num_rows($template_details) == 1) {
 		$template_array = mysqli_fetch_array($template_details);
 		if (isset($template_array[$column_name])) {
 			return $template_array[$column_name];
@@ -1442,11 +1442,11 @@ function getSuperAdminEmailTemplate($row_id, $column_name)
 			return "";
 		}
 	} else {
-		if (mysqli_num_rows($template_details) > 1) {
+		if ($template_details && mysqli_num_rows($template_details) > 1) {
 			//Duplicated Details
 			return "";
 		} else {
-			if (mysqli_num_rows($template_details) == 0) {
+			if ($template_details && mysqli_num_rows($template_details) == 0) {
 				//Null
 				return "";
 			}
@@ -1464,7 +1464,7 @@ function createSuperAdminEmailTemplateIfNotExists($email_type, $subject, $body)
 
 	if (!empty($subject) && !empty($body) && !empty($email_type)) {
 		$template_details = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_email_templates WHERE email_type='$email_type'");
-		if (mysqli_num_rows($template_details) == 0) {
+		if ($template_details && mysqli_num_rows($template_details) == 0) {
 			mysqli_query($connection_server, "INSERT INTO sas_super_admin_email_templates (email_type, subject, body) VALUES ('$email_type', '$subject', '$body')");
 			return "success";
 		} else {
@@ -1504,7 +1504,7 @@ function get_user_info($username_or_email, $column_name)
 	$vendor_id = resolveVendorID();
 	if ($vendor_id > 0) {
 		$checkuser = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id = '$vendor_id' AND (username = '" . $username_or_email . "' OR email='" . $username_or_email . "')");
-		if (mysqli_num_rows($checkuser) == 1) {
+		if ($checkuser && mysqli_num_rows($checkuser) == 1) {
 			$get_user_details = mysqli_fetch_array($checkuser);
 			$column_exists = false;
 			$describe_table = mysqli_query($connection_server, "DESCRIBE sas_users");
@@ -1629,14 +1629,14 @@ function sendVendorEmail($recipient_email, $email_subject, $email_body, $backgro
 {
 	global $connection_server, $get_logged_user_details, $get_logged_admin_details, $get_all_site_details, $get_all_super_admin_site_details;
 	if (isset($get_logged_user_details) && !empty($get_logged_user_details["username"])) {
-		$logged_account_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='" . $get_logged_user_details["vendor_id"] . "'"));
+		$__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='" . $get_logged_user_details["vendor_id"] . "'"); $logged_account_details = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 	} else {
 		if (isset($get_logged_admin_details) && !empty($get_logged_admin_details["email"])) {
 			$logged_account_details = $get_logged_admin_details;
 		} else {
 			$vendor_id = resolveVendorID();
 			if($vendor_id <= 0) return;
-			$logged_account_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vendor_id'"));
+			$__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vendor_id'"); $logged_account_details = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 		}
 	}
 
@@ -1693,7 +1693,7 @@ function sendSuperAdminEmail($recipient_email, $email_subject, $email_body, $bac
 	if (isset($get_logged_spadmin_details) && !empty($get_logged_spadmin_details["email"])) {
 		$logged_account_details = $get_logged_spadmin_details;
 	} else {
-		$logged_account_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_super_admin WHERE email='$recipient_email' LIMIT 1"));
+		$__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_super_admin WHERE email='$recipient_email' LIMIT 1"); $logged_account_details = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 	}
 
     // Toggle off transaction emails if disabled by super admin
@@ -1741,7 +1741,7 @@ function sendVendorEmailSpecific($mailto_type, $email_subject, $email_body)
 	$mailto_array = array("all" => "(status='1' OR status='2' OR status='3')", "a" => "status='1'", "b" => "status='2'", "d" => "status='3'", "bd" => "(status='2' OR status='3')");
 	if (in_array($mailto_type, array_keys($mailto_array))) {
 		$select_users = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && " . $mailto_array[$mailto_type]);
-		if (mysqli_num_rows($select_users) >= 1) {
+		if ($select_users && mysqli_num_rows($select_users) >= 1) {
 			while ($each_user = mysqli_fetch_assoc($select_users)) {
 				$reg_template_encoded_text_array = array("{firstname}" => $each_user["firstname"], "{lastname}" => $each_user["lastname"], "{username}" => $each_user["username"], "{address}" => $each_user["home_address"], "{email}" => $each_user["email"], "{phone}" => $each_user["phone_number"], "{balance}" => toDecimal($each_user["balance"], 2), "{website}" => $get_logged_admin_details["website_url"]);
 				$raw_reg_template_subject = $email_subject;
@@ -1768,7 +1768,7 @@ function sendSuperAdminEmailSpecific($mailto_type, $email_subject, $email_body)
 	$mailto_array = array("all" => "(status='1' OR status='2' OR status='3')", "a" => "status='1'", "b" => "status='2'", "d" => "status='3'", "bd" => "(status='2' OR status='3')");
 	if (in_array($mailto_type, array_keys($mailto_array))) {
 		$select_vendors = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE " . $mailto_array[$mailto_type]);
-		if (mysqli_num_rows($select_vendors) >= 1) {
+		if ($select_vendors && mysqli_num_rows($select_vendors) >= 1) {
 			while ($each_vendor = mysqli_fetch_assoc($select_vendors)) {
 				$reg_template_encoded_text_array = array("{firstname}" => $each_vendor["firstname"], "{lastname}" => $each_vendor["lastname"], "{address}" => $each_vendor["home_address"], "{email}" => $each_vendor["email"], "{phone}" => $each_vendor["phone_number"], "{website}" => $each_vendor["website_url"], "{balance}" => toDecimal($each_vendor["balance"], 2));
 				$raw_reg_template_subject = $email_subject;
@@ -1802,7 +1802,7 @@ function createVendorEmailTemplateIfNotExists($email_type, $subject, $body)
 		$vendor_id = resolveVendorID();
 		if ($vendor_id > 0) {
 			$template_details = mysqli_query($connection_server, "SELECT * FROM sas_email_templates WHERE vendor_id='$vendor_id' && email_type='$email_type'");
-			if (mysqli_num_rows($template_details) == 0) {
+			if ($template_details && mysqli_num_rows($template_details) == 0) {
 				mysqli_query($connection_server, "INSERT INTO sas_email_templates (vendor_id, email_type, subject, body) VALUES ('$vendor_id', '$email_type', '$subject', '$body')");
 				return "success";
 			} else {
@@ -1827,7 +1827,7 @@ function getUserMonnifyAccessToken()
 	global $connection_server, $get_logged_user_details;
 	$select_gateway_details = mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && gateway_name='monnify'");
 
-	if ((mysqli_num_rows($select_gateway_details) == 1)) {
+	if (($select_gateway_details && mysqli_num_rows($select_gateway_details) == 1)) {
 		$get_gateway_details = mysqli_fetch_array($select_gateway_details);
 		if ($get_gateway_details["status"] == "1") {
 			$monnify_public_key = trim($get_gateway_details["public_key"]);
@@ -1903,7 +1903,7 @@ function getVendorUserMonnifyAccessToken()
 	global $connection_server, $get_logged_admin_details;
 	$select_gateway_details = mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && gateway_name='monnify'");
 
-	if ((mysqli_num_rows($select_gateway_details) == 1)) {
+	if (($select_gateway_details && mysqli_num_rows($select_gateway_details) == 1)) {
 		$get_gateway_details = mysqli_fetch_array($select_gateway_details);
 		if ($get_gateway_details["status"] == "1") {
 			$monnify_public_key = trim($get_gateway_details["public_key"]);
@@ -1979,7 +1979,7 @@ function getVendorMonnifyAccessToken()
 	global $connection_server, $get_logged_admin_details;
     $select_gateway_details = mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && gateway_name='monnify'");
 
-	if ((mysqli_num_rows($select_gateway_details) == 1)) {
+	if (($select_gateway_details && mysqli_num_rows($select_gateway_details) == 1)) {
 		$get_gateway_details = mysqli_fetch_array($select_gateway_details);
 		if ($get_gateway_details["status"] == "1") {
 			$monnify_public_key = trim($get_gateway_details["public_key"]);
@@ -2055,7 +2055,7 @@ function getSuperAdminMonnifyAccessToken()
 	global $connection_server;
 	$select_gateway_details = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='monnify'");
 
-	if ((mysqli_num_rows($select_gateway_details) == 1)) {
+	if (($select_gateway_details && mysqli_num_rows($select_gateway_details) == 1)) {
 		$get_gateway_details = mysqli_fetch_array($select_gateway_details);
 
 		$monnify_public_key = trim($get_gateway_details["public_key"]);
@@ -2245,13 +2245,13 @@ function getIdentityProvider($vid = null) {
     $provider = '';
     if ($vid > 0) {
         $vid_esc = mysqli_real_escape_string($connection_server, $vid);
-        $r = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT identity_provider FROM sas_vendors WHERE id='$vid_esc' LIMIT 1"));
+        $__bc_q = mysqli_query($connection_server, "SELECT identity_provider FROM sas_vendors WHERE id='$vid_esc' LIMIT 1"); $r = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
         if ($r && !empty($r['identity_provider'])) $provider = $r['identity_provider'];
     }
 
     if (empty($provider)) {
         $provider = getSuperAdminOption('identity_provider', 'monnify');
-        $vendor_monnify_gateway = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid_esc' AND gateway_name='monnify' AND status='1' LIMIT 1"));
+        $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid_esc' AND gateway_name='monnify' AND status='1' LIMIT 1"); $vendor_monnify_gateway = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
         if ($vendor_monnify_gateway) {
             $provider = 'monnify';
         }
@@ -2272,7 +2272,7 @@ function getIdentityApiId($vid = null) {
     global $connection_server;
     if ($vid === null) $vid = resolveVendorID();
     $vid_esc = mysqli_real_escape_string($connection_server, $vid);
-    $r = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT identity_api_id FROM sas_vendors WHERE id='$vid_esc' LIMIT 1"));
+    $__bc_q = mysqli_query($connection_server, "SELECT identity_api_id FROM sas_vendors WHERE id='$vid_esc' LIMIT 1"); $r = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     return $r['identity_api_id'] ?? 0;
 }
 
@@ -2309,10 +2309,10 @@ function fullNameMatchesExpected($returned_firstname, $returned_lastname, $expec
 function verifyBvnNinWithDojah($bvn_nin, $type, $vid) {
     global $connection_server;
     $vid_esc = mysqli_real_escape_string($connection_server, $vid);
-    $gw = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid_esc' AND gateway_name='dojah' LIMIT 1"));
+    $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid_esc' AND gateway_name='dojah' LIMIT 1"); $gw = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     if (!$gw || empty($gw['public_key']) || empty($gw['secret_key'])) {
         // Fallback to super-admin keys
-        $gw = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='dojah' LIMIT 1"));
+        $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='dojah' LIMIT 1"); $gw = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     }
     if (!$gw || empty($gw['public_key']) || empty($gw['secret_key'])) {
         return ["status" => "failed", "message" => "Dojah API keys not configured"];
@@ -2353,9 +2353,9 @@ function verifyBvnNinWithDojah($bvn_nin, $type, $vid) {
 function verifyBvnNinWithQoreID($bvn_nin, $type, $vid) {
     global $connection_server;
     $vid_esc = mysqli_real_escape_string($connection_server, $vid);
-    $gw = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid_esc' AND gateway_name='qoreid' LIMIT 1"));
+    $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid_esc' AND gateway_name='qoreid' LIMIT 1"); $gw = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     if (!$gw || empty($gw['public_key']) || empty($gw['secret_key'])) {
-        $gw = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='qoreid' LIMIT 1"));
+        $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='qoreid' LIMIT 1"); $gw = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     }
     if (!$gw || empty($gw['public_key']) || empty($gw['secret_key'])) {
         return ["status" => "failed", "message" => "QoreID API keys not configured"];
@@ -2413,9 +2413,9 @@ function verifyBvnNinWithQoreID($bvn_nin, $type, $vid) {
 function verifyBvnNinWithSmileID($bvn_nin, $type, $vid) {
     global $connection_server;
     $vid_esc = mysqli_real_escape_string($connection_server, $vid);
-    $gw = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid_esc' AND gateway_name='smileid' LIMIT 1"));
+    $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid_esc' AND gateway_name='smileid' LIMIT 1"); $gw = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     if (!$gw || empty($gw['public_key']) || empty($gw['secret_key'])) {
-        $gw = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='smileid' LIMIT 1"));
+        $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='smileid' LIMIT 1"); $gw = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     }
     if (!$gw || empty($gw['public_key']) || empty($gw['secret_key'])) {
         return ["status" => "failed", "message" => "Smile ID API keys not configured"];
@@ -2606,7 +2606,7 @@ function fetchNINProfile($nin, $vid) {
 function fetchNINProfileWithLocalhost($nin, $vid) {
     global $connection_server;
     $api_id = getIdentityApiId($vid);
-    $api_details = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE id='$api_id' AND vendor_id='$vid' LIMIT 1"));
+    $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE id='$api_id' AND vendor_id='$vid' LIMIT 1"); $api_details = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     
     if (!$api_details) {
         return ["status" => "failed", "message" => "Local API provider not configured or not found"];
@@ -2663,9 +2663,9 @@ function fetchNINProfileWithLocalhost($nin, $vid) {
 function fetchNINProfileWithDojah($nin, $vid) {
     global $connection_server;
     $vid_esc = mysqli_real_escape_string($connection_server, $vid);
-    $gw = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid_esc' AND gateway_name='dojah' LIMIT 1"));
+    $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid_esc' AND gateway_name='dojah' LIMIT 1"); $gw = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     if (!$gw || empty($gw['public_key']) || empty($gw['secret_key'])) {
-        $gw = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='dojah' LIMIT 1"));
+        $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='dojah' LIMIT 1"); $gw = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     }
     if (!$gw || empty($gw['public_key']) || empty($gw['secret_key'])) {
         return ["status" => "failed", "message" => "Dojah API keys not configured"];
@@ -2729,9 +2729,9 @@ function fetchNINProfileWithDojah($nin, $vid) {
 function fetchNINProfileWithQoreID($nin, $vid) {
     global $connection_server;
     $vid_esc = mysqli_real_escape_string($connection_server, $vid);
-    $gw = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid_esc' AND gateway_name='qoreid' LIMIT 1"));
+    $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid_esc' AND gateway_name='qoreid' LIMIT 1"); $gw = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     if (!$gw || empty($gw['public_key']) || empty($gw['secret_key'])) {
-        $gw = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='qoreid' LIMIT 1"));
+        $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='qoreid' LIMIT 1"); $gw = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     }
     if (!$gw || empty($gw['public_key']) || empty($gw['secret_key'])) {
         return ["status" => "failed", "message" => "QoreID API keys not configured"];
@@ -2805,7 +2805,7 @@ function getUserPayvesselAccessToken()
 	global $connection_server, $get_logged_user_details;
 	$select_gateway_details = mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && gateway_name='payvessel'");
 
-	if ((mysqli_num_rows($select_gateway_details) == 1)) {
+	if (($select_gateway_details && mysqli_num_rows($select_gateway_details) == 1)) {
 		$get_gateway_details = mysqli_fetch_array($select_gateway_details);
 		if ($get_gateway_details["status"] == "1") {
 			$payvessel_public_key = trim($get_gateway_details["public_key"]);
@@ -2836,7 +2836,7 @@ function getVendorUserPayvesselAccessToken()
 	global $connection_server, $get_logged_admin_details;
 	$select_gateway_details = mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && gateway_name='payvessel'");
 
-	if ((mysqli_num_rows($select_gateway_details) == 1)) {
+	if (($select_gateway_details && mysqli_num_rows($select_gateway_details) == 1)) {
 		$get_gateway_details = mysqli_fetch_array($select_gateway_details);
 		if ($get_gateway_details["status"] == "1") {
 			$payvessel_public_key = trim($get_gateway_details["public_key"]);
@@ -2867,7 +2867,7 @@ function getVendorPayvesselAccessToken()
 	global $connection_server, $get_logged_admin_details;
 	$select_gateway_details = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='payvessel'");
 
-	if ((mysqli_num_rows($select_gateway_details) == 1)) {
+	if (($select_gateway_details && mysqli_num_rows($select_gateway_details) == 1)) {
 		$get_gateway_details = mysqli_fetch_array($select_gateway_details);
 		if ($get_gateway_details["status"] == "1") {
 			$payvessel_public_key = trim($get_gateway_details["public_key"]);
@@ -2898,7 +2898,7 @@ function getSuperAdminPayvesselAccessToken()
 	global $connection_server;
 	$select_gateway_details = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='payvessel'");
 
-	if ((mysqli_num_rows($select_gateway_details) == 1)) {
+	if (($select_gateway_details && mysqli_num_rows($select_gateway_details) == 1)) {
 		$get_gateway_details = mysqli_fetch_array($select_gateway_details);
 		if ($get_gateway_details["status"] == "1") {
 			$payvessel_public_key = trim($get_gateway_details["public_key"]);
@@ -3055,13 +3055,13 @@ function makePaystackRequest($req_method, $parameter_url, $req_body, $vid = null
     }
 
     if ($is_super) {
-        $get_gateway_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='paystack' LIMIT 1"));
+        $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='paystack' LIMIT 1"); $get_gateway_details = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
         if($get_gateway_details) $get_gateway_details['source_table'] = 'sas_super_admin_payment_gateways';
     } else {
         if ($is_withdrawal) {
             $get_gateway_details = getWithdrawalGatewayDetails('paystack', $vid);
         } else {
-            $get_gateway_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid' && gateway_name='paystack'"));
+            $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid' && gateway_name='paystack'"); $get_gateway_details = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
             if($get_gateway_details) $get_gateway_details['source_table'] = 'sas_payment_gateways';
         }
     }
@@ -4528,7 +4528,7 @@ function calculate_purchase_streak($user_id) {
     mysqli_stmt_execute($stmt);
     $streak_query = mysqli_stmt_get_result($stmt);
 
-    if (mysqli_num_rows($streak_query) == 0) {
+    if ($streak_query && mysqli_num_rows($streak_query) == 0) {
         return 0;
     }
 
@@ -4573,7 +4573,7 @@ function award_daily_bonus($user_id, $transaction_timestamp) {
     mysqli_stmt_execute($stmt);
     $last_bonus_query = mysqli_stmt_get_result($stmt);
 
-    if (mysqli_num_rows($last_bonus_query) > 0) {
+    if ($last_bonus_query && mysqli_num_rows($last_bonus_query) > 0) {
         $last_bonus_date = date('Y-m-d', strtotime(mysqli_fetch_assoc($last_bonus_query)['date']));
         $current_date = date('Y-m-d', $transaction_timestamp);
         if ($last_bonus_date == $current_date) {
@@ -4588,7 +4588,7 @@ function award_daily_bonus($user_id, $transaction_timestamp) {
     mysqli_stmt_execute($stmt);
     $loyalty_settings_query = mysqli_stmt_get_result($stmt);
 
-    if (mysqli_num_rows($loyalty_settings_query) == 0) {
+    if ($loyalty_settings_query && mysqli_num_rows($loyalty_settings_query) == 0) {
         $stmt = mysqli_prepare($connection_server, "INSERT INTO `sas_loyalty_bonus_settings` (`vendor_id`) VALUES (?)");
         mysqli_stmt_bind_param($stmt, "i", $vendor_id);
         mysqli_stmt_execute($stmt);
@@ -4730,7 +4730,7 @@ function bc_maybe_send_coin_guide_email($vendor_id, $username) {
     mysqli_stmt_bind_param($stmt, "is", $vendor_id, $username);
     mysqli_stmt_execute($stmt);
     $check = mysqli_stmt_get_result($stmt);
-    if (mysqli_num_rows($check) > 0) return;
+    if ($check && mysqli_num_rows($check) > 0) return;
 
     $user_email = bc_get_user_email($vendor_id, $username);
     if (empty($user_email)) return;
@@ -4837,7 +4837,7 @@ function get_user_vtu_details($username) {
     $last_bonus_query = mysqli_stmt_get_result($stmt);
 
     $last_bonus_time = null;
-    if (mysqli_num_rows($last_bonus_query) > 0) {
+    if ($last_bonus_query && mysqli_num_rows($last_bonus_query) > 0) {
         $last_bonus_time = strtotime(mysqli_fetch_assoc($last_bonus_query)['date']);
     }
 
@@ -5041,7 +5041,7 @@ function blockIP($ip, $vendor_id, $duration_type, $reason) {
     mysqli_stmt_execute($stmt);
 
     // Send Alert
-    $get_vendor = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT email FROM sas_vendors WHERE id='$vendor_id'"));
+    $__bc_q = mysqli_query($connection_server, "SELECT email FROM sas_vendors WHERE id='$vendor_id'"); $get_vendor = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     $admin_email = $get_vendor['email'] ?? 'admin@philmorecodes.com';
     $subject = "URGENT SECURITY ALERT: IP Blocked";
     $body = "The IP address <b>$ip</b> has been blocked.<br><b>Reason:</b> $reason<br><b>Duration:</b> $duration_type";
@@ -5063,13 +5063,13 @@ function lockAccount($username, $vendor_id, $duration_type, $reason) {
 
     // Send Alert to User
     $user_email = "";
-    $check_u = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT email FROM sas_users WHERE username='$username' AND vendor_id='$vendor_id'"));
+    $__bc_q = mysqli_query($connection_server, "SELECT email FROM sas_users WHERE username='$username' AND vendor_id='$vendor_id'"); $check_u = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     if($check_u) $user_email = $check_u['email'];
     else {
-        $check_v = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT email FROM sas_vendors WHERE email='$username' AND id='$vendor_id'"));
+        $__bc_q = mysqli_query($connection_server, "SELECT email FROM sas_vendors WHERE email='$username' AND id='$vendor_id'"); $check_v = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
         if($check_v) $user_email = $check_v['email'];
         else {
-            $check_s = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT email FROM sas_super_admin WHERE email='$username'"));
+            $__bc_q = mysqli_query($connection_server, "SELECT email FROM sas_super_admin WHERE email='$username'"); $check_s = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
             if($check_s) $user_email = $check_s['email'];
         }
     }
@@ -5162,14 +5162,14 @@ function bc_handle_password_reset_attempt($username, $ip, $success, $vendor_id, 
     }
 
     // Block the source IP after repeated probes (e.g. non-existent usernames).
-    $r = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT COUNT(*) AS c FROM sas_password_reset_attempts WHERE vendor_id='$vendor_id' AND ip_address='$ip' AND success=0 AND timestamp > (NOW() - INTERVAL $period MINUTE)"));
+    $__bc_q = mysqli_query($connection_server, "SELECT COUNT(*) AS c FROM sas_password_reset_attempts WHERE vendor_id='$vendor_id' AND ip_address='$ip' AND success=0 AND timestamp > (NOW() - INTERVAL $period MINUTE)"); $r = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     if ($r && (int)$r['c'] >= (int)$settings['max_failures_ip']) {
         blockIP($ip, $vendor_id, $settings['block_duration'], "Exceeded max password-reset IP failures (" . $r['c'] . ")");
     }
 
     // Lock the target account after repeated reset attempts against it.
     if (!empty($username)) {
-        $r2 = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT COUNT(*) AS c FROM sas_password_reset_attempts WHERE vendor_id='$vendor_id' AND username='$username' AND success=0 AND timestamp > (NOW() - INTERVAL $period MINUTE)"));
+        $__bc_q = mysqli_query($connection_server, "SELECT COUNT(*) AS c FROM sas_password_reset_attempts WHERE vendor_id='$vendor_id' AND username='$username' AND success=0 AND timestamp > (NOW() - INTERVAL $period MINUTE)"); $r2 = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
         if ($r2 && (int)$r2['c'] >= (int)$settings['max_failures_account']) {
             lockAccount($username, $vendor_id, $settings['block_duration'], "Exceeded max password-reset account failures (" . $r2['c'] . ")");
         }
@@ -5211,7 +5211,7 @@ function bc_is_password_reset_blocked($username, $ip, $vendor_id) {
         $daily_limit = bc_get_password_reset_daily_limit($vendor_id);
         if ($daily_limit > 0) {
             $esc_user = mysqli_real_escape_string($connection_server, $username);
-            $r = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT COUNT(*) AS c FROM sas_password_reset_attempts WHERE vendor_id='$vendor_id' AND username='$esc_user' AND success=1 AND DATE(timestamp)=CURDATE()"));
+            $__bc_q = mysqli_query($connection_server, "SELECT COUNT(*) AS c FROM sas_password_reset_attempts WHERE vendor_id='$vendor_id' AND username='$esc_user' AND success=1 AND DATE(timestamp)=CURDATE()"); $r = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
             if ($r && (int)$r['c'] >= $daily_limit) {
                 return "Daily password-reset limit reached (" . $daily_limit . " per day). Please try again tomorrow.";
             }
@@ -5386,11 +5386,15 @@ function seedVendorBlog($vendor_id) {
         $name = $cat['name'];
         $slug = $cat['slug'];
         $check = mysqli_query($connection_server, "SELECT id FROM blog_categories WHERE slug='$slug' LIMIT 1");
-        if (mysqli_num_rows($check) == 0) {
+        if (!$check) {
+            return;
+        }
+        if ($check && mysqli_num_rows($check) == 0) {
             mysqli_query($connection_server, "INSERT INTO blog_categories (name, slug) VALUES ('$name', '$slug')");
-            $cat_ids[$slug] = mysqli_insert_id($connection_server);
+            $cat_ids[$slug] = (int)mysqli_insert_id($connection_server);
         } else {
-            $cat_ids[$slug] = mysqli_fetch_assoc($check)['id'];
+            $cat_row = mysqli_fetch_assoc($check);
+            $cat_ids[$slug] = (int)($cat_row['id'] ?? 0);
         }
     }
 
@@ -5430,12 +5434,14 @@ function seedVendorBlog($vendor_id) {
 
     $check_post1 = mysqli_query($connection_server, "SELECT id FROM blog_posts WHERE author_id='$vendor_id' AND title='$title1' LIMIT 1");
     $img1 = "https://images.unsplash.com/photo-1551288049-bebda4e38f71?w=1200";
-    if (mysqli_num_rows($check_post1) == 0) {
+    if ($check_post1 && mysqli_num_rows($check_post1) == 0) {
         $encoded_content1 = base64_encode($content1);
         mysqli_query($connection_server, "INSERT INTO blog_posts (author_id, title, content, status, featured_image) VALUES ('$vendor_id', '$title1', '$encoded_content1', 'published', '$img1')");
-        $post_id1 = mysqli_insert_id($connection_server);
-        $cat_id1 = $cat_ids['platform-overview'];
-        mysqli_query($connection_server, "INSERT INTO blog_post_categories (post_id, category_id) VALUES ('$post_id1', '$cat_id1')");
+        $post_id1 = (int)mysqli_insert_id($connection_server);
+        $cat_id1 = (int)($cat_ids['platform-overview'] ?? 0);
+        if ($post_id1 > 0 && $cat_id1 > 0) {
+            mysqli_query($connection_server, "INSERT INTO blog_post_categories (post_id, category_id) VALUES ('$post_id1', '$cat_id1')");
+        }
     }
 
     // 3. User Guide Post
@@ -5462,12 +5468,14 @@ function seedVendorBlog($vendor_id) {
     <p>All your activities are recorded in the 'Transactions' page. You can view receipts, check statuses, and even download payment proofs for every transaction.</p>";
 
     $check_post2 = mysqli_query($connection_server, "SELECT id FROM blog_posts WHERE author_id='$vendor_id' AND title='$title2' LIMIT 1");
-    if (mysqli_num_rows($check_post2) == 0) {
+    if ($check_post2 && mysqli_num_rows($check_post2) == 0) {
         $encoded_content2 = base64_encode($content2);
         mysqli_query($connection_server, "INSERT INTO blog_posts (author_id, title, content, status, featured_image) VALUES ('$vendor_id', '$title2', '$encoded_content2', 'published', '$img2')");
-        $post_id2 = mysqli_insert_id($connection_server);
-        $cat_id2 = $cat_ids['user-guide'];
-        mysqli_query($connection_server, "INSERT INTO blog_post_categories (post_id, category_id) VALUES ('$post_id2', '$cat_id2')");
+        $post_id2 = (int)mysqli_insert_id($connection_server);
+        $cat_id2 = (int)($cat_ids['user-guide'] ?? 0);
+        if ($post_id2 > 0 && $cat_id2 > 0) {
+            mysqli_query($connection_server, "INSERT INTO blog_post_categories (post_id, category_id) VALUES ('$post_id2', '$cat_id2')");
+        }
     }
 
     // 4. API Integration Post
@@ -5512,12 +5520,15 @@ function seedVendorBlog($vendor_id) {
     <p>Approved Business accounts can access the full list of parameters and interactive testing in the <a href='/web/BusinessUpgrade.php'>Business Developer Portal</a>.</p>";
 
     $check_post3 = mysqli_query($connection_server, "SELECT id FROM blog_posts WHERE author_id='$vendor_id' AND title='$title3' LIMIT 1");
-    if (mysqli_num_rows($check_post3) == 0) {
+    if ($check_post3 && mysqli_num_rows($check_post3) == 0) {
         $encoded_content3 = base64_encode($content3);
         mysqli_query($connection_server, "INSERT INTO blog_posts (author_id, title, content, status, featured_image) VALUES ('$vendor_id', '$title3', '$encoded_content3', 'published', '$img3')");
-        $post_id3 = mysqli_insert_id($connection_server);
+        $post_id3 = (int)mysqli_insert_id($connection_server);
+        $cat_id3 = (int)($cat_ids['user-guide'] ?? 0);
         // Reuse user-guide category or create developer-api
-        mysqli_query($connection_server, "INSERT INTO blog_post_categories (post_id, category_id) VALUES ('$post_id3', '".$cat_ids['user-guide']."')");
+        if ($post_id3 > 0 && $cat_id3 > 0) {
+            mysqli_query($connection_server, "INSERT INTO blog_post_categories (post_id, category_id) VALUES ('$post_id3', '$cat_id3')");
+        }
     }
 
     // 5. Migration: Update old broken image paths to new URLs
@@ -5637,7 +5648,7 @@ function reconcileDeposit($gateway, $reference, $account_number, $date, $pin, $v
 
                     if (!empty($username)) {
                         $q_tx = mysqli_query($connection_server, "SELECT id FROM sas_transactions WHERE (api_reference='$ref_esc' OR reference='$ref_esc') AND vendor_id='$vid' AND status=1 LIMIT 1");
-                        if (mysqli_num_rows($q_tx) == 0) {
+                        if ($q_tx && mysqli_num_rows($q_tx) == 0) {
                             $amount = $data['amount'] / 100;
                             chargeOtherUser($username, "credit", "Paystack", "Wallet Reconciliation", substr(str_shuffle("1234567890"),0,12), $reference, $amount, $amount, "Recovered Paystack Payment", "WEB", $_SERVER['HTTP_HOST'], 1);
                             $found_new++;
@@ -5645,9 +5656,9 @@ function reconcileDeposit($gateway, $reference, $account_number, $date, $pin, $v
                         }
                     } else {
                         $q_tx = mysqli_query($connection_server, "SELECT id FROM sas_vendor_transactions WHERE (reference='$ref_esc' OR product_unique_id='$ref_esc') AND vendor_id='$vid' AND status=1 LIMIT 1");
-                        if (mysqli_num_rows($q_tx) == 0) {
+                        if ($q_tx && mysqli_num_rows($q_tx) == 0) {
                             $amount = $data['amount'] / 100;
-                            $rv = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT email FROM sas_vendors WHERE id='$vid'"));
+                            $__bc_q = mysqli_query($connection_server, "SELECT email FROM sas_vendors WHERE id='$vid'"); $rv = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
                             $_SESSION["admin_session"] = $rv["email"];
                             chargeVendor("credit", "Paystack", "Wallet Reconciliation", $reference, $amount, $amount, "Recovered Paystack Payment", $_SERVER["HTTP_HOST"], "1");
                             unset($_SESSION["admin_session"]);
@@ -5799,7 +5810,7 @@ function fetchBVNProfile($bvn, $vid) {
 function fetchBVNProfileWithLocalhost($bvn, $vid) {
     global $connection_server;
     $api_id = getIdentityApiId($vid);
-    $api_details = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE id='$api_id' AND vendor_id='$vid' LIMIT 1"));
+    $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE id='$api_id' AND vendor_id='$vid' LIMIT 1"); $api_details = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     
     if (!$api_details) {
         return ["status" => "failed", "message" => "Local API provider not configured or not found"];
@@ -5844,9 +5855,9 @@ function fetchBVNProfileWithLocalhost($bvn, $vid) {
 function fetchBVNProfileWithDojah($bvn, $vid) {
     global $connection_server;
     $vid_esc = mysqli_real_escape_string($connection_server, $vid);
-    $gw = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid_esc' AND gateway_name='dojah' LIMIT 1"));
+    $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid_esc' AND gateway_name='dojah' LIMIT 1"); $gw = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     if (!$gw || empty($gw['public_key']) || empty($gw['secret_key'])) {
-        $gw = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='dojah' LIMIT 1"));
+        $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='dojah' LIMIT 1"); $gw = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     }
     if (!$gw || empty($gw['public_key']) || empty($gw['secret_key'])) {
         return ["status" => "failed", "message" => "Dojah API keys not configured"];
@@ -5894,9 +5905,9 @@ function fetchBVNProfileWithDojah($bvn, $vid) {
 function fetchBVNProfileWithQoreID($bvn, $vid) {
     global $connection_server;
     $vid_esc = mysqli_real_escape_string($connection_server, $vid);
-    $gw = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid_esc' AND gateway_name='qoreid' LIMIT 1"));
+    $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_payment_gateways WHERE vendor_id='$vid_esc' AND gateway_name='qoreid' LIMIT 1"); $gw = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     if (!$gw || empty($gw['public_key']) || empty($gw['secret_key'])) {
-        $gw = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='qoreid' LIMIT 1"));
+        $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_super_admin_payment_gateways WHERE gateway_name='qoreid' LIMIT 1"); $gw = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
     }
     if (!$gw || empty($gw['public_key']) || empty($gw['secret_key'])) {
         return ["status" => "failed", "message" => "QoreID API keys not configured"];
