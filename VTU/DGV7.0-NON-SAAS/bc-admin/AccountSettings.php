@@ -851,13 +851,19 @@ if (isset($_POST["update-daily-purchase-limit-details"])) {
     $limit_electric = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/", "", trim(strip_tags($_POST["limit-electric"]))));
 
     if (is_numeric($limit_phone) && is_numeric($limit_cable) && is_numeric($limit_betting) && is_numeric($limit_electric)) {
-        $get_daily_purchase_limit_details = mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
+        $vid_admin = (int)$get_logged_admin_details["id"];
+        $get_daily_purchase_limit_details = mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='$vid_admin'");
 
-        if ($get_daily_purchase_limit_details && mysqli_num_rows($get_daily_purchase_limit_details) == 1) {
-            mysqli_query($connection_server, "UPDATE sas_daily_purchase_limit SET limit_phone='$limit_phone', limit_cable='$limit_cable', limit_betting='$limit_betting', limit_electric='$limit_electric', `limit`='$limit_phone' WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
+        if ($get_daily_purchase_limit_details && mysqli_num_rows($get_daily_purchase_limit_details) >= 1) {
+            if (mysqli_num_rows($get_daily_purchase_limit_details) > 1) {
+                mysqli_query($connection_server, "DELETE FROM sas_daily_purchase_limit WHERE vendor_id='$vid_admin'");
+                mysqli_query($connection_server, "INSERT INTO sas_daily_purchase_limit (vendor_id, limit_phone, limit_cable, limit_betting, limit_electric, `limit`) VALUES ('$vid_admin', '$limit_phone', '$limit_cable', '$limit_betting', '$limit_electric', '$limit_phone')");
+            } else {
+                mysqli_query($connection_server, "UPDATE sas_daily_purchase_limit SET limit_phone='$limit_phone', limit_cable='$limit_cable', limit_betting='$limit_betting', limit_electric='$limit_electric', `limit`='$limit_phone' WHERE vendor_id='$vid_admin'");
+            }
             $json_response_array = array("desc" => "User Daily Limits Updated Successfully");
         } else {
-            mysqli_query($connection_server, "INSERT INTO sas_daily_purchase_limit (vendor_id, limit_phone, limit_cable, limit_betting, limit_electric, `limit`) VALUES ('" . $get_logged_admin_details["id"] . "', '$limit_phone', '$limit_cable', '$limit_betting', '$limit_electric', '$limit_phone')");
+            mysqli_query($connection_server, "INSERT INTO sas_daily_purchase_limit (vendor_id, limit_phone, limit_cable, limit_betting, limit_electric, `limit`) VALUES ('$vid_admin', '$limit_phone', '$limit_cable', '$limit_betting', '$limit_electric', '$limit_phone')");
             $json_response_array = array("desc" => "User Daily Limits Created Successfully");
         }
     } else {
@@ -873,19 +879,20 @@ if (isset($_POST["refresh-purchase-id"])) {
     $purchase_id = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9]+/", "", trim(strip_tags($_POST["purchase-id"]))));
 
     if (!empty($purchase_id) && is_numeric($purchase_id) && (strlen($purchase_id) >= 1)) {
-        $get_daily_purchase_tracker_details = mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_tracker WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_id='$purchase_id' && date='" . date("Y-m-d") . "'");
+        $vid_admin = (int)$get_logged_admin_details["id"];
+        $today_admin = date("Y-m-d");
+        $get_daily_purchase_tracker_details = mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_tracker WHERE vendor_id='$vid_admin' AND product_id='$purchase_id' AND date_purchased='$today_admin' AND product_type!='__admin_reset__'");
 
+        mysqli_query($connection_server, "DELETE FROM sas_daily_purchase_tracker WHERE vendor_id='$vid_admin' AND product_id='$purchase_id' AND date_purchased='$today_admin'");
+        mysqli_query($connection_server, "INSERT INTO sas_daily_purchase_tracker (vendor_id, reference, product_type, product_id, username, date_purchased) VALUES ('$vid_admin', '" . time() . "', '__admin_reset__', '$purchase_id', '__admin__', '$today_admin')");
         if ($get_daily_purchase_tracker_details && mysqli_num_rows($get_daily_purchase_tracker_details) >= 1) {
-            mysqli_query($connection_server, "DELETE FROM sas_daily_purchase_tracker WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_id='$purchase_id' && date='" . date("Y-m-d") . "'");
             //Purchase ID Limit History Cleared Successfully
             $json_response_array = array("desc" => "Purchase ID Limit History Cleared Successfully");
             $json_response_encode = json_encode($json_response_array, true);
         } else {
-            if ($get_daily_purchase_tracker_details && mysqli_num_rows($get_daily_purchase_tracker_details) == 0) {
-                //Purchase ID Daily Limits Unused
-                $json_response_array = array("desc" => "Purchase ID Daily Limits Unused");
-                $json_response_encode = json_encode($json_response_array, true);
-            }
+            //Purchase ID Daily Limits Unused
+            $json_response_array = array("desc" => "Purchase ID Limit History Cleared Successfully");
+            $json_response_encode = json_encode($json_response_array, true);
         }
     } else {
         if (empty($purchase_id)) {

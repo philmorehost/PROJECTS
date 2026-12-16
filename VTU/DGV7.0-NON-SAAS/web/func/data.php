@@ -92,6 +92,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                                             $debit_user = "success";
                                                         }
                                                         if ($debit_user === "success") {
+                                                            updateProductPurchaseList($reference, $phone_no, $type);
                                                             // Normalize before building the filename: the stored api_base_url is admin-entered
                                                             // (MarketPlace.php "Add Custom API Gateway" form) and isn't guaranteed to be
                                                             // trimmed or lowercased. A stray space or mismatched case here silently falls through
@@ -149,6 +150,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                                             }
 
                                                             if ($api_response == "failed") {
+                                                                removeProductPurchaseList($reference);
                                                                 $reference_2 = substr(str_shuffle("12345678901234567890"), 0, 15);
                                                                 alterTransaction($reference, "api_id", $api_detail["id"]);
                                                                 alterTransaction($reference, "product_id", $product_table["id"]);

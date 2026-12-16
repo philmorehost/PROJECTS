@@ -2635,7 +2635,9 @@ if (!function_exists('bc_adm_assets')) {
         if (in_array($page, $tables, true)) {
             echo '<script src="' . $vendor . 'simple-datatables/simple-datatables.js" defer></script>' . "\n";
         }
-        echo '<script src="' . htmlspecialchars($root, ENT_QUOTES, 'UTF-8') . '/jsfile/bc-custom-all.js" defer data-pk-shell-script="1"></script>' . "\n";
+        $all_helper_file = __DIR__ . '/../jsfile/bc-custom-all.js';
+        $all_helper_version = is_file($all_helper_file) ? substr(hash_file('sha256', $all_helper_file), 0, 12) : '1';
+        echo '<script src="' . htmlspecialchars($root, ENT_QUOTES, 'UTF-8') . '/jsfile/bc-custom-all.js?v=' . $all_helper_version . '" defer data-pk-shell-script="1"></script>' . "\n";
         // Content version prevents a stale footer helper from replacing repaired page handlers.
         $helper_file = __DIR__ . '/../jsfile/bc-custom-' . $area_prefix . '.js';
         $helper_version = is_file($helper_file) ? substr(hash_file('sha256', $helper_file), 0, 12) : '1';

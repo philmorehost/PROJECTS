@@ -148,7 +148,7 @@ bc_app_head("Shared Data, SME Data, Direct Data, Corporate Data | " . ($get_all_
 
             <?php bc_vtu_render_pin_field($force_security_pin_for_users ?? 0, 'proceedBtn'); ?>
 
-            <button id="proceedBtn" name="buy-data" type="submit" style="pointer-events: none;" class="btn btn-primary btn-lg w-100 shadow-sm rounded-pill fw-bold" >
+            <button id="proceedBtn" name="buy-data" type="submit" style="pointer-events: none;" class="btn btn-secondary btn-lg w-100 shadow-sm rounded-pill fw-bold" disabled>
                 BUY DATA
             </button>
 

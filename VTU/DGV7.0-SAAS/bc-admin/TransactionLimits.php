@@ -122,7 +122,7 @@ bc_adm_head("Transaction Limits Monitor | " . ($get_all_super_admin_site_details
                                     $tracker_q = mysqli_query($connection_server, "
                                         SELECT product_id, product_type, GROUP_CONCAT(DISTINCT username SEPARATOR ', ') as users, COUNT(*) as tx_count 
                                         FROM sas_daily_purchase_tracker 
-                                        WHERE vendor_id='$vid' AND date_purchased='$today' 
+                                        WHERE vendor_id='$vid' AND date_purchased='$today' AND product_type!='__admin_reset__'
                                         GROUP BY product_id, product_type
                                         ORDER BY tx_count DESC
                                     ");

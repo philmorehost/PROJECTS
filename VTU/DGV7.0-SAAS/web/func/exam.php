@@ -69,6 +69,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                                 if (productIDPurchaseChecker($epp, "exam", $purchase_method) == "success") {
                                                     $debit_user = chargeUser("debit", $epp, $type_alternative, $reference, "", $amount, $discounted_amount, $description, $purchase_method, $_SERVER["HTTP_HOST"], $status);
                                                     if ($debit_user === "success") {
+                                                    updateProductPurchaseList($reference, $epp, "exam");
                                                     // Resolve the provider's gateway file from a NORMALISED host. The stored
                                                     // api_base_url is admin-typed and may carry a scheme, a "www." prefix or
                                                     // mixed case. The raw value used to be pasted straight into the filename, so
@@ -129,6 +130,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                                     // customer was debited, got no PIN, received no message and was never
                                                     // refunded. Anything that is not a success or a pending must refund.
                                                     if (!in_array($api_response, array("successful", "pending"))) {
+                                                        removeProductPurchaseList($reference);
                                                         if (empty($api_response_description)) { $api_response_description = "Transaction Failed"; }
                                                         $reference_2 = substr(str_shuffle("12345678901234567890"), 0, 15);
                                                         alterTransaction($reference, "api_id", $api_detail["id"]);

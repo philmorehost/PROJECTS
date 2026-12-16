@@ -868,6 +868,126 @@ if (!function_exists('bc_vtu_shell_close')) {
 
     // Confirm-step immediate limit verification (Cable / Electric / Betting Step 2)
     window.__bcConfirmStepLimitBlocked = false;
+    window.__bcShellLimitBlocked = false;
+
+    function shellGetTargetAndType(vtuForm) {
+        if (!vtuForm) return null;
+        var pEl = vtuForm.querySelector('#phone-number');
+        var iucEl = vtuForm.querySelector('#iuc-number');
+        var mtrEl = vtuForm.querySelector('#meter-number');
+        var betEl = vtuForm.querySelector('#customer-id');
+        var path = (window.location && window.location.pathname || '').toLowerCase();
+
+        if (pEl && pEl.tagName === 'TEXTAREA') {
+            var bType = path.indexOf('bulkdata') !== -1 ? 'data' : 'airtime';
+            var rawLines = String(pEl.value || '').split(/[\r\n,;]+/).map(function (x) {
+                return String(x || '').replace(/[\s\u00A0\u200B-\u200D\uFEFF().-]+/g, '');
+            }).filter(function (x) { return x.length === 11 && /^[0-9]+$/.test(x); });
+            var uniq = Array.from(new Set(rawLines));
+            if (uniq.length > 0) return { bulk: true, ids: uniq, type: bType, inputEl: pEl };
+            return null;
+        }
+        if (pEl) {
+            var sVal = String(pEl.value || '').replace(/[\s\u00A0\u200B-\u200D\uFEFF().-]+/g, '');
+            var dTypeEl = vtuForm.querySelector('#internet-data-type');
+            var sType = (dTypeEl && dTypeEl.value) ? String(dTypeEl.value).toLowerCase() : (path.indexOf('data') !== -1 ? 'data' : 'airtime');
+            if (/^[0-9]{11}$/.test(sVal)) return { bulk: false, id: sVal, type: sType, inputEl: pEl };
+            return null;
+        }
+        if (iucEl) {
+            var cVal = String(iucEl.value || '').replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, '');
+            if (/^[0-9]{8,}$/.test(cVal)) return { bulk: false, id: cVal, type: 'cable', inputEl: iucEl };
+            return null;
+        }
+        if (mtrEl) {
+            var mVal = String(mtrEl.value || '').replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, '');
+            if (/^[0-9]{8,}$/.test(mVal)) return { bulk: false, id: mVal, type: 'electric', inputEl: mtrEl };
+            return null;
+        }
+        if (betEl) {
+            var bVal = String(betEl.value || '').replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, '');
+            if (/^[0-9]{8,}$/.test(bVal)) return { bulk: false, id: bVal, type: 'betting', inputEl: betEl };
+            return null;
+        }
+        return null;
+    }
+
+    function shellLockBuyButton(vtuForm, targetEl, msg) {
+        window.__bcShellLimitBlocked = true;
+        if (targetEl) {
+            targetEl.classList.add('is-invalid');
+            targetEl.classList.remove('is-valid');
+        }
+        var btn = (vtuForm ? vtuForm.querySelector('#proceedBtn') : null) || document.getElementById('proceedBtn');
+        if (btn) {
+            btn.disabled = true;
+            btn.setAttribute('aria-disabled', 'true');
+            btn.style.pointerEvents = 'none';
+            btn.style.display = 'none';
+            btn.classList.add('btn-secondary');
+            btn.classList.remove('btn-success', 'btn-primary');
+        }
+        var statusSpan = document.getElementById('product-status-span');
+        if (statusSpan) {
+            var safeMsg = String(msg || 'ABUSE LIMIT: Daily purchase limit reached.').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            statusSpan.innerHTML = '<div class="alert alert-danger py-2 px-3 mb-0 mt-2 fw-bold"><i class="bi bi-shield-exclamation me-1"></i>' + safeMsg + '</div>';
+        }
+    }
+
+    function shellIsBtnLocked(btn) {
+        if (!btn) return false;
+        if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') return true;
+        if (btn.style && (btn.style.display === 'none' || btn.style.pointerEvents === 'none')) return true;
+        if (btn.offsetParent === null) return true;
+        return false;
+    }
+
+    function shellCheckLimitPromise(info, vtuForm) {
+        window.__bcIdLimitCache = window.__bcIdLimitCache || new Map();
+        var cacheKey = info.bulk
+            ? (info.type + ':bulk:' + info.ids.slice().sort().join(','))
+            : (info.type + ':' + info.id);
+        var cached = window.__bcIdLimitCache.get(cacheKey);
+        if (cached && (Date.now() - cached.ts) < 15000) {
+            var blocked = info.bulk ? !cached.all_ok : !!cached.limit_reached;
+            if (blocked) shellLockBuyButton(vtuForm, info.inputEl, cached.message);
+            else window.__bcShellLimitBlocked = false;
+            return Promise.resolve(!blocked);
+        }
+        var payload = info.bulk ? { ids: info.ids, type: info.type } : { id: info.id, type: info.type };
+        return fetch('/web/ajax-check-id-limit.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify(payload)
+        })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            if (data && data.status === 'success') {
+                if (info.bulk && data.bulk) {
+                    var failed = Array.isArray(data.results) ? data.results.filter(function (x) { return x.limit_reached; }).map(function (x) { return x.id; }) : [];
+                    var bMsg = failed.length ? ('LIMIT REACHED for: ' + failed.join(', ') + '.') : '';
+                    window.__bcIdLimitCache.set(cacheKey, { all_ok: !!data.all_ok, message: bMsg, ts: Date.now() });
+                    if (!data.all_ok) {
+                        shellLockBuyButton(vtuForm, info.inputEl, bMsg);
+                        return false;
+                    }
+                } else if (!info.bulk) {
+                    window.__bcIdLimitCache.set(cacheKey, { limit_reached: !!data.limit_reached, message: data.message || '', ts: Date.now() });
+                    if (data.limit_reached) {
+                        shellLockBuyButton(vtuForm, info.inputEl, data.message);
+                        return false;
+                    }
+                }
+            }
+            window.__bcShellLimitBlocked = false;
+            return true;
+        })
+        .catch(function () {
+            return true;
+        });
+    }
+
     document.querySelectorAll('[data-vtu-confirm-limit-id]').forEach(function (confirmBtn) {
         var cid = String(confirmBtn.getAttribute('data-vtu-confirm-limit-id') || '').replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, '');
         var ctype = String(confirmBtn.getAttribute('data-vtu-confirm-limit-type') || '').toLowerCase();
@@ -882,11 +1002,13 @@ if (!function_exists('bc_vtu_shell_close')) {
             confirmBtn.setAttribute('aria-disabled', 'true');
             confirmBtn.style.pointerEvents = 'none';
             if (!isChecking) {
+                confirmBtn.style.display = 'none';
                 confirmBtn.classList.remove('btn-primary', 'btn-success');
                 confirmBtn.classList.add('btn-secondary');
                 confirmBtn.textContent = 'LIMIT REACHED';
                 if (statusSpan) {
-                    statusSpan.innerHTML = '<span class="text-danger fw-bold">' + String(msg || ('ABUSE LIMIT: Limit reached for ' + cid + '.')).replace(/</g, '&lt;') + '</span>';
+                    var safeMsg = String(msg || ('ABUSE LIMIT: Limit reached for ' + cid + '.')).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    statusSpan.innerHTML = '<div class="alert alert-danger py-2 px-3 mb-0 mt-2 fw-bold"><i class="bi bi-shield-exclamation me-1"></i>' + safeMsg + '</div>';
                 }
             } else if (statusSpan) {
                 statusSpan.innerHTML = '<span class="text-info small">Verifying limits...</span>';
@@ -896,6 +1018,7 @@ if (!function_exists('bc_vtu_shell_close')) {
             window.__bcConfirmStepLimitBlocked = false;
             confirmBtn.disabled = false;
             confirmBtn.removeAttribute('aria-disabled');
+            confirmBtn.style.display = '';
             confirmBtn.style.pointerEvents = 'auto';
             confirmBtn.className = origCls;
             confirmBtn.innerHTML = origHtml;
@@ -932,8 +1055,23 @@ if (!function_exists('bc_vtu_shell_close')) {
         });
     });
 
-    // Form submit guard: always normalize spaces & block submission if daily purchase limit is hit/checking
+    // Block Enter-key & form submit whenever Buy button is disabled/hidden/locked or limit is hit/unverified
     document.querySelectorAll('.pk-bill form').forEach(function (vtuForm) {
+        var allowVerifiedSubmit = false;
+
+        vtuForm.addEventListener('keydown', function (e) {
+            if (e.key !== 'Enter') return;
+            var tgt = e.target;
+            if (tgt && (tgt.tagName === 'TEXTAREA' || (tgt.tagName === 'BUTTON' && tgt.hasAttribute('formnovalidate')))) return;
+            var buyBtn = vtuForm.querySelector('#proceedBtn') || vtuForm.querySelector('[data-vtu-confirm-limit-id]') || vtuForm.querySelector('button[type="submit"]:not([formnovalidate])');
+            var limitBlocked = (typeof window.bcIsVtuLimitBlocked === 'function' && window.bcIsVtuLimitBlocked()) || !!window.__bcConfirmStepLimitBlocked || !!window.__bcShellLimitBlocked;
+            if (limitBlocked || shellIsBtnLocked(buyBtn)) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                return false;
+            }
+        });
+
         vtuForm.addEventListener('submit', function (e) {
             vtuCleanTargets.forEach(function (el) {
                 if (el.form === vtuForm) sanitizeVtuFieldElement(el, false);
@@ -942,10 +1080,47 @@ if (!function_exists('bc_vtu_shell_close')) {
             if (submitter && submitter.hasAttribute && submitter.hasAttribute('formnovalidate')) {
                 return;
             }
-            var limitBlocked = (typeof window.bcIsVtuLimitBlocked === 'function' && window.bcIsVtuLimitBlocked()) || !!window.__bcConfirmStepLimitBlocked;
-            if (limitBlocked) {
+            var buyBtn = vtuForm.querySelector('#proceedBtn') || vtuForm.querySelector('[data-vtu-confirm-limit-id]') || vtuForm.querySelector('button[type="submit"]:not([formnovalidate])');
+            var limitBlocked = (typeof window.bcIsVtuLimitBlocked === 'function' && window.bcIsVtuLimitBlocked()) || !!window.__bcConfirmStepLimitBlocked || !!window.__bcShellLimitBlocked;
+            if (limitBlocked || shellIsBtnLocked(buyBtn)) {
                 e.preventDefault();
                 e.stopImmediatePropagation();
+                return false;
+            }
+            if (allowVerifiedSubmit) {
+                allowVerifiedSubmit = false;
+                return;
+            }
+            var info = shellGetTargetAndType(vtuForm);
+            if (info) {
+                window.__bcIdLimitCache = window.__bcIdLimitCache || new Map();
+                var cacheKey = info.bulk
+                    ? (info.type + ':bulk:' + info.ids.slice().sort().join(','))
+                    : (info.type + ':' + info.id);
+                var cached = window.__bcIdLimitCache.get(cacheKey);
+                if (cached && (Date.now() - cached.ts) < 15000) {
+                    var blocked = info.bulk ? !cached.all_ok : !!cached.limit_reached;
+                    if (blocked) {
+                        e.preventDefault();
+                        e.stopImmediatePropagation();
+                        shellLockBuyButton(vtuForm, info.inputEl, cached.message);
+                        return false;
+                    }
+                    return;
+                }
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                shellCheckLimitPromise(info, vtuForm).then(function (ok) {
+                    if (!ok || shellIsBtnLocked(buyBtn)) return;
+                    allowVerifiedSubmit = true;
+                    if (typeof vtuForm.requestSubmit === 'function' && buyBtn) {
+                        vtuForm.requestSubmit(buyBtn);
+                    } else if (buyBtn) {
+                        buyBtn.click();
+                    } else {
+                        vtuForm.submit();
+                    }
+                });
                 return false;
             }
         });
@@ -1003,12 +1178,21 @@ if (!function_exists('bc_vtu_shell_close')) {
         var btnId = pinEl.getAttribute('data-vtu-speed-pin') || 'proceedBtn';
         var btn = document.getElementById(btnId) || (pinEl.form ? pinEl.form.querySelector('button[type="submit"]') : null);
         if (!btn) return;
-        if (btn.disabled || (btn.style && btn.style.pointerEvents === 'none')) return;
-        if ((typeof window.bcIsVtuLimitBlocked === 'function' && window.bcIsVtuLimitBlocked()) || window.__bcConfirmStepLimitBlocked) return;
+        if (shellIsBtnLocked(btn)) return;
+        if ((typeof window.bcIsVtuLimitBlocked === 'function' && window.bcIsVtuLimitBlocked()) || window.__bcConfirmStepLimitBlocked || window.__bcShellLimitBlocked) return;
         if (pinEl.form && typeof pinEl.form.checkValidity === 'function' && !pinEl.form.checkValidity()) return;
+        var info = pinEl.form ? shellGetTargetAndType(pinEl.form) : null;
+        if (info) {
+            shellCheckLimitPromise(info, pinEl.form).then(function (ok) {
+                if (!ok || shellIsBtnLocked(btn)) return;
+                if ((typeof window.bcIsVtuLimitBlocked === 'function' && window.bcIsVtuLimitBlocked()) || window.__bcConfirmStepLimitBlocked || window.__bcShellLimitBlocked) return;
+                btn.click();
+            });
+            return;
+        }
         setTimeout(function () {
-            if (btn.disabled || (btn.style && btn.style.pointerEvents === 'none')) return;
-            if ((typeof window.bcIsVtuLimitBlocked === 'function' && window.bcIsVtuLimitBlocked()) || window.__bcConfirmStepLimitBlocked) return;
+            if (shellIsBtnLocked(btn)) return;
+            if ((typeof window.bcIsVtuLimitBlocked === 'function' && window.bcIsVtuLimitBlocked()) || window.__bcConfirmStepLimitBlocked || window.__bcShellLimitBlocked) return;
             btn.click();
         }, 90);
     }

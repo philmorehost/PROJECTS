@@ -165,7 +165,7 @@ bc_app_head("Cable | " . ($get_all_site_details["site_title"]));
             <?php } ?>
 
             <?php if(!isset($_SESSION["cable_name"])){ ?>
-            <button id="proceedBtn" name="verify-cable" type="submit" style="pointer-events: none;" class="btn btn-primary btn-lg w-100 shadow-sm rounded-pill fw-bold" >
+            <button id="proceedBtn" name="verify-cable" type="submit" style="pointer-events: none;" class="btn btn-secondary btn-lg w-100 shadow-sm rounded-pill fw-bold" disabled>
                 VERIFY DECODER
             </button>
             <?php }else{ ?>
