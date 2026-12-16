@@ -1153,11 +1153,50 @@ function productIDBlockChecker($item_id)
 	}
 }
 
+function bc_get_daily_purchase_limits($vid)
+{
+	global $connection_server;
+	static $cache = array();
+	$vid = (int)$vid;
+	if ($vid <= 0 || !$connection_server) return null;
+	if (array_key_exists($vid, $cache)) return $cache[$vid];
+
+	$q = mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='$vid'");
+	$rows = array();
+	if ($q instanceof mysqli_result) {
+		while ($r = mysqli_fetch_assoc($q)) {
+			$rows[] = $r;
+		}
+	}
+	if (empty($rows)) {
+		$cache[$vid] = null;
+		return null;
+	}
+	if (count($rows) === 1) {
+		$cache[$vid] = $rows[0];
+		return $rows[0];
+	}
+	$merged = $rows[0];
+	foreach (array('limit', 'limit_phone', 'limit_cable', 'limit_betting', 'limit_electric') as $col) {
+		$vals = array();
+		foreach ($rows as $r) {
+			if (isset($r[$col]) && is_numeric($r[$col])) {
+				$vals[] = (int)$r[$col];
+			}
+		}
+		if (!empty($vals)) {
+			$merged[$col] = min($vals);
+		}
+	}
+	$cache[$vid] = $merged;
+	return $merged;
+}
+
 function productIDPurchaseChecker($item_id, $product_type, $purchase_method = "WEB")
 {
 	global $connection_server, $get_logged_user_details;
-    static $limits_cache = [];
     static $web_check_cache = [];
+    static $db_offset = null;
 
 	$item_id = preg_replace('/\s+/', '', trim(strip_tags((string)$item_id)));
 	$product_type = trim(strip_tags(strtolower((string)$product_type)));
@@ -1176,18 +1215,13 @@ function productIDPurchaseChecker($item_id, $product_type, $purchase_method = "W
         $is_shared_phone = in_array($product_type, $shared_types, true);
         $cache_group = $is_shared_phone ? 'phone' : $product_type;
         $today = date("Y-m-d");
-        $tomorrow = date("Y-m-d", strtotime("+1 day"));
         $check_cache_key = $vid . '|' . $uname . '|' . $item_id . '|' . $cache_group . '|' . $today;
 
         if ($purchase_method === "WEB_CHECK" && isset($web_check_cache[$check_cache_key])) {
             return $web_check_cache[$check_cache_key];
         }
 
-        // Cache limits for current vendor to avoid redundant queries in bulk checks
-        if(!isset($limits_cache[$vid])) {
-            $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='$vid' ORDER BY date DESC LIMIT 1"); $limits_cache[$vid] = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
-        }
-		$get_user_daily_purchase_limit_details = $limits_cache[$vid];
+		$get_user_daily_purchase_limit_details = bc_get_daily_purchase_limits($vid);
 
         if ($is_shared_phone) {
             $shared_types_str = "'" . implode("','", $shared_types) . "'";
@@ -1197,41 +1231,60 @@ function productIDPurchaseChecker($item_id, $product_type, $purchase_method = "W
             $type_condition = "product_type='$product_type_esc'";
         }
 
-		$limit = (int)($get_user_daily_purchase_limit_details["limit"] ?? 5);
-		if ($product_type == "cable") $limit = (int)($get_user_daily_purchase_limit_details["limit_cable"] ?? $limit);
-		elseif ($product_type == "betting") $limit = (int)($get_user_daily_purchase_limit_details["limit_betting"] ?? $limit);
-		elseif ($product_type == "electric") $limit = (int)($get_user_daily_purchase_limit_details["limit_electric"] ?? $limit);
-		elseif ($is_shared_phone) $limit = (int)($get_user_daily_purchase_limit_details["limit_phone"] ?? $limit);
+		$limit = (is_array($get_user_daily_purchase_limit_details) && isset($get_user_daily_purchase_limit_details["limit"]) && is_numeric($get_user_daily_purchase_limit_details["limit"])) ? (int)$get_user_daily_purchase_limit_details["limit"] : 5;
+		if ($product_type == "cable" && is_array($get_user_daily_purchase_limit_details) && isset($get_user_daily_purchase_limit_details["limit_cable"]) && is_numeric($get_user_daily_purchase_limit_details["limit_cable"])) $limit = (int)$get_user_daily_purchase_limit_details["limit_cable"];
+		elseif ($product_type == "betting" && is_array($get_user_daily_purchase_limit_details) && isset($get_user_daily_purchase_limit_details["limit_betting"]) && is_numeric($get_user_daily_purchase_limit_details["limit_betting"])) $limit = (int)$get_user_daily_purchase_limit_details["limit_betting"];
+		elseif ($product_type == "electric" && is_array($get_user_daily_purchase_limit_details) && isset($get_user_daily_purchase_limit_details["limit_electric"]) && is_numeric($get_user_daily_purchase_limit_details["limit_electric"])) $limit = (int)$get_user_daily_purchase_limit_details["limit_electric"];
+		elseif ($is_shared_phone && is_array($get_user_daily_purchase_limit_details) && isset($get_user_daily_purchase_limit_details["limit_phone"]) && is_numeric($get_user_daily_purchase_limit_details["limit_phone"])) $limit = (int)$get_user_daily_purchase_limit_details["limit_phone"];
 
 		// Count distinct references across both sas_daily_purchase_tracker and active sas_transactions (success/pending).
-		$tx_since = $today . " 00:00:00";
+		$today_start_ts = strtotime($today . " 00:00:00");
+		$tomorrow_start_ts = strtotime("+1 day", $today_start_ts);
+		$since_ts = $today_start_ts;
 		$reset_q = mysqli_query($connection_server, "SELECT MAX(CAST(reference AS UNSIGNED)) AS reset_ts FROM sas_daily_purchase_tracker WHERE vendor_id='$vid' AND product_id='$item_id_esc' AND product_type='__admin_reset__' AND date_purchased='$today'");
 		if ($reset_q && ($reset_row = mysqli_fetch_assoc($reset_q)) && !empty($reset_row['reset_ts'])) {
-			$tx_since = date("Y-m-d H:i:s", (int)$reset_row['reset_ts']);
+			$r_ts = (int)$reset_row['reset_ts'];
+			if ($r_ts > $since_ts) $since_ts = $r_ts;
 		}
 
+		$id_forms = array("'" . $item_id_esc . "'");
+		if ($is_shared_phone && preg_match('/^0[789][01][0-9]{8}$/', $item_id)) {
+			$intl_esc = mysqli_real_escape_string($connection_server, '234' . substr($item_id, 1));
+			$id_forms[] = "'" . $intl_esc . "'";
+			$id_forms[] = "'+" . $intl_esc . "'";
+		}
+		$id_in_sql = implode(',', $id_forms);
+
 		$seen_refs = array();
-		$tracker_q = mysqli_query($connection_server, "SELECT DISTINCT reference FROM sas_daily_purchase_tracker WHERE vendor_id='$vid' AND username='$uname_esc' AND REPLACE(product_id, ' ', '')='$item_id_esc' AND $type_condition AND date_purchased='$today'");
+		$tracker_q = mysqli_query($connection_server, "SELECT DISTINCT reference FROM sas_daily_purchase_tracker WHERE vendor_id='$vid' AND username='$uname_esc' AND REPLACE(product_id, ' ', '') IN ($id_in_sql) AND $type_condition AND date_purchased='$today'");
 		if ($tracker_q) {
 			while ($tr = mysqli_fetch_assoc($tracker_q)) {
 				if (!empty($tr['reference'])) $seen_refs[(string)$tr['reference']] = true;
 			}
 		}
 
+		if ($db_offset === null) {
+			$db_now_q = mysqli_query($connection_server, "SELECT UNIX_TIMESTAMP(NOW()) AS db_now");
+			$db_now_row = ($db_now_q instanceof mysqli_result) ? mysqli_fetch_assoc($db_now_q) : null;
+			$db_offset = ($db_now_row && isset($db_now_row['db_now']) && is_numeric($db_now_row['db_now'])) ? ((int)$db_now_row['db_now'] - time()) : 0;
+		}
+		$tx_since_db = date("Y-m-d H:i:s", $since_ts + $db_offset);
+		$tx_until_db = date("Y-m-d H:i:s", $tomorrow_start_ts + $db_offset);
+
 		$tx_type_sql = "";
 		if ($is_shared_phone) {
-			$tx_type_sql = "(LOWER(type_alternative) LIKE '% airtime' OR LOWER(type_alternative) LIKE '% data')";
+			$tx_type_sql = "((LOWER(TRIM(COALESCE(type_alternative,''))) LIKE '%airtime%' OR LOWER(TRIM(COALESCE(type_alternative,''))) LIKE '%data%') AND LOWER(COALESCE(type_alternative,'')) NOT LIKE '%card%' AND LOWER(COALESCE(type_alternative,'')) NOT LIKE '%refund%' AND LOWER(COALESCE(type_alternative,'')) NOT LIKE '%global%')";
 		} elseif ($product_type === "cable") {
-			$tx_type_sql = "LOWER(type_alternative) LIKE '% cable'";
+			$tx_type_sql = "LOWER(TRIM(COALESCE(type_alternative,''))) LIKE '%cable%'";
 		} elseif ($product_type === "electric") {
-			$tx_type_sql = "LOWER(type_alternative) LIKE '% electric'";
+			$tx_type_sql = "LOWER(TRIM(COALESCE(type_alternative,''))) LIKE '%electric%'";
 		} elseif ($product_type === "betting") {
-			$tx_type_sql = "LOWER(type_alternative) LIKE '% betting'";
+			$tx_type_sql = "LOWER(TRIM(COALESCE(type_alternative,''))) LIKE '%betting%'";
 		} elseif ($product_type === "exam") {
-			$tx_type_sql = "LOWER(type_alternative) LIKE '% exam'";
+			$tx_type_sql = "LOWER(TRIM(COALESCE(type_alternative,''))) LIKE '%exam%'";
 		}
 		if ($tx_type_sql !== "") {
-			$tx_q = mysqli_query($connection_server, "SELECT DISTINCT reference FROM sas_transactions WHERE vendor_id='$vid' AND username='$uname_esc' AND REPLACE(product_unique_id, ' ', '')='$item_id_esc' AND status IN (1, 2) AND date >= '$tx_since' AND date < '$tomorrow 00:00:00' AND $tx_type_sql");
+			$tx_q = mysqli_query($connection_server, "SELECT DISTINCT reference FROM sas_transactions WHERE vendor_id='$vid' AND username='$uname_esc' AND REPLACE(product_unique_id, ' ', '') IN ($id_in_sql) AND status IN (1, 2) AND date >= '$tx_since_db' AND date < '$tx_until_db' AND $tx_type_sql");
 			if ($tx_q) {
 				while ($txr = mysqli_fetch_assoc($tx_q)) {
 					if (!empty($txr['reference'])) $seen_refs[(string)$txr['reference']] = true;
@@ -1314,13 +1367,13 @@ function updateProductPurchaseList($reference, $item_id, $product_type)
 		$count_query = mysqli_query($connection_server, "SELECT COUNT(*) as count FROM sas_daily_purchase_tracker WHERE vendor_id='$vid' AND username='$uname' AND product_id='$item_id' AND $type_condition AND date_purchased='$today'");
         $tx_count = mysqli_fetch_assoc($count_query)['count'] ?? 0;
 
-		$__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='$vid' LIMIT 1"); $get_user_daily_purchase_limit_details = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
+		$get_user_daily_purchase_limit_details = bc_get_daily_purchase_limits($vid);
 
-		$limit = $get_user_daily_purchase_limit_details["limit"] ?? 5;
-		if ($product_type == "cable") $limit = $get_user_daily_purchase_limit_details["limit_cable"] ?? $limit;
-		elseif ($product_type == "betting") $limit = $get_user_daily_purchase_limit_details["limit_betting"] ?? $limit;
-		elseif ($product_type == "electric") $limit = $get_user_daily_purchase_limit_details["limit_electric"] ?? $limit;
-		elseif (in_array($product_type, $shared_types)) $limit = $get_user_daily_purchase_limit_details["limit_phone"] ?? $limit;
+		$limit = (is_array($get_user_daily_purchase_limit_details) && isset($get_user_daily_purchase_limit_details["limit"]) && is_numeric($get_user_daily_purchase_limit_details["limit"])) ? (int)$get_user_daily_purchase_limit_details["limit"] : 5;
+		if ($product_type == "cable" && is_array($get_user_daily_purchase_limit_details) && isset($get_user_daily_purchase_limit_details["limit_cable"]) && is_numeric($get_user_daily_purchase_limit_details["limit_cable"])) $limit = (int)$get_user_daily_purchase_limit_details["limit_cable"];
+		elseif ($product_type == "betting" && is_array($get_user_daily_purchase_limit_details) && isset($get_user_daily_purchase_limit_details["limit_betting"]) && is_numeric($get_user_daily_purchase_limit_details["limit_betting"])) $limit = (int)$get_user_daily_purchase_limit_details["limit_betting"];
+		elseif ($product_type == "electric" && is_array($get_user_daily_purchase_limit_details) && isset($get_user_daily_purchase_limit_details["limit_electric"]) && is_numeric($get_user_daily_purchase_limit_details["limit_electric"])) $limit = (int)$get_user_daily_purchase_limit_details["limit_electric"];
+		elseif (in_array($product_type, $shared_types) && is_array($get_user_daily_purchase_limit_details) && isset($get_user_daily_purchase_limit_details["limit_phone"]) && is_numeric($get_user_daily_purchase_limit_details["limit_phone"])) $limit = (int)$get_user_daily_purchase_limit_details["limit_phone"];
 
 		if ($tx_count > $limit) {
 			//Block Suspicious Accounts & Disable API immediately
