@@ -9,8 +9,8 @@ if (function_exists('isServiceEnabled') && (!isServiceEnabled('bulk_airtime') ||
 
 if (isset($_POST["buy-airtime"])) {
     //Ilterate Bulk Phone
-    $bulk_phone_no = mysqli_real_escape_string($connection_server, trim(strip_tags($_POST["bulk-phone-number"])));
-    $bulk_phone_no = array_filter(explode(",", trim($bulk_phone_no)));
+    $raw_bulk_phone_no = preg_replace('/[\r\n;]+/', ',', trim(strip_tags($_POST["bulk-phone-number"] ?? "")));
+    $bulk_phone_no = array_filter(explode(",", $raw_bulk_phone_no));
     $bulk_phone_no = array_unique($bulk_phone_no);
 
     $all_isps = $_POST["isp"];
@@ -18,15 +18,27 @@ if (isset($_POST["buy-airtime"])) {
     $multi_carrier = count(array_filter(explode(",", trim($all_isps)))) > 1;
 
     $queue_items = array();
+    $limit_hit_numbers = array();
+    $seen_clean = array();
     foreach ($bulk_phone_no as $each_phone_number) {
+        $clean_phone = sanitize_phone_number(trim(strip_tags($each_phone_number)));
+        if ($clean_phone === '' || isset($seen_clean[$clean_phone])) continue;
+        $seen_clean[$clean_phone] = true;
+        if (function_exists('productIDPurchaseChecker') && productIDPurchaseChecker($clean_phone, "airtime", "WEB") !== "success") {
+            $limit_hit_numbers[] = $clean_phone;
+            continue;
+        }
         $queue_items[] = array(
-            "phone"  => sanitize_phone_number(trim(strip_tags($each_phone_number))),
-            "isp"    => $multi_carrier ? identifyISP($each_phone_number) : $all_isps,
+            "phone"  => $clean_phone,
+            "isp"    => $multi_carrier ? identifyISP($clean_phone) : $all_isps,
             "amount" => $amount,
         );
     }
 
-    if (!empty($queue_items)) {
+    if (!empty($limit_hit_numbers)) {
+        $_SESSION["product_purchase_response"] = "ABUSE LIMIT: Daily purchase limit reached for: " . implode(", ", $limit_hit_numbers) . ". Transaction not processed.";
+        $_SESSION["product_purchase_status"] = "failed";
+    } elseif (!empty($queue_items)) {
         $enqueue_result = bc_enqueue_bulk_batch($connection_server, $get_logged_user_details["vendor_id"], $get_logged_user_details["username"], $get_logged_user_details["id"], "airtime", "WEB", $queue_items);
         $_SESSION["product_purchase_response"] = "Your bulk airtime order (Batch #" . $enqueue_result["batch_number"] . ", " . $enqueue_result["total"] . " numbers) has been queued and is processing in the background. Check the Batch Details page for live progress — you don't need to keep this page open.";
         $_SESSION["product_purchase_status"] = "success";

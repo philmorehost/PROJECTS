@@ -69,7 +69,7 @@ bc_app_head("Airtime | " . ($get_all_site_details["site_title"]));
                 <label class="form-label small fw-bold text-uppercase" for="phone-number">Phone Number</label>
                 <?php bc_vtu_render_target_chips($vtu_recent_phones, 'phone-number', false); ?>
                 <div class="vtu-input-wrap">
-                    <input style="text-align: center;" id="phone-number" name="phone-number" onkeyup="tickAirtimeCarrier();" type="text" value="" placeholder="e.g 08124232128" pattern="[0-9]{11}" title="Charater must be an 11 digit" maxlength="11" class="form-control form-control-lg fw-semibold" inputmode="numeric" autocomplete="one-time-code" data-lpignore="true" data-1p-ignore="true" data-form-type="other" data-vtu-antiautofill="1" readonly required/>
+                    <input style="text-align: center;" id="phone-number" name="phone-number" onkeyup="tickAirtimeCarrier();" type="text" value="" placeholder="e.g 08124232128" pattern="[0-9]{11}" title="Charater must be an 11 digit" maxlength="24" class="form-control form-control-lg fw-semibold" inputmode="numeric" autocomplete="one-time-code" data-lpignore="true" data-1p-ignore="true" data-form-type="other" data-vtu-antiautofill="1" readonly required/>
                     <div class="vtu-field-actions">
                         <button type="button" class="vtu-icon-btn" data-vtu-kp-open="phone-number" title="Open Digitize Keypad" aria-label="Open numeric keypad for Phone Number">
                             <i class="bi bi-grid-3x3-gap-fill"></i>

@@ -250,6 +250,12 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                             $api_gateway_name = "betting-localserver.php";
                                         }
 
+                                        if ($purchase_method === "WEB" && function_exists('productIDPurchaseChecker') && productIDPurchaseChecker($customer_id, "betting", "WEB_CHECK") === "LIMIT_REACHED") {
+                                            $json_response_array = array("status" => "failed", "desc" => "ABUSE LIMIT: Daily purchase limit reached for customer ID (" . $customer_id . "). Please try again tomorrow.");
+                                            $json_response_encode = json_encode($json_response_array, true);
+                                            return;
+                                        }
+
                                         // Reset variables at the start of each transaction
                                         $api_response = null;
                                         $api_response_description = null;

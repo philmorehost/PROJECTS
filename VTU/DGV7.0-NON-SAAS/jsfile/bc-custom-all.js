@@ -131,9 +131,12 @@
         var ispNames = ["airtel","mtn","glo","9mobile"];
         var proceedBtn = document.getElementById("proceedBtn");
         var isprovider = document.getElementById("isprovider");
+        var cleanPhone = String(phoneNo || "").replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, "");
 
-        if (phoneNo && phoneNo.length === 11) {
-            checkIdentifierLimit(phoneNo, 'airtime', 'phone-number', 'proceedBtn', 'product-status-span');
+        if (cleanPhone.length === 11) {
+            checkIdentifierLimit(cleanPhone, 'airtime', 'phone-number', 'proceedBtn', 'product-status-span');
+        } else {
+            clearIdentifierLimitState('phone-number');
         }
         
         for(x=0; x < ispNames.length; x++){
@@ -154,26 +157,29 @@
         }
 
         var productStatus = "disabled";
+        var statusSpanEl = document.getElementById("product-status-span");
         if(ispName.length >= 1){
             var ispImage = document.getElementById(ispName+"-lg");
             isprovider.value = ispName;
             if(ispImage.getAttribute("product-status") != "enabled"){
                 productStatus = "disabled";
                 ispImage.style.filter = "grayscale(100%)";
-                document.getElementById("product-status-span").innerHTML = "Product unavailable!";
+                if(statusSpanEl) statusSpanEl.innerHTML = "Product unavailable!";
             }else{
                 productStatus = "enabled";
-                document.getElementById("product-status-span").innerHTML = "";
+                if(statusSpanEl && !identifierLimitChecking && identifierLimitOk) statusSpanEl.innerHTML = "";
             }
         }else{
-            document.getElementById("product-status-span").innerHTML = "";
+            if(statusSpanEl && !identifierLimitChecking && identifierLimitOk) statusSpanEl.innerHTML = "";
         }
         
-        if(Number(phoneNo) && (phoneNo.length === 11) && Number(productAmount) && (productAmount >= 100) && (isprovider.value.length >= 1) && (ispNames.indexOf(isprovider.value) !== -1) && (productStatus === "enabled") && identifierLimitOk){
+        if(Number(cleanPhone) && (cleanPhone.length === 11) && Number(productAmount) && (productAmount >= 100) && (isprovider.value.length >= 1) && (ispNames.indexOf(isprovider.value) !== -1) && (productStatus === "enabled") && identifierLimitOk && !identifierLimitChecking){
+            proceedBtn.disabled = false;
             proceedBtn.style.pointerEvents = "auto";
             proceedBtn.classList.remove("btn-secondary");
             proceedBtn.classList.add("btn-success");
         }else{
+            proceedBtn.disabled = true;
             proceedBtn.style.pointerEvents = "none";
             proceedBtn.classList.add("btn-secondary");
             proceedBtn.classList.remove("btn-success");
@@ -183,10 +189,12 @@
     //Bulk Airtime Info
     function tickBulkAirtimeCarrier(networkName){
         var phoneNo = document.getElementById("phone-number");
-        var splitPhoneNumbers = phoneNo.value.replaceAll("\n", ",").replaceAll(" ", "").split(",");
-        var filteredNumbers = splitPhoneNumbers.filter(p => p.trim().length === 11 && Number(p));
+        var splitPhoneNumbers = phoneNo.value.replaceAll("\n", ",").replaceAll(";", ",").replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, "").split(",");
+        var filteredNumbers = [...new Set(splitPhoneNumbers.map(p => p.trim()).filter(p => p.length === 11 && Number(p)))];
         if (filteredNumbers.length > 0) {
             checkBulkIdentifierLimit(filteredNumbers, 'airtime', 'phone-number', 'proceedBtn', 'product-status-span');
+        } else {
+            clearIdentifierLimitState('phone-number');
         }
 
         var carrierMTN = ["803","702","703","704","903","806","706","707","813","810","814","816","906","916","913","903"];
@@ -293,11 +301,13 @@
         
         if(ispNetworkArr.length > 0) isprovider.value = ispNetworkArr.join(",");
 
-        if(ispNetworkArr.length > 0 && Number(productAmount) && productAmount >= 100 && productStatus === "enabled" && identifierLimitOk){
+        if(ispNetworkArr.length > 0 && Number(productAmount) && productAmount >= 100 && productStatus === "enabled" && identifierLimitOk && !identifierLimitChecking){
+            proceedBtn.disabled = false;
             proceedBtn.style.pointerEvents = "auto";
             proceedBtn.classList.remove("btn-secondary");
             proceedBtn.classList.add("btn-success");
         }else{
+            proceedBtn.disabled = true;
             proceedBtn.style.pointerEvents = "none";
             proceedBtn.classList.add("btn-secondary");
             proceedBtn.classList.remove("btn-success");
@@ -350,9 +360,12 @@
         var amount = document.getElementById("product-amount");
         var proceedBtn = document.getElementById("proceedBtn");
         var isprovider = document.getElementById("isprovider");
+        var cleanPhone = String(phoneNo || "").replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, "");
 
-        if (phoneNo && phoneNo.length === 11) {
-            checkIdentifierLimit(phoneNo, 'data', 'phone-number', 'proceedBtn', 'product-status-span');
+        if (cleanPhone.length === 11) {
+            checkIdentifierLimit(cleanPhone, 'data', 'phone-number', 'proceedBtn', 'product-status-span');
+        } else {
+            clearIdentifierLimitState('phone-number');
         }
         
         for(x=0; x < ispNames.length; x++){
@@ -373,19 +386,20 @@
         }
 
         var productStatus = "disabled";
+        var statusSpanEl = document.getElementById("product-status-span");
         if(ispName.length >= 1){
             var ispImage = document.getElementById(ispName+"-lg");
             isprovider.value = ispName;
             if(ispImage.getAttribute("product-status") != "enabled"){
                 productStatus = "disabled";
                 ispImage.style.filter = "grayscale(100%)";
-                document.getElementById("product-status-span").innerHTML = "Product unavailable!";
+                if(statusSpanEl) statusSpanEl.innerHTML = "Product unavailable!";
             }else{
                 productStatus = "enabled";
-                document.getElementById("product-status-span").innerHTML = "";
+                if(statusSpanEl && !identifierLimitChecking && identifierLimitOk) statusSpanEl.innerHTML = "";
             }
         }else{
-            document.getElementById("product-status-span").innerHTML = "";
+            if(statusSpanEl && !identifierLimitChecking && identifierLimitOk) statusSpanEl.innerHTML = "";
         }
 
         if(ispName.length >= 1){
@@ -399,11 +413,13 @@
                 }
             }
         }
-        if(Number(phoneNo) && (phoneNo.length === 11) && (productAmount.length >= 1) && (isprovider.value.length >= 1) && (ispNames.indexOf(isprovider.value) !== -1) && (dataTypeArray[internetDataType.value] !== undefined) && (productStatus === "enabled") && identifierLimitOk){
+        if(Number(cleanPhone) && (cleanPhone.length === 11) && (productAmount.length >= 1) && (isprovider.value.length >= 1) && (ispNames.indexOf(isprovider.value) !== -1) && (dataTypeArray[internetDataType.value] !== undefined) && (productStatus === "enabled") && identifierLimitOk && !identifierLimitChecking){
+            proceedBtn.disabled = false;
             proceedBtn.style.pointerEvents = "auto";
             proceedBtn.classList.remove("btn-secondary");
             proceedBtn.classList.add("btn-success");
         }else{
+            proceedBtn.disabled = true;
             proceedBtn.style.pointerEvents = "none";
             proceedBtn.classList.add("btn-secondary");
             proceedBtn.classList.remove("btn-success");
@@ -414,10 +430,12 @@
     //Bulk Data Info
     function tickBulkDataCarrier(networkName){
         var phoneNo = document.getElementById("phone-number");
-        var splitPhoneNumbers = phoneNo.value.replaceAll("\n", ",").replaceAll(" ", "").split(",");
-        var filteredNumbers = splitPhoneNumbers.filter(p => p.trim().length === 11 && Number(p));
+        var splitPhoneNumbers = phoneNo.value.replaceAll("\n", ",").replaceAll(";", ",").replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, "").split(",");
+        var filteredNumbers = [...new Set(splitPhoneNumbers.map(p => p.trim()).filter(p => p.length === 11 && Number(p)))];
         if (filteredNumbers.length > 0) {
             checkBulkIdentifierLimit(filteredNumbers, 'data', 'phone-number', 'proceedBtn', 'product-status-span');
+        } else {
+            clearIdentifierLimitState('phone-number');
         }
 
         var carrierMTN = ["803","702","703","704","903","806","706","707","813","810","814","816","906","916","913","903"];
@@ -529,11 +547,13 @@
         	}
         }
         
-        if(ispName.length >= 1 && productAmount.length >= 1 && productStatus === "enabled" && identifierLimitOk){
+        if(ispName.length >= 1 && productAmount.length >= 1 && productStatus === "enabled" && identifierLimitOk && !identifierLimitChecking){
+            proceedBtn.disabled = false;
             proceedBtn.style.pointerEvents = "auto";
             proceedBtn.classList.remove("btn-secondary");
             proceedBtn.classList.add("btn-success");
         }else{
+            proceedBtn.disabled = true;
             proceedBtn.style.pointerEvents = "none";
             proceedBtn.classList.add("btn-secondary");
             proceedBtn.classList.remove("btn-success");
@@ -573,10 +593,6 @@
         var proceedBtn = document.getElementById("proceedBtn");
         var isprovider = document.getElementById("isprovider");
 
-        if (iucNo && iucNo.length >= 8) {
-            checkIdentifierLimit(iucNo, 'cable', 'iuc-number', 'proceedBtn', 'product-status-span');
-        }
-        
         for(x=0; x < ispNames.length; x++){
             var serviceImg = document.getElementById(ispNames[x]+"-lg");
             if(!serviceImg) continue;
@@ -683,6 +699,13 @@
         var amount = document.getElementById("product-amount");
         var proceedBtn = document.getElementById("proceedBtn");
         var isprovider = document.getElementById("isprovider");
+        var cleanIuc = String(iucNo || "").replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, "");
+
+        if (cleanIuc.length >= 8) {
+            checkIdentifierLimit(cleanIuc, 'cable', 'iuc-number', 'proceedBtn', 'product-status-span');
+        } else {
+            clearIdentifierLimitState('iuc-number');
+        }
         
         for(x=0; x < ispNames.length; x++){
             var serviceImg = document.getElementById(ispNames[x]+"-lg");
@@ -702,19 +725,20 @@
         }
 
         var productStatus = "disabled";
+        var statusSpanEl = document.getElementById("product-status-span");
         if(ispName.length >= 1){
             var ispImage = document.getElementById(ispName+"-lg");
             isprovider.value = ispName;
             if(ispImage.getAttribute("product-status") != "enabled"){
                 productStatus = "disabled";
                 ispImage.style.filter = "grayscale(100%)";
-                document.getElementById("product-status-span").innerHTML = "Product unavailable!";
+                if(statusSpanEl) statusSpanEl.innerHTML = "Product unavailable!";
             }else{
                 productStatus = "enabled";
-                document.getElementById("product-status-span").innerHTML = "";
+                if(statusSpanEl && !identifierLimitChecking && identifierLimitOk) statusSpanEl.innerHTML = "";
             }
         }else{
-            document.getElementById("product-status-span").innerHTML = "";
+            if(statusSpanEl && !identifierLimitChecking && identifierLimitOk) statusSpanEl.innerHTML = "";
         }
 
         if(ispName.length >= 1){
@@ -729,11 +753,13 @@
             }
         }
 
-        if(Number(iucNo) && iucNo.length >= 8 && productAmount.length >= 1 && isprovider.value.length >= 1 && ispNames.indexOf(isprovider.value) !== -1 && productStatus === "enabled" && identifierLimitOk){
+        if(Number(cleanIuc) && cleanIuc.length >= 8 && productAmount.length >= 1 && isprovider.value.length >= 1 && ispNames.indexOf(isprovider.value) !== -1 && productStatus === "enabled" && identifierLimitOk && !identifierLimitChecking){
+            proceedBtn.disabled = false;
             proceedBtn.style.pointerEvents = "auto";
             proceedBtn.classList.remove("btn-secondary");
             proceedBtn.classList.add("btn-success");
         }else{
+            proceedBtn.disabled = true;
             proceedBtn.style.pointerEvents = "none";
             proceedBtn.classList.add("btn-secondary");
             proceedBtn.classList.remove("btn-success");
@@ -878,19 +904,20 @@
         }
 
         var productStatus = "disabled";
+        var statusSpanEl = document.getElementById("product-status-span");
         if(ispName.length >= 1){
             var ispImage = document.getElementById(ispName+"-lg");
             isprovider.value = ispName;
             if(ispImage.getAttribute("product-status") != "enabled"){
                 productStatus = "disabled";
                 ispImage.style.filter = "grayscale(100%)";
-                document.getElementById("product-status-span").innerHTML = "Product unavailable!";
+                if(statusSpanEl) statusSpanEl.innerHTML = "Product unavailable!";
             }else{
                 productStatus = "enabled";
-                document.getElementById("product-status-span").innerHTML = "";
+                if(statusSpanEl && !identifierLimitChecking && identifierLimitOk) statusSpanEl.innerHTML = "";
             }
         }else{
-            document.getElementById("product-status-span").innerHTML = "";
+            if(statusSpanEl && !identifierLimitChecking && identifierLimitOk) statusSpanEl.innerHTML = "";
         }
 
         if(ispName.length >= 1){
@@ -913,9 +940,12 @@
         var amount = document.getElementById("product-amount");
         var meter_type = document.getElementById("meter-type");
         var meter_number = document.getElementById("meter-number");
+        var cleanMeter = String(meter_number ? meter_number.value : "").replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, "");
 
-        if (meter_number.value && meter_number.value.length >= 10) {
-            checkIdentifierLimit(meter_number.value, 'electric', 'meter-number', 'proceedBtn', 'product-status-span');
+        if (cleanMeter.length >= 10) {
+            checkIdentifierLimit(cleanMeter, 'electric', 'meter-number', 'proceedBtn', 'product-status-span');
+        } else {
+            clearIdentifierLimitState('meter-number');
         }
 
         var proceedBtn = document.getElementById("proceedBtn");
@@ -934,9 +964,11 @@
             productStatus = "disabled";
         }
 
-        if((meterNoArr.indexOf(meter_type.value) !== -1) && Number(meter_number.value) && (meter_number.value.length >= 10) && Number(amount.value) && (amount.value >= 100) && (amount.value.length >= 3) && (isprovider.value.length >= 1) && (ispNames.indexOf(isprovider.value) !== -1) && (productStatus === "enabled") && identifierLimitOk){
+        if((meterNoArr.indexOf(meter_type.value) !== -1) && Number(cleanMeter) && (cleanMeter.length >= 10) && Number(amount.value) && (amount.value >= 100) && (amount.value.length >= 3) && (isprovider.value.length >= 1) && (ispNames.indexOf(isprovider.value) !== -1) && (productStatus === "enabled") && identifierLimitOk && !identifierLimitChecking){
+            proceedBtn.disabled = false;
             proceedBtn.style.pointerEvents = "auto";
         }else{
+            proceedBtn.disabled = true;
             proceedBtn.style.pointerEvents = "none";
         }
     }
@@ -977,19 +1009,20 @@
         }
 
         var productStatus = "disabled";
+        var statusSpanEl = document.getElementById("product-status-span");
         if(ispName.length >= 1){
             var ispImage = document.getElementById(ispName+"-lg");
             isprovider.value = ispName;
             if(ispImage.getAttribute("product-status") != "enabled"){
                 productStatus = "disabled";
                 ispImage.style.filter = "grayscale(100%)";
-                document.getElementById("product-status-span").innerHTML = "Product unavailable!";
+                if(statusSpanEl) statusSpanEl.innerHTML = "Product unavailable!";
             }else{
                 productStatus = "enabled";
-                document.getElementById("product-status-span").innerHTML = "";
+                if(statusSpanEl && !identifierLimitChecking && identifierLimitOk) statusSpanEl.innerHTML = "";
             }
         }else{
-            document.getElementById("product-status-span").innerHTML = "";
+            if(statusSpanEl && !identifierLimitChecking && identifierLimitOk) statusSpanEl.innerHTML = "";
         }
 
         if(ispName.length >= 1){
@@ -1010,9 +1043,12 @@
         var ispNames = ["msport", "naijabet", "nairabet", "bet9ja-agent", "betland", "betlion", "supabet", "bet9ja", "bangbet", "betking", "1xbet", "betway", "merrybet", "mlotto", "western-lotto", "hallabet", "green-lotto"];
         var amount = document.getElementById("product-amount");
         var customer_id = document.getElementById("customer-id");
+        var cleanCustomerId = String(customer_id ? customer_id.value : "").replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, "");
 
-        if (customer_id.value && customer_id.value.length >= 10) {
-            checkIdentifierLimit(customer_id.value, 'betting', 'customer-id', 'proceedBtn', 'product-status-span');
+        if (cleanCustomerId.length >= 10) {
+            checkIdentifierLimit(cleanCustomerId, 'betting', 'customer-id', 'proceedBtn', 'product-status-span');
+        } else {
+            clearIdentifierLimitState('customer-id');
         }
 
         var proceedBtn = document.getElementById("proceedBtn");
@@ -1031,9 +1067,11 @@
             productStatus = "disabled";
         }
 
-        if(Number(customer_id.value) && (customer_id.value.length >= 10) && Number(amount.value) && (amount.value >= 100) && (amount.value.length >= 3) && (isprovider.value.length >= 1) && (ispNames.indexOf(isprovider.value) !== -1) && (productStatus === "enabled") && identifierLimitOk){
+        if(Number(cleanCustomerId) && (cleanCustomerId.length >= 10) && Number(amount.value) && (amount.value >= 100) && (amount.value.length >= 3) && (isprovider.value.length >= 1) && (ispNames.indexOf(isprovider.value) !== -1) && (productStatus === "enabled") && identifierLimitOk && !identifierLimitChecking){
+            proceedBtn.disabled = false;
             proceedBtn.style.pointerEvents = "auto";
         }else{
+            proceedBtn.disabled = true;
             proceedBtn.style.pointerEvents = "none";
         }
     }
@@ -1620,61 +1658,174 @@
     }
 
     // --- ID Limit Scrutinization System ---
-    let idLimitDebounceTimer;
+    let idLimitDebounceTimer = null;
+    let idLimitAbortController = null;
+    let idLimitSeq = 0;
+    let idLimitInFlightKey = "";
+    let idLimitLastCheckedKey = "";
     let identifierLimitOk = true;
+    let identifierLimitChecking = false;
+    let identifierLimitErrorMessage = "";
+    window.__bcIdLimitCache = window.__bcIdLimitCache || new Map();
+
+    window.bcIsVtuLimitBlocked = function() {
+        return Boolean(identifierLimitChecking || !identifierLimitOk);
+    };
+
+    function escapeIdLimitHtml(str) {
+        return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function clearIdentifierLimitState(inputId) {
+        clearTimeout(idLimitDebounceTimer);
+        if (idLimitAbortController) {
+            try { idLimitAbortController.abort(); } catch (e) {}
+            idLimitAbortController = null;
+        }
+        idLimitSeq++;
+        idLimitInFlightKey = "";
+        idLimitLastCheckedKey = "";
+        identifierLimitChecking = false;
+        identifierLimitOk = true;
+        identifierLimitErrorMessage = "";
+        const inputEl = document.getElementById(inputId);
+        if (inputEl) inputEl.classList.remove('is-valid', 'is-invalid');
+        const spanEl = document.getElementById('product-status-span');
+        if (spanEl && spanEl.textContent && (spanEl.textContent.indexOf('Verifying') !== -1 || spanEl.textContent.indexOf('LIMIT') !== -1 || spanEl.textContent.indexOf('limit') !== -1)) {
+            spanEl.innerHTML = "";
+        }
+    }
 
     function checkIdentifierLimit(id, type, inputId, buttonId, infoSpanId) {
         const inputEl = document.getElementById(inputId);
         const btnEl = document.getElementById(buttonId);
         const spanEl = document.getElementById(infoSpanId);
+        const cleanId = String(id || "").replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, "");
 
-        if (!id || id.length < 8) {
-            inputEl.classList.remove('is-valid', 'is-invalid');
-            identifierLimitOk = true;
+        if (!inputEl || !btnEl) return;
+
+        if (!cleanId || cleanId.length < 8) {
+            clearIdentifierLimitState(inputId);
             return;
         }
 
-        // Fast Feedback: Disable button immediately during check
+        const cacheKey = String(type || "") + ":" + cleanId;
+        const cached = window.__bcIdLimitCache.get(cacheKey);
+        if (cached && (Date.now() - cached.ts) < 15000) {
+            window.__bcForceImmediateLimitCheck = false;
+            idLimitLastCheckedKey = cacheKey;
+            identifierLimitChecking = false;
+            if (cached.limit_reached) {
+                identifierLimitOk = false;
+                identifierLimitErrorMessage = cached.message || "ABUSE LIMIT: Daily purchase limit reached.";
+                inputEl.classList.add('is-invalid');
+                inputEl.classList.remove('is-valid');
+                btnEl.disabled = true;
+                btnEl.style.pointerEvents = "none";
+                btnEl.classList.add("btn-secondary");
+                btnEl.classList.remove("btn-success", "btn-primary");
+                if (spanEl) spanEl.innerHTML = '<span class="text-danger fw-bold">' + escapeIdLimitHtml(identifierLimitErrorMessage) + '</span>';
+            } else {
+                identifierLimitOk = true;
+                identifierLimitErrorMessage = "";
+                inputEl.classList.add('is-valid');
+                inputEl.classList.remove('is-invalid');
+                if (spanEl && spanEl.textContent && (spanEl.textContent.indexOf('Verifying') !== -1 || spanEl.textContent.indexOf('LIMIT') !== -1)) {
+                    spanEl.innerHTML = "";
+                }
+            }
+            return;
+        }
+
+        // Synchronous fail-closed lock while checking (or if already in flight for this exact key)
+        identifierLimitChecking = true;
+        identifierLimitOk = false;
+        identifierLimitErrorMessage = "";
+        btnEl.disabled = true;
         btnEl.style.pointerEvents = "none";
         btnEl.classList.add("btn-secondary");
         btnEl.classList.remove("btn-success", "btn-primary");
-        if(spanEl) spanEl.innerHTML = `<span class="text-info small">Verifying limits...</span>`;
+        if (spanEl) spanEl.innerHTML = '<span class="text-info small">Verifying limits...</span>';
+
+        if (idLimitInFlightKey === cacheKey) {
+            return;
+        }
 
         clearTimeout(idLimitDebounceTimer);
+        if (idLimitAbortController) {
+            try { idLimitAbortController.abort(); } catch (e) {}
+            idLimitAbortController = null;
+        }
+
+        const delayMs = window.__bcForceImmediateLimitCheck ? 0 : 60;
+        window.__bcForceImmediateLimitCheck = false;
+        const seq = ++idLimitSeq;
+
         idLimitDebounceTimer = setTimeout(() => {
+            const currentClean = String(inputEl.value || "").replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, "");
+            if (seq !== idLimitSeq || currentClean !== cleanId) return;
+
+            idLimitInFlightKey = cacheKey;
+            idLimitAbortController = (typeof AbortController !== "undefined") ? new AbortController() : null;
+
             fetch('/web/ajax-check-id-limit.php', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: id, type: type })
+                credentials: 'same-origin',
+                signal: idLimitAbortController ? idLimitAbortController.signal : undefined,
+                body: JSON.stringify({ id: cleanId, type: type })
             })
             .then(response => response.json())
             .then(data => {
-                if(spanEl) spanEl.innerHTML = "";
-                if (data.status === 'success') {
+                const liveClean = String(inputEl.value || "").replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, "");
+                if (seq !== idLimitSeq || liveClean !== cleanId) return;
+
+                idLimitInFlightKey = "";
+                identifierLimitChecking = false;
+                idLimitLastCheckedKey = cacheKey;
+
+                if (data && data.status === 'success') {
+                    window.__bcIdLimitCache.set(cacheKey, {
+                        limit_reached: Boolean(data.limit_reached),
+                        message: data.message || "",
+                        ts: Date.now()
+                    });
                     if (data.limit_reached) {
                         identifierLimitOk = false;
+                        identifierLimitErrorMessage = data.message || "ABUSE LIMIT: Daily purchase limit reached.";
                         inputEl.classList.add('is-invalid');
                         inputEl.classList.remove('is-valid');
-                        if(spanEl) spanEl.innerHTML = `<span class="text-danger">${data.message}</span>`;
-                        // Keep disabled
+                        btnEl.disabled = true;
+                        btnEl.style.pointerEvents = "none";
+                        btnEl.classList.add("btn-secondary");
+                        btnEl.classList.remove("btn-success", "btn-primary");
+                        if (spanEl) spanEl.innerHTML = '<span class="text-danger fw-bold">' + escapeIdLimitHtml(identifierLimitErrorMessage) + '</span>';
                     } else {
                         identifierLimitOk = true;
+                        identifierLimitErrorMessage = "";
                         inputEl.classList.add('is-valid');
                         inputEl.classList.remove('is-invalid');
-                        // Restore button state by re-triggering parent validation
+                        if (spanEl) spanEl.innerHTML = "";
                         restoreButtonState(inputId, type);
                     }
                 } else {
-                    // Fail-safe: allow on error, server will still block if limit hit
                     identifierLimitOk = true;
+                    identifierLimitErrorMessage = "";
+                    if (spanEl) spanEl.innerHTML = "";
                     restoreButtonState(inputId, type);
                 }
             })
-            .catch(() => {
+            .catch(err => {
+                if (err && err.name === 'AbortError') return;
+                if (seq !== idLimitSeq) return;
+                idLimitInFlightKey = "";
+                identifierLimitChecking = false;
                 identifierLimitOk = true;
+                identifierLimitErrorMessage = "";
+                if (spanEl) spanEl.innerHTML = "";
                 restoreButtonState(inputId, type);
             });
-        }, 150); // Reduced debounce to 150ms
+        }, delayMs);
     }
 
     function restoreButtonState(inputId, type) {
@@ -1691,54 +1842,132 @@
         const inputEl = document.getElementById(inputId);
         const btnEl = document.getElementById(buttonId);
         const spanEl = document.getElementById(infoSpanId);
+        const cleanIds = [...new Set((ids || []).map(x => String(x || "").replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, "")).filter(x => x.length === 11 && Number(x)))];
 
-        if (!ids || ids.length === 0) {
-            inputEl.classList.remove('is-valid', 'is-invalid');
-            identifierLimitOk = true;
+        if (!inputEl || !btnEl) return;
+
+        if (cleanIds.length === 0) {
+            clearIdentifierLimitState(inputId);
             return;
         }
 
-        // Fast Feedback
+        const cacheKey = String(type || "") + ":bulk:" + cleanIds.slice().sort().join(",");
+        const cached = window.__bcIdLimitCache.get(cacheKey);
+        if (cached && (Date.now() - cached.ts) < 15000) {
+            window.__bcForceImmediateLimitCheck = false;
+            idLimitLastCheckedKey = cacheKey;
+            identifierLimitChecking = false;
+            if (!cached.all_ok) {
+                identifierLimitOk = false;
+                identifierLimitErrorMessage = cached.message || "LIMIT REACHED";
+                inputEl.classList.add('is-invalid');
+                inputEl.classList.remove('is-valid');
+                btnEl.disabled = true;
+                btnEl.style.pointerEvents = "none";
+                btnEl.classList.add("btn-secondary");
+                btnEl.classList.remove("btn-success", "btn-primary");
+                if (spanEl) spanEl.innerHTML = '<span class="text-danger fw-bold small">' + escapeIdLimitHtml(identifierLimitErrorMessage) + '</span>';
+            } else {
+                identifierLimitOk = true;
+                identifierLimitErrorMessage = "";
+                inputEl.classList.add('is-valid');
+                inputEl.classList.remove('is-invalid');
+                if (spanEl && spanEl.textContent && (spanEl.textContent.indexOf('Verifying') !== -1 || spanEl.textContent.indexOf('LIMIT') !== -1)) {
+                    spanEl.innerHTML = "";
+                }
+            }
+            return;
+        }
+
+        // Synchronous fail-closed lock
+        identifierLimitChecking = true;
+        identifierLimitOk = false;
+        identifierLimitErrorMessage = "";
+        btnEl.disabled = true;
         btnEl.style.pointerEvents = "none";
         btnEl.classList.add("btn-secondary");
         btnEl.classList.remove("btn-success", "btn-primary");
-        if(spanEl) spanEl.innerHTML = `<span class="text-info small">Verifying bulk limits...</span>`;
+        if (spanEl) spanEl.innerHTML = '<span class="text-info small">Verifying bulk limits...</span>';
+
+        if (idLimitInFlightKey === cacheKey) {
+            return;
+        }
 
         clearTimeout(idLimitDebounceTimer);
+        if (idLimitAbortController) {
+            try { idLimitAbortController.abort(); } catch (e) {}
+            idLimitAbortController = null;
+        }
+
+        const delayMs = window.__bcForceImmediateLimitCheck ? 0 : 120;
+        window.__bcForceImmediateLimitCheck = false;
+        const seq = ++idLimitSeq;
+
         idLimitDebounceTimer = setTimeout(() => {
+            if (seq !== idLimitSeq) return;
+
+            idLimitInFlightKey = cacheKey;
+            idLimitAbortController = (typeof AbortController !== "undefined") ? new AbortController() : null;
+
             fetch('/web/ajax-check-id-limit.php', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ids: ids, type: type })
+                credentials: 'same-origin',
+                signal: idLimitAbortController ? idLimitAbortController.signal : undefined,
+                body: JSON.stringify({ ids: cleanIds, type: type })
             })
             .then(response => response.json())
             .then(data => {
-                if(spanEl) spanEl.innerHTML = "";
-                if (data.status === 'success' && data.bulk) {
+                if (seq !== idLimitSeq) return;
+
+                idLimitInFlightKey = "";
+                identifierLimitChecking = false;
+                idLimitLastCheckedKey = cacheKey;
+
+                if (data && data.status === 'success' && data.bulk) {
+                    const failed = Array.isArray(data.results) ? data.results.filter(r => r.limit_reached).map(r => r.id) : [];
+                    const msg = failed.length ? ('LIMIT REACHED for: ' + failed.join(', ') + '.') : '';
+                    window.__bcIdLimitCache.set(cacheKey, {
+                        all_ok: Boolean(data.all_ok),
+                        message: msg,
+                        ts: Date.now()
+                    });
                     if (!data.all_ok) {
                         identifierLimitOk = false;
+                        identifierLimitErrorMessage = msg || "LIMIT REACHED";
                         inputEl.classList.add('is-invalid');
                         inputEl.classList.remove('is-valid');
-                        const failed = data.results.filter(r => r.limit_reached).map(r => r.id);
-                        if(spanEl) spanEl.innerHTML = `<span class="text-danger small">LIMIT REACHED for: ${failed.join(', ')}.</span>`;
+                        btnEl.disabled = true;
+                        btnEl.style.pointerEvents = "none";
+                        btnEl.classList.add("btn-secondary");
+                        btnEl.classList.remove("btn-success", "btn-primary");
+                        if (spanEl) spanEl.innerHTML = '<span class="text-danger fw-bold small">' + escapeIdLimitHtml(identifierLimitErrorMessage) + '</span>';
                     } else {
                         identifierLimitOk = true;
+                        identifierLimitErrorMessage = "";
                         inputEl.classList.add('is-valid');
                         inputEl.classList.remove('is-invalid');
-                        if(spanEl) spanEl.innerHTML = "";
-                        // Re-trigger bulk validation
+                        if (spanEl) spanEl.innerHTML = "";
                         restoreBulkButtonState(type);
                     }
                 } else {
                     identifierLimitOk = true;
+                    identifierLimitErrorMessage = "";
+                    if (spanEl) spanEl.innerHTML = "";
                     restoreBulkButtonState(type);
                 }
             })
-            .catch(() => {
+            .catch(err => {
+                if (err && err.name === 'AbortError') return;
+                if (seq !== idLimitSeq) return;
+                idLimitInFlightKey = "";
+                identifierLimitChecking = false;
                 identifierLimitOk = true;
+                identifierLimitErrorMessage = "";
+                if (spanEl) spanEl.innerHTML = "";
                 restoreBulkButtonState(type);
             });
-        }, 300); // Reduced debounce to 300ms for bulk
+        }, delayMs);
     }
 
     function restoreBulkButtonState(type) {

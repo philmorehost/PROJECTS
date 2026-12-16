@@ -47,7 +47,7 @@ $tx = mysqli_fetch_assoc($q);
 $api_type = strtolower(trim((string)($tx['api_type'] ?? '')));
 $prod_name = strtolower(trim((string)($tx['product_name'] ?? '')));
 $type_alt = strtolower(trim((string)($tx['type_alternative'] ?? '')));
-$target = trim((string)($tx['product_unique_id'] ?? ''));
+$target = preg_replace('/\s+/', '', trim((string)($tx['product_unique_id'] ?? '')));
 $amount = (float)($tx['amount'] ?? 0);
 $desc_text = (string)($tx['description'] ?? '');
 
@@ -66,6 +66,24 @@ if ($api_type === '') {
 if ($prod_name === '' && $type_alt !== '') {
     $parts = preg_split('/\s+/', $type_alt);
     $prod_name = strtolower(trim((string)($parts[0] ?? '')));
+}
+
+if (
+    in_array($api_type, ['airtime', 'sme-data', 'cg-data', 'dd-data', 'shared-data', 'cable', 'electric', 'betting'], true)
+    && $target !== ''
+    && is_numeric($target)
+    && function_exists('productIDPurchaseChecker')
+) {
+    $limit_type = in_array($api_type, ['sme-data', 'cg-data', 'dd-data', 'shared-data'], true) ? 'data' : $api_type;
+    if (productIDPurchaseChecker($target, $limit_type, 'WEB_CHECK') === 'LIMIT_REACHED') {
+        echo json_encode([
+            'status' => 'failed',
+            'code' => 'limit_reached',
+            'limit_reached' => true,
+            'desc' => "ABUSE LIMIT: Daily purchase limit reached for $target. This repeat purchase cannot be processed today."
+        ]);
+        exit;
+    }
 }
 
 $get_vendor_details = is_array($select_vendor_table ?? null) ? $select_vendor_table : (is_array($get_vendor_details ?? null) ? $get_vendor_details : []);
