@@ -52,6 +52,7 @@ if (isset($_POST["buy-data"])) {
 <?php
 // Plate app shell: one shared chrome for the signed-in console.
 include_once(__DIR__ . "/../func/bc-plate-app.php");
+include_once(__DIR__ . "/../func/bc-vtu-shell.php");
 bc_app_head("Bulk Shared Data, SME Data, Direct Data, Corporate Data | " . ($get_all_site_details["site_title"]));
 ?>
 
@@ -66,107 +67,111 @@ bc_app_head("Bulk Shared Data, SME Data, Direct Data, Corporate Data | " . ($get
 
     <section class="section dashboard">
       <?php include("../func/service-header.php"); ?>
+      <?php
+      $vtu_recent_phones = bc_vtu_recent_targets($connection_server, $get_logged_user_details, ['sme-data', 'cg-data', 'dd-data', 'shared-data'], true, 5);
+      bc_vtu_shell_open('bulk_data');
+      ?>
 
-      <div class="row justify-content-center">
-        <div class="col-lg-8">
-          <div class="card pk-bill shadow-sm border-0 overflow-hidden">
-                <div class="pk-bill__head">
-                    <span class="pk-bill__ic"><i class="bi bi-collection"></i></span>
-                    <div><h5>Buy Bulk Data</h5><p>One plan for many numbers — each network is matched automatically.</p></div>
-                    <div class="pk-bill__steps"><span class="on">1 · Numbers</span><span class="">2 · Plan</span><span class="">3 · Confirm</span></div>
+      <div class="card pk-bill vtu-card shadow-sm border-0 overflow-hidden">
+            <?php bc_vtu_render_mode_switch('data', 'bulk'); ?>
+            <div class="pk-bill__head">
+                <span class="pk-bill__ic"><i class="bi bi-collection"></i></span>
+                <div><h5>Buy Bulk Data</h5><p>One plan for many numbers — each network is matched automatically.</p></div>
+                <div class="pk-bill__steps"><span class="on">1 · Numbers</span><span class="">2 · Plan</span><span class="">3 · Confirm</span></div>
+            </div>
+
+        <form method="post" action="" class="p-4" autocomplete="off">
+            <div class="carrier-grid d-flex justify-content-center gap-3 mb-4">
+                <img alt="MTN" id="mtn-lg" product-status="enabled" src="/asset/mtn.png" onclick="tickBulkDataCarrier('mtn');" class="rounded-4 border p-2"/>
+                <img alt="Airtel" id="airtel-lg" product-status="enabled" src="/asset/airtel.png" onclick="tickBulkDataCarrier('airtel');" class="rounded-4 border p-2"/>
+                <img alt="Glo" id="glo-lg" product-status="enabled" src="/asset/glo.png" onclick="tickBulkDataCarrier('glo');" class="rounded-4 border p-2"/>
+                <img alt="9mobile" id="9mobile-lg" product-status="enabled" src="/asset/9mobile.png" onclick="tickBulkDataCarrier('9mobile');" class="rounded-4 border p-2"/>
+            </div>
+
+            <input id="isprovider" name="isp" type="text" placeholder="Isp" hidden readonly required />
+
+            <div class="mb-3">
+                <label class="form-label small fw-bold text-uppercase text-muted" for="phone-number">Recipient Phone Numbers</label>
+                <?php bc_vtu_render_target_chips($vtu_recent_phones, 'phone-number', true); ?>
+                <textarea id="phone-number" name="" onkeyup="tickBulkDataCarrier();" placeholder="Enter numbers separated by commas or new lines" class="form-control" style="min-height: 120px; border-radius: 12px;"></textarea>
+                <textarea id="filtered-phone-number" name="bulk-phone-number" hidden readonly required></textarea>
+                <div class="text-end mt-1">
+                    <span id="phone-numbers-span" class="badge bg-primary rounded-pill">Numbers: 0</span>
                 </div>
+            </div>
 
-            <form method="post" action="" class="p-4">
-                <div class="carrier-grid d-flex justify-content-center gap-3 mb-4">
-                    <img alt="MTN" id="mtn-lg" product-status="enabled" src="/asset/mtn.png" onclick="tickBulkDataCarrier('mtn');" class="rounded-4 border p-2"/>
-                    <img alt="Airtel" id="airtel-lg" product-status="enabled" src="/asset/airtel.png" onclick="tickBulkDataCarrier('airtel');" class="rounded-4 border p-2"/>
-                    <img alt="Glo" id="glo-lg" product-status="enabled" src="/asset/glo.png" onclick="tickBulkDataCarrier('glo');" class="rounded-4 border p-2"/>
-                    <img alt="9mobile" id="9mobile-lg" product-status="enabled" src="/asset/9mobile.png" onclick="tickBulkDataCarrier('9mobile');" class="rounded-4 border p-2"/>
+            <div class="row g-2 mb-3">
+                <div class="col-md-6">
+                    <label class="form-label small fw-bold text-uppercase text-muted" for="internet-data-type">Data Type</label>
+                    <select id="internet-data-type" name="type" onchange="tickBulkDataCarrier(); resetDataQuantity();" class="form-select form-control-lg" required>
+                        <option value="" default hidden selected>Select Type</option>
+                        <?php
+                        $data_type_labels = [
+                            'shared-data' => 'Shared Data',
+                            'sme-data' => 'SME Data',
+                            'cg-data' => 'Corporate Gifting',
+                            'dd-data' => 'Direct Data',
+                        ];
+                        foreach ($data_type_labels as $data_type_key => $data_type_label):
+                            if (!isServiceEnabled($data_type_key, $get_logged_user_details['vendor_id'])) continue;
+                        ?>
+                        <option value="<?php echo htmlspecialchars($data_type_key, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($data_type_label, ENT_QUOTES, 'UTF-8'); ?></option>
+                        <?php endforeach; ?>
+                    </select>
                 </div>
-
-                <input id="isprovider" name="isp" type="text" placeholder="Isp" hidden readonly required />
-
-                <div class="mb-3">
-                    <label class="form-label small fw-bold text-uppercase text-muted">Recipient Phone Numbers</label>
-                    <textarea id="phone-number" name="" onkeyup="tickBulkDataCarrier();" placeholder="Enter numbers separated by commas or new lines" class="form-control" style="min-height: 120px; border-radius: 12px;"></textarea>
-                    <textarea id="filtered-phone-number" name="bulk-phone-number" hidden readonly required></textarea>
-                    <div class="text-end mt-1">
-                        <span id="phone-numbers-span" class="badge bg-primary rounded-pill">Numbers: 0</span>
+                <div class="col-md-6">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+                        <label class="form-label small fw-bold text-uppercase text-muted mb-0" for="product-amount">Plan/Quantity</label>
+                        <?php bc_vtu_render_wallet_inline($get_logged_user_details); ?>
                     </div>
-                </div>
+                    <select id="product-amount" name="quantity" onchange="tickBulkDataCarrier();" class="form-select form-control-lg" required>
+                        <option product-category="" value="" default hidden selected>Choose Plan</option>
+                        <?php
+                        $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values");
+                        $acc_level_table_name = $account_level_table_name_arrays[$get_logged_user_details["account_level"]] ?? "sas_smart_parameter_values";
+                        $vid = $get_logged_user_details["vendor_id"];
 
-                <div class="row g-2 mb-3">
-                    <div class="col-md-6">
-                        <label class="form-label small fw-bold text-uppercase text-muted">Data Type</label>
-                        <select id="internet-data-type" name="type" onchange="tickBulkDataCarrier(); resetDataQuantity();" class="form-select form-control-lg" required>
-                            <option value="" default hidden selected>Select Type</option>
-                            <?php
-                            $data_type_labels = [
-                                'shared-data' => 'Shared Data',
-                                'sme-data' => 'SME Data',
-                                'cg-data' => 'Corporate Gifting',
-                                'dd-data' => 'Direct Data',
-                            ];
-                            foreach ($data_type_labels as $data_type_key => $data_type_label):
-                                if (!isServiceEnabled($data_type_key, $get_logged_user_details['vendor_id'])) continue;
-                            ?>
-                            <option value="<?php echo htmlspecialchars($data_type_key, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($data_type_label, ENT_QUOTES, 'UTF-8'); ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label small fw-bold text-uppercase text-muted">Plan/Quantity</label>
-                        <select id="product-amount" name="quantity" onchange="tickBulkDataCarrier();" class="form-select form-control-lg" required>
-                            <option product-category="" value="" default hidden selected>Choose Plan</option>
-                            <?php
-                            $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values");
-                            $acc_level_table_name = $account_level_table_name_arrays[$get_logged_user_details["account_level"]] ?? "sas_smart_parameter_values";
-                            $vid = $get_logged_user_details["vendor_id"];
+                        $plans_sql = "SELECT v.*, p.product_name, a.api_type
+                            FROM $acc_level_table_name v
+                            JOIN sas_products p ON v.product_id = p.id AND v.vendor_id = p.vendor_id
+                            JOIN sas_apis a ON v.api_id = a.id AND v.vendor_id = a.vendor_id
+                            WHERE v.vendor_id = '$vid' AND v.status = 1 AND p.status = 1 AND a.status = 1
+                            AND a.api_type IN ('shared-data', 'sme-data', 'cg-data', 'dd-data')";
 
-                            // Optimized Single Query to fetch all active data plans
-                            $plans_sql = "SELECT v.*, p.product_name, a.api_type
-                                FROM $acc_level_table_name v
-                                JOIN sas_products p ON v.product_id = p.id AND v.vendor_id = p.vendor_id
-                                JOIN sas_apis a ON v.api_id = a.id AND v.vendor_id = a.vendor_id
-                                WHERE v.vendor_id = '$vid' AND v.status = 1 AND p.status = 1 AND a.status = 1
-                                AND a.api_type IN ('shared-data', 'sme-data', 'cg-data', 'dd-data')";
-
-                            $plans_query = mysqli_query($connection_server, $plans_sql);
-                            if ($plans_query) {
-                                while($row = mysqli_fetch_assoc($plans_query)){
-                                    if (!isServiceEnabled($row['api_type'], $vid)) continue;
-                                    if($row["val_2"] > 0){
-                                        $pname = $row['product_name'];
-                                        $dtype = $row['api_type'];
-                                        $cat = $pname . "-" . $dtype;
-                                        $label = strtoupper($pname) . " " . strtoupper(str_replace("-", " ", $dtype)) . " " . str_replace("_", " ", $row["val_1"]) . " @ ₦" . number_format($row["val_2"], 2) . " (" . $row["val_3"] . " days)";
-                                        echo '<option product-category="'.$cat.'" value="'.$row["val_1"].'" hidden>'.$label.'</option>';
-                                    }
+                        $plans_query = mysqli_query($connection_server, $plans_sql);
+                        if ($plans_query) {
+                            while($row = mysqli_fetch_assoc($plans_query)){
+                                if (!isServiceEnabled($row['api_type'], $vid)) continue;
+                                if($row["val_2"] > 0){
+                                    $pname = $row['product_name'];
+                                    $dtype = $row['api_type'];
+                                    $cat = $pname . "-" . $dtype;
+                                    $label = strtoupper($pname) . " " . strtoupper(str_replace("-", " ", $dtype)) . " " . str_replace("_", " ", $row["val_1"]) . " @ ₦" . number_format($row["val_2"], 2) . " (" . $row["val_3"] . " days)";
+                                    echo '<option product-category="'.$cat.'" data-price="'.htmlspecialchars((string)$row["val_2"], ENT_QUOTES, 'UTF-8').'" value="'.$row["val_1"].'" hidden>'.$label.'</option>';
                                 }
-                            } else {
-                                error_log('[DGV-DB-ERROR] BulkData plans_query failed: ' . mysqli_error($connection_server));
                             }
-                            ?>
-                        </select>
-                    </div>
+                        } else {
+                            error_log('[DGV-DB-ERROR] BulkData plans_query failed: ' . mysqli_error($connection_server));
+                        }
+                        ?>
+                    </select>
                 </div>
+            </div>
+            <div id="vtuPricePreview" class="vtu-price-preview mb-3"></div>
 
-                <div class="form-check form-switch mb-4">
-                    <input class="form-check-input" type="checkbox" id="phone-bypass" onclick="tickBulkDataCarrier();">
-                    <label class="form-check-label small fw-bold text-muted" for="phone-bypass">Bypass Phone Verification</label>
-                </div>
+            <?php bc_vtu_render_bypass_control('tickBulkDataCarrier();', true); ?>
 
-                <button id="proceedBtn" name="buy-data" type="submit" class="btn btn-secondary btn-lg w-100 shadow-sm py-3 fw-bold rounded-3" style="pointer-events: none;">
-                    PROCESS BULK DATA
-                </button>
+            <button id="proceedBtn" name="buy-data" type="submit" class="btn btn-secondary btn-lg w-100 shadow-sm py-3 fw-bold rounded-pill" style="pointer-events: none;">
+                PROCESS BULK DATA
+            </button>
 
-                <div class="text-center mt-3">
-                    <span id="product-status-span" class="small fw-bold text-danger"></span>
-                </div>
-            </form>
-          </div>
-        </div>
+            <div class="text-center mt-3">
+                <span id="product-status-span" class="small fw-bold text-danger"></span>
+            </div>
+        </form>
       </div>
+
+      <?php bc_vtu_shell_close('data', true); ?>
     </section>
 
     <?php include("../func/short-trans.php"); ?>

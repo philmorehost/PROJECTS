@@ -193,6 +193,7 @@ if ($q_my) {
 }
 
 include_once(__DIR__ . "/../func/bc-plate-app.php");
+include_once(__DIR__ . "/../func/bc-vtu-shell.php");
 bc_app_head($ga_brand['title'] . " | " . ($get_all_site_details["site_title"] ?? "Platform"));
 ?>
 <style data-pkx="page-redesign">
@@ -222,10 +223,13 @@ bc_app_head($ga_brand['title'] . " | " . ($get_all_site_details["site_title"] ??
 
 <section class="section dashboard">
     <?php include("../func/service-header.php"); ?>
+    <?php bc_vtu_shell_open('global_airtime'); ?>
 
-    <div class="row justify-content-center">
-        <div class="col-lg-9">
-            <div class="card pk-bill shadow-sm border-0 overflow-hidden mb-4">
+    <div class="card pk-bill vtu-card shadow-sm border-0 overflow-hidden mb-4">
+                <div class="vtu-mode-bar">
+                    <span class="small fw-bold text-muted"><i class="bi bi-globe2 text-primary me-1"></i>Global Airtime &amp; Top-up</span>
+                    <?php bc_vtu_render_wallet_inline($get_logged_user_details); ?>
+                </div>
                 <div class="pk-bill__head">
                     <span class="pk-bill__ic"><i class="bi bi-globe2"></i></span>
                     <div>
@@ -249,7 +253,7 @@ bc_app_head($ga_brand['title'] . " | " . ($get_all_site_details["site_title"] ??
                     </span>
                 </div>
 
-                <form method="post" action="" class="p-4" id="globalAirtimeForm">
+                <form method="post" action="" class="p-4" id="globalAirtimeForm" autocomplete="off">
                     <?php echo bc_csrf_field(); ?>
                     <input type="hidden" name="country_name" id="countryNameInput" value="">
                     <input type="hidden" name="operator_key" id="operatorKeyInput" value="">
@@ -323,12 +327,7 @@ bc_app_head($ga_brand['title'] . " | " . ($get_all_site_details["site_title"] ??
                             </div>
                         </div>
 
-                        <?php if ($force_security_pin_for_users === 1): ?>
-                        <div class="mb-3">
-                            <label class="form-label small fw-bold text-uppercase" for="transaction-pin">Transaction PIN</label>
-                            <input id="transaction-pin" name="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" class="form-control form-control-lg text-center" placeholder="Enter your 4-digit PIN" required />
-                        </div>
-                        <?php endif; ?>
+                        <?php bc_vtu_render_pin_field($force_security_pin_for_users ?? 0, 'submitGlobalAirtime'); ?>
 
                         <button type="submit" name="buy-global-airtime" id="submitGlobalAirtime" class="btn btn-primary btn-lg w-100 rounded-pill fw-bold shadow-sm" disabled>
                             <i class="bi bi-send-check me-2"></i><?php echo htmlspecialchars($ga_brand['button_label'], ENT_QUOTES, 'UTF-8'); ?>
@@ -375,8 +374,7 @@ bc_app_head($ga_brand['title'] . " | " . ($get_all_site_details["site_title"] ??
                     </div>
                 </div>
             </div>
-        </div>
-    </div>
+    <?php bc_vtu_shell_close('global_airtime', false); ?>
 </section>
 
 <script>

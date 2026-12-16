@@ -1499,12 +1499,14 @@ if (!function_exists('bc_app_css')) {
             transition: width .22s ease, opacity .15s ease;
         }
         #pkAppWrap.is-spa-busy { opacity: .68; transition: opacity .12s ease; }
-        body.pk-has-quickdock .pk-app__foot { padding-bottom: 84px; }
+        body.pk-has-quickdock .pk-app__foot { padding-bottom: 92px; }
+        .pk-app__foot { padding-bottom: 92px !important; }
         .pk-quickpop__scrim {
             position: fixed; inset: 0; z-index: 64; background: rgba(11, 18, 32, .42);
             opacity: 0; pointer-events: none; transition: opacity .18s ease;
         }
         .pk-quickpop__scrim.is-open { opacity: 1; pointer-events: auto; }
+        .pk-quickdock, .pk-quickpop__scrim { display: none !important; }
         .pk-quickdock {
             position: fixed; bottom: 14px;
             left: calc(var(--side-w) + (100vw - var(--side-w)) / 2);
@@ -2715,8 +2717,8 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
     var prefetchQueue = [];
     var prefetchQueued = new Set();
     var prefetchInflight = 0;
-    var MAX_PREFETCH_CONCURRENCY = 1;
-    var MAX_PREFETCH_BATCH = 4;
+    var MAX_PREFETCH_CONCURRENCY = 2;
+    var MAX_PREFETCH_BATCH = 12;
     var prefetchControllers = new Set();
     var BLOCKED_FILES = {
         'logout.php': 1, 'DeleteAccount.php': 1, 'Login.php': 1, 'VerifyOTP.php': 1,
@@ -2907,7 +2909,7 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
         var isPrinHub = !!document.querySelector('[data-pk-spa-root="printhub"]');
         var selector = isPrinHub
             ? '#pkAppSide a[href]'
-            : '#pkQuickPop a.pk-quickpop__item, #pkAppSide a[href], #pkAppWrap .pk-matrix a.pk-matrix__card, #pkAppWrap a.db-round, #pkAppWrap a.db-action, #pkAppWrap a.db-fund, #pkAppWrap a.svc-tile, #pkAppWrap .db-feature, #pkAppWrap a[href]';
+            : '#pkAppWrap .vtu-mode-switch a[href], #pkAppWrap .vtu-nav a[href], #pkAppWrap .vtu-board-pills a[href], #pkQuickPop a.pk-quickpop__item, #pkAppSide a[href], #pkAppWrap .pk-matrix a.pk-matrix__card, #pkAppWrap a.db-round, #pkAppWrap a.db-action, #pkAppWrap a.db-fund, #pkAppWrap a.svc-tile, #pkAppWrap .db-feature, #pkAppWrap a[href]';
         document.querySelectorAll(selector).forEach(function (node) {
             var a = (node.tagName === 'A') ? node : (node.closest ? node.closest('a[href]') : null);
             if (!a) return;

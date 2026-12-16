@@ -43,6 +43,7 @@ if (isset($_POST["buy-airtime"])) {
 <?php
 // Plate app shell: one shared chrome for the signed-in console.
 include_once(__DIR__ . "/../func/bc-plate-app.php");
+include_once(__DIR__ . "/../func/bc-vtu-shell.php");
 bc_app_head("Bulk Airtime | " . ($get_all_site_details["site_title"]));
 ?>
 
@@ -57,59 +58,69 @@ bc_app_head("Bulk Airtime | " . ($get_all_site_details["site_title"]));
 
     <section class="section dashboard">
       <?php include("../func/service-header.php"); ?>
+      <?php
+      $vtu_recent_phones = bc_vtu_recent_targets($connection_server, $get_logged_user_details, ['airtime'], true, 5);
+      bc_vtu_shell_open('bulk_airtime');
+      ?>
 
-      <div class="row justify-content-center">
-        <div class="col-lg-8">
-          <div class="card pk-bill shadow-sm border-0 overflow-hidden">
-                <div class="pk-bill__head">
-                    <span class="pk-bill__ic"><i class="bi bi-collection-play"></i></span>
-                    <div><h5>Buy Bulk Airtime</h5><p>One amount for many numbers — each network is matched automatically.</p></div>
-                    <div class="pk-bill__steps"><span class="on">1 · Numbers</span><span class="">2 · Amount</span><span class="">3 · Confirm</span></div>
+      <div class="card pk-bill vtu-card shadow-sm border-0 overflow-hidden">
+            <?php bc_vtu_render_mode_switch('airtime', 'bulk'); ?>
+            <div class="pk-bill__head">
+                <span class="pk-bill__ic"><i class="bi bi-collection-play"></i></span>
+                <div><h5>Buy Bulk Airtime</h5><p>One amount for many numbers — each network is matched automatically.</p></div>
+                <div class="pk-bill__steps"><span class="on">1 · Numbers</span><span class="">2 · Amount</span><span class="">3 · Confirm</span></div>
+            </div>
+
+        <form method="post" action="" class="p-4" autocomplete="off">
+            <div class="carrier-grid d-flex justify-content-center gap-3 mb-4">
+                <img alt="MTN" id="mtn-lg" product-status="enabled" src="/asset/mtn.png" onclick="tickBulkAirtimeCarrier('mtn');" class="rounded-4 border p-2"/>
+                <img alt="Airtel" id="airtel-lg" product-status="enabled" src="/asset/airtel.png" onclick="tickBulkAirtimeCarrier('airtel');" class="rounded-4 border p-2"/>
+                <img alt="Glo" id="glo-lg" product-status="enabled" src="/asset/glo.png" onclick="tickBulkAirtimeCarrier('glo');" class="rounded-4 border p-2"/>
+                <img alt="9mobile" id="9mobile-lg" product-status="enabled" src="/asset/9mobile.png" onclick="tickBulkAirtimeCarrier('9mobile');" class="rounded-4 border p-2"/>
+            </div>
+
+            <input id="isprovider" name="isp" type="text" placeholder="Isp" hidden readonly required />
+
+            <div class="mb-3">
+                <label class="form-label small fw-bold text-uppercase text-muted" for="phone-number">Recipient Phone Numbers</label>
+                <?php bc_vtu_render_target_chips($vtu_recent_phones, 'phone-number', true); ?>
+                <textarea id="phone-number" name="" onkeyup="tickBulkAirtimeCarrier();" placeholder="Enter numbers separated by commas or new lines" class="form-control" style="min-height: 120px; border-radius: 12px;"></textarea>
+                <textarea id="filtered-phone-number" name="bulk-phone-number" hidden readonly required></textarea>
+                <div class="text-end mt-1">
+                    <span id="phone-numbers-span" class="badge bg-primary rounded-pill">Numbers: 0</span>
                 </div>
+            </div>
 
-            <form method="post" action="" class="p-4">
-                <div class="carrier-grid d-flex justify-content-center gap-3 mb-4">
-                    <img alt="MTN" id="mtn-lg" product-status="enabled" src="/asset/mtn.png" onclick="tickBulkAirtimeCarrier('mtn');" class="rounded-4 border p-2"/>
-                    <img alt="Airtel" id="airtel-lg" product-status="enabled" src="/asset/airtel.png" onclick="tickBulkAirtimeCarrier('airtel');" class="rounded-4 border p-2"/>
-                    <img alt="Glo" id="glo-lg" product-status="enabled" src="/asset/glo.png" onclick="tickBulkAirtimeCarrier('glo');" class="rounded-4 border p-2"/>
-                    <img alt="9mobile" id="9mobile-lg" product-status="enabled" src="/asset/9mobile.png" onclick="tickBulkAirtimeCarrier('9mobile');" class="rounded-4 border p-2"/>
+            <div class="mb-3">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+                    <label class="form-label small fw-bold text-uppercase text-muted mb-0" for="product-amount">Amount per Number (NGN)</label>
+                    <?php bc_vtu_render_wallet_inline($get_logged_user_details); ?>
                 </div>
-
-                <input id="isprovider" name="isp" type="text" placeholder="Isp" hidden readonly required />
-
-                <div class="mb-3">
-                    <label class="form-label small fw-bold text-uppercase text-muted">Recipient Phone Numbers</label>
-                    <textarea id="phone-number" name="" onkeyup="tickBulkAirtimeCarrier();" placeholder="Enter numbers separated by commas or new lines" class="form-control" style="min-height: 120px; border-radius: 12px;"></textarea>
-                    <textarea id="filtered-phone-number" name="bulk-phone-number" hidden readonly required></textarea>
-                    <div class="text-end mt-1">
-                        <span id="phone-numbers-span" class="badge bg-primary rounded-pill">Numbers: 0</span>
+                <div class="vtu-input-wrap">
+                    <input id="product-amount" name="amount" onkeyup="tickBulkAirtimeCarrier();" type="text" inputmode="numeric" placeholder="Min 100" class="form-control form-control-lg fw-bold text-center" autocomplete="one-time-code" data-lpignore="true" data-1p-ignore="true" data-form-type="other" data-vtu-antiautofill="1" readonly required />
+                    <div class="vtu-field-actions">
+                        <button type="button" class="vtu-icon-btn" data-vtu-kp-open="product-amount" title="Open Digitize Keypad" aria-label="Open numeric keypad for Amount">
+                            <i class="bi bi-grid-3x3-gap-fill"></i>
+                        </button>
                     </div>
                 </div>
+                <?php bc_vtu_render_amount_chips([100, 200, 500, 1000, 2000, 5000]); ?>
+                <div id="vtuPricePreview" class="vtu-price-preview"></div>
+            </div>
 
-                <div class="mb-3">
-                    <label class="form-label small fw-bold text-uppercase text-muted">Amount per Number (NGN)</label>
-                    <div class="input-group input-group-lg">
-                        <span class="input-group-text bg-white border-end-0">₦</span>
-                        <input id="product-amount" name="amount" onkeyup="tickBulkAirtimeCarrier();" type="number" placeholder="Min 100" class="form-control border-start-0 fw-bold" required />
-                    </div>
-                </div>
+            <?php bc_vtu_render_bypass_control('tickBulkAirtimeCarrier();', true); ?>
 
-                <div class="form-check form-switch mb-4">
-                    <input class="form-check-input" type="checkbox" id="phone-bypass" onclick="tickBulkAirtimeCarrier();">
-                    <label class="form-check-label small fw-bold text-muted" for="phone-bypass">Bypass Phone Verification</label>
-                </div>
+            <button id="proceedBtn" name="buy-airtime" type="submit" class="btn btn-secondary btn-lg w-100 shadow-sm py-3 fw-bold rounded-pill" style="pointer-events: none;">
+                PROCESS BULK AIRTIME
+            </button>
 
-                <button id="proceedBtn" name="buy-airtime" type="submit" class="btn btn-secondary btn-lg w-100 shadow-sm py-3 fw-bold rounded-3" style="pointer-events: none;">
-                    PROCESS BULK AIRTIME
-                </button>
-
-                <div class="text-center mt-3">
-                    <span id="product-status-span" class="small fw-bold text-danger"></span>
-                </div>
-            </form>
-          </div>
-        </div>
+            <div class="text-center mt-3">
+                <span id="product-status-span" class="small fw-bold text-danger"></span>
+            </div>
+        </form>
       </div>
+
+      <?php bc_vtu_shell_close('airtime', true); ?>
     </section>
 
     <?php include("../func/short-trans.php"); ?>

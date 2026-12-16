@@ -194,6 +194,25 @@ if ($query_result && mysqli_num_rows($query_result) >= 1) {
                 && stripos((string)($row['type_alternative'] ?? ''), 'Conversion') === false
                 && !empty($row['username'])) {
                 echo '<a href="ShareFund.php?type=refund&amp;ref=' . urlencode((string)$ref) . '" class="btn btn-outline-primary btn-sm py-1 px-2" style="font-size:11px;" title="Open Share Fund pre-filled to refund this transaction">Refund</a>';
+            } elseif (!$is_admin && !$is_batch && !$is_wallet_funding_row) {
+                $row_api_type = strtolower(trim((string)($row['api_type'] ?? '')));
+                $row_alt_low = strtolower(trim((string)($row['type_alternative'] ?? '')));
+                $is_repeatable_vtu = in_array($row_api_type, array('airtime', 'sme-data', 'cg-data', 'dd-data', 'shared-data', 'cable', 'electric', 'betting', 'exam'), true)
+                    || preg_match('/\b(airtime|data|cable|electric|betting|exam)\b/i', $row_alt_low);
+                $is_non_vtu_fin = preg_match('/\b(credit|deposit|funding|conversion|refund|share\s*fund|send\s*fund|wallet|withdraw|payout|card|transfer)\b/i', $row_alt_low);
+                if ($is_repeatable_vtu && !$is_non_vtu_fin && !empty($row['product_unique_id'])) {
+                    $btn_target = (string)$row['product_unique_id'];
+                    $btn_amt = number_format((float)($row['amount'] ?? 0), 2);
+                    echo '<button type="button" class="btn btn-outline-primary btn-sm py-1 px-2 rounded-pill fw-bold" style="font-size:11px;white-space:nowrap;"'
+                        . ' data-ref="' . htmlspecialchars((string)$ref, ENT_QUOTES, 'UTF-8') . '"'
+                        . ' data-label="' . htmlspecialchars($type, ENT_QUOTES, 'UTF-8') . '"'
+                        . ' data-target="' . htmlspecialchars($btn_target, ENT_QUOTES, 'UTF-8') . '"'
+                        . ' data-amount="' . htmlspecialchars($btn_amt, ENT_QUOTES, 'UTF-8') . '"'
+                        . ' onclick="event.stopPropagation(); window.bcBuyAgain && window.bcBuyAgain(this);">'
+                        . '<i class="bi bi-arrow-repeat me-1"></i>Buy Again</button>';
+                } else {
+                    echo '-';
+                }
             } else {
                 echo '-';
             }
@@ -205,6 +224,161 @@ if ($query_result && mysqli_num_rows($query_result) >= 1) {
     echo '</tbody></table></div></div>';
 } else {
     echo '<div class="text-center py-5 text-muted">No transactions found</div>';
+}
+
+if (empty($is_admin) && empty($GLOBALS['__bc_buy_again_rendered'])) {
+    $GLOBALS['__bc_buy_again_rendered'] = true;
+    $ba_csrf = function_exists('bc_generate_csrf_token') ? bc_generate_csrf_token() : '';
+    $ba_force_pin = (int)($GLOBALS['get_vendor_details']['force_security_pin'] ?? 0);
+    ?>
+<div id="bcBuyAgainModal" style="display:none;position:fixed;inset:0;z-index:1060;background:rgba(15,23,42,.55);align-items:center;justify-content:center;padding:16px;" onclick="if(event.target===this)window.bcCloseBuyAgain();">
+    <div style="width:100%;max-width:410px;background:#fff;border-radius:20px;box-shadow:0 24px 60px rgba(2,6,23,.32);overflow:hidden;">
+        <div class="px-4 py-3 border-bottom d-flex align-items-center justify-content-between bg-light">
+            <h6 class="m-0 fw-bold text-dark"><i class="bi bi-arrow-repeat text-primary me-2"></i>Repeat Purchase</h6>
+            <button type="button" class="btn-close" aria-label="Close" onclick="window.bcCloseBuyAgain();"></button>
+        </div>
+        <div class="p-4">
+            <div id="bcBaSummary" class="p-3 rounded-3 bg-light border mb-3 small"></div>
+            <div id="bcBaPinWrap" style="display:none;">
+                <label for="bcBaPinInput" class="form-label small fw-bold text-uppercase">Enter 4-Digit Transaction PIN</label>
+                <div class="input-group mb-2">
+                    <input id="bcBaPinInput" type="password" inputmode="numeric" maxlength="4" autocomplete="one-time-code" data-lpignore="true" data-1p-ignore="true" class="form-control form-control-lg text-center fw-bold" placeholder="••••">
+                    <button type="button" class="btn btn-outline-secondary" onclick="var i=document.getElementById('bcBaPinInput');if(i){i.type=(i.type==='password'?'text':'password');}"><i class="bi bi-eye"></i></button>
+                </div>
+                <div class="d-grid gap-2 mt-2" style="grid-template-columns:repeat(3,1fr);">
+                    <?php foreach (['1','2','3','4','5','6','7','8','9','Clear','0','⌫'] as $k): ?>
+                        <button type="button" class="btn btn-outline-secondary btn-sm fw-bold py-2" data-ba-key="<?php echo htmlspecialchars($k, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($k, ENT_QUOTES, 'UTF-8'); ?></button>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+            <div id="bcBaStatus" class="small mt-3"></div>
+            <div class="d-flex gap-2 mt-3">
+                <button type="button" class="btn btn-light border flex-fill rounded-pill fw-semibold" onclick="window.bcCloseBuyAgain();">Close</button>
+                <button type="button" id="bcBaConfirmBtn" class="btn btn-primary flex-fill rounded-pill fw-bold" onclick="window.bcSubmitBuyAgain();">Buy Again Now</button>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+(function(){
+    if (window.__bcBuyAgainInit) return;
+    window.__bcBuyAgainInit = true;
+    var CSRF = <?php echo json_encode($ba_csrf); ?>;
+    var FORCE_PIN = <?php echo $ba_force_pin === 1 ? 'true' : 'false'; ?>;
+    var activeItem = null;
+    var submitting = false;
+
+    window.bcCloseBuyAgain = function () {
+        var m = document.getElementById('bcBuyAgainModal');
+        if (m) m.style.display = 'none';
+        submitting = false;
+    };
+
+    window.bcBuyAgain = function (btn) {
+        if (!btn) return;
+        activeItem = {
+            ref: btn.getAttribute('data-ref') || '',
+            label: btn.getAttribute('data-label') || 'VTU Purchase',
+            target: btn.getAttribute('data-target') || '',
+            amount: btn.getAttribute('data-amount') || '0.00'
+        };
+        var sum = document.getElementById('bcBaSummary');
+        var pinWrap = document.getElementById('bcBaPinWrap');
+        var pinEl = document.getElementById('bcBaPinInput');
+        var st = document.getElementById('bcBaStatus');
+        var confirmBtn = document.getElementById('bcBaConfirmBtn');
+        var modal = document.getElementById('bcBuyAgainModal');
+        if (!modal || !sum) return;
+
+        sum.innerHTML = '<div><strong>Service:</strong> ' + activeItem.label + '</div>'
+            + '<div><strong>Recipient / ID:</strong> ' + activeItem.target + '</div>'
+            + '<div><strong>Amount:</strong> ₦' + activeItem.amount + '</div>';
+        if (st) st.innerHTML = '';
+        if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = 'Buy Again Now'; }
+        if (pinEl) pinEl.value = '';
+        if (pinWrap) pinWrap.style.display = FORCE_PIN ? 'block' : 'none';
+        modal.style.display = 'flex';
+
+        if (!FORCE_PIN) {
+            window.bcSubmitBuyAgain();
+        } else if (pinEl) {
+            setTimeout(function(){ pinEl.focus(); }, 60);
+        }
+    };
+
+    window.bcSubmitBuyAgain = function () {
+        if (!activeItem || submitting) return;
+        var pinEl = document.getElementById('bcBaPinInput');
+        var st = document.getElementById('bcBaStatus');
+        var confirmBtn = document.getElementById('bcBaConfirmBtn');
+        var pinVal = pinEl ? String(pinEl.value || '').trim() : '';
+        if (FORCE_PIN && !/^[0-9]{4}$/.test(pinVal)) {
+            if (st) st.innerHTML = '<div class="alert alert-warning py-2 mb-0">Enter your 4-digit Transaction PIN.</div>';
+            return;
+        }
+        submitting = true;
+        if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.textContent = 'Processing...'; }
+        if (st) st.innerHTML = '<div class="text-primary fw-semibold"><i class="bi bi-hourglass-split me-1"></i>Repeating purchase...</div>';
+
+        var fd = new FormData();
+        fd.append('csrf_token', CSRF);
+        fd.append('ref', activeItem.ref);
+        fd.append('pin', pinVal);
+
+        fetch('ajax-vtu-repeat.php', { method: 'POST', body: fd, credentials: 'same-origin' })
+            .then(function(r){ return r.json(); })
+            .then(function(data){
+                submitting = false;
+                if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = 'Buy Again Now'; }
+                if (data && data.status === 'redirect' && data.fallback_url) {
+                    window.location.href = data.fallback_url;
+                    return;
+                }
+                if (data && data.code === 'pin_required') {
+                    FORCE_PIN = true;
+                    var pw = document.getElementById('bcBaPinWrap');
+                    if (pw) pw.style.display = 'block';
+                    if (st) st.innerHTML = '<div class="alert alert-warning py-2 mb-0">' + (data.desc || 'Transaction PIN required.') + '</div>';
+                    return;
+                }
+                var ok = data && (data.status === 'success' || data.status === 'pending');
+                if (st) {
+                    st.innerHTML = '<div class="alert alert-' + (ok ? 'success' : 'danger') + ' py-2 mb-0">'
+                        + (data && data.desc ? data.desc : 'Done')
+                        + (data && data.ref ? ' <span class="badge bg-light text-dark ms-1">Ref: ' + data.ref + '</span>' : '')
+                        + '</div>';
+                }
+                if (ok) {
+                    setTimeout(function(){ window.location.reload(); }, 1200);
+                }
+            })
+            .catch(function(){
+                submitting = false;
+                if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = 'Buy Again Now'; }
+                if (st) st.innerHTML = '<div class="alert alert-danger py-2 mb-0">Network error. Please try again.</div>';
+            });
+    };
+
+    var pinInp = document.getElementById('bcBaPinInput');
+    if (pinInp) {
+        pinInp.addEventListener('input', function () {
+            pinInp.value = String(pinInp.value || '').replace(/[^0-9]/g, '').slice(0, 4);
+            if (pinInp.value.length === 4) window.bcSubmitBuyAgain();
+        });
+    }
+    document.querySelectorAll('[data-ba-key]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            if (!pinInp) return;
+            var k = btn.getAttribute('data-ba-key');
+            if (k === 'Clear') pinInp.value = '';
+            else if (k === '⌫') pinInp.value = pinInp.value.slice(0, -1);
+            else if (pinInp.value.length < 4) pinInp.value += k;
+            if (pinInp.value.length === 4) window.bcSubmitBuyAgain();
+        });
+    });
+})();
+</script>
+<?php
 }
 ?>
 <style>

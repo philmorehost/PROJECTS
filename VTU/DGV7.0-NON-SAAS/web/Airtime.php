@@ -28,6 +28,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 <?php
 // Plate app shell: one shared chrome for the signed-in console.
 include_once(__DIR__ . "/../func/bc-plate-app.php");
+include_once(__DIR__ . "/../func/bc-vtu-shell.php");
 bc_app_head("Airtime | " . ($get_all_site_details["site_title"]));
 ?>
 <style data-pkx="page-redesign">
@@ -41,61 +42,74 @@ bc_app_head("Airtime | " . ($get_all_site_details["site_title"]));
 
     <section class="section dashboard">
       <?php include("../func/service-header.php"); ?>
+      <?php
+      $vtu_recent_phones = bc_vtu_recent_targets($connection_server, $get_logged_user_details, ['airtime'], true, 5);
+      bc_vtu_shell_open('airtime');
+      ?>
 
-      <div class="row justify-content-center">
-        <div class="col-lg-8">
-          <div class="card pk-bill shadow-sm border-0 overflow-hidden">
-                <div class="pk-bill__head">
-                    <span class="pk-bill__ic"><i class="bi bi-phone"></i></span>
-                    <div><h5>Buy Airtime VTU</h5><p>The network is detected automatically from the phone number.</p></div>
-                    <div class="pk-bill__steps"><span class="on">1 · Network</span><span class="">2 · Amount</span><span class="">3 · Confirm</span></div>
+      <div class="card pk-bill vtu-card shadow-sm border-0 overflow-hidden">
+            <?php bc_vtu_render_mode_switch('airtime', 'single'); ?>
+            <div class="pk-bill__head">
+                <span class="pk-bill__ic"><i class="bi bi-phone"></i></span>
+                <div><h5>Buy Airtime VTU</h5><p>The network is detected automatically from the phone number.</p></div>
+                <div class="pk-bill__steps"><span class="on">1 · Network</span><span class="">2 · Amount</span><span class="">3 · Confirm</span></div>
+            </div>
+
+        <form method="post" action="" class="p-4" autocomplete="off">
+            <div class="carrier-grid d-flex justify-content-center gap-3 mb-4">
+                <img alt="Airtel" id="airtel-lg" product-status="enabled" src="/asset/airtel.png" onclick="tickAirtimeCarrier('airtel');" class="rounded-4 border p-2"/>
+                <img alt="MTN" id="mtn-lg" product-status="enabled" src="/asset/mtn.png" onclick="tickAirtimeCarrier('mtn');" class="rounded-4 border p-2"/>
+                <img alt="Glo" id="glo-lg" product-status="enabled" src="/asset/glo.png" onclick="tickAirtimeCarrier('glo');" class="rounded-4 border p-2"/>
+                <img alt="9mobile" id="9mobile-lg" product-status="enabled" src="/asset/9mobile.png" onclick="tickAirtimeCarrier('9mobile');" class="rounded-4 border p-2"/>
+            </div>
+
+            <input id="isprovider" name="isp" type="text" placeholder="Isp" hidden readonly required/>
+
+            <div class="mb-3">
+                <label class="form-label small fw-bold text-uppercase" for="phone-number">Phone Number</label>
+                <?php bc_vtu_render_target_chips($vtu_recent_phones, 'phone-number', false); ?>
+                <div class="vtu-input-wrap">
+                    <input style="text-align: center;" id="phone-number" name="phone-number" onkeyup="tickAirtimeCarrier();" type="text" value="" placeholder="e.g 08124232128" pattern="[0-9]{11}" title="Charater must be an 11 digit" maxlength="11" class="form-control form-control-lg fw-semibold" inputmode="numeric" autocomplete="one-time-code" data-lpignore="true" data-1p-ignore="true" data-form-type="other" data-vtu-antiautofill="1" readonly required/>
+                    <div class="vtu-field-actions">
+                        <button type="button" class="vtu-icon-btn" data-vtu-kp-open="phone-number" title="Open Digitize Keypad" aria-label="Open numeric keypad for Phone Number">
+                            <i class="bi bi-grid-3x3-gap-fill"></i>
+                        </button>
+                    </div>
                 </div>
+            </div>
 
-            <form method="post" action="" class="p-4">
-                <div class="carrier-grid d-flex justify-content-center gap-3 mb-4">
-                    <img alt="Airtel" id="airtel-lg" product-status="enabled" src="/asset/airtel.png" onclick="tickAirtimeCarrier('airtel');" class="rounded-4 border p-2"/>
-                    <img alt="MTN" id="mtn-lg" product-status="enabled" src="/asset/mtn.png" onclick="tickAirtimeCarrier('mtn');" class="rounded-4 border p-2"/>
-                    <img alt="Glo" id="glo-lg" product-status="enabled" src="/asset/glo.png" onclick="tickAirtimeCarrier('glo');" class="rounded-4 border p-2"/>
-                    <img alt="9mobile" id="9mobile-lg" product-status="enabled" src="/asset/9mobile.png" onclick="tickAirtimeCarrier('9mobile');" class="rounded-4 border p-2"/>
+            <div class="mb-3">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+                    <label class="form-label small fw-bold text-uppercase mb-0" for="product-amount">Amount (NGN)</label>
+                    <?php bc_vtu_render_wallet_inline($get_logged_user_details); ?>
                 </div>
-
-                <input id="isprovider" name="isp" type="text" placeholder="Isp" hidden readonly required/>
-
-                <div class="mb-3">
-                    <label class="form-label small fw-bold text-uppercase">Phone Number</label>
-                    <input style="text-align: center;" id="phone-number" name="phone-number" onkeyup="tickAirtimeCarrier();" type="text" value="" placeholder="e.g 08124232128" pattern="[0-9]{11}" title="Charater must be an 11 digit" class="form-control form-control-lg" inputmode="numeric" required/>
+                <div class="vtu-input-wrap">
+                    <input style="text-align: center;" id="product-amount" name="amount" onkeyup="tickAirtimeCarrier();" type="text" value="" placeholder="Min 100" pattern="[0-9]{3,}" title="Charater must be atleast 3 digit" class="form-control form-control-lg fw-bold" inputmode="numeric" autocomplete="one-time-code" data-lpignore="true" data-1p-ignore="true" data-form-type="other" data-vtu-antiautofill="1" readonly required/>
+                    <div class="vtu-field-actions">
+                        <button type="button" class="vtu-icon-btn" data-vtu-kp-open="product-amount" title="Open Digitize Keypad" aria-label="Open numeric keypad for Amount">
+                            <i class="bi bi-grid-3x3-gap-fill"></i>
+                        </button>
+                    </div>
                 </div>
+                <?php bc_vtu_render_amount_chips([100, 200, 500, 1000, 2000, 5000]); ?>
+                <div id="vtuPricePreview" class="vtu-price-preview"></div>
+            </div>
 
-                <div class="mb-3">
-                    <label class="form-label small fw-bold text-uppercase">Amount (NGN)</label>
-                    <input style="text-align: center;" id="product-amount" name="amount" onkeyup="tickAirtimeCarrier();" type="text" value="" placeholder="Min 100" pattern="[0-9]{3,}" title="Charater must be atleast 3 digit" class="form-control form-control-lg" inputmode="numeric" required/>
-                </div>
+            <?php bc_vtu_render_bypass_control("tickAirtimeCarrier('airtel');", false); ?>
 
-                <div class="form-check mb-4 mt-2">
-                    <input id="phone-bypass" onclick="tickAirtimeCarrier('airtel');" type="checkbox" class="form-check-input" />
-                    <label for="phone-bypass" class="form-check-label small fw-semibold text-muted">
-                        Bypass Phone Verification
-                    </label>
-                </div>
+            <?php bc_vtu_render_pin_field($force_security_pin_for_users ?? 0, 'proceedBtn'); ?>
 
-                <?php if ($force_security_pin_for_users === 1): ?>
-                <div class="mb-3">
-                    <label class="form-label small fw-bold text-uppercase" for="transaction-pin">Transaction PIN</label>
-                    <input id="transaction-pin" name="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" class="form-control form-control-lg text-center" placeholder="Enter your 4-digit PIN" required />
-                    <div class="form-text">Your account requires a transaction PIN for every purchase.</div>
-                </div>
-                <?php endif; ?>
-                <button id="proceedBtn" name="buy-airtime" type="submit" style="pointer-events: none;" class="btn btn-primary btn-lg w-100 shadow-sm rounded-pill fw-bold" >
-                    BUY AIRTIME
-                </button>
+            <button id="proceedBtn" name="buy-airtime" type="submit" style="pointer-events: none;" class="btn btn-primary btn-lg w-100 shadow-sm rounded-pill fw-bold" >
+                BUY AIRTIME
+            </button>
 
-                <div class="text-center mt-3">
-                    <span id="product-status-span" class="small text-danger fw-bold"></span>
-                </div>
-            </form>
-          </div>
-        </div>
+            <div class="text-center mt-3">
+                <span id="product-status-span" class="small text-danger fw-bold"></span>
+            </div>
+        </form>
       </div>
+
+      <?php bc_vtu_shell_close('airtime', false); ?>
     </section>
 		<?php include("../func/short-trans.php"); ?>
 	
