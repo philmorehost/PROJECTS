@@ -266,6 +266,118 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $error_msg = 'Failed to purge whitelist history: ' . $e->getMessage();
                     }
                 }
+            } elseif ($action === 'remove_merchant_watchlist') {
+                $merchantIdentifier = trim((string)($_POST['merchant_identifier'] ?? ''));
+                $confirm = trim((string)($_POST['confirm_text'] ?? ''));
+                if ($merchantIdentifier === '') {
+                    $error_msg = 'Enter merchant email or ID to remove from watchlist.';
+                } elseif ($confirm !== 'REMOVE MERCHANT') {
+                    $error_msg = 'Confirmation failed. Type exactly REMOVE MERCHANT to confirm.';
+                } else {
+                    try {
+                        // Locate merchant (by ID or email)
+                        $merchant = null;
+                        if (ctype_digit($merchantIdentifier)) {
+                            $mStmt = $db->prepare("SELECT id, email, business_name, is_suspended, is_kyc_verified FROM users WHERE id = ? AND role = 'merchant' LIMIT 1");
+                            $mStmt->execute([(int)$merchantIdentifier]);
+                            $merchant = $mStmt->fetch(PDO::FETCH_ASSOC);
+                        }
+                        if (!$merchant) {
+                            $mStmt = $db->prepare("SELECT id, email, business_name, is_suspended, is_kyc_verified FROM users WHERE LOWER(email) = LOWER(?) AND role = 'merchant' LIMIT 1");
+                            $mStmt->execute([$merchantIdentifier]);
+                            $merchant = $mStmt->fetch(PDO::FETCH_ASSOC);
+                        }
+                        if (!$merchant) {
+                            $error_msg = 'Merchant not found for: ' . htmlspecialchars($merchantIdentifier, ENT_QUOTES, 'UTF-8');
+                        } else {
+                            $merchantId = (int)$merchant['id'];
+                            $cleared = 0; $whitelisted = []; $unsuspended = false;
+
+                            // Collect merchant IPs/devices from ledger
+                            $merchantIps = []; $merchantDevices = []; $merchantPools = [];
+                            try {
+                                $devRows = $db->prepare("SELECT ip_address, subnet_pool, device_hash FROM security_device_sightings WHERE user_id = ?");
+                                $devRows->execute([$merchantId]);
+                                foreach ($devRows->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                                    if (!empty($r['ip_address'])) $merchantIps[] = $r['ip_address'];
+                                    if (!empty($r['subnet_pool'])) $merchantPools[] = $r['subnet_pool'];
+                                    if (!empty($r['device_hash'])) $merchantDevices[] = $r['device_hash'];
+                                }
+                                $udRows = $db->prepare("SELECT ip_address, device_id, hw_hash, ls_hash, token_hash FROM security_user_devices WHERE user_id = ?");
+                                $udRows->execute([$merchantId]);
+                                foreach ($udRows->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                                    if (!empty($r['ip_address'])) $merchantIps[] = $r['ip_address'];
+                                    foreach (['device_id','hw_hash','ls_hash','token_hash'] as $k) { if (!empty($r[$k])) $merchantDevices[] = $r[$k]; }
+                                }
+                            } catch (\Throwable $e) {}
+
+                            $merchantIps = array_values(array_unique(array_filter($merchantIps)));
+                            $merchantDevices = array_values(array_unique(array_filter($merchantDevices)));
+                            $merchantPools = array_values(array_unique(array_filter($merchantPools)));
+
+                            // Unblock & whitelist each IP (so merchant can freely access without re-block)
+                            foreach ($merchantIps as $mIp) {
+                                if (filter_var($mIp, FILTER_VALIDATE_IP)) {
+                                    $wlRes = payhub_whitelist_ip($mIp, 'Merchant watchlist removal - ' . $merchant['email'], (int)$user['id']);
+                                    if (!empty($wlRes['ok']) && !empty($wlRes['value'])) $whitelisted[] = $wlRes['value'];
+                                    $cleared += payhub_unblock_target_and_correlations('ip', $mIp, (int)$user['id']);
+                                }
+                            }
+                            // Unblock device vectors
+                            foreach ($merchantDevices as $dev) {
+                                $cleared += payhub_unblock_target_and_correlations('device', $dev, (int)$user['id']);
+                            }
+                            // Unblock CIDR pools
+                            foreach ($merchantPools as $pool) {
+                                $cleared += payhub_unblock_target_and_correlations('cidr', $pool, (int)$user['id']);
+                            }
+
+                            // Direct WATCHLIST reason blocks (e.g. \"WATCHLIST: Merchant #123 ...\")
+                            try {
+                                $wStmt = $db->prepare("SELECT id, block_type, target_value FROM security_blocks WHERE is_active = 1 AND reason LIKE ?");
+                                $wStmt->execute(['%Merchant #' . $merchantId . '%']);
+                                foreach ($wStmt->fetchAll(PDO::FETCH_ASSOC) as $b) {
+                                    $bt = $b['block_type'] ?? 'ip';
+                                    $tv = $b['target_value'] ?? '';
+                                    if ($tv !== '') $cleared += payhub_unblock_target_and_correlations($bt, $tv, (int)$user['id']);
+                                    else {
+                                        $db->prepare("UPDATE security_blocks SET is_active = 0, unblocked_by = ?, unblocked_at = ?, updated_at = ? WHERE id = ?")->execute([(int)$user['id'], date('Y-m-d H:i:s'), date('Y-m-d H:i:s'), (int)$b['id']]);
+                                        $cleared++;
+                                    }
+                                }
+                                // Broader watchlist reason match
+                                $w2 = $db->prepare("SELECT id, block_type, target_value FROM security_blocks WHERE is_active = 1 AND reason LIKE '%WATCHLIST%' AND (sample_ips LIKE ? OR reason LIKE ?)");
+                                $w2->execute(['%' . $merchant['email'] . '%', '%' . $merchant['email'] . '%']);
+                                foreach ($w2->fetchAll(PDO::FETCH_ASSOC) as $b) {
+                                    $bt = $b['block_type'] ?? 'ip';
+                                    $tv = $b['target_value'] ?? '';
+                                    if ($tv !== '') $cleared += payhub_unblock_target_and_correlations($bt, $tv, (int)$user['id']);
+                                }
+                            } catch (\Throwable $e) {}
+
+                            // Clear sightings for merchant
+                            try { $db->prepare("DELETE FROM security_device_sightings WHERE user_id = ?")->execute([$merchantId]); } catch (\Throwable $e) {}
+
+                            // Unsuspend if suspended
+                            if ((int)($merchant['is_suspended'] ?? 0) === 1) {
+                                $db->prepare("UPDATE users SET is_suspended = 0 WHERE id = ?")->execute([$merchantId]);
+                                $db->prepare("UPDATE security_blocks SET is_active = 0, unblocked_by = ?, unblocked_at = ? WHERE block_type = 'user' AND target_value = ? AND is_active = 1")->execute([(int)$user['id'], date('Y-m-d H:i:s'), (string)$merchantId]);
+                                try { $db->prepare("DELETE FROM security_rate_limits WHERE identifier = ?")->execute([strtolower($merchant['email'])]); } catch (\Throwable $e) {}
+                                $unsuspended = true;
+                            }
+
+                            // Clear probe counter session if present (not DB)
+                            unset($_SESSION['payhub_probe_count_' . $merchantId]);
+
+                            $wlStr = !empty($whitelisted) ? ' Whitelisted: ' . implode(', ', array_unique($whitelisted)) . '.' : '';
+                            $susStr = $unsuspended ? ' Account reactivated.' : '';
+                            log_security_event('admin_merchant_watchlist_removed', "Admin removed merchant #{$merchantId} ({$merchant['email']}) from security watchlist via PIN+OTP: {$cleared} block(s) cleared." . $wlStr, 'info', (int)$user['id']);
+                            $success_msg = "Merchant {$merchant['email']} (ID #{$merchantId}) removed from security watchlist: {$cleared} block(s) cleared." . $wlStr . $susStr . " Merchant can now freely access the website without repeated blocks.";
+                        }
+                    } catch (\Throwable $e) {
+                        $error_msg = 'Failed to remove merchant from watchlist: ' . $e->getMessage();
+                    }
+                }
             }
         }
     }
@@ -679,6 +791,30 @@ include '../includes/dashboard-head.php';
                     <div class="px-6 pb-4 text-[11px] text-rose-700 text-center">All purges are audited to Security Audit Logs with your admin ID. Irreversible — use only if you intend to reset firewall history.</div>
                 </div>
 
+                <!-- Merchant Security Watchlist Recovery — Secure Removal -->
+                <div class="bg-white rounded-3xl border-2 border-indigo-300 shadow-sm overflow-hidden">
+                    <div class="px-6 py-4 bg-indigo-600 text-white">
+                        <h3 class="font-bold flex items-center gap-2 text-sm"><i data-lucide="user-check" class="w-4 h-4"></i> Merchant Security Watchlist — Secure Removal</h3>
+                        <p class="text-xs text-indigo-100 mt-1">Merchants placed on watchlist (repeated probing while pending approval) get their IP + subnet pool blocked and shown 403. Remove them here so they can freely access the website without repeated blocks — PIN + 2FA + typed <code class="bg-white/20 px-1 rounded">REMOVE MERCHANT</code> required.</p>
+                    </div>
+                    <div class="p-6">
+                        <form method="POST" class="grid md:grid-cols-[1fr_180px_auto] gap-3 items-end" onsubmit="return confirm('Remove this merchant from watchlist, whitelist their IPs/devices and reactivate account? This is audited.')">
+                            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+                            <input type="hidden" name="action" value="remove_merchant_watchlist">
+                            <div>
+                                <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Merchant Email or ID</label>
+                                <input type="text" name="merchant_identifier" required placeholder="e.g. merchant@example.com or 42" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:border-indigo-400 outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Confirm</label>
+                                <input type="text" name="confirm_text" required placeholder="REMOVE MERCHANT" class="w-full px-3.5 py-2.5 bg-slate-50 border border-indigo-200 rounded-xl text-xs font-mono focus:border-indigo-400 outline-none">
+                            </div>
+                            <button type="submit" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-xs transition-colors">Remove from Watchlist (PIN+2FA)</button>
+                        </form>
+                        <p class="text-[11px] text-slate-500 mt-2">What it does: finds WATCHLIST blocks for that merchant, unblocks &amp; whitelists their IPs/pools/devices (so they stop getting blocked), clears sightings, unsuspends account if suspended, and clears probe counter. Requires Security PIN + 6-digit OTP via bottom bar.</p>
+                    </div>
+                </div>
+
                 <!-- Active Firewall Blocks (IPs, CIDR Pools, Computer Systems) — filtered -->
                 <div id="blocks" class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden <?php echo $dimBlocks ? 'opacity-60' : ''; ?>">
                     <?php if (in_array($filter, ['ip','cidr','device'], true)): ?>
@@ -972,7 +1108,7 @@ include '../includes/dashboard-head.php';
             document.querySelectorAll('form[method="POST"]').forEach(f=>{
                 f.addEventListener('submit', (ev)=>{
                     const action = f.querySelector('input[name=action]')?.value || '';
-                    const needsStepup = ['unblock_firewall_entry','unblock_and_whitelist_entry','add_ip_whitelist','remove_ip_whitelist','unblock_user','manual_block','block_registration_domain','unblock_registration_domain','purge_all_blocks','purge_all_whitelist','self_rescue_unblock'].includes(action);
+                    const needsStepup = ['unblock_firewall_entry','unblock_and_whitelist_entry','add_ip_whitelist','remove_ip_whitelist','unblock_user','manual_block','block_registration_domain','unblock_registration_domain','purge_all_blocks','purge_all_whitelist','self_rescue_unblock','remove_merchant_watchlist'].includes(action);
                     if (!needsStepup) return;
                     // If form already has its own stepup fields (self-rescue), skip global injection
                     if (f.querySelector('input[name=stepup_pin]') || f.querySelector('input[name=stepup_code]')) return;
