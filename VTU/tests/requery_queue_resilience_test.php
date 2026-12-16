@@ -12,13 +12,18 @@ foreach (array('CURLOPT_CONNECTTIMEOUT','CURLOPT_TIMEOUT','CURLOPT_SSL_VERIFYHOS
     if (!defined($c)) define($c, 100 + $i);
 }
 if (!defined('CURLINFO_HTTP_CODE')) define('CURLINFO_HTTP_CODE', 901);
+if (!defined('CURLINFO_REDIRECT_URL')) define('CURLINFO_REDIRECT_URL', 902);
 
 function curl_init($url) { $GLOBALS['last_url'] = $url; return (object)array(); }
 function curl_setopt($h, $k, $v) { return true; }
-function curl_exec($h) { return $GLOBALS['mock_body']; }
+function curl_exec($h) { $GLOBALS['mock_calls'] = ($GLOBALS['mock_calls'] ?? 0) + 1; return $GLOBALS['mock_body']; }
 function curl_errno($h) { return $GLOBALS['mock_errno']; }
 function curl_error($h) { return $GLOBALS['mock_error']; }
-function curl_getinfo($h, $k = null) { return $k === CURLINFO_HTTP_CODE ? $GLOBALS['mock_http'] : 0.01; }
+function curl_getinfo($h, $k = null) {
+    if ($k === CURLINFO_HTTP_CODE) return $GLOBALS['mock_http'];
+    if ($k === CURLINFO_REDIRECT_URL) return '';
+    return $k === null ? array('http_code' => $GLOBALS['mock_http'], 'total_time' => 0.01) : 0.01;
+}
 function getTransaction($ref, $field) {
     if ($field === 'api_reference') return 'REQ12345';
     if ($field === 'product_unique_id') return '08012345678';
@@ -113,5 +118,43 @@ foreach (array('SAAS', 'NON-SAAS') as $ed) {
         rq_assert(bc_retired_vtu_provider($retired_host) === true, "$ed retires $retired_host");
     }
 }
+
+// 6. State persistence preserves recheck_next, hdk_sync_next, and hdk_acct_backoff (and prunes stale rows).
+$tmp_state = tempnam(sys_get_temp_dir(), 'rq_state_');
+$sample_state = array(
+    'last_vendor_id' => 3,
+    'tx_backoff' => array('10' => array('attempts' => 2, 'last_at' => $now - 60, 'next_at' => $now + 120)),
+    'recheck_next' => array('20' => $now + 300, 'old' => $now - 100000),
+    'hdk_sync_next' => array('1|hdkdata.com|abc' => $now + 180, 'old' => $now - 100000),
+    'hdk_acct_backoff' => array('2|hdkdata.com|def' => array('attempts' => 2, 'last_at' => $now - 30, 'next_at' => $now + 3600, 'http_code' => 401)),
+);
+bc_requery_save_state($tmp_state, $sample_state, $now);
+$loaded_state = bc_requery_load_state($tmp_state);
+@unlink($tmp_state);
+rq_assert($loaded_state['last_vendor_id'] === 3, 'state preserves last_vendor_id');
+rq_assert(($loaded_state['recheck_next']['20'] ?? 0) === ($now + 300), 'state preserves recheck_next');
+rq_assert(!isset($loaded_state['recheck_next']['old']), 'state prunes expired recheck_next');
+rq_assert(($loaded_state['hdk_sync_next']['1|hdkdata.com|abc'] ?? 0) === ($now + 180), 'state preserves hdk_sync_next');
+rq_assert(!isset($loaded_state['hdk_sync_next']['old']), 'state prunes expired hdk_sync_next');
+rq_assert(($loaded_state['hdk_acct_backoff']['2|hdkdata.com|def']['http_code'] ?? 0) === 401, 'state preserves hdk_acct_backoff');
+rq_assert(bc_hdk_feed_backoff_seconds(1, 401) === 900 && bc_hdk_feed_backoff_seconds(3, 401) === 21600, '401/403 feed backoff escalates');
+rq_assert(bc_hdk_feed_backoff_seconds(1, 500) === 180 && bc_hdk_feed_backoff_seconds(3, 0) === 900, 'transport/5xx feed backoff escalates');
+
+// 7. HDK helper prevents empty-token outbound requests and prevents 401/timeout requery fallback or false refund.
+require_once $root . '/DGV7.0-SAAS/func/bc-hdkdata-helper.php';
+rq_assert(bc_hdk_normalize_token('Token ') === '', 'normalize_token turns bare Token prefix into empty string');
+rq_assert(bc_hdk_normalize_token('Authorization: Token abc123 ') === 'abc123', 'normalize_token strips Authorization: Token prefix');
+$GLOBALS['mock_calls'] = 0;
+$empty_res = bc_hdk_http_request('https://hdkdata.com', '/api/data/', 'Token ', 'GET');
+rq_assert($GLOBALS['mock_calls'] === 0 && $empty_res['http_code'] === 0, 'empty normalized token does not send outbound HTTP 401 request');
+
+$GLOBALS['mock_calls'] = 0; $GLOBALS['mock_errno'] = 0; $GLOBALS['mock_error'] = ''; $GLOBALS['mock_http'] = 401;
+$GLOBALS['mock_body'] = json_encode(array('detail' => 'Invalid token.'));
+$q401 = bc_hdk_query_transaction('https://hdkdata.com', 'bad-key', '12345');
+rq_assert($GLOBALS['mock_calls'] === 1 && $q401['verdict'] === null && $q401['http_code'] === 401, '401 on single requery does not false-fail or fall back to list feed');
+
+$GLOBALS['mock_calls'] = 0; $GLOBALS['mock_errno'] = 28; $GLOBALS['mock_error'] = 'Operation timed out'; $GLOBALS['mock_http'] = 0; $GLOBALS['mock_body'] = '';
+$q28 = bc_hdk_query_transaction('https://hdkdata.com', 'good-key', '12345');
+rq_assert($GLOBALS['mock_calls'] === 1 && $q28['verdict'] === null && $q28['errno'] === 28, 'timeout on single requery does not fall back to second 30s list request');
 
 echo "$n requery resilience checks passed.\n";
