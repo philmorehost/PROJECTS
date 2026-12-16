@@ -1,24 +1,3 @@
-<div class="row mb-4">
-    <div class="col-12">
-        <div class="card bg-primary text-white shadow-sm border-0 rounded-4">
-            <div class="card-body py-2 px-3 d-flex justify-content-between align-items-center">
-                <div class="d-flex align-items-center gap-3">
-                    <div class="bg-white bg-opacity-20 p-2 rounded-3">
-                        <i class="bi bi-wallet2 fs-5 text-white"></i>
-                    </div>
-                    <div>
-                        <div class="fw-semibold opacity-75 text-uppercase ls-1" style="font-size: 10px;">Balance</div>
-                        <div class="h5 fw-bold mb-0">₦<?php echo toDecimal($get_logged_user_details["balance"], "2"); ?></div>
-                    </div>
-                </div>
-                <div class="d-flex gap-2">
-                    <a href="Fund.php" class="btn btn-light btn-sm rounded-pill py-1 px-3 fw-bold shadow-sm" style="font-size: 11px;">Fund Wallet</a>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
 <style>
     .ls-1 { letter-spacing: 1px; }
     .rounded-4 { border-radius: 1rem !important; }

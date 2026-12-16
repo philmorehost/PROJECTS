@@ -26,7 +26,7 @@ switch ($service) {
         if (empty($iuc_no) || !is_numeric($iuc_no) || empty($isp) || empty($quantity)) {
             guest_fail("Incomplete Parameters");
         }
-        if (!in_array($isp, ['startimes', 'dstv', 'gotv', 'showmax'])) {
+        if (!in_array($isp, ['startimes', 'dstv', 'gotv'])) {
             guest_fail("Invalid cable type");
         }
 

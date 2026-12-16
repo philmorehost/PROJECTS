@@ -344,7 +344,7 @@ switch ($action_type) {
         $provider_raw = strtolower(trim($intent['network'] ?? ''));
         $clean_provider = $provider_raw;
         $electric_providers = ['ikedc', 'ekedc', 'aedc', 'eedc', 'jedc', 'ibedc', 'kedco', 'phed', 'yedc', 'bedc', 'aba', 'kaedco'];
-        $cable_providers    = ['dstv', 'gotv', 'startimes', 'showmax'];
+        $cable_providers    = ['dstv', 'gotv', 'startimes'];
         $betting_providers  = ["msport", "naijabet", "nairabet", "bet9ja-agent", "betland", "betlion", "supabet", "bet9ja", "bangbet", "betking", "1xbet", "betway", "merrybet", "mlotto", "western-lotto", "hallabet", "green-lotto"];
         
         foreach($electric_providers as $ep) {

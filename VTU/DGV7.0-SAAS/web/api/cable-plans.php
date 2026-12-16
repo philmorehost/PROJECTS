@@ -33,7 +33,7 @@ if ($select_vendor_table) {
             $account_level_table_name_arrays = array(1 => "sas_smart_parameter_values", 2 => "sas_smart_parameter_values", 3 => "sas_api_parameter_values");
             $price_table = $account_level_table_name_arrays[$account_level] ?? "sas_api_parameter_values";
 
-            $cables = ['startimes', 'dstv', 'gotv', 'showmax'];
+            $cables = ['startimes', 'dstv', 'gotv'];
             $plans_response = ["CABLE_SUBSCRIPTION" => []];
 
             foreach ($cables as $cable) {

@@ -29,7 +29,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
     $description = "Cable charges";
     $status = 3;
 
-    $cable_type_array = array("startimes", "dstv", "gotv", "showmax");
+    $cable_type_array = array("startimes", "dstv", "gotv");
     if (in_array($isp, $cable_type_array)) {
         //Purchase Service
         if ($action_function == 1) {
@@ -50,7 +50,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
             } elseif (!empty(userBalance(1)) && is_numeric(userBalance(1)) && (userBalance(1) > 0)) {
                 if (!empty($isp) && !empty($iuc_no) && is_numeric($iuc_no) && !empty($quantity)) {
 
-                    $cable_type_table_name_arrays = array("startimes" => "sas_cable_status", "dstv" => "sas_cable_status", "gotv" => "sas_cable_status", "showmax" => "sas_cable_status");
+                    $cable_type_table_name_arrays = array("startimes" => "sas_cable_status", "dstv" => "sas_cable_status", "gotv" => "sas_cable_status");
                     $get_item_status_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM " . $cable_type_table_name_arrays[$isp] . " WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && product_name='$isp'"));
                     $get_api_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='" . $get_item_status_details["api_id"] . "' && api_type='cable'");
                     $get_api_enabled_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='" . $get_item_status_details["api_id"] . "' && api_type='cable' && status='1'");
@@ -226,7 +226,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
         //Verify Service
         if ($action_function == 3) {
             if (!empty($iuc_no) && is_numeric($iuc_no) && !empty($isp) && !empty($quantity)) {
-                $cable_type_table_name_arrays = array("startimes" => "sas_cable_status", "dstv" => "sas_cable_status", "gotv" => "sas_cable_status", "showmax" => "sas_cable_status");
+                $cable_type_table_name_arrays = array("startimes" => "sas_cable_status", "dstv" => "sas_cable_status", "gotv" => "sas_cable_status");
                 $get_item_status_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM " . $cable_type_table_name_arrays[$isp] . " WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && product_name='$isp'"));
                 $get_api_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='" . $get_item_status_details["api_id"] . "' && api_type='cable'");
                 $get_api_enabled_lists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && id='" . $get_item_status_details["api_id"] . "' && api_type='cable' && status='1'");

@@ -235,7 +235,7 @@ bc_app_head("Service Pricing | " . ($get_all_site_details["site_title"] ?? 'Plat
                                 <tbody>
                                     <?php
                                     $has_data = false;
-                                    $providers = ["dstv", "gotv", "startimes", "showmax"];
+                                    $providers = ["dstv", "gotv", "startimes"];
                                     foreach($providers as $pname) {
                                         $status_q = mysqli_query($connection_server, "SELECT api_id FROM sas_cable_status WHERE vendor_id='$vendor_id' AND product_name='$pname' AND status=1 LIMIT 1");
                                         if($status_q && $status = mysqli_fetch_assoc($status_q)) {
