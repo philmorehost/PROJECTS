@@ -176,12 +176,15 @@
         
         if(Number(cleanPhone) && (cleanPhone.length === 11) && Number(productAmount) && (productAmount >= 100) && (isprovider.value.length >= 1) && (ispNames.indexOf(isprovider.value) !== -1) && (productStatus === "enabled") && identifierLimitOk && !identifierLimitChecking){
             proceedBtn.disabled = false;
+            proceedBtn.style.display = "";
             proceedBtn.style.pointerEvents = "auto";
             proceedBtn.classList.remove("btn-secondary");
             proceedBtn.classList.add("btn-success");
         }else{
             proceedBtn.disabled = true;
             proceedBtn.style.pointerEvents = "none";
+            if (!identifierLimitOk && !identifierLimitChecking) proceedBtn.style.display = "none";
+            else proceedBtn.style.display = "";
             proceedBtn.classList.add("btn-secondary");
             proceedBtn.classList.remove("btn-success");
         }
@@ -308,12 +311,15 @@
 
         if(ispNetworkArr.length > 0 && Number(productAmount) && productAmount >= 100 && productStatus === "enabled" && identifierLimitOk && !identifierLimitChecking){
             proceedBtn.disabled = false;
+            proceedBtn.style.display = "";
             proceedBtn.style.pointerEvents = "auto";
             proceedBtn.classList.remove("btn-secondary");
             proceedBtn.classList.add("btn-success");
         }else{
             proceedBtn.disabled = true;
             proceedBtn.style.pointerEvents = "none";
+            if (!identifierLimitOk && !identifierLimitChecking) proceedBtn.style.display = "none";
+            else proceedBtn.style.display = "";
             proceedBtn.classList.add("btn-secondary");
             proceedBtn.classList.remove("btn-success");
         }
@@ -422,12 +428,15 @@
         }
         if(Number(cleanPhone) && (cleanPhone.length === 11) && (productAmount.length >= 1) && (isprovider.value.length >= 1) && (ispNames.indexOf(isprovider.value) !== -1) && (dataTypeArray[internetDataType.value] !== undefined) && (productStatus === "enabled") && identifierLimitOk && !identifierLimitChecking){
             proceedBtn.disabled = false;
+            proceedBtn.style.display = "";
             proceedBtn.style.pointerEvents = "auto";
             proceedBtn.classList.remove("btn-secondary");
             proceedBtn.classList.add("btn-success");
         }else{
             proceedBtn.disabled = true;
             proceedBtn.style.pointerEvents = "none";
+            if (!identifierLimitOk && !identifierLimitChecking) proceedBtn.style.display = "none";
+            else proceedBtn.style.display = "";
             proceedBtn.classList.add("btn-secondary");
             proceedBtn.classList.remove("btn-success");
         }
@@ -560,12 +569,15 @@
         
         if(ispName.length >= 1 && productAmount.length >= 1 && productStatus === "enabled" && identifierLimitOk && !identifierLimitChecking){
             proceedBtn.disabled = false;
+            proceedBtn.style.display = "";
             proceedBtn.style.pointerEvents = "auto";
             proceedBtn.classList.remove("btn-secondary");
             proceedBtn.classList.add("btn-success");
         }else{
             proceedBtn.disabled = true;
             proceedBtn.style.pointerEvents = "none";
+            if (!identifierLimitOk && !identifierLimitChecking) proceedBtn.style.display = "none";
+            else proceedBtn.style.display = "";
             proceedBtn.classList.add("btn-secondary");
             proceedBtn.classList.remove("btn-success");
         }
@@ -766,12 +778,15 @@
 
         if(Number(cleanIuc) && cleanIuc.length >= 8 && productAmount.length >= 1 && isprovider.value.length >= 1 && ispNames.indexOf(isprovider.value) !== -1 && productStatus === "enabled" && identifierLimitOk && !identifierLimitChecking){
             proceedBtn.disabled = false;
+            proceedBtn.style.display = "";
             proceedBtn.style.pointerEvents = "auto";
             proceedBtn.classList.remove("btn-secondary");
             proceedBtn.classList.add("btn-success");
         }else{
             proceedBtn.disabled = true;
             proceedBtn.style.pointerEvents = "none";
+            if (!identifierLimitOk && !identifierLimitChecking) proceedBtn.style.display = "none";
+            else proceedBtn.style.display = "";
             proceedBtn.classList.add("btn-secondary");
             proceedBtn.classList.remove("btn-success");
         }
@@ -977,10 +992,17 @@
 
         if((meterNoArr.indexOf(meter_type.value) !== -1) && Number(cleanMeter) && (cleanMeter.length >= 10) && Number(amount.value) && (amount.value >= 100) && (amount.value.length >= 3) && (isprovider.value.length >= 1) && (ispNames.indexOf(isprovider.value) !== -1) && (productStatus === "enabled") && identifierLimitOk && !identifierLimitChecking){
             proceedBtn.disabled = false;
+            proceedBtn.style.display = "";
             proceedBtn.style.pointerEvents = "auto";
+            proceedBtn.classList.remove("btn-secondary", "btn-primary");
+            proceedBtn.classList.add("btn-success");
         }else{
             proceedBtn.disabled = true;
             proceedBtn.style.pointerEvents = "none";
+            if (!identifierLimitOk && !identifierLimitChecking) proceedBtn.style.display = "none";
+            else proceedBtn.style.display = "";
+            proceedBtn.classList.add("btn-secondary");
+            proceedBtn.classList.remove("btn-success", "btn-primary");
         }
     }
 
@@ -1080,10 +1102,17 @@
 
         if(Number(cleanCustomerId) && (cleanCustomerId.length >= 10) && Number(amount.value) && (amount.value >= 100) && (amount.value.length >= 3) && (isprovider.value.length >= 1) && (ispNames.indexOf(isprovider.value) !== -1) && (productStatus === "enabled") && identifierLimitOk && !identifierLimitChecking){
             proceedBtn.disabled = false;
+            proceedBtn.style.display = "";
             proceedBtn.style.pointerEvents = "auto";
+            proceedBtn.classList.remove("btn-secondary", "btn-primary");
+            proceedBtn.classList.add("btn-success");
         }else{
             proceedBtn.disabled = true;
             proceedBtn.style.pointerEvents = "none";
+            if (!identifierLimitOk && !identifierLimitChecking) proceedBtn.style.display = "none";
+            else proceedBtn.style.display = "";
+            proceedBtn.classList.add("btn-secondary");
+            proceedBtn.classList.remove("btn-success", "btn-primary");
         }
     }
 
@@ -1701,7 +1730,35 @@
         identifierLimitErrorMessage = "";
         const inputEl = document.getElementById(inputId);
         if (inputEl) inputEl.classList.remove('is-valid', 'is-invalid');
+        const btnEl = document.getElementById('proceedBtn');
+        if (btnEl) btnEl.style.display = "";
         const spanEl = document.getElementById('product-status-span');
+        if (spanEl && spanEl.textContent && (spanEl.textContent.indexOf('Verifying') !== -1 || spanEl.textContent.indexOf('LIMIT') !== -1 || spanEl.textContent.indexOf('limit') !== -1)) {
+            spanEl.innerHTML = "";
+        }
+    }
+
+    function applyLimitLockUI(inputEl, btnEl, spanEl, msg, isBulk) {
+        identifierLimitOk = false;
+        identifierLimitErrorMessage = msg || "ABUSE LIMIT: Daily purchase limit reached.";
+        inputEl.classList.add('is-invalid');
+        inputEl.classList.remove('is-valid');
+        btnEl.disabled = true;
+        btnEl.style.pointerEvents = "none";
+        btnEl.style.display = "none";
+        btnEl.classList.add("btn-secondary");
+        btnEl.classList.remove("btn-success", "btn-primary");
+        if (spanEl) {
+            spanEl.innerHTML = '<div class="alert alert-danger py-2 px-3 mb-0 mt-2 fw-bold' + (isBulk ? ' small' : '') + '"><i class="bi bi-shield-exclamation me-1"></i>' + escapeIdLimitHtml(identifierLimitErrorMessage) + '</div>';
+        }
+    }
+
+    function applyLimitClearUI(inputEl, btnEl, spanEl) {
+        identifierLimitOk = true;
+        identifierLimitErrorMessage = "";
+        inputEl.classList.add('is-valid');
+        inputEl.classList.remove('is-invalid');
+        btnEl.style.display = "";
         if (spanEl && spanEl.textContent && (spanEl.textContent.indexOf('Verifying') !== -1 || spanEl.textContent.indexOf('LIMIT') !== -1 || spanEl.textContent.indexOf('limit') !== -1)) {
             spanEl.innerHTML = "";
         }
@@ -1727,23 +1784,9 @@
             idLimitLastCheckedKey = cacheKey;
             identifierLimitChecking = false;
             if (cached.limit_reached) {
-                identifierLimitOk = false;
-                identifierLimitErrorMessage = cached.message || "ABUSE LIMIT: Daily purchase limit reached.";
-                inputEl.classList.add('is-invalid');
-                inputEl.classList.remove('is-valid');
-                btnEl.disabled = true;
-                btnEl.style.pointerEvents = "none";
-                btnEl.classList.add("btn-secondary");
-                btnEl.classList.remove("btn-success", "btn-primary");
-                if (spanEl) spanEl.innerHTML = '<span class="text-danger fw-bold">' + escapeIdLimitHtml(identifierLimitErrorMessage) + '</span>';
+                applyLimitLockUI(inputEl, btnEl, spanEl, cached.message, false);
             } else {
-                identifierLimitOk = true;
-                identifierLimitErrorMessage = "";
-                inputEl.classList.add('is-valid');
-                inputEl.classList.remove('is-invalid');
-                if (spanEl && spanEl.textContent && (spanEl.textContent.indexOf('Verifying') !== -1 || spanEl.textContent.indexOf('LIMIT') !== -1)) {
-                    spanEl.innerHTML = "";
-                }
+                applyLimitClearUI(inputEl, btnEl, spanEl);
             }
             return;
         }
@@ -1754,6 +1797,7 @@
         identifierLimitErrorMessage = "";
         btnEl.disabled = true;
         btnEl.style.pointerEvents = "none";
+        btnEl.style.display = "";
         btnEl.classList.add("btn-secondary");
         btnEl.classList.remove("btn-success", "btn-primary");
         if (spanEl) spanEl.innerHTML = '<span class="text-info small">Verifying limits...</span>';
@@ -1802,27 +1846,13 @@
                         ts: Date.now()
                     });
                     if (data.limit_reached) {
-                        identifierLimitOk = false;
-                        identifierLimitErrorMessage = data.message || "ABUSE LIMIT: Daily purchase limit reached.";
-                        inputEl.classList.add('is-invalid');
-                        inputEl.classList.remove('is-valid');
-                        btnEl.disabled = true;
-                        btnEl.style.pointerEvents = "none";
-                        btnEl.classList.add("btn-secondary");
-                        btnEl.classList.remove("btn-success", "btn-primary");
-                        if (spanEl) spanEl.innerHTML = '<span class="text-danger fw-bold">' + escapeIdLimitHtml(identifierLimitErrorMessage) + '</span>';
+                        applyLimitLockUI(inputEl, btnEl, spanEl, data.message, false);
                     } else {
-                        identifierLimitOk = true;
-                        identifierLimitErrorMessage = "";
-                        inputEl.classList.add('is-valid');
-                        inputEl.classList.remove('is-invalid');
-                        if (spanEl) spanEl.innerHTML = "";
+                        applyLimitClearUI(inputEl, btnEl, spanEl);
                         restoreButtonState(inputId, type);
                     }
                 } else {
-                    identifierLimitOk = true;
-                    identifierLimitErrorMessage = "";
-                    if (spanEl) spanEl.innerHTML = "";
+                    applyLimitClearUI(inputEl, btnEl, spanEl);
                     restoreButtonState(inputId, type);
                 }
             })
@@ -1831,9 +1861,7 @@
                 if (seq !== idLimitSeq) return;
                 idLimitInFlightKey = "";
                 identifierLimitChecking = false;
-                identifierLimitOk = true;
-                identifierLimitErrorMessage = "";
-                if (spanEl) spanEl.innerHTML = "";
+                applyLimitClearUI(inputEl, btnEl, spanEl);
                 restoreButtonState(inputId, type);
             });
         }, delayMs);
@@ -1869,23 +1897,9 @@
             idLimitLastCheckedKey = cacheKey;
             identifierLimitChecking = false;
             if (!cached.all_ok) {
-                identifierLimitOk = false;
-                identifierLimitErrorMessage = cached.message || "LIMIT REACHED";
-                inputEl.classList.add('is-invalid');
-                inputEl.classList.remove('is-valid');
-                btnEl.disabled = true;
-                btnEl.style.pointerEvents = "none";
-                btnEl.classList.add("btn-secondary");
-                btnEl.classList.remove("btn-success", "btn-primary");
-                if (spanEl) spanEl.innerHTML = '<span class="text-danger fw-bold small">' + escapeIdLimitHtml(identifierLimitErrorMessage) + '</span>';
+                applyLimitLockUI(inputEl, btnEl, spanEl, cached.message || "LIMIT REACHED", true);
             } else {
-                identifierLimitOk = true;
-                identifierLimitErrorMessage = "";
-                inputEl.classList.add('is-valid');
-                inputEl.classList.remove('is-invalid');
-                if (spanEl && spanEl.textContent && (spanEl.textContent.indexOf('Verifying') !== -1 || spanEl.textContent.indexOf('LIMIT') !== -1)) {
-                    spanEl.innerHTML = "";
-                }
+                applyLimitClearUI(inputEl, btnEl, spanEl);
             }
             return;
         }
@@ -1896,6 +1910,7 @@
         identifierLimitErrorMessage = "";
         btnEl.disabled = true;
         btnEl.style.pointerEvents = "none";
+        btnEl.style.display = "";
         btnEl.classList.add("btn-secondary");
         btnEl.classList.remove("btn-success", "btn-primary");
         if (spanEl) spanEl.innerHTML = '<span class="text-info small">Verifying bulk limits...</span>';
@@ -1944,27 +1959,13 @@
                         ts: Date.now()
                     });
                     if (!data.all_ok) {
-                        identifierLimitOk = false;
-                        identifierLimitErrorMessage = msg || "LIMIT REACHED";
-                        inputEl.classList.add('is-invalid');
-                        inputEl.classList.remove('is-valid');
-                        btnEl.disabled = true;
-                        btnEl.style.pointerEvents = "none";
-                        btnEl.classList.add("btn-secondary");
-                        btnEl.classList.remove("btn-success", "btn-primary");
-                        if (spanEl) spanEl.innerHTML = '<span class="text-danger fw-bold small">' + escapeIdLimitHtml(identifierLimitErrorMessage) + '</span>';
+                        applyLimitLockUI(inputEl, btnEl, spanEl, msg || "LIMIT REACHED", true);
                     } else {
-                        identifierLimitOk = true;
-                        identifierLimitErrorMessage = "";
-                        inputEl.classList.add('is-valid');
-                        inputEl.classList.remove('is-invalid');
-                        if (spanEl) spanEl.innerHTML = "";
+                        applyLimitClearUI(inputEl, btnEl, spanEl);
                         restoreBulkButtonState(type);
                     }
                 } else {
-                    identifierLimitOk = true;
-                    identifierLimitErrorMessage = "";
-                    if (spanEl) spanEl.innerHTML = "";
+                    applyLimitClearUI(inputEl, btnEl, spanEl);
                     restoreBulkButtonState(type);
                 }
             })
@@ -1973,9 +1974,7 @@
                 if (seq !== idLimitSeq) return;
                 idLimitInFlightKey = "";
                 identifierLimitChecking = false;
-                identifierLimitOk = true;
-                identifierLimitErrorMessage = "";
-                if (spanEl) spanEl.innerHTML = "";
+                applyLimitClearUI(inputEl, btnEl, spanEl);
                 restoreBulkButtonState(type);
             });
         }, delayMs);

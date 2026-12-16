@@ -99,7 +99,7 @@ bc_app_head("Airtime | " . ($get_all_site_details["site_title"]));
 
             <?php bc_vtu_render_pin_field($force_security_pin_for_users ?? 0, 'proceedBtn'); ?>
 
-            <button id="proceedBtn" name="buy-airtime" type="submit" style="pointer-events: none;" class="btn btn-primary btn-lg w-100 shadow-sm rounded-pill fw-bold" >
+            <button id="proceedBtn" name="buy-airtime" type="submit" style="pointer-events: none;" class="btn btn-secondary btn-lg w-100 shadow-sm rounded-pill fw-bold" disabled>
                 BUY AIRTIME
             </button>
 

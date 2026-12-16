@@ -2335,7 +2335,8 @@ $has_quick_nav = (empty($opts['nonav']) && empty($opts['bare']) && is_array($qui
 </script>
 <?php endif; ?>
 <script src="<?php echo htmlspecialchars($base, ENT_QUOTES, 'UTF-8'); ?>/assets-2/vendor/sweetalert2/sweetalert2.all.min.js?v=11.0.16" defer data-pk-shell-script="1"></script>
-<script src="<?php echo htmlspecialchars($base, ENT_QUOTES, 'UTF-8'); ?>/jsfile/bc-custom-all.js" defer data-pk-shell-script="1"></script>
+<?php $bc_custom_all_file = __DIR__ . '/../jsfile/bc-custom-all.js'; $bc_custom_all_v = is_file($bc_custom_all_file) ? substr(hash_file('sha256', $bc_custom_all_file), 0, 12) : '1'; ?>
+<script src="<?php echo htmlspecialchars($base, ENT_QUOTES, 'UTF-8'); ?>/jsfile/bc-custom-all.js?v=<?php echo $bc_custom_all_v; ?>" defer data-pk-shell-script="1"></script>
 <?php bc_app_flash(); if (session_status() === PHP_SESSION_ACTIVE) { @session_write_close(); } ?>
 <script data-pk-shell-script="1">
 (function () {

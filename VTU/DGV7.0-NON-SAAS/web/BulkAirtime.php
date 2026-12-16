@@ -122,7 +122,7 @@ bc_app_head("Bulk Airtime | " . ($get_all_site_details["site_title"]));
 
             <?php bc_vtu_render_bypass_control('tickBulkAirtimeCarrier();', true); ?>
 
-            <button id="proceedBtn" name="buy-airtime" type="submit" class="btn btn-secondary btn-lg w-100 shadow-sm py-3 fw-bold rounded-pill" style="pointer-events: none;">
+            <button id="proceedBtn" name="buy-airtime" type="submit" class="btn btn-secondary btn-lg w-100 shadow-sm py-3 fw-bold rounded-pill" style="pointer-events: none;" disabled>
                 PROCESS BULK AIRTIME
             </button>
 

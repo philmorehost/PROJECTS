@@ -86,6 +86,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                                         if (productIDPurchaseChecker($meter_number, "electric", $purchase_method) == "success") {
                                                             $debit_user = chargeUser("debit", $meter_number, $type_alternative, $reference, "", $amount, $discounted_amount, $description, $purchase_method, $_SERVER["HTTP_HOST"], $status);
                                                             if ($debit_user === "success") {
+                                                                updateProductPurchaseList($reference, $meter_number, "electric");
                                                                 $api_gateway_name_file_exists = bc_vtu_gateway_candidate("electric", $api_detail["api_base_url"]);
                                                                 if (file_exists($_SERVER['DOCUMENT_ROOT'] . "/func/api-gateway/" . $api_gateway_name_file_exists)) {
                                                                     $api_gateway_name = bc_vtu_gateway_candidate("electric", $api_detail["api_base_url"]);
@@ -135,6 +136,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                                                 }
 
                                                                 if ($api_response == "failed") {
+                                                                    removeProductPurchaseList($reference);
                                                                     $reference_2 = substr(str_shuffle("12345678901234567890"), 0, 15);
                                                                     alterTransaction($reference, "api_id", $api_detail["id"]);
                                                                     alterTransaction($reference, "product_id", $product_table["id"]);

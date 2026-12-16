@@ -173,7 +173,7 @@ bc_app_head("Bulk Shared Data, SME Data, Direct Data, Corporate Data | " . ($get
 
             <?php bc_vtu_render_bypass_control('tickBulkDataCarrier();', true); ?>
 
-            <button id="proceedBtn" name="buy-data" type="submit" class="btn btn-secondary btn-lg w-100 shadow-sm py-3 fw-bold rounded-pill" style="pointer-events: none;">
+            <button id="proceedBtn" name="buy-data" type="submit" class="btn btn-secondary btn-lg w-100 shadow-sm py-3 fw-bold rounded-pill" style="pointer-events: none;" disabled>
                 PROCESS BULK DATA
             </button>
 

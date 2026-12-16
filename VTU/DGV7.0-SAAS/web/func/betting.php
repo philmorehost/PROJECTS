@@ -83,6 +83,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                                         if (productIDPurchaseChecker($customer_id, "betting", $purchase_method) == "success") {
                                                             $debit_user = chargeUser("debit", $customer_id, $type_alternative, $reference, "", $amount, $discounted_amount, $description, $purchase_method, $_SERVER["HTTP_HOST"], $status);
                                                             if ($debit_user === "success") {
+                                                                updateProductPurchaseList($reference, $customer_id, "betting");
                                                                 $api_gateway_name_file_exists = bc_vtu_gateway_candidate("betting", $api_detail["api_base_url"]);
                                                                 if (file_exists($_SERVER['DOCUMENT_ROOT'] . "/func/api-gateway/" . $api_gateway_name_file_exists)) {
                                                                     $api_gateway_name = bc_vtu_gateway_candidate("betting", $api_detail["api_base_url"]);
@@ -126,6 +127,7 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                                                 }
 
                                                                 if ($api_response == "failed") {
+                                                                    removeProductPurchaseList($reference);
                                                                     $reference_2 = substr(str_shuffle("12345678901234567890"), 0, 15);
                                                                     alterTransaction($reference, "api_id", $api_detail["id"]);
                                                                     alterTransaction($reference, "product_id", $product_table["id"]);
