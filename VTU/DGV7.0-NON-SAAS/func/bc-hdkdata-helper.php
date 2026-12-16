@@ -13,8 +13,9 @@ if (!function_exists('bc_hdk_is_provider_url')) {
 if (!function_exists('bc_hdk_normalize_token')) {
     function bc_hdk_normalize_token($api_key)
     {
-        $clean = trim(str_ireplace('Token ', '', trim((string)$api_key)));
-        return trim($clean);
+        $clean = trim((string)$api_key);
+        $clean = preg_replace('/^(?:authorization\s*:\s*)?token(?:\s*:|\s+|$)/i', '', $clean);
+        return trim((string)$clean, " \t\n\r\0\x0B\"'");
     }
 }
 
@@ -138,6 +139,16 @@ if (!function_exists('bc_hdk_http_request')) {
     {
         $token = bc_hdk_normalize_token($api_key);
         $url = bc_vtu_provider_url($base_url, $path);
+        if ($token === '') {
+            return array(
+                'raw'       => '',
+                'json'      => array(),
+                'http_code' => 0,
+                'errno'     => 0,
+                'error'     => 'Missing provider API key',
+                'url'       => $url,
+            );
+        }
         $method = strtoupper((string)$method);
         $body_str = null;
         if ($json_body !== null) {
@@ -422,10 +433,10 @@ if (!function_exists('bc_hdk_list_transactions')) {
     {
         $res = bc_hdk_http_request($base_url, '/api/data/', $api_key, 'GET', null, 30);
         if ($res['errno'] !== 0) {
-            return array('success' => false, 'error' => 'Transport error: ' . ($res['error'] ?: 'unable to reach provider'), 'http_code' => $res['http_code'], 'items' => array());
+            return array('success' => false, 'error' => 'Transport error: ' . ($res['error'] ?: 'unable to reach provider'), 'http_code' => $res['http_code'], 'errno' => (int)$res['errno'], 'items' => array());
         }
         if ($res['http_code'] < 200 || $res['http_code'] >= 300) {
-            return array('success' => false, 'error' => bc_hdk_extract_error_message($res['json'], 'HTTP ' . $res['http_code']), 'http_code' => $res['http_code'], 'items' => array());
+            return array('success' => false, 'error' => bc_hdk_extract_error_message($res['json'], 'HTTP ' . $res['http_code']), 'http_code' => $res['http_code'], 'errno' => 0, 'items' => array());
         }
         $json = $res['json'];
         $items = array();
@@ -436,7 +447,7 @@ if (!function_exists('bc_hdk_list_transactions')) {
         } elseif (isset($json[0]) && is_array($json[0])) {
             $items = $json;
         }
-        return array('success' => true, 'error' => '', 'http_code' => $res['http_code'], 'items' => $items);
+        return array('success' => true, 'error' => '', 'http_code' => $res['http_code'], 'errno' => 0, 'items' => $items);
     }
 }
 
@@ -464,6 +475,21 @@ if (!function_exists('bc_hdk_query_transaction')) {
         $api_ref = trim((string)$api_reference);
         if ($api_ref !== '') {
             $single = bc_hdk_http_request($base_url, '/api/data/' . rawurlencode($api_ref), $api_key, 'GET', null, 30);
+            $single_http = (int)($single['http_code'] ?? 0);
+            $single_errno = (int)($single['errno'] ?? 0);
+            // Transport failures, timeouts, 401/403 auth errors, and 5xx outages are NOT order
+            // verdicts and must not fall back to a second heavy GET /api/data/ request.
+            if ($single_errno !== 0 || in_array($single_http, array(401, 403), true) || $single_http >= 500) {
+                return array(
+                    'verdict'       => null,
+                    'json'          => is_array($single['json'] ?? null) ? $single['json'] : array(),
+                    'raw'           => (string)($single['raw'] ?? ''),
+                    'api_reference' => $api_ref,
+                    'status_text'   => '',
+                    'http_code'     => $single_http,
+                    'errno'         => $single_errno,
+                );
+            }
             $verdict = bc_hdk_provider_verdict($single['json']);
             if ($verdict !== null) {
                 return array(
@@ -480,7 +506,7 @@ if (!function_exists('bc_hdk_query_transaction')) {
 
         // Fallback: query GET /api/data/ transaction feed
         $list = bc_hdk_list_transactions($base_url, $api_key);
-        if (!empty($list['items'])) {
+        if (!empty($list['success']) && !empty($list['items'])) {
             if ($api_ref !== '') {
                 foreach ($list['items'] as $row) {
                     if (!is_array($row)) continue;
@@ -540,8 +566,8 @@ if (!function_exists('bc_hdk_query_transaction')) {
             'raw'           => '',
             'api_reference' => $api_ref,
             'status_text'   => '',
-            'http_code'     => $list['http_code'] ?? 0,
-            'errno'         => 0,
+            'http_code'     => (int)($list['http_code'] ?? 0),
+            'errno'         => (int)($list['errno'] ?? 0),
         );
     }
 }

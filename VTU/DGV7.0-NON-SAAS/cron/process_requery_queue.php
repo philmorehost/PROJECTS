@@ -177,7 +177,13 @@ if (!flock($lock_handle, LOCK_EX | LOCK_NB)) {
 
 function bc_requery_load_state($state_file)
 {
-    $default = array('last_vendor_id' => 0, 'tx_backoff' => array());
+    $default = array(
+        'last_vendor_id' => 0,
+        'tx_backoff' => array(),
+        'recheck_next' => array(),
+        'hdk_sync_next' => array(),
+        'hdk_acct_backoff' => array(),
+    );
     $raw = @file_get_contents($state_file);
     if (!is_string($raw) || $raw === '') return $default;
     $decoded = json_decode($raw, true);
@@ -185,6 +191,9 @@ function bc_requery_load_state($state_file)
     return array(
         'last_vendor_id' => (int)($decoded['last_vendor_id'] ?? 0),
         'tx_backoff' => is_array($decoded['tx_backoff'] ?? null) ? $decoded['tx_backoff'] : array(),
+        'recheck_next' => is_array($decoded['recheck_next'] ?? null) ? $decoded['recheck_next'] : array(),
+        'hdk_sync_next' => is_array($decoded['hdk_sync_next'] ?? null) ? $decoded['hdk_sync_next'] : array(),
+        'hdk_acct_backoff' => is_array($decoded['hdk_acct_backoff'] ?? null) ? $decoded['hdk_acct_backoff'] : array(),
     );
 }
 
@@ -205,7 +214,45 @@ function bc_requery_save_state($state_file, $state, $now = null)
         $backoff = array_slice($backoff, 0, 5000, true);
     }
     $state['tx_backoff'] = $backoff;
+
+    $prune_cutoff = $now - 86400;
+    foreach (array('recheck_next', 'hdk_sync_next') as $ts_map_key) {
+        $map = is_array($state[$ts_map_key] ?? null) ? $state[$ts_map_key] : array();
+        foreach ($map as $k => $ts) {
+            if ((int)$ts < $prune_cutoff) {
+                unset($map[$k]);
+            }
+        }
+        if (count($map) > 5000) {
+            arsort($map, SORT_NUMERIC);
+            $map = array_slice($map, 0, 5000, true);
+        }
+        $state[$ts_map_key] = $map;
+    }
+
+    $acct_backoff = is_array($state['hdk_acct_backoff'] ?? null) ? $state['hdk_acct_backoff'] : array();
+    foreach ($acct_backoff as $k => $entry) {
+        if (!is_array($entry) || (int)($entry['last_at'] ?? 0) < $cutoff) {
+            unset($acct_backoff[$k]);
+        }
+    }
+    $state['hdk_acct_backoff'] = $acct_backoff;
+
     @file_put_contents($state_file, json_encode($state), LOCK_EX);
+}
+
+function bc_hdk_feed_backoff_seconds($attempts, $http_code)
+{
+    $attempts = (int)$attempts;
+    $http_code = (int)$http_code;
+    if (in_array($http_code, array(401, 403), true)) {
+        if ($attempts <= 1) return 900;
+        if ($attempts === 2) return 3600;
+        return 21600;
+    }
+    if ($attempts <= 1) return 180;
+    if ($attempts === 2) return 300;
+    return 900;
 }
 
 function bc_requery_backoff_seconds($attempts)
@@ -491,50 +538,98 @@ require_once __DIR__ . '/../func/bc-hdkdata-helper.php';
 function bc_hdk_sync_vendor_transactions($connection_server, $vendor_id, &$queue_state, $start_time, $time_budget_seconds, &$skipped_inactive_users, &$no_response_count, &$total_processed)
 {
     $vendor_id = (int)$vendor_id;
-    $api_q = mysqli_query($connection_server, "SELECT id, api_type, api_base_url, api_key FROM sas_apis WHERE vendor_id='$vendor_id' AND status=1 AND api_type IN ('sme-data','cg-data','shared-data','dd-data') AND (api_base_url LIKE '%hdkdata%' OR api_base_url LIKE '%rpidatang%') AND api_key <> ''");
+    $api_q = mysqli_query($connection_server, "SELECT id, api_type, api_base_url, api_key FROM sas_apis WHERE vendor_id='$vendor_id' AND status=1 AND api_type IN ('sme-data','cg-data','shared-data','dd-data') AND (LOWER(api_base_url) LIKE '%hdkdata%' OR LOWER(api_base_url) LIKE '%rpidatang%') AND TRIM(COALESCE(api_key, '')) <> ''");
     if (!$api_q || mysqli_num_rows($api_q) === 0) {
         return;
     }
 
-    $apis = array();
-    $api_ids = array();
     $accounts = array();
     while ($row = mysqli_fetch_assoc($api_q)) {
+        if (!bc_hdk_is_provider_url($row['api_base_url'] ?? '')) {
+            continue;
+        }
+        $tok = bc_hdk_normalize_token($row['api_key'] ?? '');
+        if ($tok === '') {
+            continue;
+        }
         $aid = (int)$row['id'];
-        $apis[$aid] = $row;
-        $api_ids[] = $aid;
-        $host = preg_replace('#^https?://#i', '', strtolower(trim((string)$row['api_base_url'])));
-        $host = rtrim($host, '/');
-        $tok = bc_hdk_normalize_token($row['api_key']);
-        $acct_key = $host . '|' . sha1($tok);
+        $parts = function_exists('bc_vtu_base_parts') ? bc_vtu_base_parts($row['api_base_url']) : null;
+        $host = $parts ? $parts['host'] : rtrim(preg_replace('#^https?://#i', '', strtolower(trim((string)$row['api_base_url']))), '/');
+        $host = preg_replace('/^www\./i', '', $host);
+        $acct_key = $vendor_id . '|' . $host . '|' . sha1($tok);
         if (!isset($accounts[$acct_key])) {
-            $accounts[$acct_key] = array('base_url' => $row['api_base_url'], 'api_key' => $tok, 'api_ids' => array());
+            $accounts[$acct_key] = array('base_url' => $row['api_base_url'], 'host' => $host, 'api_key' => $tok, 'api_ids' => array());
         }
         $accounts[$acct_key]['api_ids'][] = $aid;
     }
-    if (empty($api_ids)) {
+    if (empty($accounts)) {
         return;
     }
 
-    $api_list_sql = implode(',', $api_ids);
-    $has_pending_q = mysqli_query($connection_server, "SELECT id FROM sas_transactions WHERE vendor_id='$vendor_id' AND api_id IN ($api_list_sql) AND status='2' LIMIT 1");
-    $has_pending = ($has_pending_q && mysqli_num_rows($has_pending_q) > 0);
     $now_ts = time();
-    $next_sync = (int)($queue_state['hdk_sync_next'][(string)$vendor_id] ?? 0);
-    if (!$has_pending && $now_ts < $next_sync) {
-        return;
-    }
-    $queue_state['hdk_sync_next'][(string)$vendor_id] = $now_ts + 180;
+    $vendor_resolved = false;
 
-    $GLOBALS['vendor_id'] = $vendor_id;
-    resolveVendorID(true);
-
-    foreach ($accounts as $acct) {
+    foreach ($accounts as $acct_key => $acct) {
         if ((microtime(true) - $start_time) >= ($time_budget_seconds - 2)) {
             break;
         }
+
+        $next_backoff = (int)($queue_state['hdk_acct_backoff'][$acct_key]['next_at'] ?? 0);
+        if ($now_ts < $next_backoff) {
+            continue;
+        }
+
+        $acct_api_sql = implode(',', array_map('intval', $acct['api_ids']));
+        $recent_q = mysqli_query($connection_server, "SELECT MAX(CASE WHEN status='2' THEN 1 ELSE 0 END) AS has_pending, COUNT(*) AS total_recent FROM sas_transactions WHERE vendor_id='$vendor_id' AND api_id IN ($acct_api_sql) AND status IN ('1','2') AND date >= DATE_SUB(NOW(), INTERVAL 48 HOUR)");
+        $recent_row = $recent_q ? mysqli_fetch_assoc($recent_q) : null;
+        $total_recent = (int)($recent_row['total_recent'] ?? 0);
+        if ($total_recent === 0) {
+            continue;
+        }
+
+        $has_pending = ((int)($recent_row['has_pending'] ?? 0) === 1);
+        $min_interval = $has_pending ? 60 : 180;
+        $next_sync = (int)($queue_state['hdk_sync_next'][$acct_key] ?? 0);
+        if ($now_ts < $next_sync) {
+            continue;
+        }
+        $queue_state['hdk_sync_next'][$acct_key] = $now_ts + $min_interval;
+
+        if (!$vendor_resolved) {
+            $GLOBALS['vendor_id'] = $vendor_id;
+            resolveVendorID(true);
+            $vendor_resolved = true;
+        }
+
         $feed = bc_hdk_list_transactions($acct['base_url'], $acct['api_key']);
-        if (empty($feed['success']) || empty($feed['items'])) {
+        if (empty($feed['success'])) {
+            $http_code = (int)($feed['http_code'] ?? 0);
+            $errno = (int)($feed['errno'] ?? 0);
+            $prev_attempts = (int)($queue_state['hdk_acct_backoff'][$acct_key]['attempts'] ?? 0);
+            $attempts = $prev_attempts + 1;
+            $delay = bc_hdk_feed_backoff_seconds($attempts, $http_code);
+            $queue_state['hdk_acct_backoff'][$acct_key] = array(
+                'attempts' => $attempts,
+                'last_at' => $now_ts,
+                'next_at' => $now_ts + $delay,
+                'http_code' => $http_code,
+                'errno' => $errno,
+            );
+            $event_name = in_array($http_code, array(401, 403), true) ? 'hdk_feed_auth_failed' : 'hdk_feed_fetch_failed';
+            bc_requery_queue_log($event_name, array(
+                'vendor_id' => $vendor_id,
+                'host' => $acct['host'],
+                'http_code' => $http_code,
+                'errno' => $errno,
+                'attempts' => $attempts,
+                'next_retry_seconds' => $delay,
+                'error' => (string)($feed['error'] ?? ''),
+            ));
+            continue;
+        }
+        unset($queue_state['hdk_acct_backoff'][$acct_key]);
+
+        if (empty($feed['items'])) {
             continue;
         }
 
@@ -548,7 +643,6 @@ function bc_hdk_sync_vendor_transactions($connection_server, $vendor_id, &$queue
             if ($iident !== '') $by_ident[$iident] = $item;
         }
 
-        $acct_api_sql = implode(',', array_map('intval', $acct['api_ids']));
         $tx_q = mysqli_query($connection_server, "SELECT * FROM sas_transactions WHERE vendor_id='$vendor_id' AND api_id IN ($acct_api_sql) AND status IN ('1','2') AND date >= DATE_SUB(NOW(), INTERVAL 48 HOUR) ORDER BY id DESC LIMIT 100");
         if (!$tx_q) continue;
 
