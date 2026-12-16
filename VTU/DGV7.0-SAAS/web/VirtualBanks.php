@@ -418,7 +418,7 @@ bc_app_head("Virtual Accounts | " . ($get_all_site_details["site_title"]));
                     <h6 class="fw-bold mb-3">Admin Bank Details</h6>
                     <?php
                     $get_admin_banks = mysqli_query($connection_server, "SELECT * FROM sas_admin_payments WHERE vendor_id='$vendor_id'");
-                    if(mysqli_num_rows($get_admin_banks) > 0){
+                    if($get_admin_banks && mysqli_num_rows($get_admin_banks) > 0){
                         while($ab = mysqli_fetch_assoc($get_admin_banks)){
                             $ab_full = "Bank: " . $ab['bank_name'] . " | Account: " . $ab['account_number'] . " | Name: " . $ab['account_name'];
                             echo "<div class='mb-3 border-bottom pb-2'>

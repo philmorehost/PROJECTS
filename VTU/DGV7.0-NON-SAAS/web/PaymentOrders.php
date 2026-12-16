@@ -53,7 +53,7 @@ bc_app_head("Payment Orders | " . ($get_all_site_details["site_title"]));
                     </thead>
                     <tbody>
                     <?php
-                    if(mysqli_num_rows($get_user_transaction_details) >= 1){
+                    if($get_user_transaction_details && mysqli_num_rows($get_user_transaction_details) >= 1){
                     	while($user_transaction = mysqli_fetch_assoc($get_user_transaction_details)){
                             $status_class = ($user_transaction['status'] == 1 ? 'text-success' : ($user_transaction['status'] == 2 ? 'text-warning' : 'text-danger'));
                     		echo 

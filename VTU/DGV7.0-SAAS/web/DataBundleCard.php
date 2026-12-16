@@ -51,7 +51,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
             exit();
         }
 
-        $get_plan = mysqli_fetch_array(mysqli_query($connection_server, "SELECT p.*, prod.product_name FROM sas_databundle_plans p JOIN sas_products prod ON p.product_id = prod.id WHERE p.vendor_id='".$get_logged_user_details["vendor_id"]."' && p.id='$plan_id'"));
+        $__bc_q = mysqli_query($connection_server, "SELECT p.*, prod.product_name FROM sas_databundle_plans p JOIN sas_products prod ON p.product_id = prod.id WHERE p.vendor_id='".$get_logged_user_details["vendor_id"]."' && p.id='$plan_id'"); $get_plan = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 
         if($get_plan){
             if ($get_plan['service_type'] === 'data' && !isServiceEnabled($get_plan['data_type'], $get_logged_user_details['vendor_id'])) {
@@ -77,7 +77,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                 $status_table = $service_status_tables[$get_plan['service_type']] ?? "sas_airtime_status";
             }
 
-            $get_status = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM $status_table WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && product_name='".$get_plan['product_name']."'"));
+            $__bc_q = mysqli_query($connection_server, "SELECT * FROM $status_table WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && product_name='".$get_plan['product_name']."'"); $get_status = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 
             $acc_level = $get_logged_user_details["account_level"];
             if ($acc_level == 3) $unit_price = $get_plan['price_api'];
@@ -96,7 +96,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 
                 if($debit === "success"){
                     // Get SMS Number for this network and service
-                    $get_sms = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_databundle_config WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && network='".$get_plan['product_name']."' AND service_type='".$get_plan['service_type']."'"));
+                    $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_databundle_config WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && network='".$get_plan['product_name']."' AND service_type='".$get_plan['service_type']."'"); $get_sms = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
                     $sms_number = $get_sms ? $get_sms['sms_to_number'] : "N/A";
 
                     for($i = 0; $i < $quantity; $i++){
@@ -123,7 +123,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     }
 
     if(isset($_POST["activate-ussd-channel"])){
-        $get_vendor_ussd = mysqli_fetch_array(mysqli_query($connection_server, "SELECT hollatags_ussd_code, ussd_activation_fee FROM sas_vendors WHERE id='".$get_logged_user_details["vendor_id"]."' LIMIT 1"));
+        $__bc_q = mysqli_query($connection_server, "SELECT hollatags_ussd_code, ussd_activation_fee FROM sas_vendors WHERE id='".$get_logged_user_details["vendor_id"]."' LIMIT 1"); $get_vendor_ussd = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
         $fee = $get_vendor_ussd ? (float)$get_vendor_ussd['ussd_activation_fee'] : 0.00;
         
         if (userBalance(1) >= $fee) {
@@ -146,7 +146,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     }
 
     // Fetch USSD settings and status
-    $get_vendor_ussd = mysqli_fetch_array(mysqli_query($connection_server, "SELECT hollatags_ussd_code, ussd_activation_fee, ussd_channel_mode FROM sas_vendors WHERE id='".$get_logged_user_details["vendor_id"]."' LIMIT 1"));
+    $__bc_q = mysqli_query($connection_server, "SELECT hollatags_ussd_code, ussd_activation_fee, ussd_channel_mode FROM sas_vendors WHERE id='".$get_logged_user_details["vendor_id"]."' LIMIT 1"); $get_vendor_ussd = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
     $ussd_code = $get_vendor_ussd ? $get_vendor_ussd['hollatags_ussd_code'] : '';
     $ussd_fee = $get_vendor_ussd ? (float)$get_vendor_ussd['ussd_activation_fee'] : 0.00;
     $ussd_channel_mode = $get_vendor_ussd ? $get_vendor_ussd['ussd_channel_mode'] : 'SMS Bridge Only';

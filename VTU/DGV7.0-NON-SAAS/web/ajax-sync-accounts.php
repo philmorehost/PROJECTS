@@ -104,7 +104,7 @@ if (($paystack_enabled && !in_array("Paystack", $registered_banks)) || ($paystac
 
     // Check if vendor has preferred bank setting, fallback to wema-bank
     $pref_bank_query = mysqli_query($connection_server, "SELECT setting_value FROM sas_settings WHERE vendor_id='$vendor_id' AND setting_name='paystack_preferred_bank' LIMIT 1");
-    $preferred_bank = (mysqli_num_rows($pref_bank_query) > 0) ? mysqli_fetch_assoc($pref_bank_query)['setting_value'] : "wema-bank";
+    $preferred_bank = ($pref_bank_query && mysqli_num_rows($pref_bank_query) > 0) ? mysqli_fetch_assoc($pref_bank_query)['setting_value'] : "wema-bank";
 
     $customer_payload = [
         "email" => $get_logged_user_details['email'],

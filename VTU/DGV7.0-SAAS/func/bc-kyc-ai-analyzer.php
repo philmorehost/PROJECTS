@@ -1333,7 +1333,7 @@ if (!function_exists('bc_vendor_kyc_ai_analyze_and_store')) {
             $ratings['selfie'] = bc_kyc_ai_rate_document('selfie', $r);
         }
         if (!empty($latest['proof_of_address'])) {
-            $r = bc_kyc_ai_analyze_poa($latest['proof_of_address'], $address, $expected_name);
+            $r = bc_kyc_ai_analyze_proof_of_address($latest['proof_of_address'], $address, $expected_name);
             $results['proof_of_address'] = $r;
             $tokens_used += (int)($r['tokens_used'] ?? 0);
             $ratings['proof_of_address'] = bc_kyc_ai_rate_document('proof_of_address', $r);

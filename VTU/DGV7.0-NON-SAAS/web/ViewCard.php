@@ -8,15 +8,15 @@ if (isset($_GET["ref"])) {
 
 	if (!empty($reference)) {
 		$get_purchased_cards = mysqli_query($connection_server, "SELECT * FROM sas_card_purchaseds WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && username='" . $get_logged_user_details["username"] . "' && reference='$reference'");
-		if (mysqli_num_rows($get_purchased_cards) == 1) {
+		if ($get_purchased_cards && mysqli_num_rows($get_purchased_cards) == 1) {
 			$all_purchased_cards = $get_purchased_cards;
 		} else {
-			if (mysqli_num_rows($get_purchased_cards) < 1) {
+			if ($get_purchased_cards && mysqli_num_rows($get_purchased_cards) < 1) {
 				//Invalid Card ID
 				$json_response_array = array("desc" => "Invalid Card ID");
 				$json_response_encode = json_encode($json_response_array, true);
 			} else {
-				if (mysqli_num_rows($get_purchased_cards) > 1) {
+				if ($get_purchased_cards && mysqli_num_rows($get_purchased_cards) > 1) {
 					//Duplicated Details, Contact Admin
 					$json_response_array = array("desc" => "Duplicated Details, Contact Admin");
 					$json_response_encode = json_encode($json_response_array, true);
@@ -54,7 +54,7 @@ bc_app_head("Card Receipt | " . ($get_all_site_details["site_title"]));
 		<div style="text-align: center;" id="printable-div-area"
 			class="bg-2 m-block-dp s-block-dp m-position-rel s-position-rel m-width-100 s-width-100 m-height-auto s-height-auto">
 			<?php
-			if (mysqli_num_rows($all_purchased_cards) == 1) {
+			if ($all_purchased_cards && mysqli_num_rows($all_purchased_cards) == 1) {
 				while ($card_details = mysqli_fetch_assoc($all_purchased_cards)) {
 					$all_exploded_cards = array_filter(explode(",", trim($card_details["cards"])));
 					$all_exploded_name = array_filter(explode("_", trim($card_details["card_name"])));
@@ -62,7 +62,7 @@ bc_app_head("Card Receipt | " . ($get_all_site_details["site_title"]));
 					$card_qty = strtoupper($all_exploded_name[1]);
 					$card_type = $card_details["card_type"];
 					$date_puchased = formDate($card_details["date"]);
-					$get_dial_code = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_cards WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && card_name='" . $card_details["card_name"] . "' LIMIT 1"));
+					$__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_cards WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && card_name='" . $card_details["card_name"] . "' LIMIT 1"); $get_dial_code = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 					$explode_dialcode = array_filter(explode(",", trim($get_dial_code["dial_code"])));
 					$dial_code = $explode_dialcode[0];
 					$dial_code_2 = $explode_dialcode[1];

@@ -283,7 +283,7 @@ if (isset($_POST["change-pwa-splash"])) {
 
 // Migration: Ensure primary_color column exists
 $check_col = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_vendor_style_templates` LIKE 'primary_color'");
-if (mysqli_num_rows($check_col) == 0) {
+if ($check_col && mysqli_num_rows($check_col) == 0) {
     mysqli_query($connection_server, "ALTER TABLE `sas_vendor_style_templates` ADD `primary_color` VARCHAR(20) DEFAULT '#287bff'");
 }
 
@@ -299,7 +299,7 @@ if (isset($_POST["update-theme"])) {
 
     if (preg_match('/^#[0-9a-fA-F]{6}$/D', $primary_color) && !empty($template) && in_array($template, $style_templates)) {
         $select_vendor_style_templates_details = mysqli_query($connection_server, "SELECT * FROM sas_vendor_style_templates WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
-        if (mysqli_num_rows($select_vendor_style_templates_details) == 0) {
+        if ($select_vendor_style_templates_details && mysqli_num_rows($select_vendor_style_templates_details) == 0) {
             // Both branches set only $json_response_array; $json_response_encode was NEVER assigned on
             // this path, so json_decode(undefined) returned null and the success message came back
             // empty with a "Trying to access array offset on null" warning. Encode here as well, and
@@ -365,7 +365,7 @@ if (isset($_POST["update-profile"])) {
 
     if (!empty($first) && !empty($last) && !empty($address) && !empty($phone)) {
         $check_admin_details = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='" . $get_logged_admin_details["id"] . "'");
-        if (mysqli_num_rows($check_admin_details) == 1) {
+        if ($check_admin_details && mysqli_num_rows($check_admin_details) == 1) {
             mysqli_query($connection_server, "UPDATE sas_vendors SET firstname='$first', lastname='$last', home_address='$address', phone_number='$phone' WHERE id='" . $get_logged_admin_details["id"] . "'");
             // Email Beginning
             $log_template_encoded_text_array = array("{firstname}" => $first, "{lastname}" => $last, "{email}" => $get_logged_admin_details["email"], "{phone}" => $phone, "{address}" => $address, "{website}" => $get_logged_admin_details["website_url"]);
@@ -381,12 +381,12 @@ if (isset($_POST["update-profile"])) {
             $json_response_array = array("desc" => "Profile Information Updated Successfully");
             $json_response_encode = json_encode($json_response_array, true);
         } else {
-            if (mysqli_num_rows($check_admin_details) == 0) {
+            if ($check_admin_details && mysqli_num_rows($check_admin_details) == 0) {
                 //Admin Not Exists
                 $json_response_array = array("desc" => "Admin Not Exists");
                 $json_response_encode = json_encode($json_response_array, true);
             } else {
-                if (mysqli_num_rows($check_admin_details) > 1) {
+                if ($check_admin_details && mysqli_num_rows($check_admin_details) > 1) {
                     //Duplicated Details, Contact Admin
                     $json_response_array = array("desc" => "Duplicated Details, Contact Admin");
                     $json_response_encode = json_encode($json_response_array, true);
@@ -435,7 +435,7 @@ if (isset($_POST["update-verification"])) {
 
     if ($input_valid) {
         $check_user_details = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vid'");
-        if (mysqli_num_rows($check_user_details) == 1) {
+        if ($check_user_details && mysqli_num_rows($check_user_details) == 1) {
             $amount = ($verification_type == 1) ? 30 : 100;
             $discounted_amount = $amount;
             $type_alternative = ucwords("bvn/nin verification");
@@ -708,7 +708,7 @@ if (isset($_POST["change-password"])) {
 
     if (!empty($old_pass) && !empty($new_pass) && !empty($con_new_pass)) {
         $check_admin_details = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='" . $get_logged_admin_details["id"] . "'");
-        if (mysqli_num_rows($check_admin_details) == 1) {
+        if ($check_admin_details && mysqli_num_rows($check_admin_details) == 1) {
             // bc_verify_password() accepts both bcrypt and legacy raw-MD5 hashes; only bcrypt is written.
             $pass_matches_old = bc_verify_password($old_pass, $get_logged_admin_details["password"]);
             $pass_matches_new = bc_verify_password($new_pass, $get_logged_admin_details["password"]);
@@ -750,12 +750,12 @@ if (isset($_POST["change-password"])) {
                 $json_response_encode = json_encode($json_response_array, true);
             }
         } else {
-            if (mysqli_num_rows($check_admin_details) == 0) {
+            if ($check_admin_details && mysqli_num_rows($check_admin_details) == 0) {
                 //Admin Not Exists
                 $json_response_array = array("desc" => "Admin Not Exists");
                 $json_response_encode = json_encode($json_response_array, true);
             } else {
-                if (mysqli_num_rows($check_admin_details) > 1) {
+                if ($check_admin_details && mysqli_num_rows($check_admin_details) > 1) {
                     //Duplicated Details, Contact Admin
                     $json_response_array = array("desc" => "Duplicated Details, Contact Admin");
                     $json_response_encode = json_encode($json_response_array, true);
@@ -805,10 +805,10 @@ if (isset($_POST["update-bank-details"])) {
         && !empty($phone_number) && is_numeric($phone_number) && $amount_ok) {
         $get_admin_payment_details = mysqli_query($connection_server, "SELECT * FROM sas_admin_payments WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
 
-        if (mysqli_num_rows($get_admin_payment_details) == 1) {
+        if ($get_admin_payment_details && mysqli_num_rows($get_admin_payment_details) == 1) {
             mysqli_query($connection_server, "UPDATE sas_admin_payments SET bank_name='$bank_name', account_name='$fullname', account_number='$account_number', phone_number='$phone_number', amount_charged='$amount_charged' WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
             $bank_save_message = "Bank Information Updated Successfully";
-        } elseif (mysqli_num_rows($get_admin_payment_details) == 0) {
+        } elseif ($get_admin_payment_details && mysqli_num_rows($get_admin_payment_details) == 0) {
             mysqli_query($connection_server, "INSERT INTO sas_admin_payments (vendor_id, bank_name, account_name, account_number, phone_number, amount_charged) VALUES ('" . $get_logged_admin_details["id"] . "', '$bank_name', '$fullname', '$account_number', '$phone_number', '$amount_charged')");
             $bank_save_message = "Bank Information Created Successfully";
         } else {
@@ -853,7 +853,7 @@ if (isset($_POST["update-daily-purchase-limit-details"])) {
     if (is_numeric($limit_phone) && is_numeric($limit_cable) && is_numeric($limit_betting) && is_numeric($limit_electric)) {
         $get_daily_purchase_limit_details = mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
 
-        if (mysqli_num_rows($get_daily_purchase_limit_details) == 1) {
+        if ($get_daily_purchase_limit_details && mysqli_num_rows($get_daily_purchase_limit_details) == 1) {
             mysqli_query($connection_server, "UPDATE sas_daily_purchase_limit SET limit_phone='$limit_phone', limit_cable='$limit_cable', limit_betting='$limit_betting', limit_electric='$limit_electric', `limit`='$limit_phone' WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
             $json_response_array = array("desc" => "User Daily Limits Updated Successfully");
         } else {
@@ -875,13 +875,13 @@ if (isset($_POST["refresh-purchase-id"])) {
     if (!empty($purchase_id) && is_numeric($purchase_id) && (strlen($purchase_id) >= 1)) {
         $get_daily_purchase_tracker_details = mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_tracker WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_id='$purchase_id' && date='" . date("Y-m-d") . "'");
 
-        if (mysqli_num_rows($get_daily_purchase_tracker_details) >= 1) {
+        if ($get_daily_purchase_tracker_details && mysqli_num_rows($get_daily_purchase_tracker_details) >= 1) {
             mysqli_query($connection_server, "DELETE FROM sas_daily_purchase_tracker WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_id='$purchase_id' && date='" . date("Y-m-d") . "'");
             //Purchase ID Limit History Cleared Successfully
             $json_response_array = array("desc" => "Purchase ID Limit History Cleared Successfully");
             $json_response_encode = json_encode($json_response_array, true);
         } else {
-            if (mysqli_num_rows($get_daily_purchase_tracker_details) == 0) {
+            if ($get_daily_purchase_tracker_details && mysqli_num_rows($get_daily_purchase_tracker_details) == 0) {
                 //Purchase ID Daily Limits Unused
                 $json_response_array = array("desc" => "Purchase ID Daily Limits Unused");
                 $json_response_encode = json_encode($json_response_array, true);
@@ -919,18 +919,18 @@ if (isset($_POST["whitelist-purchase-id"])) {
     if (!empty($purchase_id) && is_numeric($purchase_id) && (strlen($purchase_id) >= 1) && !empty($type) && in_array($type, $type_array)) {
         $get_validated_user_purchase_id_list_details = mysqli_query($connection_server, "SELECT * FROM sas_validated_user_purchase_id_list WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_id='$purchase_id'");
         if ($type == "whitelist") {
-            if (mysqli_num_rows($get_validated_user_purchase_id_list_details) == 0) {
+            if ($get_validated_user_purchase_id_list_details && mysqli_num_rows($get_validated_user_purchase_id_list_details) == 0) {
                 mysqli_query($connection_server, "INSERT INTO sas_validated_user_purchase_id_list (vendor_id, product_id) VALUES ('" . $get_logged_admin_details["id"] . "', '$purchase_id')");
                 //Purchase ID Whitelisted Successfully
                 $json_response_array = array("desc" => "Purchase ID Whitelisted Successfully");
                 $json_response_encode = json_encode($json_response_array, true);
             } else {
-                if (mysqli_num_rows($get_validated_user_purchase_id_list_details) == 1) {
+                if ($get_validated_user_purchase_id_list_details && mysqli_num_rows($get_validated_user_purchase_id_list_details) == 1) {
                     //Purchase ID Already Whitelisted Successfully
                     $json_response_array = array("desc" => "Purchase ID Already Whitelisted Successfully");
                     $json_response_encode = json_encode($json_response_array, true);
                 } else {
-                    if (mysqli_num_rows($get_validated_user_purchase_id_list_details) > 1) {
+                    if ($get_validated_user_purchase_id_list_details && mysqli_num_rows($get_validated_user_purchase_id_list_details) > 1) {
                         //Duplicated Details, Contact Admin
                         $json_response_array = array("desc" => "Duplicated Details, Contact Admin");
                         $json_response_encode = json_encode($json_response_array, true);
@@ -940,18 +940,18 @@ if (isset($_POST["whitelist-purchase-id"])) {
         }
 
         if ($type == "blacklist") {
-            if (mysqli_num_rows($get_validated_user_purchase_id_list_details) == 0) {
+            if ($get_validated_user_purchase_id_list_details && mysqli_num_rows($get_validated_user_purchase_id_list_details) == 0) {
                 //Purchase ID Not Exists in Whitelist Database
                 $json_response_array = array("desc" => "Purchase ID Not Exists in Whitelist Database");
                 $json_response_encode = json_encode($json_response_array, true);
             } else {
-                if (mysqli_num_rows($get_validated_user_purchase_id_list_details) == 1) {
+                if ($get_validated_user_purchase_id_list_details && mysqli_num_rows($get_validated_user_purchase_id_list_details) == 1) {
                     mysqli_query($connection_server, "DELETE FROM sas_validated_user_purchase_id_list WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && product_id='$purchase_id'");
                     //Purchase ID Removed from Whitelist Successfully
                     $json_response_array = array("desc" => "Purchase ID Removed from Whitelist Successfully");
                     $json_response_encode = json_encode($json_response_array, true);
                 } else {
-                    if (mysqli_num_rows($get_validated_user_purchase_id_list_details) > 1) {
+                    if ($get_validated_user_purchase_id_list_details && mysqli_num_rows($get_validated_user_purchase_id_list_details) > 1) {
                         //Duplicated Details, Contact Admin
                         $json_response_array = array("desc" => "Duplicated Details, Contact Admin");
                         $json_response_encode = json_encode($json_response_array, true);
@@ -1002,19 +1002,19 @@ if (isset($_POST["update-user-minimum-funding-details"])) {
     if (!empty($min_amount) && is_numeric($min_amount) && ($min_amount > 0)) {
         $get_user_minimum_funding_details = mysqli_query($connection_server, "SELECT * FROM sas_user_minimum_funding WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
 
-        if (mysqli_num_rows($get_user_minimum_funding_details) == 1) {
+        if ($get_user_minimum_funding_details && mysqli_num_rows($get_user_minimum_funding_details) == 1) {
             mysqli_query($connection_server, "UPDATE sas_user_minimum_funding SET min_amount='$min_amount' WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
             //User Minimum Fund Limits Information Updated Successfully
             $json_response_array = array("desc" => "User Minimum Fund Limits Information Updated Successfully");
             $json_response_encode = json_encode($json_response_array, true);
         } else {
-            if (mysqli_num_rows($get_user_minimum_funding_details) == 0) {
+            if ($get_user_minimum_funding_details && mysqli_num_rows($get_user_minimum_funding_details) == 0) {
                 mysqli_query($connection_server, "INSERT INTO sas_user_minimum_funding (vendor_id, min_amount) VALUES ('" . $get_logged_admin_details["id"] . "', '$min_amount')");
                 //User Minimum Fund Limits Information Created Successfully
                 $json_response_array = array("desc" => "User Minimum Fund Limits Information Created Successfully");
                 $json_response_encode = json_encode($json_response_array, true);
             } else {
-                if (mysqli_num_rows($get_user_minimum_funding_details) > 1) {
+                if ($get_user_minimum_funding_details && mysqli_num_rows($get_user_minimum_funding_details) > 1) {
                     //Duplicated Details, Contact Admin
                     $json_response_array = array("desc" => "Duplicated Details, Contact Admin");
                     $json_response_encode = json_encode($json_response_array, true);
@@ -1053,19 +1053,19 @@ if (isset($_POST["update-payment-order-details"])) {
     if (!empty($min_amount) && is_numeric($min_amount) && ($min_amount > 0) && !empty($max_amount) && is_numeric($max_amount) && ($max_amount > 0) && ($max_amount > $min_amount)) {
         $get_admin_payment_order_details = mysqli_query($connection_server, "SELECT * FROM sas_admin_payment_orders WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
 
-        if (mysqli_num_rows($get_admin_payment_order_details) == 1) {
+        if ($get_admin_payment_order_details && mysqli_num_rows($get_admin_payment_order_details) == 1) {
             mysqli_query($connection_server, "UPDATE sas_admin_payment_orders SET min_amount='$min_amount', max_amount='$max_amount' WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
             //Payment Order Limits Information Updated Successfully
             $json_response_array = array("desc" => "Payment Order Limits Information Updated Successfully");
             $json_response_encode = json_encode($json_response_array, true);
         } else {
-            if (mysqli_num_rows($get_admin_payment_order_details) == 0) {
+            if ($get_admin_payment_order_details && mysqli_num_rows($get_admin_payment_order_details) == 0) {
                 mysqli_query($connection_server, "INSERT INTO sas_admin_payment_orders (vendor_id, min_amount, max_amount) VALUES ('" . $get_logged_admin_details["id"] . "', '$min_amount', '$max_amount')");
                 //Payment Order Limits Information Created Successfully
                 $json_response_array = array("desc" => "Payment Order Limits Information Created Successfully");
                 $json_response_encode = json_encode($json_response_array, true);
             } else {
-                if (mysqli_num_rows($get_admin_payment_order_details) > 1) {
+                if ($get_admin_payment_order_details && mysqli_num_rows($get_admin_payment_order_details) > 1) {
                     //Duplicated Details, Contact Admin
                     $json_response_array = array("desc" => "Duplicated Details, Contact Admin");
                     $json_response_encode = json_encode($json_response_array, true);
@@ -1223,19 +1223,19 @@ if (isset($_POST["update-referral-details"])) {
             $each_level_percent = mysqli_real_escape_string($connection_server, preg_replace("/[^0-9.]+/", "", trim(strip_tags($level_percent[$index]))));
             if (in_array($each_level_id, $referral_level_array)) {
                 $get_referral_percent_details = mysqli_query($connection_server, "SELECT * FROM sas_referral_percents WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && account_level='$each_level_id'");
-                if (mysqli_num_rows($get_referral_percent_details) == 1) {
+                if ($get_referral_percent_details && mysqli_num_rows($get_referral_percent_details) == 1) {
                     mysqli_query($connection_server, "UPDATE sas_referral_percents SET `percentage`='$each_level_percent' WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && account_level='$each_level_id'");
                     //Referral Percentage Information Updated Successfully
                     $json_response_array = array("desc" => "Referral Percentage Information Updated Successfully");
                     $json_response_encode = json_encode($json_response_array, true);
                 } else {
-                    if (mysqli_num_rows($get_referral_percent_details) == 0) {
+                    if ($get_referral_percent_details && mysqli_num_rows($get_referral_percent_details) == 0) {
                         mysqli_query($connection_server, "INSERT INTO sas_referral_percents (vendor_id, account_level, `percentage`) VALUES ('" . $get_logged_admin_details["id"] . "', '$each_level_id', '$each_level_percent')");
                         //Referral Percentage Information Created Successfully
                         $json_response_array = array("desc" => "Referral Percentage Information Created Successfully");
                         $json_response_encode = json_encode($json_response_array, true);
                     } else {
-                        if (mysqli_num_rows($get_referral_percent_details) > 1) {
+                        if ($get_referral_percent_details && mysqli_num_rows($get_referral_percent_details) > 1) {
                             //Duplicated Details, Contact Admin
                             $json_response_array = array("desc" => "Duplicated Details, Contact Admin");
                             $json_response_encode = json_encode($json_response_array, true);
@@ -1351,7 +1351,7 @@ if (isset($_POST["update-site-details"])) {
         // else except report "Duplicated Details, Contact Admin" - so once a duplicate appeared, the
         // settings could never be saved again and the form just kept showing the old values. Updating
         // every matching row needs no index and repairs the duplicates in passing.
-        if (mysqli_num_rows($get_site_details) > 0) {
+        if ($get_site_details && mysqli_num_rows($get_site_details) > 0) {
             // Result checked on purpose: this used to report success no matter what, so a wrong column
             // name looked like a saving bug in the UI while nothing was actually written.
             $site_updated = mysqli_query($connection_server, "UPDATE sas_site_details SET site_title='$site_title', site_desc='$site_desc', apk_download_url='$apk_download_url', app_redirect_mode='$app_redirect_mode', android_app_url='$android_app_url', personal_web_access='$personal_web_access', meta_keywords='$meta_keywords', custom_head_code='$custom_head_code', custom_footer_code='$custom_footer_code', robots_txt='$robots_txt' WHERE vendor_id='" . $get_logged_admin_details["id"] . "'");
@@ -2349,7 +2349,7 @@ bc_adm_head("Account Settings | " . ($get_all_super_admin_site_details["site_tit
                                             if($webhook === '.' || $webhook === '..') continue;
                                             $api_website_address = str_replace("-", ".", str_replace(".php", "", $webhook));
                                             $select_api_if_exists = mysqli_query($connection_server, "SELECT * FROM sas_apis WHERE vendor_id='" . $get_logged_admin_details["id"] . "' && api_base_url='$api_website_address' LIMIT 1");
-                                            if (mysqli_num_rows($select_api_if_exists) == 1) {
+                                            if ($select_api_if_exists && mysqli_num_rows($select_api_if_exists) == 1) {
                                                 $has_webhooks = true;
                                                 echo '<tr><td class="ps-3 fw-bold">'.strtoupper($api_website_address).'</td><td class="small text-muted">'.$web_http_host.'/webhook/'.$webhook.'</td></tr>';
                                             }

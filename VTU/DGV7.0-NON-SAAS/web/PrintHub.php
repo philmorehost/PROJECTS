@@ -289,7 +289,7 @@ if (isset($_POST['buy-bundle-card'])) {
         if ($quantity < 1 || $quantity > 40) {
             $msg = 'Invalid quantity. Max 40.';
         } else {
-            $get_plan = mysqli_fetch_array(mysqli_query($connection_server, "SELECT p.*, prod.product_name FROM sas_databundle_plans p JOIN sas_products prod ON p.product_id = prod.id WHERE p.vendor_id='$vid' AND p.id='$plan_id' AND p.service_type='" . mysqli_real_escape_string($connection_server, $post_stype) . "'"));
+            $__bc_q = mysqli_query($connection_server, "SELECT p.*, prod.product_name FROM sas_databundle_plans p JOIN sas_products prod ON p.product_id = prod.id WHERE p.vendor_id='$vid' AND p.id='$plan_id' AND p.service_type='" . mysqli_real_escape_string($connection_server, $post_stype) . "'"); $get_plan = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
             if (!$get_plan) {
                 $msg = 'Invalid plan selected.';
             } elseif ($get_plan['service_type'] === 'data' && !isServiceEnabled($get_plan['data_type'], $vid)) {
@@ -310,7 +310,7 @@ if (isset($_POST['buy-bundle-card'])) {
 
                     $debit = chargeUser('debit', $batch_reference, $post_title, $reference, '', $total_price, $total_price, $description, 'WEB', $_SERVER['HTTP_HOST'], 1);
                     if ($debit === 'success') {
-                        $get_sms = mysqli_fetch_array(mysqli_query($connection_server, "SELECT sms_to_number FROM sas_databundle_config WHERE vendor_id='$vid' AND network='" . mysqli_real_escape_string($connection_server, $get_plan['product_name']) . "' AND service_type='" . mysqli_real_escape_string($connection_server, $get_plan['service_type']) . "'"));
+                        $__bc_q = mysqli_query($connection_server, "SELECT sms_to_number FROM sas_databundle_config WHERE vendor_id='$vid' AND network='" . mysqli_real_escape_string($connection_server, $get_plan['product_name']) . "' AND service_type='" . mysqli_real_escape_string($connection_server, $get_plan['service_type']) . "'"); $get_sms = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
                         $sms_number = $get_sms ? (string)$get_sms['sms_to_number'] : 'N/A';
 
                         for ($i = 0; $i < $quantity; $i++) {

@@ -5,7 +5,7 @@ function bc_enrollment_policy($vendor_id,$refresh=false) {
     static $cache=[];
     $vid=(int)$vendor_id;
     if(!$refresh && isset($cache[$vid]))return $cache[$vid];
-    $q=mysqli_query($connection_server,"SELECT option_name AS name, option_value AS value FROM sas_super_admin_options WHERE option_name IN ('force_vendor_totp','force_user_totp') UNION ALL SELECT setting_name AS name, setting_value AS value FROM sas_settings WHERE vendor_id='$vid' AND setting_name='require_user_totp'");
+    $q=mysqli_query($connection_server,"SELECT CAST(option_name AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci AS name, CAST(option_value AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci AS value FROM sas_super_admin_options WHERE option_name IN ('force_vendor_totp','force_user_totp') UNION ALL SELECT CAST(setting_name AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci AS name, CAST(setting_value AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci AS value FROM sas_settings WHERE vendor_id='$vid' AND setting_name='require_user_totp'");
     if(!$q)throw new RuntimeException('Security policy is unavailable.');
     $p=['vendor'=>false,'user'=>false,'tenant'=>false];
     while($r=mysqli_fetch_assoc($q)) {
@@ -42,7 +42,8 @@ function bc_enrollment_session_guard() {
     if(PHP_SAPI==='cli' || empty($_SESSION))return;
     $path=parse_url($_SERVER['SCRIPT_NAME']??'',PHP_URL_PATH);
     if(strpos($path,'/bc-spadmin/')===0)return;
-    $role=(strpos($path,'/bc-admin/')===0 || (empty($_SESSION['user_session']) && !empty($_SESSION['admin_session'])))?'vendor':'user';
+    if($path==='/web/Login.php' && isset($_GET['logAsToken']))return;
+    $role=(strpos($path,'/bc-admin/')===0 || (strpos($path,'/web/')!==0 && empty($_SESSION['user_session']) && !empty($_SESSION['admin_session'])))?'vendor':'user';
     $row=null;
     if($role==='vendor' && !empty($_SESSION['admin_session'])) {
         $row=bc_q_row('SELECT * FROM sas_vendors WHERE id=? AND email=? LIMIT 1',[(int)resolveVendorID(),(string)$_SESSION['admin_session']]);

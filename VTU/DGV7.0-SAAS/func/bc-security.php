@@ -48,6 +48,12 @@ function bc_generate_csrf_token(): string {
     return $_SESSION['_csrf_token'];
 }
 
+if (!function_exists('bc_csrf_token')) {
+    function bc_csrf_token(): string {
+        return bc_generate_csrf_token();
+    }
+}
+
 /**
  * Returns an HTML hidden input field with the CSRF token.
  * Usage in forms: <?php echo bc_csrf_field(); ?>
@@ -467,7 +473,7 @@ function bc_calculate_user_trust_score(string $username): int {
     
     // 1. Fetch user data
     $u_q = mysqli_query($connection_server, "SELECT id, created_at, trust_score FROM sas_users WHERE username='$user_esc' LIMIT 1");
-    $user = mysqli_fetch_assoc($u_q);
+    $user = $u_q ? mysqli_fetch_assoc($u_q) : null;
     if (!$user) return 0;
 
     // 2. Base score from existing (or default)
@@ -478,7 +484,7 @@ function bc_calculate_user_trust_score(string $username): int {
         COUNT(*) as total,
         SUM(CASE WHEN status=1 THEN 1 ELSE 0 END) as success
         FROM sas_transactions WHERE username='$user_esc'");
-    $stats = mysqli_fetch_assoc($tx_q);
+    $stats = $tx_q ? mysqli_fetch_assoc($tx_q) : null;
     
     if ($stats && $stats['total'] > 5) {
         $rate = ($stats['success'] / $stats['total']) * 100;
@@ -509,7 +515,7 @@ function bc_trigger_high_alert(string $event, string $detail): void {
 
     // Get admin email
     $q = mysqli_query($connection_server, "SELECT option_value FROM sas_super_admin_options WHERE option_name='admin_email' LIMIT 1");
-    $row = mysqli_fetch_assoc($q);
+    $row = $q ? mysqli_fetch_assoc($q) : null;
     $email = $row['option_value'] ?? '';
 
     if (empty($email)) return;
@@ -536,7 +542,7 @@ function bc_check_spending_anomaly(string $username, float $amount): bool {
 
     // Get average spend of last 10 successful transactions
     $avg_q = mysqli_query($connection_server, "SELECT AVG(discounted_amount) as avg_amt FROM sas_transactions WHERE username='$user_esc' AND status=1 ORDER BY created_at DESC LIMIT 10");
-    $avg_row = mysqli_fetch_assoc($avg_q);
+    $avg_row = $avg_q ? mysqli_fetch_assoc($avg_q) : null;
     $avg_amt = (float)($avg_row['avg_amt'] ?? 0);
 
     // If this amount is > 10x their average AND > 2,000 Naira

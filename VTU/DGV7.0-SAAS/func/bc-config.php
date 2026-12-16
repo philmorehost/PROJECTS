@@ -70,21 +70,21 @@ if ($connection_server) {
         $param_tables = array("sas_smart_parameter_values", "sas_agent_parameter_values", "sas_api_parameter_values", "sas_smart_card_funding_parameter_values", "sas_agent_card_funding_parameter_values", "sas_api_card_funding_parameter_values", "sas_smart_card_transaction_parameter_values", "sas_agent_card_transaction_parameter_values", "sas_api_card_transaction_parameter_values");
         foreach ($param_tables as $table) {
             $check_val4 = mysqli_query($connection_server, "SHOW COLUMNS FROM `$table` LIKE 'val_4'");
-            if (mysqli_num_rows($check_val4) == 0) {
+            if ($check_val4 && mysqli_num_rows($check_val4) == 0) {
                 mysqli_query($connection_server, "ALTER TABLE `$table` ADD `val_4` VARCHAR(225) AFTER `val_3` ");
             }
         }
 
         // Migration: Brute force is_enabled
         $check_bf_enabled = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_bruteforce_settings` LIKE 'is_enabled'");
-        if (mysqli_num_rows($check_bf_enabled) == 0) {
+        if ($check_bf_enabled && mysqli_num_rows($check_bf_enabled) == 0) {
             mysqli_query($connection_server, "ALTER TABLE `sas_bruteforce_settings` ADD `is_enabled` TINYINT(1) NOT NULL DEFAULT 1 AFTER vendor_id");
         }
 
 
         // Migration: API Requests Domain column
         $res_req = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_api_requests` LIKE 'api_domain'");
-        if (mysqli_num_rows($res_req) == 0) {
+        if ($res_req && mysqli_num_rows($res_req) == 0) {
             mysqli_query($connection_server, "ALTER TABLE `sas_api_requests` ADD COLUMN `api_domain` VARCHAR(255) AFTER username");
         }
 
@@ -139,13 +139,13 @@ if ($connection_server) {
 
         // Migration: Crypto Wallet Table Schema Fix (Index limit)
         $check_crypto_wallet_schema = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_user_crypto_wallets` LIKE 'username'");
-        if (mysqli_num_rows($check_crypto_wallet_schema) > 0) {
+        if ($check_crypto_wallet_schema && mysqli_num_rows($check_crypto_wallet_schema) > 0) {
             $row = mysqli_fetch_assoc($check_crypto_wallet_schema);
-            if ($row['Type'] == 'varchar(225)') {
+            if ($row && $row['Type'] == 'varchar(225)') {
                 mysqli_query($connection_server, "ALTER TABLE `sas_user_crypto_wallets` MODIFY `username` VARCHAR(100) NOT NULL");
                 // Ensure unique key exists
                 $check_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_user_crypto_wallets WHERE Key_name = 'user_currency'");
-                if (mysqli_num_rows($check_idx) == 0) {
+                if ($check_idx && mysqli_num_rows($check_idx) == 0) {
                     mysqli_query($connection_server, "ALTER TABLE sas_user_crypto_wallets ADD UNIQUE KEY user_currency (vendor_id, username, currency_code)");
                 }
             }
@@ -186,7 +186,7 @@ if ($connection_server) {
 
         // Migration: EPIN Plan Pricing tiers
         $check_price_agent = mysqli_query($connection_server, "SHOW COLUMNS FROM `sas_databundle_plans` LIKE 'price_agent'");
-        if (mysqli_num_rows($check_price_agent) == 0) {
+        if ($check_price_agent && mysqli_num_rows($check_price_agent) == 0) {
             mysqli_query($connection_server, "ALTER TABLE `sas_databundle_plans` ADD `price_agent` DECIMAL(10,2) DEFAULT 0.00 AFTER `price`, ADD `price_api` DECIMAL(10,2) DEFAULT 0.00 AFTER `price_agent` ");
             // Initialize existing plans
             mysqli_query($connection_server, "UPDATE sas_databundle_plans SET price_agent = price, price_api = price");
@@ -197,7 +197,7 @@ if ($connection_server) {
         foreach ($tables_to_migrate as $table) {
             $res = mysqli_query($connection_server, "SHOW COLUMNS FROM `$table` ");
             $existing = array();
-            while($r = mysqli_fetch_assoc($res)) $existing[] = $r['Field'];
+            while($res && ($r = mysqli_fetch_assoc($res))) $existing[] = $r['Field'];
 
             // Core Security columns for everyone
             $core = array(
@@ -255,24 +255,24 @@ if ($connection_server) {
         // Migration: Sync existing transaction_pins to security_pin (hashed) for users.
         // Skip 0: a BIGINT 0 means "never set" or the weak default "0000", not a real PIN.
         $check_unfilled_pins = mysqli_query($connection_server, "SELECT id, transaction_pin FROM sas_users WHERE (security_pin IS NULL OR security_pin = '') AND transaction_pin IS NOT NULL AND transaction_pin != '' AND transaction_pin != '0' LIMIT 100");
-        while($pin_row = mysqli_fetch_assoc($check_unfilled_pins)){
+        while($check_unfilled_pins && ($pin_row = mysqli_fetch_assoc($check_unfilled_pins))){
             $h_pin = password_hash($pin_row['transaction_pin'], PASSWORD_DEFAULT);
             mysqli_query($connection_server, "UPDATE sas_users SET security_pin='$h_pin' WHERE id='".$pin_row['id']."'");
         }
 
         // Migration: Optimization indexes for purchase tracker
         $check_idx = mysqli_query($connection_server, "SHOW INDEX FROM sas_daily_purchase_tracker WHERE Key_name = 'idx_tracker_lookup'");
-        if (mysqli_num_rows($check_idx) == 0) {
+        if ($check_idx && mysqli_num_rows($check_idx) == 0) {
             mysqli_query($connection_server, "ALTER TABLE sas_daily_purchase_tracker ADD INDEX idx_tracker_lookup (vendor_id, username, product_id, product_type, date_purchased)");
         }
 
         $check_idx_v = mysqli_query($connection_server, "SHOW INDEX FROM sas_transactions WHERE Key_name = 'idx_vendor_lookup'");
-        if (mysqli_num_rows($check_idx_v) == 0) {
+        if ($check_idx_v && mysqli_num_rows($check_idx_v) == 0) {
             mysqli_query($connection_server, "ALTER TABLE sas_transactions ADD INDEX idx_vendor_lookup (vendor_id, status, type_alternative)");
         }
 
         $check_idx_c = mysqli_query($connection_server, "SHOW INDEX FROM sas_conversions WHERE Key_name = 'idx_conv_lookup'");
-        if (mysqli_num_rows($check_idx_c) == 0) {
+        if ($check_idx_c && mysqli_num_rows($check_idx_c) == 0) {
             mysqli_query($connection_server, "ALTER TABLE sas_conversions ADD INDEX idx_conv_lookup (vendor_id, username, status)");
         }
 
@@ -406,9 +406,9 @@ if ($connection_server) {
 
     // Per-vendor template seeding must happen if not already done in this session
     // (We don't want to skip this globally because each vendor needs their own rows)
-    $vendor_id_for_seed = resolveVendorID();
+    $vendor_id_for_seed = (int)resolveVendorID();
     $seed_key = 'templates_seeded_v' . $vendor_id_for_seed;
-    if (!$bc_is_prefetch && !isset($_SESSION[$seed_key])) {
+    if ($vendor_id_for_seed > 0 && !$bc_is_prefetch && !isset($_SESSION[$seed_key])) {
         include_once(__DIR__ . "/bc-email-templates.php");
         seedVendorBlog($vendor_id_for_seed);
         $_SESSION[$seed_key] = true;
@@ -539,9 +539,9 @@ if ($connection_server) {
                     $is_suspended = $_SESSION['vendor_suspended_cache'] ?? false;
 
                     if (time() - $last_billing_check > 3600 || isset($_SESSION['force_billing_recheck'])) {
-                        $reg_date = $select_vendor_table["reg_date"];
+                        $reg_date = mysqli_real_escape_string($connection_server, (string)($select_vendor_table["reg_date"] ?? ''));
                         $billing_check = mysqli_query($connection_server, "SELECT b.ending_date FROM sas_vendor_billings b LEFT JOIN sas_vendor_paid_bills p ON b.id = p.bill_id AND p.vendor_id = '$vendor_id' WHERE b.date >= '$reg_date' AND p.id IS NULL AND b.ending_date < CURDATE() LIMIT 1");
-                        $is_suspended = (mysqli_num_rows($billing_check) > 0);
+                        $is_suspended = ($billing_check && mysqli_num_rows($billing_check) > 0);
 
                         $_SESSION['vendor_suspended_cache'] = $is_suspended;
                         $_SESSION['last_billing_check_time'] = time();

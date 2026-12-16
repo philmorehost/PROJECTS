@@ -29,7 +29,7 @@ require_once __DIR__ . '/../func/bc-user-action-confirm.php';
             $fullname = ucwords(trim(($row['firstname'] ?? '') . " " . ($row['lastname'] ?? '') . " " . ($row['othername'] ?? '')));
             $referral_username = "Not Referred";
             if(!empty($row["referral_id"]) && is_numeric($row["referral_id"])){
-                $get_user_referral_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT username FROM sas_users WHERE id='".$row["referral_id"]."'"));
+                $__bc_q = mysqli_query($connection_server, "SELECT username FROM sas_users WHERE id='".$row["referral_id"]."'"); $get_user_referral_details = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
                 $referral_username = $get_user_referral_details["username"] ?? "N/A";
             }
 

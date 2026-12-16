@@ -341,7 +341,7 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
             <!-- My Assets -->
             <div class="tab-pane fade" id="my-cards-pane">
                 <div class="row g-4">
-                    <?php if(mysqli_num_rows($my_cards) > 0): while($c = mysqli_fetch_assoc($my_cards)): ?>
+                    <?php if($my_cards && mysqli_num_rows($my_cards) > 0): while($c = mysqli_fetch_assoc($my_cards)): ?>
                     <div class="col-xl-4 col-md-6">
                         <div class="card card-modern asset-card shadow-sm border-0 h-100">
                             <div class="card-body p-4">
@@ -401,7 +401,7 @@ bc_app_head("Gift Card Hub | " . ($get_all_site_details["site_title"]));
                                 </tr>
                             </thead>
                             <tbody>
-                                <?php if(mysqli_num_rows($p2p_listings) > 0): while($l = mysqli_fetch_assoc($p2p_listings)): ?>
+                                <?php if($p2p_listings && mysqli_num_rows($p2p_listings) > 0): while($l = mysqli_fetch_assoc($p2p_listings)): ?>
                                 <tr>
                                     <td class="px-4"><div class="d-flex align-items-center"><div class="avatar-sm me-2 bg-primary-soft text-primary rounded-circle p-2 fw-bold"><?php echo strtoupper($l['seller_name'][0]); ?></div> @<?php echo $l['seller_name']; ?></div></td>
                                     <td>

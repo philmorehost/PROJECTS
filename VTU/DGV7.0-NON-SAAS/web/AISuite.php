@@ -13,7 +13,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     }
 
     // User details are already fetched in bc-config.php as $get_logged_user_details
-    $get_all_site_details = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_site_details WHERE vendor_id='".$get_logged_user_details["vendor_id"]."'"));
+    $__bc_q = mysqli_query($connection_server, "SELECT * FROM sas_site_details WHERE vendor_id='".$get_logged_user_details["vendor_id"]."'"); $get_all_site_details = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;
 
     // Handle AI Applications
     if (isset($_POST["apply-ai-voice"])) {

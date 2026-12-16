@@ -54,7 +54,7 @@ bc_app_head("Share Fund History | " . ($get_all_site_details["site_title"]));
                             </thead>
                             <tbody>
                                 <?php
-                                if(mysqli_num_rows($get_user_transaction_details) >= 1){
+                                if($get_user_transaction_details && mysqli_num_rows($get_user_transaction_details) >= 1){
                                     while($user_transaction = mysqli_fetch_assoc($get_user_transaction_details)){
                                         ?>
                                         <tr>

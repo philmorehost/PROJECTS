@@ -84,7 +84,7 @@ if ($cache_q && mysqli_num_rows($cache_q) > 0) {
 
 // Cache miss — generate from Cloud AI
 $ai     = ai_engine();
-$vendor = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT ai_model_assigned FROM sas_vendors WHERE id='$safe_vid' LIMIT 1"));
+$__bc_q = mysqli_query($connection_server, "SELECT ai_model_assigned FROM sas_vendors WHERE id='$safe_vid' LIMIT 1"); $vendor = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
 $model  = $vendor['ai_model_assigned'] ?? getSuperAdminOption('ai_default_model', 'gemini-1.5-flash');
 
 $page_name = str_replace('_', ' ', ucwords($page_slug));

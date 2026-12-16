@@ -44,7 +44,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     	if(!empty($email)){
             $vendor_id = resolveVendorID();
 		$get_user_details = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vendor_id' && email='$email'");
-    		if(mysqli_num_rows($get_user_details) == 1){
+    		if($get_user_details && mysqli_num_rows($get_user_details) == 1){
     			$get_user_personal_details = mysqli_fetch_array($get_user_details);
 				$_SESSION["admin-recovery-username"] = $get_user_personal_details["email"];
 				$_SESSION["admin-recovery-code"] = (string)random_int(100000,999999);
@@ -67,7 +67,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 				$json_response_array = array("desc" => !empty($recovery_mail_sent)?"Recovery Code Emailed Successfully":"Could not send recovery code. Try again later.");
 				$json_response_encode = json_encode($json_response_array,true);
     		}else{
-    			if(mysqli_num_rows($get_user_details) > 1){
+    			if($get_user_details && mysqli_num_rows($get_user_details) > 1){
     				//Duplicated Details, Contact Admin
     				$json_response_array = array("desc" => "Duplicated Details, Contact Admin");
     				$json_response_encode = json_encode($json_response_array,true);
@@ -139,7 +139,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     	if(!empty($pass) && !empty($confirm_pass) && ($bc_google_verified || (!empty($recovery_code) && is_numeric($recovery_code) && (strlen($recovery_code) == "6")))){
             $vendor_id = resolveVendorID();
 		$get_user_details = mysqli_query($connection_server, "SELECT * FROM sas_vendors WHERE id='$vendor_id' && email='".$_SESSION["admin-recovery-username"]."'");
-    		if(mysqli_num_rows($get_user_details) == 1){
+    		if($get_user_details && mysqli_num_rows($get_user_details) == 1){
                 $bc_recovery_row=mysqli_fetch_assoc($get_user_details);mysqli_data_seek($get_user_details,0);
 				if(($bc_google_verified && bc_google_recovery_matches('admin',(int)$reset_vendor_id,$bc_google_client_id,$bc_recovery_row)) || (!$bc_google_verified && bc_recovery_code_valid('admin',(int)resolveVendorID(),$recovery_code))){
 					if($pass == $confirm_pass){
@@ -181,7 +181,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 					$json_response_encode = json_encode($json_response_array,true);
 				}
     		}else{
-    			if(mysqli_num_rows($get_user_details) > 1){
+    			if($get_user_details && mysqli_num_rows($get_user_details) > 1){
     				//Duplicated Details, Contact Admin
     				$json_response_array = array("desc" => "Duplicated Details, Contact Admin");
     				$json_response_encode = json_encode($json_response_array,true);

@@ -8,15 +8,15 @@ if (isset($_GET["ref"])) {
 
 	if (!empty($reference)) {
 		$get_purchased_electric = mysqli_query($connection_server, "SELECT * FROM sas_electric_purchaseds WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && username='" . $get_logged_user_details["username"] . "' && reference='$reference'");
-		if (mysqli_num_rows($get_purchased_electric) == 1) {
+		if ($get_purchased_electric && mysqli_num_rows($get_purchased_electric) == 1) {
 			$all_purchased_electric = $get_purchased_electric;
 		} else {
-			if (mysqli_num_rows($get_purchased_electric) < 1) {
+			if ($get_purchased_electric && mysqli_num_rows($get_purchased_electric) < 1) {
 				//Invalid Electric ID
 				$json_response_array = array("desc" => "Invalid Electric ID");
 				$json_response_encode = json_encode($json_response_array, true);
 			} else {
-				if (mysqli_num_rows($get_purchased_electric) > 1) {
+				if ($get_purchased_electric && mysqli_num_rows($get_purchased_electric) > 1) {
 					//Duplicated Details, Contact Admin
 					$json_response_array = array("desc" => "Duplicated Details, Contact Admin");
 					$json_response_encode = json_encode($json_response_array, true);

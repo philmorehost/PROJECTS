@@ -163,10 +163,12 @@ if ($action === 'verify_registration') {
     }
 
     $stmt = mysqli_prepare($connection_server, "INSERT INTO sas_user_biometrics (user_id, credential_id, public_key) VALUES (?, ?, ?)");
-    mysqli_stmt_bind_param($stmt, "iss", $user_id, $credential_id, $public_key_pem);
+    if ($stmt) {
+        mysqli_stmt_bind_param($stmt, "iss", $user_id, $credential_id, $public_key_pem);
+    }
 
     ob_clean();
-    if (mysqli_stmt_execute($stmt)) {
+    if ($stmt && mysqli_stmt_execute($stmt)) {
         if (function_exists('bc_sec_audit')) {
             bc_sec_audit((int)$user['vendor_id'], 'user', (string)$user['username'], 'biometric_registered', (string)$user_id, 'WebAuthn passkey registered');
         }
@@ -218,10 +220,13 @@ if ($action === 'verify_authentication') {
     }
 
     $stmt = mysqli_prepare($connection_server, "SELECT u.*, b.public_key FROM sas_user_biometrics b JOIN sas_users u ON b.user_id = u.id WHERE b.credential_id = ? LIMIT 1");
-    mysqli_stmt_bind_param($stmt, "s", $credential_id);
-    mysqli_stmt_execute($stmt);
-    $res = mysqli_stmt_get_result($stmt);
-    $row = $res ? mysqli_fetch_assoc($res) : null;
+    $row = null;
+    if ($stmt) {
+        mysqli_stmt_bind_param($stmt, "s", $credential_id);
+        mysqli_stmt_execute($stmt);
+        $res = mysqli_stmt_get_result($stmt);
+        $row = $res ? mysqli_fetch_assoc($res) : null;
+    }
 
     if (!$row) {
         ob_clean();

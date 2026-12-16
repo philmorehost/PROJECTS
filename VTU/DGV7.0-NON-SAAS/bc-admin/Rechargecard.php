@@ -209,6 +209,58 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
     
     $csv_price_level_array = [];
     $csv_price_level_array[] = "product_name,personal_level,business_level";
+
+    if (!function_exists('rechargecardQty')) {
+        function rechargecardQty() {
+            global $connection_server, $get_logged_admin_details;
+            $vid = (int)($get_logged_admin_details["id"] ?? 0);
+            if ($vid <= 0) return '';
+            $out = '';
+            $seen = array();
+            $q = mysqli_query($connection_server, "SELECT DISTINCT LOWER(p.product_name) AS isp, LOWER(sp.val_1) AS qty FROM sas_rechargecard_status rs JOIN sas_products p ON p.vendor_id=rs.vendor_id AND LOWER(p.product_name)=LOWER(rs.product_name) JOIN sas_smart_parameter_values sp ON sp.vendor_id=rs.vendor_id AND sp.api_id=rs.api_id AND sp.product_id=p.id WHERE rs.vendor_id='$vid' AND sp.val_1 <> '' ORDER BY isp ASC, sp.val_1 ASC");
+            while ($q && ($row = mysqli_fetch_assoc($q))) {
+                $isp = (string)($row['isp'] ?? '');
+                $qty = (string)($row['qty'] ?? '');
+                $key = $isp . '_' . $qty;
+                if ($isp === '' || $qty === '' || isset($seen[$key])) continue;
+                $seen[$key] = true;
+                $out .= '<option product-isp="' . htmlspecialchars($isp, ENT_QUOTES, 'UTF-8') . '" value="' . htmlspecialchars($qty, ENT_QUOTES, 'UTF-8') . '" hidden>' . htmlspecialchars(strtoupper($isp) . ' - ' . strtoupper($qty), ENT_QUOTES, 'UTF-8') . '</option>';
+            }
+            return $out;
+        }
+    }
+
+    if (!function_exists('rechargecardTextarea')) {
+        function rechargecardTextarea() {
+            global $connection_server, $get_logged_admin_details;
+            $vid = (int)($get_logged_admin_details["id"] ?? 0);
+            if ($vid <= 0) return '';
+            $cards_map = array();
+            $cq = mysqli_query($connection_server, "SELECT LOWER(card_name) AS card_name, cards, dial_code FROM sas_cards WHERE vendor_id='$vid'");
+            while ($cq && ($cr = mysqli_fetch_assoc($cq))) {
+                $cards_map[(string)$cr['card_name']] = $cr;
+            }
+            $keys = array();
+            $q = mysqli_query($connection_server, "SELECT DISTINCT LOWER(p.product_name) AS isp, LOWER(sp.val_1) AS qty FROM sas_rechargecard_status rs JOIN sas_products p ON p.vendor_id=rs.vendor_id AND LOWER(p.product_name)=LOWER(rs.product_name) JOIN sas_smart_parameter_values sp ON sp.vendor_id=rs.vendor_id AND sp.api_id=rs.api_id AND sp.product_id=p.id WHERE rs.vendor_id='$vid' AND sp.val_1 <> ''");
+            while ($q && ($row = mysqli_fetch_assoc($q))) {
+                $k = (string)($row['isp'] ?? '') . '_' . (string)($row['qty'] ?? '');
+                if ($k !== '_') $keys[$k] = true;
+            }
+            foreach (array_keys($cards_map) as $ck) {
+                $keys[$ck] = true;
+            }
+            $out = '';
+            foreach (array_keys($keys) as $key) {
+                if (!preg_match('/^[a-z0-9_-]+$/', $key)) continue;
+                $cards = (string)($cards_map[$key]['cards'] ?? '');
+                $dial = (string)($cards_map[$key]['dial_code'] ?? '');
+                $eid = htmlspecialchars($key, ENT_QUOTES, 'UTF-8');
+                $out .= '<textarea id="' . $eid . '" style="display:none;" aria-hidden="true">' . htmlspecialchars($cards, ENT_QUOTES, 'UTF-8') . '</textarea>';
+                $out .= '<input type="hidden" id="' . $eid . '_dial_code" value="' . htmlspecialchars($dial, ENT_QUOTES, 'UTF-8') . '">';
+            }
+            return $out;
+        }
+    }
     
 ?>
 <?php include_once(__DIR__ . "/../func/bc-plate-admin.php");

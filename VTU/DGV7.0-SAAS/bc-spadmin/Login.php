@@ -46,7 +46,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
                 } else {
                     if (empty($bc_g_admin['google_id'])) {
                         mysqli_query($connection_server, "UPDATE sas_super_admin SET google_id='$bc_g_sub' WHERE id='".(int)$bc_g_admin["id"]."'");
-                        $bc_g_admin = mysqli_fetch_assoc(mysqli_query($connection_server,"SELECT * FROM sas_super_admin WHERE id='".(int)$bc_g_admin["id"]."' LIMIT 1"));
+                        $__bc_q = mysqli_query($connection_server,"SELECT * FROM sas_super_admin WHERE id='".(int)$bc_g_admin["id"]."' LIMIT 1"); $bc_g_admin = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_assoc($__bc_q) : null;
                     }
                     recordLoginAttempt($bc_g_admin["email"], $bc_g_ip, 1, 0);
                     $_SESSION["spadmin_session"] = strtolower($bc_g_admin["email"]);
@@ -82,7 +82,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
             }
 
     		$get_admin_details = mysqli_query($connection_server, "SELECT * FROM sas_super_admin WHERE email='$email'");
-			if(mysqli_num_rows($get_admin_details) == 1){
+			if($get_admin_details && mysqli_num_rows($get_admin_details) == 1){
 				// Verify in PHP so both password_hash() (bcrypt) and legacy raw-MD5 rows are accepted; a legacy
 				// row is upgraded to bcrypt on the next successful login.
 				$admin_stored_row = mysqli_fetch_assoc($get_admin_details);
@@ -93,7 +93,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 				// Always a real result set, so the num_rows() gates below keep behaving exactly as before:
 				// one row when the password matched, none when it did not.
 				$check_admin_password_details = mysqli_query($connection_server, "SELECT * FROM sas_super_admin WHERE email='$email' && " . ($spadmin_pass_ok ? "id='" . (int)$admin_stored_row["id"] . "'" : "1=0"));
-				if(mysqli_num_rows($check_admin_password_details) == 1){
+				if($check_admin_password_details && mysqli_num_rows($check_admin_password_details) == 1){
 					while($admin_detail = mysqli_fetch_assoc($check_admin_password_details)){
 						if($admin_detail["status"] == 1){
                             recordLoginAttempt($email, $ip, 1, 0);
@@ -112,7 +112,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 						}
 					}
 				}else{
-					if(mysqli_num_rows($check_admin_password_details) < 1){
+					if($check_admin_password_details && mysqli_num_rows($check_admin_password_details) < 1){
                         recordLoginAttempt($email, $ip, 0, 0);
 						//Incorrect Password
 						$json_response_array = array("desc" => "Incorrect Password");
@@ -121,7 +121,7 @@ require_once __DIR__ . '/../func/bc-secure-session.php';
 				}
 			}else{
                 recordLoginAttempt($email, $ip, 0, 0);
-				if(mysqli_num_rows($get_admin_details) > 1){
+				if($get_admin_details && mysqli_num_rows($get_admin_details) > 1){
 					//Duplicated Details, Contact Admin
 					$json_response_array = array("desc" => "Duplicated Details, Contact Admin");
 					$json_response_encode = json_encode($json_response_array,true);

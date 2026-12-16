@@ -229,7 +229,7 @@ if ($query_result && mysqli_num_rows($query_result) >= 1) {
 if (empty($is_admin) && empty($GLOBALS['__bc_buy_again_rendered'])) {
     $GLOBALS['__bc_buy_again_rendered'] = true;
     $ba_csrf = function_exists('bc_generate_csrf_token') ? bc_generate_csrf_token() : '';
-    $ba_force_pin = (int)($GLOBALS['get_vendor_details']['force_security_pin'] ?? 0);
+    $ba_force_pin = (int)($GLOBALS['force_security_pin_for_users'] ?? ($GLOBALS['select_vendor_table']['force_security_pin'] ?? ($GLOBALS['get_vendor_details']['force_security_pin'] ?? 0)));
     ?>
 <div id="bcBuyAgainModal" style="display:none;position:fixed;inset:0;z-index:1060;background:rgba(15,23,42,.55);align-items:center;justify-content:center;padding:16px;" onclick="if(event.target===this)window.bcCloseBuyAgain();">
     <div style="width:100%;max-width:410px;background:#fff;border-radius:20px;box-shadow:0 24px 60px rgba(2,6,23,.32);overflow:hidden;">
@@ -290,9 +290,15 @@ if (empty($is_admin) && empty($GLOBALS['__bc_buy_again_rendered'])) {
         var modal = document.getElementById('bcBuyAgainModal');
         if (!modal || !sum) return;
 
-        sum.innerHTML = '<div><strong>Service:</strong> ' + activeItem.label + '</div>'
-            + '<div><strong>Recipient / ID:</strong> ' + activeItem.target + '</div>'
-            + '<div><strong>Amount:</strong> ₦' + activeItem.amount + '</div>';
+        sum.textContent = '';
+        [['Service:', activeItem.label], ['Recipient / ID:', activeItem.target], ['Amount:', '₦' + activeItem.amount]].forEach(function(pair){
+            var row = document.createElement('div');
+            var strong = document.createElement('strong');
+            strong.textContent = pair[0] + ' ';
+            row.appendChild(strong);
+            row.appendChild(document.createTextNode(String(pair[1])));
+            sum.appendChild(row);
+        });
         if (st) st.innerHTML = '';
         if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = 'Buy Again Now'; }
         if (pinEl) pinEl.value = '';

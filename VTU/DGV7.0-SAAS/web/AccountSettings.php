@@ -24,7 +24,7 @@ bc_totp_setup_handle('sas_users', $get_logged_user_details);
         
         if(!empty($first) && !empty($last) && !empty($quest) && is_numeric($quest) && !empty($answer) && !empty($address) && !empty($phone_raw)){
             $check_user_details = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && username='".$get_logged_user_details["username"]."'");
-            if(mysqli_num_rows($check_user_details) == 1){
+            if($check_user_details && mysqli_num_rows($check_user_details) == 1){
                 if((strlen($answer) >= 3) && (strlen($answer) <= 20)){
                     if($phone !== ''){
                     	$has_country_col = function_exists('bc_ensure_user_country_column') && bc_ensure_user_country_column($connection_server);
@@ -55,12 +55,12 @@ bc_totp_setup_handle('sas_users', $get_logged_user_details);
                     $json_response_encode = json_encode($json_response_array,true);
                 }
             }else{
-                if(mysqli_num_rows($check_user_details) == 0){
+                if($check_user_details && mysqli_num_rows($check_user_details) == 0){
                     //User Not Exists
                     $json_response_array = array("desc" => "User Not Exists");
                     $json_response_encode = json_encode($json_response_array,true);
                 }else{
-                    if(mysqli_num_rows($check_user_details) > 1){
+                    if($check_user_details && mysqli_num_rows($check_user_details) > 1){
                         //Duplicated Details, Contact Admin
                         $json_response_array = array("desc" => "Duplicated Details, Contact Admin");
                         $json_response_encode = json_encode($json_response_array,true);
@@ -131,7 +131,7 @@ bc_totp_setup_handle('sas_users', $get_logged_user_details);
         
         if(!empty($old_pass) && !empty($new_pass) && !empty($con_new_pass)){
             $check_user_details = mysqli_query($connection_server, "SELECT * FROM sas_users WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' && username='".$get_logged_user_details["username"]."'");
-            if(mysqli_num_rows($check_user_details) == 1){
+            if($check_user_details && mysqli_num_rows($check_user_details) == 1){
                 $md5_old_pass = md5($old_pass);
                 $md5_new_pass = md5($new_pass);
                 $md5_con_new_pass = md5($con_new_pass);
@@ -180,12 +180,12 @@ bc_totp_setup_handle('sas_users', $get_logged_user_details);
                     $json_response_encode = json_encode($json_response_array,true);
                 }
             }else{
-                if(mysqli_num_rows($check_user_details) == 0){
+                if($check_user_details && mysqli_num_rows($check_user_details) == 0){
                     //User Not Exists
                     $json_response_array = array("desc" => "User Not Exists");
                     $json_response_encode = json_encode($json_response_array,true);
                 }else{
-                    if(mysqli_num_rows($check_user_details) > 1){
+                    if($check_user_details && mysqli_num_rows($check_user_details) > 1){
                     //Duplicated Details, Contact Admin
                         $json_response_array = array("desc" => "Duplicated Details, Contact Admin");
                         $json_response_encode = json_encode($json_response_array,true);
@@ -644,8 +644,9 @@ $acct_2fa_on = ($sec29_state === 'totp');
                 </div>
                 <p class="small mb-3" style="opacity:.86;">If you're having trouble updating your profile or KYC details, please reach out to our support team.</p>
                 <?php
-                    $get_support_phone = mysqli_fetch_array(mysqli_query($connection_server, "SELECT phone_number FROM sas_admin_payments WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' LIMIT 1"));
-                    $support_phone = !empty($get_support_phone['phone_number']) ? $get_support_phone['phone_number'] : $select_vendor_table['phone_number'];
+                    $get_support_phone_q = mysqli_query($connection_server, "SELECT phone_number FROM sas_admin_payments WHERE vendor_id='".$get_logged_user_details["vendor_id"]."' LIMIT 1");
+                    $get_support_phone = $get_support_phone_q ? mysqli_fetch_array($get_support_phone_q) : null;
+                    $support_phone = !empty($get_support_phone['phone_number']) ? $get_support_phone['phone_number'] : ($select_vendor_table['phone_number'] ?? '');
                     $wa_phone = (substr($support_phone, 0, 1) == '0') ? "234" . substr($support_phone, 1) : $support_phone;
                 ?>
                 <a href="https://wa.me/<?php echo htmlspecialchars((string)$wa_phone, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer" class="btn btn-light btn-sm fw-bold rounded-pill px-3">

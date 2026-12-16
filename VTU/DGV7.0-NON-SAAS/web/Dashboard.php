@@ -9,7 +9,7 @@ if(empty($get_logged_user_details["transaction_pin"])){
 }
 
 $select_user_vendor_status_message = mysqli_query($connection_server, "SELECT * FROM sas_vendor_status_messages WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "'");
-if (mysqli_num_rows($select_user_vendor_status_message) == 1) {
+if ($select_user_vendor_status_message && mysqli_num_rows($select_user_vendor_status_message) == 1) {
 	$get_user_vendor_status_message = mysqli_fetch_array($select_user_vendor_status_message);
 	if (($_SERVER['HTTP_X_PK_PREFETCH'] ?? '') !== '1' && !isset($_SESSION["product_purchase_response"]) && isset($_SESSION["user_session"])) {
 		$user_vendor_status_message_template_encoded_text_array = array("{username}" => $get_logged_user_details["username"]);
@@ -628,15 +628,25 @@ bc_app_topbar(array("title" => "Dashboard", "crumb" => "Home / Dashboard"));
                     if ($q_cache && mysqli_num_rows($q_cache) > 0) {
                         $stats_cache = json_decode(mysqli_fetch_assoc($q_cache)['cache_value'], true);
                     } else {
+                        $total_dep = 0.0;
                         $stmt_dep = mysqli_prepare($connection_server, "SELECT SUM(discounted_amount) as total FROM sas_transactions WHERE vendor_id=? AND username=? AND status=1 AND (type_alternative LIKE '%credit%' OR type_alternative LIKE '%received%' OR type_alternative LIKE '%commission%')");
-                        mysqli_stmt_bind_param($stmt_dep, "is", $vid_stats, $uname_stats);
-                        mysqli_stmt_execute($stmt_dep);
-                        $total_dep = (float)(mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_dep))['total'] ?? 0);
+                        if ($stmt_dep) {
+                            mysqli_stmt_bind_param($stmt_dep, "is", $vid_stats, $uname_stats);
+                            mysqli_stmt_execute($stmt_dep);
+                            $res_dep = mysqli_stmt_get_result($stmt_dep);
+                            $total_dep = (float)(($res_dep ? mysqli_fetch_assoc($res_dep)['total'] : 0) ?? 0);
+                            mysqli_stmt_close($stmt_dep);
+                        }
 
+                        $total_spent = 0.0;
                         $stmt_spent = mysqli_prepare($connection_server, "SELECT SUM(discounted_amount) as total FROM sas_transactions WHERE vendor_id=? AND username=? AND status=1 AND (type_alternative NOT LIKE '%credit%' AND type_alternative NOT LIKE '%refund%' AND type_alternative NOT LIKE '%received%' AND type_alternative NOT LIKE '%commission%')");
-                        mysqli_stmt_bind_param($stmt_spent, "is", $vid_stats, $uname_stats);
-                        mysqli_stmt_execute($stmt_spent);
-                        $total_spent = (float)(mysqli_fetch_assoc(mysqli_stmt_get_result($stmt_spent))['total'] ?? 0);
+                        if ($stmt_spent) {
+                            mysqli_stmt_bind_param($stmt_spent, "is", $vid_stats, $uname_stats);
+                            mysqli_stmt_execute($stmt_spent);
+                            $res_spent = mysqli_stmt_get_result($stmt_spent);
+                            $total_spent = (float)(($res_spent ? mysqli_fetch_assoc($res_spent)['total'] : 0) ?? 0);
+                            mysqli_stmt_close($stmt_spent);
+                        }
 
                         $stats_cache = ['deposit' => $total_dep, 'spent' => $total_spent];
                         $cache_val = mysqli_real_escape_string($connection_server, json_encode($stats_cache));

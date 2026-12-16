@@ -68,7 +68,8 @@ if ($prod_name === '' && $type_alt !== '') {
     $prod_name = strtolower(trim((string)($parts[0] ?? '')));
 }
 
-$force_pin = (int)($get_vendor_details['force_security_pin'] ?? 0);
+$get_vendor_details = is_array($select_vendor_table ?? null) ? $select_vendor_table : (is_array($get_vendor_details ?? null) ? $get_vendor_details : []);
+$force_pin = (int)($force_security_pin_for_users ?? ($get_vendor_details['force_security_pin'] ?? 0));
 if ($force_pin === 1 && $pin === '') {
     echo json_encode([
         'status' => 'failed',
@@ -189,7 +190,8 @@ if (!is_array($decoded)) {
     $decoded = ['status' => 'failed', 'desc' => 'Unable to process repeat purchase.'];
 }
 
-$bal_row = mysqli_fetch_assoc(mysqli_query($connection_server, "SELECT balance FROM sas_users WHERE vendor_id='$vid' AND username='$uname' LIMIT 1"));
+$bal_q = mysqli_query($connection_server, "SELECT balance FROM sas_users WHERE vendor_id='$vid' AND username='$uname' LIMIT 1");
+$bal_row = $bal_q ? mysqli_fetch_assoc($bal_q) : null;
 if ($bal_row && isset($bal_row['balance'])) {
     $decoded['new_balance'] = (float)$bal_row['balance'];
 }
