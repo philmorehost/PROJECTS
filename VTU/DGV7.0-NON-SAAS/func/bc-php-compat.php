@@ -13,10 +13,11 @@ define('BC_PHP_COMPAT_LOADED', true);
 $_bc_app_env = strtolower((string)(getenv('APP_ENV') ?: 'production'));
 $_bc_is_dev  = ($_bc_app_env === 'development' || $_bc_app_env === 'dev');
 
-// ── Error display: Production Mode (Hide from users, log to file) ─────────────
+// ── Error display: Temporary Diagnostic Mode (Disable after fixing) ───────────
+$_bc_show_diagnostics = true;
 error_reporting(E_ALL & ~E_NOTICE & ~E_WARNING & ~E_DEPRECATED);
-ini_set('display_errors', '0');
-ini_set('display_startup_errors', '0');
+ini_set('display_errors', $_bc_show_diagnostics ? '1' : '0');
+ini_set('display_startup_errors', $_bc_show_diagnostics ? '1' : '0');
 
 // ── Log errors to file ────────────────────────────────────────────────────────
 $_bc_log_dir = dirname(__DIR__) . '/logs';
@@ -46,9 +47,9 @@ set_error_handler(function ($errno, $errstr, $errfile, $errline) {
 });
 
 // ── Custom exception handler (Legacy-Safe) ────────────────────────────────────
-set_exception_handler(function ($e) {
+set_exception_handler(function ($e) use ($_bc_show_diagnostics) {
     $short_file = str_replace(dirname(__DIR__), '', $e->getFile());
-    $log_msg = '[DGV-EXCEPTION] ' . $e->getMessage() . ' in ' . $short_file . ':' . $e->getLine();
+    $log_msg = '[DGV-EXCEPTION] ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $short_file . ':' . $e->getLine();
     error_log($log_msg);
     @file_put_contents(dirname(__DIR__) . '/logs/php_errors.log', '[' . gmdate('Y-m-d H:i:s') . ' UTC] ' . $log_msg . "\n", FILE_APPEND | LOCK_EX);
 
@@ -77,18 +78,38 @@ set_exception_handler(function ($e) {
 
     if (!defined('CRON_CLI')) {
         if ($is_json_route) {
-            echo json_encode([
+            $payload = [
                 'status'  => 'error',
                 'code'    => 'SYSTEM_ERROR',
                 'message' => 'System error occurred. Please try again.'
-            ]);
+            ];
+            if ($_bc_show_diagnostics) {
+                $payload['debug'] = [
+                    'type' => get_class($e),
+                    'error' => $e->getMessage(),
+                    'file' => $short_file,
+                    'line' => (int)$e->getLine(),
+                    'trace' => array_slice(explode("\n", str_replace(dirname(__DIR__), '', $e->getTraceAsString())), 0, 10),
+                ];
+            }
+            echo json_encode($payload);
         } else {
+            $diag_html = '';
+            if ($_bc_show_diagnostics) {
+                $trace_lines = array_slice(explode("\n", str_replace(dirname(__DIR__), '', $e->getTraceAsString())), 0, 12);
+                $diag_html = '<div style="margin-top:20px;text-align:left;background:#0f172a;color:#f8fafc;padding:16px;border-radius:10px;font-family:monospace;font-size:12px;overflow:auto;max-height:360px;white-space:pre-wrap;word-break:break-word;">'
+                    . '<strong style="color:#fca5a5;">' . htmlspecialchars(get_class($e) . ': ' . $e->getMessage(), ENT_QUOTES, 'UTF-8') . "</strong>\n"
+                    . '<span style="color:#93c5fd;">Location: ' . htmlspecialchars($short_file . ':' . $e->getLine(), ENT_QUOTES, 'UTF-8') . "</span>\n\n"
+                    . htmlspecialchars(implode("\n", $trace_lines), ENT_QUOTES, 'UTF-8')
+                    . '</div>';
+            }
             echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>System Error</title>'
-                . '<style>body{font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc}'
-                . '.card{text-align:center;padding:40px;background:#fff;border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.08);max-width:400px}'
+                . '<style>body{font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;background:#f8fafc}'
+                . '.card{text-align:center;padding:32px;background:#fff;border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.08);max-width:720px;width:100%}'
                 . 'h2{color:#dc2626;margin-bottom:8px}p{color:#6b7280;margin:0}</style></head>'
                 . '<body><div class="card"><h2>Something went wrong</h2>'
                 . '<p>The system encountered an error. Our team has been notified.</p>'
+                . $diag_html
                 . '<p style="margin-top:16px"><a href="javascript:history.back()" style="color:#3b82f6">← Go Back</a></p>'
                 . '</div></body></html>';
         }
@@ -97,7 +118,7 @@ set_exception_handler(function ($e) {
 });
 
 // ── Fatal shutdown handler (prevents 0-byte blank pages on E_ERROR / timeouts) ─
-register_shutdown_function(function () {
+register_shutdown_function(function () use ($_bc_show_diagnostics) {
     $err = error_get_last();
     if (!$err) return;
     $fatal_types = E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR;
@@ -108,7 +129,16 @@ register_shutdown_function(function () {
     error_log($log_msg);
     @file_put_contents(dirname(__DIR__) . '/logs/php_errors.log', '[' . gmdate('Y-m-d H:i:s') . ' UTC] ' . $log_msg . "\n", FILE_APPEND | LOCK_EX);
 
-    if (defined('CRON_CLI') || headers_sent()) return;
+    if (defined('CRON_CLI')) return;
+    if (headers_sent()) {
+        if ($_bc_show_diagnostics) {
+            echo '<div style="margin:16px;padding:16px;background:#0f172a;color:#f8fafc;border-radius:10px;font-family:monospace;font-size:12px;white-space:pre-wrap;word-break:break-word;">'
+                . '<strong style="color:#fca5a5;">FATAL: ' . htmlspecialchars((string)($err['message'] ?? 'Fatal error'), ENT_QUOTES, 'UTF-8') . '</strong><br>'
+                . '<span style="color:#93c5fd;">Location: ' . htmlspecialchars($short_file . ':' . (int)($err['line'] ?? 0), ENT_QUOTES, 'UTF-8') . '</span>'
+                . '</div>';
+        }
+        return;
+    }
 
     $is_json_route = false;
     if (isset($_SERVER['HTTP_ACCEPT']) && stripos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false) {
@@ -131,18 +161,35 @@ register_shutdown_function(function () {
     http_response_code(500);
     header('Content-Type: ' . ($is_json_route ? 'application/json' : 'text/html') . '; charset=utf-8');
     if ($is_json_route) {
-        echo json_encode([
+        $payload = [
             'status'  => 'error',
             'code'    => 'SYSTEM_ERROR',
             'message' => 'System error occurred. Please try again.'
-        ]);
+        ];
+        if ($_bc_show_diagnostics) {
+            $payload['debug'] = [
+                'type' => 'FATAL',
+                'error' => (string)($err['message'] ?? 'Fatal error'),
+                'file' => $short_file,
+                'line' => (int)($err['line'] ?? 0),
+            ];
+        }
+        echo json_encode($payload);
     } else {
+        $diag_html = '';
+        if ($_bc_show_diagnostics) {
+            $diag_html = '<div style="margin-top:20px;text-align:left;background:#0f172a;color:#f8fafc;padding:16px;border-radius:10px;font-family:monospace;font-size:12px;overflow:auto;max-height:360px;white-space:pre-wrap;word-break:break-word;">'
+                . '<strong style="color:#fca5a5;">FATAL: ' . htmlspecialchars((string)($err['message'] ?? 'Fatal error'), ENT_QUOTES, 'UTF-8') . "</strong>\n"
+                . '<span style="color:#93c5fd;">Location: ' . htmlspecialchars($short_file . ':' . (int)($err['line'] ?? 0), ENT_QUOTES, 'UTF-8') . '</span>'
+                . '</div>';
+        }
         echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>System Error</title>'
-            . '<style>body{font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f8fafc}'
-            . '.card{text-align:center;padding:40px;background:#fff;border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.08);max-width:400px}'
+            . '<style>body{font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;background:#f8fafc}'
+            . '.card{text-align:center;padding:32px;background:#fff;border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.08);max-width:720px;width:100%}'
             . 'h2{color:#dc2626;margin-bottom:8px}p{color:#6b7280;margin:0}</style></head>'
             . '<body><div class="card"><h2>Something went wrong</h2>'
             . '<p>The system encountered an error. Our team has been notified.</p>'
+            . $diag_html
             . '<p style="margin-top:16px"><a href="javascript:history.back()" style="color:#3b82f6">← Go Back</a></p>'
             . '</div></body></html>';
     }
