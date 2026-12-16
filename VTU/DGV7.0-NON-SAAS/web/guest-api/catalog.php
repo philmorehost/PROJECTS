@@ -92,7 +92,7 @@ switch ($service) {
     }
 
     case 'cable': {
-        $cables = ['startimes', 'dstv', 'gotv', 'showmax'];
+        $cables = ['startimes', 'dstv', 'gotv'];
         $plans_response = ["CABLE_SUBSCRIPTION" => []];
         global $connection_server;
         foreach ($cables as $cable) {

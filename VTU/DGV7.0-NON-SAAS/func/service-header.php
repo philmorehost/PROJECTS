@@ -1,19 +1,3 @@
-<div class="row mb-4">
-    <div class="col-12">
-        <div class="card bg-primary text-white shadow-sm border-0 rounded-4">
-            <div class="card-body p-2 d-flex justify-content-between align-items-center">
-                <div>
-                    <div class="small fw-semibold opacity-75 mb-1 text-uppercase ls-1">Available Balance</div>
-                    <div class="h4 fw-bold mb-0">₦<?php echo toDecimal($get_logged_user_details["balance"], "2"); ?></div>
-                </div>
-                <div class="bg-white bg-opacity-20 p-2 rounded-circle">
-                    <i class="bi bi-wallet2 fs-5 text-white"></i>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
-
 <?php 
     $current_page = basename($_SERVER['PHP_SELF']);
     $ai_suggestion = "";

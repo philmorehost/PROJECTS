@@ -189,7 +189,7 @@ if (!function_exists('bc_vtu_shell_styles')) {
         padding: 12px; margin-bottom: 14px; box-shadow: 0 10px 26px rgba(15, 23, 42, .08);
     }
     .vtu-mobile-drawer.is-open { display: block; }
-    .vtu-board-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .vtu-board-pills { display: none; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
     .vtu-pill-btn {
         display: inline-flex; align-items: center; gap: 7px;
         padding: 8px 14px; border-radius: 999px; font-size: .82rem; font-weight: 700;
@@ -331,6 +331,7 @@ if (!function_exists('bc_vtu_shell_styles')) {
         .vtu-nav { display: none; }
         .vtu-mobile-bar { display: flex; }
         .vtu-board-pills {
+            display: flex;
             flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
             scrollbar-width: none; padding-bottom: 4px; margin-bottom: 14px;
         }

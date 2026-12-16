@@ -320,7 +320,7 @@ switch ($action_type) {
         $provider_raw = strtolower(trim($intent['network'] ?? ''));
         $clean_provider = $provider_raw;
         $electric_providers = ['ikedc', 'ekedc', 'aedc', 'eedc', 'jedc', 'ibedc', 'kedco', 'phed', 'yedc', 'bedc', 'aba', 'kaedco'];
-        $cable_providers    = ['dstv', 'gotv', 'startimes', 'showmax'];
+        $cable_providers    = ['dstv', 'gotv', 'startimes'];
         
         foreach($electric_providers as $ep) {
             if (strpos($provider_raw, $ep) !== false) { $clean_provider = $ep; break; }

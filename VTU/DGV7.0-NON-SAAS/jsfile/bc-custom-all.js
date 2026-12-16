@@ -659,7 +659,7 @@
     	
 		if((networkName == undefined) || (networkName.trim().length < 1)){
 			if(isprovider.value.trim().length > 0){
-				const networkArr = ["startimes","dstv","gotv","showmax"];
+				const networkArr = ["startimes","dstv","gotv"];
 				if(networkArr.indexOf(isprovider.value) != "-1"){
 					carrierCableInfo(isprovider.value,amount.value,iucNo.value);
 				}else{
@@ -669,7 +669,7 @@
 				carrierCableInfo("","","");
 			}
 		}else{
-		const networkArr = ["startimes","dstv","gotv","showmax"];
+		const networkArr = ["startimes","dstv","gotv"];
         	if(networkArr.indexOf(networkName) != "-1"){
         		carrierCableInfo(networkName,amount.value,iucNo.value);
         	}else{
@@ -679,7 +679,7 @@
     }
 
     function carrierCableInfo(ispName,productAmount,iucNo){
-        var ispNames = ["startimes","dstv","gotv","showmax"];
+        var ispNames = ["startimes","dstv","gotv"];
         var amount = document.getElementById("product-amount");
         var proceedBtn = document.getElementById("proceedBtn");
         var isprovider = document.getElementById("isprovider");

@@ -303,7 +303,7 @@ bc_app_head("Product Pricing & Discounts | " . ($get_all_site_details["site_titl
 
         function cableAPIDoc(){
             global $connection_server, $vid;
-            $product_name_arrays = ["startimes", "dstv", "gotv", "showmax"];
+            $product_name_arrays = ["startimes", "dstv", "gotv"];
             $product_tr_list = "";
             foreach($product_name_arrays as $pname){
                 $__bc_q = mysqli_query($connection_server, "SELECT api_id FROM sas_cable_status WHERE vendor_id='$vid' && product_name='$pname' && status=1"); $status = ($__bc_q instanceof mysqli_result) ? mysqli_fetch_array($__bc_q) : null;

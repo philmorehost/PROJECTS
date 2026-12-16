@@ -120,7 +120,7 @@ switch ($service) {
         $iuc_no = sanitize_phone_number(trim(strip_tags($input['iuc_number'] ?? $input['iuc_no'] ?? '')));
         $quantity = trim(strip_tags($input['package'] ?? $input['plan_code'] ?? ''));
 
-        if (!in_array($isp, ['startimes', 'dstv', 'gotv', 'showmax'])) guest_fail("Invalid cable type");
+        if (!in_array($isp, ['startimes', 'dstv', 'gotv'])) guest_fail("Invalid cable type");
         if (empty($iuc_no) || !is_numeric($iuc_no) || empty($quantity)) guest_fail("Incomplete Parameters");
         if (guest_id_blocked($vendor_id, $iuc_no)) guest_fail("Error: Cable IUC Number has been blocked");
         if (!guest_daily_abuse_check($vendor_id, 'cable', $iuc_no)) guest_fail("ABUSE LIMIT: You have reached the maximum number of times you can buy Cable TV subscription on this particular IUC number ($iuc_no) today. Please try again tomorrow.");
