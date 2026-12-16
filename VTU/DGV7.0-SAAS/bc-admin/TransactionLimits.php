@@ -41,8 +41,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 }
 
 // Retrieve Limits
-$q_purchase_limit = mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='" . $get_logged_admin_details["id"] . "' LIMIT 1");
-$limits = ($q_purchase_limit && mysqli_num_rows($q_purchase_limit) > 0) ? mysqli_fetch_array($q_purchase_limit) : ['limit_phone' => 5, 'limit_cable' => 5, 'limit_betting' => 5, 'limit_electric' => 5];
+$limits = function_exists('bc_get_daily_purchase_limits') ? bc_get_daily_purchase_limits($get_logged_admin_details["id"]) : null;
+if (!is_array($limits)) {
+    $q_purchase_limit = mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='" . (int)$get_logged_admin_details["id"] . "' LIMIT 1");
+    $limits = ($q_purchase_limit && mysqli_num_rows($q_purchase_limit) > 0) ? mysqli_fetch_array($q_purchase_limit) : ['limit_phone' => 5, 'limit_cable' => 5, 'limit_betting' => 5, 'limit_electric' => 5];
+}
 
 $shared_types = array('sme-data','cg-data','dd-data','shared-data','airtime','data');
 
@@ -156,7 +159,7 @@ bc_adm_head("Transaction Limits Monitor | " . ($get_all_super_admin_site_details
                                                 elseif ($count >= $limit) $status_badge = '<span class="badge bg-warning text-dark"><i class="bi bi-exclamation-triangle me-1"></i> Limit Reached</span>';
 
                                                 // Progress bar color
-                                                $pct = min(100, ($count / $limit) * 100);
+                                                $pct = ($limit > 0) ? min(100, ($count / $limit) * 100) : 100;
                                                 $pg_color = $pct >= 100 ? 'bg-danger' : ($pct >= 80 ? 'bg-warning' : 'bg-info');
 
                                                 echo "<tr>";

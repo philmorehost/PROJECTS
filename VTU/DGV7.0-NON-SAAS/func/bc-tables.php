@@ -855,6 +855,9 @@ if ($create_daily_product_limit_table) {
     if (!in_array('limit_electric', $existing_cols)) {
         mysqli_query($connection_server, "ALTER TABLE sas_daily_purchase_limit ADD COLUMN limit_electric INT UNSIGNED NOT NULL DEFAULT 5 AFTER limit_betting");
     }
+    if (!in_array('date', $existing_cols)) {
+        mysqli_query($connection_server, "ALTER TABLE sas_daily_purchase_limit ADD COLUMN date TIMESTAMP DEFAULT CURRENT_TIMESTAMP");
+    }
 }
 
 //Create Admin Payment Order Table

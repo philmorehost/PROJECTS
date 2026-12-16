@@ -1410,8 +1410,11 @@ $get_admin_payment_details = ($q_admin_payment && mysqli_num_rows($q_admin_payme
 $q_payment_order = mysqli_query($connection_server, "SELECT * FROM sas_admin_payment_orders WHERE vendor_id='" . $get_logged_admin_details["id"] . "' LIMIT 1");
 $get_admin_payment_order_details = ($q_payment_order && mysqli_num_rows($q_payment_order) > 0) ? mysqli_fetch_array($q_payment_order) : ['min_amount' => 100, 'max_amount' => 10000];
 
-$q_purchase_limit = mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='" . $get_logged_admin_details["id"] . "' LIMIT 1");
-$get_user_daily_purchase_limit_details = ($q_purchase_limit && mysqli_num_rows($q_purchase_limit) > 0) ? mysqli_fetch_array($q_purchase_limit) : ['limit_phone' => 5, 'limit_cable' => 5, 'limit_betting' => 5, 'limit_electric' => 5];
+$get_user_daily_purchase_limit_details = function_exists('bc_get_daily_purchase_limits') ? bc_get_daily_purchase_limits($get_logged_admin_details["id"]) : null;
+if (!is_array($get_user_daily_purchase_limit_details)) {
+    $q_purchase_limit = mysqli_query($connection_server, "SELECT * FROM sas_daily_purchase_limit WHERE vendor_id='" . (int)$get_logged_admin_details["id"] . "' LIMIT 1");
+    $get_user_daily_purchase_limit_details = ($q_purchase_limit && mysqli_num_rows($q_purchase_limit) > 0) ? mysqli_fetch_array($q_purchase_limit) : ['limit_phone' => 5, 'limit_cable' => 5, 'limit_betting' => 5, 'limit_electric' => 5];
+}
 
 $q_min_funding = mysqli_query($connection_server, "SELECT * FROM sas_user_minimum_funding WHERE vendor_id='" . $get_logged_admin_details["id"] . "' LIMIT 1");
 $get_user_minimum_funding_details = ($q_min_funding && mysqli_num_rows($q_min_funding) > 0) ? mysqli_fetch_array($q_min_funding) : ['min_amount' => 0];
