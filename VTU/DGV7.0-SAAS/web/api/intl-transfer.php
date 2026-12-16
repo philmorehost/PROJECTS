@@ -29,6 +29,7 @@ $provider = bc_service_route_provider($vid, 'intl_transfer');
 $providerLabel = $provider !== '' ? (string)$ctx['vendor_brand'] : 'Unavailable';
 $serviceMap = bc_service_route_services($vid, 'intl_transfer', $provider);
 $allowedCurrencies = ['USD', 'GBP', 'EUR', 'CNY', 'CAD', 'AUD', 'AED', 'GHS', 'KES', 'USDC', 'RLUSD', 'USDT'];
+$supportedVaCurrencies = ['NGN', 'GHS', 'KES', 'EGP'];
 $stablecoinNetworks = ['XRPL', 'ERC20', 'TRC20', 'BEP20', 'SOL'];
 $rlusdEnabled = function_exists('bc_fintech_provider_asset_enabled')
     ? bc_fintech_provider_asset_enabled($vid, 'flutterwave', 'RLUSD')
@@ -115,6 +116,7 @@ if ($action === 'info') {
         'balances' => $buildBalances(),
         'services' => $buildServices(),
         'currencies' => $allowedCurrencies,
+        'va_currencies' => $supportedVaCurrencies,
         'networks' => $stablecoinNetworks,
         'virtual_accounts' => $buildVirtualAccounts(),
         'request_key' => bc_svc_form_key(null),
@@ -165,25 +167,44 @@ if ($action === 'create_va') {
     bc_mobile_svc_require_submit_guards($ctx, 'intl_transfer', $provider);
     $vaCur = strtoupper(bc_mobile_svc_clean_str($input['currency'] ?? 'NGN', 8));
     $vaBvn = bc_mobile_svc_clean_str($input['bvn'] ?? '', 24);
-    if (!in_array($vaCur, ['NGN', 'USD', 'GBP', 'EUR'], true)) {
-        bc_mobile_svc_json_exit(400, ['status' => 'error', 'code' => 'INVALID_CURRENCY', 'message' => 'Select NGN, USD, GBP, or EUR.']);
+    if (!in_array($vaCur, $supportedVaCurrencies, true)) {
+        bc_mobile_svc_json_exit(400, ['status' => 'error', 'code' => 'INVALID_CURRENCY', 'message' => 'Select NGN, GHS, KES, or EGP. USD, GBP, and EUR virtual accounts are not issued on this rail.']);
     }
-    $res = function_exists('bc_flw_endpoint') ? bc_flw_endpoint($vid, 'virtual_account_create', 'POST', [
+    if ($vaCur === 'NGN' && !preg_match('/^\d{11}$/', $vaBvn)) {
+        bc_mobile_svc_json_exit(400, ['status' => 'error', 'code' => 'INVALID_BVN', 'message' => 'Enter a valid 11-digit BVN to provision a permanent NGN virtual account.']);
+    }
+    $vaFirst = trim((string)($user['firstname'] ?? ''));
+    $vaLast = trim((string)($user['lastname'] ?? ''));
+    if ($vaFirst === '') $vaFirst = $username !== '' ? $username : 'Customer';
+    if ($vaLast === '') $vaLast = 'User';
+    $vaNarration = substr(trim($vaFirst . ' ' . $vaLast), 0, 35);
+    $vaPayload = [
         'email' => (string)($user['email'] ?? ''),
         'is_permanent' => true,
-        'bvn' => $vaBvn,
         'tx_ref' => 'INTLVA-' . strtoupper(bin2hex(random_bytes(5))),
-        'firstname' => (string)($user['firstname'] ?? $username),
-        'lastname' => (string)($user['lastname'] ?? 'User'),
-        'narration' => (string)($user['firstname'] ?? $username) . ' Virtual Account',
-    ]) : ['ok' => false, 'error' => 'Unavailable'];
+        'currency' => $vaCur,
+        'firstname' => $vaFirst,
+        'lastname' => $vaLast,
+        'narration' => $vaNarration,
+    ];
+    if ($vaCur === 'NGN' && $vaBvn !== '') {
+        $vaPayload['bvn'] = $vaBvn;
+    }
+    $vaPhone = trim((string)($user['phone_number'] ?? ''));
+    if ($vaPhone !== '') {
+        $vaPayload['phonenumber'] = $vaPhone;
+    }
+    $res = function_exists('bc_flw_create_virtual_account')
+        ? bc_flw_create_virtual_account($vid, $vaPayload)
+        : (function_exists('bc_flw_endpoint') ? bc_flw_endpoint($vid, 'virtual_accounts', 'POST', $vaPayload) : ['ok' => false, 'error' => 'Unavailable']);
     $d = is_array($res['json']['data'] ?? null) ? $res['json']['data'] : [];
     $acctNo = trim((string)($d['account_number'] ?? ''));
     $bankName = trim((string)($d['bank_name'] ?? ($vaCur . ' Virtual Bank')));
+    $acctName = trim((string)($d['account_name'] ?? ($vaFirst . ' ' . $vaLast)));
     $orderRef = trim((string)($d['order_ref'] ?? ('VA-' . strtoupper(bin2hex(random_bytes(4))))));
     if (!empty($res['ok']) && $acctNo !== '') {
         $cEsc = mysqli_real_escape_string($connection_server, $vaCur);
-        $anEsc = mysqli_real_escape_string($connection_server, trim((string)($user['firstname'] . ' ' . $user['lastname'])));
+        $anEsc = mysqli_real_escape_string($connection_server, $acctName);
         $numEsc = mysqli_real_escape_string($connection_server, $acctNo);
         $bnEsc = mysqli_real_escape_string($connection_server, $bankName);
         $orEsc = mysqli_real_escape_string($connection_server, $orderRef);
