@@ -169,7 +169,7 @@ bc_app_head("Utility Bills | " . ($get_all_site_details["site_title"]));
             </button>
             <?php }else{ ?>
             <?php bc_vtu_render_pin_field($force_security_pin_for_users ?? 0, 'electricCompleteBtn'); ?>
-            <button id="electricCompleteBtn" name="buy-electric" type="submit" class="btn btn-primary btn-lg w-100 shadow-sm rounded-pill fw-bold mb-3" >
+            <button id="electricCompleteBtn" name="buy-electric" type="submit" data-vtu-confirm-limit-id="<?php echo htmlspecialchars(preg_replace('/\s+/', '', (string)($_SESSION['meter_number'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>" data-vtu-confirm-limit-type="electric" class="btn btn-primary btn-lg w-100 shadow-sm rounded-pill fw-bold mb-3" >
                 COMPLETE PURCHASE
             </button>
             <button name="reset-electric" type="submit" formnovalidate class="btn btn-outline-secondary w-100 border-0" >

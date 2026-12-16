@@ -746,8 +746,208 @@ if (!function_exists('bc_vtu_shell_close')) {
             } else {
                 inp.value = val;
             }
+            window.__bcForceImmediateLimitCheck = true;
             fireInputEvents(inp);
             window.vtuUpdatePricePreview();
+        });
+    });
+
+    // Automated whitespace removal & normalization for VTU numbers/IDs/amounts
+    function normalizeVtuSingleText(el, raw) {
+        var s = String(raw || '').replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, '');
+        if (el.id === 'phone-number' && el.tagName === 'INPUT') {
+            s = s.replace(/[().-]+/g, '');
+            if (/^\+?234[0-9]{10,11}$/.test(s)) {
+                s = '0' + s.replace(/^\+?234/, '');
+            } else {
+                s = s.replace(/^\+/, '');
+            }
+            if (/^[0-9]+$/.test(s) && s.length > 11) {
+                s = s.slice(0, 11);
+            }
+        } else if (el.id === 'recipientPhone') {
+            s = s.replace(/[+()-]+/g, '');
+        }
+        return s;
+    }
+
+    function normalizeVtuBulkText(raw) {
+        var parts = String(raw || '').split(/([\r\n,;]+)/);
+        for (var i = 0; i < parts.length; i++) {
+            if (i % 2 === 1) continue; // separator
+            var tok = parts[i].replace(/[\s\u00A0\u200B-\u200D\uFEFF().-]+/g, '');
+            if (/^\+?234[0-9]{10,11}$/.test(tok)) {
+                tok = '0' + tok.replace(/^\+?234/, '');
+            } else {
+                tok = tok.replace(/^\+/, '');
+            }
+            parts[i] = tok;
+        }
+        return parts.join('');
+    }
+
+    function sanitizeVtuFieldElement(el, forceImmediate) {
+        if (!el) return;
+        var isBulkTextarea = el.tagName === 'TEXTAREA' && (el.id === 'phone-number' || el.id === 'phone-numbers');
+        var prev = String(el.value || '');
+        var next = isBulkTextarea ? normalizeVtuBulkText(prev) : normalizeVtuSingleText(el, prev);
+        if (next !== prev) {
+            var start = null;
+            try { start = el.selectionStart; } catch (e) {}
+            var beforeCursor = (start !== null && start >= 0) ? prev.slice(0, start) : '';
+            el.value = next;
+            if (start !== null && el.setSelectionRange && document.activeElement === el) {
+                var cleanBefore = isBulkTextarea ? normalizeVtuBulkText(beforeCursor) : normalizeVtuSingleText(el, beforeCursor);
+                var pos = Math.min(next.length, cleanBefore.length);
+                try { el.setSelectionRange(pos, pos); } catch (e) {}
+            }
+        }
+        if (forceImmediate) {
+            window.__bcForceImmediateLimitCheck = true;
+        }
+    }
+
+    var vtuCleanTargets = [];
+    ['phone-number', 'iuc-number', 'meter-number', 'customer-id', 'recipientPhone', 'phone-numbers'].forEach(function (fid) {
+        var fEl = document.getElementById(fid);
+        if (fEl) vtuCleanTargets.push(fEl);
+    });
+    var amtCleanEl = document.getElementById('product-amount');
+    if (amtCleanEl && amtCleanEl.tagName === 'INPUT') {
+        vtuCleanTargets.push(amtCleanEl);
+    }
+
+    vtuCleanTargets.forEach(function (el) {
+        var isBulkTextarea = el.tagName === 'TEXTAREA';
+        el.addEventListener('paste', function (e) {
+            unlockAutofillGuard(el);
+            var cd = e.clipboardData || window.clipboardData;
+            if (cd && typeof cd.getData === 'function') {
+                var pasted = cd.getData('text');
+                if (typeof pasted === 'string') {
+                    e.preventDefault();
+                    var cur = String(el.value || '');
+                    var sPos = cur.length;
+                    var ePos = cur.length;
+                    try {
+                        if (typeof el.selectionStart === 'number') sPos = el.selectionStart;
+                        if (typeof el.selectionEnd === 'number') ePos = el.selectionEnd;
+                    } catch (err) {}
+                    var combined = cur.slice(0, sPos) + pasted + cur.slice(ePos);
+                    el.value = isBulkTextarea ? normalizeVtuBulkText(combined) : normalizeVtuSingleText(el, combined);
+                    window.__bcForceImmediateLimitCheck = true;
+                    fireInputEvents(el);
+                    window.vtuUpdatePricePreview();
+                    return;
+                }
+            }
+            setTimeout(function () {
+                sanitizeVtuFieldElement(el, true);
+                fireInputEvents(el);
+                window.vtuUpdatePricePreview();
+            }, 0);
+        });
+
+        el.addEventListener('input', function () {
+            if (!isBulkTextarea) {
+                sanitizeVtuFieldElement(el, false);
+            }
+        });
+        el.addEventListener('change', function () {
+            sanitizeVtuFieldElement(el, true);
+        });
+        el.addEventListener('blur', function () {
+            var before = el.value;
+            sanitizeVtuFieldElement(el, true);
+            if (el.value !== before) {
+                fireInputEvents(el);
+                window.vtuUpdatePricePreview();
+            }
+        });
+    });
+
+    // Confirm-step immediate limit verification (Cable / Electric / Betting Step 2)
+    window.__bcConfirmStepLimitBlocked = false;
+    document.querySelectorAll('[data-vtu-confirm-limit-id]').forEach(function (confirmBtn) {
+        var cid = String(confirmBtn.getAttribute('data-vtu-confirm-limit-id') || '').replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, '');
+        var ctype = String(confirmBtn.getAttribute('data-vtu-confirm-limit-type') || '').toLowerCase();
+        var statusSpan = document.getElementById('product-status-span');
+        if (!cid || !ctype || !/^[0-9]{5,}$/.test(cid)) return;
+
+        var origHtml = confirmBtn.innerHTML;
+        var origCls = confirmBtn.className;
+        function lockConfirm(msg, isChecking) {
+            window.__bcConfirmStepLimitBlocked = true;
+            confirmBtn.disabled = true;
+            confirmBtn.setAttribute('aria-disabled', 'true');
+            confirmBtn.style.pointerEvents = 'none';
+            if (!isChecking) {
+                confirmBtn.classList.remove('btn-primary', 'btn-success');
+                confirmBtn.classList.add('btn-secondary');
+                confirmBtn.textContent = 'LIMIT REACHED';
+                if (statusSpan) {
+                    statusSpan.innerHTML = '<span class="text-danger fw-bold">' + String(msg || ('ABUSE LIMIT: Limit reached for ' + cid + '.')).replace(/</g, '&lt;') + '</span>';
+                }
+            } else if (statusSpan) {
+                statusSpan.innerHTML = '<span class="text-info small">Verifying limits...</span>';
+            }
+        }
+        function unlockConfirm() {
+            window.__bcConfirmStepLimitBlocked = false;
+            confirmBtn.disabled = false;
+            confirmBtn.removeAttribute('aria-disabled');
+            confirmBtn.style.pointerEvents = 'auto';
+            confirmBtn.className = origCls;
+            confirmBtn.innerHTML = origHtml;
+            if (statusSpan) statusSpan.innerHTML = '';
+        }
+
+        window.__bcIdLimitCache = window.__bcIdLimitCache || new Map();
+        var cached = window.__bcIdLimitCache.get(ctype + ':' + cid);
+        if (cached && (Date.now() - cached.ts) < 15000) {
+            if (cached.limit_reached) lockConfirm(cached.message, false);
+            return;
+        }
+
+        lockConfirm('', true);
+        fetch('/web/ajax-check-id-limit.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ id: cid, type: ctype })
+        })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            if (data && data.status === 'success') {
+                window.__bcIdLimitCache.set(ctype + ':' + cid, { limit_reached: !!data.limit_reached, message: data.message || '', ts: Date.now() });
+                if (data.limit_reached) {
+                    lockConfirm(data.message, false);
+                    return;
+                }
+            }
+            unlockConfirm();
+        })
+        .catch(function () {
+            unlockConfirm();
+        });
+    });
+
+    // Form submit guard: always normalize spaces & block submission if daily purchase limit is hit/checking
+    document.querySelectorAll('.pk-bill form').forEach(function (vtuForm) {
+        vtuForm.addEventListener('submit', function (e) {
+            vtuCleanTargets.forEach(function (el) {
+                if (el.form === vtuForm) sanitizeVtuFieldElement(el, false);
+            });
+            var submitter = e.submitter || document.activeElement;
+            if (submitter && submitter.hasAttribute && submitter.hasAttribute('formnovalidate')) {
+                return;
+            }
+            var limitBlocked = (typeof window.bcIsVtuLimitBlocked === 'function' && window.bcIsVtuLimitBlocked()) || !!window.__bcConfirmStepLimitBlocked;
+            if (limitBlocked) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                return false;
+            }
         });
     });
 
@@ -803,9 +1003,14 @@ if (!function_exists('bc_vtu_shell_close')) {
         var btnId = pinEl.getAttribute('data-vtu-speed-pin') || 'proceedBtn';
         var btn = document.getElementById(btnId) || (pinEl.form ? pinEl.form.querySelector('button[type="submit"]') : null);
         if (!btn) return;
-        if (btn.style && btn.style.pointerEvents === 'none') return;
+        if (btn.disabled || (btn.style && btn.style.pointerEvents === 'none')) return;
+        if ((typeof window.bcIsVtuLimitBlocked === 'function' && window.bcIsVtuLimitBlocked()) || window.__bcConfirmStepLimitBlocked) return;
         if (pinEl.form && typeof pinEl.form.checkValidity === 'function' && !pinEl.form.checkValidity()) return;
-        setTimeout(function () { btn.click(); }, 90);
+        setTimeout(function () {
+            if (btn.disabled || (btn.style && btn.style.pointerEvents === 'none')) return;
+            if ((typeof window.bcIsVtuLimitBlocked === 'function' && window.bcIsVtuLimitBlocked()) || window.__bcConfirmStepLimitBlocked) return;
+            btn.click();
+        }, 90);
     }
 
     var pinInput = document.getElementById('transaction-pin');
@@ -861,6 +1066,9 @@ if (!function_exists('bc_vtu_shell_close')) {
             var fn = keyBtn.getAttribute('data-vtu-kp-fn');
             if (digit !== null) {
                 var maxLen = parseInt(activeKpTarget.getAttribute('maxlength') || '0', 10);
+                if (activeKpTarget.id === 'phone-number' && activeKpTarget.tagName === 'INPUT') {
+                    maxLen = 11;
+                }
                 var cur = String(activeKpTarget.value || '');
                 if (!maxLen || cur.length < maxLen) {
                     activeKpTarget.value = cur + digit;

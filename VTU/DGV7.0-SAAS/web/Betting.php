@@ -158,7 +158,7 @@ bc_app_head("Fund Betting | " . ($get_all_site_details["site_title"]));
             </button>
             <?php }else{ ?>
             <?php bc_vtu_render_pin_field($force_security_pin_for_users ?? 0, 'bettingCompleteBtn'); ?>
-            <button id="bettingCompleteBtn" name="buy-betting" type="submit" class="btn btn-primary btn-lg w-100 shadow-sm rounded-pill fw-bold mb-3" >
+            <button id="bettingCompleteBtn" name="buy-betting" type="submit" data-vtu-confirm-limit-id="<?php echo htmlspecialchars(preg_replace('/\s+/', '', (string)($_SESSION['customer_id'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>" data-vtu-confirm-limit-type="betting" class="btn btn-primary btn-lg w-100 shadow-sm rounded-pill fw-bold mb-3" >
                 CONFIRM & FUND
             </button>
             <button name="reset-betting" type="submit" formnovalidate class="btn btn-outline-secondary w-100 border-0" >

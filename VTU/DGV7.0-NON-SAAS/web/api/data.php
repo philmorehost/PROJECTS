@@ -67,11 +67,18 @@ $purchase_method = bc_api_is_app_session(isset($api_post_info_from_app) && is_ar
                 } else {
                     $queue_items = array();
                     $invalid_phones = array();
+                    $limit_hit_phones = array();
+                    $seen_clean = array();
                     foreach ($phone_array as $each_phone) {
                         $clean_phone = sanitize_phone_number(trim(strip_tags($each_phone)));
-                        if ($clean_phone === '') continue;
+                        if ($clean_phone === '' || isset($seen_clean[$clean_phone])) continue;
+                        $seen_clean[$clean_phone] = true;
                         if (function_exists('bc_valid_mobile_phone') ? !bc_valid_mobile_phone($clean_phone) : (preg_match('/^0[789][01]\d{8}$/', $clean_phone) !== 1)) {
                             $invalid_phones[] = $clean_phone;
+                            continue;
+                        }
+                        if (function_exists('productIDPurchaseChecker') && productIDPurchaseChecker($clean_phone, "data", $purchase_method) !== "success") {
+                            $limit_hit_phones[] = $clean_phone;
                             continue;
                         }
                         $queue_items[] = array(
@@ -81,7 +88,9 @@ $purchase_method = bc_api_is_app_session(isset($api_post_info_from_app) && is_ar
                             "quantity" => $fixed_quantity,
                         );
                     }
-                    if (!empty($invalid_phones) || empty($queue_items)) {
+                    if (!empty($limit_hit_phones)) {
+                        $api_json_response_encode = json_encode(["status" => "failed", "desc" => "ABUSE LIMIT: Daily purchase limit reached for: " . implode(", ", $limit_hit_phones)], true);
+                    } elseif (!empty($invalid_phones) || empty($queue_items)) {
                         $api_json_response_encode = json_encode(["status" => "failed", "desc" => "One or more phone numbers are invalid."]);
                     } else {
                         $enqueue_result = bc_enqueue_bulk_batch($connection_server, $get_logged_user_details["vendor_id"], $get_logged_user_details["username"], $get_logged_user_details["id"], $fixed_type, $purchase_method, $queue_items);

@@ -1471,7 +1471,8 @@ function productIDBlockChecker($item_id)
 {
 	global $connection_server, $get_logged_user_details;
 
-	$item_id = mysqli_real_escape_string($connection_server, trim(strip_tags($item_id)));
+	$item_id = preg_replace('/\s+/', '', trim(strip_tags((string)$item_id)));
+	$item_id = mysqli_real_escape_string($connection_server, $item_id);
 	if (!empty($item_id) && is_numeric($item_id)) {
 		$select_item_query = mysqli_query($connection_server, "SELECT * FROM sas_id_blocking_system WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && product_id='$item_id'");
 		if ($select_item_query && mysqli_num_rows($select_item_query) == 0) {
@@ -1510,14 +1511,27 @@ function productIDPurchaseChecker($item_id, $product_type, $purchase_method = "W
 {
 	global $connection_server, $get_logged_user_details;
     static $limits_cache = [];
+    static $web_check_cache = [];
 
-	$item_id = mysqli_real_escape_string($connection_server, trim(strip_tags($item_id)));
-	$product_type = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($product_type))));
-	$purchase_method = strtoupper($purchase_method);
+	$item_id = preg_replace('/\s+/', '', trim(strip_tags((string)$item_id)));
+	$product_type = trim(strip_tags(strtolower((string)$product_type)));
+	$purchase_method = strtoupper((string)$purchase_method);
 
 	if (!empty($item_id) && is_numeric($item_id) && !empty($product_type)) {
-        $vid = $get_logged_user_details["vendor_id"];
-        $uname = $get_logged_user_details["username"];
+        $vid = (int)$get_logged_user_details["vendor_id"];
+        $uname = (string)$get_logged_user_details["username"];
+        $item_id_esc = mysqli_real_escape_string($connection_server, $item_id);
+        $uname_esc = mysqli_real_escape_string($connection_server, $uname);
+
+        $shared_types = array('sme-data','cg-data','dd-data','shared-data','airtime','data');
+        $is_shared_phone = in_array($product_type, $shared_types, true);
+        $cache_group = $is_shared_phone ? 'phone' : $product_type;
+        $today = date("Y-m-d");
+        $check_cache_key = $vid . '|' . $uname . '|' . $item_id . '|' . $cache_group . '|' . $today;
+
+        if ($purchase_method === "WEB_CHECK" && isset($web_check_cache[$check_cache_key])) {
+            return $web_check_cache[$check_cache_key];
+        }
 
         // Cache limits for current vendor to avoid redundant queries in bulk checks
         if(!isset($limits_cache[$vid])) {
@@ -1525,39 +1539,46 @@ function productIDPurchaseChecker($item_id, $product_type, $purchase_method = "W
         }
 		$get_user_daily_purchase_limit_details = $limits_cache[$vid];
 
-        $shared_types = array('sme-data','cg-data','dd-data','shared-data','airtime','data');
-        if (in_array($product_type, $shared_types)) {
+        if ($is_shared_phone) {
             $shared_types_str = "'" . implode("','", $shared_types) . "'";
             $type_condition = "product_type IN ($shared_types_str)";
         } else {
-            $type_condition = "product_type='$product_type'";
+            $product_type_esc = mysqli_real_escape_string($connection_server, $product_type);
+            $type_condition = "product_type='$product_type_esc'";
         }
 
-        $today = date("Y-m-d");
-		// Optimization: Using optimized indexes added in Branch DG6.7
-		$count_query = mysqli_query($connection_server, "SELECT COUNT(*) as count FROM sas_daily_purchase_tracker WHERE vendor_id='$vid' AND username='$uname' AND product_id='$item_id' AND $type_condition AND date_purchased='$today'");
-        $tx_count = mysqli_fetch_assoc($count_query)['count'] ?? 0;
+		$limit = (int)($get_user_daily_purchase_limit_details["limit"] ?? 5);
+		if ($product_type == "cable") $limit = (int)($get_user_daily_purchase_limit_details["limit_cable"] ?? $limit);
+		elseif ($product_type == "betting") $limit = (int)($get_user_daily_purchase_limit_details["limit_betting"] ?? $limit);
+		elseif ($product_type == "electric") $limit = (int)($get_user_daily_purchase_limit_details["limit_electric"] ?? $limit);
+		elseif ($is_shared_phone) $limit = (int)($get_user_daily_purchase_limit_details["limit_phone"] ?? $limit);
 
-		$select_validated_item_query = mysqli_query($connection_server, "SELECT COUNT(*) as count FROM sas_validated_user_purchase_id_list WHERE vendor_id='$vid' AND product_id='$item_id'");
-        $is_validated = (mysqli_fetch_assoc($select_validated_item_query)['count'] ?? 0) > 0;
+		// Fast path: check count first using idx_tracker_lookup; skip validated-ID query when under limit.
+		$count_query = mysqli_query($connection_server, "SELECT COUNT(*) as count FROM sas_daily_purchase_tracker WHERE vendor_id='$vid' AND username='$uname_esc' AND product_id='$item_id_esc' AND $type_condition AND date_purchased='$today'");
+        $tx_count = (int)(($count_query ? mysqli_fetch_assoc($count_query)['count'] : 0) ?? 0);
 
-		$limit = $get_user_daily_purchase_limit_details["limit"] ?? 5;
-		if ($product_type == "cable") $limit = $get_user_daily_purchase_limit_details["limit_cable"] ?? $limit;
-		elseif ($product_type == "betting") $limit = $get_user_daily_purchase_limit_details["limit_betting"] ?? $limit;
-		elseif ($product_type == "electric") $limit = $get_user_daily_purchase_limit_details["limit_electric"] ?? $limit;
-		elseif (in_array($product_type, $shared_types)) $limit = $get_user_daily_purchase_limit_details["limit_phone"] ?? $limit;
+		if ($tx_count < $limit) {
+            if ($purchase_method === "WEB_CHECK") {
+                $web_check_cache[$check_cache_key] = "success";
+            }
+			return "success";
+		}
 
-		if (($tx_count < $limit) || $is_validated) {
+		$select_validated_item_query = mysqli_query($connection_server, "SELECT 1 FROM sas_validated_user_purchase_id_list WHERE vendor_id='$vid' AND product_id='$item_id_esc' LIMIT 1");
+        $is_validated = ($select_validated_item_query && mysqli_num_rows($select_validated_item_query) > 0);
+
+		if ($is_validated) {
+            if ($purchase_method === "WEB_CHECK") {
+                $web_check_cache[$check_cache_key] = "success";
+            }
 			return "success";
 		} else {
-            // Only block if it's an actual transaction attempt
+            // Only block/log if it's an actual transaction attempt
             if ($purchase_method !== "WEB_CHECK") {
                 // Record the over-limit attempt and detect number-cycling abuse.
                 bc_ensure_service_abuse_table();
                 $today_abuse = date("Y-m-d");
-                $item_id_esc = mysqli_real_escape_string($connection_server, $item_id);
                 $product_type_esc = mysqli_real_escape_string($connection_server, $product_type);
-                $uname_esc = mysqli_real_escape_string($connection_server, $uname);
 
                 // Dedupe per number per day
                 $abuse_exists = mysqli_query($connection_server, "SELECT id FROM sas_service_abuse_events WHERE vendor_id='$vid' AND username='$uname_esc' AND product_id='$item_id_esc' AND date_created='$today_abuse' LIMIT 1");
@@ -1589,6 +1610,8 @@ function productIDPurchaseChecker($item_id, $product_type, $purchase_method = "W
                     $body = "Dear Admin,<br><br>User <b>" . $uname . "</b> has hit the Daily Transaction Limit of <b>$limit</b> for <b>$product_type</b> on phone number <b>$item_id</b> (via $purchase_method).<br><br>This number is now locked for the rest of today, but the user's account remains active. To allow purchases on this number again, whitelist it in Validated IDs or raise the daily limit.<br><br>Please review this activity.";
                 }
                 sendVendorEmail($get_vendor_det["email"], $subject, $body);
+            } else {
+                $web_check_cache[$check_cache_key] = "LIMIT_REACHED";
             }
 
 			return "LIMIT_REACHED";
@@ -1602,9 +1625,9 @@ function updateProductPurchaseList($reference, $item_id, $product_type)
 {
 	global $connection_server, $get_logged_user_details;
 
-	$reference = mysqli_real_escape_string($connection_server, trim(strip_tags($reference)));
-	$item_id = mysqli_real_escape_string($connection_server, trim(strip_tags($item_id)));
-	$product_type = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($product_type))));
+	$reference = mysqli_real_escape_string($connection_server, trim(strip_tags((string)$reference)));
+	$item_id = mysqli_real_escape_string($connection_server, preg_replace('/\s+/', '', trim(strip_tags((string)$item_id))));
+	$product_type = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower((string)$product_type))));
 
 	if (!empty($reference) && is_numeric($reference) && !empty($item_id) && is_numeric($item_id) && !empty($product_type)) {
         $vid = $get_logged_user_details["vendor_id"];

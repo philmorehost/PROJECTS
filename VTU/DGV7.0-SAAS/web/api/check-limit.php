@@ -12,7 +12,8 @@ if (empty($input)) {
 $vendor_id = resolveVendorID();
 $api_key = mysqli_real_escape_string($connection_server, bc_fintech_api_credential(trim(strip_tags($input["api_key"] ?? "")), $vendor_id));
 $type = mysqli_real_escape_string($connection_server, trim(strip_tags(strtolower($input["type"] ?? ""))));
-$id = mysqli_real_escape_string($connection_server, trim(strip_tags($input["id"] ?? "")));
+$id_clean = preg_replace('/\s+/', '', trim(strip_tags((string)($input["id"] ?? ""))));
+$id = mysqli_real_escape_string($connection_server, $id_clean);
 
 if (empty($api_key) || empty($type) || empty($id)) {
     echo json_encode(["status" => "failed", "desc" => "Missing parameters: api_key, type, id"]);

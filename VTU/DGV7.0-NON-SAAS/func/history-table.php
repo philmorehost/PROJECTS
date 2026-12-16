@@ -201,13 +201,28 @@ if ($query_result && mysqli_num_rows($query_result) >= 1) {
                     || preg_match('/\b(airtime|data|cable|electric|betting|exam)\b/i', $row_alt_low);
                 $is_non_vtu_fin = preg_match('/\b(credit|deposit|funding|conversion|refund|share\s*fund|send\s*fund|wallet|withdraw|payout|card|transfer)\b/i', $row_alt_low);
                 if ($is_repeatable_vtu && !$is_non_vtu_fin && !empty($row['product_unique_id'])) {
-                    $btn_target = (string)$row['product_unique_id'];
+                    $btn_target = preg_replace('/\s+/', '', (string)$row['product_unique_id']);
                     $btn_amt = number_format((float)($row['amount'] ?? 0), 2);
+                    $ba_limit_type = '';
+                    if ($row_api_type === 'airtime' || ($row_api_type === '' && strpos($row_alt_low, 'airtime') !== false)) {
+                        $ba_limit_type = 'airtime';
+                    } elseif (in_array($row_api_type, array('sme-data', 'cg-data', 'dd-data', 'shared-data', 'data'), true) || ($row_api_type === '' && strpos($row_alt_low, 'data') !== false)) {
+                        $ba_limit_type = 'data';
+                    } elseif ($row_api_type === 'cable' || ($row_api_type === '' && strpos($row_alt_low, 'cable') !== false)) {
+                        $ba_limit_type = 'cable';
+                    } elseif ($row_api_type === 'electric' || ($row_api_type === '' && strpos($row_alt_low, 'electric') !== false)) {
+                        $ba_limit_type = 'electric';
+                    } elseif ($row_api_type === 'betting' || ($row_api_type === '' && strpos($row_alt_low, 'betting') !== false)) {
+                        $ba_limit_type = 'betting';
+                    } elseif ($row_api_type === 'exam' || ($row_api_type === '' && strpos($row_alt_low, 'exam') !== false)) {
+                        $ba_limit_type = 'exam';
+                    }
                     echo '<button type="button" class="btn btn-outline-primary btn-sm py-1 px-2 rounded-pill fw-bold" style="font-size:11px;white-space:nowrap;"'
                         . ' data-ref="' . htmlspecialchars((string)$ref, ENT_QUOTES, 'UTF-8') . '"'
                         . ' data-label="' . htmlspecialchars($type, ENT_QUOTES, 'UTF-8') . '"'
                         . ' data-target="' . htmlspecialchars($btn_target, ENT_QUOTES, 'UTF-8') . '"'
                         . ' data-amount="' . htmlspecialchars($btn_amt, ENT_QUOTES, 'UTF-8') . '"'
+                        . ' data-limit-type="' . htmlspecialchars($ba_limit_type, ENT_QUOTES, 'UTF-8') . '"'
                         . ' onclick="event.stopPropagation(); window.bcBuyAgain && window.bcBuyAgain(this);">'
                         . '<i class="bi bi-arrow-repeat me-1"></i>Buy Again</button>';
                 } else {
@@ -269,26 +284,75 @@ if (empty($is_admin) && empty($GLOBALS['__bc_buy_again_rendered'])) {
     var FORCE_PIN = <?php echo $ba_force_pin === 1 ? 'true' : 'false'; ?>;
     var activeItem = null;
     var submitting = false;
+    var limitChecking = false;
+    var limitOk = true;
+    var limitCheckSeq = 0;
+    var limitAbortCtrl = null;
+    window.__bcIdLimitCache = window.__bcIdLimitCache || new Map();
+
+    function escHtml(v) {
+        return String(v == null ? '' : v)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function setBaBtnState(blocked, label) {
+        var confirmBtn = document.getElementById('bcBaConfirmBtn');
+        var pinEl = document.getElementById('bcBaPinInput');
+        if (confirmBtn) {
+            confirmBtn.disabled = !!blocked;
+            confirmBtn.style.pointerEvents = blocked ? 'none' : 'auto';
+            confirmBtn.classList.toggle('btn-secondary', !!blocked);
+            confirmBtn.classList.toggle('btn-primary', !blocked);
+            if (label) confirmBtn.textContent = label;
+        }
+        if (pinEl) pinEl.disabled = !!blocked;
+        document.querySelectorAll('[data-ba-key]').forEach(function (kBtn) {
+            kBtn.disabled = !!blocked;
+        });
+    }
+
+    function applyBaLimitBlocked(msg) {
+        limitChecking = false;
+        limitOk = false;
+        var pinWrap = document.getElementById('bcBaPinWrap');
+        var st = document.getElementById('bcBaStatus');
+        if (pinWrap) pinWrap.style.display = 'none';
+        setBaBtnState(true, 'Limit Reached');
+        if (st) {
+            st.innerHTML = '<div class="alert alert-danger py-2 mb-0 fw-semibold"><i class="bi bi-shield-exclamation me-1"></i>' + escHtml(msg || 'Daily purchase limit reached for this recipient ID. Purchase blocked.') + '</div>';
+        }
+    }
 
     window.bcCloseBuyAgain = function () {
         var m = document.getElementById('bcBuyAgainModal');
         if (m) m.style.display = 'none';
+        if (limitAbortCtrl) { try { limitAbortCtrl.abort(); } catch (e) {} limitAbortCtrl = null; }
+        limitCheckSeq++;
+        limitChecking = false;
+        limitOk = true;
         submitting = false;
+        activeItem = null;
     };
 
     window.bcBuyAgain = function (btn) {
         if (!btn) return;
+        if (limitAbortCtrl) { try { limitAbortCtrl.abort(); } catch (e) {} limitAbortCtrl = null; }
+        var rawTarget = String(btn.getAttribute('data-target') || '').replace(/[\s\u00A0\u200B-\u200D\uFEFF]+/g, '');
         activeItem = {
             ref: btn.getAttribute('data-ref') || '',
             label: btn.getAttribute('data-label') || 'VTU Purchase',
-            target: btn.getAttribute('data-target') || '',
-            amount: btn.getAttribute('data-amount') || '0.00'
+            target: rawTarget,
+            amount: btn.getAttribute('data-amount') || '0.00',
+            limitType: String(btn.getAttribute('data-limit-type') || '').toLowerCase()
         };
         var sum = document.getElementById('bcBaSummary');
         var pinWrap = document.getElementById('bcBaPinWrap');
         var pinEl = document.getElementById('bcBaPinInput');
         var st = document.getElementById('bcBaStatus');
-        var confirmBtn = document.getElementById('bcBaConfirmBtn');
         var modal = document.getElementById('bcBuyAgainModal');
         if (!modal || !sum) return;
 
@@ -302,20 +366,101 @@ if (empty($is_admin) && empty($GLOBALS['__bc_buy_again_rendered'])) {
             sum.appendChild(row);
         });
         if (st) st.innerHTML = '';
-        if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = 'Buy Again Now'; }
         if (pinEl) pinEl.value = '';
+        limitOk = true;
+        limitChecking = false;
         if (pinWrap) pinWrap.style.display = FORCE_PIN ? 'block' : 'none';
+        setBaBtnState(false, 'Buy Again Now');
         modal.style.display = 'flex';
 
-        if (!FORCE_PIN) {
-            window.bcSubmitBuyAgain();
-        } else if (pinEl) {
-            setTimeout(function(){ pinEl.focus(); }, 60);
+        var checkableTypes = ['airtime', 'data', 'cable', 'electric', 'betting'];
+        var shouldCheckLimit = checkableTypes.indexOf(activeItem.limitType) !== -1 && /^[0-9]{5,}$/.test(activeItem.target);
+
+        if (!shouldCheckLimit) {
+            if (!FORCE_PIN) {
+                window.bcSubmitBuyAgain();
+            } else if (pinEl) {
+                setTimeout(function(){ pinEl.focus(); }, 60);
+            }
+            return;
         }
+
+        var cacheKey = activeItem.limitType + ':' + activeItem.target;
+        var cached = window.__bcIdLimitCache.get(cacheKey);
+        if (cached && (Date.now() - cached.ts) < 15000) {
+            if (cached.limit_reached) {
+                applyBaLimitBlocked(cached.message || ('ABUSE LIMIT: Limit reached for ' + activeItem.target + '.'));
+                return;
+            }
+            limitChecking = false;
+            limitOk = true;
+            setBaBtnState(false, 'Buy Again Now');
+            if (!FORCE_PIN) {
+                window.bcSubmitBuyAgain();
+            } else if (pinEl) {
+                setTimeout(function(){ pinEl.focus(); }, 60);
+            }
+            return;
+        }
+
+        limitChecking = true;
+        limitOk = false;
+        if (pinWrap) pinWrap.style.display = 'none';
+        setBaBtnState(true, 'Checking Limit...');
+        if (st) st.innerHTML = '<div class="text-info small fw-semibold"><i class="bi bi-shield-check me-1"></i>Verifying daily purchase limit...</div>';
+
+        var seq = ++limitCheckSeq;
+        limitAbortCtrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        fetch('/web/ajax-check-id-limit.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            signal: limitAbortCtrl ? limitAbortCtrl.signal : undefined,
+            body: JSON.stringify({ id: activeItem.target, type: activeItem.limitType })
+        })
+        .then(function(r){ return r.json(); })
+        .then(function(data){
+            if (seq !== limitCheckSeq || !activeItem) return;
+            limitChecking = false;
+            if (data && data.status === 'success') {
+                window.__bcIdLimitCache.set(cacheKey, {
+                    limit_reached: !!data.limit_reached,
+                    message: data.message || '',
+                    ts: Date.now()
+                });
+                if (data.limit_reached) {
+                    applyBaLimitBlocked(data.message || ('ABUSE LIMIT: Limit reached for ' + activeItem.target + '.'));
+                    return;
+                }
+            }
+            limitOk = true;
+            if (st) st.innerHTML = '';
+            if (pinWrap) pinWrap.style.display = FORCE_PIN ? 'block' : 'none';
+            setBaBtnState(false, 'Buy Again Now');
+            if (!FORCE_PIN) {
+                window.bcSubmitBuyAgain();
+            } else if (pinEl) {
+                setTimeout(function(){ pinEl.focus(); }, 60);
+            }
+        })
+        .catch(function(err){
+            if (err && err.name === 'AbortError') return;
+            if (seq !== limitCheckSeq || !activeItem) return;
+            limitChecking = false;
+            limitOk = true;
+            if (st) st.innerHTML = '';
+            if (pinWrap) pinWrap.style.display = FORCE_PIN ? 'block' : 'none';
+            setBaBtnState(false, 'Buy Again Now');
+            if (!FORCE_PIN) {
+                window.bcSubmitBuyAgain();
+            } else if (pinEl) {
+                setTimeout(function(){ pinEl.focus(); }, 60);
+            }
+        });
     };
 
     window.bcSubmitBuyAgain = function () {
-        if (!activeItem || submitting) return;
+        if (!activeItem || submitting || limitChecking || !limitOk) return;
         var pinEl = document.getElementById('bcBaPinInput');
         var st = document.getElementById('bcBaStatus');
         var confirmBtn = document.getElementById('bcBaConfirmBtn');
@@ -325,7 +470,7 @@ if (empty($is_admin) && empty($GLOBALS['__bc_buy_again_rendered'])) {
             return;
         }
         submitting = true;
-        if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.textContent = 'Processing...'; }
+        setBaBtnState(true, 'Processing...');
         if (st) st.innerHTML = '<div class="text-primary fw-semibold"><i class="bi bi-hourglass-split me-1"></i>Repeating purchase...</div>';
 
         var fd = new FormData();
@@ -333,20 +478,22 @@ if (empty($is_admin) && empty($GLOBALS['__bc_buy_again_rendered'])) {
         fd.append('ref', activeItem.ref);
         fd.append('pin', pinVal);
 
-        function escHtml(v) {
-            return String(v == null ? '' : v)
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#39;');
-        }
-
         fetch('ajax-vtu-repeat.php', { method: 'POST', body: fd, credentials: 'same-origin' })
             .then(function(r){ return r.json(); })
             .then(function(data){
                 submitting = false;
-                if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = 'Buy Again Now'; }
+                if (data && (data.code === 'limit_reached' || data.limit_reached)) {
+                    if (activeItem && activeItem.limitType && activeItem.target) {
+                        window.__bcIdLimitCache.set(activeItem.limitType + ':' + activeItem.target, {
+                            limit_reached: true,
+                            message: data.desc || data.message || '',
+                            ts: Date.now()
+                        });
+                    }
+                    applyBaLimitBlocked(data.desc || data.message || 'Daily purchase limit reached for this recipient ID.');
+                    return;
+                }
+                setBaBtnState(false, 'Buy Again Now');
                 if (data && data.status === 'redirect' && data.fallback_url) {
                     window.location.href = data.fallback_url;
                     return;
@@ -361,6 +508,7 @@ if (empty($is_admin) && empty($GLOBALS['__bc_buy_again_rendered'])) {
                 }
                 var ok = data && (data.status === 'success' || data.status === 'pending');
                 if (ok) {
+                    if (window.__bcIdLimitCache) window.__bcIdLimitCache.clear();
                     if (typeof data.new_balance === 'number' && !isNaN(data.new_balance)) {
                         var fmtBal = Number(data.new_balance).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                         window.VTU_WALLET_BALANCE = data.new_balance;
@@ -401,7 +549,7 @@ if (empty($is_admin) && empty($GLOBALS['__bc_buy_again_rendered'])) {
             })
             .catch(function(){
                 submitting = false;
-                if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = 'Buy Again Now'; }
+                setBaBtnState(false, 'Buy Again Now');
                 if (st) st.innerHTML = '<div class="alert alert-danger py-2 mb-0">Network error. Please try again.</div>';
             });
     };

@@ -249,6 +249,11 @@ if (in_array($purchase_method, $purchase_method_array)) {
                                         $product_table = mysqli_fetch_array(mysqli_query($connection_server, "SELECT * FROM sas_products WHERE vendor_id='" . $get_logged_user_details["vendor_id"] . "' && product_name='" . $product_name . "' LIMIT 1"));
                                     }
                                     if (($product_table["status"] == 1) && ($product_status_table["status"] == 1)) {
+                                        if ($purchase_method === "WEB" && function_exists('productIDPurchaseChecker') && productIDPurchaseChecker($iuc_no, "cable", "WEB_CHECK") === "LIMIT_REACHED") {
+                                            $json_response_array = array("status" => "failed", "desc" => "ABUSE LIMIT: Daily purchase limit reached for IUC number (" . $iuc_no . "). Please try again tomorrow.");
+                                            $json_response_encode = json_encode($json_response_array, true);
+                                            return;
+                                        }
                                         $api_gateway_name_file_exists = bc_vtu_gateway_candidate("cable", $api_detail["api_base_url"]);
                                         if (file_exists($_SERVER['DOCUMENT_ROOT'] . "/func/api-gateway/verify/" . $api_gateway_name_file_exists)) {
                                             $api_gateway_name = bc_vtu_gateway_candidate("cable", $api_detail["api_base_url"]);
