@@ -228,7 +228,9 @@ if ($query_result && mysqli_num_rows($query_result) >= 1) {
 
 if (empty($is_admin) && empty($GLOBALS['__bc_buy_again_rendered'])) {
     $GLOBALS['__bc_buy_again_rendered'] = true;
-    $ba_csrf = function_exists('bc_generate_csrf_token') ? bc_generate_csrf_token() : '';
+    $ba_csrf = !empty($_SESSION['_csrf_token'])
+        ? (string)$_SESSION['_csrf_token']
+        : ((function_exists('bc_generate_csrf_token') && (session_status() === PHP_SESSION_ACTIVE || !headers_sent())) ? bc_generate_csrf_token() : '');
     $ba_force_pin = (int)($GLOBALS['force_security_pin_for_users'] ?? ($GLOBALS['select_vendor_table']['force_security_pin'] ?? ($GLOBALS['get_vendor_details']['force_security_pin'] ?? 0)));
     ?>
 <div id="bcBuyAgainModal" style="display:none;position:fixed;inset:0;z-index:1060;background:rgba(15,23,42,.55);align-items:center;justify-content:center;padding:16px;" onclick="if(event.target===this)window.bcCloseBuyAgain();">
@@ -327,9 +329,18 @@ if (empty($is_admin) && empty($GLOBALS['__bc_buy_again_rendered'])) {
         if (st) st.innerHTML = '<div class="text-primary fw-semibold"><i class="bi bi-hourglass-split me-1"></i>Repeating purchase...</div>';
 
         var fd = new FormData();
-        fd.append('csrf_token', CSRF);
+        fd.append('_csrf_token', CSRF);
         fd.append('ref', activeItem.ref);
         fd.append('pin', pinVal);
+
+        function escHtml(v) {
+            return String(v == null ? '' : v)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
 
         fetch('ajax-vtu-repeat.php', { method: 'POST', body: fd, credentials: 'same-origin' })
             .then(function(r){ return r.json(); })
@@ -344,18 +355,48 @@ if (empty($is_admin) && empty($GLOBALS['__bc_buy_again_rendered'])) {
                     FORCE_PIN = true;
                     var pw = document.getElementById('bcBaPinWrap');
                     if (pw) pw.style.display = 'block';
-                    if (st) st.innerHTML = '<div class="alert alert-warning py-2 mb-0">' + (data.desc || 'Transaction PIN required.') + '</div>';
+                    if (pinEl) { pinEl.value = ''; setTimeout(function(){ pinEl.focus(); }, 60); }
+                    if (st) st.innerHTML = '<div class="alert alert-warning py-2 mb-0">' + escHtml(data.desc || data.message || 'Transaction PIN required.') + '</div>';
                     return;
                 }
                 var ok = data && (data.status === 'success' || data.status === 'pending');
-                if (st) {
-                    st.innerHTML = '<div class="alert alert-' + (ok ? 'success' : 'danger') + ' py-2 mb-0">'
-                        + (data && data.desc ? data.desc : 'Done')
-                        + (data && data.ref ? ' <span class="badge bg-light text-dark ms-1">Ref: ' + data.ref + '</span>' : '')
-                        + '</div>';
-                }
                 if (ok) {
-                    setTimeout(function(){ window.location.reload(); }, 1200);
+                    if (typeof data.new_balance === 'number' && !isNaN(data.new_balance)) {
+                        var fmtBal = Number(data.new_balance).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                        window.VTU_WALLET_BALANCE = data.new_balance;
+                        document.querySelectorAll('[data-pk-balance-value]').forEach(function(el){ el.textContent = fmtBal; });
+                        document.querySelectorAll('.vtu-bal-amt').forEach(function(el){ el.textContent = '₦' + fmtBal; });
+                    }
+                    window.bcCloseBuyAgain();
+                    var isPending = data.status === 'pending';
+                    var title = isPending ? 'Pending' : 'Successful!';
+                    var bodyMsg = escHtml(data.desc || (isPending ? 'Transaction Pending' : 'Transaction Successful'));
+                    if (data.response_desc) {
+                        bodyMsg += '<div class="small text-muted mt-1">' + escHtml(data.response_desc) + '</div>';
+                    }
+                    if (data.bonus_message) {
+                        bodyMsg += '<div class="small text-success mt-1">' + escHtml(String(data.bonus_message).replace(/<br\s*\/?>/gi, ' ')) + '</div>';
+                    }
+                    if (data.ref) {
+                        bodyMsg += '<div style="margin-top:8px;"><span class="badge bg-secondary" style="font-size:11px;">Ref: ' + escHtml(data.ref) + '</span></div>';
+                    }
+                    if (typeof Swal !== 'undefined') {
+                        Swal.fire({
+                            icon: isPending ? 'warning' : 'success',
+                            title: title,
+                            html: '<div style="word-break:break-word;line-height:1.5;">' + bodyMsg + '</div>',
+                            confirmButtonText: 'OK'
+                        }).then(function(){
+                            window.location.reload();
+                        });
+                    } else {
+                        window.location.reload();
+                    }
+                    return;
+                }
+                var errMsg = (data && (data.desc || data.message)) ? (data.desc || data.message) : 'Unable to complete repeat purchase.';
+                if (st) {
+                    st.innerHTML = '<div class="alert alert-danger py-2 mb-0">' + escHtml(errMsg) + '</div>';
                 }
             })
             .catch(function(){

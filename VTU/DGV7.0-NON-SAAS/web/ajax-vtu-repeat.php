@@ -82,11 +82,40 @@ if ($force_pin === 1 && $pin === '') {
 $lvl = (int)($get_logged_user_details['account_level'] ?? 1);
 $acc_level_table_name = ($lvl === 3) ? 'sas_api_parameter_values' : 'sas_smart_parameter_values';
 
-$resolve_plan_code = function ($api_id, $product_id, $amt, $desc_hint) use ($connection_server, $vid, $acc_level_table_name) {
+$resolve_plan_code = function ($api_id, $product_id, $amt, $desc_hint, $svc_type = '', $svc_prod = '') use ($connection_server, $vid, $acc_level_table_name) {
     $aid = (int)$api_id;
     $pid = (int)$product_id;
+    $svc_tables = [
+        'sme-data' => 'sas_sme_data_status',
+        'cg-data' => 'sas_cg_data_status',
+        'dd-data' => 'sas_dd_data_status',
+        'shared-data' => 'sas_shared_data_status',
+        'cable' => 'sas_cable_status',
+        'exam' => 'sas_exam_status',
+    ];
+    if (($aid <= 0 || $pid <= 0) && $svc_type !== '' && $svc_prod !== '' && isset($svc_tables[$svc_type])) {
+        $st_tbl = $svc_tables[$svc_type];
+        $sp_esc = mysqli_real_escape_string($connection_server, $svc_prod);
+        if ($aid <= 0) {
+            $qs = mysqli_query($connection_server, "SELECT api_id FROM $st_tbl WHERE vendor_id='$vid' AND product_name='$sp_esc' LIMIT 1");
+            if ($qs && ($rs = mysqli_fetch_assoc($qs))) $aid = (int)($rs['api_id'] ?? 0);
+        }
+        if ($pid <= 0) {
+            $qp = mysqli_query($connection_server, "SELECT id FROM sas_products WHERE vendor_id='$vid' AND product_name='$sp_esc' LIMIT 1");
+            if ($qp && ($rp = mysqli_fetch_assoc($qp))) $pid = (int)($rp['id'] ?? 0);
+        }
+    }
     if ($aid <= 0 || $pid <= 0 || $amt <= 0) return '';
     $q_plans = mysqli_query($connection_server, "SELECT val_1, val_2, val_4 FROM $acc_level_table_name WHERE vendor_id='$vid' AND api_id='$aid' AND product_id='$pid' AND status='1'");
+    if ((!$q_plans || mysqli_num_rows($q_plans) === 0) && $svc_type !== '' && $svc_prod !== '' && isset($svc_tables[$svc_type])) {
+        $st_tbl = $svc_tables[$svc_type];
+        $sp_esc = mysqli_real_escape_string($connection_server, $svc_prod);
+        $qs = mysqli_query($connection_server, "SELECT api_id FROM $st_tbl WHERE vendor_id='$vid' AND product_name='$sp_esc' LIMIT 1");
+        if ($qs && ($rs = mysqli_fetch_assoc($qs)) && (int)$rs['api_id'] > 0 && (int)$rs['api_id'] !== $aid) {
+            $aid = (int)$rs['api_id'];
+            $q_plans = mysqli_query($connection_server, "SELECT val_1, val_2, val_4 FROM $acc_level_table_name WHERE vendor_id='$vid' AND api_id='$aid' AND product_id='$pid' AND status='1'");
+        }
+    }
     if (!$q_plans) return '';
     $matches = [];
     while ($r = mysqli_fetch_assoc($q_plans)) {
@@ -118,7 +147,7 @@ if ($api_type === 'airtime' && $prod_name !== '' && $target !== '' && $amount > 
     $_POST['amount'] = (string)$amount;
     include("func/airtime.php");
 } elseif (in_array($api_type, ['sme-data', 'cg-data', 'dd-data', 'shared-data'], true) && $prod_name !== '' && $target !== '') {
-    $plan_code = $resolve_plan_code($tx['api_id'] ?? 0, $tx['product_id'] ?? 0, $amount, $desc_text);
+    $plan_code = $resolve_plan_code($tx['api_id'] ?? 0, $tx['product_id'] ?? 0, $amount, $desc_text, $api_type, $prod_name);
     if ($plan_code === '') {
         echo json_encode([
             'status' => 'redirect',
@@ -133,7 +162,7 @@ if ($api_type === 'airtime' && $prod_name !== '' && $target !== '' && $amount > 
     $_POST['quantity'] = $plan_code;
     include("func/data.php");
 } elseif ($api_type === 'cable' && $prod_name !== '' && $target !== '') {
-    $pkg = $resolve_plan_code($tx['api_id'] ?? 0, $tx['product_id'] ?? 0, $amount, $desc_text);
+    $pkg = $resolve_plan_code($tx['api_id'] ?? 0, $tx['product_id'] ?? 0, $amount, $desc_text, 'cable', $prod_name);
     if ($pkg === '') {
         echo json_encode([
             'status' => 'redirect',
@@ -165,7 +194,7 @@ if ($api_type === 'airtime' && $prod_name !== '' && $target !== '' && $amount > 
     $_POST['amount'] = (string)$amount;
     include("func/betting.php");
 } elseif ($api_type === 'exam' && $prod_name !== '') {
-    $pkg = $resolve_plan_code($tx['api_id'] ?? 0, $tx['product_id'] ?? 0, $amount, $desc_text);
+    $pkg = $resolve_plan_code($tx['api_id'] ?? 0, $tx['product_id'] ?? 0, $amount, $desc_text, 'exam', $prod_name);
     if ($pkg === '') {
         echo json_encode([
             'status' => 'redirect',
