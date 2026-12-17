@@ -21,7 +21,10 @@ if (file_exists(__DIR__ . '/installed.lock') && file_exists(__DIR__ . '/func/db-
 // output) instead of the JSON response the installer's JS expects. Restore the classic
 // "return false on failure" behavior for this script.
 mysqli_report(MYSQLI_REPORT_OFF);
-if (session_status() === PHP_SESSION_NONE) {
+if (is_file(__DIR__ . '/func/bc-secure-session.php')) {
+    require_once __DIR__ . '/func/bc-secure-session.php';
+    bc_secure_session_start();
+} elseif (session_status() === PHP_SESSION_NONE) {
     @session_start();
 }
 

@@ -2,7 +2,8 @@
 // PHP 8.1+ Compatibility Fix: Disable strict exception mode for MySQLi
 mysqli_report(MYSQLI_REPORT_OFF);
 
-session_start();
+require_once __DIR__ . '/../func/bc-secure-session.php';
+bc_secure_session_start();
 
 // Shared installer layout (byte-identical across editions).
 require_once __DIR__ . '/../func/bc-installer-shell.php';
