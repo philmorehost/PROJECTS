@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" fill="none">
+  <defs>
+    <!-- 3D Outer Purple-Magenta Glass Orb -->
+    <radialGradient id="dgOrbGrad" cx="35%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="#e879f9"/>
+      <stop offset="42%" stop-color="#9333ea"/>
+      <stop offset="82%" stop-color="#581c87"/>
+      <stop offset="100%" stop-color="#3b0764"/>
+    </radialGradient>
+    <!-- 3D Inner Warm Amber-Orange Core -->
+    <radialGradient id="dgCoreGrad" cx="42%" cy="35%" r="65%">
+      <stop offset="0%" stop-color="#fde047"/>
+      <stop offset="48%" stop-color="#fb923c"/>
+      <stop offset="100%" stop-color="#ea580c"/>
+    </radialGradient>
+    <!-- 3D Metallic Silver-White Bevel for 'D' -->
+    <linearGradient id="dgMetalFront" x1="20%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="45%" stop-color="#e2e8f0"/>
+      <stop offset="78%" stop-color="#cbd5e1"/>
+      <stop offset="100%" stop-color="#94a3b8"/>
+    </linearGradient>
+    <!-- 3D Extruded Side Depth for 'D' -->
+    <linearGradient id="dgExtrude" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c084fc"/>
+      <stop offset="50%" stop-color="#7e22ce"/>
+      <stop offset="100%" stop-color="#4c1d95"/>
+    </linearGradient>
+    <!-- Specular Glass Sheen -->
+    <linearGradient id="dgSheen" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="rgba(255,255,255,0.68)"/>
+      <stop offset="50%" stop-color="rgba(255,255,255,0.08)"/>
+      <stop offset="100%" stop-color="rgba(255,255,255,0)"/>
+    </linearGradient>
+    <!-- Soft 3D Drop Shadow -->
+    <filter id="dgShadow3d" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#1e1b4b" flood-opacity="0.45"/>
+    </filter>
+    <filter id="dgInnerDepth" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="-3" dy="4" stdDeviation="3" flood-color="#3b0764" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#dgShadow3d)">
+    <!-- Back orbital purple ring loop (left side 3D wrap) -->
+    <path d="M56 106 C20 124, 18 164, 52 174 C66 178, 80 172, 90 162"
+          stroke="url(#dgExtrude)" stroke-width="14" stroke-linecap="round" fill="none"/>
+
+    <!-- 3D Purple Sphere Body -->
+    <ellipse cx="132" cy="120" rx="84" ry="82" fill="url(#dgOrbGrad)"/>
+
+    <!-- Glass specular highlight on sphere -->
+    <ellipse cx="116" cy="76" rx="54" ry="28" transform="rotate(-16 116 76)" fill="url(#dgSheen)"/>
+
+    <!-- Inner Glowing Amber/Orange Core -->
+    <path d="M84 82 C108 68, 162 70, 174 114 C184 152, 150 182, 102 174 C72 168, 56 138, 66 106 Z"
+          fill="url(#dgCoreGrad)"/>
+
+    <!-- 3D Extrusion Shadow Layer behind D -->
+    <path d="M40 128 C38 90, 74 68, 134 66 C188 64, 210 92, 204 130 C198 168, 164 190, 114 192 L64 194 L72 104 C54 110, 44 120, 40 128 Z M106 102 L100 158 L128 156 C154 154, 166 142, 168 124 C170 106, 156 98, 130 99 Z"
+          transform="translate(-5, 6)"
+          fill="url(#dgExtrude)" fill-rule="evenodd"/>
+
+    <!-- Metallic 3D Front Ribbon 'D' -->
+    <path filter="url(#dgInnerDepth)"
+          d="M36 134 C32 90, 74 64, 138 62 C194 60, 216 90, 208 132 C200 174, 162 194, 108 196 L60 198 L72 100 C50 108, 40 120, 36 134 Z M108 98 L100 162 L130 160 C158 158, 172 144, 174 124 C176 104, 160 95, 132 96 Z"
+          fill="url(#dgMetalFront)" fill-rule="evenodd"
+          stroke="rgba(255,255,255,0.85)" stroke-width="2"/>
+
+    <!-- Crisp Top Metallic Rim Highlight -->
+    <path d="M42 122 C48 88, 86 69, 138 67 C178 66, 200 82, 204 106"
+          stroke="rgba(255,255,255,0.9)" stroke-width="3" stroke-linecap="round" fill="none"/>
+  </g>
+</svg>

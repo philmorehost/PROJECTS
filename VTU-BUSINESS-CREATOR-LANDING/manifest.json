@@ -1,21 +1,23 @@
 {
-    "name": "DataGifting.com.ng",
-    "short_name": "DataGifting",
-    "description": "Gift data easily to friends and family in Nigeria.",
-    "start_url": "/",
-    "display": "standalone",
-    "background_color": "#ffffff",
-    "theme_color": "#2563eb",
-    "icons": [
-        {
-            "src": "/images/uploaded/7/logo-192.png",
-            "sizes": "192x192",
-            "type": "image/png"
-        },
-        {
-            "src": "/images/uploaded/7/logodark.png",
-            "sizes": "512x512",
-            "type": "image/png"
-        }
-    ]
+  "name": "DataGifting — VTU Website Creator & DGV7.0 Fintech Platform",
+  "short_name": "DataGifting",
+  "description": "Launch your own prebuilt VTU & Fintech website from ₦1,000/month or own the full DGV7.0 SAAS / NON-SAAS script with Android & iOS mobile apps.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#070b1a",
+  "theme_color": "#6366f1",
+  "icons": [
+    {
+      "src": "/images/uploaded/7/logo-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/images/uploaded/7/logo-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
 }
