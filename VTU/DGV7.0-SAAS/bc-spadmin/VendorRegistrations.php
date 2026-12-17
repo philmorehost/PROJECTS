@@ -531,7 +531,7 @@ bc_adm_head("Pending Vendor Registrations", array("area" => "spadmin"));
                                                 <p>Complete the platform-required checks using the approved secure verification process first. Record case references only, not raw ID numbers or documents. A payment receipt is not compliance evidence.</p>
                                                 <label>KYC verification case reference<input class="form-control" name="kyc_case_reference" maxlength="190"></label><label>KYB verification case reference<input class="form-control" name="kyb_case_reference" maxlength="190"></label>
                                                 <label><input type="checkbox" name="compliance_confirmed" value="1" required> I reviewed the applicant identity and all currently required evidence and approved the required checks.</label>
-                                                <label>Security PIN<input name="sec_pin" type="password" class="form-control" required autocomplete="off"></label><label>Authenticator / email code<input name="sec_factor" class="form-control" inputmode="numeric" pattern="[0-9]{6}"></label><button name="sec33_send_code" value="1" class="btn btn-link" type="submit" formnovalidate>Email me a code</button>
+                                                <label>Security PIN<input name="sec_pin" type="password" class="form-control" required autocomplete="off"></label><label>Authenticator / email code<input name="sec_factor" class="form-control" inputmode="numeric" pattern="[0-9]{6}"></label><button name="sec33_send_code" value="1" class="btn btn-link" type="button" formnovalidate>Email me a code</button>
                                                 <button class="btn btn-outline-primary" type="submit">Record completed compliance review</button></form></details>
 
                                                 <?php if($row['payment_method'] === 'bank_deposit' && trim($row['payment_status']) !== 'paid' && !$is_blocked_tab): ?>
@@ -658,7 +658,7 @@ bc_adm_head("Pending Vendor Registrations", array("area" => "spadmin"));
             <p class="text-muted small" id="sec33VrText"></p><div id="manual-deposit-fields" hidden><label>Amount actually received (NGN)<input class="form-control" name="deposit_amount" inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?"></label><label>Unique bank statement reference<input class="form-control" name="deposit_reference" maxlength="100"></label><label><input type="checkbox" name="deposit_confirmed" value="1"> I verified cleared funds on the platform bank statement, not only the applicant's screenshot.</label></div>
             <div class="mb-3"><label class="form-label small fw-bold text-muted">SECURITY PIN</label><input type="password" name="sec_pin" class="form-control rounded-3" required autocomplete="off"></div>
             <div class="mb-1"><label class="form-label small fw-bold text-muted">AUTHENTICATOR / EMAIL CODE <span class="fw-normal">(approve &amp; verify-payment)</span></label><input name="sec_factor" class="form-control rounded-3" placeholder="6-digit code"></div>
-            <button type="submit" name="sec33_send_code" class="btn btn-link btn-sm p-0" formnovalidate>Email me a code instead</button>
+            <button type="button" name="sec33_send_code" class="btn btn-link btn-sm p-0" formnovalidate>Email me a code instead</button>
           </div>
           <div class="modal-footer border-0"><button type="button" class="btn btn-outline-secondary rounded-pill" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-danger rounded-pill px-4 fw-bold" id="sec33VrBtn">Confirm</button></div>
         </form>
@@ -666,16 +666,26 @@ bc_adm_head("Pending Vendor Registrations", array("area" => "spadmin"));
     </div>
     <script>
     function sec33VrAction(action, id, title, text, btn) {
+        var modal = document.getElementById('sec33VrModal');
         document.getElementById('manual-deposit-fields').hidden=action!=='mark_paid';
         document.getElementById('sec33VrAction').value = action;
         document.getElementById('sec33VrId').value = id;
         document.getElementById('sec33VrTitle').textContent = title;
         document.getElementById('sec33VrText').textContent = text;
         document.getElementById('sec33VrBtn').textContent = btn;
-        new bootstrap.Modal(document.getElementById('sec33VrModal')).show();
+        if (modal) {
+            var pinEl = modal.querySelector('input[name="sec_pin"]');
+            var factorEl = modal.querySelector('input[name="sec_factor"]');
+            var sendBtn = modal.querySelector('button[name="sec33_send_code"]');
+            var statusEl = modal.querySelector('[data-bc-inline-otp-status="1"]');
+            if (pinEl) pinEl.value = '';
+            if (factorEl) factorEl.value = '';
+            if (sendBtn) sendBtn.textContent = 'Email me a code instead';
+            if (statusEl) { statusEl.textContent = ''; statusEl.className = ''; }
+        }
+        new bootstrap.Modal(modal).show();
     }
     </script>
 
+<script src="../asset/bc-admin-inline-otp.js?v=<?php echo substr(hash_file('sha256', __DIR__ . '/../asset/bc-admin-inline-otp.js'), 0, 12); ?>" defer></script>
 <?php bc_adm_foot(array("area" => "spadmin")); ?>
-
-<script src="../asset/bc-admin-inline-otp.js" defer></script>

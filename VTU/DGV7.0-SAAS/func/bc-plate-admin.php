@@ -2642,6 +2642,9 @@ if (!function_exists('bc_adm_assets')) {
         $helper_file = __DIR__ . '/../jsfile/bc-custom-' . $area_prefix . '.js';
         $helper_version = is_file($helper_file) ? substr(hash_file('sha256', $helper_file), 0, 12) : '1';
         echo '<script src="' . htmlspecialchars($root, ENT_QUOTES, 'UTF-8') . '/jsfile/bc-custom-' . $area_prefix . '.js?v=' . $helper_version . '" defer data-pk-shell-script="1"></script>' . "\n";
+        $inline_otp_file = __DIR__ . '/../asset/bc-admin-inline-otp.js';
+        $inline_otp_version = is_file($inline_otp_file) ? substr(hash_file('sha256', $inline_otp_file), 0, 12) : '1';
+        echo '<script src="../asset/bc-admin-inline-otp.js?v=' . $inline_otp_version . '" defer data-pk-shell-script="1"></script>' . "\n";
         if (!empty($opts['assets']) && is_array($opts['assets'])) {
             foreach ($opts['assets'] as $src) {
                 echo '<script src="' . htmlspecialchars((string)$src, ENT_QUOTES, 'UTF-8') . '"></script>' . "\n";

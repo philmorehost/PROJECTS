@@ -153,6 +153,5 @@ bc_adm_head("Upgrade User | " . ($get_all_super_admin_site_details["site_title"]
 
 
 
+<script src="../asset/bc-admin-inline-otp.js?v=<?php echo substr(hash_file('sha256', __DIR__ . '/../asset/bc-admin-inline-otp.js'), 0, 12); ?>" defer></script>
 <?php bc_paid_otp_script(); bc_adm_foot(array("area" => "admin")); ?>
-
-<script src="../asset/bc-admin-inline-otp.js" defer></script>

@@ -314,7 +314,7 @@ bc_adm_head("Global KYC Management | Super Admin", array("area" => "spadmin"));
                       <div class="col-md-6"><input type="password" name="sec_pin" class="form-control" placeholder="Your Security PIN" autocomplete="off"></div>
                       <div class="col-md-6"><input name="sec_factor" class="form-control" placeholder="Authenticator / email code (approve)"></div>
                     </div>
-                    <button type="submit" name="sec33_send_code" class="btn btn-outline-secondary btn-sm rounded-pill mb-2" formnovalidate>Email me a verification code</button>
+                    <button type="button" name="sec33_send_code" class="btn btn-outline-secondary btn-sm rounded-pill mb-2" formnovalidate>Email me a verification code</button>
                     <div class="d-flex flex-wrap gap-2">
                       <button type="submit" name="kyc_decision" value="approve" class="btn btn-success rounded-pill px-4">Approve</button>
                       <button type="submit" name="kyc_decision" value="reject" class="btn btn-danger rounded-pill px-4">Reject</button>
@@ -443,6 +443,5 @@ bc_adm_head("Global KYC Management | Super Admin", array("area" => "spadmin"));
 
 
 
+<script src="../asset/bc-admin-inline-otp.js?v=<?php echo substr(hash_file('sha256', __DIR__ . '/../asset/bc-admin-inline-otp.js'), 0, 12); ?>" defer></script>
 <?php bc_adm_foot(array("area" => "spadmin")); ?>
-
-<script src="../asset/bc-admin-inline-otp.js" defer></script>
